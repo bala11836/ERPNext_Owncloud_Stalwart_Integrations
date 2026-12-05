@@ -324,6 +324,24 @@ class OtherApprovalsTest {
     }
 
     @Test
+    fun p18c_aRefusalSaidLaterIsInThePastAndAsksNothing() {
+        val away = OtherApprovals.resumedAnew("Reject", "away_today")
+        assertEquals("Your earlier decision (Reject) was refused at the time: you were marked absent or on leave. Nothing was decided. Decide again.", away)
+        assertFalse(away.contains("Sign out"))
+        // Every code said later: no order to the person, and nothing of that day said as if it were now.
+        for (code in listOf(
+            "own_document", "not_allowed", "not_through_workflow", "own_screen", "phone_only", "apple_pay_limit", "no_check_in", "away_today", "key_suspended",
+            "no_workflow", "not_found", "action_missing", "version_needed", "request_id_needed", "request_id_invalid", "request_id_mismatch", "request_id_used", "refused",
+        )) {
+            val line = OtherApprovals.resumedAnew("Approve", code)
+            for (order in listOf("Sign out", "Update the app", "Check in first", "Start it again", "ask HR")) assertFalse("$code: $order", line.contains(order))
+            assertTrue(code, line.endsWith(". Nothing was decided. Decide again."))
+        }
+        assertEquals("the app was out of date", OtherApprovals.refusalReason("version_needed"))
+        assertEquals("the server refused it", OtherApprovals.refusalReason("refused"))
+    }
+
+    @Test
     fun p18c_aReopenedDocumentAsksAboutEveryKeptDecision() {
         val approve = OtherApprovals.decision(item(), "Approve")
         val reject = OtherApprovals.decision(item(), "Reject")
@@ -343,16 +361,24 @@ class OtherApprovalsTest {
             assertEquals(OtherApprovals.CHECK_FAILED, r.said!!.sentence)
             assertTrue(r.said!!.keepId)
         }
-        // Done, but refused first with a known code: known not decided, in that code's own sentence; never "could not check".
+        // Done, but refused first with a known code: known not decided, by that code; never "could not check".
         val refused = RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "no_check_in")
         val refusedFirst = OtherApprovals.reopened(listOf(approve to refused))!!
-        assertEquals(OtherApprovals.CHECK_IN_FIRST, refusedFirst.refused)
+        assertEquals("no_check_in", refusedFirst.refused)
         assertNull(refusedFirst.said)
+        // S2: every refused kept decision is named, so each ID is spent.
+        val away = RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "away_today")
+        assertEquals(listOf(approve, reject), OtherApprovals.reopened(listOf(approve to refused, OtherApprovals.decision(item(), "Hold") to none, reject to away))!!.spent)
+        // N1: in_progress as a first answer is no refusal: it may yet be done, and the ID is kept.
+        OtherApprovals.reopened(listOf(approve to (RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "in_progress"))))!!.let {
+            assertEquals(OtherApprovals.CHECK_FAILED, it.said!!.sentence)
+            assertTrue(it.said!!.keepId)
+        }
         // A known refusal next to one that could not be checked: could not be checked wins.
         assertEquals(OtherApprovals.CHECK_FAILED, OtherApprovals.reopened(listOf(approve to refused, reject to (null to null)))!!.said!!.sentence)
         // A code this app does not know is not a refusal: it may have been done.
         assertEquals(OtherApprovals.CHECK_FAILED, OtherApprovals.reopened(listOf(approve to (RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "approved_later"))))!!.said!!.sentence)
-        assertEquals("Your earlier decision (Approve) was not taken: ${OtherApprovals.CHECK_IN_FIRST} Decide again.", OtherApprovals.resumedAnew("Approve", OtherApprovals.CHECK_IN_FIRST))
+        assertEquals("Your earlier decision (Approve) was refused at the time: you had not checked in. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", "no_check_in"))
         assertEquals("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", null))
         // Never received: decide again.
         val never = OtherApprovals.reopened(listOf(approve to none))!!

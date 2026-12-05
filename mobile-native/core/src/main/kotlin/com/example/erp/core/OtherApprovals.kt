@@ -34,7 +34,7 @@ import java.time.LocalDateTime
  * | P16 | 409 `busy`, 409 `in_progress`                                | nothing decided yet; Try again with the SAME request ID            |
  * | P17 | `own_document`, `not_allowed`, `not_through_workflow`, `refused`, `own_screen`, `no_workflow`, `not_found`, `action_missing`, `version_needed`, `request_id_needed`, `request_id_mismatch`, `request_id_used`, `request_id_invalid` | each its plain sentence; nothing decided; the ID is spent |
  * | P18 | no connection, a lost answer, a server failure, a damaged 200 | it may have been done: the ID is kept with what was sent ([OtherDecision]); Try again asks `request_status` first and resends exactly that |
- * | P18c| the same document reopened (any version) with kept IDs       | `request_status` of every kept ID before any button: done (the right action named), still running, could not be checked (Try again, same ID), or not received (decide again) |
+ * | P18c| the same document reopened (any version) with kept IDs       | `request_status` of every kept ID before any button: done (the right action named), still running, could not be checked (Try again, same ID), refused at the time (why, in the past; every refused ID is spent; `no_check_in` with Check in), or not received (decide again) |
  * | P18b| signed out (401, a redirect to the sign-in page)              | "Sign in again"; no Try again (the request was not carried out)    |
  * | P19 | `request_status` `done` with the first answer                | that answer stands (P12, P13); nothing is sent again               |
  * | P20 | `request_status` anything else, or unreadable                | the same call again with the same ID: the server carries it out once |
@@ -77,8 +77,12 @@ enum class ThenStep { CHECK_IN, SIGN_OUT }
 /** What one decision sends (P11), and how a retry finds it again (P18). */
 data class OtherDecision(val doctype: String, val name: String, val version: String, val state: String?, val action: String)
 
-/** P18c: the kept decision the reopened page is about; [said] null: never received, the person decides again. */
-data class Reopened(val decision: OtherDecision, val said: Said?, val refused: String? = null)
+/**
+ * P18c: the kept decision the reopened page is about; [said] null: never received, the person decides again.
+ * [refused]: the known refusal code the server first answered it with; [spent]: every kept decision so refused
+ * (their request IDs are spent).
+ */
+data class Reopened(val decision: OtherDecision, val said: Said?, val refused: String? = null, val spent: List<OtherDecision> = emptyList())
 
 /** One page of `approvals`. */
 data class OtherPage(val items: List<OtherItem>, val more: Boolean, val next: String?)
@@ -278,15 +282,19 @@ object OtherApprovals {
         checks.firstOrNull { it.second.first?.state != RequestProgress.NOT_RECEIVED && refusedWith(it.second) == null }
             ?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true)) }
         // Done, but its first answer was a known refusal: nothing was decided, and that is known.
-        checks.firstNotNullOfOrNull { c -> refusedWith(c.second)?.let { Reopened(c.first, null, refused = it) } }?.let { return it }
+        val refused = checks.mapNotNull { c -> refusedWith(c.second)?.let { c.first to it } }
+        refused.firstOrNull()?.let { return Reopened(it.first, null, refused = it.second, spent = refused.map { r -> r.first }) }
         return Reopened(checks.first().first, null)
     }
 
-    /** The sentence of a done request whose first answer is a known refusal (P17, P23 to P25); null for anything else. */
+    /**
+     * The code of a done request whose first answer is a known refusal (P17, P23 to P25); null for anything else.
+     * `in_progress` is no refusal: it may yet be done.
+     */
     private fun refusedWith(status: Pair<RequestStatus?, Map<*, *>?>): String? {
         if (status.first?.state != RequestProgress.DONE) return null
         val code = status.second?.let { a -> readable { a.text("code") } } ?: return null
-        return refusalSaid(code)?.sentence ?: if (code == "refused") "The server did not take it. Nothing was decided." else null
+        return code.takeIf { it != "in_progress" && (refusalSaid(it) != null || it == "refused") }
     }
 
     private fun quoted(state: String?) = state?.let { "“${Inbox.short(it)}”" }
@@ -352,13 +360,30 @@ object OtherApprovals {
         else -> null
     }
 
+    /** P18c: why an earlier decision was refused by [code], said later: in the past, and with nothing to do in it. */
+    fun refusalReason(code: String): String = when (code) {
+        "own_document" -> "it was your own document"
+        "not_allowed" -> "you were not allowed to take that action on it"
+        "not_through_workflow" -> "it could only be moved through its approval steps"
+        "own_screen" -> "it was to be decided in its own screen, not here"
+        "phone_only" -> "it was not sent from this phone's app"
+        "apple_pay_limit" -> "the amount needed the phone that holds your key"
+        "no_check_in" -> "you had not checked in"
+        "away_today" -> "you were marked absent or on leave"
+        "key_suspended" -> "this phone's key was suspended"
+        "no_workflow" -> "it had no approval steps"
+        "not_found" -> "it could not be found"
+        "action_missing", "version_needed", "request_id_needed", "request_id_invalid" -> "the app was out of date"
+        else -> "the server refused it"
+    }
+
     /** P18c: the reopened page's line when an earlier decision's answer was lost and the server never got it. */
     fun resumed(action: String): String =
         "Your earlier decision (${Inbox.short(action)}) did not reach the server, or its answer was lost. Decide again: the same choice is the same request, so it is done only once."
 
-    /** P18c: the kept decision was on an older version ([refused] null), or the server refused it with [refused]: a new decision. */
+    /** P18c: the kept decision was on an older version ([refused] null), or the server refused it with the code [refused]: a new decision. */
     fun resumedAnew(action: String, refused: String?): String =
-        "Your earlier decision (${Inbox.short(action)}) " + (refused?.let { "was not taken: $it" } ?: "did not reach the server. Nothing was decided.") + " Decide again."
+        "Your earlier decision (${Inbox.short(action)}) " + (refused?.let { "was refused at the time: ${refusalReason(it)}." } ?: "did not reach the server.") + " Nothing was decided. Decide again."
 
     /** P24: no_check_in when this app does not show My attendance for the person. */
     const val CHECK_IN_WHERE = "This app does not show My attendance for you, so you cannot check in here. Ask your admin."

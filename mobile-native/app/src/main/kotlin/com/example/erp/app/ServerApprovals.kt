@@ -164,6 +164,8 @@ internal fun ApprovalPage(
     var said by remember(row.mark) { mutableStateOf<Pair<OtherDecision, Said>?>(null) }
     // P18c: an earlier decision of this document whose answer was lost, and that the server never got.
     var resumed by remember(row.mark) { mutableStateOf<String?>(null) }
+    // P18c, P24: the way on under that line (Check in, when the earlier decision was refused for no check-in).
+    var resumedStep by remember(row.mark) { mutableStateOf<ThenStep?>(null) }
     // A fingerprint answer that comes after the page went sends nothing.
     val shown = remember(row.mark) { AtomicBoolean(true) }
     DisposableEffect(row.mark) { onDispose { shown.set(false) } }
@@ -172,6 +174,7 @@ internal fun ApprovalPage(
     LaunchedEffect(row.mark, readCount) {
         open = null
         resumed = null
+        resumedStep = null
         val got = withContext(Dispatchers.IO) { server.open(row.doctype, row.name) }
         // P18c: decisions on this document whose answer was lost (their request IDs are still kept, whatever version
         // they were made on: a decision that went through changed it): each is asked about with its own ID before any
@@ -189,8 +192,10 @@ internal fun ApprovalPage(
             }
             val words = found.said
             if (words == null) {
-                // SF2: a refused request ID is spent: the same choice again must be a new request.
-                if (found.refused != null) InboxIds.forget(OtherApprovals.key(found.decision))
+                // SF2: every refused request ID is spent: the same choice again must be a new request.
+                for (d in found.spent) InboxIds.forget(OtherApprovals.key(d))
+                // Only Check in is offered here: the other refusals' steps are of that day, not of now.
+                resumedStep = OtherApprovals.next(found.refused).takeIf { it == ThenStep.CHECK_IN }
                 resumed = if (found.refused != null || found.decision.version != doc.version) OtherApprovals.resumedAnew(found.decision.action, found.refused)
                 else OtherApprovals.resumed(found.decision.action)
             } else {
@@ -285,7 +290,7 @@ internal fun ApprovalPage(
                     if (got.web) web()
                     OutlineButton("Back to the list", back)
                 }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back)
+                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back)
             }
         }
     }
@@ -293,10 +298,11 @@ internal fun ApprovalPage(
 
 @Composable
 private fun Shown(
-    item: OtherItem, now: LocalDateTime, changed: String?, sending: Boolean, trouble: String?, seen: Boolean, onSeen: (Boolean) -> Unit,
+    item: OtherItem, now: LocalDateTime, changed: String?, next: @Composable () -> Unit, sending: Boolean, trouble: String?, seen: Boolean, onSeen: (Boolean) -> Unit,
     onAction: (String) -> Unit, web: @Composable () -> Unit, back: () -> Unit,
 ) {
     changed?.let { Notice(StatusKind.WARN, it) }
+    next()
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
     if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")
     else OtherApprovals.amount(item)?.let { Text("Amount: $it", style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }

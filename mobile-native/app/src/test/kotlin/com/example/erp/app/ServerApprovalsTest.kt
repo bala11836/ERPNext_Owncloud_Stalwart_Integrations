@@ -482,11 +482,68 @@ class ServerApprovalsTest {
         waitFor(NO_ANSWER)
         tap("Back to the list")
         tap("Payment to approve")
-        waitFor("Your earlier decision (Approve) was not taken: This is your own document.")
+        waitFor("Your earlier decision (Approve) was refused at the time: it was your own document. Nothing was decided. Decide again.")
         absent(OtherApprovals.CHECK_FAILED)
         approve()
         waitSent(2)
         assertTrue("a refused request ID is never sent again", sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    /** `request_status`: done, and the decision's first answer was the refusal [code]. */
+    private fun refusedFirst(code: String) = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+        "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "$code"}}]"""))
+
+    @Test
+    fun p18c_p24_aLostDecisionRefusedForNoCheckInLeadsToCheckIn() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += refusedFirst("no_check_in")
+        showInbox()
+        tap("Payment to approve")
+        waitFor("Title of payment")
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        tap("Payment to approve")
+        waitFor("Your earlier decision (Approve) was refused at the time: you had not checked in. Nothing was decided. Decide again.")
+        absent("Check in first")
+        tap("Check in")
+        assertEquals(1, checkIns)
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun p18c_twoLostDecisionsBothRefusedFirstAreBothNewRequests() {
+        // Approve, then Reject: both answers lost; the server refused both.
+        answers += listOf(Reply.NoConnection("timeout", sent = true), Reply.NoConnection("timeout", sent = true))
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        tap("Payment to approve")
+        waitFor("Your earlier decision (Approve) did not reach the server, or its answer was lost.")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(2)
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        statuses += listOf(refusedFirst("away_today"), refusedFirst("away_today"))
+        tap("Payment to approve")
+        waitFor("was refused at the time: you were marked absent or on leave. Nothing was decided. Decide again.")
+        absent("Sign out")
+        // Approve again, refused now (its ID goes); then Reject again on the page read anew.
+        answers += Reply.Answer(403, "Not yours.", mapOf("code" to "own_document"))
+        approve()
+        waitSent(3)
+        waitFor("This is your own document.")
+        tap("Back to the list")
+        tap("Payment to approve")
+        waitFor("Title of payment")
+        absent("Your earlier decision")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(4)
+        assertEquals(listOf("Approve", "Reject", "Approve", "Reject"), sent.map { it.args["action"] })
+        assertEquals("each refused request ID is spent", 4, sent.map { it.args["request_id"] }.toSet().size)
     }
 
     @Test

@@ -301,11 +301,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   a small muted line (the site and the date) over the title "Cockpit"; at the right, 48 dp round buttons: the
   account button (dark green, the signed-in person's initials from the name the server gave at sign-in, a person
   glyph without one; it opens More, where signing out and This phone are) and, left of it, the QR button for signing
-  in on a computer (the owner wants it seen, 5 December; its route is not in any build yet, so a tap says "Sign in on a
-  computer comes in a later build." with a Close button and nothing else; cleanup row 2.15). Under it "Online" or
-  "Offline" and the status line. The page's clock moves on every minute: the date turns at midnight and what is due
+  in on a computer (the owner wants it seen, 5 December; its route is not in any build yet, so a tap shows a notice
+  and nothing else: a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", the sentence "Sign in on a
+  computer comes in a later build." and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
+  size; cleanup row 2.74). The first line is one line: the site is cut with an ellipsis where it must be, the date
+  ("5 Dec 2026") never breaks; "Cockpit" is 24 sp; the QR button is 48 dp with a line, the account circle 44 dp in a 48
+  dp slot, 8 dp apart (tested at double font size). Under it "Online" or "Offline" (a pill of 36 dp or more) and the
+  status line at 15 sp. The page's clock moves on every minute: the date turns at midnight and what is due
   that day becomes urgent without a new reading. Then
-  **the green card** (the owner, 5 December 2026: the design's C1 shape and size, nothing more), the one dark card,
+  **the green card** (the owner, 5 December 2026: the design's C1 shape and size, nothing more; compact since the delta
+  of 5 December: about 190 to 200 dp, 22 dp corners, 16 dp padding, the chips at the right of the label on the same
+  line, the figure 30 sp, the pill 48 dp), the one dark card,
   only when something needs the person: a short label, the total as the big figure ("20 waiting" for decisions alone,
   "11 need you" once something is to correct), one summary line of at most two kinds, the most pressing first (a kind
   due today or already, then to decide, to verify, rejected: "8 to decide, the oldest 2 h · 1 rejected to correct",
@@ -341,7 +347,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
   person (ERPNext's permissions count it), money with ₹ and the Indian grouping, nothing kept. Every card opens its
   list on the web ("Open this on the web for now."); a figure that cannot be read says so on its card only; a call
-  into `frappe.client` is never made. A real build has Cockpit only while someone is signed in. One rule
+  into `frappe.client` is never made. Each figure is a row of 64 dp or more (the delta of 5 December): a 44 dp tile
+  with the card's own icon (an hourglass for the entries waiting for the engineer, a ticked sheet for those waiting for
+  approval, a person for incidents, the Cockpit tiles for the rest), the bold count (20 sp), one line of words and a
+  chevron; a row that opens Inbox says "Opens Inbox." to the screen reader only (the chevron shows it), a row that
+  opens the web keeps the words. A figure of zero is not a row of its own and is not dropped either: the zeros are one
+  quiet line under the rows ("Nothing waiting for the engineer."; `Cockpit.zeroLine`, K7). A real build has Cockpit only while someone is signed in. One rule
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
   a person without it gets the web line).
@@ -599,7 +610,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (674), Android lint with warnings as errors, the app's screen, connection and sign-in tests (793, one of them skipped) and a
+runs the rules module's unit tests (676), Android lint with warnings as errors, the app's screen, connection and sign-in tests (795, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

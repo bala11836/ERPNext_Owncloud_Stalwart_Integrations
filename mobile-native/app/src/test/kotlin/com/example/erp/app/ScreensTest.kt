@@ -2104,9 +2104,10 @@ class ScreensTest {
     fun theFirstRowIsTheSiteAndDateOverTheTitleWithTheRoundButtons() {
         show(Palettes.LIGHT)
         heading("Cockpit")
-        shown("Site supervisor · Site A · ${com.example.erp.core.Format.date(java.time.LocalDate.now())}")
+        shown("Site supervisor · Site A")
+        shown(" · ${unbrokenDate(java.time.LocalDate.now())}")
         absent("Good ")
-        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
         shown(COMPUTER_LATER)
         place(Place.COCKPIT).assertIsSelected()
         compose.onNodeWithContentDescription("Your account, $STAND_IN_PERSON").performClick()

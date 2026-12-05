@@ -71,14 +71,23 @@ class PaletteTest {
             assertTrue("${look.name}: the muted place names on the bar", Contrast.ratio(look.muted, look.navSurface) >= strong)
             // Tasks: the open card's line (the accent) on the page.
             assertTrue("${look.name}: the open card's line on the page", Contrast.ratio(look.accent, look.ground) >= 3.0)
+            // The design delta of 5 Dec: the vault's own rim on the page and at both ends of its gradient; the muted ink
+            // on a card and on a track (a figure row's second line, a chip); the border of a dialog card on the scrim's page.
+            assertTrue("${look.name}: the vault's rim on the page", Contrast.ratio(look.vaultLine, look.ground) >= 3.0)
+            assertTrue("${look.name}: the vault's rim on a card", Contrast.ratio(look.vaultLine, look.surface) >= 3.0)
+            assertTrue("${look.name}: the muted ink on a card", Contrast.ratio(look.muted, look.surface) >= strong)
+            assertTrue("${look.name}: the muted ink on a track", Contrast.ratio(look.muted, look.track) >= strong)
         }
     }
 
-    /** The values the design's own colours failed with, replaced by ones that pass; a change back fails here by name. */
+    /**
+     * The values the design's own colours failed with, replaced by ones that pass; a change back fails here by name. The
+     * borders are the design delta's of 5 Dec (#7E7A6F light, #687385 dark), which pass 3:1 on the page, a card and a track.
+     */
     @Test
     fun theReplacedDesignColoursStay() {
-        assertEquals(0x525A66, Palettes.LIGHT.line)
-        assertEquals(0x7B8596, Palettes.DARK.line)
+        assertEquals(0x7E7A6F, Palettes.LIGHT.line)
+        assertEquals(0x687385, Palettes.DARK.line)
         assertEquals(listOf<Long>(0x0D372B, 0x472400, 0x5A0E0E), listOf(Palettes.DARK.okSoft, Palettes.DARK.warnSoft, Palettes.DARK.badSoft))
         assertEquals(0xFCE0E0, Palettes.OUTDOOR.badSoft)
     }

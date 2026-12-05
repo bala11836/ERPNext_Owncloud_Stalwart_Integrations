@@ -344,10 +344,15 @@ class CockpitFrameTest {
         show()
         waitFor("Crew Attendance")
         reach(compose.onNode(hasText("Cockpit") and !isSelectable())).assertIsDisplayed()
-        shown("Pretend Site · ${Format.date(today)}")
+        shown("Pretend Site")
+        shown(" · ${unbrokenDate(today)}")
         absent("Good ")
-        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
+        // The notice (the delta of 5 Dec): its heading, the owner's sentence, one Close of 48 dp or more.
         shown(COMPUTER_LATER)
+        compose.onNode(hasText(COMPUTER_TITLE) and !hasClickAction()).assertIsDisplayed()
+        val close = compose.onNode(hasText("Close") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$close", close.height >= 48 * compose.density.density - 1)
         place(Place.COCKPIT).assertIsSelected()
         tap("Close")
         absent(COMPUTER_LATER)
@@ -372,10 +377,13 @@ class CockpitFrameTest {
         val px = 48 * compose.density.density
         val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
         val title = compose.onNode(hasText("Cockpit")).fetchSemanticsNode().boundsInRoot
-        val qr = compose.onNodeWithContentDescription("Computer sign-in").fetchSemanticsNode().boundsInRoot
+        val qr = compose.onNodeWithContentDescription(COMPUTER_TITLE).fetchSemanticsNode().boundsInRoot
         val account = compose.onNodeWithContentDescription("Your account, Vasu Dev").fetchSemanticsNode().boundsInRoot
         for (button in listOf(qr, account)) assertTrue("$button", button.width >= px - 1 && button.height >= px - 1 && button.width <= px + 1)
         assertTrue("$title $qr $account $root", title.width > 0 && title.right <= qr.left && qr.right <= account.left && account.right <= root.right)
+        // The date is whole on one line, at double font size beside a long site name: the site gives way (G-4).
+        val date = compose.onNodeWithText(unbrokenDate(java.time.LocalDate.now()), substring = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("$date $title", date.height < title.height && date.right <= qr.left)
         // Without a name (only the sign-in address, or a user ID such as "EMP-0042" that the frame never hands here): a glyph, no letters, "Your account" alone.
         compose.runOnUiThread { name = "person@example.com" }
         compose.waitForIdle()
@@ -529,13 +537,13 @@ class CockpitFrameTest {
         val attendance = ServerAttendance(reader, none, Tracer())
         compose.setContent { ErpTheme(Palettes.LIGHT) { ServerCockpitScreen(attendance, onOpen = {}, open = Lead.entries.toSet(), inbox = Reading(true, listOf(due)), clock = { clock }) } }
         waitFor("1 waiting")
-        shown("Pretend Site · ${Format.date(today)}")
+        shown(" · ${unbrokenDate(today)}")
         absent("urgent")
         val before = calls.size
         clock = today.plusDays(1).atTime(0, 0)
         compose.mainClock.advanceTimeBy(61_000)
         waitFor("1 urgent")
-        shown("Pretend Site · ${Format.date(today.plusDays(1))}")
+        shown(" · ${unbrokenDate(today.plusDays(1))}")
         assertEquals(before, calls.size)
     }
 

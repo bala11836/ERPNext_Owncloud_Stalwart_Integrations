@@ -11,7 +11,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
-import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -19,7 +22,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
@@ -93,7 +95,9 @@ private fun icon(kind: CardKind) = when (kind) {
  * kind, never a task's words: the owner, 5 December 2026); then the other cards. A card is one tap to one place; a
  * card whose screen is not built yet is shown but is not a button. Phone: one column. Tablet: two (the vault and
  * attendance at the left, tasks and the rest at the right). Sections are 20 dp apart, the cards of one section 12.
- * The titles and headlines here are the design's own sizes ([CockpitType]).
+ * The titles and headlines here are the design's own sizes ([CockpitType]). The delta of 5 Dec (the designer's review
+ * of the Samsung screenshots): cards with 20 dp corners, 16 dp padding and no inner divider lines; the green card
+ * compact; the date never broken; the figure rows with their own icons.
  *
  * @param who the person's site, in the small line with the date.
  * @param figures the person's figures from the server (`CockpitFigures`), under the cards on the same page.
@@ -138,12 +142,14 @@ fun TodayScreen(
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(Look.Section)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CockpitHeader("$who · ${Format.date(now.toLocalDate())}", person, onAccount)
-                // Directly under the first row, on one line where they fit: whether the phone reaches the server, and the status.
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-                    if (facts.online) Pill(StatusKind.OK, "Online") else Pill(StatusKind.NONE, "Offline")
+                CockpitHeader(who, now, person, onAccount)
+                // Directly under the first row, on one line where they fit: whether the phone reaches the server (a pill of
+                // 36 dp or more), and the status at 15 sp.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    val tall = Modifier.heightIn(min = 36.dp)
+                    if (facts.online) Pill(StatusKind.OK, "Online", tall) else Pill(StatusKind.NONE, "Offline", tall)
                     val (tone, line) = Today.status(facts, now)
-                    Status(kind(tone), line)
+                    Status(kind(tone), line, style = MaterialTheme.typography.bodyMedium)
                 }
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
@@ -168,52 +174,86 @@ fun TodayScreen(
 /** The design's outer margin of Cockpit: 16 on a phone, 24 from a tablet's width (600 dp) on. */
 private fun cockpitMargin(width: Dp): Dp = if (width >= 600.dp) 24.dp else 16.dp
 
-/** What the QR button says until the computer sign-in route is in the app (the owner, 5 Dec; cleanup row 2.15). */
+/** What the QR button says until the computer sign-in route is in the app (the owner, 5 Dec; cleanup row 2.74). */
 const val COMPUTER_LATER = "Sign in on a computer comes in a later build."
 
+/** The notice's heading, over its sentence. */
+const val COMPUTER_TITLE = "Computer sign-in"
+
+/** The date of Cockpit's first line with no breaking spaces, so "5 Dec 2026" is never split (the delta of 5 Dec, G-4). */
+fun unbrokenDate(day: java.time.LocalDate): String = Format.date(day).replace(' ', '\u00A0')
+
 /**
- * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date) over the
- * large bold title "Cockpit"; at the right, centred on the two lines, the round buttons, 48 dp each: signing in on a
- * computer (a card-coloured circle with the code glyph; its route is not in the build yet, so it says [COMPUTER_LATER]
- * and nothing else: the owner wants it seen, 5 Dec; a cleanup row) and the account (a dark
- * green circle with the person's letters in white, or a person glyph when no name is held; it opens More, where
- * signing out and This phone are). With large text the title shrinks to stay on its line; the buttons stay 48 dp, and
- * the letters keep their size, as a glyph does (the name is read out in full).
+ * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date, on one
+ * line: the site is cut with an ellipsis, the date never breaks) over the bold title "Cockpit" (24 sp); at the right,
+ * centred on the two lines, the round buttons, 8 dp apart: signing in on a computer (a 48 dp card-coloured circle with
+ * a line, the code glyph; its route is not in the build yet, so a tap shows the notice [ComputerNotice] and nothing
+ * else: the owner wants it seen, 5 Dec; cleanup row 2.74) and the account (a 48 dp tap slot holding a 44 dp dark green
+ * circle with the person's letters in white, or a person glyph when no name is held; it opens More, where signing out
+ * and This phone are). With large text the title shrinks to stay on its line; the buttons stay 48 dp, and the letters
+ * keep their size, as a glyph does (the name is read out in full).
+ *
+ * @param who the site(s), or null for the page while it is read (the date alone).
  */
 @Composable
-private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)?) {
+private fun CockpitHeader(who: String?, now: LocalDateTime, person: String?, onAccount: (() -> Unit)?) {
     var computer by remember { mutableStateOf(false) }
-    if (computer) {
-        AlertDialog(
-            onDismissRequest = { computer = false },
-            text = { Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
-            confirmButton = { SmallAction("Close", { computer = false }) },
-        )
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(line, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
-            val title = MaterialTheme.typography.headlineMedium.let { it.copy(fontSize = (it.fontSize.value + 2).sp, lineHeight = (it.lineHeight.value + 3).sp) }
+    if (computer) ComputerNotice { computer = false }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            // One line, read out as one: the site gives way first, the date is whole or not there.
+            Row(Modifier.semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
+                val small = MaterialTheme.typography.labelMedium
+                if (who != null) Text(who, Modifier.weight(1f, fill = false), style = small, color = Look.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text((if (who != null) " · " else "") + unbrokenDate(now.toLocalDate()), style = small, color = Look.Muted, maxLines = 1, softWrap = false)
+            }
+            val title = MaterialTheme.typography.headlineMedium.let { it.copy(fontSize = (it.fontSize.value - 2).sp, lineHeight = (it.lineHeight.value - 1).sp) }
             Text(
                 "Cockpit", Modifier.semantics { heading() }, style = title, color = Look.Ink, maxLines = 1, softWrap = false,
                 autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = title.fontSize, stepSize = 1.sp),
             )
         }
-        val round = Modifier.size(48.dp)
+        val round = Modifier.size(Look.Tap)
         val edge = BorderStroke(Look.LineWidth, Look.Line)
-        Surface({ computer = true }, round.semantics { contentDescription = "Computer sign-in" }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
+        Surface({ computer = true }, round.semantics { contentDescription = COMPUTER_TITLE }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
             Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_qr), contentDescription = null) }
         }
         val letters = Today.initials(person)
         val account = round.semantics { contentDescription = if (letters != null && person != null) "Your account, ${person.trim()}" else "Your account" }
         val face = @Composable {
-            Box(contentAlignment = Alignment.Center) {
+            Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                 if (letters == null) Icon(painterResource(R.drawable.ic_person), contentDescription = null)
                 else Text(letters, Modifier.clearAndSetSemantics { }, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, fontSize = with(LocalDensity.current) { 17.dp.toSp() }, maxLines = 1, softWrap = false)
             }
         }
-        if (onAccount != null) Surface(onAccount, account, shape = CircleShape, color = Look.VaultTop, contentColor = Look.OnVault, border = edge, content = face)
-        else Surface(account, shape = CircleShape, color = Look.VaultTop, contentColor = Look.OnVault, border = edge, content = face)
+        // The 48 dp slot is the tap target; the circle inside it is 44.
+        val circle = @Composable { Surface(shape = CircleShape, color = Look.VaultTop, contentColor = Look.OnVault, border = edge, content = face) }
+        if (onAccount != null) Box(account.clickable(onClick = onAccount, role = androidx.compose.ui.semantics.Role.Button), contentAlignment = Alignment.Center) { circle() }
+        else Box(account, contentAlignment = Alignment.Center) { circle() }
+    }
+}
+
+/**
+ * The QR button's notice (the delta of 5 Dec, A13): a 28 dp rounded card with the look's line, a 44 dp tile with the
+ * code glyph beside the heading [COMPUTER_TITLE], the sentence [COMPUTER_LATER] (the owner's words, kept), and one 48 dp
+ * "Close" capsule, at the right, or as wide as the card from 1.5 times the phone's font size.
+ */
+@Composable
+private fun ComputerNotice(onClose: () -> Unit) {
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        val wide = LocalDensity.current.fontScale >= 1.5f
+        Surface(Modifier.padding(24.dp).widthIn(max = 400.dp), shape = RoundedCornerShape(Look.Sheet), color = Look.Surface, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconTile(R.drawable.ic_qr, tint = Look.OnVault, ground = Look.VaultTop)
+                    Text(COMPUTER_TITLE, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
+                }
+                Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.CenterEnd) {
+                    CapsuleButton("Close", onClose, if (wide) Modifier.fillMaxWidth() else Modifier.widthIn(min = 104.dp))
+                }
+            }
+        }
     }
 }
 
@@ -244,7 +284,7 @@ private fun TodayCard(card: Card, onOpen: (Lead) -> Unit, open: Set<Lead>, facts
 private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen: () -> Unit) {
     val pillBelow = LocalDensity.current.fontScale > 1.3f
     Surface(onOpen, Modifier.fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tasks Today", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 if (count != null) Text("$count", Modifier.semantics { contentDescription = "Tasks that need you today: $count" }, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
@@ -253,7 +293,6 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
                 rows == null -> Status(if (online) StatusKind.BAD else StatusKind.NONE, "Your tasks could not be read just now.")
                 rows.isEmpty() -> Status(StatusKind.OK, "No task needs you today.")
                 else -> for (row in rows) {
-                    HorizontalDivider(color = Look.Line, thickness = Look.LineWidth)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(row.title, style = MaterialTheme.typography.titleMedium)
@@ -264,7 +303,6 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
                     }
                 }
             }
-            HorizontalDivider(color = Look.Line, thickness = Look.LineWidth)
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) { Capsule("Open all tasks") }
         }
     }
@@ -318,7 +356,7 @@ fun ServerCockpitScreen(
         CockpitType {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CockpitHeader(Format.date(now.toLocalDate()), person, onAccount)
+                    CockpitHeader(null, now, person, onAccount)
                     Status(StatusKind.WAIT, "Reading your day from the server.")
                 }
             }

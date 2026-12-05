@@ -1,9 +1,24 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -113,10 +128,13 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
                 val cards = read.value.cards
                 if (cards.isEmpty()) Text("No figures are set up for you. Your admin chooses them on the web.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 if (noBrowser) Notice(StatusKind.WARN, NO_BROWSER)
-                for (card in cards) {
+                // K7 (the delta of 5 Dec): a figure of zero is not a row of its own; the zeros are one quiet line under the rows.
+                val zero = cards.filter { (figures[it.name] as? Part.Shown)?.value?.signum() == 0 }
+                for (card in cards - zero.toSet()) {
                     val lead = Cockpit.inApp(card)?.takeIf { it in open }
                     Figure(card, figures[card.name], lead) { if (lead != null) onLead(lead) else noBrowser = !server.openWeb(Cockpit.webPath(card)) }
                 }
+                Cockpit.zeroLine(zero.map { it.label })?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
                 val missing = read.value.notShown
                 if (missing > 0) {
                     Text(
@@ -130,9 +148,16 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
     }
 }
 
+/**
+ * One figure as a row (the delta of 5 Dec): a 44 dp tile with the card's own icon (the entries waiting for the
+ * engineer's check: an hourglass; those waiting for approval: a ticked sheet; incidents: a person; anything else: the
+ * Cockpit tiles), the bold count (20 sp), one line of words and a chevron. A row that opens a place of the app says
+ * "Opens Inbox." to the screen reader only: the chevron shows it on the screen; a row that opens the web keeps the
+ * words, since that is worth knowing before the tap. 64 dp or more, the whole row one tap.
+ */
 @Composable
 private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onOpen: () -> Unit) {
-    val (title, pill) = when (figure) {
+    val (count, pill) = when (figure) {
         null -> "Reading…" to null
         is Part.Shown -> Cockpit.shown(card, figure.value) to null
         is Part.Missing -> "Not read" to ((if (figure.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD) to "Not read")
@@ -145,5 +170,27 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
         else -> WEB_FOR_NOW
     }
-    RowCard(R.drawable.ic_cockpit, title, "${card.label}.$why $where", pill = pill, onClick = onOpen)
+    val words = "${card.label}.$why" + if (lead == null) " $where" else ""
+    val engineer = "engineer" in card.label.lowercase() || card.filters.any { (it as? List<*>)?.getOrNull(3) == "Pending Verification" }
+    val icon = when {
+        lead == Lead.INBOX && engineer -> R.drawable.ic_hourglass
+        lead == Lead.INBOX -> R.drawable.ic_fact_check
+        lead == Lead.PRESENCE -> R.drawable.ic_person
+        else -> R.drawable.ic_cockpit
+    }
+    val bold = MaterialTheme.typography.labelLarge.let { it.copy(fontSize = (it.fontSize.value + 2).sp, lineHeight = (it.lineHeight.value + 2).sp) }
+    Surface(
+        onOpen, Modifier.fillMaxWidth().heightIn(min = 64.dp).semantics { contentDescription = if (lead != null) "$count. $words $where" else "$count. $words" },
+        shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow,
+    ) {
+        Row(Modifier.padding(horizontal = Look.Gap, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(count, style = bold)
+                Text(words, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                if (pill != null) Pill(pill.first, pill.second)
+            }
+            Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, Modifier.size(24.dp), tint = Look.Muted)
+        }
+    }
 }

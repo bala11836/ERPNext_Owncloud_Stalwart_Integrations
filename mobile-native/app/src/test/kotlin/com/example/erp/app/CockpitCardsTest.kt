@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -178,8 +179,12 @@ class CockpitCardsTest {
         figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "0"))
         val led = CopyOnWriteArrayList<Lead>()
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.INBOX), onLead = { led += it }) } }
-        shown("Attendance waiting for approval. Opens Inbox.")
-        shown("Attendance waiting for the engineer. Opens Inbox.")
+        // The delta of 5 Dec: the chevron shows the row leads somewhere; "Opens Inbox" is for the screen reader; a zero is one quiet line.
+        shown("Attendance waiting for approval.")
+        absent("Attendance waiting for approval. Opens Inbox.")
+        compose.onNode(hasContentDescription("2. Attendance waiting for approval. Opens Inbox.")).assertExists()
+        shown("Nothing waiting for the engineer.")
+        absent("Attendance waiting for the engineer.")
         absent("₹")
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("2") and hasClickAction()).performClick()
@@ -194,7 +199,8 @@ class CockpitCardsTest {
         figures["Incidents open"] = Reply.Answer(200, fields = mapOf("value" to "3"))
         val led = CopyOnWriteArrayList<Lead>()
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.PRESENCE), onLead = { led += it }) } }
-        shown("Incidents open. Opens Away-day incidents.")
+        shown("Incidents open.")
+        compose.onNode(hasContentDescription("3. Incidents open. Opens Away-day incidents.")).assertExists()
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("3") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.PRESENCE), led.toList())

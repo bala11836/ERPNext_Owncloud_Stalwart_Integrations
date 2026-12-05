@@ -32,6 +32,9 @@ import java.math.BigDecimal
  * | K6  | in the app       | a Field Attendance Entry card leads to Inbox, where | any other document type: the web only                |
  * |     |                  | its entries are decided; a Presence Incident card  |                                                      |
  * |     |                  | to the Away-day incidents tool ([Approvals.lead])  |                                                      |
+ | K7  | a zero           | folded into one quiet line with the others that are | a figure above zero, or not read: its own row        |
+ *       |                  | zero: "Nothing waiting for the engineer." (its     |                                                      |
+ *       |                  | label from "waiting" on; else "<label>: 0.")       |                                                      |
  */
 
 /** One Number Card the server lists for the person. [args] are sent as they came, each as JSON. */
@@ -146,4 +149,14 @@ object Cockpit {
 
     /** K6: the place in the app a card's entries are decided, by its document type; null when the app has none. */
     fun inApp(card: NumberCard): Lead? = Approvals.lead(card.doctype)
+
+    /**
+     * K7: the cards whose figure is zero, as one quiet sentence (the delta of 5 Dec: a zero is not a row of its own, and
+     * not dropped either). "Attendance waiting for the engineer" reads "Nothing waiting for the engineer."; a label
+     * without "waiting" reads "<label>: 0.". Null when none is zero.
+     */
+    fun zeroLine(labels: List<String>): String? = labels.takeIf { it.isNotEmpty() }?.joinToString(" ") { label ->
+        val at = label.indexOf("waiting")
+        if (at >= 0) "Nothing ${label.substring(at)}." else "$label: 0."
+    }
 }

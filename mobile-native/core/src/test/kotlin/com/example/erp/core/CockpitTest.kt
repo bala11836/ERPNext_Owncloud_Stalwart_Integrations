@@ -107,4 +107,11 @@ class CockpitTest {
         for (type in listOf("Leave Application", "Field Face Capture", "Field Attendance Exception", "Payment Entry", "Employee")) assertNull(type, Cockpit.inApp(one(card("b", type))!!.cards.single()))
         assertNull(Cockpit.inApp(one(card("c", "Bad/Type"))!!.cards.single()))
     }
+
+    @Test
+    fun k7ZerosAreOneQuietLine() {
+        assertNull(Cockpit.zeroLine(emptyList()))
+        assertEquals("Nothing waiting for the engineer.", Cockpit.zeroLine(listOf("Attendance waiting for the engineer")))
+        assertEquals("Nothing waiting. Incidents open: 0.", Cockpit.zeroLine(listOf("Leave applications waiting", "Incidents open")))
+    }
 }

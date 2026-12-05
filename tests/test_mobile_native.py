@@ -713,8 +713,15 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('onComputer', frame)
         self.assertNotIn('onComputer', screen)
         self.assertIn('const val COMPUTER_LATER = "Sign in on a computer comes in a later build."', screen)
-        self.assertIn('Surface({ computer = true }, round.semantics { contentDescription = "Computer sign-in" }', screen)
-        self.assertIn('text = { Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },\n            confirmButton = { SmallAction("Close", { computer = false }) },', screen)
+        self.assertIn('const val COMPUTER_TITLE = "Computer sign-in"', screen)
+        self.assertIn('Surface({ computer = true }, round.semantics { contentDescription = COMPUTER_TITLE }', screen)
+        # The notice (the delta of 5 Dec): the heading, the sentence and one Close; it leads nowhere.
+        self.assertIn('if (computer) ComputerNotice { computer = false }', screen)
+        notice = screen.split('private fun ComputerNotice(')[1].split('\n}\n')[0]
+        self.assertIn('Text(COMPUTER_TITLE, Modifier.semantics { heading() }', notice)
+        self.assertIn('Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)', notice)
+        self.assertIn('CapsuleButton("Close", onClose,', notice)
+        self.assertNotRegex(notice, r'onOpen|goTo|openWeb|Lead\.')
         # The letters on the account button are the name the server gave at sign-in, never the user ID.
         self.assertIn('person = (now as? Door.In)?.person?.shownName,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         self.assertIn("val shownName: String? get() = employeeName.takeIf { it != user && '@' !in it }", (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8'))

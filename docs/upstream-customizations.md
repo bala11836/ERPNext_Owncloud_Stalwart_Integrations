@@ -1478,27 +1478,43 @@ configuration we write (`integrations/chat/configure.py`).
   already exists (it checks their own server's OpenID answer); only our people can start one. Our server talks to
   no other server, and call rooms have names nobody outside sees. The application-service mode above closes it.
 
-### CHAT-12 The outside rooms: threads, and reading what members wrote (P178)
+### CHAT-12 The outside rooms: threads, and reading what members wrote, edited and removed (P178)
 
 - **What and why:** the business system's bot (CHAT-4) also keeps one room per department for communication with
   outsiders and a front desk room. It posts an outsider's messages as a thread, and every minute reads what
   members wrote since its last run, to send a member's reply to the outsider. The chat server never calls the
-  business system. The bot's registration reserves the addresses `#outside-…` for it.
+  business system. The bot's registration reserves the addresses `#outside-…` for it. Second part (5 December
+  2026): the same reading also takes a member's edit and removal of their own message (changed or removed for the
+  outsider inside a window) and the line `!move <department>` typed in a thread; and the bot posts notes in the
+  thread about what the business system sent by itself.
 - **How:** `erpnext_drive_integrations/outside_chat/rooms.py`; `erpnext_drive_integrations/chat_rooms/matrix.py`
-  (`send`, `messages`, `position`, `creator`); `integrations/chat/configure.py` (`bridge`: the alias pattern).
+  (`send`, `messages` with the kinds of entry asked for, `position`, `creator`); `integrations/chat/configure.py`
+  (`bridge`: the alias pattern).
 - **Relies on (Synapse's client interface):** `GET /rooms/{room}/messages` with `dir=b&limit=1` answering a
   `start` mark for "now", and with `dir=f&from=<mark>` and a filter of types answering the messages after it and
   an `end` mark; a thread being a message with `m.relates_to` of `rel_type` `m.thread`; an edit carrying
   `m.new_content`; the room's first state entry (`m.room.create`) naming who made it as its `sender`; a repeated
   `PUT …/send/…/{key}` with the same key answering the same message; room rules with `invite`, `kick` and
   `state_default` at 100 keeping members from inviting.
+- **Relies on, second part:** the same `/messages` call with a filter of two types, `m.room.message` and
+  `m.room.redaction`; an edit being an `m.room.message` whose `m.relates_to` has `rel_type` `m.replace` and the
+  **first** message's ID (also for a second edit), with the new text in `m.new_content`; a removal being an
+  `m.room.redaction` that names the removed message in `redacts` (beside the content in older room versions,
+  inside it from room version 11; both are read); a member being able to remove only their own message (the
+  default `redact` level of 50, members at 0), though a removal by anyone but the writer is refused by us in any
+  case; a message whose text starts with `!` arriving as an ordinary text message in the thread; a notice
+  (`m.notice`) posted with `m.relates_to` of a thread showing in that thread.
 - **Made against:** Synapse 1.166.0. **Not tried on a server yet** (offline tests only, 5 December 2026).
 - **Upgrade:** **re-check:** **silent** if the marks or the filter change (members' replies would stop reaching
   outsiders, or be read twice: the log's chat-server ID stops a second sending); **silent** if a client stops
   sending replies as threads (the bot would answer "write inside a thread"); **loud** if the registration format
-  changes.
-- **Tests:** `tests/test_outside_chat.py`, `tests/test_chat_rooms.py` (the reserved address); live: a member's
-  reply in a thread reaches a test recipient; a person added by hand is removed at the next run.
+  changes; **silent** if removals stop being given with a type filter or change their shape (a member's deletion
+  would no longer remove the message for the outsider, and nobody would be told); **silent** if an edit stops
+  naming the first message (the bot would answer "that message was not sent to an outsider").
+- **Tests:** `tests/test_outside_chat.py`, `tests/test_outside_chat_second.py`, `tests/test_chat_rooms.py` (the
+  reserved address); live: a member's reply in a thread reaches a test recipient; a person added by hand is
+  removed at the next run; a member's edit and removal inside the window change the test recipient's chat, and
+  after it the bot answers in the thread; `!move` moves a thread and is not sent to the recipient.
 ### CHAT-13 The bot is asked who is in a room, and for the room's fixed address (P181, P73)
 
 - **What and why:** a file sent in chat is kept in Drive and opened only by the people in its room. The business
@@ -1538,7 +1554,8 @@ relies on behaviour only Telegram controls.
 
 - **What and why:** the company's bot for short communication with outsiders
   (`erpnext_drive_integrations/outside_chat/`). Telegram delivers the bot's updates to the business system and the
-  bot answers with `sendMessage`.
+  bot answers with `sendMessage`. Second part (5 December 2026): consent by inline buttons, a member's edit and
+  deletion passed on with `editMessageText` and `deleteMessage`, and a link to the bot in fallback mails.
 - **Relies on (Bot API, as documented on 5 December 2026):**
   - `setWebhook` with `secret_token`: Telegram then sends that value in the header
     `X-Telegram-Bot-Api-Secret-Token` with every call. This is the only proof that a call comes from Telegram.
@@ -1550,12 +1567,32 @@ relies on behaviour only Telegram controls.
     `allowed_updates` limiting what is delivered; an update is delivered again until it is answered 200.
   - the bot's token is part of the address of every call (`/bot<token>/<method>`), so the module never puts an
     address or a library's error text into a log.
+- **Relies on, second part** (written from what the Bot API documentation is known to say; it was not read
+  again on 5 December 2026 and nothing was tried against Telegram, so each point is to confirm on the test site):
+  - an inline button's `callback_data` (at most 64 bytes; ours is `consent:<record name>:<place>`) coming back
+    unchanged in `callback_query.data`, with `callback_query.from` (the account that pressed) and
+    `callback_query.message.message_id` (the message the button is on). A press counts only when that account is
+    the one the question was sent to and that message is the one it was sent in. `answerCallbackQuery` stops the
+    button's wait mark.
+  - `editMessageText` changing a message the bot sent in a private chat, at any age, with Telegram showing it as
+    edited; with `reply_markup` `{"inline_keyboard": []}` the buttons are removed. An edit that changes nothing is
+    answered 400 "message is not modified": we count that as done (the same edit sent again after a lost answer).
+  - `deleteMessage` removing a message the bot sent in a private chat for the outsider, for 48 hours after it was
+    sent (our window is at most 120 minutes). A message already gone is answered 400 "message to delete not
+    found": counted as done. These two descriptions are compared and never kept.
+  - `https://t.me/<bot's public name>` opening the bot (the link in a fallback mail; the name is in the site
+    config, `bot_username`).
 - **Not tried against Telegram yet** (offline tests only). To prove on the test site: the header and the contact
-  share on a real phone; what the bot is told when an outsider deletes a message (as far as known: nothing).
+  share on a real phone; what the bot is told when an outsider deletes a message (as far as known: nothing); a
+  press on a button and the message losing its buttons; an edit and a deletion as the outsider sees them; the two
+  descriptions above as Telegram words them today.
 - **Upgrade:** **re-check** when Telegram announces a Bot API change (there is no version we pin): **silent** if
   the contact share stops carrying the user id (every share would be refused: nobody could verify); **loud** if
-  the header changes (every call refused, and the admin alerted about wrong secrets).
-- **Tests:** `tests/test_outside_chat.py`.
+  the header changes (every call refused, and the admin alerted about wrong secrets); **silent** if the wording
+  of "message is not modified" or "message to delete not found" changes (a repeated edit or deletion would be
+  shown to the room as failed although it was done); **loud** if a press stops carrying the message it was on
+  (every press refused as "not available").
+- **Tests:** `tests/test_outside_chat.py`, `tests/test_outside_chat_second.py`.
 
 ## Insights
 

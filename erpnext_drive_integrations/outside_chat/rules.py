@@ -12,10 +12,23 @@ Frappe and without a network. `service.py`, `rooms.py` and `telegram.py` apply t
   gets a menu of only the allowed ones. Nothing is ever guessed from a name or from the text.
 * **The outside rooms.** One room per department that deals with outsiders and one front desk room. The members
   are the admin's list and nobody else; project staff are never members.
-* **Settings** (`SETTINGS`): every number has a default and a range, checked when it is saved.
+* **Settings** (`SETTINGS`, `TEXT_SETTINGS`): every number has a default and a range, the working days and the
+  sensitive words a default and a checked form; all checked when they are saved.
+
+The second part (5 December 2026), also here as rules without Frappe:
+* **Consent by button** (`consent_wording`, `consent_keyboard`, `consent_press`, `press_problem`): a question
+  about one record with two to four fixed answers. One answer only, by the verified account it was sent to, on
+  the message it was sent in, before its time ends. A record of consent, not a signature.
+* **Moving a thread** (`room_command`, `find_room`, `move_problem`): a member of the room types
+  `!move <department>` in the thread. Nothing that starts with `!` is ever sent to an outsider.
+* **A message from the business system** (`sensitive_word`, `web_link`, `room_copy_text`): a text with a word
+  of the admin's sensitive list is not sent; only a link is.
+* **Waiting at the front desk** (`working_minutes`): minutes counted inside the working hours of working days.
+* **A member's edit or deletion** (`change_problem`): by the writer only, inside the window.
 """
 import json
 import re
+from datetime import timedelta
 
 SETTINGS_DOCTYPE = 'Outside Chat Settings'
 ROOM = 'Outside Chat Room'
@@ -24,6 +37,7 @@ ROUTE = 'Outside Chat Route'
 CONTACT = 'Outside Chat Contact'
 THREAD = 'Outside Chat Thread'
 MESSAGE = 'Outside Chat Message'
+CONSENT = 'Outside Chat Consent'
 
 # The kinds of contact the admin routes: the business system's own party records.
 SUPPLIER, CUSTOMER = 'Supplier', 'Customer'
@@ -39,24 +53,44 @@ KIND_MESSAGE, KIND_SHARE, KIND_CHOICE, KIND_BOT = 'Message', 'Contact share', 'M
 # Kept for the second part (alerts from the business system's workflows, consent by button, moving a thread).
 KIND_ALERT, KIND_CONSENT_ASKED, KIND_CONSENT_ANSWER, KIND_MOVED = ('Alert', 'Consent request', 'Consent answer',
                                                                   'Thread moved')
+# A member's deletion inside the window: a row of its own, so the message it removed stays in the log.
+KIND_DELETED = 'Deleted for the outsider'
 KINDS = (KIND_MESSAGE, KIND_SHARE, KIND_CHOICE, KIND_BOT, KIND_ALERT, KIND_CONSENT_ASKED, KIND_CONSENT_ANSWER,
-         KIND_MOVED)
+         KIND_MOVED, KIND_DELETED)
 # What happened to it after it was saved: WAITING (to be passed on), DELIVERED, HELD (the outsider is choosing a
 # department), KEPT (saved only: nothing to pass on), FAILED.
 WAITING, DELIVERED, HELD, KEPT, FAILED = 'Waiting', 'Delivered', 'Waiting for a choice', 'Kept only', 'Not delivered'
 DELIVERIES = (WAITING, DELIVERED, HELD, KEPT, FAILED)
 # What the service may still write on a saved message; everything else is fixed for good.
-MESSAGE_SERVICE_FIELDS = ('delivery', 'tries', 'failure', 'delivered_at')
+MESSAGE_SERVICE_FIELDS = ('delivery', 'tries', 'failure', 'delivered_at', 'room_copy', 'fallback')
 # What a saved message says: fixed from the moment it is saved, for the service too.
 MESSAGE_FIXED_FIELDS = ('direction', 'kind', 'outsider', 'text', 'at', 'written_by', 'triggered_by',
                         'telegram_chat_id', 'telegram_update_id', 'telegram_date', 'reply_to', 'version', 'replaces',
-                        'edited_at', 'reference_doctype', 'reference_name', 'markup', 'callback_id')
+                        'edited_at', 'reference_doctype', 'reference_name', 'markup', 'callback_id', 'mail_to')
 # Written once (from empty), never changed afterwards.
 MESSAGE_ONCE_FIELDS = ('room', 'thread', 'matrix_event_id', 'telegram_message_id')
 
 # Where a message lands.
 LAND_REPLY, LAND_ONE, LAND_CHOSEN, LAND_MENU, LAND_FRONT, LAND_NOWHERE = ('reply', 'one', 'chosen', 'menu',
                                                                          'front_desk', 'nowhere')
+LAND_ASSIGNED = 'assigned'   # a member moved this person's thread there
+
+# A thread, and a consent.
+OPEN, MOVED = 'Open', 'Moved'
+ASKED, ANSWERED, EXPIRED, UNDELIVERED = 'Asked', 'Answered', 'Expired', 'Not delivered'
+CONSENT_STATES = (ASKED, ANSWERED, EXPIRED, UNDELIVERED)
+# What a saved consent says is fixed; these are written once, when it is answered or ends.
+CONSENT_FIXED_FIELDS = ('outsider', 'room', 'thread', 'reference_doctype', 'reference_name', 'wording', 'options',
+                        'asked_at', 'asked_by', 'expires_at')
+CONSENT_ONCE_FIELDS = ('request_message', 'answer', 'answered_at', 'answered_account', 'answered_number',
+                       'answer_message', 'closed_at')
+# Whether the department's room was told about a message the business system sent by itself.
+COPY_WAITING, COPY_POSTED, COPY_GIVEN_UP = 'Waiting', 'Posted', 'Not posted'
+COPY_GIVE_UP_HOURS = 24
+# What happened to the mail that stands in for a message Telegram did not deliver.
+MAIL_SENT, MAIL_NONE, MAIL_FAILED = 'Mail sent', 'No mail address', 'Mail failed'
+# Why a message of the business system did not go by Telegram at all.
+NOT_STARTED, SEVERAL_ACCOUNTS = 'not_started', 'several_accounts'
 
 # Why a listed member is taken out of a room by the service.
 LEFT, PROJECT_STAFF, DEPARTMENT_CHANGED = 'Left or disabled', 'Project staff', 'Department changed'
@@ -66,6 +100,7 @@ BODY_MAX = 256 * 1024     # an update larger than this is refused unread (a text
 LABEL_MAX = 60
 CHOICE = 'room:'          # the data a menu button carries: this word and the room's record name
 ALIAS = 'outside-'        # the chat address of an outside room: this word and the room's record name
+ROOM_TYPES = ('m.room.message', 'm.room.redaction')   # what is read from an outside room: messages and removals
 
 
 class OutsideChatError(ValueError):
@@ -95,8 +130,37 @@ SETTINGS = (
      'default': 91, 'low': 1, 'high': 999},
     {'key': 'pull_events_per_run', 'label': 'Room messages read in one run, per room',
      'default': 200, 'low': 50, 'high': 1000},
+    # ---- the second part ----
+    {'key': 'consent_expiry_hours', 'label': 'Hours a consent request can be answered',
+     'default': 72, 'low': 1, 'high': 720},
+    {'key': 'front_desk_wait_minutes', 'label': 'Working minutes a message may wait at the front desk',
+     'default': 30, 'low': 5, 'high': 480},
+    {'key': 'working_start_hour', 'label': 'Working hours start (hour of the day)',
+     'default': 9, 'low': 0, 'high': 23},
+    {'key': 'working_end_hour', 'label': 'Working hours end (hour of the day)',
+     'default': 18, 'low': 1, 'high': 24},
+    {'key': 'member_edit_minutes', 'label': 'Minutes a member may edit or delete a message sent to an outsider',
+     'default': 15, 'low': 1, 'high': 120},
+    {'key': 'move_messages_max', 'label': 'Most messages that may go along when a thread is moved',
+     'default': 10, 'low': 0, 'high': 50},
+    {'key': 'member_sends_per_hour', 'label': 'Messages one member may send from records in an hour',
+     'default': 30, 'low': 1, 'high': 600},
+    {'key': 'review_day_of_month', 'label': 'Day of the month the admin is reminded to review the member lists',
+     'default': 1, 'low': 1, 'high': 28},
 )
 SETTING = {s['key']: s for s in SETTINGS}
+
+DAYS = ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun')
+SENSITIVE_DEFAULT = ('salary', 'payslip', 'pay slip', 'bank account', 'account number', 'ifsc', 'aadhaar',
+                     'pan number', 'pan card', 'passport', 'password', 'otp')
+WORD_MIN, WORD_MAX, WORDS_MAX = 2, 40, 200
+# The settings that are not numbers: a default and a checked form each.
+TEXT_SETTINGS = (
+    {'key': 'working_days', 'label': 'Working days', 'default': 'Mon,Tue,Wed,Thu,Fri,Sat'},
+    {'key': 'sensitive_words', 'label': 'Words that are never sent in a bot message (only a link is)',
+     'default': ', '.join(SENSITIVE_DEFAULT)},
+)
+TEXT_SETTING = {s['key']: s for s in TEXT_SETTINGS}
 
 
 def checked_setting(key, value):
@@ -118,15 +182,65 @@ def checked_setting(key, value):
     return number
 
 
+def checked_days(value):
+    """The working days as `Mon,Tue,...` in the week's order; empty means the default. At least one day, each
+    one of Mon Tue Wed Thu Fri Sat Sun."""
+    spec = TEXT_SETTING['working_days']
+    if value is None or not str(value).strip():
+        return spec['default']
+    names = [part.strip().title()[:3] for part in re.split(r'[,;\s]+', str(value)) if part.strip()]
+    if not names or any(name not in DAYS for name in names):
+        raise ValueError(f"{spec['label']}: one or more of {', '.join(DAYS)}, separated by commas.")
+    return ','.join(day for day in DAYS if day in names)
+
+
+def checked_words(value):
+    """The sensitive words as `word, word`; empty means the default list, so the list can never be emptied.
+    1 to 200 words or short phrases of 2 to 40 characters, separated by commas or new lines."""
+    spec = TEXT_SETTING['sensitive_words']
+    if value is None or not str(value).strip():
+        return spec['default']
+    words = []
+    for part in re.split(r'[,;\n]+', clean_text(value, 20000)):
+        word = re.sub(r'\s+', ' ', part).strip().lower()
+        if word and word not in words:
+            words.append(word)
+    if not words or len(words) > WORDS_MAX or any(not WORD_MIN <= len(word) <= WORD_MAX for word in words):
+        raise ValueError(f"{spec['label']}: 1 to {WORDS_MAX} words or short phrases of {WORD_MIN} to {WORD_MAX} "
+                         'characters, separated by commas.')
+    return ', '.join(words)
+
+
+TEXT_CHECKS = {'working_days': checked_days, 'sensitive_words': checked_words}
+
+
 def settings_from(values):
-    """Every setting from a stored record (a dict or None); a stored value out of range falls back to the default."""
+    """Every setting from a stored record (a dict or None); a stored value out of range falls back to the default.
+    Working hours that do not end after they start fall back to the default hours."""
     out = {}
     for key, spec in SETTING.items():
         try:
             out[key] = checked_setting(key, (values or {}).get(key))
         except ValueError:
             out[key] = spec['default']
+    for key, spec in TEXT_SETTING.items():
+        try:
+            out[key] = TEXT_CHECKS[key]((values or {}).get(key))
+        except ValueError:
+            out[key] = spec['default']
+    if out['working_end_hour'] <= out['working_start_hour']:
+        out['working_start_hour'] = SETTING['working_start_hour']['default']
+        out['working_end_hour'] = SETTING['working_end_hour']['default']
     return out
+
+
+def working_days(value):
+    """The checked working days as the numbers Python gives the days of the week (Monday is 0)."""
+    return {DAYS.index(name) for name in str(value or '').split(',') if name in DAYS}
+
+
+def sensitive_words(value):
+    return [word.strip() for word in str(value or '').split(',') if word.strip()]
 
 
 # ---------- the bot's words (the wording is agreed in the second part; one place until then) ----------
@@ -152,7 +266,67 @@ EDITED = 'Edited: {text}'
 # Said in the outside room by the bot, to the members.
 NOT_IN_THREAD = ('Not sent to anyone: write inside an outsider\'s thread. Internal discussion belongs in the '
                  'internal room.')
-EDIT_NOT_SENT = 'Your edit was not sent to the outsider (edits are not passed on yet). Send a correction instead.'
+ONLY_TEXT_EDIT = 'Your edit was not sent: only text can be sent to an outsider. The outsider keeps the first version.'
+# A member's edit or deletion that changes nothing for the outsider, by its refusal code.
+CHANGE_REFUSED = {
+    'edit_nothing': 'Nothing changed for the outsider: that message was not sent to an outsider.',
+    'edit_not_writer': 'Nothing changed for the outsider: only the person who wrote a message can edit or delete it.',
+    'edit_already_deleted': 'Nothing changed: that message was already deleted for the outsider.',
+    'edit_window_passed': ('Nothing changed for the outsider: more than {minutes} minutes have passed since the '
+                           'message was sent. Send a correction instead.'),
+}
+DELETED_DONE = 'Deleted for the outsider. The company\'s record keeps the message and who deleted it.'
+DELETE_FAILED = 'Not deleted on Telegram ({reason}). The outsider still has the message. Send a correction instead.'
+EDIT_FAILED = 'The edit did not reach Telegram ({reason}). The outsider keeps the earlier version. Send a correction.'
+DELETED_TEXT = '[deleted for the outsider]'
+# Moving a thread (typed by a member in the thread; never sent to the outsider).
+MOVE_HELP = 'To move this thread, type: !move <department>  (add +3 to take the outsider\'s last 3 messages along).'
+COMMAND_UNKNOWN = 'Not sent to anyone: a line that starts with "!" is a command to the bot, and this one is not known. ' + MOVE_HELP
+MOVED_TOLD = 'Your conversation with {old} has been passed on to {new}. {new} will answer you here.'
+MOVED_AWAY = ('Moved to {new} by {who}. This thread is closed here: what is typed in it is no longer sent to the '
+              'outsider.')
+MOVED_ALONG = '[Passed on from {old}] {text}'
+THREAD_CLOSED = 'Not sent: this thread was moved to another department and is closed here.'
+MOVE_REFUSED = {
+    'move_not_member': 'Not moved: only a member of the room where the thread is can move it.',
+    'move_thread_closed': 'Not moved: this thread was already moved away and is closed here.',
+    'move_unknown_room': 'Not moved: there is no outside room with that name. The rooms are: {rooms}.',
+    'move_same_room': 'Not moved: the thread is already in that room.',
+    'move_not_allowed': ('Not moved: this kind of contact may not reach that department (the admin\'s list, Outside '
+                         'Chat Route). The rooms this contact may reach are: {rooms}.'),
+    'move_count_invalid': 'Not moved: at most {limit} messages can go along.',
+}
+# Consent by button.
+YES_NO = ('Yes', 'No')
+CONSENT_NOTE = 'Your answer with the buttons below is kept as a record of your consent. It is not a signature.'
+CONSENT_SHOWN = 'Your answer: {answer}. Kept as a record of your consent; it is not a signature.'
+CONSENT_EXPIRED_SHOWN = 'This request was not answered in time and has ended. No answer is recorded.'
+CONSENT_UNDELIVERED = 'not delivered'
+CONSENT_ANSWERED = '[Consent answered with the button "{answer}"{about}. A record of consent, not a signature.]'
+PRESS_REFUSED = {
+    'consent_not_yours': 'That button is not available.',
+    'consent_not_verified': ASK_NUMBER,
+    'consent_answered': 'Your answer is already recorded. It cannot be changed here; write to us if it was a mistake.',
+    'consent_expired': 'This request has ended and can no longer be answered. Write to us if you still want to answer.',
+}
+# A message the business system sends by itself.
+LINK_ONLY = 'We have a message for you. For your safety it is not sent here. Open it on our secure page: {link}'
+MAIL_SUBJECT = 'A message from {label}'
+MAIL_BOT_LINK = 'To get such messages on Telegram, open our bot, press Start and share your own number: {link}'
+MAIL_CONSENT = 'This question can be answered only in our Telegram bot. Tell us when you have started the bot.'
+SENSITIVE_REFUSED = ('Not sent: the text holds "{word}", which is on the list of words that are never sent in a '
+                     'bot message. Give the link to a secure page instead.')
+COPY_ALERT = 'Sent by the bot{by}{about}: "{text}"'
+COPY_CONSENT = 'Consent asked by the bot{by}{about}: "{text}"'
+COPY_EXPIRED = 'The consent request{about} ended without an answer.'
+COPY_MOVED = 'Moved here{by}. The outsider was told: "{text}"'
+COPY_OUTCOME = {
+    'delivered': 'Delivered on Telegram.',
+    MAIL_SENT: 'Not delivered on Telegram ({reason}). Sent by mail instead.',
+    MAIL_NONE: 'Not delivered on Telegram ({reason}), and the record has no mail address: reach the person another way.',
+    MAIL_FAILED: 'Not delivered on Telegram ({reason}), and the mail could not be sent: reach the person another way.',
+    None: 'Not delivered on Telegram ({reason}).',
+}
 ONLY_TEXT_OUT = 'Not sent: only text can be sent to an outsider for now.'
 TOO_LONG = 'Not sent: the message is longer than {limit} characters. Send it in parts.'
 NOT_A_MEMBER = 'Not sent: the writer is not on this room\'s member list. The admin has been told.'
@@ -160,7 +334,9 @@ NOT_DELIVERED = 'Not delivered on Telegram ({reason}). The outsider has not rece
 REASONS = {'telegram_blocked': 'the person has blocked or not started the bot',
            'telegram_unreachable': 'Telegram could not be reached',
            'not_test_recipient': 'this test site sends only to enrolled test recipients',
-           'not_configured': 'the bot is not set up'}
+           'not_configured': 'the bot is not set up',
+           NOT_STARTED: 'the person has not verified a number with the bot',
+           SEVERAL_ACCOUNTS: 'several Telegram accounts are verified for this record'}
 ROOM_TOPIC = ('OUTSIDE ROOM. Everything typed in a thread here is sent to the outsider, under the department\'s '
               'name. Discuss internally in the internal room. Messages are kept by the company.')
 ROOM_NAME = '{label} (outside)'
@@ -352,18 +528,25 @@ def front_desk(rooms):
     return found[0] if len(found) == 1 else None
 
 
-def landing(reply_room, state, allowed, chosen, desk):
+def landing(reply_room, state, allowed, chosen, desk, assigned=None):
     """Where one message of a verified outsider goes: (how, room record name or None).
 
     1. A reply to one of our messages (an alert about a record, a department's answer) goes to the department
-       that sent it, when that room is still on.
-    2. Anything but a clean match (no match, a duplicate, a number another account verified) goes to the front
+       that sent it, when that room is still on and the thread there was not moved away.
+    2. A person whose thread a member moved (`assigned`) goes to the room they were moved to: always when the
+       business system does not know them as one clean match or has no department for them (the front desk
+       assigned one), and otherwise only while that room is one their kind of contact may reach, or the front
        desk.
-    3. A match with one allowed department goes there; with several, to the one chosen from the menu while that
+    3. Anything but a clean match (no match, a duplicate, a number another account verified) goes to the front
+       desk.
+    4. A match with one allowed department goes there; with several, to the one chosen from the menu while that
        choice lasts, else the menu is shown; with none, to the front desk.
-    4. Without a front desk room the message lands nowhere and the admin is told."""
+    5. Without a front desk room the message lands nowhere and the admin is told."""
     if reply_room:
         return LAND_REPLY, reply_room
+    if assigned and (state != MATCHED or not allowed or assigned in {room['name'] for room in allowed}
+                     or (desk and assigned == desk['name'])):
+        return LAND_ASSIGNED, assigned
     fallback = (LAND_FRONT, desk['name']) if desk else (LAND_NOWHERE, None)
     if state != MATCHED or not allowed:
         return fallback
@@ -431,23 +614,35 @@ def wanted_members(rows, people):
 
 
 def room_event(event, bot_user):
-    """One room message as the service uses it, or None for what is not a person's message. `how`: 'thread' (a
-    message in a thread), 'edit', 'loose' (outside any thread)."""
-    if not isinstance(event, dict) or event.get('type') != 'm.room.message' or event.get('sender') == bot_user:
+    """One room entry as the service uses it, or None for what is not a person's doing. `how`: 'thread' (a
+    message in a thread), 'edit' (`root` is the message it changes, `text` the new text), 'delete' (a removal;
+    `root` is the message removed), 'loose' (outside any thread)."""
+    if not isinstance(event, dict) or event.get('type') not in ROOM_TYPES or event.get('sender') == bot_user:
         return None
     content = event.get('content') if isinstance(event.get('content'), dict) else {}
-    if not content or not event.get('event_id') or not event.get('sender'):
+    if not event.get('event_id') or not event.get('sender'):
+        return None
+    if event['type'] == 'm.room.redaction':
+        # Older rooms name the removed message beside the content, newer ones inside it.
+        target = event.get('redacts') or content.get('redacts')
+        if not isinstance(target, str) or not target:
+            return None
+        return {'event_id': str(event['event_id']), 'sender': str(event['sender']), 'how': 'delete', 'root': target,
+                'text_message': False, 'text': ''}
+    if not content:
         return None   # a removed message has no content left
     relation = content.get('m.relates_to') if isinstance(content.get('m.relates_to'), dict) else {}
-    how, root = 'loose', None
+    how, root, said = 'loose', None, content
     if relation.get('rel_type') == 'm.replace' or 'm.new_content' in content:
         how = 'edit'
         root = relation.get('event_id')
+        if isinstance(content.get('m.new_content'), dict):
+            said = content['m.new_content']
     elif relation.get('rel_type') == 'm.thread' and relation.get('event_id'):
         how, root = 'thread', relation['event_id']
     return {'event_id': str(event['event_id']), 'sender': str(event['sender']), 'how': how, 'root': root,
-            'text_message': content.get('msgtype') in ('m.text', 'm.emote', 'm.notice'),
-            'text': clean_text(content.get('body'))}
+            'text_message': said.get('msgtype') in ('m.text', 'm.emote', 'm.notice'),
+            'text': clean_text(said.get('body'))}
 
 
 def thread_content(text, root):
@@ -461,3 +656,201 @@ def chat_name_of(user_id, server):
     """The chat name of a person of our own chat server, from their chat address; None for anyone else."""
     found = re.fullmatch(r'@([^:]+):(.+)', str(user_id or ''))
     return found.group(1) if found and found.group(2) == server else None
+
+
+# ---------- a member's edit or deletion of their own message (second part) ----------
+
+def change_problem(found, own, deleted, minutes, window):
+    """Why a member's edit or deletion changes nothing for the outsider, as a refusal code, or None.
+    `found`: the message is one a member sent to an outsider; `own`: the person changing it wrote it; `deleted`:
+    it was already deleted for the outsider; `minutes`: since the business system accepted the message."""
+    if not found:
+        return 'edit_nothing'
+    if not own:
+        return 'edit_not_writer'
+    if deleted:
+        return 'edit_already_deleted'
+    if minutes > window:
+        return 'edit_window_passed'
+    return None
+
+
+# ---------- moving a thread (second part) ----------
+
+def room_command(text):
+    """What a member's line that starts with `!` asks of the bot, or None for an ordinary message. Such a line is
+    never sent to an outsider: an unknown one answers `{'command': None}`.
+    `!move <department>` moves the thread; `+N` at the end takes the outsider's last N messages along."""
+    line = str(text or '').strip()
+    if not line.startswith('!'):
+        return None
+    found = re.fullmatch(r'!move\s+(.+?)(?:\s+\+\s*(\d{1,3}))?', line, re.I | re.S)
+    if not found:
+        return {'command': None}
+    return {'command': 'move', 'target': re.sub(r'\s+', ' ', found.group(1)).strip(), 'take': int(found.group(2) or 0)}
+
+
+def find_room(target, rooms):
+    """The one enabled outside room a member named, by the name the outsider sees or by its record name, in any
+    case; None when no room or more than one fits."""
+    wanted = re.sub(r'\s+', ' ', str(target or '')).strip().lower()
+    found = [room for room in rooms if room.get('enabled')
+             and wanted in (str(room['label']).lower(), str(room['name']).lower())]
+    return found[0] if wanted and len(found) == 1 else None
+
+
+def move_problem(member, state, source, target, kinds, allowed, take, take_max):
+    """Why a thread is not moved, as a refusal code, or None. `member`: the mover is on the list of the room where
+    the thread is; `state`: the thread's; `target`: the room named (or None); `kinds`: the kinds of contact the
+    business system knows this outsider as; `allowed`: the record names of the rooms those kinds may reach.
+
+    A person the business system does not know has no kind: the member who moves them (the front desk assigning
+    a department) decides. A known contact goes only where the admin's routes let their kind go. Anyone may be
+    sent to the front desk."""
+    if not member:
+        return 'move_not_member'
+    if state != OPEN:
+        return 'move_thread_closed'
+    if not target:
+        return 'move_unknown_room'
+    if target['name'] == source:
+        return 'move_same_room'
+    if kinds and not target.get('front_desk') and target['name'] not in allowed:
+        return 'move_not_allowed'
+    if not 0 <= take <= take_max:
+        return 'move_count_invalid'
+    return None
+
+
+# ---------- consent by button (second part) ----------
+
+CONSENT_DATA = 'consent:'    # the data a consent button carries: this word, the consent's record name, the answer's place
+OPTIONS_MIN, OPTIONS_MAX, OPTION_MAX = 2, 4, 30
+NO_BUTTONS = {'inline_keyboard': []}
+
+
+def consent_options(options):
+    """The fixed answers of one consent: 2 to 4 different one-line labels of 1 to 30 characters."""
+    values = list(options) if isinstance(options, (list, tuple)) else []
+    labels = [re.sub(r'\s+', ' ', clean_text(value)).strip() for value in values if isinstance(value, str)]
+    if (len(labels) != len(values) or not OPTIONS_MIN <= len(labels) <= OPTIONS_MAX
+            or any(not 1 <= len(text) <= OPTION_MAX for text in labels)
+            or len({text.lower() for text in labels}) != len(labels)):
+        raise OutsideChatError(f'A consent has {OPTIONS_MIN} to {OPTIONS_MAX} different answers of 1 to '
+                               f'{OPTION_MAX} characters.', 'consent_options_invalid')
+    return labels
+
+
+def consent_wording(room_label, question, limit):
+    """The exact text an outsider is asked: the department's name, the question, and that the answer is a record
+    of consent and not a signature. This text is what is kept with the answer."""
+    return outgoing(room_label, question, limit - len(CONSENT_NOTE) - 2) + '\n\n' + CONSENT_NOTE
+
+
+def consent_keyboard(name, labels):
+    """One button per answer; each carries the consent's record name and the answer's place, nothing else."""
+    return {'inline_keyboard': [[{'text': text, 'callback_data': f'{CONSENT_DATA}{name}:{place}'}]
+                                for place, text in enumerate(labels)]}
+
+
+def consent_press(data):
+    """(consent record name, the answer's place) from a button's data, or None when it is not a consent button."""
+    found = re.fullmatch(r'consent:([A-Za-z0-9_-]{1,40}):(\d)', str(data or ''))
+    return (found.group(1), int(found.group(2))) if found else None
+
+
+def press_problem(found, own, same_message, place_ok, verified, state, late):
+    """Why a press on a consent button records nothing, as a refusal code, or None.
+
+    The press counts only when the consent exists, was sent to this very account, is pressed on the message it
+    was sent in, and names one of its answers (`consent_not_yours`, the one answer for all four, so nothing is
+    told about someone else's consent); when the account has verified its own number; when no answer is recorded
+    yet (one answer only); and while its time lasts."""
+    if not (found and own and same_message and place_ok):
+        return 'consent_not_yours'
+    if not verified:
+        return 'consent_not_verified'
+    if state == ANSWERED:
+        return 'consent_answered'
+    if state != ASKED or late:
+        return 'consent_expired'
+    return None
+
+
+# ---------- a message the business system sends by itself (second part) ----------
+
+def sensitive_word(text, words):
+    """The first word or phrase of the admin's list found in the text as a whole word, in any case; else None."""
+    for word in words:
+        parts = [re.escape(part) for part in str(word).split()]
+        if parts and re.search(r'(?<!\w)' + r'\s+'.join(parts) + r'(?!\w)', str(text or ''), re.I):
+            return word
+    return None
+
+
+def web_link(value):
+    """A link as it may be sent: https, no spaces, at most 500 characters; else None."""
+    text = str(value or '').strip()
+    return text if re.fullmatch(r'https://[^\s<>"\']{4,492}', text) else None
+
+
+def mail_address(value):
+    """One mail address in a plain form, or None."""
+    text = str(value or '').strip()
+    return text if re.fullmatch(r'[^@\s<>,;"\']{1,64}@[A-Za-z0-9.-]{1,180}\.[A-Za-z]{2,24}', text) else None
+
+
+def about(reference_doctype, reference_name):
+    return f' about {reference_doctype} {reference_name}' if reference_doctype and reference_name else ''
+
+
+def room_copy_text(kind, version, text, by, reference, delivered, failure, fallback):
+    """What the department's room is told about a message the business system sent by itself: what was sent,
+    whose action sent it, about which record, and whether it arrived. The members see it; the outsider never
+    does."""
+    who = f' for {by}' if by else ''
+    if kind == KIND_MOVED:
+        said = COPY_MOVED.format(by=f' by {by}' if by else '', text=text)
+    elif kind == KIND_CONSENT_ASKED and int(version or 1) > 1:
+        return COPY_EXPIRED.format(about=reference)
+    elif kind == KIND_CONSENT_ASKED:
+        said = COPY_CONSENT.format(by=who, about=reference, text=text)
+    else:
+        said = COPY_ALERT.format(by=who, about=reference, text=text)
+    reason = REASONS.get(failure, 'Telegram refused it')
+    outcome = COPY_OUTCOME['delivered'] if delivered else COPY_OUTCOME.get(fallback, COPY_OUTCOME[None])
+    return said + '\n' + outcome.format(reason=reason)
+
+
+def mail_body(text, bot_link, consent):
+    """The lines of the mail that stands in for a message Telegram did not deliver."""
+    lines = [text]
+    if consent:
+        lines.append(MAIL_CONSENT)
+    if bot_link:
+        lines.append(MAIL_BOT_LINK.format(link=bot_link))
+    return lines
+
+
+# ---------- waiting at the front desk (second part) ----------
+
+WAIT_DAYS_MAX = 62
+
+
+def working_minutes(start, end, first_hour, last_hour, days):
+    """The whole minutes between two moments that fall inside working hours (`first_hour` to `last_hour` of each
+    day whose weekday number, Monday 0, is in `days`). Nights, and days that are not working days, do not count."""
+    if end <= start or last_hour <= first_hour or not days:
+        return 0
+    seconds = 0
+    day = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    for _ in range(WAIT_DAYS_MAX):
+        if day > end:
+            break
+        if day.weekday() in days:
+            opens, closes = day + timedelta(hours=first_hour), day + timedelta(hours=last_hour)
+            a, b = max(start, opens), min(end, closes)
+            if b > a:
+                seconds += (b - a).total_seconds()
+        day += timedelta(days=1)
+    return int(seconds // 60)

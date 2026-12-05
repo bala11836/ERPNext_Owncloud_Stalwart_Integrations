@@ -4,6 +4,8 @@ Accepted only with the secret we gave Telegram when the address was registered, 
 `X-Telegram-Bot-Api-Secret-Token` and compared in constant time, before the body is read. The body is never stored
 as it came and never logged; what goes wrong after the secret check is logged as a fixed text with the error's
 type only. Refusals are answered without raising, so what the request wrote (a count, an alert) is kept.
+
+Second part: `send_from_record`, for a signed-in member of a department's outside room, in the Desk.
 """
 import json
 
@@ -58,3 +60,14 @@ def telegram():
         frappe.db.rollback(save_point='outside_chat_update')
         frappe.log_error(title='Outside chat: an update could not be saved', message=type(error).__name__)
         return _refuse(500, 'failed')
+
+
+@frappe.whitelist(methods=['POST'])
+def send_from_record(reference_doctype, reference_name, party_type, party, text, room, link=None, number=None):
+    """A member of a department's outside room sends one short message about a record to its supplier or
+    customer, from the Desk. Through the bot when the person has verified a number, else by mail with the bot's
+    link; a sensitive text is refused unless a link to a secure page is given, and then only the link is sent.
+    Refusals: `not_available`, `not_a_member`, `record_needed`, `record_not_permitted`, `rate_limited`,
+    `room_unknown`, `party_unknown`, `sensitive_text`, `link_invalid`, `text_empty`, `text_too_long`."""
+    return service.send_from_record(reference_doctype, reference_name, party_type, party, text, room, link=link,
+                                    number=number)

@@ -4,7 +4,7 @@
  "module": "Outside Chat",
  "engine": "InnoDB",
  "creation": "2026-12-05 22:00:00.000000",
- "modified": "2026-12-05 22:00:00.000000",
+ "modified": "2026-12-05 23:30:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "autoname": "hash",
@@ -14,7 +14,7 @@
  "states": [],
  "title_field": "outsider",
  "show_title_field_in_link": 1,
- "description": "The record of outside communication (P178): every message received from and sent to an outsider through the company bot, saved on arrival. Nobody can edit or delete it, in the Desk or by import; the service writes a row once and afterwards only marks whether it was passed on. An outsider's edit is a new row that names the one it replaces, so both versions stay.",
+ "description": "The record of outside communication (P178): every message received from and sent to an outsider through the company bot, saved on arrival. Nobody can edit or delete it, in the Desk or by import; the service writes a row once and afterwards only marks whether it was passed on. An edit (an outsider's, or a member's inside the window) is a new row that names the one it replaces, so both versions stay; a member's deletion is a row of its own with who deleted.",
  "field_order": [
   "direction",
   "kind",
@@ -29,6 +29,8 @@
   "delivered_at",
   "tries",
   "failure",
+  "fallback",
+  "room_copy",
   "text_section",
   "text",
   "version",
@@ -37,6 +39,7 @@
   "record_section",
   "reference_doctype",
   "reference_name",
+  "mail_to",
   "ids_section",
   "telegram_chat_id",
   "telegram_message_id",
@@ -61,7 +64,7 @@
    "fieldname": "kind",
    "fieldtype": "Select",
    "label": "Kind",
-   "options": "Message\nContact share\nMenu choice\nBot\nAlert\nConsent request\nConsent answer\nThread moved",
+   "options": "Message\nContact share\nMenu choice\nBot\nAlert\nConsent request\nConsent answer\nThread moved\nDeleted for the outsider",
    "in_standard_filter": 1,
    "read_only": 1
   },
@@ -98,7 +101,7 @@
    "label": "Written by (inside only)",
    "options": "User",
    "in_standard_filter": 1,
-   "description": "The employee who wrote a message to the outsider. The outsider never sees it.",
+   "description": "The employee who wrote, edited, deleted or moved. The outsider never sees it.",
    "read_only": 1
   },
   {
@@ -149,6 +152,22 @@
    "read_only": 1
   },
   {
+   "fieldname": "fallback",
+   "fieldtype": "Data",
+   "label": "Mail instead",
+   "description": "For a message of the business system that Telegram did not deliver: Mail sent, No mail address, or Mail failed.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "room_copy",
+   "fieldtype": "Select",
+   "label": "Room told",
+   "options": "\nWaiting\nPosted\nNot posted",
+   "search_index": 1,
+   "description": "Whether the department's room was told about a message the business system sent by itself.",
+   "read_only": 1
+  },
+  {
    "fieldname": "text_section",
    "fieldtype": "Section Break",
    "label": "What was said"
@@ -164,7 +183,7 @@
    "fieldtype": "Int",
    "label": "Version",
    "default": "1",
-   "description": "1 as first sent; an outsider's edit is a new row with the next number.",
+   "description": "1 as first sent; an edit (the outsider's, or a member's inside the window) is a new row with the next number.",
    "read_only": 1
   },
   {
@@ -198,6 +217,13 @@
    "fieldtype": "Dynamic Link",
    "label": "Record",
    "options": "reference_doctype",
+   "read_only": 1
+  },
+  {
+   "fieldname": "mail_to",
+   "fieldtype": "Data",
+   "label": "Mail address for the fallback",
+   "description": "Where the text goes by mail when Telegram does not deliver it.",
    "read_only": 1
   },
   {

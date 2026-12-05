@@ -37,7 +37,7 @@ fake.whitelist = lambda **_: (lambda f: f)
 fake._ = lambda s: s
 for _name in ('ValidationError', 'AuthenticationError', 'PermissionError', 'DoesNotExistError'):
     setattr(fake, _name, type(_name, (Exception,), {}))
-LOGGED, JOBS, COMMITS, ALERTS, READS = [], [], [], [], []
+LOGGED, JOBS, COMMITS, ALERTS, READS, MAILS, MAIL_FAILS = [], [], [], [], [], [], []
 TABLES, SINGLES = {}, {}
 NOW = [datetime(2026, 12, 5, 10, 0, 0)]
 COUNTER = [0]
@@ -50,6 +50,17 @@ def throw(message, exc=None):
 
 fake.throw = throw
 fake.log_error = lambda *a, **k: LOGGED.append((a, k))
+
+
+def sendmail(recipients=None, subject=None, message=None, **_):
+    """The business system's mail queue (second part: the fallback when Telegram does not deliver)."""
+    if MAIL_FAILS:
+        raise RuntimeError(f'mail to {recipients} failed: {message}')   # as a mail library would say it
+    MAILS.append({'to': list(recipients), 'subject': subject, 'message': message})
+
+
+fake.sendmail = sendmail
+fake.has_permission = lambda doctype, ptype='read', doc=None: not str(doc or '').startswith('SECRET')
 utils = types.ModuleType('frappe.utils')
 utils.now_datetime = lambda: NOW[0]
 utils.get_datetime = lambda value: value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
@@ -109,8 +120,12 @@ def _match(row, filters):
     for key, want in (filters or {}).items():
         have = row.get(key)
         if isinstance(want, (list, tuple)):
-            assert want[0] == 'in', want
-            if have not in want[1]:
+            assert want[0] in ('in', 'is'), want
+            if want[0] == 'is':
+                assert want[1] in ('set', 'not set'), want
+                if (have not in (None, '')) != (want[1] == 'set'):
+                    return False
+            elif have not in want[1]:
                 return False
         elif have != want:
             return False
@@ -148,6 +163,9 @@ class DB:
 
     def get_single_value(self, doctype, key):
         return SINGLES.get(doctype, {}).get(key)
+
+    def set_single_value(self, doctype, key, value):
+        SINGLES.setdefault(doctype, {})[key] = value
 
     def savepoint(self, name):
         pass
@@ -271,6 +289,7 @@ from erpnext_drive_integrations.admin_alerts import api as inbox  # noqa: E402
 from erpnext_drive_integrations.chat_rooms import sync as chat_sync  # noqa: E402
 from erpnext_drive_integrations.chat_rooms.matrix import Bot  # noqa: E402
 from erpnext_drive_integrations.outside_chat import api, rooms, rules, service, telegram  # noqa: E402
+from erpnext_drive_integrations.outside_chat.doctype.outside_chat_consent import outside_chat_consent  # noqa: E402
 from erpnext_drive_integrations.outside_chat.doctype.outside_chat_contact import outside_chat_contact  # noqa: E402
 from erpnext_drive_integrations.outside_chat.doctype.outside_chat_member import outside_chat_member  # noqa: E402
 from erpnext_drive_integrations.outside_chat.doctype.outside_chat_message import outside_chat_message  # noqa: E402
@@ -284,7 +303,8 @@ CONTROLLERS.update({
     rules.ROOM: outside_chat_room.OutsideChatRoom, rules.MEMBER: outside_chat_member.OutsideChatMember,
     rules.ROUTE: outside_chat_route.OutsideChatRoute, rules.CONTACT: outside_chat_contact.OutsideChatContact,
     rules.THREAD: outside_chat_thread.OutsideChatThread, rules.MESSAGE: outside_chat_message.OutsideChatMessage,
-    rules.SETTINGS_DOCTYPE: outside_chat_settings.OutsideChatSettings})
+    rules.SETTINGS_DOCTYPE: outside_chat_settings.OutsideChatSettings,
+    rules.CONSENT: outside_chat_consent.OutsideChatConsent})
 
 # Made-up values in the form the real ones have. They must never appear anywhere but in the call to Telegram.
 TOKEN = '123456789:' + 'Abc-def_GHI' * 3 + 'xy'
@@ -335,6 +355,17 @@ class ChatServer:
         """A person writes in a room with their own chat app."""
         self.count += 1
         event = {'type': 'm.room.message', 'sender': sender, 'event_id': '$m%d' % self.count, 'content': content}
+        self.rooms[room_id]['events'].append(event)
+        return event['event_id']
+
+    def redact(self, room_id, sender, target):
+        """A person removes a message in a room with their own chat app. The chat server empties the message."""
+        self.count += 1
+        event = {'type': 'm.room.redaction', 'sender': sender, 'event_id': '$x%d' % self.count, 'redacts': target,
+                 'content': {'redacts': target}}
+        for other in self.rooms[room_id]['events']:
+            if other['event_id'] == target:
+                other['content'] = {}
         self.rooms[room_id]['events'].append(event)
         return event['event_id']
 
@@ -392,10 +423,11 @@ class ChatServer:
         if rest == 'messages':
             if query['dir'] == 'b':
                 return ok({'start': str(len(room['events'])), 'chunk': room['events'][-1:]})
-            assert json.loads(query['filter']) == {'types': ['m.room.message']}
+            types = json.loads(query['filter'])['types']
+            assert types == ['m.room.message', 'm.room.redaction'], 'messages, their edits, and removals are read'
             start = int(query['from'])
             chunk = room['events'][start:start + int(query['limit'])]
-            return ok({'chunk': [{k: v for k, v in e.items() if k != 'key'} for e in chunk],
+            return ok({'chunk': [{k: v for k, v in e.items() if k != 'key'} for e in chunk if e['type'] in types],
                        'end': str(start + len(chunk))})
         return 404, b'{}'
 
@@ -434,6 +466,7 @@ def by_hand(values):
 
 def setup():
     TABLES.clear(), SINGLES.clear(), LOGGED.clear(), JOBS.clear(), COMMITS.clear(), ALERTS.clear(), READS.clear()
+    MAILS.clear(), MAIL_FAILS.clear()
     HEADERS.clear()
     fake.cache.store.clear()
     fake.conf.clear()
@@ -445,7 +478,7 @@ def setup():
     TG[0], CHAT[0] = Telegram(), ChatServer()
     for doctype in ('User', 'Employee', 'Supplier', 'Customer', 'Contact', 'Contact Phone', 'Dynamic Link',
                     'Field Site', 'Field Site Member', 'Field Worker Assignment', rules.ROOM, rules.MEMBER,
-                    rules.ROUTE, rules.CONTACT, rules.THREAD, rules.MESSAGE):
+                    rules.ROUTE, rules.CONTACT, rules.THREAD, rules.MESSAGE, rules.CONSENT):
         TABLES[doctype] = {}
     SINGLES[rules.SETTINGS_DOCTYPE] = {}
     user(ASHA, 'asha.d', PURCHASE)
@@ -557,7 +590,7 @@ def thread_of(sender, room):
 
 def everything_written():
     """Every place a secret could leak to: the records, the logs, the alerts, the queue, the cache."""
-    return json.dumps([TABLES, LOGGED, ALERTS, JOBS, fake.cache.store, fake.local.response,
+    return json.dumps([TABLES, LOGGED, ALERTS, JOBS, MAILS, fake.cache.store, fake.local.response,
                        [r['events'] for r in CHAT[0].rooms.values()]], default=str)
 
 
@@ -1227,7 +1260,7 @@ class Rooms(Site):
         self.assertEqual(said(), (BOT, rules.ONLY_TEXT_OUT))
         self.write('PUR', 'asha.d', '', content={'msgtype': 'm.text', 'body': '* On Tuesday', 'm.new_content': {
             'msgtype': 'm.text', 'body': 'On Tuesday'}, 'm.relates_to': {'rel_type': 'm.replace', 'event_id': '$m1'}})
-        self.assertEqual(said(), (BOT, rules.EDIT_NOT_SENT))
+        self.assertEqual(said(), (BOT, rules.CHANGE_REFUSED['edit_nothing']), 'an edit of something never sent')
         self.write('PUR', 'asha.d', 'x' * 3501, sender=5001)
         self.assertEqual(said(), (BOT, rules.TOO_LONG.format(limit=3500)))
         self.assertEqual(TG[0].calls, [], 'something that is not a message to the outsider was sent')
@@ -1368,11 +1401,14 @@ class Record(Site):
 
     def test_the_settings_record_refuses_a_value_outside_its_range(self):
         definition = json.loads((MODULE / 'doctype/outside_chat_settings/outside_chat_settings.json').read_text('utf-8'))
-        self.assertEqual([f['fieldname'] for f in definition['fields']], [s['key'] for s in rules.SETTINGS])
+        self.assertEqual([f['fieldname'] for f in definition['fields']],
+                         [s['key'] for s in rules.SETTINGS + rules.TEXT_SETTINGS] + [service.REVIEW_FIELD])
         for field, spec in zip(definition['fields'], rules.SETTINGS):
             self.assertEqual(field['default'], str(spec['default']), spec['key'])
             self.assertIn(f"{spec['low']} to {spec['high']}", field['description'], spec['key'])
             self.assertEqual(field['label'], spec['label'])
+        for field, spec in zip(definition['fields'][len(rules.SETTINGS):], rules.TEXT_SETTINGS):
+            self.assertEqual((field['default'], field['label']), (spec['default'], spec['label']), spec['key'])
         doc = fake.get_doc({'doctype': rules.SETTINGS_DOCTYPE, 'delivery_tries': 21})
         self.refused('setting_out_of_range', doc.insert)
         doc = fake.get_doc({'doctype': rules.SETTINGS_DOCTYPE, 'delivery_tries': '7'}).insert()

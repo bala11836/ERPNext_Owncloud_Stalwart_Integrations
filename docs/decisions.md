@@ -16,6 +16,27 @@ discussion that led to a decision is not repeated here.
   signed-in desk user before (13 tools listed), 404 after; Desk and an ordinary ERP call unaffected. Advisories: none
   involved; a setting only.
 
+### Mail starts no sign-in while the Desk keeps it hidden (P180)
+
+- **Owner (5 December 2026):** "go", for the fault found that morning: after a reload of the Desk, opening Mail could
+  show its sign-in page instead of the mailbox.
+- **Why:** the Desk loads Mail hidden for the unread number. The hidden page asked to sign in and the Desk held the
+  request; a reload lost it, while the webmail's 30 s guard against sign-in loops refused another. Reproduced on the
+  test site with webmail 1.21.2 and 1.22.1.
+- **What:** inside the Desk a webmail page that loads hidden starts no automatic sign-in and does not start one when shown
+  (the Desk reloads it when opened, and that page signs in; a first version that woke on being shown raced the
+  reload and the loop guard refused the second page). The loop guard itself is unchanged.
+- **Where (SOP, guide):** `docs/guides/mail.md`; register WEBMAIL-1; no manual step: nothing to operate.
+
+### The mail server waits for the sign-in service when it starts (P57)
+
+- **Owner (5 December 2026):** "go for mail server start-up fix".
+- **Why:** after a restart of the test host the mail server asked the sign-in service two seconds before it was up, and
+  no one could sign in to mail until it was restarted by hand.
+- **Decision:** wait up to five minutes, then start anyway (mail must keep arriving) and restart once the sign-in
+  service answers. Container start order cannot say this: the two run as separate stacks.
+- **Where:** `deployment/stacks/mail.compose.json`; register MAIL-4a; no manual step: it happens at every start.
+
 ## 2026-12-04
 
 ### Phone title arrow, editor corner and file name, Insights upgrade tour (P179, P180)

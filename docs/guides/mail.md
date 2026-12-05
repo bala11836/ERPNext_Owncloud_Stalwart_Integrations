@@ -84,6 +84,10 @@ through sender-only service accounts. Every message is kept in an archive.
   certificate** (owner, 27 November 2026; P57).
 - **After a sign-out, Mail signs in again by itself inside the Desk** (owner, 1 December 2026: "mail stops here
   until i press that blue button"; P139).
+- **Mail starts its sign-in only once it is on screen** (owner "go", 5 December 2026; P180). The Desk loads Mail
+  hidden for its unread number. A person with no mail session yet sees no number until they open Mail, which then
+  signs in by itself, also after the Desk has been reloaded in between. Code: the webmail login page (register
+  WEBMAIL-1).
 - **Mail's own search stays;** the Desk has no search box (owner, 30 November 2026: "put back the apps's one
   search"; P53, P111).
 - **A light JMAP mail client in the phone app** (owner, 27 November 2026; decision "Raven leaves ERPNext", P109).
@@ -102,6 +106,12 @@ through sender-only service accounts. Every message is kept in an archive.
   password only over the private network. People and our apps sign in with tokens and are not affected; the
   administrator's way in stays on the private entry point.
 
+- **Start-up order** (P57; owner, 5 December 2026): the mail server reads its sign-in provider's metadata once, at
+  start. After a host restart it waits up to five minutes (`MAIL_SIGNIN_WAIT_SECONDS`) for the sign-in service, then
+  starts anyway so mail keeps arriving, and restarts itself once the sign-in service answers. Mail can therefore be up
+  to five minutes late after a restart while sign-in is down; senders retry.
+- **Webmail in the Desk** (P180): a mail page that the Desk loads hidden (for the unread number) starts no sign-in;
+  opening Mail reloads it and that page signs in.
 - **Webmail version** (P163): Bulwark 1.22.1 with our overlay; upstream's own guard replaced our sign-in loop guard.
 
 ## 5. In the code

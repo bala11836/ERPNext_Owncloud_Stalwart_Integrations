@@ -39,7 +39,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -227,12 +229,14 @@ fun TasksScreen(
         val asked = detailVersion
         actions.open(name) { if (openName == name && detailVersion == asked) detail = it }
     }
-    val toAdd = { trouble = null; step = TasksStep.ADD }
+    // On a tablet the list stays beside the open page, so these are reachable while a request is on its way or the
+    // fingerprint is asked: then they do nothing, so the answer always lands on the page it was sent from.
+    val toAdd = { if (!busy && !sending) { trouble = null; step = TasksStep.ADD } }
     val toList = { if (!sending) { step = TasksStep.LIST; openName = null; action = null; result = null; trouble = null } }
     val toTask = { if (!sending) { step = TasksStep.TASK; action = null; trouble = null } }
     // The task's page read again: after an answer, its version and its buttons may have changed.
     val reread = { if (!sending) { toTask(); result = null; detailVersion++ } }
-    val open = { name: String -> openName = name; toTask(); detailVersion++ }
+    val open = { name: String -> if (!busy && !sending) { openName = name; toTask(); detailVersion++ } }
 
     // "Try again" of a request without its answer: a second tap close to the last one, or to the lost answer, is the same
     // tap twice, also when no fingerprint is asked (B50 off), so it is never sent twice (second review, 30 Nov).
@@ -425,7 +429,7 @@ private fun ViewSwitch(current: TasksView, onChoose: (TasksView) -> Unit) {
         for (view in TasksView.entries) {
             val on = view == current
             Surface(
-                selected = on, onClick = { onChoose(view) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp), shape = RectangleShape,
+                selected = on, onClick = { onChoose(view) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = RectangleShape,
                 color = if (on) Look.Accent else Look.Surface, contentColor = if (on) MaterialTheme.colorScheme.onPrimary else Look.Ink,
             ) {
                 Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {

@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.NewTask
@@ -177,7 +179,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         // The design's sizes, as the screen itself has them.
         shown == null -> CockpitType {
             Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Tasks", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                Text("Tasks", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                 Notice(StatusKind.NONE, why)
                 MainButton("Try again", { loaded = false; version++ })
             }

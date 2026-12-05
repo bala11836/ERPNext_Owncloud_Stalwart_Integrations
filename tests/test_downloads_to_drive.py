@@ -45,7 +45,7 @@ class DeskHandsFilesToDrive(unittest.TestCase):
 
     def test_a_file_name_cannot_leave_the_folder(self):
         part = DRIVE[DRIVE.index('async function saveDownload'):]
-        self.assertIn(".replace(/^\.+/,'')", part)
+        self.assertIn(r".replace(/^\.+/,'')", part)
         self.assertRegex(part, r"replace\(/\[\\/\u0000-\u001f\]/g,'_'\)")
 
 

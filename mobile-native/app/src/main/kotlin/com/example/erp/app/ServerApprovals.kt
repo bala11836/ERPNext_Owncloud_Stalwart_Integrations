@@ -189,7 +189,8 @@ internal fun ApprovalPage(
             }
             val words = found.said
             if (words == null) {
-                resumed = OtherApprovals.resumed(found.decision.action)
+                resumed = if (found.refused || found.decision.version != doc.version) OtherApprovals.resumedAnew(found.decision.action, found.refused)
+                else OtherApprovals.resumed(found.decision.action)
             } else {
                 if (words.done) {
                     InboxIds.forget(OtherApprovals.key(found.decision))
@@ -250,7 +251,7 @@ internal fun ApprovalPage(
     val web: @Composable () -> Unit = { onOpenItem?.let { OutlineButton("See the document on the web", { it(row) }) } }
     val then: @Composable (ThenStep?) -> Unit = { next ->
         when (next) {
-            ThenStep.CHECK_IN -> onCheckIn?.let { MainButton("Check in", it) }
+            ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
             ThenStep.SIGN_OUT -> onSignOut?.let { MainButton("Sign out", it) }
             null -> Unit
         }

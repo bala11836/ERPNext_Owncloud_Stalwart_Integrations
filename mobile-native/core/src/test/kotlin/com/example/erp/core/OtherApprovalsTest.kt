@@ -126,7 +126,7 @@ class OtherApprovalsTest {
         assertFalse(OtherApprovals.amountHidden(leave))
         assertNull(OtherApprovals.amountLine(leave))
         assertNull(OtherApprovals.notHere(leave))
-        assertEquals("Approve leave: Cement supplier", OtherApprovals.question("Approve", leave))
+        assertEquals("Approve leave (no amount): Cement supplier", OtherApprovals.question("Approve", leave))
     }
 
     @Test
@@ -171,6 +171,11 @@ class OtherApprovalsTest {
         assertEquals("a".repeat(79), cut)
         assertFalse(Character.isHighSurrogate(cut.last()))
         assertEquals("😀" + "b".repeat(78), Inbox.short("😀" + "b".repeat(100)))
+        // At most two combining marks after a character: a title cannot draw over the Amount line.
+        assertEquals("e\u0301\u0302x", Inbox.short("e\u0301\u0302\u0303\u0304\u0305\u0306x"))
+        assertEquals("a\u20DD\u20DEb", Inbox.short("a\u20DD\u20DE\u20DD\u20DEb"))
+        assertEquals("x", Inbox.short("\u0301\u0302x"))
+        assertEquals("क्षि", Inbox.short("क्षि"))
     }
 
     @Test
@@ -329,11 +334,17 @@ class OtherApprovalsTest {
         assertEquals("Done: Approve. It is now “Approved”.", found.said!!.sentence)
         assertEquals(Requests.sentence("in_progress"), OtherApprovals.reopened(listOf(reject to none, approve to running))!!.said!!.sentence)
         // Could not be checked: never "did not reach the server"; Try again on the same ID.
-        for (unknown in listOf(null to null, RequestStatus(true, RequestProgress.DONE, 90) to null)) {
+        for (unknown in listOf(null to null, RequestStatus(true, RequestProgress.DONE, 90) to null, RequestStatus(true, RequestProgress.DONE, 90) to null)) {
             val r = OtherApprovals.reopened(listOf(approve to unknown))!!
             assertEquals(OtherApprovals.CHECK_FAILED, r.said!!.sentence)
             assertTrue(r.said!!.keepId)
         }
+        // Done, but refused first: known not decided; never "could not check".
+        val refusedFirst = OtherApprovals.reopened(listOf(approve to (RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "not_allowed"))))!!
+        assertTrue(refusedFirst.refused)
+        assertNull(refusedFirst.said)
+        assertEquals("Your earlier decision (Approve) was not taken by the server. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", true))
+        assertEquals("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", false))
         // Never received: decide again.
         val never = OtherApprovals.reopened(listOf(approve to none))!!
         assertNull(never.said)

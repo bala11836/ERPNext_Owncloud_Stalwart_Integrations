@@ -161,9 +161,13 @@ object Inbox {
         (if (decision == Decision.APPROVED) "Approve" else "Reject") + amount(item)?.let { " $it" }.orEmpty() + ": " + short(item.title)
 
     /** A text someone else wrote, made safe for the fingerprint question: one short line, no invisible characters. */
+    private const val MAX_MARKS = 2
+
     fun short(text: String): String {
         val out = StringBuilder()
         var gap = false
+        // Combining marks after one base character: at most [MAX_MARKS], so a text cannot draw over the lines near it.
+        var marks = 0
         var i = 0
         while (i < text.length) {
             val cp = text.codePointAt(i)
@@ -172,8 +176,16 @@ object Inbox {
                 gap = true
                 continue
             }
+            val type = Character.getType(cp)
+            if (type == Character.NON_SPACING_MARK.toInt() || type == Character.ENCLOSING_MARK.toInt()) {
+                if (gap || out.isEmpty() || marks >= MAX_MARKS) continue
+                marks++
+                out.appendCodePoint(cp)
+                continue
+            }
             if (gap && out.isNotEmpty()) out.append(' ')
             gap = false
+            marks = 0
             out.appendCodePoint(cp)
         }
         // Cut at a whole character: never half of a pair that makes one.

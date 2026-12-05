@@ -443,6 +443,36 @@ class ServerApprovalsTest {
     }
 
     @Test
+    fun p24_withoutMyAttendanceTheSentenceSaysWhereToCheckIn() {
+        answers += Reply.Answer(403, "Check in first.", mapOf("code" to "no_check_in"))
+        // The frame offers no My attendance here (this person has none in the test frame): no button, the place in words.
+        openItem()
+        approve()
+        waitFor("Check in first")
+        waitFor(OtherApprovals.CHECK_IN_WHERE)
+        assertEquals(0, compose.onAllNodes(hasText("Check in") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun p18c_aLostDecisionOnAnOlderVersionNeverReachedIsDecidedAnew() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        // Someone changed the document meanwhile; the server never got the decision.
+        version = "2026-12-01 10:00:00.000003"
+        tap("Payment to approve")
+        waitFor("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.")
+        absent("the same choice is the same request")
+        approve()
+        waitSent(2)
+        waitFor("Done: Approve.")
+        assertTrue("a new request on the new version", sent[0].args["request_id"] != sent[1].args["request_id"])
+        assertEquals("2026-12-01 10:00:00.000003", sent[1].args["version"])
+    }
+
+    @Test
     fun p23_phoneOnlySaysThisIsNotTheKeyPhone() {
         answers += Reply.Answer(403, "Only on the key phone.", mapOf("code" to "phone_only"))
         openItem()

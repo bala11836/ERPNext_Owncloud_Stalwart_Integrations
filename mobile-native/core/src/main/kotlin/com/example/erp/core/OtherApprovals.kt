@@ -78,7 +78,7 @@ enum class ThenStep { CHECK_IN, SIGN_OUT }
 data class OtherDecision(val doctype: String, val name: String, val version: String, val state: String?, val action: String)
 
 /** P18c: the kept decision the reopened page is about; [said] null: never received, the person decides again. */
-data class Reopened(val decision: OtherDecision, val said: Said?)
+data class Reopened(val decision: OtherDecision, val said: Said?, val refused: Boolean = false)
 
 /** One page of `approvals`. */
 data class OtherPage(val items: List<OtherItem>, val more: Boolean, val next: String?)
@@ -237,7 +237,7 @@ object OtherApprovals {
 
     /** P10: exactly what the fingerprint signs. The amount comes before the title, which the sender wrote. */
     fun question(action: String, item: OtherItem): String =
-        Inbox.short(action) + " " + (item.about?.noun?.lowercase() ?: "approval") + amount(item)?.let { " $it" }.orEmpty() + ": " + Inbox.short(item.title)
+        Inbox.short(action) + " " + (item.about?.noun?.lowercase() ?: "approval") + " " + (amount(item) ?: "(no amount)") + ": " + Inbox.short(item.title)
 
     /** What one decision sends, apart from its request ID: a retry resends exactly this (P18). */
     fun decision(item: OtherItem, action: String): OtherDecision = OtherDecision(item.doctype, item.name, item.version, item.state, action)
@@ -273,6 +273,8 @@ object OtherApprovals {
         if (checks.isEmpty()) return null
         checks.firstNotNullOfOrNull { (d, s) -> s.second?.let { accepted(d.action, it) }?.let { Reopened(d, it) } }?.let { return it }
         checks.firstOrNull { it.second.first?.state == RequestProgress.IN_PROGRESS }?.let { return Reopened(it.first, Said(Requests.sentence("in_progress")!!, false, keepId = true)) }
+        // Done, but its first answer was a refusal: nothing was decided, and that is known.
+        checks.firstOrNull { it.second.first?.state == RequestProgress.DONE && it.second.second != null }?.let { return Reopened(it.first, null, refused = true) }
         checks.firstOrNull { it.second.first?.state != RequestProgress.NOT_RECEIVED }?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true)) }
         return Reopened(checks.first().first, null)
     }
@@ -335,6 +337,13 @@ object OtherApprovals {
     /** P18c: the reopened page's line when an earlier decision's answer was lost and the server never got it. */
     fun resumed(action: String): String =
         "Your earlier decision (${Inbox.short(action)}) did not reach the server, or its answer was lost. Decide again: the same choice is the same request, so it is done only once."
+
+    /** P18c: the kept decision was on an older version, or the server refused it: it was not done; a new decision. */
+    fun resumedAnew(action: String, refused: Boolean): String =
+        "Your earlier decision (${Inbox.short(action)}) " + (if (refused) "was not taken by the server." else "did not reach the server.") + " Nothing was decided. Decide again."
+
+    /** P24: where to check in when the app cannot open My attendance for the person. */
+    const val CHECK_IN_WHERE = "Check in on My attendance under More. If you have no check-in site there, ask your admin."
 
     /** P21: `approval`'s refusal, by its code. */
     fun refusal(status: Int, code: String?): OtherOpen = when {

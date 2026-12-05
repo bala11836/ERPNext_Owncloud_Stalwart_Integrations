@@ -98,6 +98,11 @@ class ServerInboxTest {
     @Volatile
     private var revision: Int? = 3
 
+    /** P184: a number check the project manager verifies in person waits in `waiting` (PNC-7). */
+    @Volatile
+    private var numberWaits = false
+    private val numberCheck = "77777777777777777777777777777777"
+
     /** 4.5 (ead47fb): HR's days wait in `waiting` once each, with reason `hr_confirm` (FAE-8, FAE-9). */
     @Volatile
     private var hrWaiting = false
@@ -115,6 +120,7 @@ class ServerInboxTest {
         row(payment, "approval", "Payment Entry", "ACC-PAY-0001", "payment"),
         row(fresh, "approval", Approvals.ATTENDANCE, "FAE-4", "attendance").takeIf { withNew },
         row(incident, "approval", Approvals.PRESENCE, "PI-7", "presence").takeIf { incidentWaits },
+        row(numberCheck, "verify", Approvals.NUMBER_CHECK, "PNC-7", "number").takeIf { numberWaits },
         row("88888888888888888888888888888888", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-8", "attendance").takeIf { hrWaiting },
         row("99999999999999999999999999999999", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-9", "attendance").takeIf { hrWaiting },
     ).joinToString(",") + "]"
@@ -148,6 +154,8 @@ class ServerInboxTest {
             com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
+            com.example.erp.core.NumberCheck.STATUS -> Reply.Answer(200, fields = mapOf("state" to "none", "number_verified" to "false", "tries_left" to "5", "in_person" to "false"))
+            com.example.erp.core.NumberCheck.PENDING -> Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-7", "person_name": "Worker Seven", "number": "+919999999999", "check": "PNC-7"}]"""))
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
             Approvals.HR_CONFIRMATIONS -> hrReply ?: Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "FAE-8", "employee": "E8", "employee_name": "PM Eight", "site": "SITE-A", "state": "Approved", "check_in_time": "2026-12-01 08:00:00",
@@ -210,7 +218,7 @@ class ServerInboxTest {
         useUnmergedTree = true,
     ).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() }
 
-    private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false) {
+    private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false, number: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
@@ -218,7 +226,8 @@ class ServerInboxTest {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null,
-                        presence = if (presence) ServerPresence(reader, writer, Tracer()) else null),
+                        presence = if (presence) ServerPresence(reader, writer, Tracer()) else null,
+                        numberCheck = if (number) ServerNumberCheck(reader, writer, Tracer()) { _, _ -> true } else null),
                     { what, done ->
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
@@ -499,6 +508,23 @@ class ServerInboxTest {
         waitFor("Away-day incident to decide")
         tap("Away-day incident to decide")
         waitFor("Suspend the key with your fingerprint")
+        assertTrue(opened.isEmpty())
+    }
+
+    /** P184: a number check's alert or row opens the Verify my number tool, whose list has the person; never the browser. */
+    @Test
+    fun p184_aNumberCheckOpensTheVerifyMyNumberTool() {
+        numberWaits = true
+        show(number = true)
+        tapAlert(numberCheck, null)
+        waitFor("Number checks waiting")
+        shown("Worker Seven")
+        absent("Open it on the web")
+        compose.onNodeWithContentDescription("Back").performClick()
+        goTo = Place.INBOX
+        waitFor("Number check to confirm")
+        tap("Number check to confirm")
+        waitFor("Number checks waiting")
         assertTrue(opened.isEmpty())
     }
 

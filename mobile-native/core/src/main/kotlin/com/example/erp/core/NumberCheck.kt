@@ -26,8 +26,9 @@ package com.example.erp.core
  * | NC5  | tries left         | "3 tries left today", "1 try left today", "No tries left today" | null: nothing said                                    |
  * | NC6  | time left          | from `expires_in_s` and the phone's steady clock (never its     | at and after the end: 0; a negative life: 0; the     |
  * |      |                    | time of day): "4 min 59 s left", "59 s left"                    | words of 0: "0 s left"                                 |
- * | NC7  | the SMS            | `to` and `text` handed on exactly as the server wrote them      | nothing trimmed, changed or added (small letters are  |
- * |      |                    |                                                                 | accepted, so the text is never upper-cased either)    |
+ * | NC7  | the SMS            | `to` and `text` handed on exactly as the server wrote them;     | nothing trimmed, changed or added (small letters are  |
+ * |      |                    | `to` usable: `+` and 6 to 15 digits                             | accepted, so the text is never upper-cased either); a |
+ * |      |                    |                                                                 | `to` with anything else: not used, its sentence       |
  * | NC8  | the waiting list   | items with user, employee, person_name, number, check; the name | a row without user or check, or no list: unreadable   |
  * |      |                    | shown is person_name, else the Employee ID, never the mail      | (null); an empty list: nothing waits                  |
  * | NC9  | the reason         | 5 to 280 characters with something visible, trimmed, counted as | 4, 281, only spaces: not sent                          |
@@ -77,6 +78,7 @@ object NumberCheck {
     const val SMS_OPENS = "Your messaging app opens with the text ready. Press Send there, then come back."
     const val MANAGER_CALLS = "Your manager will call you to check your number."
     const val NO_MESSAGING = "No messaging app on this phone can send it."
+    const val BAD_NUMBER = "The server gave a number this app cannot use. Ask your admin."
     const val DONE_IN_PERSON = "Checked in person. The number is verified."
 
     private fun Map<String, Any?>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -91,6 +93,11 @@ object NumberCheck {
         val life = whole(fields["expires_in_s"]) ?: return null
         return CheckStart(fields["check"]?.trim()?.takeIf { it.isNotEmpty() }, to, text, fields["expires_at"]?.trim(), life)
     }
+
+    private val NUMBER = Regex("\\+?\\d{6,15}")
+
+    /** NC7: `to` is a number the messaging app can take: `+` and 6 to 15 digits, nothing else. */
+    fun usableNumber(to: String): Boolean = NUMBER.matches(to)
 
     /** NC2: the status answer; null without a state. */
     fun status(fields: Map<String, String?>): CheckStatus? {

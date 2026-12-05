@@ -84,7 +84,8 @@ class NumberCheckScreenTest {
     private val someone = Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-1", "person_name": "Worker One", "number": "+919999999999", "check": "PNC-7"},
         {"user": "other@example.com", "employee": "EMP-2", "person_name": null, "number": null, "check": "PNC-8"}]"""))
 
-    private val reader = Transport { method, _, _ -> if (method == NumberCheck.PENDING) pendingReply else statusReply }
+    private val statusReads = java.util.concurrent.atomic.AtomicInteger()
+    private val reader = Transport { method, _, _ -> if (method == NumberCheck.PENDING) pendingReply else statusReply.also { statusReads.incrementAndGet() } }
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
         answers.poll() ?: if (method == NumberCheck.START) started else Reply.Answer(200, fields = mapOf("code" to "done", "check" to "PNC-7", "user" to "worker@example.com", "state" to "matched", "how" to "in_person"))
@@ -157,8 +158,12 @@ class NumberCheckScreenTest {
         absent("7K3MP2QX")
         absent("+91")
         assertEquals(0, signed.size)
-        // After the message the status is read again; a new start is offered only by the server's state.
+        // While the code has time left no new code is offered (a tap would spend a try and end the waiting code): only
+        // the message again and Check again.
+        assertEquals(0, compose.onAllNodes(hasText("Verify my number") and hasClickAction()).fetchSemanticsNodes().size)
         tap("Open the message again")
+        tap("Check again")
+        shown(NumberCheck.SMS_OPENS)
         assertEquals(2, opened.size)
         assertEquals(1, sent.size)
     }
@@ -175,6 +180,58 @@ class NumberCheckScreenTest {
         compose.mainClock.advanceTimeBy(1_100)
         shown("0 s left")
         absent("Open the message again")
+        // Over its time the main button is back.
+        tap("Verify my number")
+        shown("5 min 0 s left")
+        assertEquals(2, sent.size)
+    }
+
+    @Test
+    fun pollingStopsAfterTheTimeIsOver() {
+        show()
+        tap("Verify my number")
+        shown("5 min 0 s left")
+        val before = statusReads.get()
+        // Every 20 s while the code lives the status is read again.
+        compose.mainClock.advanceTimeBy(21_000)
+        compose.waitUntil(WAIT_MS) { statusReads.get() > before }
+        // Over its time: the loop ends, and nothing is read again however long the screen stays open.
+        clockMs += 400_000
+        compose.mainClock.advanceTimeBy(2_000)
+        shown("0 s left")
+        val after = statusReads.get()
+        compose.mainClock.advanceTimeBy(120_000)
+        compose.waitForIdle()
+        assertEquals(after, statusReads.get())
+    }
+
+    @Test
+    fun expiredOrWrongNumberClearsTheLiveCode() {
+        show()
+        tap("Verify my number")
+        shown(NumberCheck.SMS_OPENS)
+        statusReply = status("expired", tries = "4")
+        tap("Check again")
+        shown("The code ran out. Ask for a new one.")
+        compose.waitUntil(WAIT_MS) { NumberCheckIds.live == null }
+        absent(NumberCheck.SMS_OPENS)
+        absent("Open the message again")
+        shown("4 tries left today")
+        // A new code can be asked for.
+        statusReply = status()
+        tap("Verify my number")
+        shown(NumberCheck.SMS_OPENS)
+        assertEquals(2, sent.size)
+    }
+
+    @Test
+    fun aDamagedNumberNeverReachesTheMessagingApp() {
+        answers += Reply.Answer(200, fields = started.fields + ("to" to "smsto:abc"))
+        show()
+        tap("Verify my number")
+        shown(NumberCheck.BAD_NUMBER)
+        assertTrue(opened.isEmpty())
+        absent(NumberCheck.SMS_OPENS)
     }
 
     @Test

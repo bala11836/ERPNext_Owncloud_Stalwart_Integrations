@@ -113,6 +113,7 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.MY_TEAM, Lead.TEAM_RECORDS -> Place.MORE to Tool.TEAM
     Lead.FACES -> Place.MORE to Tool.FACES
     Lead.PRESENCE -> Place.MORE to Tool.PRESENCE
+    Lead.NUMBER -> Place.MORE to Tool.NUMBER
 }
 
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
@@ -382,7 +383,7 @@ fun AppFrame(
     val leads = setOfNotNull(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
-        Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools },
+        Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools }, Lead.NUMBER.takeIf { Tool.NUMBER in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -558,6 +559,7 @@ fun AppFrame(
                     Lead.FACES -> open(Tool.FACES)
                     Lead.TASKS -> { fromCockpit = true; go(Place.TASKS) }
                     Lead.PRESENCE -> open(Tool.PRESENCE)
+                    Lead.NUMBER -> open(Tool.NUMBER)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.
@@ -585,6 +587,7 @@ fun AppFrame(
                     if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
+                        onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }

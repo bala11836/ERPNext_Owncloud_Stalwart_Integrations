@@ -27,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.erp.core.CheckStart
 import com.example.erp.core.CheckState
 import com.example.erp.core.CheckStatus
@@ -169,17 +172,29 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
         status = withContext(Dispatchers.IO) { server.status() }
         pending = withContext(Dispatchers.IO) { server.pending() }
     }
-    val again: () -> Unit = { status = null; version++ }
+    // "Check again" and "Try again" read again without clearing what is on screen (the countdown and the message stay).
+    val again: () -> Unit = { version++ }
     val shown = (status as? Part.Shown)?.value
-    val live = NumberCheckIds.live?.takeIf { shown?.state != CheckState.MATCHED }
-    val secondsLeft = live?.let { NumberCheck.secondsLeft(it.start.expiresInS, now - it.startedAt) }
-    // While a code waits on this phone: the countdown each second, and the status read again gently.
+    // The server ended the code (matched, ran out, another number): nothing of it is kept on this phone.
+    LaunchedEffect(shown?.state) {
+        if (shown?.state in setOf(CheckState.MATCHED, CheckState.EXPIRED, CheckState.WRONG_NUMBER)) NumberCheckIds.live = null
+    }
+    val live = NumberCheckIds.live
+    val secondsLeft = live?.let { NumberCheck.secondsLeft(it.start.expiresInS, now - it.startedAt) } ?: 0L
+    val codeLives = live != null && secondsLeft > 0
+    // While a code waits on this phone and has time left, and only while the app is in front: the countdown each second,
+    // and the status read again gently. Over its time, or with the app in the background, nothing is asked.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(live) {
-        var tick = 0L
-        while (live != null) {
+        if (live == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var tick = 0L
+            while (NumberCheck.secondsLeft(live.start.expiresInS, clock() - live.startedAt) > 0) {
+                now = clock()
+                if (++tick % NumberCheck.POLL_S == 0L) status = withContext(Dispatchers.IO) { server.status() }
+                delay(1_000)
+            }
             now = clock()
-            if (++tick % NumberCheck.POLL_S == 0L) status = withContext(Dispatchers.IO) { server.status() }
-            delay(1_000)
         }
     }
 
@@ -199,6 +214,10 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
                             // A repeat whose code ended: no text comes back, and a new start is a new code.
                             NumberCheckIds.live = null
                             trouble = CheckState.EXPIRED.sentence
+                        } else if (!NumberCheck.usableNumber(got.to)) {
+                            // NC7: a damaged `to` never reaches the messaging app.
+                            NumberCheckIds.live = null
+                            trouble = NumberCheck.BAD_NUMBER
                         } else {
                             NumberCheckIds.live = LiveCode(got, clock())
                             if (!server.openSms(got.to, got.text)) trouble = NumberCheck.NO_MESSAGING
@@ -239,16 +258,17 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
                     Status(toneKind(tone), sentence)
                     NumberCheck.howWords(state.how)?.let { Muted(it) }
                 }
-                if (live != null && secondsLeft != null) {
+                if (live != null) {
                     Notice(StatusKind.INFO, NumberCheck.SMS_OPENS)
                     Status(StatusKind.WAIT, NumberCheck.leftWords(secondsLeft))
-                    if (secondsLeft > 0) OutlineButton("Open the message again", { if (!server.openSms(live.start.to, live.start.text)) trouble = NumberCheck.NO_MESSAGING })
+                    if (codeLives) OutlineButton("Open the message again", { if (!server.openSms(live.start.to, live.start.text)) trouble = NumberCheck.NO_MESSAGING })
                 }
                 trouble?.let { RefusalNotice(it) }
                 when {
                     starting -> Status(StatusKind.WAIT, "Asking the server for a code.")
-                    // Verified, or the manager calls, or no try is left: no code is asked for.
-                    state.verified || state.inPerson || state.triesLeft == 0 -> Unit
+                    // Verified, the manager calls, no try left, or a code still waits with time left (a new start would spend
+                    // a try and end the waiting code): no code is asked for.
+                    state.verified || state.inPerson || state.triesLeft == 0 || codeLives -> Unit
                     else -> MainButton(if (NumberCheckIds.startWaiting()) "Try again" else "Verify my number", ::startCheck)
                 }
                 OutlineButton("Check again", again)

@@ -101,6 +101,9 @@ class NumberCheckTest {
         val read = NumberCheck.start(odd)
         assertEquals(" +91 99999 99999", read?.to)
         assertEquals("  erp 7k3m-p2qx \n", read?.text)
+        // Only a number the messaging app can take is used: `+` and 6 to 15 digits.
+        for (ok in listOf("+919999999999", "919999999999", "+123456", "+123456789012345")) assertTrue(ok, NumberCheck.usableNumber(ok))
+        for (bad in listOf("", " +919999999999", "+91 99999 99999", "+12345", "+1234567890123456", "smsto:+919999999999", "abc", "+91-9999")) assertFalse(bad, NumberCheck.usableNumber(bad))
     }
 
     @Test

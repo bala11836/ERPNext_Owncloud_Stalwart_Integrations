@@ -1,81 +1,92 @@
-# SOP: The number check's receiver phone (P184)
+# SOP: The number check's receiver phones (P184)
 
-**Purpose:** keep the phone that receives people's verification messages working. People verify their mobile number
-by sending an SMS with a one-time code to a company SIM. That SIM sits in a company phone that runs our own app as
-the receiver: the app hands every SMS it gets to the business system, which decides whether it matches. The phone
-decides nothing and keeps no code. While the phone is off, out of signal or signed out, nobody's number check can
-complete (the project manager's [in-person check](number-check-in-person.md) still works).
+**Purpose:** keep the phones that receive people's verification messages working. People verify their mobile number
+by sending one SMS with a one-time code to one of a few receiving numbers. Each receiving number is a SIM in a
+person's own Android phone, where our app hands the verification messages to the business system, which decides
+whether they match. The phone decides nothing and keeps no code. There is one app for everyone: the receiver module
+shows only on a phone the admin designated (owner, 5 December 2026).
 
-**Who:** the admin sets it up and handles its alerts. One named keeper (a role the admin appoints, with a deputy)
-looks after the phone day to day. The receiver account and the people behind these roles are in the private
-companion.
+**Who:** the **admin** designates the receivers and handles their alerts. Each **receiver** (the person whose phone
+holds the SIM) keeps the app open and the phone charged. Who they are is in the private companion.
 
-**When:** once at set-up; a look every working day; at once when the alert "The number check's receiver phone is
-not checking in" arrives; whenever the phone, the SIM or the keeper changes.
+**When:** when a receiver is added, changed or removed; at once when an alert about a receiver arrives; whenever a
+receiver's phone or SIM changes, or the person leaves.
 
-## Setting it up (admin)
-1. Use a company phone kept for this only, with the company SIM whose number is the site's receiving number
-   (the deployment profile's `cloud_number_check`, `to`). No personal accounts, no other apps, a screen lock only
-   the keeper and the admin know.
-2. The receiver account is an account of its own, not a person's daily account. Give it the role **SMS Receiver**
-   and nothing else. It approves nothing and sees no business data.
-3. Sign the app in on that phone as the receiver account. The phone becomes that account's key phone through the
-   usual phone sign-up, so its approvals are recorded like anyone's. Only a key phone is accepted: a tablet, a
-   browser or a second device is refused.
-4. In the app, switch on the receiver mode and allow it to read SMS when Android asks. Switch off battery saving
-   for the app, so Android does not stop it.
-5. Keep the phone on a charger, in a locked place with good mobile signal and Wi-Fi.
-6. Test it: start a number check on another phone and send the SMS. The check shows "Verified" within a minute.
-   Then look at the admin inbox: no open alert about the receiver phone.
-7. Record in the private companion: the phone, the SIM's number and plan, its renewal date, the keeper and the
-   deputy, and where the phone is kept.
+## Choosing the receivers (admin)
+- Choose people who are at their desk or on site through the working day, with a reliable Android phone and good
+  signal. An iPhone cannot be a receiver: it cannot read an incoming SMS, and the system refuses it.
+- Use more than one: two or three share the load and stand in for one another. The limit is a setting
+  (`number_check_receivers_max`, default 5).
+- Tell each person what it means, and get their agreement: **only messages that contain our word (`VERIFY`) leave
+  their phone.** Their bank, family and other messages are never read by the app's server side and never leave the
+  phone. The number will be shown to colleagues who verify their own number.
+- A receiver gets no authority from it: they approve nothing and see no one's data.
 
-## Every working day (keeper)
-- The phone is on, charging, shows mobile signal and data, and the app is open in receiver mode.
-- The SIM is active: it can receive an SMS (send one from your own phone once a week; any text will do).
-- Nothing else was installed and nobody else used the phone.
+## Adding a receiver (admin, with the person)
+1. The person has the app on their own key phone and is signed in.
+2. In the Desk open **Number Check Receiver**, add a row: the person, and the mobile number of the SIM in that
+   phone, with the country code. Save. The state shows "Waiting for its test message". The system gives the person
+   the role SMS Receiver by itself; nobody gives it by hand.
+3. The person opens the app. The receiver module shows; they allow it to read SMS when Android asks, and switch off
+   battery saving for the app as the app asks.
+4. In the Desk press **Show the test message** on that row, and send that text as an SMS to the number, from any
+   phone.
+5. Within a minute the row shows **Confirmed**. Only now is the number given to people. If it does not: see "When
+   it goes wrong".
+6. Record the receiver in the private companion (who, which number, since when).
 
-## The SIM (keeper, admin)
-- Renew or recharge the SIM before its date; an expired SIM receives nothing and the system cannot tell why. Put the
-  date in the admin's calendar when the SIM is bought.
-- The SIM is never moved to another phone except by this SOP ("Changing the phone").
+## What each receiver does
+- Keeps the app installed, signed in and allowed to run in the background; keeps the phone charged.
+- Does not answer or forward verification messages by hand; the app does it.
+- Tells the admin before changing phone or SIM, going on leave, or travelling without signal.
 
-## When the alert arrives (admin, with the keeper)
-The business system expects a check-in from the phone every few minutes (`number_check_receiver_beat_minutes`,
-default 5). After three missed check-ins the admin gets the alert, by mail at once. It closes by itself at the next
-check-in.
-1. Is the phone on and charged? Start it; open the app.
-2. Does it have data (Wi-Fi or mobile)? Without data the SMS still arrive on the phone and are handed over when the
-   data returns: a code counts from when its SMS arrived, so people who sent in time are still verified.
-3. Is the app signed in and in receiver mode? Sign in again as the receiver account if it was signed out.
-4. Did Android stop the app? Open it and check the battery setting of step 4 above.
-5. If the alert says no account holds the role, or the phone never checked in: do "Setting it up" from step 2.
-6. If it cannot be fixed within the hour: tell the project managers, who verify waiting people
-   [in person](number-check-in-person.md).
+## When an alert arrives (admin)
+Each receiver's phone checks in every few minutes (`number_check_receiver_beat_minutes`, default 5), with its
+battery level. The system sends each new check to the receiver that is checking in and in the best shape, taking
+turns.
+- **"A number check receiver phone is not checking in"** (a warning; the daily summary): one receiver missed three
+  check-ins. The others stand in. The alert names the number and what its battery last said. Ask the person: phone
+  on and charged, data on, app open and signed in, battery saving off for the app. It closes by itself at the next
+  check-in.
+- **"No number check receiver phone is checking in"** (critical; mailed at once): nobody can verify a number by SMS
+  now. Get one receiver back first; meanwhile tell the project managers, who verify waiting people
+  [in person](number-check-in-person.md).
+- A message that arrived while a phone had no data is handed over when the data returns and counts from when it
+  arrived, so people who sent in time are still verified.
 
-## Changing the phone, the SIM or the keeper
-- **A new phone:** sign the receiver account out on the old phone, move the SIM, and do "Setting it up" from step 3
-  on the new one (a re-key of the receiver account, confirmed like any re-key). Wipe the old phone.
-- **A new SIM or number:** the operator changes the receiving number in the deployment profile and deploys; then
-  test as in step 6. Codes sent to the old number are lost; people start again.
-- **A new keeper:** change the phone's screen lock, and record the change in the private companion.
+## Changing or removing a receiver (admin)
+- **Leave, travel, a phone in repair:** switch the row **off**. Switch it on again afterwards; it stays confirmed.
+- **A new SIM or number, or another person:** change the row. It waits for a new test message (steps 4 and 5).
+- **A new phone, same SIM:** the person re-keys their new phone as anyone does; then check that the row checks in.
+- **The person leaves, or the role should end:** delete the row or switch it off. The system takes the role away
+  and the receiver module disappears from their app. A leaver's row is removed on their last day
+  ([leavers](leaver-offboarding.md)).
+- Codes already sent to a number that was switched off are lost; those people start again.
 
 ## The phone is lost or stolen
-1. Tell the admin at once. The admin takes the role SMS Receiver away from the receiver account and ends its
-   sessions, and blocks the SIM with the provider.
-2. Nothing can be verified from a stolen receiver phone: it holds no codes, and a code only counts when it comes
-   from the number on the person's record. Messages it received may be read by whoever holds it: they hold a
-   sender's number and a used or expired code, nothing else.
-3. Set up a new phone with a replacement SIM as above.
+1. The person tells the admin at once. The admin switches the row off, and the person's key is removed and their
+   sessions ended as for any lost phone.
+2. Nothing can be verified from a lost receiver phone: it holds no codes, and a code counts only when it comes from
+   the number on the person's record, on the receiver the system named.
+
+## When it goes wrong
+- **The row stays "Waiting for its test message":** the SMS must be sent to exactly that number, and that person's
+  phone must hand it over. Check the number, that the app is open in receiver mode, and that the test text was sent
+  unchanged. A test handed over by another phone does not count.
+- **"Only an Android phone can receive":** the person's registered phone is an iPhone. Choose someone else.
+- **"This person has no phone registered for alerts yet":** they sign in to the app once, then add the row.
+- **People say the SMS was sent but nothing happens:** look at the Phone Number Check record: "Wrong number" means
+  it came from another number than the one on their record; "Expired" means it arrived too late.
 
 ## What is recorded
-- Each number check keeps what happened to it (matched, wrong number, expired) and when; the admin reads them in
-  the Desk (Phone Number Check).
-- The alert and its closing are in the admin inbox. Set-up, changes and losses are recorded in the private
-  companion.
+- The receivers, with every change (who, when), in Number Check Receiver.
+- Each number check keeps which receiver it was sent to and what happened (matched, wrong number, expired).
+- The alerts and their closing in the admin inbox.
 
 ## Not checked yet
-- Whether the SIM's provider puts any condition on receiving verification messages on an ordinary SIM.
-- The receiver mode on a real phone: Android's SMS permission, and the app staying awake for days.
+- Whether a SIM's provider puts any condition on receiving verification messages on an ordinary SIM.
+- The app's receiver module on real phones: Android's SMS permission, staying awake for days, and the silent
+  wake-up.
+- Whether the staff app is installed from our own download page; from Google Play the SMS permission is restricted.
 
 AI-assisted by Claude Code.

@@ -20,6 +20,8 @@
   "user",
   "employee",
   "number",
+  "receiver",
+  "sent_to",
   "column_times",
   "requested_at",
   "expires_at",
@@ -70,6 +72,19 @@
    "fieldtype": "Data",
    "label": "Number on record",
    "description": "The number on the person's record when the check started; the SMS must come from it.",
+   "read_only": 1
+  },
+  {
+   "fieldname": "receiver",
+   "fieldtype": "Link",
+   "label": "Receiver",
+   "options": "Number Check Receiver",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sent_to",
+   "fieldtype": "Data",
+   "label": "Receiving number given",
    "read_only": 1
   },
   {

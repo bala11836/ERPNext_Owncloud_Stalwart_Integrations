@@ -103,6 +103,35 @@ def _valid_token(raw, site, user):
     return token
 
 
+def _own_invitation(site, user):
+    """The person's own open invitation for this site: the app shows the boundary walk while one is open
+    (`bootstrap`, `granted`) and starts it without a token to type (owner, 5 December 2026). An invitation is for
+    one named person, so their own sign-in on their key phone is what proves it is theirs."""
+    names = frappe.get_all(TOKEN, filters={'site': site, 'issued_to': user, 'status': 'Issued'}, pluck='name')
+    for name in sorted(names, reverse=True):
+        token = frappe.get_doc(TOKEN, name)
+        if get_datetime(token.expires_at) > now_datetime():
+            return token
+    return None
+
+
+def _tell(token, open_):
+    """The invited person's Inbox: work waits while the invitation is open, and is closed with it. Never fails
+    the invitation."""
+    try:
+        if (frappe.conf.get('cloud_features') or {}).get('notifications', True) is False:
+            return
+        from erpnext_drive_integrations.notifications import rules as notice_rules
+        from erpnext_drive_integrations.notifications import service as notices
+        if open_:
+            notices.notify([token.issued_to], notice_rules.WORK, TOKEN, token.name, reason='given', state='Issued',
+                           site=token.site)
+        else:
+            notices.resolve(TOKEN, token.name, None)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='Site boundary: the invited person was not told')
+
+
 @frappe.whitelist(methods=['POST'])
 def issue_token(site, user):
     """The admin invites one person to record this site's boundary once. Answers the token value once."""
@@ -118,6 +147,7 @@ def issue_token(site, user):
     token = _saved(frappe.get_doc(dict(doctype=TOKEN, site=site, issued_to=user, issued_by=frappe.session.user,
                                        expires_at=add_to_date(now_datetime(), hours=hours), status='Issued',
                                        token_hash=_hash(raw)))).insert(ignore_permissions=True)
+    _tell(token, True)
     return {'ok': True, 'token': raw, 'name': token.name, 'expires_at': str(token.expires_at)}
 
 
@@ -131,6 +161,7 @@ def cancel_token(token):
         return refuse(RuleError('This invitation can no longer be cancelled.', 'token_not_open'))
     doc.status, doc.cancelled_by = 'Cancelled', frappe.session.user
     _saved(doc).save(ignore_permissions=True)
+    _tell(doc, False)
     return {'ok': True}
 
 
@@ -143,7 +174,7 @@ def start(site, token=None):
         if not frappe.db.exists('Field Site', site):
             raise RuleError('Unknown site.', 'site_unknown')
         admin = is_admin(user)
-        invitation = None if admin and not token else _valid_token(token, site, user)
+        invitation = _valid_token(token, site, user) if token else (None if admin else _own_invitation(site, user))
         if not admin and not invitation:
             raise RuleError('Only the admin, or someone the admin invited, may record this site boundary.',
                             'not_allowed')
@@ -163,6 +194,7 @@ def start(site, token=None):
     if invitation:  # single use: the invitation covers this one session
         invitation.status, invitation.used_session = 'Used', session.name
         _saved(invitation).save(ignore_permissions=True)
+        _tell(invitation, False)
     return {'ok': True, 'session': session.name, 'settings': {k: values()[k] for k in
             ('point_accuracy_m', 'max_points', 'min_area_m2', 'max_area_m2')}}
 

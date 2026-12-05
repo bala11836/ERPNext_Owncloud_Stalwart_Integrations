@@ -248,6 +248,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `roles` | P142: the person's roles, as `frappe.get_roles`, sorted. A hint for the app's screens; every call checks the roles itself |
 | `role_word`, `role_words` | P142: the organisation's word for what the person is, for showing "Name (Supervisor)": the first that applies, and all that apply, from `Admin` (System Manager), `HR Head` (HR Manager), `HR Exec` (HR User), `Project Manager` (a site's approver), `Engineer` (a site's engineer), `Supervisor` (a site's supervisor). `role_word` is null and `role_words` empty when none applies |
 | `latest_app_version` | P142: the release the download page really offers (marked current in Phone App Settings, its file there and matching its SHA-256); **left out** when it offers none |
+| `granted` | Owner, 5 December 2026: what the admin gave this person's app beyond their roles' modules (a list; see "What the admin gave this app") |
 | `app_download_url` | P143: the download page (`/app-download` on this site), open without signing in, with the QR code |
 | `has_mailbox`, `mailboxes`, `office_mailbox` | M3: mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox). `mailboxes` lists the addresses of every mailbox the person reaches on the mail server: the account they sign in as (the private `cloud_mail_logins`, else their own address; it may be a shared account) and every group account it belongs to, read through the mail alerts' account-listing login and kept for ten minutes. `has_mailbox` is true when there is at least one; `office_mailbox` is the first, or null (kept for the shape asked for in M3). The app lists every mailbox its own JMAP session gives |
 
@@ -1973,7 +1974,7 @@ answers:
 |---|---|
 | `check` | the check's name |
 | `state` | `waiting` |
-| `to` | the company's receiving number, `+` and digits |
+| `to` | the receiving number chosen for this check, `+` and digits. It can differ from one check to the next: always use the one in this answer |
 | `code` | 8 characters (`2`-`9`, `A`-`Z` without `I` and `O`) |
 | `text` | the SMS body to fill in: it carries the code. Send it unchanged; small letters are accepted |
 | `expires_at`, `expires_in_s` | when the code ends (UTC, `2026-12-05T06:10:00Z`) and its life in seconds |
@@ -1985,7 +1986,7 @@ one, without the code.
 
 | Code | When |
 |---|---|
-| `number_check_not_configured` | the site has no receiving number yet |
+| `number_check_not_configured` | the admin has no confirmed receiving number yet |
 | `no_number_on_record` | the person's record has no mobile number: HR adds it |
 | `number_check_tries_exceeded` | the day's tries (`number_check_tries_day`, default 5) are used up: the project manager is told and verifies in person |
 | `request_id_needed`, `request_id_invalid`, `request_id_mismatch` | as for every write |
@@ -2020,27 +2021,60 @@ Answers `code` `done`, `check`, `user`, `state` `matched`, `how` `in_person`.
 | `already_verified` | the number on record is verified already |
 | `reason_needed` | no reason, or one too short or too long |
 
-### `number_check_receive` and `number_check_receiver_beat` (POST): the receiver phone
+### `number_check_receive` and `number_check_receiver_beat` (POST): a receiver's phone
 
-For one phone only (owner, 5 December 2026): the company phone that holds the receiving SIM, with the app signed
-in as an account with the role **SMS Receiver**. The app shows its receiver mode only to an account with that
-role. Both calls are refused `not_allowed` for anyone without the role, and for that account on anything but its
-key phone (a tablet, a browser, a second device).
+One app for everyone (owner, 5 December 2026). The admin designates a few receiving numbers, each the SIM in a
+person's own **Android** key phone. **The app shows its receiver module when `bootstrap`'s `granted` holds
+`{module: number_receiver}`** (see "What the admin gave this app") and hides it when that is gone. Both calls are
+refused `not_allowed` for anyone the admin did not designate, and for a designated person on anything but their
+key phone.
+
+`number_check_receiver_beat` takes `battery_pct` (0 to 100) and `charging` (true or false), both optional, and
+answers:
+
+| Field | Meaning |
+|---|---|
+| `ok` | true |
+| `every_s` | call it again every so many seconds (300 by default; an admin setting, so read it from each answer), whether or not messages arrive |
+| `silent_after_s` | after this much silence the admin is told that this receiver is not checking in |
+| `word` | the fixed word (`VERIFY`): **hand over only SMS that contain it, in any case, and drop every other on the phone** |
+| `state` | `testing`: the admin has not sent this number its test message yet, no check is sent to it; `confirmed`: in use |
 
 `number_check_receive` takes `sender` (as the phone shows it), `text` (the whole SMS, unchanged) and `received_at`
-(when the SMS arrived on the phone; optional). It answers `{ok: true}` for **every** message, matched or not: the
-server decides, the app never looks for a code and keeps none.
+(when the SMS arrived on the phone; optional, please send it). It answers `{ok: true}` for **every** message,
+matched or not: the server decides, the app never looks for a code and keeps none.
 
-- Hand over every incoming SMS, also those that are no number check; the server drops them.
+- Hand over an SMS that contains `word` in both states (the test message is one of them). Never hand over any
+  other: on a person's own phone their other messages must not leave it.
 - Keep a message until the call has answered `ok`, and send it again after a failure (no signal, a timeout, a
-  5xx). Sending one twice is safe. Send `received_at` so that a message handed over late still counts from when
-  it arrived. Delete it from the app's queue after `ok`.
-- After `not_allowed` or `not_signed_in`, stop and show the keeper that the phone must be signed in again.
+  5xx). Sending one twice is safe. Delete it from the app's queue after `ok`.
+- After `not_allowed` or `not_signed_in`, stop and re-read `bootstrap`: the admin may have switched the receiver
+  off.
+- A handed-over message also counts as a check-in.
+- **A silent wake-up:** when anyone starts a check, every receiver gets a data message of kind `receiver_wake`
+  with nothing else in it. It shows nothing; on it the app makes sure its receiver is running and checks in. An
+  app without the receiver module ignores it.
 
-`number_check_receiver_beat` takes nothing and answers `ok`, `every_s` and `silent_after_s`: call it every
-`every_s` seconds (300 by default; an admin setting, so read it from each answer) whether or not messages
-arrive. A handed-over message also counts as a check-in. After `silent_after_s` (three missed check-ins) the
-admin is alerted that the receiver phone is silent; the next check-in closes the alert.
+### `number_check_receiver_test` (GET): the admin
+
+For the Desk's button on a Number Check Receiver (admin only): takes `receiver`, answers `to` and `text`, the SMS
+to send from any phone to a receiver that waits for its test message. Refusals: `not_allowed`, `not_found`,
+`receiver_confirmed`.
+
+### What the admin gave this app: `granted` in `bootstrap`
+
+`bootstrap` answers `granted`: a list, empty for most people, of what the admin gave this person beyond their roles'
+modules. The app shows each while it is in the list and removes it when it is gone (re-read `bootstrap` when the
+app comes to the front, and on any alert). It gives no permission: every call checks for itself.
+
+| Item | Shown while |
+|---|---|
+| `{module: number_receiver, state: testing or confirmed}` | the admin has this person's phone on as a number-check receiver |
+| `{module: site_boundary, site, site_label, expires_at, expires_in_s}` | this person holds an open invitation to record that site's boundary once; `expires_at` is in the site's time, `expires_in_s` counts from the answer |
+
+For `site_boundary` the app calls "Site boundary"'s `start` with the `site` and **no token**: the server uses the
+person's own open invitation. The invited person also gets an Inbox item (`work`, reason `given`, record
+`Field Site Boundary Token`) while the invitation is open.
 
 ## Phone alerts: the order of the messages for one mark (S5 on #225; 2 December 2026)
 
@@ -2072,7 +2106,7 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
 |---|---|---|---|
 | `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app |
 | `cancel_token` (POST) | admin | `token` (its `name`) | `{ok}` |
-| `start` (POST) | admin, or the invited person | `site`, `token` (the invited person) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}` |
+| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}` |
 | `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`) |
 | `close` (POST) | who started it | `session`, `signed`, `signature` | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused |
 | `cancel` (POST) | who started it | `session` | `{ok}` |

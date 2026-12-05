@@ -6,7 +6,64 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
+
+- **Owner (5 December 2026):** no separate receiver build ("maintaining more versions of the app is difficult. it
+  increases when you have apple phones in the mix"). "The admin decides which number should be designated for the
+  function and then the app in the phone having that SIM will get the additional verification module and do its
+  duty." The same for the other additions: the field attendance role brings the face module, an invitation brings
+  the boundary walk for one task, and each goes when the role or the task ends. The person verifying is never asked
+  for a second SMS: "we'll ping the designated phones beforehand and send the sms to the best recipient". Battery
+  level in the check-in: yes. Only messages with our word leave the phone: yes. **Owner's go of 5 December 2026.**
+  This replaces, in the entry below, the one company phone with its own receiver account and its role given by hand.
+- **Decision:**
+  - **The receivers are a list in the admin panel** (the record Number Check Receiver): a person and the number of
+    the SIM in their own key phone, on or off. At most `number_check_receivers_max` are on (5; 1 to 10). The
+    deployment profile holds no receiving number any more. The server gives and takes the role SMS Receiver by
+    itself as the list changes.
+  - **Android only:** an iPhone cannot read an incoming SMS, so a person whose registered phone is an iPhone is
+    refused as a receiver (`receiver_not_android`).
+  - **Confirmed before use:** a new receiver, or one whose person or number changed, waits for a test message. The
+    admin sends the text the Desk shows to that number from any phone; when **that person's** phone hands it over,
+    the receiver is confirmed. Until then no check is sent to it.
+  - **The best receiver, chosen before the person sends:** among the confirmed receivers that are checking in,
+    first those in good shape (charging, or not under 15 percent), then not the one this person's last try went to,
+    then the one used longest ago, so the numbers take turns. When none is checking in, the one heard last is still
+    given and the admin is alerted. Starting a check sends every receiver a silent data message (`receiver_wake`,
+    nothing about the check) so the chosen one is awake.
+  - **A code counts only on the receiver the person was told.** This also means a receiver cannot hand in a
+    message for a check that was sent to another number.
+  - **Only messages with our fixed word leave the phone** (`VERIFY`, told to the app in the check-in's answer as
+    `word`); the server drops any other unread. On a person's own phone this is a rule, not an option.
+  - **The check-in carries the battery** (`battery_pct`, `charging`, both optional). One silent receiver is a
+    warning that names the number and what its battery last said; no confirmed receiver checking in is critical
+    (mailed at once). Each closes at the next check-in.
+  - **The app's start-up answer carries `granted`:** what the admin gave this person beyond their roles' modules: the
+    receiver module (`number_receiver`), and an open invitation to record a site's boundary (`site_boundary`, with
+    the site and when it ends). It gives no permission; every call checks for itself.
+  - **A boundary invitation needs no token typed** (P177): the invited person's app shows the walk while their
+    invitation is open and starts it for that site; the token shown to the admin still works. An invitation names
+    one person, so their own sign-in on their key phone proves it. The person gets an Inbox item while it is open.
+- **Why:** one app to build, sign and update, on Android and later on Apple; the admin moves a duty between people
+  without a release; several receivers remove the single phone everything depended on.
+- **Known limits:** a receiver and a colleague acting together could fake that colleague's own number check, but
+  only when the system happens to choose that receiver (it was also true of one company phone). One app that
+  carries the SMS permission needs the app to be installed from our own download page: Google Play restricts that
+  permission. **Not checked:** how the staff app is installed (asked the developer); the app's receiver module, the
+  wake-up and staying awake on real phones; any condition of a SIM's provider.
+- **Where:** [SOP](sop/number-check-receiver-phone.md) (the receivers), [SOP](sop/site-boundary.md) (the invitation);
+  `phone_app/number_check.py` (`choose_receiver`, `check_receiver`, `sync_role`, `receiver_test`, `_receiver`,
+  `heard`, `beat`, `wake`, `watch`), `phone_app/number_check_rules.py` (`choose`, `receiver_problems`), the record
+  Number Check Receiver and its Desk button, `phone_app/api.py` (`number_check_receiver_test`; the check-in takes
+  the battery), `custom_hr/app_grants.py`, `custom_hr/app_start.py`, `custom_hr/site_boundary_service.py`
+  (`_own_invitation`, `_tell`), `signup_rules.py` and Phone Sign-up Settings (the setting),
+  `tests/test_number_check.py`, `tests/test_app_grants.py`, `custom_hr/API.md`, the module README. The contract
+  fingerprint is renewed. Unit tests only. AI-assisted by Claude Code.
+
 ### The number check's messages arrive on a company phone running our app (P184)
+
+*(Changed the same evening by the entry above: the receivers are a list the admin designates, each on a person's
+own phone; the server decides the match as below.)*
 
 - **Owner (5 December 2026):** no separate modem or gateway. The receiving SIM sits in a company phone, our own
   phone app runs on it, the verification messages land on that SIM, and the app passes them to the server.

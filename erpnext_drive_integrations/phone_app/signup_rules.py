@@ -145,6 +145,10 @@ SETTINGS = (
      'default': 10, 'low': 3, 'high': 60},
     #   number_check_receiver_beat_minutes: how often the receiver phone checks in; the admin is alerted after three
     #   missed check-ins (15 minutes at the default: a short loss of signal is not an alert).
+    #   number_check_receivers_max: receiving numbers that may be on at once; a few share the load and stand in
+    #   for one another.
+    {'key': 'number_check_receivers_max', 'label': 'Number check: receivers that may be on at once', 'default': 5,
+     'low': 1, 'high': 10},
     {'key': 'number_check_receiver_beat_minutes', 'label': 'Number check: minutes between the receiver phone\'s check-ins',
      'default': 5, 'low': 1, 'high': 30},
 )

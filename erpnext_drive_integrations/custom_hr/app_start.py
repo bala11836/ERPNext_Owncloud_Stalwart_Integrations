@@ -35,7 +35,7 @@ def role_words(roles, admin=False, approver=False, engineer=False, supervisor=Fa
 def extras(user, employee=None, approver=False, engineer=False, supervisor=False):
     import frappe
     from frappe.utils import get_url
-    from erpnext_drive_integrations.custom_hr import app_release
+    from erpnext_drive_integrations.custom_hr import app_grants, app_release
     from erpnext_drive_integrations.custom_hr.access import is_manager
     roles = sorted(set(frappe.get_roles(user)))
     words = role_words(roles, is_manager(user), approver, engineer, supervisor)
@@ -45,7 +45,9 @@ def extras(user, employee=None, approver=False, engineer=False, supervisor=False
     out = {**app_settings.for_phone(user), 'employee_name': name, 'roles': roles,
            'role_word': words[0] if words else None, 'role_words': words,
            'app_download_url': get_url(DOWNLOAD_PATH), 'has_mailbox': bool(boxes), 'mailboxes': boxes,
-           'office_mailbox': boxes[0] if boxes else None}
+           'office_mailbox': boxes[0] if boxes else None,
+           # Owner, 5 December 2026: what the admin gave this person's app beyond their roles' modules.
+           'granted': app_grants.granted(user)}
     release = app_release.current_release()
     if release:
         out['latest_app_version'] = release['version']

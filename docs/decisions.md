@@ -3807,6 +3807,56 @@ check themselves in keep their existing workflows.
   Claude Code.
 - **Where (SOP, guide):** `docs/guides/documents-dms.md`; no manual step: the render refuses any other network.
 
+### Traefik 3.8.0 for Coolify's proxy: 3.7 reached end of life (P163, 2 December 2026)
+
+- **Found:** Traefik's 3.7 line reached end of life on 23 November 2026 (endoflife.date), and gets no more security
+  fixes. We run 3.7.20 (P90 pin) on the test VM and in production. 3.7.20 has the fixes for GHSA-3rh5-223h-cpwr
+  (high), GHSA-42x2-976f-ph52 and GHSA-9657-c2gv-wjpj (both medium): patched in 3.7.20 and 3.8.0, published
+  24 November. No advisory is open for 3.8.0 (GitHub advisories for traefik/traefik, checked 2 December 2026).
+- **Decision:** pin `traefik:v3.8.0@sha256:00c97349…2d17` (the release of 23 November 2026, the newest; index
+  digest read from Docker Hub).
+- **Migration notes read** (docs/content/migrate/v3.md at v3.8.0): the changes are for the Kubernetes providers
+  (Gateway API, CRDs, Ingress-NGINX TLS options), the new `**.` wildcard, BasicAuth passwords over 1024 bytes refused,
+  and dot-segments with path parameters resolved. We use the Docker and file providers only, no BasicAuth and no
+  `**.` rule, so nothing in our configuration changes.
+- **Register re-check:**
+  - PROXY-6 relies on `getUncheckedDomains`, which is byte-identical in 3.7.20 and 3.8.0 (pkg/provider/acme).
+  - PROXY-1 to -5 and -7 are checked on the test site after the restart: every app opens in the Desk, the sign-in gate
+    and its bypass routes, HTTP/3 off for the relayed host, the forwarded headers, the alert route.
+- **Where:** `deployment/coolify-proxy.json`, `docs/upstream-customizations.md` (PROXY-6). Applied with
+  `tools/coolify_proxy_image.py --restart` on each host. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/operations-release-and-promotion.md`; no manual step: the promotion plan names the step.
+
+### The website's nginx moves to 1.30.8 (P163, 2 December 2026)
+
+- **Found:** the public website ran `nginx:1.28.3-alpine`. The 1.28 line reached end of life on 14 April 2026, and
+  1.28.3 is in the vulnerable range of nginx's six newest advisories (CVE-2026-132779, -123634, -123007, -121810,
+  -123633, -118899; nginx.org security advisories, checked 2 December 2026). "Not vulnerable" for all six is 1.30.8 and
+  later. Behind Traefik the website speaks plain HTTP/1.1, so the TLS 1.3, HTTP/2 and HTTP/3 flaws do not reach it.
+  The resolver flaw and the end of life still do.
+- **Decision:** `nginx:1.30.8-alpine`, pinned by its index digest (`sha256:8eb04fe3…c0d3`). It is the same Alpine
+  variant the website already used, in the supported 1.30 line. `default.conf` is unchanged (register NGINX-1
+  re-checked on the test site).
+- **Where:** `deployment/stacks/website.compose.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/insights-and-website.md`; no manual step: the stack carries the pin.
+
+### Grafana 13.3.2 and Loki 3.7.11 for monitoring (P163, 2 December 2026)
+
+- **Why:** Grafana 13.3.2 fixes CVE-2026-107561 and CVE-2026-88960 (release notes). Loki 3.7.11 updates containerd in
+  its build (high). Both are within the lines we run.
+- **Advisories checked (2 December 2026):**
+  - GitHub's advisory database: the Grafana advisories of 2026 (GHSA-3w66-95m3-8jxg, -9493-h4f5-633x,
+    -9g84-39mm-q4p3, -f74p-cwhp-x2wx, -3q27-7qjq-p9c5) are all fixed by 13.0.2 or earlier, so none is open for 13.3.2.
+    OSV lists them against 13.x only because its 13.x ranges have no fixed version.
+  - Loki 3.7.11: none (OSV, GitHub).
+- **No test copy:** monitoring runs only on the production VPS (central stack). The test VM gets a start-up check of
+  the new images with our own `loki.yml`, provisioning and dashboards on a throwaway network: Loki's
+  `-verify-config` and `/ready`; Grafana's health, provisioned data sources, dashboards and its Loki data source
+  health. Production gets a dashboard check right after promotion.
+- **Where:** `integrations/monitoring/observability/compose.yml`, `deployment/upstream-watch.json`, the About list
+  (`components.json`). Register MONITORING-1 re-checked. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/operations-monitoring-and-alerts.md`; no manual step: the compose file carries the pins.
+
 ### Bulwark Webmail 1.22.1 (P163, 2 December 2026)
 
 - **Why:** 1.22.0 moves to Next.js 16.4.6, which fixes seven moderate advisories (GHSA-pc58-hwjq-p385 among them).

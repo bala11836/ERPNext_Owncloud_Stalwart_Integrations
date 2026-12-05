@@ -29,6 +29,8 @@ encryption key.
 `not_open`, and the request log's. Of the open calls: `not_available`, `rate_limited`, `link_not_found`,
 `link_ended`, `link_revoked`, `link_locked`, `download_limit`, `code_needed`, `code_expired`, `wrong_code`,
 `code_not_needed`, `mail_failed`, `file_changed`, `file_gone`, `file_too_large`, `drive_unavailable`.
+
+A file sent in chat, and a project's Drive space in the app, are in `inside.py` (signed-in people only).
 """
 import secrets
 import tempfile
@@ -48,7 +50,8 @@ SPOOL_MEMORY = 8 * MB     # a file up to this size never touches the disk on its
 THROUGH = ('Desk', 'Phone app', 'Mail', 'Chat', 'Telegram', 'Other')
 LINK_FIELDS = ['name', 'state', 'made_by', 'for_whom', 'contact', 'recipient_email', 'sent_through', 'project',
                'path', 'file_name', 'size', 'sha256', 'made_at', 'expires_at', 'days', 'downloads_allowed',
-               'downloads_used', 'needs_code', 'always_latest', 'last_download_at', 'revoked_by', 'revoked_at']
+               'downloads_used', 'needs_code', 'always_latest', 'last_download_at', 'revoked_by', 'revoked_at',
+               'inside_only', 'chat_room', 'chat_room_name']
 
 
 def feature_on():
@@ -137,6 +140,23 @@ def readable_file(user, project, path):
         refuse(rules.MESSAGES['drive_unavailable'], 'drive_unavailable')
 
 
+def proof(found, values, into=None):
+    """The file's SHA-256 and size, read through once (the proof a link keeps), or a refusal: larger than
+    `max_file_mb`, gone, or Drive cannot be asked. `into` receives the bytes that were fingerprinted."""
+    limit = values['max_file_mb'] * MB
+    if found['size'] > limit:
+        refuse(f"This file is larger than {values['max_file_mb']} MB, the most a link hands over.", 'file_too_large')
+    try:
+        return drive_files.fingerprint(found['space_id'], found['path'], limit, into=into)
+    except drive_files.TooLarge:
+        refuse(f"This file is larger than {values['max_file_mb']} MB, the most a link hands over.", 'file_too_large')
+    except drive_files.FileGone:
+        refuse('This file was not found in Drive.', 'file_not_found', frappe.DoesNotExistError)
+    except drive.DriveError:
+        frappe.log_error(title='File links: Drive could not hand a file over for its fingerprint')
+        refuse(rules.MESSAGES['drive_unavailable'], 'drive_unavailable')
+
+
 def make(project=None, path=None, for_whom=None, recipient_email=None, contact=None, days=None, downloads=None,
          needs_code=None, always_latest=None, through=None, request_id=None):
     """A new link for one recipient to one file. The answer names the link and what it promises; the address is
@@ -166,18 +186,7 @@ def make(project=None, path=None, for_whom=None, recipient_email=None, contact=N
                                                                         rules.lines(values['sensitive_words'])), mail)
     except rules.LinkError as error:
         refuse_error(error)
-    limit = values['max_file_mb'] * MB
-    if found['size'] > limit:
-        refuse(f"This file is larger than {values['max_file_mb']} MB, the most a link hands over.", 'file_too_large')
-    try:
-        sha256, size = drive_files.fingerprint(found['space_id'], found['path'], limit)
-    except drive_files.TooLarge:
-        refuse(f"This file is larger than {values['max_file_mb']} MB, the most a link hands over.", 'file_too_large')
-    except drive_files.FileGone:
-        refuse('This file was not found in Drive.', 'file_not_found', frappe.DoesNotExistError)
-    except drive.DriveError:
-        frappe.log_error(title='File links: Drive could not hand a file over for its fingerprint')
-        refuse(rules.MESSAGES['drive_unavailable'], 'drive_unavailable')
+    sha256, size = proof(found, values)
     now = now_datetime()
     seed = secrets.token_urlsafe(32)
     doc = _insert(frappe.get_doc({
@@ -188,6 +197,7 @@ def make(project=None, path=None, for_whom=None, recipient_email=None, contact=N
         'drive_checksum': found['checksum'], 'days': life, 'expires_at': now + timedelta(days=life),
         'downloads_allowed': allowed, 'downloads_used': 0, 'needs_code': 1 if code else 0,
         'always_latest': 1 if rules.flag(always_latest) else 0, 'code_tries_used': 0, 'request_id': request_id,
+        'inside_only': 0,
         'token_seed': seed, 'token_digest': rules.token_digest(secret(), rules.token(secret(), seed))}))
     return _shown(dict({key: doc.get(key) for key in LINK_FIELDS}, name=doc.name), now)
 
@@ -204,17 +214,23 @@ def _shown(row, now):
             'valid_text': rules.valid_text(int(row.get('days') or 0), ends) if ends else '',
             'downloads_allowed': int(row.get('downloads_allowed') or 0),
             'downloads_used': int(row.get('downloads_used') or 0), 'needs_code': bool(row.get('needs_code')),
-            'always_latest': bool(row.get('always_latest'))}
+            'always_latest': bool(row.get('always_latest')), 'inside': bool(row.get('inside_only')),
+            'room': row.get('chat_room') or None, 'room_name': row.get('chat_room_name') or None}
 
 
 def with_address(answer):
     """A link's answer with its address, for the person who made it and only while it is open (so a kept answer
-    or a list read by someone else never holds the secret)."""
+    or a list read by someone else never holds the secret). An inside link (a file sent in chat, `inside.py`) has
+    no secret and no page: its address is the signed-in call that opens it for the people in the room."""
     out = dict(answer or {})
     row = out.get('link') and frappe.db.get_value(DOCTYPE, {'name': out['link'], 'made_by': frappe.session.user},
-                                                  ['state', 'expires_at', 'token_seed'], as_dict=True)
+                                                  ['state', 'expires_at', 'token_seed', 'inside_only'], as_dict=True)
     if row and rules.shown_state(row.get('state'), _when(row.get('expires_at')), now_datetime()) == rules.SHOWN[rules.OPEN]:
-        out['address'] = rules.address_of(get_url(), rules.token(secret(), row.get('token_seed')))
+        if row.get('inside_only'):
+            from erpnext_drive_integrations.file_links import inside_rules
+            out['address'] = inside_rules.inside_address(get_url(), out['link'])
+        else:
+            out['address'] = rules.address_of(get_url(), rules.token(secret(), row.get('token_seed')))
     return out
 
 
@@ -259,14 +275,16 @@ def record(link=None, start=0):
     user = crash.require_user()
     row = _own_link(link, user)
     events = frappe.get_all(EVENT, filters={'link': link},
-                            fields=['name', 'kind', 'at', 'address', 'user_agent', 'code', 'outcome', 'sha256', 'size'])
+                            fields=['name', 'kind', 'at', 'address', 'user_agent', 'code', 'outcome', 'sha256', 'size',
+                                    'opened_by'])
     events = sorted(events, key=lambda e: (get_datetime(e['at']), e['name']))
     start = max(int(start or 0), 0) if str(start or '0').isdigit() else 0
     return {'link': _shown({k: row.get(k) for k in LINK_FIELDS}, now_datetime()),
             'events': [{'kind': e['kind'], 'at': str(e['at']), 'address': e.get('address') or '',
                         'user_agent': e.get('user_agent') or '', 'code': e.get('code') or rules.CODE_NONE,
                         'outcome': e.get('outcome') or 'ok', 'sha256': e.get('sha256') or '',
-                        'size': int(e.get('size') or 0)} for e in events[start:start + 200]],
+                        'size': int(e.get('size') or 0), 'by': e.get('opened_by') or None}
+                       for e in events[start:start + 200]],
             'more': len(events) > start + 200}
 
 
@@ -283,17 +301,22 @@ def _visitor():
             rules.user_agent(header('User-Agent') if header else ''))
 
 
-def _event(link, kind, outcome='ok', code=rules.CODE_NONE, sha256=None, size=None):
-    """One row of the download record. Nothing changes it afterwards."""
+def _event(link, kind, outcome='ok', code=rules.CODE_NONE, sha256=None, size=None, opened_by=None):
+    """One row of the download record. Nothing changes it afterwards. `opened_by` is the signed-in person, for an
+    inside link (a visitor of the link page has no name)."""
     address, agent = _visitor()
     _insert(frappe.get_doc({'doctype': EVENT, 'link': link, 'kind': kind, 'at': now_datetime(), 'address': address,
-                            'user_agent': agent, 'code': code, 'outcome': outcome, 'sha256': sha256, 'size': size}))
+                            'user_agent': agent, 'code': code, 'outcome': outcome, 'sha256': sha256, 'size': size,
+                            'opened_by': opened_by}))
 
 
 def _find(token):
     """The link a visitor's secret opens, by its keyed hash; None for anything else."""
     token = rules.read_token(token)
-    return token and frappe.db.get_value(DOCTYPE, {'token_digest': rules.token_digest(secret(), token)}, 'name')
+    row = token and frappe.db.get_value(DOCTYPE, {'token_digest': rules.token_digest(secret(), token)},
+                                        ['name', 'inside_only'], as_dict=True)
+    # An inside link (a file sent in chat) has no secret; should one ever match, the page still opens nothing.
+    return row.get('name') if row and not row.get('inside_only') else None
 
 
 def _enter(token, what, values):

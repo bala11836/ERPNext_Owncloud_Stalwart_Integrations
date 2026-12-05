@@ -4,7 +4,7 @@
  "module": "File Links",
  "engine": "InnoDB",
  "creation": "2026-12-05 20:00:00.000000",
- "modified": "2026-12-05 20:00:00.000000",
+ "modified": "2026-12-05 23:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "autoname": "hash",
@@ -14,7 +14,7 @@
  "states": [],
  "title_field": "file_name",
  "show_title_field_in_link": 0,
- "description": "A link to one file in Drive for one recipient (P182): which file (its space, path and Drive id, never its content), who made it, for whom, when it ends, how many downloads it allows, whether it asks for a one-time code, and the proof of what was sent (the file's SHA-256 and size when the link was made). Changed only by its own calls (file_links/service.py); the admin may read it. The link's secret and the one-time code are never kept: only keyed hashes, and a seed that is useless without the site's key.",
+ "description": "A link to one file in Drive for one recipient (P182): which file (its space, path and Drive id, never its content), who made it, for whom, when it ends, how many downloads it allows, whether it asks for a one-time code, and the proof of what was sent (the file's SHA-256 and size when the link was made). Changed only by its own calls (file_links/service.py); the admin may read it. The link's secret and the one-time code are never kept: only keyed hashes, and a seed that is useless without the site's key. An inside link (a file sent in a chat room, P181) has no secret and no page: it names the room it was sent to, and only a signed-in person who is in that room opens it.",
  "permissions": [
   {
    "role": "System Manager",
@@ -29,6 +29,9 @@
   "contact",
   "recipient_email",
   "sent_through",
+  "inside_only",
+  "chat_room",
+  "chat_room_name",
   "column_who",
   "made_by",
   "made_at",
@@ -107,6 +110,26 @@
    "read_only": 1,
    "options": "Desk\nPhone app\nMail\nChat\nTelegram\nOther",
    "default": "Desk"
+  },
+  {
+   "fieldname": "inside_only",
+   "fieldtype": "Check",
+   "label": "Inside link (a file sent in chat: no secret, no page; opened by the people in the room)",
+   "read_only": 1,
+   "default": "0"
+  },
+  {
+   "fieldname": "chat_room",
+   "fieldtype": "Data",
+   "label": "Chat room it was sent to (room ID)",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "chat_room_name",
+   "fieldtype": "Data",
+   "label": "The room's name when it was sent",
+   "read_only": 1
   },
   {
    "fieldname": "column_who",

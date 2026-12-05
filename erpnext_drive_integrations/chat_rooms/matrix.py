@@ -121,6 +121,19 @@ class Bot:
     def members(self, room_id):
         return sorted(self.states(room_id))
 
+    def membership(self, room_id, user_id):
+        """One person's place in a room the bot is in (P181): 'join', 'invite', 'leave', 'ban', or None for someone
+        who was never in it. A room the bot is not in is refused by the chat server (ChatError, status 403)."""
+        answer = self.call('GET', self._room(room_id, '/state/m.room.member/' + urllib.parse.quote(user_id, safe='')),
+                           missing_ok=True)
+        return (answer or {}).get('membership')
+
+    def alias(self, room_id):
+        """The room's fixed address (`#name:server`), as its rules name it (P181). Only the bot can change that
+        entry (`state_default` 100); None for a room without one."""
+        answer = self.call('GET', self._room(room_id, '/state/m.room.canonical_alias'), missing_ok=True)
+        return (answer or {}).get('alias')
+
     def exists(self, user_id):
         """Whether this person has a chat account yet (it is made at their first sign-in)."""
         return self.call('GET', '/_matrix/client/v3/profile/' + urllib.parse.quote(user_id), missing_ok=True) is not None

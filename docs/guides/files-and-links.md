@@ -3,9 +3,11 @@
 One home for files and the links that replace copies (owner, 4 December 2026; P181, P182, P17, P20).
 
 **Built (5 December 2026, server side, not yet on the test site, off unless switched on):** our own link page
-(P182) and the two Drive file functions under it (P181). **Planned, not built:** chat files in Drive, links in
-mail, ERP attachments as links, Telegram, the screens in the Desk and the phone app, the locked sent version, the
-legal copy by mail. Each part below says which it is.
+(P182), the Drive file functions under it (P181), a file sent in chat kept in Drive with a link only the room
+opens (P181, P73, P106), and a project's Drive space for the phone app (P74). **Planned, not built:** the chat
+server refusing other upload routes, the computer chat's upload to Drive, links in mail, ERP attachments as
+links, Telegram, the screens in the Desk and the phone app, the locked sent version, the legal copy by mail. Each
+part below says which it is.
 
 ## 1. What it is for, and who uses it
 
@@ -13,8 +15,10 @@ legal copy by mail. Each part below says which it is.
 |:--|:--|
 | Everyone who sends a file (in chat, mail, ERP or Telegram) | sending a link instead of a copy (built: a link to a file in a project's Drive space, for people with a maker role) |
 | The recipient (outside or inside the company) | opening the link page, passing the one-time code for a sensitive file, downloading |
+| Everyone with a chat name (built, server side) | sending a file into a chat room they are in: one already in a project's Drive space, or one from the phone; opening the files sent in their rooms |
+| Everyone on a site (built, server side) | reading the folders of their own sites in the project's Drive space, in the phone app |
 | The maker, and the admin | seeing who opened and downloaded, and withdrawing a link |
-| Admin | the settings: how long links last, downloads, the code, limits, who may make links, sensitive words, the notice |
+| Admin | the settings: how long links last, downloads, the code, limits, who may make links, sensitive words, the notice, the chat upload's size and refused file types |
 | Owner | the one-time code's minutes and tries (security numbers) |
 
 ## 2. Setting it up from scratch
@@ -33,8 +37,19 @@ legal copy by mail. Each part below says which it is.
 6. **Check on the test site before production:** a file in a project's Drive space; make a link; open it in a
    private browser window; download; then an ended, a revoked and a used-up link, a sensitive file with its code,
    and a file changed after the link was made. See the SOP [sending a file by link](../sop/file-links.md).
-7. Planned, when built: the keeping period of sent versions (default 7 years) and the legal reasons for a full
-   copy by mail.
+7. **For files in chat:** the chat stack and the bot are set up as in [Chat](chat.md) (site config `chat_rooms`,
+   and `chat_spaces` for the head-office rooms); every person has a chat name. Nothing else is set: the folder
+   `Chat (rooms)` of a project's space and the Drive space "Chat files" are made at their first use by the
+   store's account. Keep both out of the document worker, as the photo spaces. An upload above 25 MB needs the
+   site's `max_file_size` and the proxy's request size raised together with `chat_upload_mb`.
+8. **Check files in chat on the test site:** send a photo from the phone into a site room and into a head-office
+   room; find one original in Drive and none in the chat store; open it as another member; be refused as a person
+   outside the room; withdraw the link and be refused.
+9. **Drive for the app** (owner, 5 December 2026): Drive accepts the app's own sign-in token for a person's own
+   files and the spaces they are a member of; that is set in the Drive stack and the sign-in service, not here
+   (planned, P74). The business system's calls take its own token.
+10. Planned, when built: the keeping period of sent versions (default 7 years) and the legal reasons for a full
+    copy by mail.
 
 ## 3. The workflow
 
@@ -63,16 +78,48 @@ legal copy by mail. Each part below says which it is.
 - The file was moved or deleted in Drive, or Drive cannot be reached: the page says so; nothing is counted.
 - A request sent twice (a lost answer) makes one link: the same request ID answers the same link.
 
+**Built (server side): a file sent in chat.**
+1. In a chat room, a person attaches a file. The phone app either names a file that is already in a project's
+   Drive space (`chat_link`: the person may read it; nothing is copied) or uploads the file (`chat_upload`).
+2. The business system asks the chat server, through its bot, whether the person is in that room now. An uploaded
+   file is kept in the room's folder in Drive: a room of a site with a project in that project's space under
+   `Chat (rooms)/<room address>/<year-month>/`; every other room in the Drive space "Chat files" under
+   `<space>/<room>/<year-month>/`.
+3. The business system writes an inside link (a File Link sent through "Chat", with the room) and answers the
+   message. The app posts it in the room: the file's name and size, the address and the line "This link is valid
+   for 30 days, until <date>." The chat server gets no file.
+4. A person in the room opens the file (`chat_file`): the business system checks the sign-in, the room, the link
+   and the file's fingerprint, and hands it over. Staff sign in as usual; there is no code. A picture shows a
+   small preview made by Drive.
+5. The sender (or the admin) sees who opened it (`record`) and may withdraw the link (`revoke`).
+
+**Exceptions (built):**
+- A person who is not in the room (never joined, only invited, left, removed) neither sends into it nor opens its
+  files, also not with the address. Someone who leaves a room loses its files from that moment.
+- A chat between two people, or any room the bot is not in: files cannot be sent there (`room_unknown`).
+- The link ended or was withdrawn, or the file was changed, moved or deleted in Drive: refused, and the refusal
+  is on the download record.
+- A deleted chat message leaves the file in Drive; so does an ended link.
+- A file larger than `chat_upload_mb`, an empty file, or one of a refused type (`chat_refused_types`) is not
+  taken.
+- The chat server or Drive cannot be reached: the person is told to try again; nothing is half kept (a file
+  written to Drive whose link could not be written stays in the room's folder, unused).
+
+**Built (server side): a project's Drive space in the phone app.** The app asks which projects and site folders
+the person may open (`places`), lists a folder (the photo store's `files`), reads one file's details (`details`)
+and fetches it (`fetch`). Only the folders of the person's own sites open. A person's own files and the spaces
+they are a member of are read by the app at Drive itself, with its own token.
+
 **Planned, not built:**
-1. A person attaches or receives a file in chat, mail, ERP or Telegram. The original is saved to Drive; documents
-   are processed by Paperless (a picture only when ticked "This is a document").
-2. The app where it was shared keeps a link, and for a picture a small preview.
-3. Sending it on creates a link per recipient on our page, with the validity line under it.
-4. Staff sign in as usual instead of using a code.
-5. The send record and the locked sent version stay for the keeping period after the link ends.
+1. A file received in mail, ERP or Telegram is saved to Drive; documents are processed by Paperless (a picture
+   only when ticked "This is a document").
+2. Sending a file on to someone outside creates a link per recipient on our page, with the validity line under
+   it (built for a file in a project's space, `make`; planned from chat and mail).
+3. The chat server refuses a file uploaded to it directly, and the computer chat uploads to Drive.
+4. The send record and the locked sent version stay for the keeping period after the link ends.
 
 Planned exceptions: a full copy by mail only where legally required (SOP); without signal a file waits encrypted
-on the phone for at most one day; a deleted chat message leaves the file in Drive.
+on the phone for at most one day (the phone app).
 
 ## 4. The rules (logic)
 
@@ -81,10 +128,17 @@ on the phone for at most one day; a deleted chat message leaves the file in Driv
 | Drive is the one home; links, not copies | owner, 4 December | the Drive file functions are built; the rest is planned |
 | Full documents by mail only where legally required; not negotiable | owner | planned |
 | Every size goes as a link in mail; small signature images stay | owner; images: agent proposal | planned |
-| Chat files only in Drive; other upload routes refused | owner; refusal: agent proposal, owner "go" | planned |
+| Chat files only in Drive; other upload routes refused | owner; refusal: agent proposal, owner "go" | built on the business system's side (`chat_link`, `chat_upload`); the chat server's refusal of other uploads is planned |
+| Only the people in the room open its files; deleting a message does not delete the file | agent proposal, owner "go" | built: an inside link, checked against the room at every opening |
+| A room's files are kept in its project's Drive space; rooms without a project use a company chat folder arranged by space and room | agent proposal, owner "go"; the folder names: agent default, 5 December | built (`inside_rules.chat_home`) |
+| A file sent in chat needs no maker role: a place in the room, and for a file from Drive the right to read it | agent default, 5 December | built |
+| A link in chat ends like every link (`link_days`), counts no downloads and asks for no code; the sender or the admin withdraws it | owner (every link expires, inside too; staff sign in); the rest: agent default, 5 December | built |
+| The exact version is opened; a changed file is refused unless the sender said "always the latest" | agent default, 5 December | built |
+| Drive accepts the app's own sign-in token; the business system only opens project spaces, by the photo store's rule | owner, 5 December | the business system's calls are built; Drive's side is planned |
+| Programs and scripts are not taken into chat | agent default, 5 December | built (`chat_refused_types`) |
 | ~~Chat server keeps chat photos~~ (29 November) | replaced 4 December | |
 | ~~Mail links only over 200 KB~~ (24 November) | replaced 4 December | |
-| Videos at most 60 seconds, 720p | P106 | planned |
+| Videos at most 60 seconds, 720p | P106 | planned in the phone app; the server checks only the size (`chat_upload_mb`) |
 | Every link expires, inside too; default 30 days, at most 365 by setting | owner; numbers: agent proposal | built |
 | The validity line ("valid for N days, until <date>") | owner; the date: agent | built in the answer (`valid_text`); putting it into mail and chat is planned |
 | IP address, time and browser recorded, and said on the page above the Download button | owner | built; the wording and the keeping time wait for the lawyer (P182) |
@@ -109,24 +163,33 @@ on the phone for at most one day; a deleted chat message leaves the file in Driv
 | Signed-in calls (Desk, phone app) | `erpnext_drive_integrations/file_links/api.py` |
 | The page's open calls | `erpnext_drive_integrations/file_links/public.py` |
 | The page | `erpnext_drive_integrations/www/file_link.html`, route `/file-link` |
-| A file in Drive: `resolve`, `stream`, `fingerprint` (P181) | `erpnext_drive_integrations/file_links/drive_files.py` |
+| A file in Drive: `resolve`, `stream`, `fingerprint`, `store` (P181) | `erpnext_drive_integrations/file_links/drive_files.py` |
+| Files for signed-in people: a project's space, files in chat | `erpnext_drive_integrations/file_links/inside.py`, `inside_rules.py` (the room's folder: `chat_home`, `chat_path`; the message: `message`) |
+| The room check | the bot's `membership` and `alias`, `erpnext_drive_integrations/chat_rooms/matrix.py` |
 | Records | **File Link**, **File Link Event** (the download record), **File Link Settings** |
 | Routes | `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-file-link-*`) |
-| Tests | `tests/test_file_links.py` |
-| Upstream register | DRIVE-7b, FRAPPE-14, FRAPPE-37 in `docs/upstream-customizations.md` |
+| Tests | `tests/test_file_links.py`, `tests/test_chat_files.py` |
+| Upstream register | DRIVE-7b, DRIVE-7c, CHAT-12, FRAPPE-14, FRAPPE-37 in `docs/upstream-customizations.md` |
 | Module README | `erpnext_drive_integrations/file_links/README.md` |
 
 **Calls.** Signed in (`erpnext_drive_integrations.file_links.api`): `make` (POST, with a request ID), `mine`
 (GET), `revoke` (POST, with a request ID), `record` (GET). Open, POST only
-(`erpnext_drive_integrations.file_links.public`): `look`, `send_code`, `download`. What each takes and answers is
-in the module README.
+(`erpnext_drive_integrations.file_links.public`): `look`, `send_code`, `download`. Signed in, for a project's
+space and files in chat (the same `api`): `places` (GET), `details` (GET), `fetch` (GET), `chat_link` (POST, with
+a request ID), `chat_upload` (POST, multipart, with a request ID), `chat_file` (GET); a folder is listed by the
+photo store's `drive_store.api.files`. What each takes and answers, and the content of the chat message, is in
+the module README.
 
 **Refusal codes.** Signed-in calls: `not_available`, `not_signed_in`, `not_allowed`, `rate_limited`, `no_access`,
 `path_invalid`, `file_not_found`, `file_too_large`, `drive_unavailable`, `for_whom_needed`, `email_invalid`,
 `email_needed`, `contact_not_found`, `days_out_of_range`, `downloads_out_of_range`, `not_found`, `not_open`. Open
 calls (answered as `{ok: false, code, message}`): `not_available`, `rate_limited`, `link_not_found`, `link_ended`,
 `link_revoked`, `link_locked`, `download_limit`, `code_needed`, `code_expired`, `wrong_code`, `code_not_needed`,
-`mail_failed`, `file_changed`, `file_gone`, `file_too_large`, `drive_unavailable`.
+`mail_failed`, `file_changed`, `file_gone`, `file_too_large`, `drive_unavailable`. A project's space and files in
+chat, besides the signed-in ones: `room_invalid`, `room_unknown`, `not_a_member`, `no_chat_name`,
+`chat_unavailable`, `file_needed`, `file_empty`, `name_invalid`, `type_refused`, `not_an_image`, `not_found`; and
+`chat_file` answers `link_ended`, `link_revoked`, `file_changed`, `file_gone`, `file_too_large` and
+`drive_unavailable` as `{ok: false, code, message}`, so the refusal stays on the download record.
 
 **Settings** (File Link Settings; the admin, except where it says owner):
 
@@ -145,12 +208,26 @@ calls (answered as `{ok: false, code, message}`): `not_available`, `rate_limited
 | `downloads_per_link_hour` | 20 | 5 to 200 | admin |
 | `links_per_person_day` | 50 | 1 to 1000 | admin |
 | `max_file_mb` | 100 | 1 to 2000 | admin |
+| `fetches_per_person_hour` | 120 | 10 to 2000 | admin |
+| `chat_files_per_person_day` | 200 | 1 to 5000 | admin |
+| `chat_upload_mb` | 25 | 1 to 500 | admin |
 | `maker_roles` | System Manager, HR Manager, Accounts Manager | 1 to 20 existing roles | admin |
 | `sensitive_words` | ID, salary and bank words (see the README) | at most 100 lines | admin |
 | `notice` | the recording notice | one line, at most 500 characters | admin, with the lawyer |
+| `chat_refused_types` | programs and scripts (see the README) | at most 100 lines | admin |
 | `cloud_features.file_links` (site config) | off | on / off | admin, on the server |
 
-Open: Paperless's second copy and the folder and permission rules per source (P181).
+Open: Paperless's second copy, the "This is a document" tick, and the folder and permission rules for mail, ERP and Telegram (P181).
+
+Open: the chat server still takes a file uploaded to it directly, and the computer chat has no upload to Drive yet (P181).
+
+Open: a file sent in a chat between two people, or in any room the bot is not in, is refused; whether such rooms get files is not decided (P181).
+
+Open: an upload through the business system is one request and cannot be resumed; whether the phone uploads to Drive itself and the business system then links the file is not decided (P74).
+
+Open: Drive accepting the app's own sign-in token, and a person's own files with their quota, are set in the Drive stack and are not built (P74, P86).
+
+Open: whether a link in chat should outlive `link_days` (the file stays in Drive, the link in the message stops opening) (P181).
 
 Open: the pinned oCIS offers no call we know of that locks one version of a file for a keeping period, so the sent version is not locked yet; until it is, a changed file is refused and the proof is the fingerprint (P182).
 

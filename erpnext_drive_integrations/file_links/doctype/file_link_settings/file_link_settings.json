@@ -4,7 +4,7 @@
  "module": "File Links",
  "engine": "InnoDB",
  "creation": "2026-12-05 20:00:00.000000",
- "modified": "2026-12-05 20:00:00.000000",
+ "modified": "2026-12-05 23:00:00.000000",
  "modified_by": "Administrator",
  "owner": "Administrator",
  "issingle": 1,
@@ -12,7 +12,7 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "description": "The settings of our own link page (P182): how long a link lasts, how many downloads it allows, the one-time code, the rate limits, the largest file, who may make links, which files are sensitive and the notice on the page. Admin only; limits checked on save; the one-time code's minutes and tries are changed only by the owner; every change is kept in the versions (who, what, when).",
+ "description": "The settings of our own link page (P182): how long a link lasts, how many downloads it allows, the one-time code, the rate limits, the largest file, who may make links, which files are sensitive and the notice on the page. Admin only; limits checked on save; the one-time code's minutes and tries are changed only by the owner; every change is kept in the versions (who, what, when). Also the limits of files for signed-in people (P181): files opened through the business system in an hour, files sent into chat in a day, the largest upload into chat and the file endings chat does not take.",
  "permissions": [
   {
    "role": "System Manager",
@@ -35,10 +35,15 @@
   "downloads_per_link_hour",
   "links_per_person_day",
   "max_file_mb",
+  "fetches_per_person_hour",
+  "chat_files_per_person_day",
+  "chat_upload_mb",
   "lists_section",
   "maker_roles",
   "sensitive_words",
-  "notice"
+  "notice",
+  "chat_refused_types",
+  "chat_space_id"
  ],
  "fields": [
   {
@@ -146,6 +151,27 @@
    "description": "1 to 2000; default 100."
   },
   {
+   "fieldname": "fetches_per_person_hour",
+   "fieldtype": "Int",
+   "label": "Files one signed-in person opens through the business system in an hour",
+   "default": "120",
+   "reqd": 1
+  },
+  {
+   "fieldname": "chat_files_per_person_day",
+   "fieldtype": "Int",
+   "label": "Files one person sends into chat in a day",
+   "default": "200",
+   "reqd": 1
+  },
+  {
+   "fieldname": "chat_upload_mb",
+   "fieldtype": "Int",
+   "label": "Largest file uploaded into chat through the business system, in MB",
+   "default": "25",
+   "reqd": 1
+  },
+  {
    "fieldname": "lists_section",
    "fieldtype": "Section Break",
    "label": "Who, which files and the notice"
@@ -170,6 +196,19 @@
    "label": "The notice above the Download button",
    "default": "We record the date, time, network (IP) address and browser of every opening and every download of this link.",
    "description": "One line of at most 500 characters, shown above the Download button. Empty restores the default."
+  },
+  {
+   "fieldname": "chat_refused_types",
+   "fieldtype": "Small Text",
+   "label": "File endings not accepted in chat (one a line, without the dot)",
+   "default": "apk\nbat\ncmd\ncom\ndll\nexe\nhta\njar\njs\nlnk\nmsi\nps1\nscr\nsh\nvbs"
+  },
+  {
+   "fieldname": "chat_space_id",
+   "fieldtype": "Data",
+   "label": "Drive space for chat rooms without a project (written at its first use)",
+   "read_only": 1,
+   "hidden": 1
   }
  ]
 }

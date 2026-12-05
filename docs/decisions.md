@@ -6,6 +6,61 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### A file sent in chat is kept in Drive and opened by the people in its room; a project's Drive space for the phone app (P181, P73, P74, P86, P106)
+
+- **Owner (4 December 2026):** chat photos, videos and files are stored only in Drive, chat keeps a link (and a
+  preview for a picture); Drive is in the app's first release. Agent proposals with the owner's "go" of the same
+  day: only the people in the room open its files; deleting a message does not delete the file; rooms without a
+  project use a company chat folder arranged by space and room. **Owner (5 December 2026):** Drive accepts the
+  app's own sign-in token (the developer's question U4-a). **Owner's go of 5 December 2026: keep building the
+  agreed plan.**
+- **Decision (what is built, server side, in `file_links`; off unless `cloud_features.file_links` is true):**
+  - **The link in chat is an inside link:** a File Link sent through "Chat", with the room it was sent to (its ID
+    and its name then), no secret and no page. `chat_file` opens it for a signed-in person who is in that room
+    now; the chat server is asked through the bot at every opening. Why not a link on our page: that opens for
+    anyone who holds the address, and a message is forwarded in a second; the owner's rule is the room. Why not
+    Drive's own sharing: people are not members of the project spaces, and the business system already decides
+    there.
+  - **It ends like every link** (`link_days`, 30), asks for no code (staff are signed in) and counts no downloads
+    (a room opens a file as often as it needs); every opening and every refusal after the room check is a row of
+    the download record, with the person's name. Its sender or the admin withdraws it. The exact version is
+    opened; a file changed since is refused unless the sender said "always the latest".
+  - **Sending needs no maker role:** a place in the room, and for a file that is already in Drive (`chat_link`)
+    the right to read it by the photo store's rule. Links for people outside (`make`) keep their roles.
+  - **An uploaded file (`chat_upload`) is kept first in the room's folder**, written by the store's account,
+    never over an existing file: a room of a site that has a project (site, team and department rooms) in that
+    project's Drive space under `Chat (rooms)/<room address>/<year-month>/`; every other room in one Drive space
+    "Chat files", made at its first use, under `<space>/<room>/<year-month>/` or `Other rooms/...`. The rule is
+    one function (`inside_rules.chat_home`). The folder's name holds a bracket, which no site folder can, so the
+    photo store's rule keeps everyone out of it: a chat file is reached only through its room.
+  - **The message** is an ordinary text message with the file's name and size, the address and the validity line,
+    and our own part (`com.unformat.file_link`) from which the phone app draws the file. The chat server gets no
+    file. A picture's preview is Drive's own (256 pixels).
+  - **A project's Drive space for the app:** `places` (my projects and the folders of my own sites), the photo
+    store's `files`, `details` and `fetch` (the bytes, read by the store's account). Because Drive accepts the
+    app's token, a person's own files and the spaces they are a member of go to Drive directly; the business
+    system serves only what it alone can decide. Its calls take its own token, as every call of the app.
+  - **Settings, each with a default and a checked range** (File Link Settings): files opened through the business
+    system in an hour (120, 10 to 2000), files sent into chat in a day (200, 1 to 5000), the largest upload into
+    chat (25 MB, 1 to 500; 25 is what Frappe takes in one request unless the site allows more, and holds a
+    60-second 720p clip), the file endings chat does not take (programs and scripts).
+- **Why through the business system:** it is the one place that knows both the room (through the bot) and the
+  file; Drive's address and the store's token stay inside it, as for the link page.
+- **Considered:** a link on our page for every chat file (set aside: anyone with the address opens it); keeping
+  chat files in the sender's site folder (set aside: every member of the site could browse a team room's files);
+  one chat space for all rooms (set aside: the owner's proposal names the project's space where there is one);
+  a short-lived Drive token handed out by the business system (set aside by the owner's choice of 5 December).
+- **Not built:** the chat server refusing a direct upload, and the computer chat's upload to Drive; Drive
+  accepting the app's token and a person's own files with a quota (the Drive stack and the sign-in service); a
+  resumable upload and `Range` for video; the 60-second, 720p check (the phone app; the server checks the size);
+  the "This is a document" tick and Paperless; files in a chat between two people or any room the bot is not in;
+  links in mail and ERP attachments (step 4); Telegram; the screens. Not yet on the test site.
+- **Where (SOP, guide):** `docs/guides/files-and-links.md` (workflow, rules, calls, settings), `docs/guides/chat.md`;
+  no new manual step, so no new SOP (`docs/sop/file-links.md` stays for links sent outside);
+  `erpnext_drive_integrations/file_links/` (`inside.py`, `inside_rules.py`, `api.py`, `drive_files.py`; README:
+  every call, setting and refusal code), `erpnext_drive_integrations/chat_rooms/matrix.py`,
+  `tests/test_chat_files.py`; register entries DRIVE-7c and CHAT-12.
+
 ### Our own link page: links that end, a download record, a one-time code and proof of what was sent; and Drive files for the business system (P182, P181)
 
 - **Owner (4 December 2026):** files are sent through our own page; every link expires after an admin-set time,

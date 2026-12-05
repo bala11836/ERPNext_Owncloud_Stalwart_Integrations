@@ -54,6 +54,10 @@ sign-in.
 
 `rules.py` (which rooms, who belongs: no Frappe, no network), `matrix.py` (the bot's few calls to the chat server), `sync.py` (reads the sites and applies the rules), `hooks.py`.
 
+Since P181 (5 December 2026) the bot also answers two questions for files sent in chat (`file_links/inside.py`):
+whether one person is in a room now (`Bot.membership`) and the room's fixed address (`Bot.alias`). Both are reads
+of a room the bot is in; they are tested in `tests/test_chat_files.py`.
+
 ## Requirements
 
 Modules: `erp-addon-shell`, `custom-hr`, `chat`.

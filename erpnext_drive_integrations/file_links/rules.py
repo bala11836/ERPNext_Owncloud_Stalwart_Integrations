@@ -50,6 +50,11 @@ PAGE = 30                 # links or record rows answered at a time
 # looks_* / downloads_*: rate limits by visitor address and by link.
 # links_per_person_day: links one person makes in a day.
 # max_file_mb: the largest file a link hands over; the file passes through the business system's server.
+# fetches_per_person_hour: files a signed-in person opens through the business system (a project's Drive space in
+#   the app, a file sent in chat); 120 lets a person page through a folder of photos, and stops a scraper.
+# chat_files_per_person_day: files one person sends into chat rooms in a day (chosen from Drive or uploaded).
+# chat_upload_mb: the largest file uploaded into chat through the business system. 25 MB is what Frappe accepts in
+#   one request unless the site's own `max_file_size` is raised, and holds a 60-second 720p clip (P106).
 SETTINGS = (
     {'key': 'link_days', 'label': 'Days a new link is valid', 'default': 30, 'low': 1, 'high': 365},
     {'key': 'link_days_max', 'label': 'Longest life a person may give a link, in days', 'default': 90, 'low': 1,
@@ -75,6 +80,12 @@ SETTINGS = (
      'high': 1000},
     {'key': 'max_file_mb', 'label': 'Largest file a link hands over, in MB', 'default': 100, 'low': 1,
      'high': 2000},
+    {'key': 'fetches_per_person_hour', 'label': 'Files one signed-in person opens through the business system in '
+                                                'an hour', 'default': 120, 'low': 10, 'high': 2000},
+    {'key': 'chat_files_per_person_day', 'label': 'Files one person sends into chat in a day', 'default': 200,
+     'low': 1, 'high': 5000},
+    {'key': 'chat_upload_mb', 'label': 'Largest file uploaded into chat through the business system, in MB',
+     'default': 25, 'low': 1, 'high': 500},
 )
 SETTING = {s['key']: s for s in SETTINGS}
 DEFAULTS = {s['key']: s['default'] for s in SETTINGS}
@@ -88,6 +99,7 @@ SENSITIVE_WORDS = ('aadhaar', 'aadhar', 'pan card', 'passport', 'voter', 'drivin
                    'salary', 'payslip', 'pay slip', 'form 16', 'bank', 'cheque', 'statement')
 NOTICE = ('We record the date, time, network (IP) address and browser of every opening and every download of this '
           'link.')
+REFUSED_TYPES = ('apk', 'bat', 'cmd', 'com', 'dll', 'exe', 'hta', 'jar', 'js', 'lnk', 'msi', 'ps1', 'scr', 'sh', 'vbs')
 TEXT_SETTINGS = (
     {'key': 'maker_roles', 'label': 'Roles that may make links (one a line)', 'default': '\n'.join(MAKER_ROLES),
      'lines': (1, 20), 'line_max': 140},
@@ -95,6 +107,9 @@ TEXT_SETTINGS = (
      'default': '\n'.join(SENSITIVE_WORDS), 'lines': (0, 100), 'line_max': 60},
     {'key': 'notice', 'label': 'The notice above the Download button', 'default': NOTICE, 'lines': (1, 1),
      'line_max': 500},
+    # chat_refused_types: file endings that are not taken into chat (programs and scripts), one a line, no dot.
+    {'key': 'chat_refused_types', 'label': 'File endings not accepted in chat (one a line, without the dot)',
+     'default': '\n'.join(REFUSED_TYPES), 'lines': (0, 100), 'line_max': 12},
 )
 TEXT_SETTING = {s['key']: s for s in TEXT_SETTINGS}
 

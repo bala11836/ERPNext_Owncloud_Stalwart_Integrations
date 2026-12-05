@@ -138,15 +138,20 @@ There is no full-screen button, no bell and no search box. Each application keep
 
 ## Only the applications a person may use (P189; owner, 5 December 2026)
 
-- **Rule:** "the person shouldn't see the apps he has no access" (owner). The business system's own apps follow the
-  person's permissions. **Mail** shows only for people ticked **Can use Mail** on their user, as soon as anyone on the
-  site is ticked; until then everyone sees it. Tick it at joining (SOP A7) and when a mailbox is added or removed.
+- **Rule:** "the person shouldn't see the apps he has no access" (owner), decided by the admin and changed without a
+  release: "he keeps changing that".
+- **Setting it up:** open **Desk App Access** (System Manager only). Add a row per application (Mail, Chat, Drive, DMS,
+  Cameras) and role. An application with **no row** is shown to everyone (the default). An application with rows is shown
+  only to people who hold at least one of its roles; System Manager and Administrator always see everything. Give
+  people the role in the usual way (User, Role Profile). Example: a role **Mail User**, a row Mail / Mail User, and the
+  role on each person who has a mailbox.
 - **Why:** a person without a mailbox who opened Mail was taken to the webmail's failed sign-in, which took the whole
   screen. On a thin client there is no Back button.
+- **It hides, it does not protect:** each application still decides who may sign in.
 - **A way back from the webmail:** its failed sign-in offers **Back to the Desk** and, when the sign-in started from the
   Desk, returns by itself after 8 seconds.
-- **Code:** `erpnext_drive_integrations/bootstrap.py` (the field), `www/place_holder.py` (the list), the webmail
-  overlay `auth/callback/page.tsx`.
+- **Code:** doctypes `Desk App Access` and `Desk App Access Rule` (`cloud_integrations/doctype/`), the filter
+  `portal/app_access.py` used by `www/place_holder.py`, and the webmail overlay `auth/callback/page.tsx`.
 
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 

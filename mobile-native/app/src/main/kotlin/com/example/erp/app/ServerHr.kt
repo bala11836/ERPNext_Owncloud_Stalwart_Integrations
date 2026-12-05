@@ -103,7 +103,7 @@ class ServerHr(
         HrRead.LIST,
         mapOf(
             "doctype" to "Salary Slip",
-            "fields" to JSONArray(listOf("name", "employee", "start_date", "end_date", "net_pay", "currency")).toString(),
+            "fields" to JSONArray(HrRead.SLIP_FIELDS).toString(),
             "filters" to JSONObject().put("employee", me).put("docstatus", 1).toString(),
             "order_by" to "start_date desc",
             "limit_page_length" to HrRead.SLIPS_SHOWN.toString(),
@@ -221,7 +221,7 @@ private fun HomeParts(server: ServerHr, home: HrHome, settings: AppSettings, tod
         }
     }
     Muted("Leave is asked for on the web desk, not in this app.")
-    OpenWebButton(server.openWeb, LEAVE_ON_WEB)
+    OpenWebButton({ server.openWeb(LEAVE_ON_WEB) })
 
     Eyebrow("My requests")
     Shown(home.requests) { requests ->
@@ -268,7 +268,7 @@ private fun MonthPart(entries: List<OwnEntry>, today: LocalDate, settings: AppSe
         )) Text(line, style = MaterialTheme.typography.bodyLarge)
         if (month.partial) Text("Older check-ins of this month may be missing here; the web desk has them all.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     }
-    if (month.partial) OpenWebButton(openWeb, ATTENDANCE_ON_WEB)
+    if (month.partial) OpenWebButton({ openWeb(ATTENDANCE_ON_WEB) })
     for (day in month.days) {
         val state = EntryState.of(day.state)
         val word = if (state.tone == Tone.WAITING) HrRead.waitingWord(settings.attendanceUnapprovedWaiting) else state.word

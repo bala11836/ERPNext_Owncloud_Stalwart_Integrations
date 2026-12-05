@@ -91,6 +91,9 @@ object HrRead {
     const val REQUESTS = "hrms.api.get_leave_applications"
     const val HOLIDAYS = "hrms.api.get_holidays_for_employee"
     const val LIST = "frappe.client.get_list"
+
+    /** Every field [slips] reads, and so every field asked of Salary Slip: Frappe answers only the fields asked for. */
+    val SLIP_FIELDS = listOf("name", "employee", "docstatus", "start_date", "end_date", "net_pay", "currency")
     const val PAY = "erpnext_drive_integrations.custom_hr.pay_privacy.my_pay_details"
 
     /** The requests read at once: enough for a year of anyone's leave; older ones are on the web. */
@@ -219,12 +222,30 @@ object HrRead {
         return if (plain.length < 8) "••••" else "•••• " + plain.takeLast(4)
     }
 
-    private val TAG = Regex("<[^>]*>")
     private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,6});")
     private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
 
+    private val SPACES = Regex("\\s+")
+
+    /** Every tag (from "<" to the next ">") as one space, in one pass: linear whatever the text holds. */
+    private fun withoutTags(html: String): String {
+        val out = StringBuilder(html.length)
+        var inTag = false
+        for (ch in html) {
+            when {
+                inTag -> if (ch == '>') inTag = false
+                ch == '<' -> {
+                    inTag = true
+                    out.append(' ')
+                }
+                else -> out.append(ch)
+            }
+        }
+        return out.toString()
+    }
+
     /** H1: text that may hold HTML, as plain words: tags removed, entities decoded, spaces made one. */
-    fun plain(html: String): String = ENTITY.replace(TAG.replace(html, " ")) { match ->
+    fun plain(html: String): String = ENTITY.replace(withoutTags(html)) { match ->
         val name = match.groupValues[1]
         val code = when {
             name.startsWith("#x") || name.startsWith("#X") -> name.drop(2).toIntOrNull(16)
@@ -236,7 +257,7 @@ object HrRead {
             code != null -> " "
             else -> NAMED[name.lowercase()] ?: match.value
         }
-    }.replace(Regex("\\s+"), " ").trim()
+    }.replace(SPACES, " ").trim()
 
     /** P4: an amount as the person reads it, exactly, the Indian way. */
     fun money(amount: BigDecimal, currency: String?): String =

@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Cockpit
+import com.example.erp.core.NumberCard
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
@@ -66,6 +67,10 @@ class CockpitCardsTest {
     @Volatile
     private var browser = true
 
+    /** Set: the card list is held back until the test lets it go (the figures are still loading). */
+    @Volatile
+    private var held: java.util.concurrent.CountDownLatch? = null
+
     @Volatile
     private var list: Reply = Reply.Answer(
         200,
@@ -78,8 +83,10 @@ class CockpitCardsTest {
     private val server = ServerCockpit(
         Transport { method, args, _ ->
             calls += method to args
-            if (method == Cockpit.CARDS) list
-            else figures[JSONObject(args["doc"]!!).getString("name")] ?: Reply.Answer(500)
+            if (method == Cockpit.CARDS) {
+                held?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+                list
+            } else figures[JSONObject(args["doc"]!!).getString("name")] ?: Reply.Answer(500)
         },
         openWeb = { opened += it; browser },
     )
@@ -179,6 +186,58 @@ class CockpitCardsTest {
         shown(Why.UNREADABLE.sentence)
         absent("No figures are set up for you")
         assertEquals(listOf(Cockpit.CARDS), calls.map { it.first })
+    }
+
+    @Test
+    fun aFigureCardNamingAnotherCallIsNeverCalled() {
+        val bad = NumberCard("x", "x", null, false, "frappe.client.get_list", mapOf("doctype" to "User"), "User", emptyList())
+        assertEquals(com.example.erp.core.Part.Missing(Why.NOT_ALLOWED), server.figure(bad))
+        assertTrue(calls.isEmpty())
+    }
+
+    /** Cockpit's one page with quiet attendance (nothing to show from it, all read) and the figures under it (S2). */
+    private fun cockpitPage() {
+        val boot = Reply.Answer(200, fields = mapOf("employee" to "EMP-A", "user" to "a@example.com", "check_in_sites" to "[]", "sites" to "[]", "server_now" to "2026-12-02 10:00:00"))
+        val attendance = ServerAttendance(
+            { method, _, _ -> if (method == ServerAttendance.BOOTSTRAP) boot else Reply.Answer(200, fields = mapOf("value" to "[]")) },
+            { _, _, _ -> Reply.Answer(404) }, com.example.erp.core.Tracer(),
+        )
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = server) } }
+    }
+
+    @Test
+    fun nothingIsWaitingIsNeverSaidWhileTheFiguresLoad() {
+        held = java.util.concurrent.CountDownLatch(1)
+        cockpitPage()
+        shown("Reading your figures from the server.")
+        absent("Nothing is waiting")
+        held!!.countDown()
+        healthy()
+        shown("₹12,34,567.89")
+    }
+
+    @Test
+    fun nothingIsWaitingIsNeverSaidBesideFigures() {
+        healthy()
+        cockpitPage()
+        shown("₹12,34,567.89")
+        absent("Nothing is waiting")
+    }
+
+    @Test
+    fun nothingIsWaitingOnlyWhenTheFiguresWereReadAndThereAreNone() {
+        list = Reply.Answer(200, fields = mapOf("cards" to "[]", "skipped" to "[]"))
+        cockpitPage()
+        shown("No figures are set up for you.")
+        shown("Nothing is waiting for you today.")
+    }
+
+    @Test
+    fun hiddenCardsKeepNothingIsWaitingUnsaid() {
+        list = Reply.Answer(200, fields = mapOf("cards" to "[]", "skipped" to """[{"name": "Old report", "reason": "report_card"}]"""))
+        cockpitPage()
+        shown("1 of your cards cannot be shown on the phone.")
+        absent("Nothing is waiting")
     }
 
     @Test

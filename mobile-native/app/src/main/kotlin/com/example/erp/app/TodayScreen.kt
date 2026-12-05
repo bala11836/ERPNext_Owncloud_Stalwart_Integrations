@@ -126,7 +126,7 @@ fun ServerCockpitScreen(server: ServerAttendance, onOpen: (Lead) -> Unit, open: 
     // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for.
     val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
     TodayScreen(
-        who, Today.fromServer(own, team), LocalDateTime.now(), onOpen, onRefresh = { read = null; version++ }, open = open,
+        who, Today.fromServer(own, team), LocalDateTime.now(), onOpen, onRefresh = { read = null; quiet = figures == null; version++ }, open = open,
         figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }) } }, figuresQuiet = quiet,
     )
 }

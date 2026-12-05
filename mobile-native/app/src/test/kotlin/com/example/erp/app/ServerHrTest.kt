@@ -88,7 +88,30 @@ class ServerHrTest {
 
     @Volatile
     private var browser = true
-    private val server = ServerHr(Transport { method, _, _ -> calls += method; replies[method] ?: healthy[method] ?: Reply.Answer(404) }, openWeb = { opened += it; browser })
+    /**
+     * B1 (second review): like Frappe's get_list, the pretend server answers only the fields asked for, so a field the
+     * reader needs but the call does not ask for makes the page fail here, as it would on the real server.
+     */
+    private fun onlyAsked(reply: Reply, fields: String?): Reply {
+        if (reply !is Reply.Answer || reply.status != 200) return reply
+        val asked = org.json.JSONArray(fields ?: "[]").let { list -> (0 until list.length()).map { list.getString(it) }.toSet() }
+        val rows = org.json.JSONArray(reply.fields["value"] ?: return reply)
+        val kept = org.json.JSONArray()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            kept.put(org.json.JSONObject().also { out -> row.keys().forEach { key -> if (key in asked) out.put(key, row.get(key)) } })
+        }
+        return reply.copy(fields = reply.fields + ("value" to kept.toString()))
+    }
+
+    private val server = ServerHr(
+        Transport { method, args, _ ->
+            calls += method
+            val reply = replies[method] ?: healthy[method] ?: Reply.Answer(404)
+            if (method == HrRead.LIST) onlyAsked(reply, args["fields"]) else reply
+        },
+        openWeb = { opened += it; browser },
+    )
     private var view: android.view.View? = null
     private var settingsNow by mutableStateOf(AppSettings.DEFAULTS)
     private var left = 0
@@ -206,6 +229,52 @@ class ServerHrTest {
         back()
         shown("4.5 days left of 12 days.")
         assertEquals(false, secure())
+    }
+
+    @Test
+    fun aWindowSecureBeforeStaysSecureAfterThePayPages() {
+        show()
+        shown("4.5 days left of 12 days.")
+        // A real build makes the whole window secure at start: leaving a pay page must not clear it (second review S1).
+        compose.runOnUiThread { (view!!.context as android.app.Activity).window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        tap("Payslips")
+        shown("Net pay hidden")
+        assertEquals(true, secure())
+        back()
+        shown("4.5 days left of 12 days.")
+        assertEquals(true, secure())
+        tap("Pay and bank details")
+        shown("•••• 7890")
+        back()
+        shown("4.5 days left of 12 days.")
+        assertEquals(true, secure())
+    }
+
+    @Test
+    fun theSlipsCallAsksForEveryFieldItReads() {
+        show()
+        tap("Payslips")
+        // The pretend server leaves out what was not asked for: the slip still reads, so every field was asked.
+        shown("Net pay hidden")
+        absent(Why.UNREADABLE.sentence)
+    }
+
+    @Test
+    fun anIncompleteMonthOpensTheCheckInsOnTheWeb() {
+        val rows = (0 until HrRead.ATTENDANCE_MOST).joinToString(",") {
+            val day = today.minusDays(it.toLong())
+            """{"name": "FAE-$it", "site": "Site A", "shift": "Day", "attendance_date": "$day", "state": "Approved", "check_in_time": "$day 09:00:00", "check_out_time": null}"""
+        }
+        replies[ServerAttendance.MY_ATTENDANCE] = ok("value" to "[$rows]")
+        show()
+        shown("4.5 days left of 12 days.")
+        while (compose.onAllNodes(hasText("Earlier month") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()) tap("Earlier month")
+        shown("Older check-ins of this month may be missing here")
+        // Two "Open the web": the leave one, then the check-ins one under the month.
+        val buttons = compose.onAllNodes(hasText("Open the web") and hasClickAction())
+        assertEquals(2, buttons.fetchSemanticsNodes().size)
+        buttons[1].also { runCatching { it.performScrollTo() } }.performClick()
+        assertEquals(listOf(ATTENDANCE_ON_WEB), opened.toList())
     }
 
     @Test

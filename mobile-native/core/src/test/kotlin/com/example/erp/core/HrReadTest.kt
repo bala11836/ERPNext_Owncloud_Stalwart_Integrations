@@ -133,6 +133,12 @@ class HrReadTest {
         assertEquals("Year end & New's – eve", html.single().name)
         assertEquals("Holiday", HrRead.holidays(listOf(mapOf("holiday_date" to "2026-12-31", "description" to "<br>")))!!.single().name)
         assertEquals("a &bogus; b", HrRead.plain("a &bogus; b"))
+        // A tag never closed hides the rest; a long run of "<" is read in one pass (no regex that backtracks).
+        assertEquals("before", HrRead.plain("before <b never closed"))
+        val many = "<".repeat(200_000) + "x"
+        val started = System.nanoTime()
+        assertEquals("", HrRead.plain(many))
+        assertTrue("linear", System.nanoTime() - started < 2_000_000_000L)
     }
 
     @Test

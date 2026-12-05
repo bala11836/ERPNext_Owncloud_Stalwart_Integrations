@@ -67,6 +67,9 @@ class ServerInboxTest {
     private var holdFingerprint = false
     private var held: ((Boolean, String?) -> Unit)? = null
     private var webOpened = 0
+
+    @Volatile
+    private var browser = true
     private val opened = mutableListOf<WaitingItem>()
 
     private class Call(val method: String, val args: Map<String, String?>)
@@ -181,7 +184,7 @@ class ServerInboxTest {
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
+                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
@@ -455,6 +458,11 @@ class ServerInboxTest {
         assertEquals(0, webOpened)
         // Nothing of a payment was read on the phone, so no amount can show.
         assertTrue(read.none { it.method == Approvals.ENTRY })
+        // No browser takes it: said, never nothing (second review S3).
+        absent(NO_BROWSER)
+        browser = false
+        tap("Open it on the web")
+        shown(NO_BROWSER)
     }
 
     @Test

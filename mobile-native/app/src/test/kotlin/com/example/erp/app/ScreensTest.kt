@@ -1196,11 +1196,12 @@ class ScreensTest {
         var goTool by mutableStateOf<Tool?>(null)
         var goItem by mutableStateOf<InboxJump?>(null)
         var webOpened = 0
+        var webWorks = true
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++ },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; webWorks },
                 )
             }
         }
@@ -1222,6 +1223,13 @@ class ScreensTest {
         tap("Open the web")
         assertEquals(1, webOpened)
         absent(WEB_FOR_NOW)
+        // No browser takes it: the line says so instead of going without a word (second review S3).
+        webWorks = false
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        tap("Open the web")
+        shown(NO_BROWSER)
+        tap("OK")
         // The line goes by itself too, like the line of an alert; a second tap shows it for the full time again.
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -1245,7 +1253,7 @@ class ScreensTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = setOf(com.example.erp.core.Screen.MORE, com.example.erp.core.Screen.ALERTS)),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, onWent = { goTo = null }, onOpenWeb = {},
+                    goTo = goTo, onWent = { goTo = null }, onOpenWeb = { true },
                 )
             }
         }

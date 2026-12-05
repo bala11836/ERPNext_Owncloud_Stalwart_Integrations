@@ -145,12 +145,15 @@ class MainActivity : FragmentActivity() {
     /**
      * The server's own pages, in the phone's browser: for what this app cannot open yet. [address]: one page of the
      * server ([com.example.erp.core.Approvals.webAddress]: https and the app's own server only); without one, its home page.
-     * False: no browser on this phone takes it, so the caller says so ([NO_BROWSER]); nothing else is caught.
+     * False: no browser on this phone takes it, or the one that would is not allowed to be started, so the caller says
+     * so ([NO_BROWSER]); nothing else is caught, so a real fault still shows.
      */
     private fun openWeb(address: String? = null): Boolean = try {
         startActivity(Intent(Intent.ACTION_VIEW, (address ?: account.config.server).toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
         true
     } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
         false
     }
 

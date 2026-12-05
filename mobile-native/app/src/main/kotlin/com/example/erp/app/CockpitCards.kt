@@ -48,8 +48,10 @@ class ServerCockpit(private val reader: Transport, val openWeb: (String) -> Bool
 
     /** One figure: the card's call with its arguments exactly as the server gave them, each as JSON. */
     fun figure(card: NumberCard): Part<BigDecimal> {
+        // Defence in depth (second review N2): only ERPNext's own get_result is ever called, whatever a card names.
+        if (!Cockpit.callable("Document Type", card.call)) return Part.Missing(Why.NOT_ALLOWED)
         val args = card.args.mapValues { (_, value) -> json(value) }
-        val (fields, why) = call(card.call, args)
+        val (fields, why) = call(Cockpit.GET_RESULT, args)
         if (why != null) return Part.Missing(why)
         return fields?.let(Cockpit::figure)?.let { Part.Shown(it) } ?: Part.Missing(Why.UNREADABLE)
     }
@@ -66,11 +68,11 @@ class ServerCockpit(private val reader: Transport, val openWeb: (String) -> Bool
 /** N4: what a tap that should open the web says when no browser on the phone takes it. */
 const val NO_BROWSER = "No browser on this phone could open the web page. Turn on or install a browser, then try again."
 
-/** "Open the web" at [path] of the server; says [NO_BROWSER] when nothing opened. */
+/** A button that opens a page of the server in the browser; says [NO_BROWSER] when nothing opened. */
 @Composable
-internal fun OpenWebButton(open: (String) -> Boolean, path: String) {
+internal fun OpenWebButton(open: () -> Boolean, label: String = "Open the web") {
     var failed by remember { mutableStateOf(false) }
-    OutlineButton("Open the web", { failed = !open(path) })
+    OutlineButton(label, { failed = !open() })
     if (failed) Notice(StatusKind.WARN, NO_BROWSER)
 }
 
@@ -132,6 +134,6 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, onOpen: () -> Un
     }
     val why = (figure as? Part.Missing)?.why?.sentence?.let { " $it" }.orEmpty()
     // N2: a list on the web that cannot carry the card's filters shows more than the figure counts, and says so.
-    val where = if (Cockpit.exact(card)) WEB_FOR_NOW else "$WEB_FOR_NOW Opens the full list."
+    val where = if (Cockpit.opensFullList(card)) "$WEB_FOR_NOW Opens the full list." else WEB_FOR_NOW
     RowCard(R.drawable.ic_cockpit, title, "${card.label}.$why $where", pill = pill, onClick = onOpen)
 }

@@ -285,9 +285,9 @@ fun AppFrame(
     onSettings: (AppSettings) -> Unit = {},
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
-    onOpenWeb: (() -> Unit)? = null,
+    onOpenWeb: (() -> Boolean)? = null,
     /** Opens one Inbox item's own page on the server's web; null for a build without a server. */
-    onOpenItem: ((com.example.erp.core.WaitingItem) -> Unit)? = null,
+    onOpenItem: ((com.example.erp.core.WaitingItem) -> Boolean)? = null,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
@@ -463,7 +463,7 @@ fun AppFrame(
                 if (line != null) LineBar(line, "Open", { onLine(true) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
                 missing?.let { words ->
                     val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }
-                    LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = null; open() } })
+                    LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = if (open()) null else NO_BROWSER; missingTap++ } })
                 }
             }
         }

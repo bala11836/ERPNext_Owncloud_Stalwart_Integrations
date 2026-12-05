@@ -134,7 +134,7 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
-    onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
+    onOpenItem: ((WaitingItem) -> Boolean)? = null, now: () -> LocalDateTime = LocalDateTime::now,
     /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
     hrConfirms: Boolean = false,
     /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
@@ -212,7 +212,7 @@ fun ServerInboxScreen(
 
 @Composable
 private fun ItemView(
-    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Unit)?, now: LocalDateTime,
+    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -280,7 +280,8 @@ private fun ItemView(
         }
     }
 
-    val web: (@Composable () -> Unit)? = onOpenItem?.let { open -> { OutlineButton("Open it on the web", { open(item) }) } }
+    // A tap no browser took says so ([NO_BROWSER]), never nothing.
+    val web: (@Composable () -> Unit)? = onOpenItem?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     InboxPage {
         TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)

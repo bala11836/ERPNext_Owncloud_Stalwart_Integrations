@@ -126,6 +126,9 @@ object Cockpit {
         return if (pairs.isEmpty()) list else list + "?" + pairs.joinToString("&")
     }
 
-    /** K5: the web page shows exactly what the card counts (no filters, or all of them carried). */
-    fun exact(card: NumberCard): Boolean = card.filters.isEmpty() || '?' in webPath(card)
+    /**
+     * K5: the card opens its document type's whole list, because its filters could not be carried, so the list shows
+     * more than the figure counts. Not for the start page (a document type that is no name): that is no list at all.
+     */
+    fun opensFullList(card: NumberCard): Boolean = card.filters.isNotEmpty() && webPath(card).let { it != DESK && '?' !in it }
 }

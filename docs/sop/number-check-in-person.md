@@ -35,6 +35,6 @@ onboarding, when the person says the SMS cannot be sent.
 - **You recorded it by mistake:** tell the admin and HR at once. The record stays; HR corrects the number on record,
   which makes a new check necessary.
 
-The receiving SIM and its phone have their own SOP: [the number check's receiver phone](number-check-receiver-phone.md).
+The receiving SIM and its phone have their own SOP: [the number check's receiver phones](number-check-receiver-phone.md).
 
 AI-assisted by Claude Code.

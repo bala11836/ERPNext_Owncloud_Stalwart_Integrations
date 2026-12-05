@@ -6,6 +6,141 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
+
+- **Owner (5 December 2026):** no separate receiver build ("maintaining more versions of the app is difficult. it
+  increases when you have apple phones in the mix"). "The admin decides which number should be designated for the
+  function and then the app in the phone having that SIM will get the additional verification module and do its
+  duty." The same for the other additions: the field attendance role brings the face module, an invitation brings
+  the boundary walk for one task, and each goes when the role or the task ends. The person verifying is never asked
+  for a second SMS: "we'll ping the designated phones beforehand and send the sms to the best recipient". Battery
+  level in the check-in: yes. Only messages with our word leave the phone: yes. **Owner's go of 5 December 2026.**
+  This replaces, in the entry below, the one company phone with its own receiver account and its role given by hand.
+- **Decision:**
+  - **The receivers are a list in the admin panel** (the record Number Check Receiver): a person and the number of
+    the SIM in their own key phone, on or off. At most `number_check_receivers_max` are on (5; 1 to 10). The
+    deployment profile holds no receiving number any more. The server gives and takes the role SMS Receiver by
+    itself as the list changes.
+  - **Android only:** an iPhone cannot read an incoming SMS, so a person whose registered phone is an iPhone is
+    refused as a receiver (`receiver_not_android`).
+  - **Confirmed before use:** a new receiver, or one whose person or number changed, waits for a test message. The
+    admin sends the text the Desk shows to that number from any phone; when **that person's** phone hands it over,
+    the receiver is confirmed. Until then no check is sent to it.
+  - **The best receiver, chosen before the person sends:** among the confirmed receivers that are checking in,
+    first those in good shape (charging, or not under 15 percent), then not the one this person's last try went to,
+    then the one used longest ago, so the numbers take turns. When none is checking in, the one heard last is still
+    given and the admin is alerted. Starting a check sends every receiver a silent data message (`receiver_wake`,
+    nothing about the check) so the chosen one is awake.
+  - **A code counts only on the receiver the person was told.** This also means a receiver cannot hand in a
+    message for a check that was sent to another number.
+  - **Only messages with our fixed word leave the phone** (`VERIFY`, told to the app in the check-in's answer as
+    `word`); the server drops any other unread. On a person's own phone this is a rule, not an option.
+  - **The check-in carries the battery** (`battery_pct`, `charging`, both optional). One silent receiver is a
+    warning that names the number and what its battery last said; no confirmed receiver checking in is critical
+    (mailed at once). Each closes at the next check-in.
+  - **The app's start-up answer carries `granted`:** what the admin gave this person beyond their roles' modules: the
+    receiver module (`number_receiver`), and an open invitation to record a site's boundary (`site_boundary`, with
+    the site and when it ends). It gives no permission; every call checks for itself.
+  - **A boundary invitation needs no token typed** (P177): the invited person's app shows the walk while their
+    invitation is open and starts it for that site; the token shown to the admin still works. An invitation names
+    one person, so their own sign-in on their key phone proves it. The person gets an Inbox item while it is open.
+- **Why:** one app to build, sign and update, on Android and later on Apple; the admin moves a duty between people
+  without a release; several receivers remove the single phone everything depended on.
+- **Known limits:** a receiver and a colleague acting together could fake that colleague's own number check, but
+  only when the system happens to choose that receiver (it was also true of one company phone). One app that
+  carries the SMS permission needs the app to be installed from our own download page: Google Play restricts that
+  permission. **Not checked:** how the staff app is installed (asked the developer); the app's receiver module, the
+  wake-up and staying awake on real phones; any condition of a SIM's provider.
+- **Where:** [SOP](sop/number-check-receiver-phone.md) (the receivers), [SOP](sop/site-boundary.md) (the invitation);
+  `phone_app/number_check.py` (`choose_receiver`, `check_receiver`, `sync_role`, `receiver_test`, `_receiver`,
+  `heard`, `beat`, `wake`, `watch`), `phone_app/number_check_rules.py` (`choose`, `receiver_problems`), the record
+  Number Check Receiver and its Desk button, `phone_app/api.py` (`number_check_receiver_test`; the check-in takes
+  the battery), `custom_hr/app_grants.py`, `custom_hr/app_start.py`, `custom_hr/site_boundary_service.py`
+  (`_own_invitation`, `_tell`), `signup_rules.py` and Phone Sign-up Settings (the setting),
+  `tests/test_number_check.py`, `tests/test_app_grants.py`, `custom_hr/API.md`, the module README. The contract
+  fingerprint is renewed. Unit tests only. AI-assisted by Claude Code.
+
+### The number check's messages arrive on a company phone running our app (P184)
+
+*(Changed the same evening by the entry above: the receivers are a list the admin designates, each on a person's
+own phone; the server decides the match as below.)*
+
+- **Owner (5 December 2026):** no separate modem or gateway. The receiving SIM sits in a company phone, our own
+  phone app runs on it, the verification messages land on that SIM, and the app passes them to the server.
+  **Owner's go of 5 December 2026.** This replaces "the receiving device is not chosen here" and the shared-key
+  call of the entry below, and closes the tool comparison for a receiving device: we add no tool.
+- **Decision:**
+  - The app on that phone hands every SMS it gets to the server (`number_check_receive`: sender, text, when it
+    arrived). **The server decides the match; the phone decides nothing and keeps no code.** Had the app matched,
+    the valid codes would sit on that phone and whoever held it could verify any number.
+  - The call is open only to a signed-in account with the new role **SMS Receiver**, and only from our app on a
+    **key phone** (P172's device, from the checked token). Everyone else, and the same account on a tablet or in a
+    browser, is refused `not_allowed`. The role gives nothing else.
+  - **The shared-key call (`number_check_inbound`, the key `inbound_key`, the header) is removed:** one way in.
+  - The phone checks in (`number_check_receiver_beat`) every `number_check_receiver_beat_minutes` (5; 1 to 30).
+    After three missed check-ins (fixed in code) the admin gets a critical alert in the admin inbox, which mails
+    at once; also when no enabled account holds the role, or the phone never checked in. A message counts as a
+    check-in. The alert closes at the next check-in. Watched every five minutes, only where the number check is
+    set up.
+  - A message handed over late (the phone had no data) counts from when it arrived on the phone, as before. A
+    check still waiting a day after its code ended is closed by an hourly sweep (the day is fixed in code).
+- **Why:** it is hardware we already use and software we already build, with our own sign-in, device rule and
+  alerts; nothing new to patch, licence or back up. The cost is one phone that everything depends on: the
+  in-person check is the way round it, and the [SOP](sop/number-check-receiver-phone.md) covers its care.
+- **Not built or not checked:** the app's receiver mode (the phone app's side: reading SMS needs Android's SMS
+  permission, which Google Play restricts, so it depends on how the app is installed on that phone); any condition
+  of the SIM's provider on receiving verification messages; battery and signal in the check-in.
+- **Where:** SOP `docs/sop/number-check-receiver-phone.md`; `phone_app/number_check.py` (`_receiver`, `receive_from_phone`, `beat`, `watch`, `ensure_role`),
+  `number_check_rules.py`, `phone_app/api.py`, `phone_app/hooks.py`, `signup_rules.py` and Phone Sign-up Settings
+  (the setting), `tests/test_number_check.py`, `custom_hr/API.md`, the module README. The contract fingerprint is
+  renewed (two calls added, nothing changed for an existing app). AI-assisted by Claude Code.
+
+### Mobile numbers are checked by an SMS the person sends to us; the server side (P184)
+
+- **Owner (4 December 2026):** SMS codes sent by us are not wanted. The person's own phone sends an SMS with a
+  one-time code to a spare company SIM, and the server matches the code and the sender's number. The fallback for
+  staff is an in-person call by the project manager, recorded with the reason; no Telegram for staff. Defaults:
+  the code valid 10 minutes, 5 tries. **Owner's go of 5 December 2026** for the server side.
+- **Decision:**
+  - The app asks for a code (`number_check_start`) for the number **on the person's record**, never one typed in,
+    and opens the phone's SMS app with our number and the text filled in. It polls `number_check_status`.
+  - *(Replaced the same day by the entry above: the receiver is our app on a company phone, with no shared
+    key.)* The receiving device hands every SMS to one call (`number_check_inbound`) with a shared key. A code from the
+    number on record verifies; from another number it is a wrong number; after its time it expires. A used code
+    stays used. The device is answered the same for every message, so it never tells whether a code exists.
+  - "5 tries" is read as five codes a person may start in a day. After them the project manager is told once,
+    calls the number on record in person and records it (`number_check_in_person`): a verify, on the key phone.
+  - A number changed on the record needs a new check.
+- **Why this shape:**
+  - **The code is never kept:** the record holds a random seed and a keyed hash; the code is derived with the
+    site's key when the person's own app asks. The request log's kept answer has no code either.
+  - *(Replaced the same day, see the entry above.)* **The device's call is open only to a holder of the shared key** (site config, at least 32 characters,
+    compared in constant time) and has no route from the internet: the device reaches the business system inside
+    our network. A server-only command was the alternative; it would need the device to hold a login on the server,
+    which is worse than one key that can only hand in messages.
+  - **The receiving device is not chosen here:** anything that can post a sender, a text and a time works, so the
+    choice of device and software stays open ("Choosing a tool").
+- **Settings** (Phone Sign-up Settings, ranges checked on save): `number_check_code_minutes` 10 (5 to 30),
+  `number_check_tries_day` 5 (3 to 10, owner only), `number_check_inbound_per_sender_hour` 10 (3 to 60).
+- **Not built:** the receiving SIM device and its monitoring; vendors (the web page, the public QR, Telegram
+  sharing); asking again on a new phone; where the check sits in the sign-up.
+- **Where:** `phone_app/number_check_rules.py`, `phone_app/number_check.py`, `phone_app/api.py`, the record Phone
+  Number Check, `signup_rules.py` (settings), `tests/test_number_check.py`, `custom_hr/API.md` ("Mobile number
+  check"), the module README, [SOP](sop/number-check-in-person.md). The contract fingerprint is renewed (four calls
+  added, nothing changed for an existing app). No new library. AI-assisted by Claude Code.
+
+### Presence incidents carry the person's name and the site's label; a reason needs five visible characters (P173)
+
+- **Asked by the app's developer (N19, 5 December 2026):** a row gave only the Employee ID and the site's link name,
+  so HR could not check by eye whom a Suspend is for before signing it; and a reason of five invisible characters
+  passed the 5-character rule.
+- **Decision:** `presence_incidents` rows also carry `employee_name` (the user's full name when there is no employee
+  record) and `site_label` (the site's name, as bootstrap's `sites[].label`). A decision's reason needs five
+  characters a person can see; spaces and invisible characters do not count, and stay in the text as typed.
+- **Where:** `docs/guides/device-and-presence.md` (guide; no manual step: two more fields in an answer and a stricter check); `custom_hr/presence.py` (`incidents`, `decide_incident`), `custom_hr/presence_rules.py`
+  (`reason_problem`), `custom_hr/API.md`, `tests/test_presence_rules.py`, `tests/test_presence_gates.py`. Additive
+  for the app. AI-assisted by Claude Code.
+
 ### The first admin's phone key: a one-time approval on the server (P82, for P172)
 
 - **Problem:** verify and approve happen only on a key phone (P172). A sign-up is confirmed by the project manager
@@ -193,83 +328,6 @@ discussion that led to a decision is not repeated here.
 - **Also fixed:** the module list's entries did not respond: our script rebuilt the open list on every frame.
 - **Where:** `public/module-header-*.js`, `www/place_holder.html`, `portal/desk.py` (`counts`),
   `integrations/chat/web-module/index.js`; guide `docs/guides/desk-portal.md` (added with the work items). AI-assisted by Claude Code.
-### Presence incidents carry the person's name and the site's label; a reason needs five visible characters (P173)
-
-- **Asked by the app's developer (N19, 5 December 2026):** a row gave only the Employee ID and the site's link name,
-  so HR could not check by eye whom a Suspend is for before signing it; and a reason of five invisible characters
-  passed the 5-character rule.
-- **Decision:** `presence_incidents` rows also carry `employee_name` (the user's full name when there is no employee
-  record) and `site_label` (the site's name, as bootstrap's `sites[].label`). A decision's reason needs five
-  characters a person can see; spaces and invisible characters do not count, and stay in the text as typed.
-- **Where:** `docs/guides/device-and-presence.md` (guide; no manual step: two more fields in an answer and a stricter check); `custom_hr/presence.py` (`incidents`, `decide_incident`), `custom_hr/presence_rules.py`
-  (`reason_problem`), `custom_hr/API.md`, `tests/test_presence_rules.py`, `tests/test_presence_gates.py`. Additive
-  for the app. AI-assisted by Claude Code.
-### The number check's messages arrive on a company phone running our app (P184)
-
-- **Owner (5 December 2026):** no separate modem or gateway. The receiving SIM sits in a company phone, our own
-  phone app runs on it, the verification messages land on that SIM, and the app passes them to the server.
-  **Owner's go of 5 December 2026.** This replaces "the receiving device is not chosen here" and the shared-key
-  call of the entry below, and closes the tool comparison for a receiving device: we add no tool.
-- **Decision:**
-  - The app on that phone hands every SMS it gets to the server (`number_check_receive`: sender, text, when it
-    arrived). **The server decides the match; the phone decides nothing and keeps no code.** Had the app matched,
-    the valid codes would sit on that phone and whoever held it could verify any number.
-  - The call is open only to a signed-in account with the new role **SMS Receiver**, and only from our app on a
-    **key phone** (P172's device, from the checked token). Everyone else, and the same account on a tablet or in a
-    browser, is refused `not_allowed`. The role gives nothing else.
-  - **The shared-key call (`number_check_inbound`, the key `inbound_key`, the header) is removed:** one way in.
-  - The phone checks in (`number_check_receiver_beat`) every `number_check_receiver_beat_minutes` (5; 1 to 30).
-    After three missed check-ins (fixed in code) the admin gets a critical alert in the admin inbox, which mails
-    at once; also when no enabled account holds the role, or the phone never checked in. A message counts as a
-    check-in. The alert closes at the next check-in. Watched every five minutes, only where the number check is
-    set up.
-  - A message handed over late (the phone had no data) counts from when it arrived on the phone, as before. A
-    check still waiting a day after its code ended is closed by an hourly sweep (the day is fixed in code).
-- **Why:** it is hardware we already use and software we already build, with our own sign-in, device rule and
-  alerts; nothing new to patch, licence or back up. The cost is one phone that everything depends on: the
-  in-person check is the way round it, and the [SOP](sop/number-check-receiver-phone.md) covers its care.
-- **Not built or not checked:** the app's receiver mode (the phone app's side: reading SMS needs Android's SMS
-  permission, which Google Play restricts, so it depends on how the app is installed on that phone); any condition
-  of the SIM's provider on receiving verification messages; battery and signal in the check-in.
-- **Where:** SOP `docs/sop/number-check-receiver-phone.md`; `phone_app/number_check.py` (`_receiver`, `receive_from_phone`, `beat`, `watch`, `ensure_role`),
-  `number_check_rules.py`, `phone_app/api.py`, `phone_app/hooks.py`, `signup_rules.py` and Phone Sign-up Settings
-  (the setting), `tests/test_number_check.py`, `custom_hr/API.md`, the module README. The contract fingerprint is
-  renewed (two calls added, nothing changed for an existing app). AI-assisted by Claude Code.
-
-### Mobile numbers are checked by an SMS the person sends to us; the server side (P184)
-
-- **Owner (4 December 2026):** SMS codes sent by us are not wanted. The person's own phone sends an SMS with a
-  one-time code to a spare company SIM, and the server matches the code and the sender's number. The fallback for
-  staff is an in-person call by the project manager, recorded with the reason; no Telegram for staff. Defaults:
-  the code valid 10 minutes, 5 tries. **Owner's go of 5 December 2026** for the server side.
-- **Decision:**
-  - The app asks for a code (`number_check_start`) for the number **on the person's record**, never one typed in,
-    and opens the phone's SMS app with our number and the text filled in. It polls `number_check_status`.
-  - *(Replaced the same day by the entry above: the receiver is our app on a company phone, with no shared
-    key.)* The receiving device hands every SMS to one call (`number_check_inbound`) with a shared key. A code from the
-    number on record verifies; from another number it is a wrong number; after its time it expires. A used code
-    stays used. The device is answered the same for every message, so it never tells whether a code exists.
-  - "5 tries" is read as five codes a person may start in a day. After them the project manager is told once,
-    calls the number on record in person and records it (`number_check_in_person`): a verify, on the key phone.
-  - A number changed on the record needs a new check.
-- **Why this shape:**
-  - **The code is never kept:** the record holds a random seed and a keyed hash; the code is derived with the
-    site's key when the person's own app asks. The request log's kept answer has no code either.
-  - *(Replaced the same day, see the entry above.)* **The device's call is open only to a holder of the shared key** (site config, at least 32 characters,
-    compared in constant time) and has no route from the internet: the device reaches the business system inside
-    our network. A server-only command was the alternative; it would need the device to hold a login on the server,
-    which is worse than one key that can only hand in messages.
-  - **The receiving device is not chosen here:** anything that can post a sender, a text and a time works, so the
-    choice of device and software stays open ("Choosing a tool").
-- **Settings** (Phone Sign-up Settings, ranges checked on save): `number_check_code_minutes` 10 (5 to 30),
-  `number_check_tries_day` 5 (3 to 10, owner only), `number_check_inbound_per_sender_hour` 10 (3 to 60).
-- **Not built:** the receiving SIM device and its monitoring; vendors (the web page, the public QR, Telegram
-  sharing); asking again on a new phone; where the check sits in the sign-up.
-- **Where:** `phone_app/number_check_rules.py`, `phone_app/number_check.py`, `phone_app/api.py`, the record Phone
-  Number Check, `signup_rules.py` (settings), `tests/test_number_check.py`, `custom_hr/API.md` ("Mobile number
-  check"), the module README, [SOP](sop/number-check-in-person.md). The contract fingerprint is renewed (four calls
-  added, nothing changed for an existing app). No new library. AI-assisted by Claude Code.
-
 ### Phone title arrow, editor corner and file name, Insights upgrade tour (P179, P180)
 
 - **Owner (4 December 2026):** "go, both", on: the editor's right ✕ missing on phones; the file name to move to the

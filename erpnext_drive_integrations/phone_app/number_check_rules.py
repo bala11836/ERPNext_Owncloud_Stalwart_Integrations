@@ -22,16 +22,25 @@ from erpnext_drive_integrations.phone_app import signup_rules
 RECEIVER_ROLE = 'SMS Receiver'   # the account signed in on the receiver phone (owner, 5 December 2026)
 LATE_HOURS = 24                  # a message the receiver phone hands over late is still matched this long
 MISSED_BEATS = 3                 # check-ins the receiver phone may miss before the admin is alerted (fixed in code)
-NO_RECEIVER, NEVER_HEARD, SILENT = 'no_receiver', 'never_heard', 'silent'
+NEVER_HEARD, SILENT, NONE_ALIVE = 'never_heard', 'silent', 'none_alive'
 RECEIVER_PROBLEMS = {
-    NO_RECEIVER: 'No enabled account holds the role "SMS Receiver", so no verification message can arrive. '
-                 'See the SOP "The number check\'s receiver phone".',
-    NEVER_HEARD: 'The receiver phone has not checked in yet. Sign the app in on it as the receiver account. '
-                 'See the SOP "The number check\'s receiver phone".',
-    SILENT: 'The receiver phone has not checked in for more than {minutes} minutes. People verifying their number '
-            'are waiting. Check its power, signal, SIM and that the app is open. See the SOP "The number check\'s '
-            'receiver phone".',
+    NEVER_HEARD: 'The receiver phone {number} has not checked in yet. Its person opens the app on that phone; the '
+                 'receiver module starts by itself. See the SOP "The number check\'s receiver phones".',
+    SILENT: 'The receiver phone {number} has not checked in for more than {minutes} minutes{battery}. Other '
+            'receivers take its place meanwhile. Check its power, signal, SIM and that the app is open. See the SOP '
+            '"The number check\'s receiver phones".',
+    NONE_ALIVE: 'No confirmed receiver phone is checking in, so nobody can verify a mobile number by SMS now; '
+                'project managers verify in person meanwhile. See the SOP "The number check\'s receiver phones".',
 }
+# The receivers (owner, 5 December 2026): numbers the admin designates in the admin panel, each on a person's own
+# key phone. One is used only after its phone handed over a test message.
+RECEIVER = 'Number Check Receiver'
+TESTING, CONFIRMED = 'Waiting for its test message', 'Confirmed'
+RECEIVER_STATE = {TESTING: 'testing', CONFIRMED: 'confirmed'}
+WORD = 'VERIFY'      # the fixed first word of our SMS: the phone hands over only messages that contain it
+LOW_BATTERY = 15     # percent; below it, and not charging, another receiver is preferred (fixed in code)
+ANDROID = 'android'  # only an Android phone can read an incoming SMS
+WAKE = 'receiver_wake'  # the silent data message that wakes the receivers when a check starts
 DOCTYPE = 'Phone Number Check'
 WAITING, MATCHED, EXPIRED, WRONG_NUMBER, IN_PERSON = ('Waiting', 'Matched', 'Expired', 'Wrong number',
                                                      'Verified in person')
@@ -78,7 +87,7 @@ def code_digest(secret, value):
 
 def message(value):
     """The SMS the app fills in for the person to send. It says whose step this is, so nobody sends it for another."""
-    return f'VERIFY {value} Send this only to verify your own number in the company app.'
+    return f'{WORD} {value} Send this only to verify your own number in the company app.'
 
 
 def codes_in(text):
@@ -177,10 +186,81 @@ def silent_after(beat_minutes):
     return int(beat_minutes) * MISSED_BEATS
 
 
-def receiver_problem(has_receiver, last_heard, now, beat_minutes):
-    """None while the receiver phone is fine; else why the admin is alerted."""
-    if not has_receiver:
-        return NO_RECEIVER
+def receiver_problem(last_heard, now, beat_minutes):
+    """None while a receiver phone is fine; else why the admin is told."""
     if last_heard is None:
         return NEVER_HEARD
-    return SILENT if (now - last_heard).total_seconds() > silent_after(beat_minutes) * 60 else None
+    return None if alive(last_heard, now, beat_minutes) else SILENT
+
+
+def alive(last_heard, now, beat_minutes):
+    return last_heard is not None and (now - last_heard).total_seconds() <= silent_after(beat_minutes) * 60
+
+
+def has_word(text):
+    """Whether an SMS is one of ours: it carries the fixed word, in any case."""
+    return isinstance(text, str) and WORD.lower() in text.lower()
+
+
+def battery(value):
+    """The battery level a phone reports, 0 to 100, or None for anything else."""
+    try:
+        number_ = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number_ if 0 <= number_ <= 100 and not isinstance(value, bool) else None
+
+
+def flag(value):
+    """True, False or None from what a phone sends (`true`, `1`, `false`, `0`, nothing)."""
+    if value in (True, 1, '1', 'true', 'True'):
+        return True
+    if value in (False, 0, '0', 'false', 'False'):
+        return False
+    return None
+
+
+def healthy(level, charging):
+    """A receiver in good shape: charging, or not low on battery (an unknown level counts as fine)."""
+    return bool(charging) or level is None or level >= LOW_BATTERY
+
+
+def battery_text(level, charging):
+    """For the alert: what the phone last said about its battery, or nothing."""
+    if level is None:
+        return ''
+    return f' (its battery was at {level} percent, {"charging" if charging else "not charging"})'
+
+
+def choose(receivers, now, beat_minutes, avoid=None):
+    """The receiver a new check is sent to, or None when there is none. Each is a dict with `name`, `last_heard`,
+    `battery_pct`, `charging`, `last_used_at`. First those that are checking in, then those in good shape, then
+    not the one this person's last try went to, then the one used longest ago (so the numbers take turns). When
+    none is checking in, the one heard most recently."""
+    if not receivers:
+        return None
+    live = [r for r in receivers if alive(r.get('last_heard'), now, beat_minutes)]
+    if not live:
+        heard = [r for r in receivers if r.get('last_heard') is not None]
+        return max(heard, key=lambda r: (r['last_heard'], r['name'])) if heard else min(receivers, key=lambda r: r['name'])
+    never = type(now).min
+    return min(live, key=lambda r: (not healthy(r.get('battery_pct'), r.get('charging')), r['name'] == avoid,
+                                    r.get('last_used_at') or never, r['name']))
+
+
+def receiver_problems(user_ok, number_, platforms, enabled_others, limit):
+    """Why a receiver cannot be saved, as (sentence, code) pairs; empty when it can."""
+    problems = []
+    if not user_ok:
+        problems.append(('Choose an enabled person who uses the app.', 'receiver_user_invalid'))
+    if not number(number_):
+        problems.append(('Enter the mobile number of the SIM in that person\'s phone.', 'receiver_number_invalid'))
+    if user_ok and not platforms:
+        problems.append(('This person has no phone registered for alerts yet. They sign in to the app first.',
+                         'receiver_no_phone'))
+    elif user_ok and ANDROID not in platforms:
+        problems.append(('Only an Android phone can receive: an iPhone cannot read an incoming SMS.',
+                         'receiver_not_android'))
+    if enabled_others >= limit:
+        problems.append((f'At most {limit} receivers can be on at once (a setting).', 'receiver_limit'))
+    return problems

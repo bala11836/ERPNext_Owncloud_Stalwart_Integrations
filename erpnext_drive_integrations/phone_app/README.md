@@ -23,8 +23,8 @@ What the phone app needs from the server that is not attendance (P150; owner, 1 
   Frappe, with every default and range) and `signup_authentik.py` (the sign-in service's API).
 - `number_check_rules.py` (the rules without Frappe) and `number_check.py` (on the site): the mobile number check by
   reverse SMS (P184). Its calls for the app are in `api.py` (`number_check_start`, `number_check_status`,
-  `number_checks_pending`, `number_check_in_person`, and the receiver phone's `number_check_receive` and
-  `number_check_receiver_beat`), part of the contract fingerprint.
+  `number_checks_pending`, `number_check_in_person`, a receiver phone's `number_check_receive` and
+  `number_check_receiver_beat`, and the admin's `number_check_receiver_test`), part of the contract fingerprint.
 - `doctype/`: **App Crash Report**, **App Crash Settings**, **Cockpit Settings** and its row **Cockpit Card**;
   **Phone Sign-up Request** and **Phone Sign-up Settings**; **Phone Number Check**.
 - `hooks.py`: the hourly "rising" check, the daily clean-up, and making the default cards at migrate. The sign-up sweep
@@ -270,7 +270,8 @@ origin). Without it, approving is refused with `signin_service_not_configured`.
 | `number_check_code_minutes`: minutes a number check's code stays valid (P184) | 10 | 5 to 30 | an SMS usually arrives within a minute; ten leaves room for a weak signal |
 | `number_check_tries_day`: number checks a person may start in a day, each a new code; after them the project manager verifies in person (**owner only**) | 5 | 3 to 10 | the owner's five |
 | `number_check_inbound_per_sender_hour`: messages read from one sending number in an hour; the rest are dropped unread | 10 | 3 to 60 | a person needs one or two; a phone trying codes is stopped |
-| `number_check_receiver_beat_minutes`: minutes between the receiver phone's check-ins; the admin is alerted after three missed ones | 5 | 1 to 30 | fifteen minutes of silence is more than a short loss of signal |
+| `number_check_receiver_beat_minutes`: minutes between a receiver phone's check-ins; the admin is told after three missed ones | 5 | 1 to 30 | fifteen minutes of silence is more than a short loss of signal |
+| `number_check_receivers_max`: receiving numbers that may be on at once | 5 | 1 to 10 | a few share the load and stand in for one another |
 
 The defaults and ranges are in one place, `signup_rules.py`. A stored value outside its range reads as the default.
 The eight security numbers (`invitation_valid_hours`, `check_code_tries`, `rekey_match_percent`, `rekey_turn_percent`,
@@ -296,27 +297,39 @@ code and the sender with the number on the person's record (owner, 4 December 20
 number, nothing more. The calls and their answers are in `custom_hr/API.md`, "Mobile number check"; the in-person
 fallback is the SOP [number check in person](../../docs/sop/number-check-in-person.md).
 
-- **Site config** `cloud_number_check`, from the private deployment profile: `to` (the receiving number, as the app
-  shows it). Not an admin setting. Without it no check starts (`number_check_not_configured`) and the receiver
-  phone is not watched. There is no shared key.
-- **The receiver phone** (owner, 5 December 2026): a company phone holds the receiving SIM and runs our own app,
-  signed in as an account with the role **SMS Receiver** (made at migrate; it gives nothing in the Desk). The app
-  hands every SMS to `number_check_receive` (`sender`, `text`, optionally `received_at`) and is answered
-  `{ok: true}` for every message; the server decides the match and the phone keeps no code. Only that role, and
-  only from our app on a key phone (P172's device): anything else is `not_allowed`.
-- **The check-in and the alert:** the phone calls `number_check_receiver_beat` every
-  `number_check_receiver_beat_minutes`; a handed-over message counts too. `number_check.watch` (every five
-  minutes) raises one critical alert in the admin inbox (source `phone-app`, key `number-check-receiver`) after
-  three missed check-ins, when no enabled account holds the role, or when the phone never checked in; the next
-  check-in resolves it. When it was last heard is kept in the database, not the cache, so a cache clean-up raises
-  no alert. SOP: [the receiver phone](../../docs/sop/number-check-receiver-phone.md).
+- **No site config.** The receiving numbers are the admin's (owner, 5 December 2026): the record **Number Check
+  Receiver** (Desk, System Manager): a person, the number of the SIM in their own key phone, on or off. At most
+  `number_check_receivers_max` are on. The service writes the rest (state, check-in, battery, last use). The role
+  **SMS Receiver** (made at migrate; it gives nothing in the Desk) is given and taken by the service as the list
+  changes (`sync_role`), never by hand.
+- **Android only, and confirmed before use:** saving refuses a person with no phone registered for alerts
+  (`receiver_no_phone`) or with an iPhone (`receiver_not_android`). A new receiver, or one whose person or number
+  changed, waits for its test message: the Desk's button "Show the test message" (`number_check_receiver_test`)
+  gives the SMS to send to that number from any phone; when that person's phone hands it over the receiver is
+  Confirmed. The test code is kept as a seed and a keyed hash, like a check's.
+- **Which receiver a check goes to** (`number_check_rules.choose`): confirmed and on; first those checking in, then
+  those in good shape (charging, or 15 percent and more), then not the one this person's last check went to, then
+  the one used longest ago. When none is checking in, the one heard last. No confirmed receiver:
+  `number_check_not_configured`. The check keeps `receiver` and `sent_to`; a code counts only when it is handed
+  over by that receiver. Starting a check queues `wake`: one silent data message (`receiver_wake`) to every
+  receiver that is on.
+- **A receiver's phone** hands each SMS that carries the fixed word (`VERIFY`) to `number_check_receive`
+  (`sender`, `text`, optionally `received_at`) and is answered `{ok: true}` for every message; the server decides
+  the match, drops a message without the word unread, and the phone keeps no code. Only a person with a receiver
+  that is on, from our app on their key phone (P172's device): anything else is `not_allowed`.
+- **The check-in and the alerts:** the phone calls `number_check_receiver_beat` (optionally `battery_pct`,
+  `charging`) every `number_check_receiver_beat_minutes`; a handed-over message counts too. `number_check.watch`
+  (every five minutes) tells the admin inbox (source `phone-app`) once per receiver that missed three check-ins or
+  never checked in (a warning, key `number-check-receiver-<its name>`, with the number and its last battery), and
+  once, as critical, when no confirmed receiver is checking in (key `number-check-receiver`). The next check-in
+  resolves them. SOP: [the receiver phones](../../docs/sop/number-check-receiver-phone.md).
 - **The record** Phone Number Check keeps the person, the number on record, the state, the times, the sender seen
   (the last four digits only of a sender that is not the person's) and, for the fallback, who verified in person
   and why. It never holds the code: a random seed and a keyed hash only. Changed only by its service; the admin
   reads it.
 - **The hourly sweep** (`number_check.sweep`): a check still waiting a day after its code ended becomes
-  `Expired`. Until then it stays, so a message the receiver phone hands over late is still matched.
-- **Settings:** the four `number_check_*` rows in the table above (Phone Sign-up Settings).
+  `Expired`. Until then it stays, so a message a receiver's phone hands over late is still matched.
+- **Settings:** the five `number_check_*` rows in the table above (Phone Sign-up Settings).
 - **Fixed in code:** the code is 8 characters without 0, 1, I and O; a used code stays used; one waiting code per
   person; at most five codes are looked up from one message.
 
@@ -342,10 +355,12 @@ on the test site:
 - phone sign-up against the real test sign-in service: the invitation API, the key list's AAGUID field, the
   enrolment flow (the other half of P82) and the old key's removal; the proxy route of the five open calls; Frappe's
   File storage and the password store for the invitation;
-- the number check with a real SMS on a real SIM: how the receiver phone writes the sender (country code,
-  alphanumeric senders), the SMS app opening with the number and text filled in on Android and iPhone, the
-  receiver account's calls from a real key phone (and their refusal from a tablet or a browser), the role being
-  made at migrate, the alert reaching the admin inbox and its mail, and Redis's counts for the day's tries;
+- the number check with a real SMS on a real SIM: how a receiver's phone writes the sender (country code,
+  alphanumeric senders), the SMS app opening with the number and text filled in on Android and iPhone, a
+  receiver's calls from a real key phone (and their refusal from a tablet or a browser), the Number Check
+  Receiver form and its button, the role given and taken as the list changes, the platform a real Android phone
+  registers with, the silent wake-up, the alerts reaching the admin inbox and its mail, and Redis's counts for
+  the day's tries;
 - the re-key against the real face engine (AuraFace's `examine_points`) with real photos from a phone: the live line,
   the head-turn measure and its direction on photos the app sends unmirrored, the registered-face line; and whether
   the sign-in service accepts the `rekey` mark in the invitation's fixed data (its CONTRACT.md does not name it yet).

@@ -257,15 +257,30 @@ tap leads to a finished screen. This folder currently holds the foundation every
   buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
   nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
   so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
-  `changed`) is read again. **Every other kind** (payments, purchases, leave, petty cash, store, tasks, HR's
-  attendance exceptions) shows what is known, its reference and "Open it on the web", which opens the item's own page
+  `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (sir's P118; `core`
+  `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
+  it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
+  most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open); each
+  opens on the phone read live (`approval`): title, amount through Money (₹1,50,000.00; another currency by its
+  code; an amount ERPNext hides from the person says "Amount hidden from you", never 0, and is then not decided in
+  the app), who sent it, since when, the state, who else it waits for. The buttons are exactly the workflow's
+  `actions`, after "I have looked at everything above", each signed with the fingerprint ("Approve payment
+  ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; there is no
+  "Decide later" (MD, 28 Nov): Back goes back and sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
+  background into `next_state`), `decided` (who decided first and when, from `now`), `changed` (read again and asked
+  again), `busy` and `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
+  own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, `phone_only`, `apple_pay_limit`,
+  `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
+  or damaged answer keeps the ID, and Try again first asks `request_status` (a done first answer stands, otherwise
+  the same call again). A kind the app does not know opens on the web only. **Every other kind** (tasks, HR's
+  attendance exceptions, unknown kinds) shows what is known and "Open it on the web", which opens the item's own page
   (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
-  home page): the server has no call to open or decide them yet, so no amount is read or shown. A server that still
+  home page). A server that still
   asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
   a mark no longer listed says so. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
-  "Decided by me" and "Sent by me" against the server, the number on the bar, the entry's photo.
+  "Decided by me" and "Sent by me" against the server, the entry's photo.
 
 - **Attendance, worker by worker** (`core` `Review`, `app` `ReviewScreen.kt`): an attendance approval shows one card
   per worker (what was recorded, what is unusual, the photo on request). All are approved unless marked "Reject";
@@ -421,7 +436,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (504), Android lint with warnings as errors, the app's screen, connection and sign-in tests (479) and a
+runs the rules module's unit tests (533), Android lint with warnings as errors, the app's screen, connection and sign-in tests (511) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

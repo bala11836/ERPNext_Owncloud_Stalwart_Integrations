@@ -711,6 +711,33 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
 
+    def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
+        # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).
+        screen = (KOTLIN / 'ServerApprovals.kt').read_text(encoding='utf-8')
+        decide = screen.split('fun decide(decision: OtherDecision, again: Boolean) {')[1].split('\n    }\n')[0]
+        ask = 'sign(OtherApprovals.question(action, doc))'
+        # Nothing goes before the fingerprint matched, and only an action the server gave this person.
+        self.assertLess(decide.index('OtherApprovals.blocked(doc) != null || (!again && decision.action !in doc.actions)'), decide.index(ask))
+        self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
+        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, decision)'))
+        self.assertEqual(screen.count('server.decide('), 1)
+        self.assertEqual(screen.count('sign('), 1)
+        # One request ID per decision, kept for Try again; a lost answer asks request_status first.
+        self.assertIn('val id = InboxIds.of(key)', decide)
+        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
+        self.assertIn('server.firstAnswer(id)', decide)
+        self.assertIn('val back = { if (!busy) onBack() }', screen)
+        # Nothing of it is written to the phone; money only through Money.
+        self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|BigDecimal|toDouble')
+        # No "Decide later" in the Inbox (MD, 28 Nov): Back goes back and sends nothing.
+        self.assertNotIn('OutlineButton("Decide later"', screen)
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OtherApprovals.kt').read_text(encoding='utf-8')
+        self.assertIn('map.text("amount")?.let(Money::parse)', rules)
+        self.assertNotRegex(rules, r'toDouble|toFloat|runCatching|getOrDefault')
+        # P173: the web decides nothing, so no sentence of a decision sends anyone there.
+        self.assertIn('const val WEB = "This cannot be decided in the app yet."', rules)
+        self.assertNotRegex(rules, r'(?i)decide (it |this )?on the web|on the web for now')
+
     def test_an_alert_shows_only_the_apps_own_words_and_decides_nothing(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
         # Every word comes from a fixed sentence in the rules; an unknown kind is dropped.

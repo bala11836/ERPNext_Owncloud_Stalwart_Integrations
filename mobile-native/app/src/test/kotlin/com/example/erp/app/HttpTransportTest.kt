@@ -144,6 +144,29 @@ class HttpTransportTest {
         }
     }
 
+    /** P118: `approval_decide`'s `decided` carries `now` beside its code; it reaches the rules as an object. */
+    @Test
+    fun aDecidedRefusalHandsOnItsNow() {
+        val body = """{"exc_type": "TimestampMismatchError", "code": "decided", "now": {"state": "Approved", "version": "2026-12-02 09:30:00.000000",
+            "decided_by": {"user": "md@example.com", "name": "C. Example"}, "decided_at": "2026-12-02 09:30:00.000000"},
+            "_server_messages": "[\"{\\\"message\\\": \\\"Someone else decided this first.\\\"}\"]"}"""
+        Pretend(417, body).use { server ->
+            val reply = HttpTransport(server.base).call("notifications.api.approval_decide", mapOf("name" to "ACC-PAY-0001"), id) as com.example.erp.core.Reply.Answer
+            assertEquals(417, reply.status)
+            assertEquals("decided", reply.fields["code"])
+            val now = ServerAttendance.nested(reply.fields["now"]) as Map<*, *>
+            assertEquals("Approved", now["state"])
+            assertEquals("C. Example", (now["decided_by"] as Map<*, *>)["name"])
+            assertEquals("Someone else decided this first (C. Example, today, 09:30). It is now “Approved”. Nothing was decided by you.",
+                com.example.erp.core.OtherApprovals.decidedLine(now, java.time.LocalDateTime.of(2026, 12, 2, 10, 0)))
+        }
+        // A success carries no `now` from the top of its answer.
+        Pretend(200, """{"message": {"code": "done"}, "now": {"state": "x"}}""").use { server ->
+            val reply = HttpTransport(server.base).call("notifications.api.approval_decide", emptyMap(), id) as com.example.erp.core.Reply.Answer
+            assertEquals(null, reply.fields["now"])
+        }
+    }
+
     @Test
     fun signedOutAndNotAllowedAreToldApart() {
         Pretend(401, """{"message": "Not signed in"}""").use { server ->

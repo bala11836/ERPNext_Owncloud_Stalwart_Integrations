@@ -52,6 +52,8 @@ import kotlinx.coroutines.withContext
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
 class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer) {
+    /** The phone sign-up's requests (P82): their own page, not the web. */
+    val signups = ServerSignups(reader, writer, tracer)
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -238,6 +240,8 @@ private fun ItemView(
     server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
 ) {
+    // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
+    if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided)
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }

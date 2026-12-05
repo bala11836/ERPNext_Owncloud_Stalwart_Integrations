@@ -17,6 +17,9 @@ import java.util.UUID
  * (production plan, piece 1). The places and tools that use it are test-build-only as well.
  */
 object TestParts {
+    /** Test builds keep the sign-in in the phone's browser beside the app's own (P82), for a session made the old way (cleanup list). */
+    const val browserSignIn = true
+
     /** The settings a test build starts from when no server sent any. */
     val serverSettings: Map<String, Any?> get() = STAND_IN_SERVER
 

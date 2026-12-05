@@ -26,6 +26,7 @@ import com.example.erp.core.LockRules
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.SecureRandom
+import java.security.Signature
 import java.security.UnrecoverableKeyException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -79,16 +80,29 @@ class PhoneLock(context: Context) {
         }
     }
 
+    /**
+     * With [loss]: a sign-in key the sign-in service had taken went with the lock's key, so an administrator has to
+     * remove it there before a new one. False when no sign-in key was enrolled yet (the lock's key is made first).
+     */
+    val lostEnrolled: Boolean get() = prefs.getBoolean(LOST_ENROLLED, false)
+
     /** The person has read why the key is gone and asks for a new one. */
-    fun forgetLoss() = prefs.edit(commit = true) { remove(LOSS) }
+    fun forgetLoss() = prefs.edit(commit = true) { remove(LOSS); remove(LOST_ENROLLED) }
 
     private fun erase(why: KeyLoss) {
+        // Noted before anything goes, so a stop half-way (the erase then runs again) still knows it; never taken back by a later look.
+        val enrolled = lostEnrolled || SignupStore(app).enrolled
+        if (enrolled) prefs.edit(commit = true) { putBoolean(LOST_ENROLLED, true) }
         runCatching { store().deleteEntry(ALIAS) }
         Safe.wipe(app) // what the lost key protected can never be opened again
         Session.lock() // also when the key went while the app was open
         com.example.erp.face.FaceKit.forget(app) // the face files were sealed with it too; after the lock, so none is written again (plan of 1 Dec)
+        AppKey.forget(app) // the sign-in key too: after 5 misses the person onboards again (owner, 26 Nov, P82)
+        // And the sign-up's word that a key is enrolled, here and not only at the person's tap: else a stop of the app
+        // in between would leave "Sign in with fingerprint" for a key that is gone, with no way on (second review, K1).
+        SignupStore(app).forgetKey()
         val first = loss ?: why // a later look at the empty store must not replace the real reason
-        prefs.edit(commit = true) { clear(); putString(LOSS, first.name) }
+        prefs.edit(commit = true) { clear(); putString(LOSS, first.name); if (enrolled) putBoolean(LOST_ENROLLED, true) }
         // After the key is marked gone, so a signal arriving now is refused: no alert stays behind for a key that is gone.
         AlertCenter.clear(app)
     }
@@ -103,6 +117,10 @@ class PhoneLock(context: Context) {
         Safe.wipe(app)
         Session.lock()
         com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
+        // The sign-up's word that a key is enrolled goes before the key itself (as in erase): a stop of the app in
+        // between never leaves "Sign in with fingerprint" for a key that is gone (second review, SF1).
+        SignupStore(app).forgetKey()
+        AppKey.forget(app) // and the app's own sign-in key (P82)
         prefs.edit(commit = true) { clear() }
         AlertCenter.clear(app)
     }
@@ -112,35 +130,16 @@ class PhoneLock(context: Context) {
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
-            .setUserAuthenticationRequired(true)
-            .setInvalidatedByBiometricEnrollment(true)
-        // A fresh match for every use. From Android 11 we can name "strong biometrics only"; on 9 and 10 "every
-        // use" (-1) already means biometrics only, because a PIN cannot unlock a single-use key there.
-        if (Build.VERSION.SDK_INT >= 30) spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
-        else @Suppress("DEPRECATION") spec.setUserAuthenticationValidityDurationSeconds(-1)
-        if (strongBox) spec.setIsStrongBoxBacked(true)
+        ChipKey.everyUseStrongFingerprint(spec, strongBox)
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).apply { init(spec.build()) }.generateKey()
     }
 
     /** Makes the chip's key, then reads back what the phone really did. Anything weaker than asked is deleted. */
     private fun makeChipKey(): SecretKey {
-        try {
-            generate(hasStrongBox)
-        } catch (e: StrongBoxUnavailableException) {
-            generate(false)
-        }
+        ChipKey.preferStrongBox(hasStrongBox, ::generate)
         val key = store().getKey(ALIAS, null) as SecretKey
         val info = SecretKeyFactory.getInstance(key.algorithm, STORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo
-        @Suppress("DEPRECATION")
-        val inChip = if (Build.VERSION.SDK_INT >= 31) info.securityLevel.let {
-            it == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT || it == KeyProperties.SECURITY_LEVEL_STRONGBOX
-        } else info.isInsideSecureHardware
-        val strongOnly = Build.VERSION.SDK_INT < 30 || info.userAuthenticationType == KeyProperties.AUTH_BIOMETRIC_STRONG
-        @Suppress("DEPRECATION")
-        val everyUse = info.userAuthenticationValidityDurationSeconds <= 0
-        if (!inChip || !strongOnly || !everyUse || !info.isUserAuthenticationRequired || !info.isInvalidatedByBiometricEnrollment ||
-            !info.isUserAuthenticationRequirementEnforcedBySecureHardware
-        ) {
+        if (!ChipKey.asAsked(info)) {
             store().deleteEntry(ALIAS)
             throw GeneralSecurityException("the phone did not lock the key as asked")
         }
@@ -219,6 +218,16 @@ class PhoneLock(context: Context) {
     }
 
     /**
+     * One touch signs with the app's own sign-in key ([AppKey], P82): the same strong-fingerprint question as the
+     * door. Misses count in the same row as the door's and the set number erases the key (owner, 26 Nov: 5 misses in
+     * a row erase the key and the person onboards again); a match resets the row.
+     */
+    internal fun sign(activity: FragmentActivity, title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult) =
+        ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done) { crypto ->
+            onMatch(crypto.signature!!).also { prefs.edit(commit = true) { remove(MISSES) } }
+        }
+
+    /**
      * One miss, written at once, so closing the app after a miss does not give the tries back. True when it erased:
      * the set number of misses in a row (B45), within the hard limits of [LockRules].
      */
@@ -238,6 +247,16 @@ class PhoneLock(context: Context) {
         done: (LockResult) -> Unit,
         what: String? = null,
         onMatch: (Cipher) -> LockResult,
+    ) = ask(activity, title, BiometricPrompt.CryptoObject(cipher), countMisses, done, what) { onMatch(it.cipher!!) }
+
+    private fun ask(
+        activity: FragmentActivity,
+        title: String,
+        crypto: BiometricPrompt.CryptoObject,
+        countMisses: Boolean,
+        done: (LockResult) -> Unit,
+        what: String? = null,
+        onMatch: (BiometricPrompt.CryptoObject) -> LockResult,
     ) {
         var finished = false
         var missedHere = false
@@ -255,7 +274,7 @@ class PhoneLock(context: Context) {
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
                     finish(
-                        runCatching { onMatch(result.cryptoObject!!.cipher!!) }
+                        runCatching { onMatch(result.cryptoObject!!) }
                             .getOrElse { LockResult.Trouble("The phone's secure chip did not answer. Try again.") },
                     )
                 }
@@ -299,7 +318,7 @@ class PhoneLock(context: Context) {
             .setNegativeButtonText("Cancel")
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
             .build()
-        prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+        prompt.authenticate(info, crypto)
     }
 
     companion object {
@@ -315,6 +334,46 @@ class PhoneLock(context: Context) {
         const val WRAPPED = "wrapped"
         const val MISSES = "misses"
         const val LOSS = "loss"
+        private const val LOST_ENROLLED = "loss-enrolled"
+    }
+}
+
+/**
+ * The chip's rules for every key the app makes, the lock's and the app's own sign-in key ([AppKey]), in one place:
+ * a fresh strong-biometric match for every use (no PIN), destroyed by the chip when a fingerprint is added,
+ * StrongBox where the phone has one, and read back after making, so a key the phone made weaker is refused.
+ */
+internal object ChipKey {
+    fun everyUseStrongFingerprint(spec: KeyGenParameterSpec.Builder, strongBox: Boolean) {
+        spec
+            .setUserAuthenticationRequired(true)
+            .setInvalidatedByBiometricEnrollment(true)
+        // A fresh match for every use. From Android 11 we can name "strong biometrics only"; on 9 and 10 "every
+        // use" (-1) already means biometrics only, because a PIN cannot unlock a single-use key there.
+        if (Build.VERSION.SDK_INT >= 30) spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+        else @Suppress("DEPRECATION") spec.setUserAuthenticationValidityDurationSeconds(-1)
+        if (strongBox) spec.setIsStrongBoxBacked(true)
+    }
+
+    /** StrongBox where the phone has it; the phone's trusted environment where StrongBox says it cannot. */
+    fun <T> preferStrongBox(hasStrongBox: Boolean, generate: (strongBox: Boolean) -> T): T =
+        try {
+            generate(hasStrongBox)
+        } catch (e: StrongBoxUnavailableException) {
+            generate(false)
+        }
+
+    /** What the phone really did: in the chip, strong biometrics only, every use, destroyed by a new fingerprint, enforced by the chip. */
+    fun asAsked(info: KeyInfo): Boolean {
+        @Suppress("DEPRECATION")
+        val inChip = if (Build.VERSION.SDK_INT >= 31) info.securityLevel.let {
+            it == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT || it == KeyProperties.SECURITY_LEVEL_STRONGBOX
+        } else info.isInsideSecureHardware
+        val strongOnly = Build.VERSION.SDK_INT < 30 || info.userAuthenticationType == KeyProperties.AUTH_BIOMETRIC_STRONG
+        @Suppress("DEPRECATION")
+        val everyUse = info.userAuthenticationValidityDurationSeconds <= 0
+        return inChip && strongOnly && everyUse && info.isUserAuthenticationRequired && info.isInvalidatedByBiometricEnrollment &&
+            info.isUserAuthenticationRequirementEnforcedBySecureHardware
     }
 }
 

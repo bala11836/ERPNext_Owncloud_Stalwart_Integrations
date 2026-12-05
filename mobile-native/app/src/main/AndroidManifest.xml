@@ -69,6 +69,18 @@
                 <data android:host="${appLinkHost}" />
                 <data android:path="${appLinkPath}" />
             </intent-filter>
+            <!-- The sign-up's invitation (P82, L9): a verified https App Link on the ERP host, path /erp-mobile-invite.
+                 Its token is in the fragment, which a browser never sends; the app reads only that and runs the
+                 enrolment at its own sign-in address, never one from the link, and only for a request this phone
+                 sent (core Signup.invitation). The link is never kept or shown. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${appLinkHost}" />
+                <data android:path="/erp-mobile-invite" />
+            </intent-filter>
         </activity>
         <!-- The full page when an approval rings: its own task, not in the list of recent apps, shown over the
              locked screen. It shows only the alert's fixed words and decides nothing. Not open to other apps. -->

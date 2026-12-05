@@ -156,6 +156,8 @@ internal fun ApprovalPage(
     val scope = rememberCoroutineScope()
     // P24, P25: the way on after the last refusal.
     var step by remember(row.mark) { mutableStateOf<ThenStep?>(null) }
+    // P25: the one question before sign-out, as everywhere it is offered.
+    var confirm by remember(row.mark) { mutableStateOf(false) }
     var readCount by remember(row.mark) { mutableIntStateOf(0) }
     var open by remember(row.mark) { mutableStateOf<OtherOpen?>(null) }
     var asking by remember(row.mark) { mutableStateOf(false) }
@@ -194,7 +196,8 @@ internal fun ApprovalPage(
             if (words == null) {
                 // SF2: every refused request ID is spent: the same choice again must be a new request.
                 for (d in found.spent) InboxIds.forget(OtherApprovals.key(d))
-                // Only Check in is offered here: the other refusals' steps are of that day, not of now.
+                // Only Check in is offered here: the other refusals' steps are of that day, not of now. Without My
+                // attendance nothing is added: the line above already says what happened then.
                 resumedStep = OtherApprovals.next(found.refused).takeIf { it == ThenStep.CHECK_IN }
                 resumed = if (found.refused != null || found.decision.version != doc.version) OtherApprovals.resumedAnew(found.decision.action, found.refused)
                 else OtherApprovals.resumed(found.decision.action)
@@ -259,10 +262,11 @@ internal fun ApprovalPage(
     val then: @Composable (ThenStep?) -> Unit = { next ->
         when (next) {
             ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
-            ThenStep.SIGN_OUT -> onSignOut?.let { MainButton("Sign out", it) }
+            ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
             null -> Unit
         }
     }
+    if (confirm && onSignOut != null) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = back)
@@ -290,7 +294,7 @@ internal fun ApprovalPage(
                     if (got.web) web()
                     OutlineButton("Back to the list", back)
                 }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back)
+                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back)
             }
         }
     }

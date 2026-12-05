@@ -121,13 +121,13 @@ class ServerApprovalsTest {
     private var goTo by mutableStateOf<Place?>(null)
     private var goItem by mutableStateOf<InboxJump?>(null)
 
-    private fun show() {
+    private fun show(attendance: ServerAttendance? = null) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = server),
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = server),
                     { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
                     goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = {}, onOpenItem = { opened += it },
@@ -563,15 +563,62 @@ class ServerApprovalsTest {
         approve()
         waitFor(OtherApprovals.AWAY_TODAY)
         assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        // B1: one tap asks the one question and signs nobody out; Cancel changes nothing.
         tap("Sign out")
+        shown(SIGN_OUT_QUESTION)
+        assertEquals(0, signOuts)
+        tap("Cancel")
+        absent(SIGN_OUT_QUESTION)
+        assertEquals(0, signOuts)
+        // The button, then the dialog's own "Sign out".
+        tap("Sign out")
+        shown(SIGN_OUT_QUESTION)
+        compose.onNode(hasText("Sign out") and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         assertEquals(1, signOuts)
-        // A reading refused because the key is suspended: the same way out.
+        absent(SIGN_OUT_QUESTION)
+        // A reading refused because the key is suspended: the same way out, with the same question.
         tap("Back to the list")
         oneReply = Reply.Answer(403, fields = mapOf("code" to "key_suspended"))
         tap("Payment to approve")
         waitFor(OtherApprovals.KEY_SUSPENDED)
         tap("Sign out")
+        shown(SIGN_OUT_QUESTION)
+        assertEquals(1, signOuts)
+        compose.onNode(hasText("Sign out") and hasClickAction() and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())).performClick()
         assertEquals(2, signOuts)
+    }
+
+    @Test
+    fun p24_throughTheFrameCheckInOpensMyAttendanceUnderMore() {
+        answers += Reply.Answer(403, "Check in first.", mapOf("code" to "no_check_in"))
+        // The person has My attendance (the frame's wiring: More, then the tool).
+        val none = Transport { _, _, _ -> Reply.NoConnection("no attendance server here") }
+        show(ServerAttendance(none, none, Tracer()))
+        jump()
+        waitFor("Title of")
+        approve()
+        waitFor("Check in first")
+        absent(OtherApprovals.CHECK_IN_WHERE)
+        tap("Check in")
+        // The tool itself, not More's list (whose rows carry the tool's description), and no longer the approval.
+        waitFor("My attendance")
+        absent("Check in and out at your site")
+        absent("Check in first")
+        compose.onNode(hasText("More") and androidx.compose.ui.test.isSelected()).assertExists()
+    }
+
+    @Test
+    fun p18c_p24_withoutMyAttendanceAnEarlierNoCheckInRefusalAddsNoSentence() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += refusedFirst("no_check_in")
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        tap("Payment to approve")
+        waitFor("Your earlier decision (Approve) was refused at the time: you had not checked in.")
+        absent(OtherApprovals.CHECK_IN_WHERE)
+        assertEquals(0, compose.onAllNodes(hasText("Check in") and hasClickAction()).fetchSemanticsNodes().size)
     }
 
     @Test

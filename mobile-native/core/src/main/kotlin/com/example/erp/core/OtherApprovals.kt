@@ -366,7 +366,7 @@ object OtherApprovals {
         "not_allowed" -> "you were not allowed to take that action on it"
         "not_through_workflow" -> "it could only be moved through its approval steps"
         "own_screen" -> "it was to be decided in its own screen, not here"
-        "phone_only" -> "it was not sent from this phone's app"
+        "phone_only" -> "it was not sent from the phone that holds your key"
         "apple_pay_limit" -> "the amount needed the phone that holds your key"
         "no_check_in" -> "you had not checked in"
         "away_today" -> "you were marked absent or on leave"

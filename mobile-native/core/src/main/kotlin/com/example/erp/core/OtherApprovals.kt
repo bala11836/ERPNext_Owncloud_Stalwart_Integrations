@@ -39,7 +39,7 @@ import java.time.LocalDateTime
  * | P19 | `request_status` `done` with the first answer                | that answer stands (P12, P13); nothing is sent again               |
  * | P20 | `request_status` anything else, or unreadable                | the same call again with the same ID: the server carries it out once |
  * | P23 | P173: `phone_only`, `apple_pay_limit`                         | not this phone: the phone that holds the key decides; nothing decided |
- * | P24 | P173: `no_check_in`                                          | "Check in first", with a button to My attendance                   |
+ * | P24 | P173: `no_check_in`                                          | "Check in first", with a button to My attendance; without it, that the app cannot check them in here and to ask the admin |
  * | P25 | P173: `away_today`, `key_suspended` (a decision or a reading) | the sessions end: said, and "Sign out"                             |
  * | P26 | P173: the web decides nothing (web sessions are `phone_only`) | no sentence sends anyone to the web to decide; the web is only to look at the document |
  * | P21 | `approval` refused                                           | `not_allowed`/404: may be decided already; `own_screen`/`no_workflow`: not here (the web only to look); signed out: sign in again; unreadable: Try again |
@@ -78,7 +78,7 @@ enum class ThenStep { CHECK_IN, SIGN_OUT }
 data class OtherDecision(val doctype: String, val name: String, val version: String, val state: String?, val action: String)
 
 /** P18c: the kept decision the reopened page is about; [said] null: never received, the person decides again. */
-data class Reopened(val decision: OtherDecision, val said: Said?, val refused: Boolean = false)
+data class Reopened(val decision: OtherDecision, val said: Said?, val refused: String? = null)
 
 /** One page of `approvals`. */
 data class OtherPage(val items: List<OtherItem>, val more: Boolean, val next: String?)
@@ -273,10 +273,20 @@ object OtherApprovals {
         if (checks.isEmpty()) return null
         checks.firstNotNullOfOrNull { (d, s) -> s.second?.let { accepted(d.action, it) }?.let { Reopened(d, it) } }?.let { return it }
         checks.firstOrNull { it.second.first?.state == RequestProgress.IN_PROGRESS }?.let { return Reopened(it.first, Said(Requests.sentence("in_progress")!!, false, keepId = true)) }
-        // Done, but its first answer was a refusal: nothing was decided, and that is known.
-        checks.firstOrNull { it.second.first?.state == RequestProgress.DONE && it.second.second != null }?.let { return Reopened(it.first, null, refused = true) }
-        checks.firstOrNull { it.second.first?.state != RequestProgress.NOT_RECEIVED }?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true)) }
+        // Anything else the server got and that is not a known refusal (a damaged answer, a code this app does not
+        // know): it may have been done, so it could not be checked.
+        checks.firstOrNull { it.second.first?.state != RequestProgress.NOT_RECEIVED && refusedWith(it.second) == null }
+            ?.let { return Reopened(it.first, Said(CHECK_FAILED, false, keepId = true)) }
+        // Done, but its first answer was a known refusal: nothing was decided, and that is known.
+        checks.firstNotNullOfOrNull { c -> refusedWith(c.second)?.let { Reopened(c.first, null, refused = it) } }?.let { return it }
         return Reopened(checks.first().first, null)
+    }
+
+    /** The sentence of a done request whose first answer is a known refusal (P17, P23 to P25); null for anything else. */
+    private fun refusedWith(status: Pair<RequestStatus?, Map<*, *>?>): String? {
+        if (status.first?.state != RequestProgress.DONE) return null
+        val code = status.second?.let { a -> readable { a.text("code") } } ?: return null
+        return refusalSaid(code)?.sentence ?: if (code == "refused") "The server did not take it. Nothing was decided." else null
     }
 
     private fun quoted(state: String?) = state?.let { "“${Inbox.short(it)}”" }
@@ -312,6 +322,19 @@ object OtherApprovals {
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. It has been read again: look at it, then decide.", false, lookAgain = true)
         code == "busy" -> Said("Someone else is deciding this right now. Nothing was decided by you yet. Try again in a moment: it is the same request, so it happens once.", false, keepId = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
+        else -> refusalSaid(code) ?: when {
+            result.outcome == Outcome.NOT_ALLOWED -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)
+            // ERPNext's own sentence (a budget check, a missing field), as the Saver let a person read it.
+            code == "refused" || result.outcome == Outcome.REFUSED -> Said(result.sentence + " Nothing was decided.", false, web = true)
+            // P18b: the sign-in ended; nothing was carried out, and Try again could not help.
+            result.outcome == Outcome.NOT_SIGNED_IN -> Said(SIGNED_OUT, false)
+            // No connection, a lost answer, a server failure: it may have been done; the same request again.
+            else -> Said(result.sentence, false, keepId = true)
+        }
+    }
+
+    /** P17, P23 to P25: a refusal known by its code alone; null for any other code. */
+    fun refusalSaid(code: String?): Said? = when {
         code == "own_document" -> Said("This is your own document. Someone else must decide it. Nothing was decided.", false)
         code == "not_through_workflow" -> Said("This can only be moved through its approval steps. Nothing was decided.", false)
         code == "own_screen" -> Said("This is decided in its own screen, not here. Nothing was decided.", false)
@@ -325,25 +348,20 @@ object OtherApprovals {
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
         code == "action_missing" || code == "version_needed" -> Said("This copy of the app sent the decision without what the server needs. Nothing was decided. Update the app.", false)
         Requests.sentence(code) != null -> Said(Requests.sentence(code)!!, false)
-        code == "not_allowed" || result.outcome == Outcome.NOT_ALLOWED -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)
-        // ERPNext's own sentence (a budget check, a missing field), as the Saver let a person read it.
-        code == "refused" || result.outcome == Outcome.REFUSED -> Said(result.sentence + " Nothing was decided.", false, web = true)
-        // P18b: the sign-in ended; nothing was carried out, and Try again could not help.
-        result.outcome == Outcome.NOT_SIGNED_IN -> Said(SIGNED_OUT, false)
-        // No connection, a lost answer, a server failure: it may have been done; the same request again.
-        else -> Said(result.sentence, false, keepId = true)
+        code == "not_allowed" -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)
+        else -> null
     }
 
     /** P18c: the reopened page's line when an earlier decision's answer was lost and the server never got it. */
     fun resumed(action: String): String =
         "Your earlier decision (${Inbox.short(action)}) did not reach the server, or its answer was lost. Decide again: the same choice is the same request, so it is done only once."
 
-    /** P18c: the kept decision was on an older version, or the server refused it: it was not done; a new decision. */
-    fun resumedAnew(action: String, refused: Boolean): String =
-        "Your earlier decision (${Inbox.short(action)}) " + (if (refused) "was not taken by the server." else "did not reach the server.") + " Nothing was decided. Decide again."
+    /** P18c: the kept decision was on an older version ([refused] null), or the server refused it with [refused]: a new decision. */
+    fun resumedAnew(action: String, refused: String?): String =
+        "Your earlier decision (${Inbox.short(action)}) " + (refused?.let { "was not taken: $it" } ?: "did not reach the server. Nothing was decided.") + " Decide again."
 
-    /** P24: where to check in when the app cannot open My attendance for the person. */
-    const val CHECK_IN_WHERE = "Check in on My attendance under More. If you have no check-in site there, ask your admin."
+    /** P24: no_check_in when this app does not show My attendance for the person. */
+    const val CHECK_IN_WHERE = "This app does not show My attendance for you, so you cannot check in here. Ask your admin."
 
     /** P21: `approval`'s refusal, by its code. */
     fun refusal(status: Int, code: String?): OtherOpen = when {

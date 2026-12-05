@@ -171,11 +171,14 @@ class OtherApprovalsTest {
         assertEquals("a".repeat(79), cut)
         assertFalse(Character.isHighSurrogate(cut.last()))
         assertEquals("😀" + "b".repeat(78), Inbox.short("😀" + "b".repeat(100)))
-        // At most two combining marks after a character: a title cannot draw over the Amount line.
-        assertEquals("e\u0301\u0302x", Inbox.short("e\u0301\u0302\u0303\u0304\u0305\u0306x"))
-        assertEquals("a\u20DD\u20DEb", Inbox.short("a\u20DD\u20DE\u20DD\u20DEb"))
+        // At most three combining marks after a character: a title cannot draw over the Amount line.
+        assertEquals("e\u0301\u0302\u0303x", Inbox.short("e\u0301\u0302\u0303\u0304\u0305\u0306x"))
+        assertEquals("a\u20DD\u20DE\u20DDb", Inbox.short("a\u20DD\u20DE\u20DD\u20DEb"))
         assertEquals("x", Inbox.short("\u0301\u0302x"))
-        assertEquals("क्षि", Inbox.short("क्षि"))
+        // Common Hindi stays whole: पढ़ें has three marks on one letter.
+        assertEquals("\u092A\u0922\u093C\u0947\u0902", Inbox.short("\u092A\u0922\u093C\u0947\u0902"))
+        // A lone surrogate is not a character.
+        assertEquals("a b", Inbox.short("a\uD800b"))
     }
 
     @Test
@@ -334,17 +337,23 @@ class OtherApprovalsTest {
         assertEquals("Done: Approve. It is now “Approved”.", found.said!!.sentence)
         assertEquals(Requests.sentence("in_progress"), OtherApprovals.reopened(listOf(reject to none, approve to running))!!.said!!.sentence)
         // Could not be checked: never "did not reach the server"; Try again on the same ID.
-        for (unknown in listOf(null to null, RequestStatus(true, RequestProgress.DONE, 90) to null, RequestStatus(true, RequestProgress.DONE, 90) to null)) {
+        val damagedDone = RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "don e?", "state" to listOf(1))
+        for (unknown in listOf(null to null, RequestStatus(true, RequestProgress.DONE, 90) to null, damagedDone)) {
             val r = OtherApprovals.reopened(listOf(approve to unknown))!!
             assertEquals(OtherApprovals.CHECK_FAILED, r.said!!.sentence)
             assertTrue(r.said!!.keepId)
         }
-        // Done, but refused first: known not decided; never "could not check".
-        val refusedFirst = OtherApprovals.reopened(listOf(approve to (RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "not_allowed"))))!!
-        assertTrue(refusedFirst.refused)
+        // Done, but refused first with a known code: known not decided, in that code's own sentence; never "could not check".
+        val refused = RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "no_check_in")
+        val refusedFirst = OtherApprovals.reopened(listOf(approve to refused))!!
+        assertEquals(OtherApprovals.CHECK_IN_FIRST, refusedFirst.refused)
         assertNull(refusedFirst.said)
-        assertEquals("Your earlier decision (Approve) was not taken by the server. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", true))
-        assertEquals("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", false))
+        // A known refusal next to one that could not be checked: could not be checked wins.
+        assertEquals(OtherApprovals.CHECK_FAILED, OtherApprovals.reopened(listOf(approve to refused, reject to (null to null)))!!.said!!.sentence)
+        // A code this app does not know is not a refusal: it may have been done.
+        assertEquals(OtherApprovals.CHECK_FAILED, OtherApprovals.reopened(listOf(approve to (RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "approved_later"))))!!.said!!.sentence)
+        assertEquals("Your earlier decision (Approve) was not taken: ${OtherApprovals.CHECK_IN_FIRST} Decide again.", OtherApprovals.resumedAnew("Approve", OtherApprovals.CHECK_IN_FIRST))
+        assertEquals("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.", OtherApprovals.resumedAnew("Approve", null))
         // Never received: decide again.
         val never = OtherApprovals.reopened(listOf(approve to none))!!
         assertNull(never.said)

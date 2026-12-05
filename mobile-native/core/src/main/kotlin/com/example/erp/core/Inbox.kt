@@ -160,9 +160,10 @@ object Inbox {
     fun question(decision: Decision, item: Item): String =
         (if (decision == Decision.APPROVED) "Approve" else "Reject") + amount(item)?.let { " $it" }.orEmpty() + ": " + short(item.title)
 
-    /** A text someone else wrote, made safe for the fingerprint question: one short line, no invisible characters. */
-    private const val MAX_MARKS = 2
+    // At most this many combining marks after one character (Hindi needs 3: पढ़ें); more could draw over nearby lines.
+    private const val MAX_MARKS = 3
 
+    /** A text someone else wrote, made safe for the fingerprint question: one short line, no invisible characters. */
     fun short(text: String): String {
         val out = StringBuilder()
         var gap = false
@@ -172,7 +173,8 @@ object Inbox {
         while (i < text.length) {
             val cp = text.codePointAt(i)
             i += Character.charCount(cp)
-            if (unseen(cp)) {
+            // A lone half of a surrogate pair is not a character: unseen.
+            if (unseen(cp) || cp in 0xD800..0xDFFF) {
                 gap = true
                 continue
             }

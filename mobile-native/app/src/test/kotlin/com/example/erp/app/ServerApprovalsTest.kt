@@ -473,6 +473,23 @@ class ServerApprovalsTest {
     }
 
     @Test
+    fun p18c_aLostDecisionRefusedFirstIsSaidAndANewDecisionIsANewRequest() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "own_document"}}]"""))
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        tap("Payment to approve")
+        waitFor("Your earlier decision (Approve) was not taken: This is your own document.")
+        absent(OtherApprovals.CHECK_FAILED)
+        approve()
+        waitSent(2)
+        assertTrue("a refused request ID is never sent again", sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    @Test
     fun p23_phoneOnlySaysThisIsNotTheKeyPhone() {
         answers += Reply.Answer(403, "Only on the key phone.", mapOf("code" to "phone_only"))
         openItem()

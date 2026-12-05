@@ -189,7 +189,9 @@ internal fun ApprovalPage(
             }
             val words = found.said
             if (words == null) {
-                resumed = if (found.refused || found.decision.version != doc.version) OtherApprovals.resumedAnew(found.decision.action, found.refused)
+                // SF2: a refused request ID is spent: the same choice again must be a new request.
+                if (found.refused != null) InboxIds.forget(OtherApprovals.key(found.decision))
+                resumed = if (found.refused != null || found.decision.version != doc.version) OtherApprovals.resumedAnew(found.decision.action, found.refused)
                 else OtherApprovals.resumed(found.decision.action)
             } else {
                 if (words.done) {

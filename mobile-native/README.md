@@ -116,7 +116,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The face files and the phone's face registration from the server** (`core` `FaceAddon`, `FacePhone`; `app`
   `face/FaceFiles.kt`, `face/PhoneFaces.kt`; P135, P159): a regular build carries no face models. For a person whose
   role does face work (the server's facts: supervisors, engineers, who registers; never a project manager), every
-  start (1) wipes the phone's faces by itself after `wipe_after_days` without an answer, (2) registers the phone once
+  start (1) deletes the downloaded faces by itself once `wipe_after_days` without an answer are proven (see below), (2) registers the phone once
   (`face_phone_challenge`, a key in the secure chip with the challenge as its attestation: EC P-256 for key agreement
   on Android 12 and newer, RSA 2048 with OAEP before; `face_phone_register` with the certificate chain) or asks
   `face_phone_status`, (3) downloads the faces of the person's own sites (`face_download`, page by page; each page
@@ -129,8 +129,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   field build keeps its APK copies and their pins until it goes (2.43). `phone_revoked`, `face_part_not_granted`,
   `wipe` or `face_part: false` (read even when the rest of the answer is damaged), and the server ending the
   sign-in, delete the faces, the key and the registration (a sign-out, another person or a lost key also delete
-  the downloaded face files: MD, 2 Dec); the self-wipe after `wipe_after_days` runs at every start
-  of the screen, signed in or not (within one start of the phone by its running time). EC key agreement only with
+  the downloaded face files: MD, 2 Dec). The time limit (`wipe_after_days`) is checked at every start of the screen,
+  signed in or not, and deletes only what was downloaded for matching (the sealed faces, the registration and the
+  face key; the next contact gets them again): never the phone's own face store, the hand-mark counts or work not
+  yet sent. Within one start of the phone the running time since the answer decides. After a restart the phone's
+  clock is never asked, behind or ahead: the faces are locked, not deleted ("Connect once after the restart to check
+  the time for face matching. Marking by hand stays open."), until the network's own time (Android 13 and newer,
+  measured against the server's `server_now_utc` of the last answer) or the server's next answer says how long it
+  has been; meanwhile only the running time the phone has itself seen counts towards the limit. EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
   ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
 
@@ -423,7 +429,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (498), Android lint with warnings as errors, the app's screen, connection and sign-in tests (493) and a
+runs the rules module's unit tests (499), Android lint with warnings as errors, the app's screen, connection and sign-in tests (498) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

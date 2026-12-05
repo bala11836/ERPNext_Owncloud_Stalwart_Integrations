@@ -66,7 +66,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** This phone as the server last answered it: its record, its state and the server's limits, and when (phone's clock). */
+/** This phone as the server last answered it: its record, its state and the server's limits, and when (phone's clock, for show only). */
 class HeldPhone(val phone: String, val answer: PhoneAnswer, val answeredAtMs: Long)
 
 /** The phone's face key (a seam: the secure chip in the app, a software key in the tests). */
@@ -103,10 +103,11 @@ interface FaceClock {
  * no-backup folder. Who gets faces is the server's decision only.
  *
  * **For the offline marking (the next piece):** [faces] (the workers and their templates), [held] (the server's
- * `limits` and `phone_state`, never the app's own numbers), [markable] (no marking with nothing held, after a wipe, a
- * clock set back, past `wipe_after_days`, or while the clock cannot be trusted after a restart: then [faces] gives
- * nothing either, and nothing is deleted), [deviceId] (every `face_sync` sends it), [standing] (`face_standing`),
- * [wipe] (also deletes what the next piece registers in [onWipe]: its waiting photos and entries), and
+ * `limits` and `phone_state`, never the app's own numbers), [markable] (no marking with nothing held, after a wipe,
+ * past `wipe_after_days`, or while the time cannot be trusted after a restart: then [faces] gives nothing either, and
+ * nothing is deleted; a clock that is behind or ahead never deletes), [deviceId] (every `face_sync` sends it),
+ * [standing] (`face_standing`), [wipe] (sign-out, a withdrawal, the server's order: also deletes what the next piece
+ * registers in [onWipe], its waiting photos and entries; the time limit never does, see [dropDownloaded]), and
  * [beforeRoleWipe] (G4: when the server says wipe, the outbox may send its last sync first), [wipeToken] and
  * [unlessWiped] (every write the outbox makes, so none lands after a wipe).
  */
@@ -118,11 +119,13 @@ object PhoneFaces {
     private const val PHONE = "phone.sealed"
     private const val FACES = "faces.sealed"
     // Plain, because they are needed while the app is locked and say nothing about a person: the install's own ID
-    // (API.md: the same for the life of the installation), when the last answer came (the clock, the time since start
-    // and which start), the days to the self-wipe, and whether this phone's chip must use RSA.
+    // (API.md: the same for the life of the installation), when the last answer came (the clock, the server's own time
+    // of it, the time since start and which start), the days to the self-wipe, and whether this phone's chip must use RSA.
     private const val PREFS = "face-phone"
     private const val DEVICE = "device_id"
     private const val ANSWERED = "answered_at"
+    /** The answer's true time: the server's `server_now_utc`, else the network's time then; absent when neither came. */
+    private const val ANCHOR = "answered_true"
     private const val ANSWERED_UP = "answered_up"
     private const val ANSWERED_BOOT = "answered_boot"
     private const val WIPE_DAYS = "wipe_after_days"
@@ -170,9 +173,9 @@ object PhoneFaces {
     @Volatile private var again: Account? = null
 
     /**
-     * What else goes when this phone wipes its faces (the offline marking's outbox registers here).
-     * A clock that cannot be trusted must never wipe captures not yet sent: it only locks ([age]). Only the proven
-     * limit may wipe (`wipe_after_days` by the running time, a trusted clock, or the server's own answer).
+     * What else goes at [wipe] (a sign-out, another person, a withdrawal, the server's order): the offline marking's
+     * outbox registers here. Captures not yet sent are never wiped by the time limit, and never for the clock: the
+     * limit deletes only the downloaded faces ([dropDownloaded]) and calls no hook; an untrusted time only locks ([age]).
      */
     val onWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
 
@@ -263,8 +266,11 @@ object PhoneFaces {
     @Synchronized
     private fun keep(context: Context, phone: String, fields: Map<String, String?>, answer: PhoneAnswer) {
         write(context, PHONE, JSONObject().put("phone", phone).put("phone_state", fields["phone_state"]).put("limits", fields["limits"]).toString())
+        // B2: the answer's true time is the server's own, else the network's; never the phone's clock (it may be wrong).
+        val anchor = FacePhone.utcMs(answer.state.serverNowUtc) ?: networkNow(context)
         val timed = prefs(context).edit()
             .putLong(ANSWERED, clock.wall(context)).putLong(ANSWERED_UP, clock.up(context)).putInt(ANSWERED_BOOT, clock.boot(context))
+            .apply { if (anchor != null) putLong(ANCHOR, anchor) else remove(ANCHOR) }
             .putInt(WIPE_DAYS, answer.state.wipeAfterDays).putLong(SEEN, 0).remove(SEEN_BOOT).remove(SEEN_UP)
             .commit()
         // N-3: faces are never held without the self-wipe's clock.
@@ -276,9 +282,9 @@ object PhoneFaces {
 
     /**
      * P19: the faces this phone may use; null when none (or the app is locked, or the file is damaged: then deleted),
-     * and while the clock cannot be trusted after a restart (D1: locked, nothing deleted).
+     * and while the time cannot be trusted after a restart (D1: locked, nothing deleted).
      */
-    fun faces(context: Context): FaceSet? = if (age(context).locked != null) null else heldFaces(context)
+    fun faces(context: Context): FaceSet? = if (age(context)?.locked != null) null else heldFaces(context)
 
     /** The faces as they are kept, whatever the clock. */
     private fun heldFaces(context: Context): FaceSet? {
@@ -324,60 +330,57 @@ object PhoneFaces {
             .put("deletions", JSONArray()).put("workers", workers).put("standing", standing).put("after", JSONObject.NULL).put("next", JSONObject.NULL).toString())
     }
 
-    /** [since]: the time since the last answer (null: none came, or the clock was set back). [locked]: why not usable. */
-    private class Age(val since: Long?, val locked: String? = null)
+    /** [since]: the time since the last answer, proven or trusted. [locked]: why the faces are not usable now. */
+    private class Age(val since: Long, val locked: String? = null)
+
+    /** The network's own time, or null: any exception (none since the start, the system refuses) is "no trusted time". */
+    private fun networkNow(context: Context): Long? = try {
+        clock.networkNow(context)
+    } catch (e: RuntimeException) {
+        Log.i(TAG, "no network time: ${e.javaClass.simpleName}")
+        null
+    }
 
     /**
-     * P4, P5: the time since the last answer, by what the phone can prove or trust (owner, 5 Dec 2026).
+     * P4, P5: the time since the last answer, by what the phone can prove or trust (owner, 5 Dec 2026); null when no
+     * answer is kept. The rule is [FacePhone.sinceAnswer]:
      * - The server's answer is the anchor: within the start of the phone it came in, the running time since it
      *   decides, whatever the clock and whatever the switch for automatic time.
      * - After a restart (a start count of -1 counts as one at every check) and until the next answer of the server,
-     *   only the network's own time counts as "now" ([FaceClock.networkNow], Android 13 and newer). The phone's
-     *   clock is not asked to agree with it, and the switch for automatic time is never asked.
-     * - Without it the faces are locked, never wiped: [Age.locked] says the step, and [Age.since] is only the time
-     *   proven (the time already seen plus the running time since), so the real limit still wipes. A clock that is
-     *   provably behind that time counts as due, as before.
+     *   only the network's own time counts as "now" ([FaceClock.networkNow], Android 13 and newer), measured against
+     *   the answer's true time (the server's `server_now_utc`, else the network's time at the answer). The phone's
+     *   clock is never asked, behind or ahead, nor the switch for automatic time.
+     * - Without both the faces are locked, never deleted: [Age.locked] says the step, and [Age.since] is only the time
+     *   proven (the time already seen plus the running time since), so the real limit still deletes them.
      * ponytail: no background job keeps the time seen while the app is closed (WorkManager is not in the app), and
      * the days a phone was switched off are proven only by the network's time or the server's next answer: until then
-     * the faces stay locked, not wiped. Before Android 13 there is no network time to ask: locked after every restart
-     * until the server answers.
+     * the faces stay locked, not deleted. Before Android 13 there is no network time to ask: locked after every
+     * restart until the server answers.
      */
-    private fun age(context: Context): Age {
+    private fun age(context: Context): Age? {
         val p = prefs(context)
-        if (!p.contains(ANSWERED)) return Age(null)
+        if (!p.contains(ANSWERED)) return null
         val upThen = p.getLong(ANSWERED_UP, Long.MAX_VALUE)
         val bootThen = p.getInt(ANSWERED_BOOT, -1)
-        val wall = clock.wall(context)
-        val up = clock.up(context)
-        val boot = clock.boot(context)
-        val seen = p.getLong(SEEN, 0)
-        fun byClock(now: Long) = FacePhone.sinceAnswer(p.getLong(ANSWERED, 0), upThen, bootThen, now, up, boot, seen, p.getInt(SEEN_BOOT, -1), p.getLong(SEEN_UP, 0))
-        if (bootThen >= 0 && bootThen == boot && up >= upThen) return Age(byClock(wall))
-        // Any exception (none since the start, the system refuses) is "no trusted time": locked, never a crash.
-        val net = try {
-            clock.networkNow(context)
-        } catch (e: RuntimeException) {
-            null
-        }
-        if (net != null) return Age(byClock(net))
-        // The older rule, as it was: a clock provably behind the time seen and the running time counts as due.
-        if (byClock(wall) == null) return Age(null)
-        // The time proven: what was seen (at the answer: nothing) plus the running time since, or since this start.
-        val refBoot = if (p.contains(SEEN_BOOT)) p.getInt(SEEN_BOOT, -1) else bootThen
-        val refUp = if (p.contains(SEEN_UP)) p.getLong(SEEN_UP, 0) else upThen
-        val ran = if ((refBoot == boot || refBoot < 0 || boot < 0) && up >= refUp) up - refUp else up
-        return Age(seen + ran, CLOCK_LOCKED)
+        val since = FacePhone.sinceAnswer(
+            upThen, bootThen, clock.up(context), clock.boot(context), p.getLong(SEEN, 0),
+            // Nothing seen since the answer yet: the answer's own start and running time.
+            seenBoot = if (p.contains(SEEN_BOOT)) p.getInt(SEEN_BOOT, -1) else bootThen,
+            seenUp = if (p.contains(SEEN_UP)) p.getLong(SEEN_UP, 0) else upThen,
+            anchorMs = if (p.contains(ANCHOR)) p.getLong(ANCHOR, 0) else null,
+        ) { networkNow(context) }
+        return Age(since.ms, CLOCK_LOCKED.takeIf { since.locked })
     }
 
     private const val CLOCK_LOCKED = "Connect once after the restart to check the time for face matching. Marking by hand stays open."
 
     /**
-     * Marking from the held faces may go on: faces are held, the phone did not have to wipe, the clock was not set
-     * back (P5) and can be trusted (D1), and the last answer is younger than `wipe_after_days` (P4). The sync limit is the next piece's.
+     * Marking from the held faces may go on: faces are held, the phone did not have to wipe, the time since the last
+     * answer can be trusted (P5, D1) and is less than `wipe_after_days` (P4). The sync limit is the next piece's.
      */
     fun markable(context: Context): Boolean {
         if (wiping) return false
-        val age = age(context)
+        val age = age(context) ?: return false
         if (FacePhone.selfWipeDue(age.since, prefs(context).getInt(WIPE_DAYS, 1))) return false
         // The capture path asks this before every capture: the time seen is kept here too (B1).
         noteSeen(context, age.since)
@@ -387,12 +390,12 @@ object PhoneFaces {
     }
 
     /**
-     * P3, P4, P8, sign-out: everything face of this phone goes: the faces, the registration, the key, what the next
-     * piece registered in [onWipe] (its waiting captures), and the choice of RSA (the next person's chip is asked
-     * anew). Works while locked. A mark that a wipe is on its way is committed first and, with what starts the
-     * self-wipe (the answer's time), removed last, so a wipe cut short is done again (N-1). The downloaded face files
-     * are not this: a sign-out or another person deletes them too (FaceKit.forget; MD, 2 Dec), the self-wipe and a
-     * withdrawal keep them.
+     * P3, P8, sign-out (never the time limit: that is [dropDownloaded]): everything face of this phone goes: the
+     * faces, the registration, the key, what the next piece registered in [onWipe] (its waiting captures), and the
+     * choice of RSA (the next person's chip is asked anew). Works while locked. A mark that a wipe is on its way is
+     * committed first and, with what starts the self-wipe (the answer's time), removed last, so a wipe cut short is
+     * done again (N-1). The downloaded face files are not this: a sign-out or another person deletes them too
+     * (FaceKit.forget; MD, 2 Dec), a withdrawal keeps them.
      */
     @Synchronized
     fun wipe(context: Context, files: Boolean = false) {
@@ -412,25 +415,45 @@ object PhoneFaces {
             }
         }
         val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
-            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANSWERED).remove(WIPE_PENDING).commit()
+            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
+    }
+
+    /**
+     * P4, the time limit (rule 7; S1): only what was downloaded for matching without a connection goes: the sealed
+     * faces and registration (the no-backup folder `face-phone`) and the face key, which exists only to open those
+     * downloads; the next contact registers and downloads again. Nothing else: not the local store (`filesDir/face`:
+     * the people, the hand-mark counts), not the names' sounds or spellings, no [onWipe] hook (unsent work stays
+     * until signal returns), not the choice of RSA or the install's ID. The wipe count stays too, so a writer of
+     * unsent work holding a [wipeToken] still writes. Works while locked; a mark makes one cut short be done again.
+     */
+    @Synchronized
+    private fun dropDownloaded(app: Context) {
+        if (!prefs(app).edit().putString(WIPE_PENDING, DOWNLOADED).commit()) Log.e(TAG, "the mark could not be written; the faces are deleted all the same")
+        dir(app).deleteRecursively()
+        deleteKey()
+        // The answer's times and the mark go last, in one commit; the choice of RSA and the install's ID stay.
+        val done = prefs(app).edit().remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
+            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
+        if (!done) Log.e(TAG, "the last step could not be written; it is done again at the next start")
     }
 
     private const val ALL = "all"
     private const val FACES_ONLY = "faces"
+    private const val DOWNLOADED = "downloaded"
 
     /** N-1, N5: a wipe that was cut short is done again, the face files too when it was a sign-out. */
     private fun redoWipe(app: Context) {
         when (prefs(app).getString(WIPE_PENDING, null)) {
             null -> Unit
             ALL -> wipe(app, files = true)
+            DOWNLOADED -> dropDownloaded(app)
             else -> wipe(app)
         }
     }
 
     /** B1: the time seen since the answer, with the start and running time it was seen at; kept at every check. */
-    private fun noteSeen(context: Context, since: Long?) {
-        if (since == null) return
+    private fun noteSeen(context: Context, since: Long) {
         // Written in the background (apply), its result not checked: the capture path asks this before every capture.
         // A time not kept only makes the next check count less time seen.
         prefs(context).edit { putLong(SEEN, since); putInt(SEEN_BOOT, clock.boot(context)); putLong(SEEN_UP, clock.up(context)) }
@@ -460,21 +483,20 @@ object PhoneFaces {
     }
 
     /**
-     * P4: past `wipe_after_days` without an answer: the faces go, without a connection and without the key. Called at
-     * every start of the app's screen (MainActivity), whatever the sign-in, and before each contact. A clock that
-     * cannot be trusted after a restart wipes nothing here (D1): only the time proven counts then ([age]).
+     * P4: past `wipe_after_days` without an answer: the downloaded faces go ([dropDownloaded], nothing else), without
+     * a connection and without the key. Called at every start of the app's screen (MainActivity), whatever the
+     * sign-in, and before each contact. Only a proven or trusted time deletes: the running time (with the time seen
+     * before), or the network's time against the answer's true time ([age]). The phone's clock never does.
      */
-    fun wipeIfTooOld(context: Context, wipeAll: (Context) -> Unit = { FaceKit.withdraw(it) }): Boolean {
-        val p = prefs(context)
+    fun wipeIfTooOld(context: Context): Boolean {
         // Nothing answered yet (a new install, after a wipe): nothing to wipe.
-        if (!p.contains(ANSWERED)) return false
-        val since = age(context).since
-        if (!FacePhone.selfWipeDue(since, p.getInt(WIPE_DAYS, 1))) {
-            // The time seen so far is kept, so a clock set back after a restart is caught and the slack never adds up.
+        val since = age(context)?.since ?: return false
+        if (!FacePhone.selfWipeDue(since, prefs(context).getInt(WIPE_DAYS, 1))) {
+            // The time seen so far is kept, so the time proven grows over restarts.
             noteSeen(context, since)
             return false
         }
-        wipeAll(context)
+        dropDownloaded(context.applicationContext)
         return true
     }
 
@@ -495,12 +517,12 @@ object PhoneFaces {
         }
     }
 
-    /** D1: while the clock cannot be trusted the card says the cause and the step, whatever else was said before. */
+    /** D1: while the time cannot be trusted the card says the cause and the step. */
     private fun sayLocked(app: Context) {
-        age(app).locked?.let { said(FilesNow.Kind.STOPPED, it) }
+        age(app)?.locked?.let { said(FilesNow.Kind.STOPPED, it) }
     }
 
-    private const val OLD = "No answer from the server for too long: the faces on this phone were deleted. Connect to get them again."
+    private const val OLD = "No answer from the server for too long: the downloaded faces of your sites were deleted from this phone. Connect to get them again."
     private const val LOCKED = "The app locked, so the phone check stopped. Open the app with your fingerprint: it continues then."
 
     // ---------- the contact ----------
@@ -545,8 +567,9 @@ object PhoneFaces {
             if (!Session.isOpen) return
             synchronized(this) { contactOf = wipes }
             if (phoneStep(app, line)) facesStep(app, line)
-            // Still locked (no answer came): the cause and the step, not only "no connection".
-            sayLocked(app)
+            // Still locked and no connection (or the faces came, on a phone that cannot prove the time): the cause and
+            // the step. A refusal or an unreadable answer keeps its own sentence (S2).
+            if (now.value.words == FacePhone.NO_CONNECTION || now.value.kind == FilesNow.Kind.READY) sayLocked(app)
         } catch (e: OutOfMemoryError) {
             // ponytail: the held faces are one JSON text (cleanup 2.65 c); said, never a crash of the app.
             Log.e(TAG, "contact", e)

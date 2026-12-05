@@ -106,43 +106,50 @@ class FacePhoneTest {
         assertTrue(FacePhone.answer(phoneFields, json(s = state + ("face_part" to false)))!!.state.mustWipe)
     }
 
+    private val day = 86_400_000L
+    private val min = 60_000L
+
     @Test
     fun p4_noAnswerForTheDaysWipesWithoutAConnection() {
-        val day = 86_400_000L
         assertFalse(FacePhone.selfWipeDue(7 * day - 1, 7))
         assertTrue(FacePhone.selfWipeDue(7 * day, 7))
-        assertTrue("a clock that cannot be trusted wipes (only ever early)", FacePhone.selfWipeDue(null, 7))
-        // Within one start the running time decides: a clock moved back changes nothing.
-        assertEquals(8 * day, FacePhone.sinceAnswer(10 * day, 1_000, 5, 0, 8 * day + 1_000, 5))
-        // After a restart the clock decides, as long as it is not behind the phone's running time.
-        assertEquals(8 * day, FacePhone.sinceAnswer(day, 9 * day, 5, 9 * day, 60_000, 6))
+        // Within one start the running time decides; the network's time is not even asked.
+        val same = FacePhone.sinceAnswer(1_000, 5, 8 * day + 1_000, 5, 0, 5, 1_000, 10 * day) { error("not asked") }
+        assertEquals(8 * day, same.ms)
+        assertFalse(same.locked)
+        // After a restart: the network's time against the server's time of the answer.
+        val net = FacePhone.sinceAnswer(9 * day, 5, min, 6, 0, 5, 9 * day, 10 * day) { 18 * day }
+        assertEquals(8 * day, net.ms)
+        assertFalse(net.locked)
+        // The time proven is never less: a network time before the answer's (a server clock ahead) takes nothing away.
+        assertEquals(2 * day + min, FacePhone.sinceAnswer(9 * day, 5, min, 6, 2 * day, 5, 9 * day, 10 * day) { 9 * day }.ms)
     }
 
     @Test
-    fun p5_aClockSetBackStopsMarking() {
-        val day = 86_400_000L
-        // Restarted, running for 3 days, but the clock says only 1 day since the answer: set back.
-        val back = FacePhone.sinceAnswer(10 * day, 5 * day, 5, 11 * day, 3 * day, 6)
-        assertTrue(FacePhone.clockSetBack(back))
-        assertTrue("and it wipes", FacePhone.selfWipeDue(back, 7))
-        // Two days were already seen before the restart; the clock says three, the phone ran two since: set back.
-        assertTrue(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 13 * day, 2 * day, 6, seenMs = 2 * day)))
-        assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 14 * day + 60_000, 2 * day, 6, seenMs = 2 * day)))
-        // B-1: seen earlier in THIS start (after the restart, 10 minutes in): only the running time since then counts.
-        val min = 60_000L
-        assertEquals(2 * day + 2 * min, FacePhone.sinceAnswer(10 * day, 5 * day, 5, 12 * day, 12 * min, 6, seenMs = 2 * day, seenBoot = 6, seenUp = 10 * min))
-        // A network correction of the clock by 4 minutes never wipes; 6 minutes behind is set back.
-        assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 10 * day + 10 * min, 14 * min, 6)))
-        assertTrue(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 10 * day, 6 * min, 6)))
-        // The answer is never less than the least time the phone ran: the slack cannot be kept as time not counted.
-        assertEquals(2 * day + 3 * min, FacePhone.sinceAnswer(10 * day, 5 * day, 5, 12 * day, 3 * min, 6, seenMs = 2 * day, seenBoot = 5, seenUp = 0))
-        // The start count unknown, and a restart: the larger of the running time and the clock.
-        assertEquals("the clock is larger", 8 * day, FacePhone.sinceAnswer(day, 9 * day, -1, 9 * day, 60_000, -1))
-        assertEquals("the running time is larger", 3 * day, FacePhone.sinceAnswer(10 * day, 1_000, -1, 9 * day, 3 * day + 1_000, 6))
-        assertEquals("the time already seen", 4 * day, FacePhone.sinceAnswer(10 * day, 5 * day, -1, 10 * day, 1_000, 6, seenMs = 4 * day))
-        assertTrue("nothing usable at all", FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, -1, 9 * day, 1_000, 6)))
-        assertTrue("a clock before the answer", FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 9 * day, 1_000, 6)))
-        assertFalse(FacePhone.clockSetBack(FacePhone.sinceAnswer(10 * day, 5 * day, 5, 13 * day, 3 * day - 60_000, 6)))
+    fun p5_afterARestartWithoutATrustedNowOnlyTheTimeProvenCountsAndItIsLocked() {
+        // Restarted, no network time: locked, and only the running time of this start is proven.
+        val none = FacePhone.sinceAnswer(5 * day, 5, 3 * day, 6, 0, 5, 5 * day, 10 * day) { null }
+        assertTrue(none.locked)
+        assertEquals(3 * day, none.ms)
+        // No server time of the answer: the network's time has nothing to be measured against, and is not asked.
+        assertTrue(FacePhone.sinceAnswer(5 * day, 5, min, 6, 0, 5, 5 * day, null) { error("not asked") }.locked)
+        // Seen earlier in this start (10 minutes in): only the running time since then is added.
+        assertEquals(2 * day + 2 * min, FacePhone.sinceAnswer(5 * day, 5, 12 * min, 6, 2 * day, 6, 10 * min, null) { null }.ms)
+        // Seen in an earlier start: the whole running time of this one.
+        assertEquals(2 * day + 3 * min, FacePhone.sinceAnswer(5 * day, 5, 3 * min, 6, 2 * day, 5, 0, null) { null }.ms)
+        // The start count unknown: every check is "after a restart": locked without a trusted now, never deleted for it.
+        val unknown = FacePhone.sinceAnswer(1_000, -1, 1_000 + min, -1, 0, -1, 1_000, null) { null }
+        assertTrue(unknown.locked)
+        assertEquals(min, unknown.ms)
+        assertFalse(FacePhone.sinceAnswer(1_000, -1, 1_000 + min, -1, 0, -1, 1_000, 10 * day) { 10 * day + min }.locked)
+    }
+
+    @Test
+    fun theServersTimeOfTheAnswerIsRead() {
+        assertEquals(1_796_185_800_000, FacePhone.utcMs("2026-12-02T04:30:00+00:00"))
+        assertEquals(1_796_185_800_123, FacePhone.utcMs("2026-12-02T10:00:00.123456+05:30"))
+        assertNull(FacePhone.utcMs("2026-12-02 04:30:00"))
+        assertNull(FacePhone.utcMs(null))
     }
 
     @Test

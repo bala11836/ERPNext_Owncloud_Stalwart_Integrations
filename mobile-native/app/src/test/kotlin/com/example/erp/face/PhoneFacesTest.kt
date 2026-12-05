@@ -51,6 +51,11 @@ class PhoneFacesTest {
     private val day = 86_400_000L
     private val min = 60_000L
     private val clockLocked = "Connect once after the restart to check the time for face matching. Marking by hand stays open."
+    private val deleted = "No answer from the server for too long: the downloaded faces of your sites were deleted from this phone. Connect to get them again."
+
+    /** The server's own clock against the phone's (0: the phone's clock is right), and whether its answers carry `server_now_utc`. */
+    private var serverAhead = 0L
+    private var sendsUtc = true
 
     /** The downloaded faces as kept on the phone, whatever [PhoneFaces.faces] gives. */
     private val heldFile get() = File(app.noBackupFilesDir, "face-phone/faces.sealed")
@@ -129,7 +134,7 @@ class PhoneFacesTest {
     private fun state(facePart: Boolean = true, wipe: Boolean = false) = JSONObject()
         .put("face_part", facePart).put("wipe", wipe).put("stop_marking_after_days", 2).put("wipe_after_days", 7)
         .put("server_now", "2026-12-02 10:00:00.123456").put("last_contact", JSONObject.NULL)
-        .put("server_now_utc", "2026-12-02T04:30:00+00:00").put("time_zone", "Asia/Kolkata").put("data_epoch", 0)
+        .put("server_now_utc", if (sendsUtc) java.time.Instant.ofEpochMilli(clock.wall + serverAhead).atOffset(java.time.ZoneOffset.UTC).toString() else JSONObject.NULL).put("time_zone", "Asia/Kolkata").put("data_epoch", 0)
         .put("settings_version", 4).toString()
 
     private val limits = JSONObject().put("match_line", 0.45).put("match_margin", 0.05).put("resembles_floor", 0.3)
@@ -183,7 +188,7 @@ class PhoneFacesTest {
     private fun ok(fields: Map<String, String?>) = { Reply.Answer(200, null, fields) }
     private fun no(status: Int, code: String) = { Reply.Answer(status, "x", mapOf("code" to code)) }
     private val challenge = ok(mapOf("challenge" to b64.encodeToString(ByteArray(32) { 1 }), "expires_in_s" to "600"))
-    private val registered = ok(phoneAnswer() + ("phone" to "FFP-0001"))
+    private val registered get() = ok(phoneAnswer() + ("phone" to "FFP-0001"))
 
     /** A registered phone holding the faces of E1 and E2. */
     private fun registeredWithFaces(): Server {
@@ -315,40 +320,79 @@ class PhoneFacesTest {
     }
 
     @Test
-    fun noAnswerForTheDaysWipesWithoutTheKeyOrASignal() {
+    fun noAnswerForTheDaysDeletesOnlyTheDownloadedFacesWithoutTheKeyOrASignal() {
         registeredWithFaces()
+        // What the limit must leave: the local store (the people, the hand-mark counts) and the captures not yet sent.
+        val people = File(Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
+        val picks = File(Store.folder(app), "picks.json").apply { writeText("the hand-mark counts") }
+        var outbox = false
+        PhoneFaces.onWipe += { outbox = true }
+        val token = PhoneFaces.wipeToken()
         Session.lock()
-        clock.up += 7 * day // the same start of the phone: its running time decides
+        clock.up += 7 * day - 1 // the same start of the phone: its running time decides
         clock.wall -= 30 * day // a clock set back changes nothing within one start
-        assertTrue(PhoneFaces.wipeIfTooOld(app))
+        assertFalse(PhoneFaces.wipeIfTooOld(app))
+        clock.up += 1
+        PhoneFaces.checkAgeNow(app)
+        assertEquals(deleted, PhoneFaces.now.value.words)
         Session.open(ByteArray(32) { 7 })
         assertNull(PhoneFaces.faces(app))
+        assertFalse("the downloaded faces and the registration", File(app.noBackupFilesDir, "face-phone").exists())
+        assertFalse("the key that only opens those downloads", key.exists())
+        assertEquals("the team's local store", people.readText())
+        assertEquals("the hand-mark counts", picks.readText())
+        assertFalse("rule 7: the captures not yet sent stay until signal returns", outbox)
+        assertEquals("a writer of unsent work still writes", "written", PhoneFaces.unlessWiped(token) { "written" })
+        // The next contact registers and downloads again.
+        val s = Server()
+        s.on(FacePhone.CHALLENGE, challenge)
+        s.on(FacePhone.REGISTER, registered)
+        s.on(FacePhone.DOWNLOAD, { Reply.Answer(200, null, page(listOf("E1", "E2"))) })
+        PhoneFaces.contactNow(app, s.line)
+        assertTrue(PhoneFaces.markable(app))
+    }
+
+    /** After a check: locked with its sentence, and nothing deleted. */
+    private fun assertLockedNothingDeleted() {
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(PhoneFaces.markable(app))
+        assertFalse(PhoneFaces.wipeIfTooOld(app))
+        assertNull("locked: no faces to match with", PhoneFaces.faces(app))
+        assertEquals(clockLocked, PhoneFaces.now.value.words)
+        assertTrue("nothing deleted: the downloaded faces", heldFile.exists())
+        assertNotNull("the registration", PhoneFaces.held(app))
+        assertTrue("the key", key.exists())
     }
 
     @Test
-    fun aClockSetBackAfterARestartWipes() {
+    fun aClockBehindAfterARestartLocksAndDeletesNothing() {
         registeredWithFaces()
         clock.boot = 4
         clock.up = 3 * day
-        clock.wall += day // one day by the clock, but the phone has run three
-        assertFalse(PhoneFaces.markable(app))
-        assertTrue("a clock that cannot be trusted wipes (the faces come back with the next download)", PhoneFaces.wipeIfTooOld(app))
-        assertNull(PhoneFaces.faces(app))
+        clock.wall += day // one day by the clock, but the phone has run three: the clock is wrong, no more is known
+        assertLockedNothingDeleted()
+        clock.wall -= 30 * day // even before the answer
+        assertLockedNothingDeleted()
     }
 
     @Test
-    fun theTimeAlreadySeenCatchesAClockSetBackAfterARestart() {
+    fun aClockBehindTheTimeAlreadySeenLocksAndOnlyTheTimeProvenDeletes() {
         registeredWithFaces()
         clock.up += 4 * day
         PhoneFaces.checkAgeNow(app) // four days seen, not yet seven
         assertNotNull(PhoneFaces.faces(app))
-        // Restarted: running for one day, and the clock says only two days since the answer (it must be five or more).
+        // Restarted: running for one day, and the clock says only two days since the answer (five are proven).
         clock.boot = 4
         clock.up = day
         clock.wall += 2 * day
+        assertLockedNothingDeleted()
+        // Two more days of running: seven days are proven, whatever the clock says.
+        clock.up += 2 * day - 1
+        assertLockedNothingDeleted()
+        clock.up += 1
         PhoneFaces.checkAgeNow(app)
-        assertNull(PhoneFaces.faces(app))
-        assertEquals("No answer from the server for too long: the faces on this phone were deleted. Connect to get them again.", PhoneFaces.now.value.words)
+        assertFalse(heldFile.exists())
+        assertEquals(deleted, PhoneFaces.now.value.words)
     }
 
     @Test
@@ -382,21 +426,93 @@ class PhoneFacesTest {
     }
 
     @Test
-    fun theSlackNeverAddsUpOverRestartsWithTheClockSetBack() {
+    fun aClockSetBackEveryMorningStaysLockedAndDeletesNothing() {
         registeredWithFaces()
         val answeredAt = clock.wall
-        var restarts = 0
         // Every morning: restarted, the clock set to one hour after the answer, the app opened within ten minutes.
-        while (heldFile.exists() && restarts < 20) {
-            restarts++
+        repeat(20) {
             clock.boot += 1
             clock.up = 10 * min
             clock.wall = answeredAt + 60 * min
-            PhoneFaces.checkAgeNow(app)
-            assertFalse("locked from the first restart on: no network time proves this clock", PhoneFaces.markable(app))
+            assertLockedNothingDeleted()
         }
-        // Only the running time is proven (ten minutes a restart): past the clock's hour plus the slack it was set back.
-        assertTrue("the faces went, not kept for good: $restarts", restarts <= 7)
+    }
+
+    // ---------- B2: the answer's true time is the server's, never the phone's clock ----------
+
+    @Test
+    fun anAnswerTakenWithTheClockTenMinutesAheadIsUsableAfterARestartWithNetworkTime() {
+        serverAhead = -10 * min // the phone's clock is ten minutes ahead of the true time
+        registeredWithFaces()
+        restart()
+        clock.netAhead = -10 * min // the network's time comes: before the clock's time of the answer plus the running time
+        PhoneFaces.checkAgeNow(app)
+        assertTrue(PhoneFaces.markable(app))
+        assertEquals(setOf("E1", "E2"), PhoneFaces.faces(app)!!.workers.keys)
+        assertTrue(heldFile.exists())
+    }
+
+    @Test
+    fun anAnswerTakenWithTheClockThreeHoursBehindIsNotDeletedEarly() {
+        serverAhead = 3 * 60 * min // the phone's clock is three hours behind the true time
+        registeredWithFaces()
+        restart(7 * day - 60 * min) // an hour short of the limit in true time; the clock is right from now on
+        clock.netAhead = 0
+        clock.wall += 3 * 60 * min
+        PhoneFaces.checkAgeNow(app)
+        assertTrue("six days and 23 hours: against the clock's time of the answer it would be past the limit", PhoneFaces.markable(app))
+        assertTrue(heldFile.exists())
+        clock.wall += 60 * min // the true limit
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(heldFile.exists())
+        assertEquals(deleted, PhoneFaces.now.value.words)
+    }
+
+    @Test
+    fun withoutATrueTimeOfTheAnswerARestartLocksUntilTheNextAnswer() {
+        sendsUtc = false // the answer carries no server time, and the phone has no network time either
+        registeredWithFaces()
+        restart(30 * day)
+        clock.netAhead = 0 // the network's time comes: there is nothing trusted to measure it against
+        assertLockedNothingDeleted()
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        PhoneFaces.contactNow(app, s.line)
+        assertTrue("the server's answer unlocks", PhoneFaces.markable(app))
+    }
+
+    @Test
+    fun withoutTheServersTimeTheNetworkTimeAtTheAnswerIsTheAnchor() {
+        sendsUtc = false
+        clock.netAhead = 3 * 60 * min // the phone's clock is three hours behind at the answer
+        registeredWithFaces()
+        restart(7 * day - 60 * min)
+        clock.netAhead = 0
+        clock.wall += 3 * 60 * min
+        assertTrue(PhoneFaces.markable(app))
+        clock.wall += 60 * min
+        assertTrue(PhoneFaces.wipeIfTooOld(app))
+    }
+
+    // ---------- S2: the server's own refusal is never hidden by the locked sentence ----------
+
+    @Test
+    fun aRefusalOrAnUnreadableAnswerWhileLockedShowsItsOwnSentence() {
+        registeredWithFaces()
+        restart()
+        val s = Server()
+        s.on(FacePhone.STATUS, no(403, "not_allowed"), no(503, "attestation_list_stale"), ok(mapOf("phone_state" to "{}", "limits" to "{}")), { Reply.NoConnection("lost") })
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(FacePhone.refusal("not_allowed"), PhoneFaces.now.value.words)
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(FacePhone.refusal("attestation_list_stale"), PhoneFaces.now.value.words)
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(FacePhone.UNREADABLE, PhoneFaces.now.value.words)
+        // No connection: the cause and the step.
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals(clockLocked, PhoneFaces.now.value.words)
+        assertFalse(PhoneFaces.markable(app))
+        assertTrue(heldFile.exists())
     }
 
     @Test
@@ -518,7 +634,7 @@ class PhoneFacesTest {
         PhoneFaces.checkAgeNow(app)
         assertFalse(heldFile.exists())
         assertNull(PhoneFaces.held(app))
-        assertEquals("No answer from the server for too long: the faces on this phone were deleted. Connect to get them again.", PhoneFaces.now.value.words)
+        assertEquals(deleted, PhoneFaces.now.value.words)
     }
 
     @Test
@@ -601,10 +717,9 @@ class PhoneFacesTest {
         clock.wall += 20 * 60 * min
         restart()
         clock.wall -= 20 * 60 * min // and the clock set back by those hours: they are not proven, and nothing is gained
-        PhoneFaces.checkAgeNow(app)
-        assertFalse(PhoneFaces.markable(app))
-        assertTrue("locked, not wiped", heldFile.exists())
-        assertEquals(clockLocked, PhoneFaces.now.value.words)
+        assertLockedNothingDeleted()
+        clock.wall -= 60 * min // one more hour back: a clock behind the time proven is only a wrong clock
+        assertLockedNothingDeleted()
         // The phone runs on, checked at every start and every evening: the running time alone reaches the limit.
         var days = 0
         while (heldFile.exists() && days < 20) {
@@ -617,7 +732,7 @@ class PhoneFacesTest {
             PhoneFaces.checkAgeNow(app)
         }
         assertEquals("wiped when seven days were proven", 7, days)
-        assertEquals("No answer from the server for too long: the faces on this phone were deleted. Connect to get them again.", PhoneFaces.now.value.words)
+        assertEquals(deleted, PhoneFaces.now.value.words)
     }
 
     @Test

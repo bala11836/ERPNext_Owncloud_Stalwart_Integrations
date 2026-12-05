@@ -22,11 +22,13 @@ import javax.crypto.spec.SecretKeySpec
  * | P1  | `phone_state` and `limits` with every field right             | kept; the limits are the server's, never the app's own     |
  * | P2  | either one missing a field or with a wrong type or range      | unreadable: nothing is kept, nothing is wiped              |
  * | P3  | `wipe: true`, or `face_part: false`                           | the faces, the key and the registration go now             |
- * | P4  | no answer for `wipe_after_days` days: by the time since start | the faces go, without a connection and without the key     |
- * |     | within one start of the phone, by its clock after a restart;  |                                                            |
- * |     | with the start count unknown, the larger of the two           |                                                            |
- * | P5  | a clock that cannot be trusted: after a restart it says less  | the faces go too (it only ever wipes early; the faces come |
- * |     | than the time already seen plus the running time since start | back with the next download)                               |
+ * | P4  | no answer for `wipe_after_days` days: by the time since start | the downloaded faces, the key and the registration go,     |
+ * |     | within one start of the phone; after a restart by the time   | without a connection and without the key; nothing else     |
+ * |     | proven (seen before plus the running time since), or by the  | (the local store and unsent work stay)                     |
+ * |     | network's time against the server's time of the answer       |                                                            |
+ * | P5  | after a restart with no network time (or no server time of   | locked, nothing deleted: no face matching until the        |
+ * |     | the answer), or with the start count unknown: the phone's    | network's time or the server's next answer; the clock is   |
+ * |     | clock proves nothing, behind or ahead                        | never asked                                                |
  * | P2a | a state whose `wipe` is true or `face_part` false, the rest   | wiped all the same: a damaged rest never keeps faces       |
  * |     | damaged                                                       |                                                            |
  * | P6  | a challenge that is not 32 bytes of Base64                    | unreadable: no key is made                                 |
@@ -224,40 +226,36 @@ object FacePhone {
         return PhoneAnswer(state, limits)
     }
 
-    /** P4, P5: an answer too old, or a clock that cannot be trusted ([sinceMs] null): the faces go. */
-    fun selfWipeDue(sinceMs: Long?, days: Int): Boolean = sinceMs == null || sinceMs >= days * 86_400_000L
+    /** P4: the last answer is as old as the limit. Only a time that is proven or trusted comes here ([sinceAnswer]). */
+    fun selfWipeDue(sinceMs: Long, days: Int): Boolean = sinceMs >= days * 86_400_000L
+
+    /** [ms]: the time since the last answer, proven or trusted. [locked]: only the proven part; no trusted "now" (P5). */
+    class Since(val ms: Long, val locked: Boolean)
 
     /**
-     * P4, P5: how long since the last answer, by what the phone can trust; null when it cannot be trusted.
-     * - Within one start of the phone ([bootThen] equals [bootNow]) the time since start decides, whatever the clock.
-     * - With either start count unknown (-1): the larger of the running time (when it went on) and the clock, so it only
-     *   ever wipes early.
-     * - After a restart the phone has run at least [seenMs] (the time already seen since the answer, kept at every
-     *   check, at the start [seenBoot] and the running time [seenUp]) plus the running time since then: [upNow] when
-     *   it was seen in an earlier start, `upNow - seenUp` when in this one. A clock that says less (beyond
-     *   [RESTART_SLACK_MS]) was set back. The answer is the larger of the clock and that least time, and it is what the
-     *   phone keeps as the time seen: so the time seen always grows by the running time and the slack never adds up
-     *   over restarts (a phone restarted every morning with its clock set to the same time reaches the limit).
+     * P4, P5: how long since the last answer. The phone's own clock is never asked: behind or ahead, it proves nothing.
+     * - Within one start of the phone ([bootThen] equals [bootNow], both known) the time since start decides.
+     * - Otherwise (a restart, or a start count unknown, -1): the time proven is [seenMs] (kept at every check, at the
+     *   start [seenBoot] and the running time [seenUp]; when nothing was seen yet, the answer's own) plus the running
+     *   time since: `upNow - seenUp` in the same start, [upNow] after another restart. It only ever counts too little.
+     * - A trusted "now" is the network's time ([netNow], asked only here) against the server's own time of the answer
+     *   ([anchorMs]); with both, the larger of that and the time proven decides. Without either: [Since.locked], and
+     *   only the time proven counts towards the limit, so nothing is deleted early.
      */
-    fun sinceAnswer(wallThen: Long, upThen: Long, bootThen: Int, wallNow: Long, upNow: Long, bootNow: Int, seenMs: Long = 0, seenBoot: Int = -1, seenUp: Long = 0): Long? {
-        val wall = wallNow - wallThen
-        val up = (upNow - upThen).takeIf { it >= 0 }
-        if (bootThen < 0 || bootNow < 0) return maxOf(up ?: Long.MIN_VALUE, wall).takeIf { it >= 0 }?.let { maxOf(it, seenMs) }
-        if (bootThen == bootNow && up != null) return up
-        val ranSince = if (seenBoot == bootNow && upNow >= seenUp) upNow - seenUp else upNow
-        val least = seenMs + ranSince
-        return if (wall < least - RESTART_SLACK_MS) null else maxOf(wall, least)
+    fun sinceAnswer(upThen: Long, bootThen: Int, upNow: Long, bootNow: Int, seenMs: Long, seenBoot: Int, seenUp: Long, anchorMs: Long?, netNow: () -> Long?): Since {
+        if (bootThen >= 0 && bootThen == bootNow && upNow >= upThen) return Since(upNow - upThen, false)
+        val ran = if ((seenBoot == bootNow || seenBoot < 0 || bootNow < 0) && upNow >= seenUp) upNow - seenUp else upNow
+        val proven = seenMs + ran
+        val net = anchorMs?.let { netNow() } ?: return Since(proven, true)
+        return Since(maxOf(net - anchorMs, proven), false)
     }
 
-    /**
-     * How far a clock may lag the running time after a restart before it counts as set back. A network correction of a
-     * phone's clock moves it back by seconds, at most a few minutes; 5 minutes keeps an honest phone. It does not add
-     * up: the time seen grows by the running time at every check ([sinceAnswer]).
-     */
-    const val RESTART_SLACK_MS = 5 * 60_000L
-
-    /** P5: the time since the answer cannot be trusted (the clock was set back). */
-    fun clockSetBack(sinceMs: Long?): Boolean = sinceMs == null
+    /** `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when absent or not such a time. */
+    fun utcMs(text: String?): Long? = try {
+        text?.let { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }
+    } catch (e: java.time.format.DateTimeParseException) {
+        null
+    }
 
     /** P2a: the state says wipe, whatever else of the answer is damaged. */
     fun saysWipe(fields: Map<String, String?>, json: (String) -> Any?): Boolean {

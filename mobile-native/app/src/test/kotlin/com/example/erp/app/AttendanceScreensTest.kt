@@ -50,6 +50,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -103,6 +104,9 @@ class AttendanceScreensTest {
     private val inside = PlaceRead.Fix(17.0, 78.0, 8.0, now)
     private val day = SiteShift("SHIFT-DAY", "Day", "08:00", "20:00", today)
     private val ownSite = CheckInSite("SITE-A", "Site A", Fence(17.0, 78.0, 100.0, 50.0), listOf(day), "SHIFT-DAY", selfPhotoRequired = false)
+
+    /** ead47fb: a Poor GPS site, as `bootstrap` sends it (`no_location_face_required` true wherever allowed). */
+    private val poorGps = ownSite.copy(noLocationAllowed = true, noLocationFaceRequired = true)
     private val teamSite = TeamSite("SITE-A", "Site A", supervisor = true, approver = false, verifier = false, shifts = listOf(day), shiftNow = "SHIFT-DAY", assets = listOf(SiteAsset("AST-1", "Excavator 1")))
     private val checkedIn = Reply.Answer(200, fields = mapOf("name" to "FAE-1", "state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03", "location_missing" to "false"))
     private val drafted = Reply.Answer(200, fields = mapOf("name" to "FAE-7", "state" to "Draft", "revision" to "1"))
@@ -161,6 +165,7 @@ class AttendanceScreensTest {
             refresh = { refreshed++ },
             phoneSettings = { settingsOpened++ },
             identify = { _, _, _, _, _, done -> done(identified) },
+            now = { now },
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
         val photoEntries = mutableSetOf<String>()
@@ -204,6 +209,7 @@ class AttendanceScreensTest {
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    private fun buttons(label: String) = compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().size
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
     private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
     private fun back() = reach(compose.onNodeWithContentDescription("Back")).performClick()
@@ -250,7 +256,9 @@ class AttendanceScreensTest {
         checkLayout("$name / outside")
         place("outside")
         shown("No location: the phone's location is switched off.")
-        shown("You can go on without a location.")
+        // O24 (ead47fb): Site A is no Poor GPS site.
+        shown("Turn on location to check in.")
+        absent("You can go on without a location.")
         checkLayout("$name / no location")
         place("no location")
         shown("Your phone says this location is made up.")
@@ -276,7 +284,7 @@ class AttendanceScreensTest {
         absent("reason:")
 
         tap("Take a selfie and check in")
-        shown("Checked in at 09:00. With the approver: waiting for approval.")
+        shown("Checked in at 09:00. Waiting for approval.")
         checkLayout("$name / result")
         tap("Back to my attendance")
         shown("Checked in at 09:00. Waiting for approval.")
@@ -339,7 +347,7 @@ class AttendanceScreensTest {
         // T13: no return for correction (P155): the rejected entry is opened, says so and offers nothing to change.
         tap("Worker C")
         // Walk F4: one line, said once.
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         absent("A rejection is final")
         for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
         checkLayout("$name / rejected entry")
@@ -367,7 +375,7 @@ class AttendanceScreensTest {
         tap("Send 1 for approval")
         tap("Send with your fingerprint")
         heading("Sent for approval")
-        shown("Worker B: with the approver.")
+        shown("Worker B: waiting for approval.")
         checkLayout("$name / sent")
         tap("Back to the team")
         shown("Marked 2 of 3 for 30 Nov 2026. Sent: 2.")
@@ -375,7 +383,7 @@ class AttendanceScreensTest {
         // A sent entry is opened, not changed.
         tap("Worker B")
         heading("Worker B")
-        shown("With the approver.")
+        shown("Waiting for approval.")
         absent("Change this entry")
         if (wide) tap("Close") else back()
 
@@ -424,7 +432,7 @@ class AttendanceScreensTest {
         absent("Checked in")
         cannotBeTapped("heck in")
         compose.runOnIdle { script.held!!() }
-        shown("Checked in at 08:57. With the approver: waiting for approval.")
+        shown("Checked in at 08:57. Waiting for approval.")
         val sent = script.sent.single()
         assertEquals("self_check_in", sent.method)
         assertEquals(listOf("SITE-A", 17.0, 78.0, "2026-11-30 09:00:00"), listOf(sent.payload.get("site"), sent.payload.get("latitude"), sent.payload.get("longitude"), sent.payload.get("gps_captured_at")))
@@ -456,9 +464,10 @@ class AttendanceScreensTest {
         place("inside")
         place("outside")
         shown("No location: the phone's location is switched off.")
-        tap("Check in without a location")
+        // O25 (ead47fb): the office is a Poor GPS site: without a location, the selfie with the face check of oneself.
+        tap("Take a selfie and check in without a location")
         // The office needs no approval, but without a location the approver always decides.
-        shown("Checked in at 09:00. With the approver: waiting for approval. No location was recorded, so the approver decides.")
+        shown("Checked in at 09:00. Waiting for approval. No location was recorded, so the approver decides.")
         assertEquals(1, server.myAttendance().first()["location_missing"])
         // The three reasons each have their own words.
         assertEquals(NoPlace.entries.size, NoPlace.entries.map { it.line }.toSet().size)
@@ -466,18 +475,182 @@ class AttendanceScreensTest {
 
     @Test
     fun o3_noLocation_everyReasonIsSaidAndThePhonesSettingsAreOffered() {
-        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.PERMISSION_REFUSED) }
-        showOwn(script)
+        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.PERMISSION_REFUSED); verdict = null }
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList()))
         shown("No location: the app is not allowed to read it.")
         tap("Phone settings for location")
         assertEquals(1, script.settingsOpened)
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
         tap("Read the place again")
-        shown("No location: the phone found none in time.")
-        tap("Check in without a location")
+        // Walk R7: allowed and on, just no fix in time: "Try again", and no blame on the phone's settings.
+        shown("No location yet. Go outside or near a window, then try again.")
+        absent("Phone settings for location")
+        tap("Try again")
+        shown("No location yet.")
+        script.place = PlaceRead.Missing(NoPlace.LOCATION_OFF)
+        tap("Try again")
+        shown("No location: the phone's location is switched off.")
+        canBeTapped("Phone settings for location")
+        script.place = PlaceRead.Missing(NoPlace.NO_FIX)
+        tap("Read the place again")
+        tap("Take a selfie and check in without a location")
         val payload = script.sent.single().payload
         assertEquals(true, payload.get("no_location"))
+        assertEquals("O25: the face check of oneself", 1, script.faces)
+        assertEquals("EMP-ME", script.faceOf)
+        assertTrue(payload.has("photo"))
         assertFalse("no invented numbers", payload.has("latitude") || payload.has("longitude") || payload.has("accuracy_m") || payload.has("gps_captured_at"))
+    }
+
+    /** O28 (S2): a place older than `location_max_age_minutes` is read again before a check-in; nothing is sent. */
+    @Test
+    fun o28_aPlaceTooOld_isReadAgainAndNothingIsSent() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showOwn(script)
+        tap("Check in")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+        // Read again (a fresh place): sent.
+        script.place = inside
+        tap("Read the place again")
+        tap("Check in")
+        shown("Checked in at 08:57.")
+        assertEquals(1, script.sent.size)
+    }
+
+    /** O28 (second review): the place age at a check-out too. */
+    @Test
+    fun o28_aCheckOutWithAPlaceTooOld_isReadAgainFirst() {
+        val script = Script().apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showOwn(script, ownFacts.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now))))
+        tap("Check out")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O28: a longer `location_max_age_minutes` (10) takes a 6-minute-old place. */
+    @Test
+    fun o28_aLongerSettingTakesAnOlderPlace() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showOwn(script, settings = AppSettings.DEFAULTS.with(AppSettings.LOCATION_MAX_AGE_MINUTES, 10)!!)
+        tap("Check in")
+        shown("Checked in at 08:57.")
+        assertEquals(1, script.sent.size)
+    }
+
+    /** O28 (S2): the age is checked again after the selfie, just before the send. */
+    @Test
+    fun o28_aPlaceThatAgedDuringTheSelfie_isReadAgain() {
+        var clock = now
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+        val facts = OwnFacts("EMP-ME", listOf(ownSite.copy(selfPhotoRequired = true)), emptyList())
+        ownFacts = facts
+        settingsNow = AppSettings.DEFAULTS
+        val actions = AttendanceActions(
+            script.actions.sign, script.actions.save, script.actions.place,
+            object : PhotoTaker {
+                // The selfie takes two minutes: the place is then six minutes old.
+                override fun take(selfie: Boolean, done: (photo: String?) -> Unit) { clock = now.plusMinutes(2); done("data:image/jpeg;base64,AAAA") }
+                override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun?, done: (FaceShot?) -> Unit) = take(selfie) { done(it?.let { p -> FaceShot(p, null) }) }
+            },
+            script.actions.refresh, script.actions.phoneSettings, identify = null, now = { clock },
+        )
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(facts, actions, onLeave = {}, draft = AttendanceDraft(), settings = AppSettings.DEFAULTS) } }
+        tap("Take a selfie and check in")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O28: with `own_request_fingerprint`, the age is checked again after the fingerprint question too. */
+    @Test
+    fun o28_aPlaceThatAgedDuringTheFingerprintQuestion_isReadAgain() {
+        var clock = now
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+        val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList())
+        val signed = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
+        val actions = AttendanceActions(
+            // The person takes two minutes over the fingerprint: the place is then six minutes old.
+            { _, done -> clock = now.plusMinutes(2); done(true, null) },
+            script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null, now = { clock },
+        )
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(facts, actions, onLeave = {}, draft = AttendanceDraft(), settings = signed) } }
+        tap("Check in, with your fingerprint")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O28: a team mark with a place too old is read again first. */
+    @Test
+    fun o28_aTeamMarkWithAPlaceTooOld_isReadAgainFirst() {
+        val script = Script().apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(6)) }
+        showTeam(script, team(worker("EMP-1", "Worker One")))
+        tap("Worker One")
+        tap("Absent")
+        type("Sick")
+        tap("Save as a draft")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** S2 (`photo_max_side_px`): the photo sent has its long side at most the setting. */
+    @Test
+    fun thePhotoSentFollowsPhotoMaxSidePx() {
+        val before = SettingsInUse.now
+        try {
+            SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.PHOTO_MAX_SIDE_PX, 640)!!
+            val url = dataUrl(android.graphics.Bitmap.createBitmap(2000, 1500, android.graphics.Bitmap.Config.ARGB_8888))
+            val bytes = android.util.Base64.decode(url.substringAfter("base64,"), android.util.Base64.DEFAULT)
+            val sent = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            assertEquals(640 to 480, sent.width to sent.height)
+            SettingsInUse.now = AppSettings.DEFAULTS
+            val small = dataUrl(android.graphics.Bitmap.createBitmap(800, 600, android.graphics.Bitmap.Config.ARGB_8888))
+            val kept = android.util.Base64.decode(small.substringAfter("base64,"), android.util.Base64.DEFAULT).let { android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) }
+            assertEquals("never made larger", 800 to 600, kept.width to kept.height)
+        } finally {
+            SettingsInUse.now = before
+        }
+    }
+
+    /** O24: a check-out without a location at a site that is not a Poor GPS site: nothing offered, the location asked for. */
+    @Test
+    fun o24_aCheckOutWithoutALocationAtANormalSite_offersNothing() {
+        val script = Script().apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
+        showOwn(script, ownFacts.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now))))
+        shown("Turn on location to check out.")
+        absent("without a location")
+        assertEquals(0, buttons("Check out"))
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O27: sent without a location, refused `location_needed` (the Poor GPS flag was out of date): never offered again. */
+    @Test
+    fun o27_aRefusedNoLocationCheckIn_saysTurnItOnAndReadsTheSiteAgain() {
+        val script = Script(Reply.Answer(417, "Turn on location to check in", mapOf("code" to "location_needed"))).apply { place = PlaceRead.Missing(NoPlace.NO_FIX); verdict = null }
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps), emptyList()))
+        tap("Take a selfie and check in without a location")
+        shown("Turn on location to check in.")
+        absent("Go on without a location")
+        assertEquals("the site data is read again", 1, script.refreshed)
+        assertEquals(true, script.sent.single().payload.get("no_location"))
+    }
+
+    /** O24 (ead47fb): at a site that is not a Poor GPS site nothing is offered without a location, in or out. */
+    @Test
+    fun o24_noLocationOutsideAPoorGpsSite_offersNothingAndSaysTurnItOn() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.LOCATION_OFF) }
+        showOwn(script)
+        shown("Turn on location to check in.")
+        absent("without a location")
+        tap("Phone settings for location")
+        assertEquals(1, script.settingsOpened)
+        assertEquals(0, script.sent.size)
+        // The server's `location_needed` says the same, with the phone's settings.
+        script.place = inside
+        script.answers.addFirst(Reply.Answer(417, "Turn on location to check in", mapOf("code" to "location_needed")))
+        tap("Read the place again")
+        tap("Check in")
+        shown("Turn on location to check in.")
+        absent("Go on without a location")
     }
 
     @Test
@@ -685,7 +858,7 @@ class AttendanceScreensTest {
         fun entry(state: String, out: LocalDateTime? = null) = OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, state, now, out, reviewRemarks = "Photo unclear", revision = 3)
         showOwn(script, ownFacts.copy(days = listOf(entry("Rejected"))))
         // No reason is shown on a rejection (P155), even when an older entry carries one.
-        shown("Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.")
+        shown("Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it.")
         absent("Photo unclear")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Archived")))
@@ -694,12 +867,12 @@ class AttendanceScreensTest {
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Approved", now.plusHours(9))))
         compose.waitForIdle()
-        shown("Checked in at 09:00, checked out at 18:00. Present.")
+        shown("Checked in at 09:00, checked out at 18:00. Approved.")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         // An older returned entry reads as rejected and offers nothing (P155).
         ownFacts = ownFacts.copy(days = listOf(entry("Returned")))
         compose.waitForIdle()
-        shown("Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.")
+        shown("Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it.")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         absent("Photo unclear")
         assertTrue("nothing was sent", script.sent.isEmpty())
@@ -741,7 +914,8 @@ class AttendanceScreensTest {
         tap("Check in")
         shown("Checked in at 09:00. Approved.")
         tap("Back to my attendance")
-        shown("Checked in at 09:00. Present.")
+        // One word per state (walk R10): the same as My sent records.
+        shown("Checked in at 09:00. Approved.")
     }
 
     @Test
@@ -983,7 +1157,7 @@ class AttendanceScreensTest {
     @Test
     fun p155_withoutTheServersFaceCheck_nobodyIsMarkedPresentAndItIsSaid() {
         val script = Script()
-        val actions = AttendanceActions(script.actions.sign, script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null)
+        val actions = AttendanceActions(script.actions.sign, script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null, now = script.actions.now)
         compose.setContent { ErpTheme(Palettes.LIGHT) { TeamScreen(team(one, site = faceSite), actions, script.entryPages, onLeave = {}, faces = faces()) } }
         shown("Face marking is not connected to the server yet. Ask your admin.")
         absent("Mark by face")
@@ -1084,7 +1258,7 @@ class AttendanceScreensTest {
     fun p155_aWorkerNotRegisteredOrWaitingForThePm_isNeverMarked() {
         val two = worker("EMP-2", "Worker Two")
         showTeam(Script(), team(one, two, site = faceSite), faces = faces("EMP-1" to com.example.erp.core.WorkerFace.NOT_REGISTERED, "EMP-2" to com.example.erp.core.WorkerFace.WAITING_FOR_PM))
-        shown("Not registered: cannot be marked present until the face is registered.")
+        shown("Face not registered yet: cannot be marked present. HR registers it.")
         shown("Not approved yet: waiting for the project manager.")
         // Nobody left to find by face.
         absent("Mark by face")
@@ -1092,6 +1266,9 @@ class AttendanceScreensTest {
         tap("Worker Two")
         cannotBeTapped("Present")
         canBeTapped("Absent")
+        // Walk R6: only what is possible; no "mark the worker by face".
+        shown("Only Absent can be chosen now.")
+        absent("by face.")
     }
 
     @Test
@@ -1302,6 +1479,29 @@ class AttendanceScreensTest {
         shown("With the engineer, who checks it first.")
     }
 
+    /** P157 on Send: `in_progress` keeps the ID (the same request again); `request_id_mismatch` makes a new one. */
+    @Test
+    fun t11_stillRunningKeepsTheIdAndAMismatchGetsANewOne() {
+        val sheet = team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true))
+        val sentOk = Reply.Answer(200, fields = mapOf("name" to "FAE-1", "state" to "Submitted"))
+        val script = Script(
+            Reply.Answer(409, "This request is still being carried out.", mapOf("code" to "in_progress")),
+            Reply.Answer(417, "This request identifier was already used for a different request.", mapOf("code" to "request_id_mismatch")),
+            sentOk, sentOk,
+        )
+        showTeam(script, sheet)
+        tap("Send 2 for approval")
+        tap("Send with your fingerprint")
+        shown("Worker One: " + com.example.erp.core.Requests.sentence("in_progress")!!)
+        shown("Worker Two: not sent. " + com.example.erp.core.Requests.sentence("request_id_mismatch")!!)
+        tap("Back to the team")
+        tap("Send 2 for approval")
+        tap("Send with your fingerprint")
+        assertEquals("still running: the same request", script.sent[0].id, script.sent[2].id)
+        assertNotEquals("a mismatch: a new request", script.sent[1].id, script.sent[3].id)
+        assertEquals(script.sent.map { it.id }, script.sent.map { it.args["request_id"] })
+    }
+
     @Test
     fun t11_partSentPartRefused_eachSaysWhatHappenedAndARetryKeepsItsRequestIds() {
         val sheet = team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true), worker("EMP-3", "Worker Three", "Draft", "FAE-3", edit = true))
@@ -1311,7 +1511,7 @@ class AttendanceScreensTest {
         tap("Send 3 for approval")
         shown("3 entries: Site A, Day shift, 08:00 to 20:00")
         tap("Send with your fingerprint")
-        shown("Worker One: with the approver.")
+        shown("Worker One: waiting for approval.")
         shown("Worker Two: not sent. A photograph is required. It stays a draft.")
         shown("Worker Three: no answer came, so it may have been sent.")
         assertEquals(listOf("Send 3 entries for approval: Site A, Day shift, 08:00 to 20:00"), signed)
@@ -1333,11 +1533,11 @@ class AttendanceScreensTest {
         script.pages["FAE-1"] = EntryPage("FAE-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Present", "Returned", reviewRemarks = "Photo unclear", hasPhoto = true)
         showTeam(script, team(worker("EMP-1", "Worker One", "Returned", "FAE-1", edit = true), records = listOf(SentRecord("FAE-1", "EMP-1", "Worker One", "SITE-A", "SHIFT-DAY", today, "Returned", "Photo unclear"))))
         // No return for correction (P155): even with can_edit, it is only opened.
-        shown("Rejected: final. The day is not counted. HR and the admin will review it.")
+        shown("Rejected: final. The day is not counted. The project manager reviews it.")
         absent("to correct")
         cannotBeTapped("for approval")
         tap("Worker One")
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         absent("A rejection is final")
         absent("Photo unclear")
         for (button in listOf("Correct", "Change this entry", "Save as a draft")) absent(button)
@@ -1351,7 +1551,7 @@ class AttendanceScreensTest {
         showTeam(script, others())
         shown("Rejected: final. The day is not counted.")
         tap("Worker Five")
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         // A rejection shows no reason (P155), even when the server still sends one.
         absent("Was not on site")
         shown("No photo was kept.")
@@ -1459,7 +1659,8 @@ class AttendanceScreensTest {
         absent("Worker Two")
         reach(compose.onNode(hasSetTextAction())).performTextClearance()
         type("nobody")
-        shown("Nobody on this list matches \"nobody\".")
+        // Walk R11: said, never an empty list.
+        shown("No worker matches \"nobody\".")
         canBeTapped("My sent records")
     }
 
@@ -1477,7 +1678,7 @@ class AttendanceScreensTest {
         shown("Marked: absent")
         // An older returned entry reads as rejected, with no reason and no correction (P155).
         absent("Which day?")
-        shown("Rejected. The day is not counted. HR and the admin will review it.")
+        shown("Rejected. The day is not counted. The project manager reviews it.")
         absent("Correct this entry")
         tap("Show the photo")
         shown("The photo could not be loaded.")

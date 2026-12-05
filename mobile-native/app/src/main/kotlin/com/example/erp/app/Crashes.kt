@@ -17,7 +17,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Crash reports on the phone (P150; rules and path table in `core` CrashReport): an uncaught exception is written down
  * as one report, in the app's private no-backup folder, before the phone's own handler ends the app; the next start
  * answer of a signed-in person sends it (`report_crash`), once, under its own report ID. The report holds nothing
- * personal (no message, only this app's frames), so it is not wiped at sign-out: it waits for the next sign-in (C10).
+ * personal (no message, only this app's frames); it waits for the next start answer of a signed-in person (C10), and
+ * goes with everything else at sign-out (`Account.wipe`, second review of 04187cb).
  */
 object Crashes {
     private const val FILE = "crash-report.txt"
@@ -30,12 +31,31 @@ object Crashes {
     fun install(context: Context) {
         if (!installed.compareAndSet(false, true)) return
         val app = context.applicationContext
-        val before = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            // One report per crash: a second exception while the app ends writes nothing more.
-            if (caught.compareAndSet(false, true)) keep(app, error)
+        Thread.setDefaultUncaughtExceptionHandler(handler(Thread.getDefaultUncaughtExceptionHandler()) { keep(app, it) })
+    }
+
+    /**
+     * The handler: one report per crash ([write]: a second exception while the app ends writes nothing more), and
+     * then always the phone's own handler [before], whatever writing the report did (second review of 04187cb).
+     */
+    internal fun handler(before: Thread.UncaughtExceptionHandler?, write: (Throwable) -> Unit) = Thread.UncaughtExceptionHandler { thread, error ->
+        try {
+            if (caught.compareAndSet(false, true)) write(error)
+        } catch (e: Throwable) {
+            // Writing the report failed (no space, an error in the report itself): the app is ending, nobody is left to
+            // tell, and the crash must still reach the phone's own handler below.
+        } finally {
             before?.uncaughtException(thread, error)
         }
+    }
+
+    /** For a test of [handler]: the next crash is written again. */
+    internal fun armAgain() = caught.set(false)
+
+    /** Sign-out and a different person (`Account.wipe`): a kept report goes too. */
+    @Synchronized
+    fun forget(context: Context) {
+        file(context).delete()
     }
 
     /** C9: the report of [error], replacing any kept one: one report at a time, the newest. */

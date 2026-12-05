@@ -50,8 +50,9 @@ import java.lang.ref.WeakReference
  *
  * It shows nothing private and decides nothing: nothing is done on the lock screen. "Open" (and, in the test build's
  * stand-in only, "Approve", "Reject" and "Delegate") are ways in: each asks the phone to unlock and then opens the app, whose own fingerprint lock comes before any
- * detail, and the person sees the thing before deciding and signs the decision there. "Remind me in 2 hours" (the
- * set hours, B47) stops the ringing and brings it back, every so many hours, until nothing waits.
+ * detail, and the person sees the thing before deciding and signs the decision there. In a test build "Remind me in
+ * 2 hours" (the set hours, B47) stops the ringing and brings it back, every so many hours, until nothing waits; a real
+ * build offers "Stop", which only stops the ringing (the alert stays in the list).
  */
 class RingActivity : ComponentActivity() {
     private var words by mutableStateOf("")
@@ -136,7 +137,8 @@ class RingActivity : ComponentActivity() {
     }
 
     private fun remind() {
-        if (test) return stop() // a test is not something to be reminded of
+        // A test is not something to be reminded of; a real build offers no reminder yet (AlertCenter.remindOffered).
+        if (test || !AlertCenter.remindOffered()) return stop()
         AlertCenter.remindLater(this, slot, asked = true)
         finish()
     }
@@ -168,7 +170,10 @@ class RingActivity : ComponentActivity() {
 
 /** The page itself, apart from the phone, so it can be drawn and measured in a test. */
 @Composable
-fun RingPage(words: String, oneThing: Boolean = false, test: Boolean = false, onOpen: () -> Unit, onReject: () -> Unit = {}, onDelegate: () -> Unit = {}, onRemind: () -> Unit, remindHours: Int = SettingsInUse.now.remindHours) {
+fun RingPage(
+    words: String, oneThing: Boolean = false, test: Boolean = false, onOpen: () -> Unit, onReject: () -> Unit = {}, onDelegate: () -> Unit = {}, onRemind: () -> Unit,
+    remindHours: Int = SettingsInUse.now.remindHours, remind: Boolean = AlertCenter.remindOffered(),
+) {
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp), contentAlignment = Alignment.TopCenter) {
         // The buttons sit at the bottom when there is room; with large text the whole page scrolls instead.
         Column(
@@ -194,7 +199,7 @@ fun RingPage(words: String, oneThing: Boolean = false, test: Boolean = false, on
                 } else {
                     MainButton("Open", onOpen, forward = true)
                 }
-                OutlineButton(if (test) "Stop" else Alerts.remindLabel(remindHours), onRemind)
+                OutlineButton(if (test || !remind) "Stop" else Alerts.remindLabel(remindHours), onRemind)
             }
         }
     }

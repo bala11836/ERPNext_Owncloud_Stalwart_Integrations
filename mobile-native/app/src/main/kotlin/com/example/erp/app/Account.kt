@@ -9,6 +9,7 @@ import com.example.erp.core.AppSettings
 import com.example.erp.core.Door
 import com.example.erp.core.Earlier
 import com.example.erp.core.LockNumbers
+import com.example.erp.core.LockRules
 import com.example.erp.core.Outcome
 import com.example.erp.core.Reply
 import com.example.erp.core.Returned
@@ -20,6 +21,7 @@ import com.example.erp.core.Start
 import com.example.erp.core.TokenAnswer
 import com.example.erp.core.Tokens
 import com.example.erp.core.Tracer
+import com.example.erp.core.UseMark
 import com.example.erp.core.Transport
 import java.security.SecureRandom
 import java.util.UUID
@@ -37,7 +39,8 @@ import org.json.JSONObject
  *   there for every call, so a locked app holds no token in memory;
  * - a finished sign-in before the key exists ([fresh]) and the attempt in the browser: in memory only, gone with
  *   the app's process;
- * - who is signed in and the three lock numbers: plain, because the door needs them before the fingerprint.
+ * - who is signed in (the user ID and the name, `full_name`) and the three lock numbers: plain, because the door needs
+ *   them before the fingerprint (the lock screen says whose key it is).
  *
  * Every function that talks to the server blocks: call it off the main thread.
  */
@@ -57,9 +60,16 @@ class Account(
      * service. Used at sign-out when the address is not known yet in this process.
      */
     private val askAddress: (() -> String?)? = null,
+    /** S34: which start of the phone this is (its boot count); -1 when the phone does not say. */
+    private val boot: () -> Int = { -1 },
+    /** B46: whether the phone sets its clock by itself (`Settings.Global.AUTO_TIME`); off, its clock is not believed. */
+    private val autoTime: () -> Boolean = { true },
 ) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
+        // b5014ac8 kept a clock offset; nothing reads it since bf3fcd47 (second review): it goes on the first start.
+        if (kept.contains(OLD_CLOCK_OFFSET)) kept.edit(commit = true) { remove(OLD_CLOCK_OFFSET) }
+    }
     private val safe = Safe(app)
     /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
     private val http: HttpTransport? = if (config.ready) HttpTransport(config.server, appVersion) else null
@@ -129,6 +139,10 @@ class Account(
     @Volatile
     var onChange: () -> Unit = {}
 
+    /** Called at the end of every wipe: the sign-up's desk drops what it holds in memory ([SignupDesk]). */
+    @Volatile
+    var onWipe: (() -> Unit)? = null
+
     private fun show(next: Door) {
         door = next
         onChange()
@@ -136,6 +150,12 @@ class Account(
 
     /** The ID of the person whose data this phone holds; null when it holds nobody's. Not a secret. */
     val user: String? get() = prefs.getString(USER, null)
+
+    /**
+     * Whose key this phone holds, as the lock screen says it before unlocking (MD hand test, 1 Dec): the person's name
+     * from the start answer (`full_name`), else the sign-in address. Wiped with the rest at sign-out.
+     */
+    val shownAs: String? get() = prefs.getString(NAME, null) ?: user
 
     /** The lock numbers kept for the door (S23); null before the first start answer. */
     val keptLock: LockNumbers?
@@ -183,6 +203,28 @@ class Account(
     fun notStarted() {
         attempt = null
         show(Door.Out(SignInFailure.NO_BROWSER.sentence))
+    }
+
+    /**
+     * The app's own sign-in (P82, [SignupDesk]) stopped before its return: the attempt is dropped and [why] is shown
+     * (null: the person cancelled the fingerprint; nothing to say).
+     */
+    @Synchronized
+    fun stopped(why: String?) {
+        attempt = null
+        if (door !is Door.In) show(Door.Out(why))
+    }
+
+    /**
+     * Before a key is made for [user] (P82 enrolment): the data of a different person on this phone is wiped first,
+     * the lock's key too, as at a sign-in (S24). The user names are mail addresses: compared without case.
+     * Assumed, and for the server's owner to confirm: the sign-in service's user name (the registration's
+     * `user.name`) is always the ERP's user ID. Where they differ, the same person's data is wiped here.
+     */
+    @Synchronized
+    fun forgetEarlier(user: String) {
+        val kept = this.user ?: return
+        if (!kept.equals(user, ignoreCase = true)) wipe()
     }
 
     /** A link opened the app. Believed only as the one return of the attempt in progress (S1 to S10). */
@@ -331,7 +373,7 @@ class Account(
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
-    private fun ended(of: Int) {
+    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED) {
         if (of != generation) return
         generation++
         fresh = null
@@ -341,7 +383,60 @@ class Account(
         safe.remove(TOKENS)
         safe.remove(START)
         com.example.erp.face.FaceKit.withdraw(app)
-        show(Door.Out(SignInFailure.ENDED.sentence))
+        // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
+        // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
+        prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
+        show(Door.Out(why.sentence))
+    }
+
+    /** S34: a use now; [serverMs] the server's own time when a start answer brought it. */
+    private fun mark(serverMs: Long? = null) = UseMark(serverMs, wall(), running(), boot())
+
+    /** S34: the last use kept; null before the first. */
+    private fun lastUse(): UseMark? = if (!prefs.contains(LAST_USED_WALL)) null
+    else UseMark(
+        if (prefs.contains(LAST_USED)) prefs.getLong(LAST_USED, 0L) else null,
+        prefs.getLong(LAST_USED_WALL, 0L), prefs.getLong(LAST_USED_SINCE_BOOT, 0L), prefs.getInt(LAST_USED_BOOT, -1),
+    )
+
+    /** B46: the last start answer the server gave (its time, the boot count, the time since boot); null before one. */
+    private fun lastAnswer(): UseMark? = if (!prefs.contains(ANSWER_SINCE_BOOT)) null
+    else UseMark(
+        if (prefs.contains(ANSWER_SERVER)) prefs.getLong(ANSWER_SERVER, 0L) else null,
+        0L, prefs.getLong(ANSWER_SINCE_BOOT, 0L), prefs.getInt(ANSWER_BOOT, -1),
+    )
+
+    /** B46: past the offline hours since the last start answer, by [LockRules.offlineDue]. */
+    private fun offlineDue(now: UseMark): Boolean =
+        LockRules.offlineDue(lastAnswer(), now, lastUse()?.wallMs, autoTime(), prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
+
+    /** S34: keep [use] as the last use. */
+    private fun keepUse(use: UseMark) {
+        prefs.edit(commit = true) {
+            use.serverMs?.let { putLong(LAST_USED, it) } ?: remove(LAST_USED)
+            putLong(LAST_USED_WALL, use.wallMs)
+            putLong(LAST_USED_SINCE_BOOT, use.sinceBootMs)
+            putInt(LAST_USED_BOOT, use.boot)
+        }
+    }
+
+    /**
+     * S34: [now] checked against the last use with [days]: too long unused signs out (as S13) and tells the server as
+     * Sign out does, off this thread; otherwise [now] is kept as the last use. True when still signed in.
+     */
+    @Synchronized
+    private fun stillUsed(now: UseMark, days: Int): Boolean {
+        val last = lastUse()
+        if (SignIn.unusedTooLong(last, now, days)) {
+            val pair = tokens()
+            val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
+            ended(generation, SignInFailure.UNUSED)
+            val tell = tellServer(pair, null, registered)
+            kotlin.concurrent.thread { tell() }
+            return false
+        }
+        keepUse(SignIn.afterUse(last, now))
+        return true
     }
 
     /**
@@ -362,7 +457,16 @@ class Account(
             }
             Outcome.NOT_ALLOWED -> show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
-            else -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
+            // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
+            else -> {
+                // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
+                if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
+                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true))
+                    return
+                }
+                if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
+            }
         }
         // P135: a person with face work: the phone's own self-wipe (also without signal), its state or registration,
         // the faces of their sites and the face files (com.example.erp.face.PhoneFaces). Its own thread.
@@ -398,10 +502,30 @@ class Account(
             if (result.outcome == Outcome.SAVED && generation == mine) {
                 alertsTold = mine to address
                 // Remembered beyond this process, so a sign-out knows there is a registration to remove. Not the address.
-                prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true) }
+                prefs.edit(commit = true) { putBoolean(ALERTS_TOLD, true); putString(ALERTS_FOR, told(address)) }
             }
         }
+        onChange() // the Alerts screen says whether this phone is registered
     }
+
+    /**
+     * Whether the server took this phone for the signed-in person's alerts, for the address Google gave this run:
+     * told in this run, or in an earlier run of this sign-in for the same address (the server keeps it until
+     * sign-out; the phone keeps only a fingerprint of that address, never the address). False when nobody is signed
+     * in, when Google has given no address yet, or when the address changed and the server was not told yet.
+     */
+    val alertsRegistered: Boolean
+        get() {
+            if (door !is Door.In) return false
+            val address = alertAddress ?: return false
+            val told = alertsTold
+            if (told != null && told.first == generation && told.second == address) return true
+            return prefs.getString(ALERTS_FOR, null) == told(address)
+        }
+
+    /** A fingerprint of an alert address: says whether it is the one told, never what it is. */
+    private fun told(address: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest("alerts-told\n$address".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
     /** "Try again" on a sign-in that got stuck. */
     fun retry() {
@@ -421,9 +545,19 @@ class Account(
                 wipe()
                 fresh = mine
             }
-            prefs.edit(commit = true) { putString(USER, who) }
+            prefs.edit(commit = true) {
+                putString(USER, who)
+                (answer["full_name"] as? String)?.trim()?.takeIf { it.isNotEmpty() }.let { if (it == null) remove(NAME) else putString(NAME, it) }
+            }
             freshOwner = who
             freshStart = text
+        }
+        val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
+        // B46: the offline hours count from every start answer that names the person.
+        if (firstHand && who != null) prefs.edit(commit = true) {
+            now.serverMs?.let { putLong(ANSWER_SERVER, it) } ?: remove(ANSWER_SERVER)
+            putLong(ANSWER_SINCE_BOOT, now.sinceBootMs)
+            putInt(ANSWER_BOOT, now.boot)
         }
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
@@ -433,7 +567,11 @@ class Account(
                     putInt(AWAY, start.lock.awayMinutes)
                     putInt(MISSES, start.lock.misses)
                     putInt(OFFLINE, start.lock.offlineHours)
+                    putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
                 }
+                // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
+                // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
+                if (firstHand && !stillUsed(now, start.settings.settings.keyUnusedDays)) return
                 SettingsInUse.now = start.settings.settings
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
@@ -471,6 +609,19 @@ class Account(
             if (door !is Door.Out) show(Door.Out())
             return false
         }
+        // S34 (`key_unused_days`, owner-only): within one start of the phone, decided now by the time since boot. After
+        // a restart the start answer that follows decides with the server's time (or, without one, the phone's clock).
+        val last = lastUse()
+        val now = mark()
+        val days = prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default)
+        if (last != null && SignIn.sameStart(last, now) && !stillUsed(now, days)) return false
+        // After a restart, provisionally by the phone's clock (second review of bf3fcd47): too long unused, nothing kept
+        // is shown; the start answer that follows decides (the server's time), or without one the phone's clock.
+        // B46: past the offline hours, the same: only a new start answer shows what is kept (start() says "Try again").
+        if ((last != null && !SignIn.sameStart(last, now) && SignIn.unusedTooLong(last, now, days)) || offlineDue(now)) {
+            show(Door.Busy)
+            return true
+        }
         if (door !is Door.In && door !is Door.Update) {
             val kept = freshStart ?: safe.get(START)
             // Signed in, but nothing says as whom yet (the first start never came): the server is asked now.
@@ -495,20 +646,41 @@ class Account(
         val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
         wipe()
         show(Door.Out(SIGNED_OUT))
-        return {
-            val http = http
+        return tellServer(last, alertAddress, registered)
+    }
+
+    /**
+     * Best effort, never shown: the alert address removed, then the token revoked. Runs off the main thread (sign-out,
+     * and S34's sign-out after too long unused).
+     */
+    private fun tellServer(last: Tokens?, alertAddress: String?, registered: Boolean): () -> Unit {
+        return tell@{
+            val http = http ?: return@tell
+            // SF1 (second review of b5014ac8): the gateway lets these calls in only with a live access token (the revoke
+            // too: only `get_token` is open), so a pair past its life is renewed once first, and once more on a 401.
+            var pair = last
+            fun renewed(p: Tokens): Tokens? = p.refresh?.let { refresh ->
+                (SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = p) as? TokenAnswer.Got)?.tokens
+            }
+            fun refused(reply: Reply) = reply is Reply.Answer && reply.status == 401
+            pair?.let { p -> if (SignIn.renewDue(p, wall()) || p.expiresAt in 1..wall()) pair = renewed(p) ?: p }
             // After any registration on its way: none can reach the server after this removal.
             synchronized(alerts) {
                 val made = registered || alertsSent != null
-                if (last != null && http != null) {
+                val p = pair
+                if (p != null) {
                     val address = alertAddress ?: alertsSent ?: this.alertAddress ?: if (made) askAddress?.invoke()?.takeIf { it.isNotEmpty() } else null
                     // The alert address first: it needs the token that the revoke below ends.
-                    if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }
+                    if (address != null) id().let { request ->
+                        val args = mapOf("token" to address, "request_id" to request)
+                        if (refused(http.callAs(p.access, SignIn.FORGET_PHONE, args, request))) renewed(p)?.let { again -> pair = again; http.callAs(again.access, SignIn.FORGET_PHONE, args, request) }
+                    }
                 }
                 alertsSent = null
             }
-            if (last != null && http != null) {
-                http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to last.access, "client_id" to config.clientId)), id(), bearer = last.access)
+            pair?.let { p ->
+                val revoke = { t: Tokens -> http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to t.access, "client_id" to config.clientId)), id(), bearer = t.access) }
+                if (refused(revoke(p))) renewed(p)?.let { revoke(it) }
             }
         }
     }
@@ -516,16 +688,19 @@ class Account(
     /**
      * Sign-out, and a different person signing in (S24). Wiped, all of it:
      * 1. the attempt in the browser and a sign-in waiting in memory;
-     * 2. the fingerprint key, its locked data key and the count of misses (`PhoneLock.forget`);
+     * 2. the fingerprint key, its locked data key and the count of misses, and the app's own sign-in keys (P82)
+     *    with their records (`PhoneLock.forget`, which calls `AppKey.forget`);
      * 3. the safe, whole: the tokens, the server's last start answer (person, roles, sites, settings), the test note;
      * 4. the open app (the data key in memory is overwritten);
      * 5. every alert on the phone, the reminder alarm and what the alerts remembered;
-     * 6. who was signed in and the kept lock numbers (this class's plain file);
+     * 6. who was signed in (the user ID and the name) and the kept lock numbers, with the last use and the last
+     *    start answer of B46 (this class's plain file, cleared whole), and the sign-up's file (`SignupStore`: the
+     *    request, the sign-in key's user name and ID; P82). Not the install ID, which only uninstalling removes;
      * 7. the Data trace list;
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
-     * 9. the settings in use, back to those of nobody;
+     * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
  *     registration, and the downloaded face files (P135; MD, 2 Dec).
@@ -546,20 +721,41 @@ class Account(
         // does it too; here as well, so this list stays whole whatever the lock does.
         com.example.erp.face.FaceKit.forget(app)
         prefs.edit(commit = true) { clear() }
+        SignupStore.forget(app) // the sign-up's record, and the sign-in key's name and ID (P82)
+        onWipe?.invoke() // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
         tracer.clear()
         TestParts.forgetDrafts()
         forgetAttendanceDrafts()
         InboxIds.clear()
+        forgetServerTasks()
+        Crashes.forget(app)
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 
     companion object {
         const val FILE = "account"
         private const val USER = "user"
+        private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"
         private const val MISSES = "lock-misses"
         private const val OFFLINE = "lock-offline-hours"
         private const val ALERTS_TOLD = "alerts-registered"
+        private const val ALERTS_FOR = "alerts-registered-for"
+
+        /** S34: the server's `key_unused_days`, and when the app was last opened (the phone's clock). Not secrets. */
+        internal const val UNUSED_DAYS = "key-unused-days"
+        internal const val LAST_USED = "last-used"
+        internal const val LAST_USED_WALL = "last-used-phone-clock"
+        internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
+        internal const val LAST_USED_BOOT = "last-used-boot"
+        /** B46: the last start answer the server gave. */
+        internal const val ANSWER_SERVER = "last-answer-server"
+        internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
+        internal const val ANSWER_BOOT = "last-answer-boot"
+        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
+
+        /** The key of b5014ac8's stored clock offset, removed on upgrade. */
+        internal const val OLD_CLOCK_OFFSET = "clock-offset"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"
@@ -585,6 +781,8 @@ class Account(
                 Tracer(),
                 TestParts.serverSettings,
                 askAddress = if (AlertCenter.connect(context.applicationContext)) ({ AlertCenter.addressNow() }) else null,
+                boot = { android.provider.Settings.Global.getInt(context.applicationContext.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) },
+                autoTime = { android.provider.Settings.Global.getInt(context.applicationContext.contentResolver, android.provider.Settings.Global.AUTO_TIME, 0) == 1 },
             ).also { one = it }
         }
 

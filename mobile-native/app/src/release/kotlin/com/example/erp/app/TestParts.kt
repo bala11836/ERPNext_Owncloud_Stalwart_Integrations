@@ -12,6 +12,9 @@ import java.time.LocalDateTime
  * and tool that would draw one is test-build-only, so these are never reached; they draw nothing if they were.
  */
 object TestParts {
+    /** A real build signs in only with the app's own key (P82): no browser sign-in. */
+    const val browserSignIn = false
+
     val serverSettings: Map<String, Any?> get() = emptyMap()
 
     @Composable
@@ -54,7 +57,7 @@ object TestParts {
     fun Welcome() = Unit
 
     @Composable
-    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit) = Unit
+    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit, realInbox: Boolean = false) = Unit
 
     @Composable
     fun Settings(settings: AppSettings, problems: List<String>, onSettings: (AppSettings) -> Unit) = Unit

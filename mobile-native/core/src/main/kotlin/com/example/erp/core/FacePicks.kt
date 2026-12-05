@@ -155,7 +155,8 @@ object FacePicks {
         }
     }
 
-    const val NOT_REGISTERED_WORDS = "Not registered: cannot be marked present until the face is registered."
+    /** Walk R6: plain words, no action that does not exist (HR registers faces, P159). */
+    const val NOT_REGISTERED_WORDS = "Face not registered yet: cannot be marked present. HR registers it."
     const val WAITING_FOR_PM_WORDS = "Not approved yet: waiting for the project manager."
 
     /** K16: a worker's face as the server's `face_people` gives it (`face_state`): `waiting` is not registered yet. */

@@ -17,6 +17,9 @@ import java.util.UUID
  * (production plan, piece 1). The places and tools that use it are test-build-only as well.
  */
 object TestParts {
+    /** Test builds keep the sign-in in the phone's browser beside the app's own (P82), for a session made the old way (cleanup list). */
+    const val browserSignIn = true
+
     /** The settings a test build starts from when no server sent any. */
     val serverSettings: Map<String, Any?> get() = STAND_IN_SERVER
 
@@ -77,7 +80,7 @@ object TestParts {
     fun Welcome() = WelcomePreviewScreen()
 
     @Composable
-    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit) = DelegationPreviewScreen(state as DelegationStandIn, sign)
+    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit, realInbox: Boolean = false) = DelegationPreviewScreen(state as DelegationStandIn, sign, realInbox = realInbox)
 
     @Composable
     fun Settings(settings: AppSettings, problems: List<String>, onSettings: (AppSettings) -> Unit) = SettingsPreviewScreen(settings, problems, onSettings)
@@ -101,6 +104,8 @@ object TestParts {
         OutlineButton("Signal: the second approval was decided", { actions.signal(remove(STAND_IN_LEAVE)) })
         OutlineButton("Signal: the first approval was decided", { actions.signal(remove(STAND_IN_PAYMENT)) })
         OutlineButton("Signal: rejected", { actions.signal(mapOf("v" to "2", "kind" to "returned", "needs" to "decide", "mark" to "000000000000000000000000000000c3")) })
+        OutlineButton("Signal: a task given to me", { actions.signal(mapOf("v" to "2", "kind" to "given", "needs" to "work", "sound" to "normal", "mark" to "000000000000000000000000000000e5", "about" to "task")) })
+        OutlineButton("Signal: the task was done", { actions.signal(remove("000000000000000000000000000000e5")) })
         OutlineButton("Signal: a chat message to me", { actions.signal(mapOf("kind" to "message", "room" to "direct-Project manager")) })
         OutlineButton("Signal: a message in a team room", { actions.signal(mapOf("kind" to "message", "room" to "site-a-engineers", "prio" to "normal")) })
         OutlineButton("Signal: the chats were read elsewhere", { actions.signal(mapOf("kind" to "read", "what" to "chat")) })

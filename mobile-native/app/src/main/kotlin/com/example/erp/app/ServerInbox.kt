@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -29,6 +30,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.OtherApprovals
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Said
@@ -42,6 +44,7 @@ import com.example.erp.core.WaitingItem
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -51,8 +54,13 @@ import kotlinx.coroutines.withContext
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
 class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer) {
+    /** The phone sign-up's requests (P82): their own page, not the web. */
+    val signups = ServerSignups(reader, writer, tracer)
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
+
+    /** The other approvals (P118): payment, purchase, leave, petty cash, store. */
+    val other = ServerApprovals(reader, writer, tracer)
 
     private fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, String?>? {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
@@ -72,6 +80,19 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
         val reply = reader.call(Approvals.HR_CONFIRMATIONS, emptyMap(), UUID.randomUUID().toString())
         if (reply is Reply.Answer && reply.status == 403 && reply.fields["code"] == "not_allowed") return emptyList()
         return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { Approvals.hrRows(ServerAttendance.nested(it["value"])) }?.filter { it.hr?.canConfirm == true }
+    }
+
+    /**
+     * The list Inbox shows (H1, H5): the waiting rows; null when they could not be read. H1 (4.5, ead47fb): `waiting`
+     * lists each day for HR once (reason `hr_confirm`), and `hr_confirmations` only gives those items their row (never
+     * a second listing), for whoever the server gave such an item (Q2: no guess of who confirms). The second value: HR's rows could not be read while the
+     * rest could. The bar's number is this list's size (walk R2).
+     */
+    fun list(): Pair<List<WaitingItem>?, Boolean> {
+        val items = waiting()
+        // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
+        val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
 
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
@@ -96,6 +117,10 @@ internal object InboxIds {
 
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
+
+    /** The decisions kept under keys starting with [prefix] (key, request ID): still unanswered for good. */
+    @Synchronized
+    fun under(prefix: String): List<Pair<String, String>> = ids.filterKeys { it.startsWith(prefix) }.toList()
 
     @Synchronized
     fun forget(key: String) {
@@ -123,32 +148,80 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
-    onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
-    /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
-    hrConfirms: Boolean = false,
+    onOpenItem: ((WaitingItem) -> Boolean)? = null, now: () -> LocalDateTime = LocalDateTime::now,
+    /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
+    count: ReadOrder? = null,
+    /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
+    alertMarks: () -> KnownAlerts = { KnownAlerts() },
+    noLongerWaiting: (KnownAlerts) -> Unit = {},
+    /** The frame's `inboxChanged`: Inbox may have changed while the app is open; the list is read again (b11). */
+    refresh: Int = 0,
+    /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
+    onPresence: ((String) -> Unit)? = null,
+    /** P173 (other approvals): My attendance to check in, and signing out. */
+    onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
+    var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
     // H5: the HR rows could not be read while the rest could: said, with its own "Try again".
     var hrFailed by remember { mutableStateOf(false) }
+    // A reading after the first failed: the list on screen stays as it was read, and a notice says so (poor signal).
+    var stale by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
     var sending by remember { mutableStateOf(false) }
     // The tap the reading in progress began after, and the one the list on screen was read after.
     val tap by rememberUpdatedState(jump)
-    var startedFor by remember { mutableStateOf<InboxJump?>(null) }
-    var readFor by remember { mutableStateOf<InboxJump?>(null) }
+    // Compared by identity: the same alert tapped again (a reminder twice, or after Back) is an equal jump, and a state
+    // that compares by value would keep the older one, so the new tap would never count as read after it (b13).
+    var startedFor by remember { mutableStateOf<InboxJump?>(null, referentialEqualityPolicy()) }
+    var readFor by remember { mutableStateOf<InboxJump?>(null, referentialEqualityPolicy()) }
+    // Goes up with every reading: the list read for an equal tap is equal to the last one, so it is no key by itself.
+    var readings by remember { mutableIntStateOf(0) }
     LaunchedEffect(version) {
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
-        val (items, hr) = withContext(Dispatchers.IO) { server.waiting().let { it to if (it != null && hrConfirms) server.hrConfirmations() else emptyList() } }
-        hrFailed = items != null && hr == null
-        list = items?.let { it + hr.orEmpty() }
+        val ticket = count?.start()
+        val (items, failed) = withContext(Dispatchers.IO) {
+            // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
+            // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept, also for
+            // a mark known before: it may be newer.
+            // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
+            // of things that still wait on another page.
+            val known = alertMarks()
+            server.list().also { (read, _) -> read?.let { listed -> noLongerWaiting(known.copy(marks = known.marks - listed.map { it.mark }.toSet())) } }
+        }
+        // A list is on screen and this reading failed: it stays, with HR's part and the details as they were read.
+        val kept = items == null && list != null
+        stale = kept
+        if (!kept) {
+            hrFailed = failed
+            list = items
+        }
+        // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
+        if (ticket != null) count.answer(ticket, items?.size?.takeIf { !failed })
         loaded = true
+        // Not read after the tap either: an alert's item opens after "Read it again", never from the older list.
+        if (kept) return@LaunchedEffect
         readFor = after
+        readings++
+        // P118: the other approvals' details for their rows, read after the list shows.
+        other = OtherList.PENDING
+        if (items?.any(OtherApprovals::opensHere) == true) other = withContext(Dispatchers.IO) { server.other.list() }
+    }
+    // Inbox may have changed while it is on screen (an arrival, a removal, a return to the app): the list is read again,
+    // with the bar's number, so the two agree. After the frame's short wait, so a burst of signals is one reading; and
+    // not for a change from before Inbox was opened: its first reading is already after that.
+    val initial = remember { refresh }
+    LaunchedEffect(refresh) {
+        if (refresh != initial) {
+            delay(INBOX_BURST_MS)
+            version++
+        }
     }
     // A new tap: the list is read again, unless the reading under way already began after it.
     LaunchedEffect(jump) {
@@ -158,24 +231,31 @@ fun ServerInboxScreen(
         }
     }
     // Once a reading that began after the tap is in: the row with its mark opens; a mark no longer listed is said.
-    LaunchedEffect(jump, readFor, list, sending) {
+    LaunchedEffect(jump, readings, sending) {
         val asked = jump ?: return@LaunchedEffect
         if (readFor !== asked || sending) return@LaunchedEffect
         val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"
         val found = Approvals.find(items, asked.id)
+        if (found?.doctype == Approvals.PRESENCE && onPresence != null) {
+            onJumped()
+            onPresence(found.name)
+            return@LaunchedEffect
+        }
         open = found
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
         onJumped()
     }
     val item = open
     if (item != null) {
-        ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
         return
     }
     InboxPage {
         Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         Text("Waiting for me", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
         note?.let { Notice(StatusKind.INFO, it) }
+        if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
         val items = list
         when {
             !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")
@@ -184,21 +264,24 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), Approvals.rowLine(row, now()), onClick = { note = null; open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
             MainButton("Try again", { loaded = false; version++ })
         }
+        if (loaded && items != null) OtherListNote(items, other)
         if (loaded && items != null) OutlineButton("Read it again", { version++ })
     }
 }
 
 @Composable
 private fun ItemView(
-    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Unit)?, now: LocalDateTime,
+    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
 ) {
+    // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
+    if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided)
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }
@@ -264,7 +347,8 @@ private fun ItemView(
         }
     }
 
-    val web: (@Composable () -> Unit)? = onOpenItem?.let { open -> { OutlineButton("Open it on the web", { open(item) }) } }
+    // A tap no browser took says so ([NO_BROWSER]), never nothing.
+    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     InboxPage {
         TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -281,7 +365,7 @@ private fun ItemView(
                 OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
-                Panel { Text("Reference: ${item.name}", style = MaterialTheme.typography.bodyLarge) }
+                // What it is in plain words, never the bare record name (walk R1).
                 Notice(StatusKind.INFO, Approvals.notHere(item, null)!!)
                 web?.invoke()
             }

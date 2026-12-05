@@ -2,7 +2,6 @@ package com.example.erp.core
 
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 
 /**
  * Today, the home screen (plan of 27 November 2026, finalised by the owner the same day). It answers three
@@ -15,7 +14,11 @@ enum class AttendanceState { NOT_IN, IN, OUT }
 
 data class OwnAttendance(val state: AttendanceState, val at: LocalTime? = null, val outsideSite: Boolean = false)
 
-enum class TeamState { NOT_SENT, WITH_ENGINEER, APPROVED }
+/**
+ * [SENT]: every entry is sent and not all are approved yet, wherever the server sent them (engineer or approver).
+ * [SOME_REJECTED]: every entry is sent and at least one was rejected.
+ */
+enum class TeamState { NOT_SENT, WITH_ENGINEER, SENT, SOME_REJECTED, APPROVED }
 
 data class TeamDay(val marked: Int, val total: Int, val state: TeamState)
 
@@ -66,7 +69,6 @@ data class TodayFacts(
     val asOf: LocalDateTime? = null,
     /** Minutes the phone's clock differs from the server's. */
     val clockOffMinutes: Int = 0,
-    val keyUnusedDays: Int = 0,
     val offlineHoursLeft: Int? = null,
 )
 
@@ -74,23 +76,23 @@ enum class CardKind { MY_ATTENDANCE, MY_TEAM, RETURNED, WAITING_TO_SEND, TO_VERI
 
 /**
  * Where a card leads (walk F5: every card opens its place). Null on a card: its screen is not built yet, so the card
- * is not a button. [TEAM_RECORDS]: My team at "My sent records".
+ * is not a button. [TEAM_RECORDS]: My team at "My sent records". [TASKS]: the Tasks place (an alert of work given or
+ * overdue; a real build has no Tasks yet, so the web).
  */
-enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES }
+enum class Lead { INBOX, CHAT, MAIL, MY_ATTENDANCE, MY_TEAM, TEAM_RECORDS, FACES, TASKS }
 
 enum class Tone { GOOD, CARE, WRONG, PLAIN, WAITING }
 
 data class Card(val kind: CardKind, val title: String, val line: String, val tone: Tone, val word: String, val lead: Lead? = null, val deadline: LocalDateTime? = null)
 
 object Today {
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
 
     private fun many(count: Int, one: String, more: String) = if (count == 1) "1 $one" else "$count $more"
 
     private fun due(deadline: LocalDateTime?, now: LocalDateTime): String = when {
         deadline == null -> ""
         now.isAfter(deadline) -> " Was due ${Format.inSentence(deadline, now)}."
-        deadline.toLocalDate() == now.toLocalDate() -> " Due today, ${deadline.format(CLOCK)}."
+        deadline.toLocalDate() == now.toLocalDate() -> " Due today, ${Format.time(deadline)}."
         else -> " Due ${Format.inSentence(deadline, now)}."
     }
 
@@ -102,7 +104,7 @@ object Today {
         val cards = mutableListOf<Card>()
         val own = facts.attendance
         if (own != null && !facts.holiday) {
-            val time = own.at?.format(CLOCK)
+            val time = own.at?.let(Format::time)
             val outside = if (own.outsideSite && own.state != AttendanceState.OUT) " You are outside the site." else ""
             cards += when (own.state) {
                 AttendanceState.NOT_IN -> Card(CardKind.MY_ATTENDANCE, "My attendance", "Not checked in yet.$outside", Tone.CARE, "Not checked in", Lead.MY_ATTENDANCE)
@@ -115,6 +117,8 @@ object Today {
             val (state, tone, word) = when (team.state) {
                 TeamState.NOT_SENT -> Triple("Not sent yet.", Tone.CARE, "Not sent")
                 TeamState.WITH_ENGINEER -> Triple("Sent, with the engineer.", Tone.WAITING, "Sent")
+                TeamState.SENT -> Triple("Sent for approval.", Tone.WAITING, "Sent")
+                TeamState.SOME_REJECTED -> Triple("Sent. Some entries were rejected.", Tone.WRONG, "Rejected")
                 TeamState.APPROVED -> Triple("Approved.", Tone.GOOD, "Approved")
             }
             cards += Card(CardKind.MY_TEAM, "My team today", "Marked ${team.marked} of ${team.total}. $state", tone, word, Lead.MY_TEAM)
@@ -155,6 +159,49 @@ object Today {
         return cards.sortedWith(compareBy<Card> { !urgent(it) }.thenBy { if (urgent(it)) it.deadline else null })
     }
 
+    /**
+     * Cockpit while someone is signed in (walk R3): only the attendance cards, from what My attendance and My team
+     * read from the server ([own], [team]), so Cockpit never says other numbers than the screens behind it. Nothing
+     * made up is added; a part that could not be read is named as failed, never shown as zero.
+     * - My attendance: today's entry at the first check-in site (`Attendance.ownNow`); a rejected or unknown one has
+     *   no card (My attendance says it).
+     * - My team today: the first site the person supervises or checks (never a PM's), with the counts My team shows.
+     * - Rejected: the team's rejected entries of My sent records (the person's own are not in it, walk R9).
+     */
+    fun fromServer(own: OwnFacts?, team: TeamFacts?): TodayFacts {
+        val site = own?.sites?.firstOrNull()
+        val days = own?.days
+        val now = if (site != null && days != null) Attendance.ownNow(site, days) else null
+        val entry = now?.entry
+        val attendance = when {
+            now == null -> null
+            entry == null -> OwnAttendance(AttendanceState.NOT_IN).takeIf { now.action == OwnAction.CHECK_IN }
+            EntryState.of(entry.state) !in setOf(EntryState.SUBMITTED, EntryState.APPROVED) -> null
+            entry.checkOutTime != null -> OwnAttendance(AttendanceState.OUT, entry.checkOutTime.toLocalTime())
+            else -> OwnAttendance(AttendanceState.IN, entry.checkInTime?.toLocalTime())
+        }
+        val marks = team?.sites?.firstOrNull { it.supervisor || it.verifier }?.takeIf { team.marks }
+        val sheet = marks?.let { team.teams[it.name] }
+        val teamDay = sheet?.let { s ->
+            val counts = Attendance.counts(s)
+            val state = when {
+                counts.sent < counts.total -> TeamState.NOT_SENT
+                s.workers.any { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED } -> TeamState.SOME_REJECTED
+                s.workers.all { EntryState.of(it.state) == EntryState.APPROVED } -> TeamState.APPROVED
+                else -> TeamState.SENT
+            }
+            TeamDay(counts.marked, counts.total, state)
+        }
+        val records = Attendance.sentRecords(team?.records, team?.employee)
+        val failed = own == null || own.sites == null || own.days == null || team == null || team.records == null || (marks?.shiftNow != null && sheet == null)
+        return TodayFacts(
+            attendance = attendance, team = teamDay,
+            returned = records.orEmpty().count { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED },
+            failed = if (failed) listOf(Source.ATTENDANCE) else emptyList(),
+            online = own?.online != false && team?.online != false,
+        )
+    }
+
     /** The one status line under the date. */
     fun status(facts: TodayFacts, now: LocalDateTime): Pair<Tone, String> = when {
         !facts.online -> {
@@ -169,11 +216,11 @@ object Today {
         else -> Tone.GOOD to "Up to date."
     }
 
-    /** Things that cost access if ignored. */
+    /**
+     * Things that cost access if ignored. (No "not opened for N days" here: an app on screen was just opened; S34
+     * signs in again at the opening after `key_unused_days`, second review of b5014ac8.)
+     */
     fun warnings(facts: TodayFacts): List<String> = listOfNotNull(
-        // Plain words (walk F14): the person knows the app, not its key.
-        "You have not opened the app for ${facts.keyUnusedDays} days. Open it again within ${many(7 - facts.keyUnusedDays, "day", "days")}, or you will have to set it up again.".takeIf { facts.keyUnusedDays in 5..6 },
-        "You have not opened the app for ${facts.keyUnusedDays} days. Open it with a connection today, or you will have to set it up again.".takeIf { facts.keyUnusedDays >= 7 },
         facts.offlineHoursLeft?.takeIf { !facts.online && it > 0 }?.let { "Without a connection the app opens for ${many(it, "more hour", "more hours")}." },
         "Without a connection the app will not open again. Connect before you close it.".takeIf { !facts.online && facts.offlineHoursLeft != null && facts.offlineHoursLeft <= 0 },
     )

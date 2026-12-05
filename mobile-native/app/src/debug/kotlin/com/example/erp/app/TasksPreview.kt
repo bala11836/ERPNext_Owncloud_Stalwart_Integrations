@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Level
 import com.example.erp.core.NewTask
+import com.example.erp.core.Opened
 import com.example.erp.core.Proof
 import com.example.erp.core.TaskAction
 import com.example.erp.core.TaskInput
@@ -81,8 +82,8 @@ fun TasksPreviewScreen(
     val people = assignable.filter { Tasks.mayAssignTo(me, TeamTask("", "", TaskState.OPEN, null, assignedBy = me.user), it, assignable) }.sortedBy { NAMES[it] }
     val actions = TasksActions(
         sign = sign,
-        act = { name, revision, action, input ->
-            if (!online) TaskResult.NoConnection else {
+        act = { name, revision, action, input, done ->
+            done(if (!online) TaskResult.NoConnection else {
                 if (name == CHANGES && !changedOnce) {
                     changedOnce = true
                     all = all.map { if (it.name == name) moved(it, now) else it }
@@ -94,13 +95,13 @@ fun TasksPreviewScreen(
                     all = all.map { if (it.name == name) after else it }
                     TaskResult.Saved(after, Tasks.saved(action, after, NAMES))
                 }
-            }
+            })
         },
-        add = { new ->
-            val saved = TaskResult.Saved(null, "Added. It is in the list of ${Tasks.name(new.responsible, NAMES)}.")
-            when {
+        add = { new, done ->
+            val saved = TaskResult.Saved(null, Tasks.added(new, NAMES))
+            done(when {
                 !online -> TaskResult.NoConnection
-                // As main's `add` does since #202: the same request ID twice is one task, the first.
+                // As the server's `add` does (P157): the same request ID twice is one task, the first.
                 new.requestId in seen -> saved
                 else -> Tasks.checkNew(me, new, assignable, now.toLocalDate())?.let { TaskResult.Refused(it) } ?: run {
                     added += 1
@@ -108,7 +109,11 @@ fun TasksPreviewScreen(
                     all = all + created("TASK-1" + added.toString().padStart(4, '0'), new, me.user, now)
                     saved
                 }
-            }
+            })
+        },
+        // The stand-in's `task`: the task as this person sees it now, with its history.
+        open = { name, done ->
+            done(standInLists(me, all, now).all().firstOrNull { it.name == name }?.let { Opened.Task(it) } ?: Opened.Failed("That task is no longer in your list.", retry = false))
         },
     )
     Column(Modifier.fillMaxSize()) {

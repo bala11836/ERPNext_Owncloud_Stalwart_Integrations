@@ -16,7 +16,7 @@ a test build without a server address runs against stand-ins.
   `team`, `my_records`, `entry`), saves as POST with their request IDs, refusals by their `code`. The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
   the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, only when the
-  frame is good, in memory only, at most 1280 px, never a file). **Not yet:** an entry's
+  frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** an entry's
   photo on the team's entry page (`entry_photo` is an image download the connection does not read), face
   attendance, working without a connection. Re-registration is asked from My team by the worker's own supervisor
   only (the team row's `supervisor`): an engineer cannot ask it there until the server gives a per-row flag.
@@ -48,36 +48,44 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
-  font size (all sizes in sp, none below 15) and its own font, and **Outdoor mode** in bright light from the
+  font size (all sizes in sp, none below 15) and its own sans-serif font (nothing bundled), and **Outdoor mode** in bright light from the
   light sensor (strongest contrast, larger and heavier type), automatic by default and switchable by the person.
   Wallpaper colours are deliberately not used: a status colour must mean the same on every phone. 56 dp touch
   targets, status always as a mark and words, edge to edge with readable system bar icons in every look, no white
-  flash at start in night mode. The app's icon is its own mark, a white key on the accent colour, as one drawing
+  flash at start in night mode. The app's icon is its own mark, a white key on the accent colour (the pine green of the day look), as one drawing
   for every phone's icon shape and for themed icons; Android 12 and newer show it on the page colour while the
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
   owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; More and,
-  while someone is signed in, Inbox are finished (a real build then opens on Inbox), the others are in test builds
-  only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (Mail and HR, test builds only; More shows the unread mail in words),
+  while someone is signed in, Tasks, Inbox and Cockpit are finished (a real build then opens on Cockpit), the others are in test builds
+  only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
   This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
 - **Building blocks with rules built in** (`Parts.kt`): a plain status line cannot be tapped and must not name an
   action; a message that needs the person to act cannot be created without its action. The look of every screen
-  comes from these: a cool white page with white **row cards** (an icon in a tinted square, a title, one line, and
+  comes from these (colours, corners and type weights follow the design handoff of 5 Dec 2026; where one of its
+  colours failed our contrast rules, a passing value replaced it): a warm paper page with white **row cards** (an icon in a tinted square, a title, one line, and
   a status **pill** that moves under the text at large font sizes), tinted **notice cards**, and one wide main
-  button. The tints behind a status are part of the tested palette; Outdoor mode uses heavy lines and no tints.
+  button. The tints behind a status are part of the tested palette; Outdoor mode uses heavy black lines and pale tints (10:1 or more).
+  Cards have 22 dp corners and, in the day look only, a soft shadow; buttons are round-ended.
   A refusal shown to the person (`RefusalNotice`, `RefusalBuzz`; also a failed face check, MD 1 Dec "2 b") gives
   one short "no" buzz when it first shows: the screen's own touch feedback, so **no VIBRATE permission**; nothing
   when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).
-- **The Welcome screens** (`core` `Welcome`, `app` `WelcomeScreen.kt`): the app's first screen is decided by a
-  rule, never by the person, from what the phone knows (its key) and what the server says about this phone's
-  access request: request access, pending approval (two approvers, with cancel that asks once more), refused with
-  the reason, ran out, approved and make your key, unlock, and "your key is gone" with the reason. A key on the
-  phone always wins; "approved" needs both approvers in any order. "How it works" opens from every situation and
-  leads back. The sign-in's own screens ("Sign in", "Signing you in", "Not finished" with try again or sign out,
-  and "Update the app", which offers nothing else) are real. **Not live:** the server part for access requests and the fingerprint lock do not exist yet, so the
-  screens run against a stand-in (`WelcomePreview.kt`) that only test builds can reach; no key is made and
-  nothing is sent.
+- **The Welcome screens** (`core` `Welcome`, `Signup`, `app` `WelcomeScreen.kt`, `SignUp.kt`): the app's first screen is
+  decided by a rule, never by the person (`signedOut`, path table W1-W6): an invitation in memory makes the key, an
+  enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, sir's API.md 06100d2):** "Request
+  access" (work mail, mobile, first name and optional surname as on the ID, a face photo from the in-app camera,
+  the SOP's confirmation text confirmed with the fingerprint, `confirmation_version` "1"), sent once per request ID
+  to `phone_app.mobile_signup.request` without a token; then the **check code** large ("Show this code to your
+  project manager") and `status` asked every 20 s (60 s after no connection) only while that screen is open and in
+  front; every state and every refusal code in plain words; "Start again" asks once more. The **install ID** is
+  made once (32 random bytes, base64url), kept in the app's private storage, never in a backup and wiped only by
+  uninstalling. The invitation link is never kept or shown. The test builds' stand-in (`WelcomePreview.kt`) shows
+  every screen with made-up data and starts no camera. **The project manager's and the admin's side** (`core`
+  `SignupCheck`, `app` `SignupChecks.kt`): a `Phone Sign-up Request` in the Inbox opens its own page (`detail`: the
+  person's details and photo), with exactly the server's decisions: confirm the identity (the 6-digit code typed from
+  the person's phone, the document's type, the phone's fingerprints and faces checked), approve, refuse with a reason,
+  each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID).
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
   match. A key is made inside the phone's secure chip (StrongBox where the phone has one) that can be used only
@@ -145,6 +153,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
   ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
 
+- **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
+  location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
+  on location to check in." (or out), and so does `location_needed`. There, a check-in without a location always takes
+  the selfie with the live face check of oneself (`no_location_face_required`). Who marked an entry is
+  `captured_by_name`, never an ID. An HR confirmation is listed once, from `waiting` (reason `hr_confirm`), with its
+  `hr_confirmations` row attached by name. Re-registration is offered where the server's `team` row says
+  `may_ask_reregistration` (contract 3a83b2c49787); a row without it offers it only to the worker's own supervisor or
+  another team of the worker's department (then "The project manager is told").
+
+- **Contract 3a83b2c49787** (#218 `3da0443`): settings read by API.md's table; a place older than
+  `location_max_age_minutes` is read again before every own check-in, check-out and team mark (also after the selfie);
+  every photo's long side at most `photo_max_side_px`; dates and times in the server's `date_format` and `time_format`
+  (an ISO date keeps its year); after `key_unused_days` without an opening the person signs in again (counted by the
+  time since the phone started; after a restart by the server's own time at the start answer, nothing kept shown until
+  then if the phone's clock says too long; the server is told as at a sign-out). Without
+  a start answer for `offline_lock_hours` nothing kept is shown ("Try again"; `LockRules.offlineDue`).
+
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own
   frames only, never a message; the app's version and build, the Android level, the maker and model. The next start
@@ -198,19 +223,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
   the signal and for "manager"); nothing is sent or stored.
 
-- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`), the owner's team tasks (P121, draft #169): Mine (overdue,
-  today, this week, later, to confirm, given by me) and Team (for supervisors and above, overdue first); a task's
-  page with its state, people, what finishing needs and its history; only the actions the server's `can` list
-  offers, each with what it does and whether it can be taken back, a reason or note where needed, signed with the
-  fingerprint; a new task, always with a due date, today or later (the server's rule, `date_needed`), sent with a
-  request ID that a retry repeats (after a lost answer the page says the task may already have been added and to
-  look in Mine first); the result page, including "changed since you opened it". The rules follow #169's
-  `rules.py` row by row (73 path-table rows, one test each). **Not live:** the screens run against a stand-in
-  (`TasksPreview.kt`, test builds only). The task calls are on main: names next to the people, `finished()` and a
-  `photo` as proof on `act` (#198), and `request_id` on `add` and `act` (#202: the same ID again after a call that
-  was carried out answers its first answer; a refused call keeps nothing; the same ID with other content is refused).
-  Connecting the screens to them is the next piece; until then the app sends no `request_id` on `act` and keeps
-  its careful words after a lost answer.
+- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
+  which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
+  supervisors and above, overdue first); a task's page read from `task` with its state, people, what finishing needs
+  and its history (or "The history of this task is not shown to you." where the server hides it); only the actions
+  the server's `can` list offers, each with what it does, a reason or note where needed, signed with the fingerprint
+  (small steps on one's own task only when B50 says so); a new task, always with a due date, today or later. **Live
+  in a real build** while someone is signed in: `mine`, `board` and `people` are read whole or not at all (a damaged
+  answer is "could not be read", never an empty list); `act` and `add` go through the Saver with one request ID each
+  (argument and `X-Request-ID`), kept in memory for Try again after a lost answer, a server failure or `in_progress`,
+  so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
+  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R87.
+  **Not yet:** a photo as proof (finished on the web), the list of finished tasks. Test builds without a server keep
+  the stand-in (`TasksPreview.kt`).
 
 - **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
   refusals (dates, half day, holidays, overlap with my own requests, balance, reason length), my requests and
@@ -218,7 +243,18 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Show", forgotten when the page is left), holidays. The unsent form and its request ID survive leaving HR; a new
   ID only after the server accepted. Nothing to sign without a connection. **Not live:** the stand-in
   (`HrPreview.kt`, test builds only) sends through the real `Saver` to a pretend server. Missing on the server: a
-  call to apply for and cancel leave; the HRMS calls are those of the Expo app, not yet confirmed against HRMS 16.
+  call to apply for and cancel leave.
+
+- **HR, real** (`core` `HrRead`, `app` `ServerHr.kt`; Release 1, read only), under More while someone is signed in:
+  my leave balances (`hrms.api.get_leave_balance_map`), my requests and their states (`hrms.api.get_leave_applications`),
+  my attendance by month (`my_attendance`, the months it reaches, by state; "maybe incomplete" in the oldest month
+  when 100 came back), holidays (`hrms.api.get_holidays_for_employee`; weekly days off are not in it), payslips
+  (`frappe.client.get_list` on Salary Slip, only rows of my own Employee ID, P144) and pay and bank details
+  (`custom_hr.pay_privacy.my_pay_details`). Payslips and pay are read only when their page opens, hidden until "Show",
+  the account number masked to its last 4, and forgotten when the page is left. Each part that cannot be read says
+  why (no connection, signed out, not allowed, not offered, server failed, unreadable) and never shows as empty or
+  zero. Nothing is asked for or cancelled, whatever `leave_apply` says. The HRMS calls were read in Frappe HR's own
+  source (branch version-16), not yet tried against the test site.
 
 - **Mail screens** (`core` `Mail`, `app` `MailScreen.kt`): the received mail as conversations (the list is called
   "Received", because "Inbox" is the approvals place), folders, reading, reply, reply to all, forward and a new
@@ -240,6 +276,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "nothing is waiting" is never said when a check failed (the failed check is named) or without a connection. A card is a button only when
   its screen exists. **Not live:** it runs against a stand-in (`TodayPreview.kt`) with made-up days for seven
   roles and six situations, in test builds only; nothing is asked from a server.
+- **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
+  person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
+  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, nothing kept. Every card opens its
+  list on the web ("Open this on the web for now."); a figure that cannot be read says so on its card only; a call
+  into `frappe.client` is never made. A real build has Cockpit only while someone is signed in.
 
 - **Inbox** (`core` `Inbox`, `app` `InboxScreen.kt`): what waits for the person's decision, what they decided, and
   where what they sent is now (three views). Waiting: what was rejected back to me first, then what is due today,
@@ -270,15 +311,30 @@ tap leads to a finished screen. This folder currently holds the foundation every
   buttons), a new alert's tap waits for that answer, and a fingerprint answer for an item no longer shown sends
   nothing; the ID is kept in memory for "Try again" after a lost answer, no connection or 409 `in_progress`,
   so the server does it once, and wiped at sign-out. A changed entry (417 `TimestampMismatchError`, read as
-  `changed`) is read again. **Every other kind** (payments, purchases, leave, petty cash, store, tasks, HR's
-  attendance exceptions) shows what is known, its reference and "Open it on the web", which opens the item's own page
+  `changed`) is read again. **Payments, purchases, leave, petty cash and the store** (sir's P118; `core`
+  `OtherApprovals.kt` with its path table P1-P26, `app` `ServerApprovals.kt`): their rows carry the title, who sent
+  it, how long it waited and the amount from `notifications.api.approvals` (every page of 100, `after`/`next`, at
+  most 10 pages; a damaged item makes the details unreadable, never a shorter list, and the rows still open); each
+  opens on the phone read live (`approval`): title, amount through Money (₹1,50,000.00; another currency by its
+  code; an amount ERPNext hides from the person says "Amount hidden from you", never 0, and is then not decided in
+  the app), who sent it, since when, the state, who else it waits for. The buttons are exactly the workflow's
+  `actions`, after "I have looked at everything above", each signed with the fingerprint ("Approve payment
+  ₹1,50,000.00: <title>") and sent to `approval_decide` with `version`, `state` and one request ID; there is no
+  "Decide later" (MD, 28 Nov): Back goes back and sends nothing. Every answer has its sentence: `done` (the new state), `queued` (ERPNext finishes it in the
+  background into `next_state`), `decided` (who decided first and when, from `now`), `changed` (read again and asked
+  again), `busy` and `in_progress` (Try again with the same ID), `own_document`, `not_allowed`, `refused` (ERPNext's
+  own sentence), `own_screen`, `not_through_workflow`, `no_workflow`, `version_needed`, `phone_only`, `apple_pay_limit`,
+  `no_check_in` (with "Check in"), `away_today` and `key_suspended` (with "Sign out", after the one question), the request-ID codes; a lost
+  or damaged answer keeps the ID, and Try again first asks `request_status` (a done first answer stands, otherwise
+  the same call again). A kind the app does not know opens on the web only. **Every other kind** (tasks, HR's
+  attendance exceptions, unknown kinds) shows what is known and "Open it on the web", which opens the item's own page
   (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
-  home page): the server has no call to open or decide them yet, so no amount is read or shown. A server that still
+  home page). A server that still
   asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
   a mark no longer listed says so. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
-  "Decided by me" and "Sent by me" against the server, the number on the bar, the entry's photo.
+  "Decided by me" and "Sent by me" against the server, the entry's photo.
 
 - **Attendance, worker by worker** (`core` `Review`, `app` `ReviewScreen.kt`): an attendance approval shows one card
   per worker (what was recorded, what is unusual, the photo on request). All are approved unless marked "Reject";
@@ -346,8 +402,49 @@ tap leads to a finished screen. This folder currently holds the foundation every
   entry, the in-app line, the full page) says "Open this on the web for now." with "Open the web" (the server in the
   phone's browser) and "OK", instead of opening nothing; a place this person's roles or modules hide says "This is
   not available for you.", and the full page and the banner of a real build offer "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
-  The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
-  reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.
+  The tests arrive through the phone's alarm service, so they also come when the app was closed. The phone cannot ask
+  "what waits for me" before a reminder rings again, so "Remind me" stays in test builds: a real build's full page and
+  banner offer "Open" and "Stop" (stop the ringing; the alert stays in the list), and the server's own reminders come.
+  **Where each kind of signal leads (b11):** `approval`, `verify` and `returned` with one thing waiting open that item
+  in Inbox by its mark (an attendance entry opens on the phone, "Returned: correct it" explains itself and offers the
+  web, other kinds offer the web); several waiting, or a `reminder`: the Inbox list; `given` and `overdue` (work, a
+  normal sound, its own phone switch "Tasks") lead to Tasks; mail to More, Mail; chat to Chat; a real build without
+  that place says "Open this on the web for now.". `remove` clears decisions, what came back and work; each reading of
+  the Inbox list also takes away the alerts of marks it no longer lists (a lost removal; never one whose alert arrived
+  again while the list was being read), and a removal while the app
+  is open makes the frame read Inbox's number (and, with Inbox on screen, its list) again, as an arrival and a return
+  to the app do, after half a second so a burst is one reading. When such a later reading fails, the list on screen
+  stays with a notice that it could not be read again and "Read it again" (the bar shows no number); only a first
+  reading that fails says "Nothing could be read". A `remove` whose `seq` is lower than the highest kept for the shown
+  alert (a late removal of an earlier alert for the same thing) is ignored; the kept `seq` never goes down (an older
+  alert arriving late, or one without `seq`, leaves it); a damaged `seq` never removes an alert;
+  a new alert is always shown. Sign-out clears every alert, the reminder and what they remembered.
+  The Alerts screen also says, while signed in, "This phone gets your alerts." or "Not registered yet: open the app
+  while connected." (never the address), and under "When the app is closed" the steps for this phone's maker
+  (Samsung, Xiaomi/Redmi/POCO, Oppo/Realme/OnePlus, Vivo/iQOO, others), whether Android's battery optimisation is on
+  for the app, and "Open this app's settings" (the app's page, else the battery list, else Settings; the restricted
+  battery question is not used). It never promises that alerts will arrive.
+- **The app's own sign-in key (P82, sir's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
+  data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
+  `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
+  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL16): on the first
+  `approved` answer with `invitation_url` (or the verified App Link `/erp-mobile-invite` on the ERP host, only for a
+  request this phone sent), the token is read from the link's fragment and the flow `erp-mobile-enrollment` runs at
+  the app's own sign-in address through the flow API, in its own cookie jar (`X-authentik-CSRF` on every POST, no
+  redirect followed): the registration, the key (origin exactly `https://<sign-in host>`, its rp ID, the challenge
+  as received), the WebAuthn answer (`transports` ["internal"], `authenticatorAttachment` "platform"), the same
+  attestation again in the prompt step, then `xak-flow-redirect`: the key is confirmed. `APP_KEY_REFUSED` deletes
+  the key; every refusal has its sentence. **The app's own sign-in (3a):** PKCE S256 as before, each redirect taken
+  by the app itself on the ERP or the sign-in host only, the flow API at `/if/flow/<slug>/` (identification with the
+  user name the key was made for, the passkey step signed with the fingerprint), up to the return address, which goes
+  through the same checks and token exchange as before. `APP_KEY_SIGNIN_REFUSED` offers the sign-up again. "Ask for a
+  new key" is offered only when the phone's key can never sign in again (its count or record is lost), or the sign-in
+  service says the account has no key or asks for other keys than this phone's (the key is kept until the person
+  says yes), never after no connection, a suspension or an ended session, and it asks once first: until re-key
+  exists, an administrator must remove an old key the account still has before a new one can be made ("your key is
+  gone" says so only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
+  builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
+  token for the app's own sign-in (see the handbook, P82 point Q1).
 
 ## Settings
 
@@ -434,7 +531,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (500), Android lint with warnings as errors, the app's screen, connection and sign-in tests (506) and a
+runs the rules module's unit tests (668), Android lint with warnings as errors, the app's screen, connection and sign-in tests (759, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

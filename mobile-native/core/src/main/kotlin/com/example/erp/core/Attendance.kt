@@ -14,7 +14,7 @@ import java.util.Locale
  * `shift_now` and `face_on` on `sites[]`, `chosen_by`). The app shows what the server's fields allow and sends what
  * the person did; the server decides every time. Nothing operational is fixed here: the selfie, the fence, approval,
  * the engineer's check and a rejection all come from the server's answers. There is no return for correction (P155,
- * 1 December): a rejection is final and HR and the admin review it.
+ * 1 December): a rejection is final and the site's project manager reviews it (P159).
  *
  * Path table (rule R1, written before the code; one test per row, named by its number: `AttendanceTest` for the
  * rules, `AttendanceScreensTest` for the screens).
@@ -25,7 +25,20 @@ import java.util.Locale
  * | O1  | inside the fence                         | "Inside the site."; sent with place and its time; the server's answer |
  * | O2  | outside the fence                        | "About N m outside"; still sent: the server refuses (`outside_fence`) |
  * | O3  | no location: permission refused,         | said by its reason; sent with `no_location` and no coordinates; the   |
- * |     | location off, no fix in time             | answer says it goes to the approver                                   |
+ * |     | location off, no fix in time             | answer says it goes to the approver; ONLY at a Poor GPS site (O24)    |
+ * | O24 | no location at a site that is not a Poor | never offered: "Turn on location to check in." (or out), no button;   |
+ * |     | GPS site (`no_location_allowed` false;   | `location_needed` says the same (ead47fb, owner 2 Dec 2026)           |
+ * |     | ead47fb)                                 |                                                                       |
+ * | O25 | no location at a Poor GPS site           | offered; a check-in takes the selfie with the live face check of      |
+ * |     | (`no_location_face_required`)            | oneself, whatever the site's selfie settings say; a check-out none    |
+ * | O27 | sent without a location, refused         | "Turn on location to check in." (or out), no "without a location",   |
+ * |     | `location_needed` (the Poor GPS flag the  | and the site data is read again (second review of 04187cb)            |
+ * |     | phone had is out of date)                 |                                                                       |
+ * | O28 | a place older than `location_max_age_   | not sent: "The place is too old. Read the place again." and it is     |
+ * |     | minutes` (S1, 5 by default), or `location_| read again; `location_old` says the same (own check-in, check-out and |
+ * |     | old` from the server                      | team marks)                                                           |
+ * | O26 | `hr_confirmation_required` on check-out  | only when this check-out waits for HR (4.6): "Waiting for HR to       |
+ * |     |                                          | confirm."; false after a confirmed away check-in: no line             |
  * | O4  | a made-up (mock) location                | said plainly; sent with `mock_location`; the server refuses           |
  * | O5  | selfie wanted / not wanted by the site   | a photo step and `photo` only where `self_photo_required`; a selfie   |
  * |     |                                          | given up sends nothing                                                |
@@ -128,9 +141,16 @@ data class CheckInSite(
     val selfPhotoRequired: Boolean,
     /** P155: the selfie is checked against one's own registered face (then always asked); false: a photo only (O22). */
     val ownFaceRequired: Boolean = false,
+    /** O24 (ead47fb): a "Poor GPS site": only here may a check-in or check-out go without a location. */
+    val noLocationAllowed: Boolean = false,
+    /** O25 (ead47fb): a check-in without a location here takes the selfie with the live face check of oneself. */
+    val noLocationFaceRequired: Boolean = false,
 )
 
 data class SiteAsset(val name: String, val label: String)
+
+/** O24, O27: what the place is needed for, in "Turn on location to ...". */
+enum class Doing(val words: String) { CHECK_IN("check in"), CHECK_OUT("check out"), MARK("mark") }
 
 /** One of `bootstrap` `sites[]`: a site where the person has a team role. */
 data class TeamSite(
@@ -150,6 +170,11 @@ data class TeamSite(
     val mayRegister: Boolean = false,
     /** P159: the departments the person marks for here (`departments[]`); empty for a project manager. */
     val departments: List<String> = emptyList(),
+    /**
+     * P159 `may_request_team`: the site's HR Exec, the HR Head or the admin, who (like a project manager) see every
+     * worker of the site in `team` (API.md), so a row there says nothing about whose team it is.
+     */
+    val mayRequestTeam: Boolean = false,
     /**
      * A present worker needs a photo. The server's call needs one at every site today and names no setting for it;
      * `team_photo_required` is read when the server starts sending it.
@@ -193,6 +218,8 @@ data class TeamWorker(
     val teamRequestPending: Boolean = false,
     /** The worker's own supervisor (`supervisor`, a user ID). */
     val supervisor: String? = null,
+    /** S3 (3da0443): the server's own word on whether this person may ask to re-register this worker; null: not sent. */
+    val mayAskReregistration: Boolean? = null,
 )
 
 /** The answer of `team` for one site and shift. */
@@ -232,6 +259,8 @@ data class EntryPage(
     val photoCheck: String? = null,
     /** Who made the entry (`captured_by`, the server's user ID). */
     val capturedBy: String? = null,
+    /** 3.5 (ead47fb): the full name of `captured_by`, or null; never a user ID or a mail address. */
+    val capturedByName: String? = null,
     /** G4: marked offline by someone who has since left this site; the PM decided it (`captured_by_removed`). */
     val capturedByRemoved: Boolean = false,
     /** P159: another team's worker of the marker's department (`other_team_mark`): it waits for the project manager. */
@@ -248,7 +277,8 @@ data class EntryPage(
 enum class NoPlace(val line: String) {
     PERMISSION_REFUSED("No location: the app is not allowed to read it."),
     LOCATION_OFF("No location: the phone's location is switched off."),
-    NO_FIX("No location: the phone found none in time."),
+    /** Allowed and switched on, but no fix in time (indoors, at night): nothing is wrong in the settings (walk R7). */
+    NO_FIX("No location yet. Go outside or near a window, then try again."),
 
     /** The server could not use the place it got, and the person chose to go on without one. */
     CHOSEN("No location: you chose to go on without one."),
@@ -271,8 +301,9 @@ enum class EntryState(val server: String?, val word: String, val tone: Tone) {
     NOT_RECORDED("Not recorded", "Not marked", Tone.CARE),
     DRAFT("Draft", "Not sent", Tone.CARE),
     WITH_ENGINEER("Pending Verification", "With the engineer", Tone.WAITING),
-    SUBMITTED("Submitted", "With the approver", Tone.WAITING),
-    VERIFIED("Verified", "With the approver", Tone.WAITING),
+    // One word per state across the app (walk R10): the same as My attendance says.
+    SUBMITTED("Submitted", "Waiting for approval", Tone.WAITING),
+    VERIFIED("Verified", "Waiting for approval", Tone.WAITING),
     APPROVED("Approved", "Approved", Tone.GOOD),
     // No return for correction (P155): an older returned entry reads as rejected.
     RETURNED("Returned", "Rejected", Tone.WRONG),
@@ -401,7 +432,6 @@ object Attendance {
     const val MAX_REMARKS = 2000
 
     private val SERVER_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.ENGLISH)
-    private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
     // ---- Reading the server's answers. A row without what it must have makes the whole list unreadable (null):
     // ---- a damaged answer never turns into "no entries" or "nobody on the team".
@@ -456,7 +486,10 @@ object Attendance {
     /** `bootstrap` `check_in_sites[]`. */
     fun checkInSites(bootstrap: Map<String, Any?>): List<CheckInSite>? = rows(bootstrap["check_in_sites"])?.map {
         val name = it.text("name") ?: return null
-        CheckInSite(name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"))
+        CheckInSite(
+            name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"),
+            it.yes("no_location_allowed"), it.yes("no_location_face_required"),
+        )
     }
 
     /** `bootstrap` `sites[]`. */
@@ -469,6 +502,7 @@ object Attendance {
             fence = if (it["latitude"] != null) fence(it) else null,
             photoForPresent = if (it["team_photo_required"] == null) true else it.yes("team_photo_required"),
             mayRegister = it.yes("may_register"), departments = (it["departments"] as? List<*>).orEmpty().filterIsInstance<String>(),
+            mayRequestTeam = it.yes("may_request_team"),
         )
     }
 
@@ -492,9 +526,11 @@ object Attendance {
                 it.text("employee") ?: return null, it.text("employee_name") ?: return null, it.text("designation"), it.yes("machine_required"),
                 it.text("entry"), it.text("state") ?: return null, it.whole("revision"), it.yes("can_capture"), it.yes("can_edit"),
                 it.text("department"), it.yes("other_team"), it.yes("team_request_pending"), it.text("supervisor"),
+                mayAskReregistration = if ("may_ask_reregistration" in it) it.yes("may_ask_reregistration") else null,
             )
         } ?: return null
-        return TeamSheet(workers, answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null)
+        // Natural order (walk R13): fake-staff2 before fake-staff10; the server sends text order.
+        return TeamSheet(workers.sortedWith { a, b -> natural(a.employeeName, b.employeeName).takeIf { it != 0 } ?: a.employee.compareTo(b.employee) }, answer.whole("total") ?: return null, answer.yes("truncated"), day(answer.text("attendance_date")), answer.whole("missing") ?: return null)
     }
 
     /** `my_records`. */
@@ -504,6 +540,40 @@ object Attendance {
             it.text("shift"), day(it.text("attendance_date")) ?: return null, it.text("state") ?: return null, it.text("review_remarks"),
         )
     }
+
+    /**
+     * Two names in natural order: a run of digits counts as one number ("staff2" before "staff10"), letters without
+     * case. Digits are only 0 to 9, by hand, so the phone's regex and locale play no part (E20).
+     */
+    fun natural(a: String, b: String): Int {
+        var i = 0
+        var j = 0
+        while (i < a.length && j < b.length) {
+            if (a[i] in '0'..'9' && b[j] in '0'..'9') {
+                val startA = i
+                val startB = j
+                while (i < a.length && a[i] in '0'..'9') i++
+                while (j < b.length && b[j] in '0'..'9') j++
+                val x = a.substring(startA, i).trimStart('0')
+                val y = b.substring(startB, j).trimStart('0')
+                val order = if (x.length != y.length) x.length - y.length else x.compareTo(y)
+                if (order != 0) return order
+            } else {
+                val order = a[i].lowercaseChar().compareTo(b[j].lowercaseChar())
+                if (order != 0) return order
+                i++
+                j++
+            }
+        }
+        return (a.length - i) - (b.length - j)
+    }
+
+    /**
+     * T21, walk R9: My sent records holds the team's entries only (the person's own check-ins are in My attendance),
+     * the newest day first; within a day the server's order (last changed first) stays. Null stays null: unreadable.
+     */
+    fun sentRecords(records: List<SentRecord>?, me: String?): List<SentRecord>? =
+        records?.filter { me == null || it.employee != me }?.sortedByDescending { it.attendanceDate }
 
     /** `entry`. */
     fun entryPage(answer: Map<String, Any?>): EntryPage? {
@@ -520,7 +590,7 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
-            capturedBy = answer.text("captured_by"), capturedByRemoved = answer.yes("captured_by_removed"),
+            capturedBy = answer.text("captured_by"), capturedByName = answer.text("captured_by_name"), capturedByRemoved = answer.yes("captured_by_removed"),
             otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
         )
     }
@@ -562,7 +632,7 @@ object Attendance {
 
     // ---- The person's own attendance.
 
-    fun clock(moment: LocalDateTime): String = CLOCK.format(moment)
+    fun clock(moment: LocalDateTime): String = Format.time(moment)
 
     private fun shiftOf(shifts: List<SiteShift>, name: String?): SiteShift? = shifts.firstOrNull { it.name == name }
 
@@ -580,7 +650,8 @@ object Attendance {
     /** The word for an own check-in's state. Not approved yet: "Waiting for approval" or "Present", as B30 says. */
     fun ownWord(state: String, unapprovedWaiting: Boolean): Pair<Tone, String> = when (val known = EntryState.of(state)) {
         EntryState.SUBMITTED, EntryState.VERIFIED, EntryState.WITH_ENGINEER -> if (unapprovedWaiting) Tone.WAITING to "Waiting for approval" else Tone.GOOD to "Present"
-        EntryState.APPROVED -> Tone.GOOD to "Present"
+        // The same word as My sent records (walk R10).
+        EntryState.APPROVED -> Tone.GOOD to "Approved"
         else -> known.tone to known.word
     }
 
@@ -597,7 +668,7 @@ object Attendance {
         val checkedIn = entry.checkInTime?.let { " at ${clock(it)}" }.orEmpty()
         return when (val state = EntryState.of(entry.state)) {
             // No return for correction (P155): an older returned entry is shown as rejected, and nothing is corrected here.
-            EntryState.REJECTED, EntryState.RETURNED -> OwnNow(null, entry, "Your check-in was rejected. A rejection is final: the day is not counted. HR and the admin will review it.", Tone.WRONG)
+            EntryState.REJECTED, EntryState.RETURNED -> OwnNow(null, entry, "Your check-in was rejected. A rejection is final: the day is not counted. The project manager reviews it.", Tone.WRONG)
             EntryState.SUBMITTED, EntryState.APPROVED -> {
                 val (tone, word) = ownWord(entry.state, unapprovedWaiting)
                 val out = entry.checkOutTime
@@ -636,15 +707,24 @@ object Attendance {
      * What a refusal says and where it leads (plan 4.2). [server] is the server's own sentence, as [Saver] made it
      * readable; it is shown for `refused`, for a code this app does not know and when the server sent no code.
      */
-    fun refusal(code: String?, server: String, siteLabel: String? = null, place: PlaceLine? = null): AttendanceRefusal = when (code) {
+    fun refusal(
+        code: String?, server: String, siteLabel: String? = null, place: PlaceLine? = null, noLocation: Boolean = false, doing: Doing = Doing.CHECK_IN,
+        sentWithout: Boolean = false,
+    ): AttendanceRefusal = when (code) {
+        // O24 (ead47fb): without a location only at a Poor GPS site; anywhere else the location must be on. O27: sent
+        // without one and refused all the same, the site is no longer a Poor GPS site: never offered again.
+        "location_needed", "location_invalid" -> if (noLocation && !sentWithout) {
+            AttendanceRefusal("No usable location reached the server. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
+        } else {
+            AttendanceRefusal(turnOnLocation(doing), After.PHONE_SETTINGS)
+        }
         "outside_fence" -> AttendanceRefusal(
             (place?.metresOutside?.let { "You are about $it m outside ${siteLabel ?: "the site"}." } ?: "You are outside ${siteLabel ?: "the site"}'s attendance area.") +
                 " Go to the site and read the place again.",
             After.READ_PLACE,
         )
         "location_inaccurate" -> AttendanceRefusal("The location is not exact enough. Step outside or wait a moment, then read the place again.", After.READ_PLACE)
-        "location_old" -> AttendanceRefusal("The location was read too long ago. Read the place again.", After.READ_PLACE)
-        "location_needed", "location_invalid" -> AttendanceRefusal("No usable location reached the server. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
+        "location_old" -> AttendanceRefusal(PLACE_TOO_OLD, After.READ_PLACE)
         "mock_location" -> AttendanceRefusal("Your phone says the location is made up. Switch off any app that changes the location, then read the place again. The attempt was recorded.", After.PHONE_SETTINGS)
         "photo_needed" -> AttendanceRefusal("This site needs a selfie.", After.SELFIE)
         "already_checked_in" -> AttendanceRefusal("You are already checked in for this shift.", After.REFRESH)
@@ -652,7 +732,8 @@ object Attendance {
         "offline_too_old" -> AttendanceRefusal("This was saved too long ago and is no longer accepted. Ask your approver to record the day.", After.REFRESH)
         "time_future", "time_needed", "clock_invalid" -> AttendanceRefusal("The phone's clock is wrong. Set it to automatic time, connect once and try again.", After.PHONE_SETTINGS)
         "checkout_before_check_in" -> AttendanceRefusal("A check-out cannot be before the check-in. Check the phone's clock.", After.REFRESH)
-        "closed_automatically" -> AttendanceRefusal("This shift was already closed by the system. Nothing more is needed.", After.REFRESH)
+        // S2: the automatic check-out was fixed at the check-in (`auto_checkout_at`); a later check-out is refused.
+        "closed_automatically" -> AttendanceRefusal("This shift was already checked out automatically at its set time. Nothing more is needed.", After.REFRESH)
         "no_open_check_in" -> AttendanceRefusal("There is no open check-in to close.", After.REFRESH)
         "not_yours" -> AttendanceRefusal("This is not your check-in.", After.REFRESH)
         "not_returned" -> AttendanceRefusal("This check-in can no longer be changed here.", After.REFRESH)
@@ -781,9 +862,9 @@ object Attendance {
 
     private fun where(state: String?, unapprovedWaiting: Boolean): String = when (EntryState.of(state)) {
         EntryState.APPROVED -> "Approved."
-        EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "With the approver: waiting for approval." else "With the approver."
+        EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "Waiting for approval." else "Present."
         EntryState.WITH_ENGINEER -> "With the engineer."
-        EntryState.RETURNED, EntryState.REJECTED -> "Rejected. HR and the admin will review it."
+        EntryState.RETURNED, EntryState.REJECTED -> Approvals.REJECTED
         else -> "The server answered a state this app does not know."
     }
 
@@ -794,7 +875,10 @@ object Attendance {
         return "Checked in$at. " + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
     }
 
-    /** After `self_check_out`. O23: a PM's check-out away from the site is accepted and waits for HR (Q5). */
+    /**
+     * After `self_check_out`. O23: a PM's check-out away from the site is accepted and waits for HR (Q5). O26 (4.6,
+     * ead47fb): `hr_confirmation_required` only when this check-out itself waits; otherwise it is shown as sent.
+     */
     fun checkedOut(answer: Map<String, String?>): String {
         val at = time(answer["check_out_time"])?.let { " at ${clock(it)}" }.orEmpty()
         fun yes(key: String) = answer[key]?.lowercase().let { it == "true" || it == "1" }
@@ -809,7 +893,7 @@ object Attendance {
     /** After `submit`: where the entry went, by the server's state. */
     fun sent(state: String?): Pair<Tone, String> = when (val known = EntryState.of(state)) {
         EntryState.WITH_ENGINEER -> Tone.WAITING to "with the engineer, who checks it first"
-        EntryState.SUBMITTED, EntryState.VERIFIED -> Tone.WAITING to "with the approver"
+        EntryState.SUBMITTED, EntryState.VERIFIED -> Tone.WAITING to "waiting for approval"
         EntryState.APPROVED -> Tone.GOOD to "approved"
         EntryState.UNKNOWN -> Tone.CARE to "sent; the server answered a state this app does not know"
         else -> known.tone to known.word.lowercase()
@@ -826,7 +910,7 @@ object Attendance {
         return when {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
             state == EntryState.UNKNOWN -> null to "The server gave a state this app does not know."
-            state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. HR and the admin will review it."
+            state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. The project manager reviews it."
             state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM_ROW.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
             worker.entry != null -> WorkerAction.OPEN to null
@@ -862,15 +946,54 @@ object Attendance {
     }
 
     /**
-     * M1 (review of 21ead11): a re-registration is asked only by the worker's own supervisor, as the team row names
-     * them (`supervisor`), never for another team's worker. ponytail: the server also lets the worker's engineer ask;
-     * sir is asked for a per-row flag, then this follows it.
+     * M1, 5.9 (ead47fb, API.md `face_reregistration_request`): offered only where the team row and the site say the
+     * server takes it: the worker's own supervisor or the engineer who leads the team (the row's `supervisor` is the
+     * person), the engineer at the site (`sites[].verifier`: `team` lists that engineer's assigned supervisors'
+     * workers), or another team of the worker's department at the site (`other_team` with the worker's department in
+     * the person's `departments[]`; the server flags it for the project manager). Fail-closed: nobody known, a row
+     * without a supervisor or department, a project manager, or no site: no.
      */
-    fun mayAskReregistration(worker: TeamWorker, user: String?): Boolean =
-        !worker.otherTeam && user != null && worker.supervisor?.trim()?.equals(user.trim(), ignoreCase = true) == true
+    fun mayAskReregistration(worker: TeamWorker, user: String?, site: TeamSite?): Boolean {
+        // S3 (3da0443): the server's own flag on the row decides; the rule below only for a row without it.
+        worker.mayAskReregistration?.let { return it }
+        val me = user?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+        if (site == null || site.approver) return false
+        // Another team's row names that team's supervisor: it is asked only as the department case, never as "own".
+        val own = !worker.otherTeam && worker.supervisor?.trim()?.equals(me, ignoreCase = true) == true
+        val sameDepartment = worker.otherTeam && worker.department?.let { it in site.departments } == true
+        // Without the server's flag the engineer case cannot be told from the row (fail-closed: no button).
+        return own || sameDepartment
+    }
 
     /** P159: another team's worker of one's department: marked by face as usual, and the mark waits for the PM. */
     const val OTHER_TEAM = "Marked from another team: waits for the PM."
+
+    /** O28 (S1, S2): what a place too old for `location_max_age_minutes` says, here and for `location_old`. */
+    const val PLACE_TOO_OLD = "The place is too old. Read the place again."
+
+    /**
+     * O28: a place read more than [maxMinutes] before [now] (both on the phone's clock), or in the future, is too old
+     * for a capture: it is read again before anything is sent. No place at all is not "old".
+     */
+    fun placeTooOld(place: PlaceRead?, now: LocalDateTime, maxMinutes: Int): Boolean =
+        place is PlaceRead.Fix && (place.at.isBefore(now.minusMinutes(maxMinutes.toLong())) || place.at.isAfter(now.plusMinutes(1)))
+
+    /** O24: what a site that is not a Poor GPS site says without a location. */
+    fun turnOnLocation(doing: Doing): String = "Turn on location to ${doing.words}."
+
+    /**
+     * O25: a Poor GPS check-in without a location: either flag is enough (API.md: the face check wherever no location
+     * is allowed), so one flag the server leaves out never drops the face check (second review of 04187cb).
+     */
+    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.noLocationAllowed || site.noLocationFaceRequired)
+
+    /** O25: a check-in takes a selfie: the site's settings, the server's ask, or no location at a Poor GPS site. */
+    fun needsSelfie(site: CheckInSite, noLocation: Boolean, asked: Boolean): Boolean =
+        site.selfPhotoRequired || site.ownFaceRequired || asked || poorGpsWithout(site, noLocation)
+
+    /** O25: the selfie is checked against one's own registered face with the live check. */
+    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || poorGpsWithout(site, noLocation)
+
 
     /** The same worker before the mark (second review). */
     const val OTHER_TEAM_ROW = "Another team's worker: a mark waits for the PM."
@@ -907,7 +1030,7 @@ object Attendance {
      */
     fun markProblem(form: MarkForm, worker: TeamWorker, site: TeamSite, place: PlaceRead?, hasPhoto: Boolean, presentOffered: Boolean = true): String? {
         // Where Present is not offered (no face check yet, not registered), the screen asks only for what it shows.
-        val present = form.present ?: return if (presentOffered) "Choose Present or Absent." else "Choose Absent, or mark the worker by face."
+        val present = form.present ?: return if (presentOffered) "Choose Present or Absent." else "Only Absent can be chosen now."
         return when {
             form.remarks.trim().length > MAX_REMARKS -> "The text is too long: at most $MAX_REMARKS characters."
             !present && form.remarks.isBlank() -> "Add the reason for the absence."

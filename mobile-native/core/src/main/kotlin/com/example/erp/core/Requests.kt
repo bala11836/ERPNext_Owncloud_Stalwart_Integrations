@@ -63,6 +63,7 @@ object Requests {
 
     /** The server keeps IDs at least this long (`request_keep_days`, 90 to 365). */
     const val KEEP_DAYS = 90
+    const val MOST_KEEP_DAYS = 365
 
     /** An ID the server takes: 16 to 80 of `A-Z a-z 0-9 _ -`. Plain steps, no regex (E20). */
     fun valid(id: String): Boolean = id.length in 16..80 && id.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' || it == '-' }
@@ -99,8 +100,8 @@ object Requests {
             "false" -> false
             else -> return null
         }
-        // Never below the server's own lowest: a missing or damaged number keeps an item no longer than 90 days.
-        val keep = reply.fields["keep_days"]?.toIntOrNull()?.takeIf { it >= KEEP_DAYS } ?: KEEP_DAYS
+        // Within the server's own range (`request_keep_days`, 90 to 365): a missing or damaged number is the lowest.
+        val keep = reply.fields["keep_days"]?.toIntOrNull()?.takeIf { it >= KEEP_DAYS }?.coerceAtMost(MOST_KEEP_DAYS) ?: KEEP_DAYS
         return RequestStatus(received, state, keep)
     }
 

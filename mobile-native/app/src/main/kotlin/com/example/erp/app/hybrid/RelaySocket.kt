@@ -2,6 +2,7 @@ package com.example.erp.app.hybrid
 
 import com.example.erp.core.hybrid.Hybrid
 import java.io.BufferedInputStream
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
@@ -40,7 +41,7 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
 
     /** The next whole binary message; null when the relay closed the tunnel. Blocks: run it on its own thread. */
     fun receive(): ByteArray? {
-        var joined: ByteArray? = null
+        var joined: ByteArrayOutputStream? = null // a message in several frames, collected
         while (true) {
             val first = read()
             val second = read()
@@ -59,18 +60,19 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
                 else -> low
             }
             if (length > Hybrid.MAX_MESSAGE_BYTES) throw IOException("the relay's message is too large")
-            // RFC 6455 5.5: a control frame (close, ping, pong) is whole and at most 125 bytes; pings are counted (a
-            // relay that only pings would otherwise hold a silent tunnel open for as long as it likes).
+            // RFC 6455 5.5: a control frame (close, ping, pong) is whole and at most 125 bytes. Pings are counted against
+            // a flood only; the session's own time limits end the tunnel whatever the relay sends.
             if (opcode >= OP_CLOSE && (!fin || length > MAX_CONTROL_BYTES)) throw IOException("the relay sent a broken control frame ($opcode)")
             if (opcode == OP_PING && ++pings > MAX_PINGS) throw IOException("the relay pinged too often")
             val payload = readFully(length)
             when (opcode) {
                 OP_BINARY, OP_CONTINUATION -> {
                     if ((opcode == OP_BINARY) != (joined == null)) throw IOException("the relay broke a message")
-                    val all = (joined ?: ByteArray(0)) + payload
-                    if (all.size > Hybrid.MAX_MESSAGE_BYTES) throw IOException("the relay's message is too large")
-                    if (fin) return all
-                    joined = all
+                    if (fin && joined == null) return payload
+                    val all = joined ?: ByteArrayOutputStream().also { joined = it }
+                    if (all.size() + payload.size > Hybrid.MAX_MESSAGE_BYTES) throw IOException("the relay's message is too large")
+                    all.write(payload)
+                    if (fin) return all.toByteArray()
                 }
                 OP_CLOSE -> {
                     writing.withLock { sendClose() }
@@ -140,7 +142,9 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
         private const val GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val MAX_HEADERS = 8192
         private const val MAX_CONTROL_BYTES = 125
-        internal const val MAX_PINGS = 64 // a sign-in lasts about 3 minutes; one ping every few seconds is far below
+
+        /** Flood control only: one ping a second over the longest sign-in, and a quarter more. */
+        internal const val MAX_PINGS = ((Hybrid.SESSION_MS + Hybrid.AFTER_ANSWER_MS) / 1000 * 5 / 4).toInt()
 
         /**
          * The real connection: [raw] connected to the relay, then TLS over it, its certificate checked by the phone and its

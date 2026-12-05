@@ -193,7 +193,17 @@ class HybridRunTest {
         var stalled = false
         val stalling = CountDownLatch(1)
 
-        override fun getInputStream(): InputStream = raw.getInputStream()
+        /** Set: the next read ends with a fault that is not an IOException (a bug in the reading code). */
+        @Volatile
+        var faulty = false
+
+        override fun getInputStream(): InputStream = object : InputStream() {
+            private val real = raw.getInputStream()
+
+            override fun read(): Int = real.read().also { check(!faulty) { "a pretend fault while reading" } }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int = real.read(b, off, len).also { check(!faulty) { "a pretend fault while reading" } }
+        }
 
         override fun getOutputStream(): OutputStream = object : OutputStream() {
             private val real = raw.getOutputStream()
@@ -220,7 +230,7 @@ class HybridRunTest {
         override fun isClosed(): Boolean = raw.isClosed
     }
 
-    private class Pretend(val relay: Relay) {
+    private class Pretend(val relay: Relay, val faultyConnect: Boolean = false) {
         val states: MutableList<RunState> = Collections.synchronizedList(mutableListOf())
         @Volatile
         var advert: ByteArray? = null
@@ -233,13 +243,18 @@ class HybridRunTest {
         @Volatile
         var promptsClosed = 0
         var makeDone: ((KeyOutcome<Created>) -> Unit)? = null
+        var holdSign = false // the sign-in question stays open until the test answers [signDone]
+        var signDone: ((KeyOutcome<Asserted>) -> Unit)? = null
         val discarded: MutableList<ByteArray> = Collections.synchronizedList(mutableListOf())
         val created = Created(ByteArray(16) { 3 }, null, ByteArray(148) { 1 }, byteArrayOf(7), listOf(byteArrayOf(8)))
         val parts = RunParts(
             make = { _: CreateRequest, done -> makeDone = done },
-            sign = { _: GetRequest, done -> done(KeyOutcome.Done(Asserted(ByteArray(16) { 4 }, null, ByteArray(37), byteArrayOf(9), byteArrayOf(2)))) },
+            sign = { _: GetRequest, done ->
+                if (holdSign) signDone = done else done(KeyOutcome.Done(Asserted(ByteArray(16) { 4 }, null, ByteArray(37), byteArrayOf(9), byteArrayOf(2))))
+            },
             discard = { id -> discarded += id; true },
             relay = { raw, path ->
+                check(!faultyConnect) { "a pretend fault while connecting" }
                 raw.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), relay.server.localPort), 5_000)
                 this.raw = raw
                 RelaySocket.open(Stalling(raw).also { socket = it }, "relay.test", path)
@@ -346,6 +361,72 @@ class HybridRunTest {
     }
 
     @Test
+    fun aFaultWhileConnectingEndsTheSignInAndOpensTheGate() {
+        Relay().use { relay ->
+            val pretend = Pretend(relay, faultyConnect = true) // not an IOException: without its catch the thread dies and nothing ends
+            assertNotNull(start(Computer(), pretend))
+            waitFor { pretend.ended() != null }
+            assertEquals(HybridWords.FAULT, pretend.ended()!!.sentence)
+            assertFalse(pretend.ended()!!.done)
+        }
+        Relay(answers = false).use { other -> // the gate is open: a second sign-in starts
+            val second = Pretend(other)
+            Thread { other.accept() }.apply { isDaemon = true }.start()
+            assertNotNull(start(Computer(), second))
+            assertNull(second.ended())
+        }
+    }
+
+    @Test
+    fun aFaultWhileReadingEndsTheSignIn() {
+        Relay().use { relay ->
+            val computer = Computer()
+            val pretend = Pretend(relay)
+            connected(computer, pretend)
+            pretend.socket!!.faulty = true
+            relay.send(byteArrayOf(1)) // wakes the reading thread, whose read then faults
+            waitFor { pretend.ended() != null }
+            assertEquals(HybridWords.FAULT, pretend.ended()!!.sentence)
+            assertFalse(pretend.ended()!!.done)
+            assertTrue(pretend.raw!!.isClosed)
+        }
+    }
+
+    /** Up to the open fingerprint question of a sign-in (get-assertion) request. */
+    private fun asking(computer: Computer, pretend: Pretend) {
+        connected(computer, pretend)
+        pretend.holdSign = true
+        pretend.relay.send(computer.channel.seal(signRequest()))
+        waitFor { pretend.signDone != null }
+    }
+
+    @Test
+    fun backClosesAnOpenSignInQuestion() {
+        Relay().use { relay ->
+            val pretend = Pretend(relay)
+            asking(Computer(), pretend)
+            runs.last().stop()
+            waitFor { pretend.ended() != null }
+            assertEquals(1, pretend.promptsClosed)
+            assertEquals(HybridWords.CANCELLED, pretend.ended()!!.sentence)
+            assertFalse(pretend.ended()!!.done)
+        }
+    }
+
+    @Test
+    fun theSessionLimitClosesAnOpenSignInQuestion() {
+        Relay().use { relay ->
+            val pretend = Pretend(relay)
+            asking(Computer(), pretend)
+            pretend.clock += Hybrid.SESSION_MS // the question itself has no limit; the whole sign-in has
+            waitFor { pretend.ended() != null }
+            assertEquals(1, pretend.promptsClosed)
+            assertEquals(HybridWords.TOO_SLOW, pretend.ended()!!.sentence)
+            assertFalse(pretend.ended()!!.done)
+        }
+    }
+
+    @Test
     fun theConnectHasItsTimeLimitThroughTheRun() { // S2: the 20 s connect
         Relay(answers = false).use { relay -> // the relay takes the connection and never answers its upgrade
             val pretend = Pretend(relay)
@@ -382,6 +463,7 @@ class HybridRunTest {
             assertNull(pretend.ended()) // the worker is held by the write; Back waits its one second
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
             waitFor { pretend.ended() != null }
+            assertEquals(HybridWords.CANCELLED, pretend.ended()!!.sentence)
             assertFalse(pretend.ended()!!.done)
             assertTrue(pretend.raw!!.isClosed)
         }
@@ -396,6 +478,7 @@ class HybridRunTest {
             assertNull(pretend.ended())
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
             waitFor { pretend.ended() != null }
+            assertEquals(HybridWords.TOO_SLOW, pretend.ended()!!.sentence)
             assertFalse(pretend.ended()!!.done)
             assertTrue(pretend.raw!!.isClosed)
         }

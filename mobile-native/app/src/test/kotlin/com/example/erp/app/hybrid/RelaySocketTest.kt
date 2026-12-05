@@ -1,5 +1,6 @@
 package com.example.erp.app.hybrid
 
+import com.example.erp.core.hybrid.Hybrid
 import java.io.DataInputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -155,6 +156,42 @@ class RelaySocketTest {
         for (frame in bad) Relay({ upgraded(it) }) { _, output -> output.write(frame); output.flush(); Thread.sleep(200) }.use { relay ->
             val socket = RelaySocket.open(relay.connect(), "relay.example", "/cable/new/00")
             assertThrows(IOException::class.java) { socket.receive() }
+            socket.close()
+        }
+    }
+
+    @Test(timeout = 30_000) // never longer: a stuck socket fails the test instead of holding the build
+    fun theLargestPingIsAnsweredAndManySmallFragmentsArriveWhole() {
+        val pong = CompletableFuture<Pair<Int, ByteArray>>()
+        val pieces = (0 until 1000).map { ByteArray(10) { _ -> it.toByte() } }
+        Relay({ upgraded(it) }) { input, output ->
+            output.write(frame(9, ByteArray(125) { 3 })) // RFC 6455 5.5: 125 bytes is the most a ping may carry
+            output.flush()
+            pong.complete(readMasked(input))
+            pieces.forEachIndexed { i, piece -> output.write(frame(if (i == 0) 2 else 0, piece, fin = i == pieces.lastIndex)) }
+            output.flush()
+            readMasked(input) // the phone's close
+        }.use { relay ->
+            val socket = RelaySocket.open(relay.connect(), "relay.example", "/cable/new/00")
+            assertArrayEquals(pieces.fold(ByteArray(0)) { all, piece -> all + piece }, socket.receive())
+            assertEquals(10, pong.get(5, TimeUnit.SECONDS).first)
+            assertArrayEquals(ByteArray(125) { 3 }, pong.get(5, TimeUnit.SECONDS).second)
+            socket.close()
+        }
+    }
+
+    @Test(timeout = 30_000) // never longer: a stuck socket fails the test instead of holding the build
+    fun aMessageInFragmentsAboveTheLimitIsRefused() {
+        val read = CountDownLatch(1)
+        Relay({ upgraded(it) }) { _, output ->
+            // 1 KB fragments, never finished: exactly the limit is still collected, the next fragment is refused.
+            repeat(Hybrid.MAX_MESSAGE_BYTES / 1024 + 1) { output.write(frame(if (it == 0) 2 else 0, ByteArray(1024), fin = false)) }
+            output.flush()
+            read.await(10, TimeUnit.SECONDS)
+        }.use { relay ->
+            val socket = RelaySocket.open(relay.connect(), "relay.example", "/cable/new/00")
+            assertEquals("the relay's message is too large", assertThrows(IOException::class.java) { socket.receive() }.message)
+            read.countDown()
             socket.close()
         }
     }

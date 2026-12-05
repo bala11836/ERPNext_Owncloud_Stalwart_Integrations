@@ -79,7 +79,7 @@
 
 | Project | Licence | Used in | Tracked | Note |
 |---|---|---|---|---|
-| [Chromium (device/fido/cable)](https://github.com/chromium/chromium) | BSD-3-Clause | P82 | only fixed test values and layouts from its hybrid (caBLE v2) tests and source at commit 5b8c951c (2 Dec 2026) are read back in mobile-native core ChromiumVectorsTest; no code is copied and none runs; re-read at a change of the FIDO hybrid transport |  |
+| [Chromium (device/fido/cable)](https://github.com/chromium/chromium) | BSD-3-Clause | P82 | test values and message layouts taken for tests; no program code: from its hybrid (caBLE v2) tests and source at commit 5b8c951c (2 Dec 2026), read back in mobile-native core ChromiumVectorsTest; re-read at a change of the FIDO hybrid transport |  |
 
 ## Being evaluated or chosen, not in the code yet
 

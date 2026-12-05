@@ -156,6 +156,10 @@ class HybridRun internal constructor(private val session: Session, private val s
     @Volatile
     private var ended = false // written on the worker only
 
+    /** Why the socket was cut from outside (Back, the hard end): the words of a write that the cut ended. */
+    @Volatile
+    private var cutFor: String? = null
+
     // On the main thread only.
     private var stopAdvert: (() -> Unit)? = null
     private var asking = false // a fingerprint question is open
@@ -179,15 +183,14 @@ class HybridRun internal constructor(private val session: Session, private val s
             step()
         } catch (e: Exception) {
             Log.e(TAG, "a fault in the sign-in: ${e.javaClass.simpleName}")
-            if (!ended) {
-                val answered = session.phase == Session.Phase.ANSWERED // the computer has the answer: still done
-                finish(if (answered) End(HybridWords.SIGNED, done = true) else fault())
-            }
+            // After the answer the session's own words (signed or made) and done; an ended session keeps its end.
+            if (!ended) finish(session.failed(HybridWords.FAULT, "a fault in the sign-in").end ?: session.ending ?: fault())
         }
     }
 
     /** Closes the relay's socket from any thread: whatever waits on it ends with an [IOException] at once. */
-    private fun cut() {
+    private fun cut(why: String? = null) {
+        if (why != null) cutFor = why
         try {
             raw.close()
         } catch (e: IOException) {
@@ -198,7 +201,7 @@ class HybridRun internal constructor(private val session: Session, private val s
     internal fun begin() {
         worker.scheduleWithFixedDelay({ guarded { apply(session.check(now())) } }, 1, 1, TimeUnit.SECONDS)
         // The hard end: whatever the worker is doing then (a stalled write), the socket goes.
-        main.postDelayed({ if (!ended) cut() }, Hybrid.SESSION_MS + Hybrid.AFTER_ANSWER_MS)
+        main.postDelayed({ if (!ended) cut(HybridWords.TOO_SLOW) }, Hybrid.SESSION_MS + Hybrid.AFTER_ANSWER_MS)
         Thread(::connect, "hybrid-connect").apply { isDaemon = true }.start()
     }
 
@@ -258,10 +261,12 @@ class HybridRun internal constructor(private val session: Session, private val s
                 relay?.send(message)
             } catch (e: IOException) {
                 Log.i(TAG, "the relay connection ended while sending: ${e.javaClass.simpleName}")
-                // A refusal that could not be written still ends with its own words (the session already ended); an
+                // A refusal that could not be written still ends with its own words (the session already ended). A
+                // write cut by Back or by the hard end ends with their words (cancelled, too slow). Otherwise an
                 // answer that could not be written was never given: the session is still asking and ends as "the
                 // computer ended it", a made key discarded.
-                return finish(out.end ?: session.closed().end ?: session.ending ?: fault())
+                val cutEnd = cutFor?.let { session.failed(it, "a write cut from outside").end }
+                return finish(out.end ?: cutEnd ?: session.closed().end ?: session.ending ?: fault())
             }
         }
         if (out.answer) return apply(session.sent(now())) // the answer left the phone (H13, H18)
@@ -293,6 +298,7 @@ class HybridRun internal constructor(private val session: Session, private val s
 
     /** On the main thread: the fingerprint question; its outcome is handed to the worker. */
     private fun askKey(ask: Ask) {
+        if (ended) return // the sign-in ended before the question could open
         when (val request = requestOf(scope, ask)) {
             is CreateRequest -> {
                 asking = true
@@ -329,26 +335,30 @@ class HybridRun internal constructor(private val session: Session, private val s
      */
     private fun finish(end: End) {
         ended = true
-        Log.i(TAG, if (end.done) "ended: answered" else "ended: not answered")
-        cut()
-        relay?.let(::closeQuietly)
-        if (!end.done) made?.let(::discard)
-        main.post {
-            stopAdvert()
-            if (asking) {
-                asking = false
-                parts.closePrompt()
+        try {
+            Log.i(TAG, if (end.done) "ended: answered" else "ended: not answered")
+            cut()
+            relay?.let(::closeQuietly)
+            if (!end.done) made?.let(::discard)
+        } finally {
+            // Whatever failed above, the gate never stays shut and the screen is told.
+            Gate.leave()
+            worker.shutdown()
+            main.post {
+                stopAdvert()
+                if (asking) {
+                    asking = false
+                    parts.closePrompt()
+                }
+                onState(RunState.Ended(end.sentence, end.done))
             }
-            onState(RunState.Ended(end.sentence, end.done))
         }
-        Gate.leave()
-        worker.shutdown()
     }
 
     /** The person left the screen: the sign-in ends, nothing more is sent; a worker held up by the network is cut free. */
     fun stop() {
         later { apply(session.stop()) }
-        main.postDelayed({ if (!ended) cut() }, 1_000)
+        main.postDelayed({ if (!ended) cut(HybridWords.CANCELLED) }, 1_000)
     }
 
     companion object {

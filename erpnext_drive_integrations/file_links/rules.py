@@ -86,6 +86,23 @@ SETTINGS = (
      'low': 1, 'high': 5000},
     {'key': 'chat_upload_mb', 'label': 'Largest file uploaded into chat through the business system, in MB',
      'default': 25, 'low': 1, 'high': 500},
+    # Mail and ERP attachments (P17, P20; 5 December 2026). mail_recipients_max / mail_files_max: one mail's links.
+    # erp_attachment_max_mb: an attached file passes through this server's memory on its way to Drive (25 MB is
+    #   Frappe's own default for an upload). erp_attachments_per_person_day: files one person stores in a day.
+    # erp_mail_links_per_person_day: links made for documents mailed from the ERP count on their own, not against
+    #   links_per_person_day: a person may mail many documents in a day.
+    # erp_mail_print_as_link: 1 = the document's own PDF goes as a link too, 0 = it stays attached to the mail.
+    {'key': 'mail_recipients_max', 'label': 'Recipients one mail may send file links to', 'default': 20, 'low': 1,
+     'high': 100},
+    {'key': 'mail_files_max', 'label': 'Files one mail may carry as links', 'default': 10, 'low': 1, 'high': 50},
+    {'key': 'erp_mail_links_per_person_day', 'label': 'Links one person sends with ERP mails in a day',
+     'default': 500, 'low': 1, 'high': 10000},
+    {'key': 'erp_attachment_max_mb', 'label': 'Largest file attached to an ERP record, in MB', 'default': 25,
+     'low': 1, 'high': 2000},
+    {'key': 'erp_attachments_per_person_day', 'label': 'Files one person stores from ERP records in a day',
+     'default': 200, 'low': 1, 'high': 5000},
+    {'key': 'erp_mail_print_as_link', 'label': 'The PDF of a mailed ERP document goes as a link (1) or stays '
+                                               'attached (0)', 'default': 1, 'low': 0, 'high': 1},
 )
 SETTING = {s['key']: s for s in SETTINGS}
 DEFAULTS = {s['key']: s['default'] for s in SETTINGS}
@@ -110,6 +127,15 @@ TEXT_SETTINGS = (
     # chat_refused_types: file endings that are not taken into chat (programs and scripts), one a line, no dot.
     {'key': 'chat_refused_types', 'label': 'File endings not accepted in chat (one a line, without the dot)',
      'default': '\n'.join(REFUSED_TYPES), 'lines': (0, 100), 'line_max': 12},
+    # P20: the record types whose attachments are kept in Drive (empty: none). P17: the mail domains that are the
+    # company's own (anyone else is an outside recipient) and the legal reasons for a full copy (the lawyer
+    # confirms them); while either is empty no full copy is allowed.
+    {'key': 'erp_record_types', 'label': 'ERP record types whose attachments are kept in Drive (one a line)',
+     'default': '', 'lines': (0, 200), 'line_max': 140},
+    {'key': 'company_mail_domains', 'label': 'Our own mail domains (one a line)', 'default': '', 'lines': (0, 20),
+     'line_max': 100},
+    {'key': 'legal_reasons', 'label': 'Legal reasons for sending a full copy by mail (one a line)', 'default': '',
+     'lines': (0, 30), 'line_max': 140},
 )
 TEXT_SETTING = {s['key']: s for s in TEXT_SETTINGS}
 

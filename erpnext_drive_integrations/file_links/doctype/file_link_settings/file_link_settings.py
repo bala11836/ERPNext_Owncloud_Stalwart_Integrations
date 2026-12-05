@@ -34,3 +34,11 @@ class FileLinkSettings(Document):
         for role in rules.lines(self.get('maker_roles')):
             if not frappe.db.exists('Role', role):
                 frappe.throw(f'There is no role "{role}".')
+        # P20, P17: a listed record type exists; a mail domain is one.
+        from erpnext_drive_integrations.file_links import mail_rules
+        for record_type in rules.lines(self.get('erp_record_types')):
+            if not frappe.db.exists('DocType', record_type):
+                frappe.throw(f'There is no record type "{record_type}".')
+        typed = [line.lower().lstrip('@') for line in rules.lines(self.get('company_mail_domains'))]
+        if typed != mail_rules.domains(self.get('company_mail_domains')):
+            frappe.throw('Our own mail domains: one domain a line, for example example.com.')

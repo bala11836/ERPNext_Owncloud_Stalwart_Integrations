@@ -12,7 +12,7 @@
  "sort_field": "modified",
  "sort_order": "DESC",
  "states": [],
- "description": "The settings of our own link page (P182): how long a link lasts, how many downloads it allows, the one-time code, the rate limits, the largest file, who may make links, which files are sensitive and the notice on the page. Admin only; limits checked on save; the one-time code's minutes and tries are changed only by the owner; every change is kept in the versions (who, what, when). Also the limits of files for signed-in people (P181): files opened through the business system in an hour, files sent into chat in a day, the largest upload into chat and the file endings chat does not take.",
+ "description": "The settings of our own link page (P182): how long a link lasts, how many downloads it allows, the one-time code, the rate limits, the largest file, who may make links, which files are sensitive and the notice on the page. Admin only; limits checked on save; the one-time code's minutes and tries are changed only by the owner; every change is kept in the versions (who, what, when). Also the limits of files for signed-in people (P181): files opened through the business system in an hour, files sent into chat in a day, the largest upload into chat and the file endings chat does not take. Also the settings of files in mail and on ERP records (P17, P20): the limits of one mail, the largest attached file, the record types kept in Drive, our own mail domains and the legal reasons for a full copy.",
  "permissions": [
   {
    "role": "System Manager",
@@ -43,7 +43,18 @@
   "sensitive_words",
   "notice",
   "chat_refused_types",
-  "chat_space_id"
+  "chat_space_id",
+  "mail_erp_section",
+  "mail_recipients_max",
+  "mail_files_max",
+  "erp_mail_links_per_person_day",
+  "erp_attachment_max_mb",
+  "erp_attachments_per_person_day",
+  "erp_mail_print_as_link",
+  "erp_record_types",
+  "company_mail_domains",
+  "legal_reasons",
+  "erp_space_id"
  ],
  "fields": [
   {
@@ -209,6 +220,87 @@
    "label": "Drive space for chat rooms without a project (written at its first use)",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "mail_erp_section",
+   "fieldtype": "Section Break",
+   "label": "Mail and ERP attachments"
+  },
+  {
+   "fieldname": "mail_recipients_max",
+   "fieldtype": "Int",
+   "label": "Recipients one mail may send file links to",
+   "default": "20",
+   "reqd": 1,
+   "description": "1 to 100; default 20."
+  },
+  {
+   "fieldname": "mail_files_max",
+   "fieldtype": "Int",
+   "label": "Files one mail may carry as links",
+   "default": "10",
+   "reqd": 1,
+   "description": "1 to 50; default 10."
+  },
+  {
+   "fieldname": "erp_mail_links_per_person_day",
+   "fieldtype": "Int",
+   "label": "Links one person sends with ERP mails in a day",
+   "default": "500",
+   "reqd": 1,
+   "description": "1 to 10000; default 500."
+  },
+  {
+   "fieldname": "erp_attachment_max_mb",
+   "fieldtype": "Int",
+   "label": "Largest file attached to an ERP record, in MB",
+   "default": "25",
+   "reqd": 1,
+   "description": "1 to 2000; default 25."
+  },
+  {
+   "fieldname": "erp_attachments_per_person_day",
+   "fieldtype": "Int",
+   "label": "Files one person stores from ERP records in a day",
+   "default": "200",
+   "reqd": 1,
+   "description": "1 to 5000; default 200."
+  },
+  {
+   "fieldname": "erp_mail_print_as_link",
+   "fieldtype": "Check",
+   "label": "The PDF of a mailed ERP document goes as a link",
+   "default": "1",
+   "description": "On (default): the PDF is kept in Drive and the mail carries a link. Off: the PDF stays attached to the mail."
+  },
+  {
+   "fieldname": "erp_record_types",
+   "fieldtype": "Small Text",
+   "label": "ERP record types whose attachments are kept in Drive (one a line)",
+   "default": "",
+   "description": "One record type a line (for example Purchase Order). A file attached to a record of a listed type is kept in Drive and the record keeps a pointer. Empty: none."
+  },
+  {
+   "fieldname": "company_mail_domains",
+   "fieldtype": "Small Text",
+   "label": "Our own mail domains (one a line)",
+   "default": "",
+   "description": "One domain a line (for example example.com). A recipient at any other domain is outside the company. While empty, no full copy by mail is allowed."
+  },
+  {
+   "fieldname": "legal_reasons",
+   "fieldtype": "Small Text",
+   "label": "Legal reasons for sending a full copy by mail (one a line)",
+   "default": "",
+   "description": "One reason a line, confirmed by the lawyer. While empty, no full copy by mail is allowed."
+  },
+  {
+   "fieldname": "erp_space_id",
+   "fieldtype": "Data",
+   "label": "Drive space of the ERP records' files",
+   "hidden": 1,
+   "read_only": 1,
+   "no_copy": 1
   }
  ]
 }

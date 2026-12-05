@@ -137,12 +137,65 @@ discussion that led to a decision is not repeated here.
   accepting the app's token and a person's own files with a quota (the Drive stack and the sign-in service); a
   resumable upload and `Range` for video; the 60-second, 720p check (the phone app; the server checks the size);
   the "This is a document" tick and Paperless; files in a chat between two people or any room the bot is not in;
-  links in mail and ERP attachments (step 4); Telegram; the screens. Not yet on the test site.
+  links in mail and ERP attachments (step 4: its own entry, next below); Telegram; the screens. Not yet on the test site.
 - **Where (SOP, guide):** `docs/guides/files-and-links.md` (workflow, rules, calls, settings), `docs/guides/chat.md`;
   no new manual step, so no new SOP (`docs/sop/file-links.md` stays for links sent outside);
   `erpnext_drive_integrations/file_links/` (`inside.py`, `inside_rules.py`, `api.py`, `drive_files.py`; README:
   every call, setting and refusal code), `erpnext_drive_integrations/chat_rooms/matrix.py`,
   `tests/test_chat_files.py`; register entries DRIVE-7c and CHAT-13.
+
+### A file goes out by mail as a link, mails from the ERP carry links, and ERP attachments live in Drive (P17, P20, with P181, P182)
+
+- **Owner (4 December 2026):** as far as possible links, not copies; every document goes by mail as a link,
+  whatever its size; a full document goes by mail only where legally required (not negotiable); mails the ERP
+  sends follow the same rule; files attached to ERP transactions are kept in Drive and linked from the
+  transaction. **Owner's go of 5 December 2026: keep building the agreed plan.** This is step 4 of the plan, the
+  server side.
+- **Decision (what is built; off unless `cloud_features.file_links` is true):**
+  - **A file in a mail being written** (`file_links.api.mail_links`): a Drive file the person may read becomes
+    links for that mail's recipients; the answer carries each address and the validity line, and both as ready
+    lines for the mail. The link keeps that it went by mail, and to whom.
+  - **One link for whom.** An ordinary file gets one link for the mail's recipients; a sensitive file, or one
+    whose sender asks for the code, gets one link for each recipient, and none for a hidden (Bcc) recipient.
+    Why: the recipients of one mail read the same text, so a link each would show every link to all of them,
+    while the one-time code can only go to one address. This narrows "one link per recipient" (4 December) for
+    ordinary files in a mail; the alternative, one mail per recipient, changes how the ERP sends mail.
+  - **A document mailed from the ERP** (`file_links.erp_mail.make`, in front of Frappe's call for the Desk's
+    mail dialog; only while `cloud_features.erp_mail_links` is true too): a Drive-kept attachment is taken off
+    the mail and goes as a link under the text; a sensitive one with a code for each recipient. The document's
+    own PDF is made at once, kept in Drive with the record as what was sent, and goes as a link too
+    (`erp_mail_print_as_link`, on by default; off leaves it attached as before). Why on: the owner's rule names
+    every document; why a setting: many recipients expect the PDF in the mail, and the admin can go back without
+    a release. A file still on the ERP's disk stays attached.
+  - **Who may:** for a mail client, a person with a maker role who may read the file; for the ERP's mail dialog,
+    whoever the ERP lets mail that record and read each file's record, without a maker role, with a count of its
+    own (`erp_mail_links_per_person_day`, 500). Why: mailing a record is the ERP's own permission, and a person
+    may mail many documents in a day.
+  - **The full copy** (P17): only to recipients outside the company (`company_mail_domains`), with a reason from
+    the admin's list (`legal_reasons`) and a note; written to the Full Copy Record, which nothing changes. Both
+    lists start empty, so no full copy is possible until the admin, with the lawyer, fills them.
+  - **Files attached to ERP records** (P20; `file_links.erp_files`): for the record types in `erp_record_types`
+    (the list starts empty; the item names none), an attached file is written to Drive with the store's account
+    and the record keeps a pointer (Drive Attachment: space, path, Drive id, name, size, SHA-256). The Desk's own
+    file row is kept and points at our signed-in call, so the attachment list works without a new screen and
+    nothing is on the ERP's disk. Reading back checks the person may read the record, compares the file with the
+    pointer and hands it over as a download.
+  - **Where in Drive:** one company space, "ERP records", reached only by the store's account, folder
+    `<record type>/<record>/`. Why not the project's space: its members would open ERP files in Drive without
+    the ERP record's permission (a salary or bank document attached to a record with a project).
+  - **The smallest hooks:** Frappe's upload call is given our method through its own `method` argument
+    (FRAPPE-38); Frappe's mail call is given changed arguments (FRAPPE-39). Nothing of Frappe's is patched.
+- **Not built:** the screens (the Desk's "legal copy" choice, the webmail's and the phone app's use of
+  `mail_links`); refusing attachments on the mail server; other mails the ERP sends (notifications with a print,
+  scheduled reports, payslip mails); a field's own file and files attached before a record is first saved; moving
+  existing attachments to Drive; incoming mail attachments and ERP documents through Paperless; the locked sent
+  version. The guide lists the ways a full copy can still leave.
+- **Open for the owner:** the one-link-for-a-mail rule above; the PDF as a link by default; the company space
+  instead of project spaces; that a sensitive file may go in a full copy when the legal rule is met.
+- **Where (SOP, guide):** `docs/guides/files-and-links.md`, `docs/guides/mail.md`,
+  `docs/sop/erp-attachments-and-mail-links.md`, `docs/sop/legal-copy-by-email.md`; code
+  `erpnext_drive_integrations/file_links/` (`mail_rules.py`, `mail_links.py`, `erp_mail.py`, `erp_files.py`);
+  register FRAPPE-38, FRAPPE-39; tests `tests/test_mail_erp_links.py`. Not yet on the test site.
 
 ### Our own link page: links that end, a download record, a one-time code and proof of what was sent; and Drive files for the business system (P182, P181)
 

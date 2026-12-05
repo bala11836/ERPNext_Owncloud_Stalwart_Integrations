@@ -47,8 +47,9 @@ DOCTYPE, EVENT = rules.DOCTYPE, rules.EVENT
 HOUR, DAY = 3600, 86400
 MB = 1024 * 1024
 SPOOL_MEMORY = 8 * MB     # a file up to this size never touches the disk on its way through
-THROUGH = ('Desk', 'Phone app', 'Mail', 'Chat', 'Telegram', 'Other')
-LINK_FIELDS = ['name', 'state', 'made_by', 'for_whom', 'contact', 'recipient_email', 'sent_through', 'project',
+THROUGH = ('Desk', 'Phone app', 'Mail', 'ERP mail', 'Chat', 'Telegram', 'Other')
+LINK_FIELDS = ['name', 'state', 'made_by', 'for_whom', 'contact', 'recipient_email', 'recipients', 'reference_doctype',
+               'reference_name', 'sent_through', 'project',
                'path', 'file_name', 'size', 'sha256', 'made_at', 'expires_at', 'days', 'downloads_allowed',
                'downloads_used', 'needs_code', 'always_latest', 'last_download_at', 'revoked_by', 'revoked_at',
                'inside_only', 'chat_room', 'chat_room_name']
@@ -158,14 +159,24 @@ def proof(found, values, into=None):
 
 
 def make(project=None, path=None, for_whom=None, recipient_email=None, contact=None, days=None, downloads=None,
-         needs_code=None, always_latest=None, through=None, request_id=None):
+         needs_code=None, always_latest=None, through=None, request_id=None, file=None, any_role=False,
+         recipients=None, reference=None):
     """A new link for one recipient to one file. The answer names the link and what it promises; the address is
-    added by `with_address`."""
+    added by `with_address`.
+
+    For mail and ERP attachments (P17, P20; `mail_links.py`, never a caller from outside): `file` is a file the
+    caller has already checked the person may read (as `drive_files.resolve` answers it, with its `sha256` when
+    the caller holds the proof), `any_role` leaves the maker roles out (a document mailed from the ERP: the ERP's
+    own permission to mail that record decides), `recipients` are the mail's recipients this link is for and
+    `reference` the ERP record it was sent with."""
     require_feature()
     user = crash.require_user()
     values = settings()
-    require_maker(user, values)
-    signup.limited('file-link-make', user, DAY, values['links_per_person_day'])
+    if any_role:
+        signup.limited('file-link-erp-mail', user, DAY, values['erp_mail_links_per_person_day'])
+    else:
+        require_maker(user, values)
+        signup.limited('file-link-make', user, DAY, values['links_per_person_day'])
     try:
         whom = rules.for_whom(for_whom)
         mail = rules.email(recipient_email)
@@ -180,20 +191,24 @@ def make(project=None, path=None, for_whom=None, recipient_email=None, contact=N
         contact = row.get('name')
         if not mail and row.get('email_id'):
             mail = str(row.get('email_id')).strip().lower()
-    found = readable_file(user, project, path)
+    found = file or readable_file(user, project, path)
     try:
         code = rules.needs_code(rules.flag(needs_code), rules.sensitive(found['path'],
                                                                         rules.lines(values['sensitive_words'])), mail)
     except rules.LinkError as error:
         refuse_error(error)
-    sha256, size = proof(found, values)
+    if found['size'] > values['max_file_mb'] * MB:
+        refuse(f"This file is larger than {values['max_file_mb']} MB, the most a link hands over.", 'file_too_large')
+    sha256, size = (found['sha256'], found['size']) if found.get('sha256') else proof(found, values)
     now = now_datetime()
     seed = secrets.token_urlsafe(32)
     doc = _insert(frappe.get_doc({
         'doctype': DOCTYPE, 'state': rules.OPEN, 'made_by': user, 'made_at': now, 'for_whom': whom,
         'contact': contact or None, 'recipient_email': mail, 'sent_through': through if through in THROUGH else 'Desk',
-        'project': project, 'space_id': found['space_id'], 'path': found['path'], 'file_id': found['file_id'],
-        'file_name': rules.file_name(found['path']), 'size': size, 'sha256': sha256, 'drive_etag': found['etag'],
+        'recipients': '\n'.join(recipients or ()) or None,
+        'reference_doctype': reference[0] if reference else None,
+        'reference_name': reference[1] if reference else None, 'project': project or None, 'space_id': found['space_id'], 'path': found['path'], 'file_id': found['file_id'],
+        'file_name': rules.file_name(found.get('name') or found['path']), 'size': size, 'sha256': sha256, 'drive_etag': found['etag'],
         'drive_checksum': found['checksum'], 'days': life, 'expires_at': now + timedelta(days=life),
         'downloads_allowed': allowed, 'downloads_used': 0, 'needs_code': 1 if code else 0,
         'always_latest': 1 if rules.flag(always_latest) else 0, 'code_tries_used': 0, 'request_id': request_id,
@@ -207,8 +222,12 @@ def _shown(row, now):
     ends = _when(row.get('expires_at'))
     return {'link': row.get('name'), 'state': rules.shown_state(row.get('state'), ends, now),
             'for_whom': row.get('for_whom'), 'contact': row.get('contact'),
-            'recipient_email': row.get('recipient_email'), 'through': row.get('sent_through'),
-            'project': row.get('project'), 'path': row.get('path'), 'file_name': row.get('file_name'),
+            'recipient_email': row.get('recipient_email'), 'recipients': rules.lines(row.get('recipients')),
+            'reference_doctype': row.get('reference_doctype'), 'reference_name': row.get('reference_name'),
+            'through': row.get('sent_through'),
+            'project': row.get('project'),
+            # A file of an ERP record has no place its maker named: its place in Drive is not answered.
+            'path': row.get('path') if row.get('project') else '', 'file_name': row.get('file_name'),
             'size': int(row.get('size') or 0), 'sha256': row.get('sha256'), 'made_by': row.get('made_by'),
             'made_at': str(row.get('made_at') or ''), 'valid_until': str(ends or ''),
             'valid_text': rules.valid_text(int(row.get('days') or 0), ends) if ends else '',

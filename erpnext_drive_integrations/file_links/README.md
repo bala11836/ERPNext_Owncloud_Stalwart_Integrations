@@ -1,9 +1,11 @@
-# Our own link page (`file-links`, P182) and Drive files for the business system (P181)
+# Our own link page (`file-links`, P182), Drive files for the business system (P181), and files in mail and on ERP records (P17, P20)
 
 Links to files in Drive that end, allow a number of downloads, may ask for a one-time code, keep a download
 record nobody can change, and prove what was sent. A file sent in chat is kept once, in Drive, and the message
 keeps a link that only the people in the room open; a project's Drive space is read in the phone app through the
-business system. **Off unless switched on.**
+business system. A file goes out by mail as a link, a document mailed from the ERP carries links, and a file
+attached to an ERP record lives in Drive (see "Files in mail and on ERP records" below). **Off unless switched
+on.**
 
 ## Purpose
 
@@ -32,7 +34,8 @@ at. This module is the server side of that:
   really handed over. The default is the exact version.
 - **P181's server part:** `drive_files.resolve(space_id, path)` (space, path, Drive id, name, size, Drive's
   checksums and version mark) and `drive_files.stream(space_id, path)` (the bytes in pieces). Chat (below) calls
-  them; mail, ERP attachments and Telegram will, to keep links instead of copies. `drive_files.store` keeps a new
+  them, and so do mail and ERP attachments ("Files in mail and on ERP records" below); Telegram will, to keep
+  links instead of copies. `drive_files.store` keeps a new
   file and never writes over one that is there.
 - **A file sent in chat lives in Drive** (P181, P73, P106; step 3 of the plan of 4 December 2026). The message
   keeps an **inside link**: a File Link with no secret and no page, sent through "Chat", with the room it was sent
@@ -54,10 +57,12 @@ at. This module is the server side of that:
 
 - `erpnext_drive_integrations/file_links/**`: `rules.py` (the rules, without Frappe), `service.py` (the site),
   `api.py` (signed-in calls), `public.py` (the page's open calls), `drive_files.py` (P181), `inside_rules.py` and
-  `inside.py` (files for signed-in people: chat and a project's space), `guards.py`, `hooks.py`, the three record
-  types.
+  `inside.py` (files for signed-in people: chat and a project's space), `guards.py`, `hooks.py`, the record
+  types. For mail and ERP records: `mail_rules.py` (the rules, without Frappe), `mail_links.py` (links for a
+  mail, the full copy), `erp_mail.py` (a document mailed from the ERP), `erp_files.py` (attachments in Drive),
+  and the record types Drive Attachment and Full Copy Record.
 - `erpnext_drive_integrations/www/file_link.*`: the page.
-- `tests/test_file_links.py`, `tests/test_chat_files.py`
+- `tests/test_file_links.py`, `tests/test_chat_files.py`, `tests/test_mail_erp_links.py`
 - Routes: `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-file-link-*`).
 
 ### Calls for the Desk and the phone app (`erpnext_drive_integrations.file_links.api`, signed in)
@@ -104,7 +109,7 @@ points U4 to U7:
   `chat_link`, may read the file. `make` (a link for someone outside, on our page) still needs a maker role.
 - **U6, opening a link:** an inside link opens with `chat_file`; a link to our page (`/file-link#<secret>`) opens
   with the page's open calls below, which the app may call itself. Both answer `valid_until`.
-- **U7, mail:** not in this change; `make` answers the address and the validity line a mail will carry.
+- **U7, mail:** `mail_links` (below) answers the links and the ready lines a mail carries.
 
 ### The page's open calls (`erpnext_drive_integrations.file_links.public`, POST, no sign-in)
 
@@ -137,6 +142,88 @@ of wrong codes are saved with it.
   `tries_left`), `code_not_needed`, `mail_failed`, `file_changed`, `file_gone`, `file_too_large`,
   `drive_unavailable`.
 
+## Files in mail and on ERP records (P17, P20; built 5 December 2026, server side)
+
+Owner (4 December 2026): every document goes by mail as a link, whatever its size; a full copy only where the law
+requires it; mails the ERP sends follow the same rule; files attached to ERP records are kept in Drive and linked
+from the record.
+
+### A file in a mail being written (`api.mail_links`, POST, signed in)
+
+Takes `project` and `path` (a file in one of the person's own site folders of the project's Drive space) or
+`attachment` (a Drive-kept file of an ERP record the person may read); `to`, `cc`, `bcc` (lists or
+comma-separated text); optional `days`, `downloads`, `needs_code`; `request_id`. Answers
+`{links: [{link, address, valid_text, valid_until, file_name, size, needs_code, for}], text, html}`: `text` and
+`html` are the lines to put into the mail (the file, its address, and the validity line "This link is valid for 30
+days, until 4 January 2027."). The person holds a maker role and may read the file.
+
+- An ordinary file gets **one link for the mail's recipients** (they all read the same mail).
+- A sensitive file, or one whose sender asks for the code, gets **one link for each recipient**, because the
+  one-time code goes to that recipient's own address. A hidden (Bcc) recipient gets none (`sensitive_bcc`).
+- Each link keeps what it was sent through (`Mail`), its recipients, and the ERP record when there is one.
+
+### A document mailed from the ERP (`erp_mail.make`)
+
+Stands in front of Frappe's call for a mail written in the Desk (register FRAPPE-39). It works only while
+`cloud_features.erp_mail_links` is `true` as well; otherwise the call is Frappe's own.
+
+- A Drive-kept attachment is taken off the mail and goes as a link under the mail's text, with the validity line;
+  a sensitive one with a link and a code for each recipient.
+- The document's own PDF: with `erp_mail_print_as_link` on (default) it is made at once, kept in Drive with the
+  record (kind `Sent document`) and sent as a link; with it off, Frappe attaches it as before.
+- A file that is still on the ERP's disk stays attached as before.
+- The sender needs the ERP's permission to mail the record and to read each file's record; no maker role.
+- The mail's text, with the links' addresses, is kept by Frappe (the Communication on the record, the mail
+  queue): whoever may read the record may read it.
+
+### A full copy for a legal reason (`legal_copy`, `legal_reason`, `legal_note` on the ERP's mail call; `api.mail_full_copy` for a mail client)
+
+Allowed only when every recipient is outside the company (`company_mail_domains`), the reason is on the admin's
+list (`legal_reasons`) and there is a note of 5 to 500 characters. Both lists start empty, so no full copy is
+possible until the admin fills them with the lawyer. The **Full Copy Record** keeps who, to whom, with which
+record, the reason, the note and every file's size and SHA-256; nothing changes or deletes it. From the ERP the
+Drive-kept files are then attached in full; a mail client attaches the file itself after the call recorded it.
+
+### Files attached to ERP records (`erp_files`, signed in)
+
+| Call | Takes | Answers |
+|---|---|---|
+| `upload_file` (Frappe's own address, register FRAPPE-38) | Frappe's upload form | for an existing record of a type in `erp_record_types` the file goes to `attach`; anything else is Frappe's upload, unchanged |
+| `attach` (POST; called by Frappe's upload with the file) | `doctype`, `docname` | `{name, file_name, file_url, is_private, attachment, size, sha256}`: what the Desk expects of a file row |
+| `attachments` (GET) | `doctype`, `docname` | `{attachments: [{attachment, file_name, kind, size, sha256, file, file_url, attached_by, attached_at}]}` |
+| `read` (GET) | `attachment` | the file, read from Drive and always answered as a download |
+
+- **The pointer** (Drive Attachment): the record, the file's name, its Drive space, path and Drive id, its size
+  and SHA-256, who attached it and when. The Desk's own file row is kept and carries the address of `read`, so the
+  record's attachment list shows the file; nothing is written to the ERP's disk.
+- **Where in Drive:** one company space, "ERP records", made on first use and reached only by the store's
+  account, in the folder `<record type>/<record>/`. A file is read only through the ERP record's permission.
+- **Reading back** checks that the person may read the record, reads the file from Drive, compares its SHA-256
+  and size with the pointer and refuses a changed file (`file_changed`).
+- A file row deleted in the Desk marks the pointer removed; the file stays in Drive.
+- Not covered: a field's own file (Attach and Attach Image fields), a file attached before the record is first
+  saved, files chosen from the library or by address, and existing attachments (not migrated).
+
+### Ways a full copy can still leave (not closed by this work)
+
+- **Mail written in the webmail or the phone app's mail client.** The webmail's Files picker still attaches the
+  file itself (up to 25 MB), and nothing on the mail server refuses an attachment. The call `mail_links` is there
+  for both clients to use; using it is their screens' work.
+- **Other mails the ERP sends.** Only the Desk's mail dialog is covered. Notifications that attach a print,
+  scheduled reports by mail, payslip mails and any other code that sends mail with a file do not pass through it.
+  Frappe's setting "attach a view link" adds its own public link to a print.
+- **Files that are still on the ERP's disk** stay attached to a mail: record types not on the list, attachments
+  from before, a field's own file, a file attached before the record was first saved.
+- **By hand.** A person who may read a file can download it and attach it to any mail.
+- **Other links.** Drive's own public links, and Frappe's public files, are not switched off by this work.
+
+### Refusal codes of these calls
+
+`not_available`, `not_signed_in`, `not_allowed`, `no_access`, `not_found`, `rate_limited`, `email_invalid`,
+`recipients_needed`, `too_many_recipients`, `too_many_files`, `sensitive_bcc`, `legal_copy_not_set_up`,
+`legal_reason_needed`, `legal_note_needed`, `legal_copy_inside`, `record_type_not_listed`, `record_not_found`,
+`file_needed`, `file_too_large`, `file_not_found`, `file_changed`, `drive_unavailable`, and those of `make`.
+
 ## Requirements
 
 Modules: `erp-addon-shell`, `custom-hr` (request IDs, the owner check), `drive-store` (the Drive account, its
@@ -157,7 +244,11 @@ feature on.
 Site config (key names only; values are private):
 
 - `cloud_features.file_links`: `true` switches the feature on. Anything else, or nothing, leaves it off: the
-  calls answer `not_available`, the route and the hourly job are not registered.
+  calls answer `not_available`, the route and the hourly job are not registered. While it is off, files already
+  kept in Drive for ERP records are not read back either (they stay in Drive, with their pointers).
+- `cloud_features.erp_mail_links`: `true` (together with `file_links`) makes documents mailed from the ERP carry
+  links. Off otherwise. Switch it on before listing record types in `erp_record_types`: without it, Frappe cannot
+  attach a Drive-kept file to a mail.
 - `drive_store` (`url`, `account`, `account_id`, `token`): the photo store's Drive account, used to read the
   files. Nothing new is added to it.
 - No key of its own: the keyed hashes use the site's encryption key (`encryption_key`).
@@ -182,6 +273,12 @@ Settings (Desk, **File Link Settings**, admin; limits checked on save; every cha
 | `fetches_per_person_hour` | 120 | 10 to 2000 | files one signed-in person opens through the business system in an hour (`fetch`, `chat_file`) |
 | `chat_files_per_person_day` | 200 | 1 to 5000 | files one person sends into chat in a day (`chat_link`, `chat_upload`) |
 | `chat_upload_mb` | 25 | 1 to 500 | the largest file uploaded into chat through the business system, in MB. Above 25 the site's own `max_file_size` and the proxy's request size must allow it too |
+| `mail_recipients_max` | 20 | 1 to 100 | recipients one mail may send file links to |
+| `mail_files_max` | 10 | 1 to 50 | files one mail may carry as links |
+| `erp_mail_links_per_person_day` | 500 | 1 to 10000 | links one person sends with ERP mails in a day (counted apart from `links_per_person_day`) |
+| `erp_attachment_max_mb` | 25 | 1 to 2000 | the largest file attached to an ERP record, in MB (it passes through the server's memory) |
+| `erp_attachments_per_person_day` | 200 | 1 to 5000 | files one person attaches to ERP records in a day |
+| `erp_mail_print_as_link` | 1 | 0 to 1 | a tick box: on, the PDF of a mailed ERP document goes as a link; off, it stays attached |
 
 | Setting | Default | Limits | What it is |
 |---|---|---|---|
@@ -189,6 +286,9 @@ Settings (Desk, **File Link Settings**, admin; limits checked on save; every cha
 | `sensitive_words` | aadhaar, aadhar, pan card, passport, voter, driving licence, driving license, salary, payslip, pay slip, form 16, bank, cheque, statement | at most 100 lines of 60 characters | a file whose name or folder carries one always asks for the one-time code |
 | `notice` | "We record the date, time, network (IP) address and browser of every opening and every download of this link." | one line of at most 500 characters, no `<` or `>` | the line above the Download button |
 | `chat_refused_types` | apk, bat, cmd, com, dll, exe, hta, jar, js, lnk, msi, ps1, scr, sh, vbs | at most 100 lines of 12 characters | file endings chat does not take (programs and scripts), without the dot |
+| `erp_record_types` | empty | at most 200 existing record types, one a line | the ERP record types whose attachments are kept in Drive |
+| `company_mail_domains` | empty | at most 20 domains, one a line | our own mail domains; a recipient at any other is outside the company |
+| `legal_reasons` | empty | at most 30 lines of 140 characters | the legal reasons for a full copy by mail (the lawyer confirms them) |
 
 Fixed in code: the secret's length (256 bits), the code's length (6 digits), the user agent's cut (200
 characters), the memory a file may use on its way through (8 MB; above that a temporary file, deleted when the
@@ -207,6 +307,10 @@ The company chat space's Drive id is written into File Link Settings at its firs
   the link page also not the file's path. The bot's token goes to the chat server only.
 - A file sent in chat stays in Drive when its message is deleted and when its link ends or is withdrawn; nothing
   here deletes a file.
+- Mail and ERP records: kept are the pointers, the Full Copy Records and the files in Drive (a removed
+  attachment's file stays). A link's address is in the mail that carries it, so Frappe keeps it with the mail's
+  text. A full copy sent from the ERP is, by its nature, a copy in the mail queue and the mail archive. A file
+  written to Drive whose request then fails leaves an unused file in the ERP records space.
 
 ## Tests
 
@@ -233,6 +337,19 @@ The company chat space's Drive id is written into File Link Settings at its firs
   between two people; the message as Element Web and the phone app show it, and the address opened from the
   Desk's chat screen; Drive's preview of a chat photo; that the document worker leaves both places alone; the real
   request log (the same ID with another file); two people opening the same large file at once.
+- `tests/test_mail_erp_links.py` (the same fake Frappe and Drive; Frappe's mail and upload calls and its PDF
+  maker stood in for): one link for a mail or one for each recipient; a sensitive file always with its code and
+  never to a hidden recipient; a link or a read-back for a file or record the person may not read; a Drive-kept
+  attachment never left on an ERP mail; the document's PDF as a link or attached, by the setting; the full copy
+  and its record; an attached file in Drive with its pointer, and its read-back (changed, gone, Drive down); the
+  upload call left to Frappe unless the record type is listed; the limits; both switches; Drive's address, token
+  and the file's place in no answer, mail or log; the settings' ranges.
+- **Not tested for mail and ERP records, to prove on the test site:** a mail sent from the Desk's own dialog
+  (the arguments Frappe really sends, the links in the received mail); the PDF made in the request (time, the
+  sender's print permission, letterheads); an upload from the Desk's attachment dialog, in pieces, and what the
+  sidebar and the timeline then show (Frappe's own file row with an address under `/api/method/`, whether it
+  keeps it private, the comment's link); opening an attachment from the sidebar; deleting it; a real Drive space
+  made by the store's account and a file of 25 MB; a mail queued while Drive is down.
 - **Not tested here, to prove on the test site:** the real Drive at the pinned version (the PROPFIND properties
   `oc:fileid` and `oc:checksums`, a streamed GET with the app token); that Frappe passes a streamed answer
   through and closes the temporary file; the page in real browsers and on a phone, with a large file; the mail

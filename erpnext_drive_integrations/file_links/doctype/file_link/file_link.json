@@ -28,6 +28,9 @@
   "for_whom",
   "contact",
   "recipient_email",
+  "recipients",
+  "reference_doctype",
+  "reference_name",
   "sent_through",
   "inside_only",
   "chat_room",
@@ -104,11 +107,31 @@
    "read_only": 1
   },
   {
+   "fieldname": "recipients",
+   "fieldtype": "Small Text",
+   "label": "The mail's recipients this link is for",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reference_doctype",
+   "fieldtype": "Link",
+   "options": "DocType",
+   "label": "Sent with (record type)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reference_name",
+   "fieldtype": "Dynamic Link",
+   "options": "reference_doctype",
+   "label": "Sent with (record)",
+   "read_only": 1
+  },
+  {
    "fieldname": "sent_through",
    "fieldtype": "Select",
    "label": "Sent through",
    "read_only": 1,
-   "options": "Desk\nPhone app\nMail\nChat\nTelegram\nOther",
+   "options": "Desk\nPhone app\nMail\nERP mail\nChat\nTelegram\nOther",
    "default": "Desk"
   },
   {

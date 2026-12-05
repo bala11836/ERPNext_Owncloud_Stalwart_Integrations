@@ -29,3 +29,12 @@ def keep(doc):
     """Links and their download record are kept as the proof of what was sent; nothing deletes them."""
     if not _setup():
         frappe.throw('Links and their download record are kept; they cannot be deleted.', frappe.PermissionError)
+
+
+def pointer_write(doc):
+    """An ERP record's pointer to its file in Drive (P20) is written only by its own calls
+    (`file_links/erp_files.py`)."""
+    if doc.flags.get('file_links_service') or _setup():
+        return
+    frappe.throw('This pointer is written only when a file is attached to or taken off its record.',
+                 frappe.PermissionError)

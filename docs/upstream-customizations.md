@@ -992,6 +992,54 @@ Made against: v16.60.2 (`2df0425`).
 - **Tests:** `tests/test_file_links.py` (Frappe faked; the streamed answer itself is not exercised offline).
 - **Workaround to retire:** no.
 
+### FRAPPE-38 Our call stands in front of Frappe's upload call; a file row may point at a call (P20)
+
+- **What:** `override_whitelisted_methods` maps `upload_file` (and `frappe.handler.upload_file`) to
+  `file_links.erp_files.upload_file`. For an attachment of an existing record of a type on the admin's list
+  (`erp_record_types`, empty by default) it sets the upload form's `method` to `file_links.erp_files.attach` and
+  then calls Frappe's own `upload_file`, which still does everything (permission to write the record, pieces of a
+  large upload, the file types a person without Desk access may send) and hands the file to that method
+  (`frappe.local.uploaded_file`, `uploaded_filename`; the method is called without arguments and reads the record
+  from `frappe.form_dict`). In every other case the call is Frappe's, unchanged. `attach` writes the file to
+  Drive and inserts a File row whose `file_url` starts with `/api/method/` (Frappe's `URL_PREFIXES` counts that as
+  a remote file: nothing is written to the disk). We also listen to File `on_trash`. Why: files attached to ERP
+  records live in Drive (owner, 4 December 2026). Made against Frappe 16.60.2 (`2df0425`) on 5 December 2026;
+  not yet tried on a running site.
+- **How:** hooks only (`override_whitelisted_methods`, `doc_events`); nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/file_links/erp_files.py`, `hooks.py`, `mail_rules.py` (`READ_URL`).
+- **Upgrade:** **re-check** on the test site: attach a file to a record of a listed type from the Desk (it is in
+  Drive, the sidebar shows it, it opens, nothing new under the site's `private/files`); attach one to a record of
+  another type (Frappe's own, on disk); a large file sent in pieces; delete the attachment (the pointer is marked
+  removed). **Loud** if `upload_file` stops taking `method` or stops setting `frappe.local.uploaded_file` (the
+  upload answers `file_needed`). **Silent** if `/api/method/` leaves `URL_PREFIXES` (the File row is refused:
+  "URL must start with http"): the test above catches it.
+- **Tests:** `tests/test_mail_erp_links.py` (Frappe's upload stood in for).
+- **Workaround to retire:** no.
+
+### FRAPPE-39 Our call stands in front of Frappe's call for a mail from the Desk (P17, P20)
+
+- **What:** `override_whitelisted_methods` maps `frappe.core.doctype.communication.email.make` to
+  `file_links.erp_mail.make`. While `cloud_features.file_links` and `cloud_features.erp_mail_links` are both true
+  and the mail is to be sent, it changes three of the call's arguments and then calls Frappe's own `make`:
+  `attachments` (a file row that points at a Drive-kept file is taken out), `content` (the links and their
+  validity lines are added under the text) and `print_format` / `print_html` (emptied when the document's PDF
+  goes as a link; the PDF is then made here with `frappe.attach_print` and kept in Drive). It makes Frappe's own
+  permission check (`email` on the record) first. Three arguments of ours ask for a full copy: `legal_copy`,
+  `legal_reason`, `legal_note`; then the Drive-kept files are passed on as `{fname, fcontent}`, which Frappe
+  attaches. Otherwise the call is Frappe's, unchanged. Why: mails the ERP sends carry links, not copies (owner,
+  4 December 2026). Only this call is covered: see the list of other ways a file can leave in the module README
+  and the guide. Made against Frappe 16.60.2 (`2df0425`) on 5 December 2026; not yet tried on a running site.
+- **How:** hooks only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/file_links/erp_mail.py`, `mail_links.py`, `hooks.py`.
+- **Upgrade:** **re-check** on the test site: mail a record of a listed type with one Drive-kept attachment, one
+  file on disk and "attach document print" from the Desk's dialog; the received mail carries two links and the
+  disk file; a salary document asks for the code. Compare the signature of Frappe's `make` and of
+  `frappe.attach_print` with the arguments we read (`doctype`, `name`, `content`, `recipients`, `cc`, `bcc`,
+  `attachments`, `send_email`, `print_format`, `print_html`, `print_language`, `print_letterhead`, `letterhead`,
+  `print_style`). **Silent** if the Desk starts sending mail through another call: files then leave attached.
+- **Tests:** `tests/test_mail_erp_links.py` (Frappe's `make` and `attach_print` stood in for).
+- **Workaround to retire:** no.
+
 ## ERPNext
 
 Made against: v16.60.0 (`886ab6a`). See also FRAPPE-5, -7, -8, -18.

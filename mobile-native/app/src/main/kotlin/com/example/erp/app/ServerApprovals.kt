@@ -21,11 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Approvals
 import com.example.erp.core.Format
 import com.example.erp.core.Inbox
 import com.example.erp.core.OtherApprovals
+import com.example.erp.core.OtherDecision
 import com.example.erp.core.OtherItem
 import com.example.erp.core.OtherOpen
 import com.example.erp.core.Reply
@@ -35,6 +37,7 @@ import com.example.erp.core.Requests
 import com.example.erp.core.Said
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
+import com.example.erp.core.ThenStep
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
@@ -105,8 +108,8 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
     }
 
     /** P11 to P18: one decision with the request ID [id]. */
-    fun decide(id: String, item: OtherItem, action: String): OtherAnswer {
-        val result = saver.save(id, "Decide ${item.about?.noun?.lowercase() ?: "approval"}", OtherApprovals.DECIDE, OtherApprovals.args(item, action, id))
+    fun decide(id: String, decision: OtherDecision): OtherAnswer {
+        val result = saver.save(id, "Decide approval", OtherApprovals.DECIDE, OtherApprovals.args(decision, id))
         val refused = take(id)
         return OtherAnswer(result, refused?.get("code"), ServerAttendance.nested(refused?.get("now")) as? Map<*, *>)
     }
@@ -126,9 +129,8 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
     }
 }
 
-/** A waiting row's second line from `approvals` (title, who, how long, the amount); null when it has none there. */
-internal fun OtherList?.line(row: WaitingItem, now: LocalDateTime): String? =
-    this?.byMark?.get(row.mark)?.let { Inbox.short(it.title) + " · " + OtherApprovals.rowLine(it, now) }
+/** A waiting row's second line from `approvals` (the amount first, the title, who, how long); null when it has none there. */
+internal fun OtherList?.line(row: WaitingItem, now: LocalDateTime): String? = this?.byMark?.get(row.mark)?.let { OtherApprovals.rowLine(it, now) }
 
 /** Under the list: the other approvals' details could not all be read; each still opens and is read live. */
 @Composable
@@ -148,15 +150,19 @@ internal fun OtherListNote(rows: List<WaitingItem>, other: OtherList?) {
 internal fun ApprovalPage(
     server: ServerApprovals, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Unit)?, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
+    /** P24: My attendance, to check in; null where the person has none. P25: signing out. */
+    onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    // P24, P25: the way on after the last refusal.
+    var step by remember(row.mark) { mutableStateOf<ThenStep?>(null) }
     var readCount by remember(row.mark) { mutableIntStateOf(0) }
     var open by remember(row.mark) { mutableStateOf<OtherOpen?>(null) }
     var asking by remember(row.mark) { mutableStateOf(false) }
     val busy = asking || sending
     var trouble by remember(row.mark) { mutableStateOf<String?>(null) }
-    var said by remember(row.mark) { mutableStateOf<Pair<String, Said>?>(null) }
-    // P18: an earlier decision of this version whose answer was lost, and was not found done.
+    var said by remember(row.mark) { mutableStateOf<Pair<OtherDecision, Said>?>(null) }
+    // P18c: an earlier decision of this document whose answer was lost, and that the server never got.
     var resumed by remember(row.mark) { mutableStateOf<String?>(null) }
     // A fingerprint answer that comes after the page went sends nothing.
     val shown = remember(row.mark) { AtomicBoolean(true) }
@@ -165,23 +171,31 @@ internal fun ApprovalPage(
     BackHandler(onBack = back)
     LaunchedEffect(row.mark, readCount) {
         open = null
+        resumed = null
         val got = withContext(Dispatchers.IO) { server.open(row.doctype, row.name) }
-        // P18: a decision on this version whose answer was lost (its request ID is still kept): what became of it is
-        // asked first, with that same ID, before any button is offered again.
+        // P18c: decisions on this document whose answer was lost (their request IDs are still kept, whatever version
+        // they were made on: a decision that went through changed it): each is asked about with its own ID before any
+        // button is offered again.
         val doc = (got as? OtherOpen.Shown)?.item
-        val earlier = doc?.actions?.firstOrNull { InboxIds.has(OtherApprovals.idKey(doc, it)) }
-        if (doc != null && earlier != null) {
-            val key = OtherApprovals.idKey(doc, earlier)
-            val (status, first) = withContext(Dispatchers.IO) { server.status(InboxIds.of(key)) }
-            val accepted = first?.let { OtherApprovals.accepted(earlier, it) }
-            when {
-                accepted != null -> {
-                    InboxIds.forget(key)
-                    said = earlier to accepted
+        val kept = doc?.let { InboxIds.under(OtherApprovals.keyPrefix(it.doctype, it.name)) }.orEmpty()
+        val checks = withContext(Dispatchers.IO) {
+            kept.mapNotNull { (key, id) -> OtherApprovals.decisionOf(key)?.let { d -> Triple(key, d, server.status(id)) } }
+        }
+        val found = OtherApprovals.reopened(checks.map { it.second to it.third })
+        if (doc != null && found != null) {
+            // What the server never got goes when it is of an older version, or when another one was done.
+            for ((key, d, s) in checks) {
+                if (s.first?.state == RequestProgress.NOT_RECEIVED && (found.said?.done == true || d.version != doc.version)) InboxIds.forget(key)
+            }
+            val words = found.said
+            if (words == null) {
+                resumed = OtherApprovals.resumed(found.decision.action)
+            } else {
+                if (words.done) {
+                    InboxIds.forget(OtherApprovals.key(found.decision))
                     onDecided()
                 }
-                status?.state == RequestProgress.IN_PROGRESS -> said = earlier to Said(Requests.sentence("in_progress")!!, false, keepId = true)
-                else -> resumed = OtherApprovals.resumed(earlier)
+                said = found.decision to words
             }
         }
         open = got
@@ -190,10 +204,15 @@ internal fun ApprovalPage(
     // "I have looked" belongs to one version of one document.
     var seen by remember(row.mark, item?.version) { mutableStateOf(false) }
 
-    /** [again]: Try again after an answer that may have been done: `request_status` first, then the same request. */
-    fun decide(action: String, again: Boolean) {
+    /**
+     * [decision] as first sent; [again]: Try again after an answer that may have been done: `request_status` first,
+     * then exactly the same request with the same ID.
+     */
+    fun decide(decision: OtherDecision, again: Boolean) {
         val doc = item ?: return
-        if (busy || (!again && (OtherApprovals.notHere(doc) != null || action !in doc.actions))) return
+        // S5: what may not be decided from the app is never sent, on any path; a new decision only as the server offers.
+        if (busy || OtherApprovals.blocked(doc) != null || (!again && decision.action !in doc.actions)) return
+        val action = decision.action
         trouble = null
         asking = true
         sign(OtherApprovals.question(action, doc)) { signed, why ->
@@ -203,19 +222,20 @@ internal fun ApprovalPage(
                 trouble = why
                 return@sign
             }
-            val key = OtherApprovals.idKey(doc, action)
+            val key = OtherApprovals.key(decision)
             val id = InboxIds.of(key)
             onSending(true)
             scope.launch {
                 try {
-                    val answer = withContext(Dispatchers.IO) {
+                    val (answer, next) = withContext(Dispatchers.IO) {
                         // A done first answer stands; anything else is the same call again with the same ID (the
                         // server carries it out once, or answers its first answer).
-                        (if (again) server.firstAnswer(id)?.let { OtherApprovals.accepted(action, it) } else null)
-                            ?: server.decide(id, doc, action).let { OtherApprovals.said(action, it.result, it.code, it.now, now) }
+                        (if (again) server.firstAnswer(id)?.let { OtherApprovals.accepted(action, it) }?.let { it to null } else null)
+                            ?: server.decide(id, decision).let { OtherApprovals.said(action, it.result, it.code, it.now, now) to OtherApprovals.next(it.code) }
                     }
+                    step = next
                     if (!answer.keepId) InboxIds.forget(key)
-                    said = action to answer
+                    said = decision to answer
                     // P15: read again and asked again.
                     if (answer.lookAgain) readCount++
                     if (answer.done || answer.reread) onDecided()
@@ -226,16 +246,25 @@ internal fun ApprovalPage(
         }
     }
 
-    val web: @Composable () -> Unit = { onOpenItem?.let { OutlineButton("Open it on the web", { it(row) }) } }
+    // P26: the web is to look at the document; it decides nothing (P173), so no sentence sends anyone there to decide.
+    val web: @Composable () -> Unit = { onOpenItem?.let { OutlineButton("See the document on the web", { it(row) }) } }
+    val then: @Composable (ThenStep?) -> Unit = { next ->
+        when (next) {
+            ThenStep.CHECK_IN -> onCheckIn?.let { MainButton("Check in", it) }
+            ThenStep.SIGN_OUT -> onSignOut?.let { MainButton("Sign out", it) }
+            null -> Unit
+        }
+    }
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = back)
             Text(Approvals.heading(row), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val answer = said
             if (answer != null && !answer.second.lookAgain) {
-                val (action, words) = answer
+                val (decision, words) = answer
                 if (words.done) Notice(StatusKind.OK, words.sentence) else RefusalNotice(words.sentence)
-                if (words.keepId) MainButton("Try again", { said = null; decide(action, again = true) })
+                if (!words.done) then(step)
+                if (words.keepId) MainButton("Try again", { said = null; decide(decision, again = true) })
                 if (words.web) web()
                 OutlineButton("Back to the list", back)
                 return@Column
@@ -249,10 +278,11 @@ internal fun ApprovalPage(
                 }
                 is OtherOpen.Refused -> {
                     Notice(StatusKind.INFO, got.sentence)
+                    then(got.next)
                     if (got.web) web()
                     OutlineButton("Back to the list", back)
                 }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, sending, trouble, seen, { seen = it }, { decide(it, again = false) }, web, back)
+                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back)
             }
         }
     }
@@ -264,10 +294,10 @@ private fun Shown(
     onAction: (String) -> Unit, web: @Composable () -> Unit, back: () -> Unit,
 ) {
     changed?.let { Notice(StatusKind.WARN, it) }
-    // The sender wrote the title: one short line, no hidden characters, so it cannot pose as the amount below it.
-    Text(Inbox.short(item.title), style = MaterialTheme.typography.titleLarge, color = Look.Ink)
+    // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
     if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")
-    else OtherApprovals.amount(item)?.let { Text(it, style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
+    else OtherApprovals.amount(item)?.let { Text("Amount: $it", style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
+    Text(Inbox.short(item.title), style = MaterialTheme.typography.titleLarge, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Panel {
         item.sentBy?.shown?.let { Text("From $it", style = MaterialTheme.typography.bodyLarge) }
         item.since?.let { Text("Waiting for you since ${Format.inSentence(it, now)}", style = MaterialTheme.typography.bodyLarge) }
@@ -288,7 +318,7 @@ private fun Shown(
             web()
             SwitchRow("I have looked at everything above", "Needed before you can decide.", seen, onSeen)
             if (seen) for (action in item.actions) {
-                OutlineButton("${Inbox.short(action)} with your fingerprint", { onAction(action) }, danger = action.trim().startsWith("Reject", ignoreCase = true))
+                OutlineButton("${Inbox.short(action)} with your fingerprint", { onAction(action) }, danger = Inbox.short(action).startsWith("Reject", ignoreCase = true))
             }
         }
     }

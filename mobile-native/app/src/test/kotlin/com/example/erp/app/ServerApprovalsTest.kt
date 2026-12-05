@@ -55,6 +55,8 @@ class ServerApprovalsTest {
     private var holdFingerprint = false
     private var held: ((Boolean, String?) -> Unit)? = null
     private val opened = mutableListOf<WaitingItem>()
+    private var signOuts = 0
+    private var checkIns = 0
 
     private class Call(val method: String, val args: Map<String, String?>)
 
@@ -82,12 +84,15 @@ class ServerApprovalsTest {
     @Volatile
     private var amount: String? = "150000.00"
 
+    @Volatile
+    private var state = "Pending"
+
     /** Set: `approval`'s answer for every document. */
     @Volatile
     private var oneReply: Reply? = null
 
     private fun fields(doctype: String, about: String?) = mapOf(
-        "doctype" to doctype, "name" to "DOC-$about", "path" to "/desk/x/DOC-$about", "about" to about, "title" to "Title of $about", "state" to "Pending",
+        "doctype" to doctype, "name" to "DOC-$about", "path" to "/desk/x/DOC-$about", "about" to about, "title" to "Title of $about", "state" to state,
         "version" to version, "sent_by" to """{"user": "eng@example.com", "name": "A. Example"}""", "since" to "2026-12-02 08:00:00.000001",
         "amount" to amount.takeIf { doctype in setOf("Payment Entry", "Purchase Order", "Expense Claim") }, "currency" to "INR",
         "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
@@ -126,7 +131,19 @@ class ServerApprovalsTest {
                     { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
                     goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = {}, onOpenItem = { opened += it },
+                    onSignOut = { signOuts++ },
                 )
+            }
+        }
+    }
+
+    /** Inbox alone, as the frame draws it, with the ways to My attendance and to signing out (P173). */
+    private fun showInbox() {
+        InboxIds.clear()
+        val server = ServerInbox(reader, writer, Tracer())
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                ServerInboxScreen(server, { what, done -> signed += what; done(true, null) }, onOpenItem = { opened += it }, onCheckIn = { checkIns++ }, onSignOut = { signOuts++ })
             }
         }
     }
@@ -180,7 +197,8 @@ class ServerApprovalsTest {
         show()
         goTo = Place.INBOX
         compose.waitForIdle()
-        waitFor("Title of payment · From A. Example")
+        // The amount first in each row; then the title.
+        waitFor("₹1,50,000.00 · Title of payment · From A. Example")
         assertEquals(2, compose.onAllNodesWithText("₹1,50,000.00", substring = true).fetchSemanticsNodes().size)
         shown("Payment to approve")
         shown("Purchase to approve")
@@ -248,9 +266,11 @@ class ServerApprovalsTest {
         // An answer that names a kind the app does not know: the web, never a guess.
         oneReply = Reply.Answer(200, fields = fields("Journal Entry", "loan"))
         jump()
-        waitFor("Open this on the web for now.")
+        waitFor("This cannot be decided in the app yet.")
         absent("with your fingerprint")
-        tap("Open it on the web")
+        // P26: the web is only to look at it (it decides nothing, P173).
+        absent("decide it on the web")
+        tap("See the document on the web")
         assertEquals("DOC-payment", opened.single().name)
     }
 
@@ -261,7 +281,7 @@ class ServerApprovalsTest {
         shown("Amount hidden from you")
         absent("₹")
         absent("0.00")
-        shown("The amount is hidden from you, so it cannot be decided in the app.")
+        shown("The amount is hidden from you, so this cannot be decided in the app.")
         absent("with your fingerprint")
     }
 
@@ -287,6 +307,8 @@ class ServerApprovalsTest {
         waitFor("Cement 50 bags")
         // One short line, the hidden character gone: it reads as the title it is, under it the real amount.
         shown("Cement 50 bags ₹4,500.00")
+        // The real amount is named, and stands above the title.
+        shown("Amount: ₹1,50,000.00")
         assertEquals(1, compose.onAllNodesWithText("Cement 50 bags ₹4,500.00").fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\n", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("\u202E", substring = true).fetchSemanticsNodes().size)
@@ -311,6 +333,7 @@ class ServerApprovalsTest {
         held!!(true, null)
         compose.waitForIdle()
         assertEquals("nothing is sent for a page no longer shown", 0, sent.size)
+        absent("Sending your decision")
         shown("Title of purchase")
     }
 
@@ -333,17 +356,59 @@ class ServerApprovalsTest {
     fun p18_aReopenedDocumentWithALostAnswerAsksFirstAndTheDoneOneIsNotSentAgain() {
         answers += Reply.NoConnection("timeout", sent = true)
         statuses += Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done", "keep_days" to "90",
-            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Approved"}}]"""))
+            "found" to """[{"what": "call", "method": "approval_decide", "answer": {"code": "done", "state": "Pending level 2"}}]"""))
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        // B1: the decision went through: the document has a new version, and (two levels, both roles) it waits again.
+        version = "2026-12-01 09:30:00.000009"
+        state = "Pending level 2"
+        tap("Back to the list")
+        waitFor("Waiting for me")
+        tap("Payment to approve")
+        waitFor("Done: Approve. It is now “Pending level 2”.")
+        assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
+        assertEquals("nothing is sent again", 1, sent.size)
+        absent("with your fingerprint")
+        absent("did not reach the server")
+    }
+
+    @Test
+    fun p18c_aReopenedDocumentThatCouldNotBeCheckedIsTriedAgainWithTheSameRequest() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += Reply.Answer(500)
         openItem()
         approve()
         waitFor(NO_ANSWER)
         tap("Back to the list")
         waitFor("Waiting for me")
         tap("Payment to approve")
-        waitFor("Done: Approve. It is now “Approved”.")
-        assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
-        assertEquals("nothing is sent again", 1, sent.size)
+        waitFor(OtherApprovals.CHECK_FAILED)
+        absent("did not reach the server")
         absent("with your fingerprint")
+        tap("Try again")
+        waitSent(2)
+        waitFor("Done: Approve.")
+        assertEquals("exactly the request first sent, with its ID", sent[0].args, sent[1].args)
+        assertEquals(2, read.count { it.method == Requests.STATUS })
+    }
+
+    @Test
+    fun s5_aTryAgainIsNotSentForADocumentThatMayNoLongerBeDecidedHere() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        statuses += Reply.Answer(500)
+        openItem()
+        approve()
+        waitFor(NO_ANSWER)
+        tap("Back to the list")
+        // Read again, its amount is now hidden from the person.
+        amount = null
+        tap("Payment to approve")
+        waitFor(OtherApprovals.CHECK_FAILED)
+        tap("Try again")
+        waitFor("The amount is hidden from you")
+        assertEquals(1, sent.size)
+        assertEquals("no fingerprint is asked for what cannot go", 1, signed.size)
     }
 
     @Test
@@ -361,6 +426,48 @@ class ServerApprovalsTest {
         waitSent(2)
         waitFor("Done: Approve.")
         assertEquals(sent[0].args, sent[1].args)
+    }
+
+    @Test
+    fun p24_noCheckInSaysCheckInFirstAndLeadsToIt() {
+        answers += Reply.Answer(403, "Check in first.", mapOf("code" to "no_check_in"))
+        showInbox()
+        tap("Payment to approve")
+        waitFor("Title of payment")
+        approve()
+        waitFor("Check in first: a decision needs today's check-in.")
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        tap("Check in")
+        assertEquals(1, checkIns)
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun p23_phoneOnlySaysThisIsNotTheKeyPhone() {
+        answers += Reply.Answer(403, "Only on the key phone.", mapOf("code" to "phone_only"))
+        openItem()
+        approve()
+        waitFor(OtherApprovals.PHONE_ONLY)
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        absent("Sign out")
+    }
+
+    @Test
+    fun p25_awayTodayAndASuspendedKeyLeadToSigningOut() {
+        answers += Reply.Answer(403, "Away today.", mapOf("code" to "away_today"))
+        openItem()
+        approve()
+        waitFor(OtherApprovals.AWAY_TODAY)
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        tap("Sign out")
+        assertEquals(1, signOuts)
+        // A reading refused because the key is suspended: the same way out.
+        tap("Back to the list")
+        oneReply = Reply.Answer(403, fields = mapOf("code" to "key_suspended"))
+        tap("Payment to approve")
+        waitFor(OtherApprovals.KEY_SUSPENDED)
+        tap("Sign out")
+        assertEquals(2, signOuts)
     }
 
     @Test
@@ -475,6 +582,6 @@ class ServerApprovalsTest {
         oneReply = Reply.Answer(417, fields = mapOf("code" to "own_screen"))
         tap("Back to the list")
         tap("Payment to approve")
-        waitFor("This is decided in its own screen. Open this on the web for now.")
+        waitFor("This is decided in its own screen, not here.")
     }
 }

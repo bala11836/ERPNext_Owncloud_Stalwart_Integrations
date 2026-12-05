@@ -99,8 +99,18 @@ object Inbox {
     const val MAX_REASON = 500
     private const val MAX_TITLE = 80
 
-    /** Control characters and the invisible ones that change the direction of text. */
-    private val UNSEEN = Regex("[\\p{Cc}\\p{Cf}]")
+    /**
+     * What cannot be seen, or looks blank: control and format characters (also those that turn text around), every
+     * kind of space and line break, the Hangul and Braille blanks, the combining grapheme joiner and the variation
+     * selectors. Plain steps on code points, no regular expression (PC and phone differ, E20).
+     */
+    private val BLANK_LOOKING = setOf(0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x034F)
+
+    private fun unseen(cp: Int): Boolean = when (Character.getType(cp)) {
+        Character.CONTROL.toInt(), Character.FORMAT.toInt(), Character.SPACE_SEPARATOR.toInt(), Character.LINE_SEPARATOR.toInt(),
+        Character.PARAGRAPH_SEPARATOR.toInt() -> true
+        else -> Character.isWhitespace(cp) || cp in BLANK_LOOKING || cp in 0xFE00..0xFE0F || cp in 0xE0100..0xE01EF
+    }
 
 
     private fun dueNow(item: Item, now: LocalDateTime) = item.deadline != null && !item.deadline.toLocalDate().isAfter(now.toLocalDate())
@@ -151,7 +161,25 @@ object Inbox {
         (if (decision == Decision.APPROVED) "Approve" else "Reject") + amount(item)?.let { " $it" }.orEmpty() + ": " + short(item.title)
 
     /** A text someone else wrote, made safe for the fingerprint question: one short line, no invisible characters. */
-    fun short(text: String): String = Mails.oneLine(text.replace(UNSEEN, " ")).take(MAX_TITLE)
+    fun short(text: String): String {
+        val out = StringBuilder()
+        var gap = false
+        var i = 0
+        while (i < text.length) {
+            val cp = text.codePointAt(i)
+            i += Character.charCount(cp)
+            if (unseen(cp)) {
+                gap = true
+                continue
+            }
+            if (gap && out.isNotEmpty()) out.append(' ')
+            gap = false
+            out.appendCodePoint(cp)
+        }
+        // Cut at a whole character: never half of a pair that makes one.
+        if (out.length <= MAX_TITLE) return out.toString()
+        return out.substring(0, if (Character.isHighSurrogate(out[MAX_TITLE - 1])) MAX_TITLE - 1 else MAX_TITLE)
+    }
 
     fun rowLine(item: Item, now: LocalDateTime): String =
         listOfNotNull("From ${item.from}", "waiting ${Format.waiting(item.waitingSince, now)}", amount(item)).joinToString(" · ")

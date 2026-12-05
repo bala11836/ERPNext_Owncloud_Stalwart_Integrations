@@ -83,7 +83,7 @@ class OtherApprovalsTest {
         for (code in listOf(null, "loan", "attendance")) {
             val shown = item("about" to code, "doctype" to "Journal Entry", "amount" to null)
             assertFalse(OtherApprovals.known(shown))
-            assertEquals("Open this on the web for now.", OtherApprovals.notHere(shown))
+            assertEquals("This cannot be decided in the app yet.", OtherApprovals.notHere(shown))
             assertEquals(code, shown.aboutCode)
         }
     }
@@ -96,7 +96,9 @@ class OtherApprovalsTest {
         assertEquals("₹0.10", OtherApprovals.amount(item("amount" to "0.10")))
         assertEquals("₹1,50,000.00", OtherApprovals.amount(item("currency" to null)))
         assertEquals("USD 1,250.00", OtherApprovals.amount(item("amount" to "1250", "currency" to "USD")))
-        assertEquals("From A. Example · waiting 2 h · ₹1,50,000.00", OtherApprovals.rowLine(item(), now))
+        // The amount first: a title cannot push it away or pose as it.
+        assertEquals("₹1,50,000.00 · Cement supplier · From A. Example · waiting 2 h", OtherApprovals.rowLine(item(), now))
+        assertEquals("₹1,50,000.00 · Cement 50 bags ₹4,500.00 · From A. Example · waiting 2 h", OtherApprovals.rowLine(item("title" to "Cement 50 bags\n\n\u3164\n₹4,500.00"), now))
     }
 
     @Test
@@ -107,7 +109,7 @@ class OtherApprovalsTest {
             assertNull(OtherApprovals.amount(hidden))
             assertEquals("Amount hidden from you", OtherApprovals.amountLine(hidden))
             assertFalse(OtherApprovals.rowLine(hidden, now).contains("₹"))
-            assertEquals("The amount is hidden from you, so it cannot be decided in the app. Open this on the web for now.", OtherApprovals.notHere(hidden))
+            assertEquals("The amount is hidden from you, so this cannot be decided in the app.", OtherApprovals.notHere(hidden))
         }
         // Payment and petty cash are money whatever the document type (fail closed): an unknown type too.
         for (about in listOf("payment", "petty_cash")) {
@@ -116,7 +118,8 @@ class OtherApprovalsTest {
             assertEquals("Amount hidden from you", OtherApprovals.amountLine(other))
             assertTrue(OtherApprovals.notHere(other)!!.startsWith("The amount is hidden from you"))
         }
-        // A purchase may be a Material Request, which has no amount: nothing is said hidden.
+        // A purchase is money too, whatever its type, but a Material Request, which has no amount: nothing is said hidden.
+        assertTrue(OtherApprovals.amountHidden(item("doctype" to "Some New Order", "about" to "purchase", "amount" to null)))
         assertFalse(OtherApprovals.amountHidden(item("doctype" to "Material Request", "about" to "purchase", "amount" to null)))
         // A type without an amount (leave, a material request) shows none, and says nothing is hidden.
         val leave = item("doctype" to "Leave Application", "about" to "leave", "amount" to null, "currency" to null)
@@ -138,7 +141,7 @@ class OtherApprovalsTest {
     @Test
     fun p8_ownOrNoActionsGivesNoButton() {
         assertEquals("You sent this. Someone else must decide it.", OtherApprovals.notHere(item("own" to true, "actions" to emptyList<String>())))
-        assertEquals("You cannot decide this one now. Open it on the web if you think you should.", OtherApprovals.notHere(item("actions" to emptyList<String>())))
+        assertEquals("You cannot decide this one now. If you think you should, ask your admin.", OtherApprovals.notHere(item("actions" to emptyList<String>())))
         assertNull(OtherApprovals.notHere(item()))
         assertTrue(item("own" to "true").own)
     }
@@ -149,6 +152,25 @@ class OtherApprovalsTest {
             assertNull(pair.toString(), OtherApprovals.item(raw("actions" to pair)))
         }
         assertNotNull(OtherApprovals.item(raw("actions" to listOf("Approve", "Approve partly"))))
+    }
+
+    @Test
+    fun p8c_aControlCharacterInWhatIsSentBackMakesTheItemUnreadable() {
+        for (bad in listOf(raw("actions" to listOf("Approve\u0000x")), raw("name" to "ACC\nPAY"), raw("version" to "v\u00001"), raw("state" to "Pend\ting"), raw("doctype" to "Pay\rEntry"))) {
+            assertNull(bad.toString(), OtherApprovals.item(bad))
+        }
+    }
+
+    @Test
+    fun theSendersTextIsOneShortLineOfWhatCanBeSeen() {
+        // Every kind of space and blank-looking character is one space; hidden ones go; a cut never splits a character.
+        assertEquals("a b c d e f g", Inbox.short("a\u3000b\u00A0c\u2800d\u115F\u1160e\uFFA0\u034Ff\u200Bg"))
+        assertEquals("P a y", Inbox.short("P\uFE0Fa\u202Ey\u2066"))
+        assertEquals("x", Inbox.short("x\uDB40\uDD00"))
+        val cut = Inbox.short("a".repeat(79) + "\uD83D\uDE00" + "b")
+        assertEquals("a".repeat(79), cut)
+        assertFalse(Character.isHighSurrogate(cut.last()))
+        assertEquals("😀" + "b".repeat(78), Inbox.short("😀" + "b".repeat(100)))
     }
 
     @Test
@@ -172,6 +194,15 @@ class OtherApprovalsTest {
             OtherApprovals.args(item(), "Approve", id),
         )
         assertFalse(OtherApprovals.args(item("state" to null), "Approve", id).containsKey("state"))
+        // What is sent is kept in its key and found again whatever the version (P18c).
+        val d = OtherApprovals.decision(item(), "Approve")
+        assertEquals(d, OtherApprovals.decisionOf(OtherApprovals.key(d)))
+        assertEquals(d.copy(state = null), OtherApprovals.decisionOf(OtherApprovals.key(d.copy(state = null))))
+        assertEquals(OtherApprovals.args(item(), "Approve", id), OtherApprovals.args(OtherApprovals.decisionOf(OtherApprovals.key(d))!!, id))
+        assertTrue(OtherApprovals.key(d).startsWith(OtherApprovals.keyPrefix("Payment Entry", "ACC-PAY-0001")))
+        assertTrue(OtherApprovals.key(d.copy(version = "v9")).startsWith(OtherApprovals.keyPrefix("Payment Entry", "ACC-PAY-0001")))
+        assertFalse(OtherApprovals.key(d).startsWith(OtherApprovals.keyPrefix("Payment Entry", "ACC-PAY-000")))
+        assertNull(OtherApprovals.decisionOf("hr:FAE-1"))
         // One ID per document, version and action.
         assertEquals(OtherApprovals.idKey(item(), "Approve"), OtherApprovals.idKey(item(), "Approve"))
         assertTrue(OtherApprovals.idKey(item(), "Approve") != OtherApprovals.idKey(item(), "Reject"))
@@ -232,8 +263,8 @@ class OtherApprovalsTest {
         val expected = mapOf(
             "own_document" to "This is your own document. Someone else must decide it. Nothing was decided.",
             "not_allowed" to "You may not take this action on it now. Nothing was decided.",
-            "not_through_workflow" to "This can only be moved through its approval steps. Nothing was decided. Open this on the web for now.",
-            "own_screen" to "This is decided in its own screen. Nothing was decided. Open this on the web for now.",
+            "not_through_workflow" to "This can only be moved through its approval steps. Nothing was decided.",
+            "own_screen" to "This is decided in its own screen, not here. Nothing was decided.",
             "no_workflow" to "This has no approval steps any more. Nothing was decided.",
             "not_found" to "This could not be found. It may be gone. Nothing was decided.",
             "action_missing" to "This copy of the app sent the decision without what the server needs. Nothing was decided. Update the app.",
@@ -276,12 +307,37 @@ class OtherApprovalsTest {
 
     @Test
     fun p18b_signedOutSaysSignInAgainWithoutTryAgain() {
-        val words = "You are signed out. Sign in again; nothing was saved."
-        val said = OtherApprovals.said("Approve", result(Outcome.NOT_SIGNED_IN, words), null, null, now)
-        assertEquals(words, said.sentence)
+        // One wording, for a decision and for reading an item.
+        val said = OtherApprovals.said("Approve", result(Outcome.NOT_SIGNED_IN, "You are signed out. Sign in again; nothing was saved."), null, null, now)
+        assertEquals(OtherApprovals.SIGNED_OUT, said.sentence)
         assertFalse(said.keepId)
         assertFalse(said.done)
         for (status in listOf(401, 302, 303)) assertEquals(OtherOpen.Refused(OtherApprovals.SIGNED_OUT, web = false), OtherApprovals.refusal(status, null))
+    }
+
+    @Test
+    fun p18c_aReopenedDocumentAsksAboutEveryKeptDecision() {
+        val approve = OtherApprovals.decision(item(), "Approve")
+        val reject = OtherApprovals.decision(item(), "Reject")
+        val none = RequestStatus(false, RequestProgress.NOT_RECEIVED, 90) to null
+        val running = RequestStatus(true, RequestProgress.IN_PROGRESS, 90) to null
+        val doneIt = RequestStatus(true, RequestProgress.DONE, 90) to mapOf("code" to "done", "state" to "Approved")
+        assertNull(OtherApprovals.reopened(emptyList()))
+        // Done wins, and names the action that went through (not the first kept).
+        val found = OtherApprovals.reopened(listOf(reject to none, approve to doneIt))!!
+        assertEquals(approve, found.decision)
+        assertEquals("Done: Approve. It is now “Approved”.", found.said!!.sentence)
+        assertEquals(Requests.sentence("in_progress"), OtherApprovals.reopened(listOf(reject to none, approve to running))!!.said!!.sentence)
+        // Could not be checked: never "did not reach the server"; Try again on the same ID.
+        for (unknown in listOf(null to null, RequestStatus(true, RequestProgress.DONE, 90) to null)) {
+            val r = OtherApprovals.reopened(listOf(approve to unknown))!!
+            assertEquals(OtherApprovals.CHECK_FAILED, r.said!!.sentence)
+            assertTrue(r.said!!.keepId)
+        }
+        // Never received: decide again.
+        val never = OtherApprovals.reopened(listOf(approve to none))!!
+        assertNull(never.said)
+        assertEquals(approve, never.decision)
     }
 
     private val done = RequestStatus(true, RequestProgress.DONE, 90)
@@ -308,12 +364,41 @@ class OtherApprovalsTest {
 
     @Test
     fun p21_anItemTheServerWillNotShow() {
-        assertEquals(OtherOpen.Refused("This is decided in its own screen. Open this on the web for now.", web = true), OtherApprovals.refusal(417, "own_screen"))
-        assertEquals(OtherOpen.Refused("This has no approval steps now. Open this on the web for now.", web = true), OtherApprovals.refusal(417, "no_workflow"))
+        assertEquals(OtherOpen.Refused("This is decided in its own screen, not here.", web = true), OtherApprovals.refusal(417, "own_screen"))
+        assertEquals(OtherOpen.Refused("This has no approval steps now. This cannot be decided in the app yet.", web = true), OtherApprovals.refusal(417, "no_workflow"))
         for ((status, code) in listOf(403 to "not_allowed", 417 to "not_found", 403 to null, 404 to null)) {
             assertEquals(OtherOpen.Refused("You may not open this, or it no longer waits. It may be decided already.", web = false), OtherApprovals.refusal(status, code))
         }
         assertEquals(OtherOpen.Unreadable(OtherApprovals.UNREADABLE), OtherApprovals.refusal(500, null))
+    }
+
+    @Test
+    fun p23_p26_decisionsAreTheKeyPhonesOnADayWithACheckIn() {
+        fun said(code: String) = OtherApprovals.said("Approve", result(Outcome.NOT_ALLOWED, "x"), code, null, now)
+        // P23: not this phone; nothing to try again.
+        for (code in listOf("phone_only", "apple_pay_limit")) {
+            assertTrue(code, said(code).sentence.contains("phone that holds your key"))
+            assertFalse(said(code).keepId)
+            assertNull(OtherApprovals.next(code))
+        }
+        assertEquals(OtherApprovals.PHONE_ONLY, said("phone_only").sentence)
+        // P24: check in first, with the way to it.
+        assertEquals("Check in first: a decision needs today's check-in. Nothing was decided.", said("no_check_in").sentence)
+        assertEquals(ThenStep.CHECK_IN, OtherApprovals.next("no_check_in"))
+        // P25: the sessions end: said, and signing out, for a decision and for a reading.
+        assertEquals(OtherApprovals.AWAY_TODAY, said("away_today").sentence)
+        assertEquals(OtherApprovals.KEY_SUSPENDED, said("key_suspended").sentence)
+        for (code in listOf("away_today", "key_suspended")) {
+            assertEquals(ThenStep.SIGN_OUT, OtherApprovals.next(code))
+            assertFalse(said(code).keepId)
+            assertEquals(ThenStep.SIGN_OUT, (OtherApprovals.refusal(403, code) as OtherOpen.Refused).next)
+        }
+        assertNull(OtherApprovals.next("refused"))
+        // P26: no sentence sends anyone to the web to decide.
+        val sentences = listOf("own_screen", "not_through_workflow", "no_workflow", "refused", "phone_only").map { said(it).sentence } +
+            listOf(item("about" to null), item("amount" to null), item("actions" to emptyList<String>())).mapNotNull(OtherApprovals::notHere) +
+            listOf(OtherApprovals.refusal(417, "own_screen"), OtherApprovals.refusal(417, "no_workflow")).map { (it as OtherOpen.Refused).sentence }
+        for (s in sentences) assertFalse(s, s.contains("on the web"))
     }
 
     @Test

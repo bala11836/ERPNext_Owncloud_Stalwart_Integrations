@@ -680,12 +680,12 @@ class MobileNativeTests(unittest.TestCase):
     def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
         # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).
         screen = (KOTLIN / 'ServerApprovals.kt').read_text(encoding='utf-8')
-        decide = screen.split('fun decide(action: String, again: Boolean) {')[1].split('\n    }\n')[0]
+        decide = screen.split('fun decide(decision: OtherDecision, again: Boolean) {')[1].split('\n    }\n')[0]
         ask = 'sign(OtherApprovals.question(action, doc))'
         # Nothing goes before the fingerprint matched, and only an action the server gave this person.
-        self.assertLess(decide.index('OtherApprovals.notHere(doc) != null || action !in doc.actions'), decide.index(ask))
+        self.assertLess(decide.index('OtherApprovals.blocked(doc) != null || (!again && decision.action !in doc.actions)'), decide.index(ask))
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
-        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, doc, action)'))
+        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, decision)'))
         self.assertEqual(screen.count('server.decide('), 1)
         self.assertEqual(screen.count('sign('), 1)
         # One request ID per decision, kept for Try again; a lost answer asks request_status first.
@@ -700,7 +700,9 @@ class MobileNativeTests(unittest.TestCase):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OtherApprovals.kt').read_text(encoding='utf-8')
         self.assertIn('map.text("amount")?.let(Money::parse)', rules)
         self.assertNotRegex(rules, r'toDouble|toFloat|runCatching|getOrDefault')
-        self.assertIn('const val WEB = "Open this on the web for now."', rules)
+        # P173: the web decides nothing, so no sentence of a decision sends anyone there.
+        self.assertIn('const val WEB = "This cannot be decided in the app yet."', rules)
+        self.assertNotRegex(rules, r'(?i)decide (it |this )?on the web|on the web for now')
 
     def test_an_alert_shows_only_the_apps_own_words_and_decides_nothing(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')

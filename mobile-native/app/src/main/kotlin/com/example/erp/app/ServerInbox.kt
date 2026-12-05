@@ -101,9 +101,9 @@ internal object InboxIds {
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
 
-    /** Whether a decision under [key] is still unanswered for good (a lost answer, busy, still running). */
+    /** The decisions kept under keys starting with [prefix] (key, request ID): still unanswered for good. */
     @Synchronized
-    fun has(key: String): Boolean = key in ids
+    fun under(prefix: String): List<Pair<String, String>> = ids.filterKeys { it.startsWith(prefix) }.toList()
 
     @Synchronized
     fun forget(key: String) {
@@ -134,6 +134,8 @@ fun ServerInboxScreen(
     onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
     /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
     hrConfirms: Boolean = false,
+    /** P173 (other approvals): My attendance to check in, and signing out. */
+    onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
@@ -181,7 +183,7 @@ fun ServerInboxScreen(
     }
     val item = open
     if (item != null) {
-        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut)
         else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
         return
     }

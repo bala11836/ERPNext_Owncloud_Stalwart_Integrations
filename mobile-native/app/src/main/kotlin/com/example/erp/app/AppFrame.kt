@@ -194,6 +194,8 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
     DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),
+    /** P184: listed only while someone is signed in (the server's part); the person's number is never typed or shown. */
+    NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_trace, Group.APP, screen = Screen.TRACE),
 
     /** The open-source licences and notices of everything in the app, word for word (Apache-2.0 4(d), BSD clause 2). */
@@ -277,6 +279,8 @@ class FrameState(
     val presence: ServerPresence? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val tasks: Pair<ServerTasks, String>? = null,
+    /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
+    val numberCheck: ServerNumberCheck? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
     /** Face work (core `Access.faceWork`: supervisors, engineers, who registers; never a PM): marking the team by face. */
@@ -357,7 +361,7 @@ fun AppFrame(
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
-            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null)
+            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.NUMBER || state.numberCheck != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -735,6 +739,10 @@ private fun MoreScreen(
         state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
     }
+    if (tool == Tool.NUMBER) {
+        state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.ATTENDANCE) {
         val server = state.attendance
         if (server != null) ServerAttendanceScreen(server, sign, onLeave = { onTool(null) }, settings = settings)
@@ -765,7 +773,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.NUMBER, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

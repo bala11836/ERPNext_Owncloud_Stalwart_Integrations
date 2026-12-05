@@ -81,6 +81,7 @@ class Site:
         self.roles, self.readable = roles or {}, set(readable)
         self.records, self.jobs, self.pushes, self.signals, self.mails, self.notices, self.queries = {}, [], [], [], [], [], 0
         self.sequences = []  # S5: the seqs each push and removal was given, beside the tuples above
+        self.locked_reads, self.during_push = 0, None  # N28: what happens while an alert is on its way
         fake.conf, fake.session.user = {}, 'actor@x'
         fake.utils = types.SimpleNamespace(now_datetime=lambda: self.now, escape_html=lambda s: s.replace('<', '&lt;'),
                                            get_url_to_form=lambda d, n: f'https://erp.example/desk/{d}/{n}')
@@ -102,6 +103,9 @@ class Site:
         if reached:
             self.pushes.append((reached, kind, about, marks, extra))
             self.sequences.append(('push', kind, seqs))
+        if self.during_push:
+            hook, self.during_push = self.during_push, None
+            hook()
         return len(reached)
 
     def signal(self, users, kind, about=None, marks=None, extra=None, include_actor=False, seqs=None):
@@ -127,8 +131,9 @@ class Site:
             return filters['user'] in self.phones
         return filters in self.documents.get(doctype, {})
 
-    def get_value(self, doctype, name, fields, as_dict=False):
+    def get_value(self, doctype, name, fields, as_dict=False, for_update=False):
         if doctype == RECORD:
+            self.locked_reads += bool(for_update)
             return self.records.get(name)
         if doctype == 'User':
             return name['name'] if isinstance(name, dict) else 1
@@ -434,6 +439,26 @@ class Decided(unittest.TestCase):
                          'phones only, the deciding person included; a kind and each phone\'s own mark, nothing else')
         self.assertEqual(site.pushes[0][3]['pm@x'], marks['pm@x'], 'the mark the alert carried removes it')
         self.assertNotEqual(marks['pm@x'], marks['actor@x'], 'two people waiting for one thing cannot be linked')
+
+    def test_a_thing_decided_while_its_alert_was_on_its_way_is_removed_from_the_phone(self):
+        site = Site(phones={'pm@x'})
+        made = service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.jobs = []
+        site.during_push = lambda: service.resolve('Purchase Order', 'PO-1', 'Approved')
+        service.deliver(made)
+        self.assertEqual(len(site.pushes), 1)
+        own = {'pm@x': mark('pm@x', 'Purchase Order', 'PO-1')}
+        self.assertEqual(site.signals, [(['pm@x'], 'remove', own, True)],
+                         'the closing saw no channel yet and sent nothing; the sending job removes it')
+        self.assertEqual(site.sequences[-1][2], site.sequences[0][2], 'with the alert\'s own sequence')
+        self.assertEqual(site.locked_reads, 1, 'read as it is now, not as this job first saw it')
+
+    def test_an_alert_whose_thing_still_waits_is_not_removed(self):
+        site = Site(phones={'pm@x'})
+        made = service.notify(['pm@x'], rules.DECIDE, 'Purchase Order', 'PO-1', reason='approval', state='Pending')
+        site.jobs = []
+        service.deliver(made)
+        self.assertEqual((len(site.pushes), site.signals), (1, []))
 
     def test_records_of_the_current_state_stay(self):
         site = Site(phones={'pm@x', 'dir@x'})

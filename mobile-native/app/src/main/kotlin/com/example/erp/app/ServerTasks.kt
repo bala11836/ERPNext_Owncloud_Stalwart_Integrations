@@ -184,7 +184,11 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 },
                 add = { task, done ->
                     scope.launch {
-                        val answer = withContext(Dispatchers.IO) { server.add(task, names) }
+                        val answer = withContext(Dispatchers.IO) {
+                            // Set until the call itself ends, also when the place was left and its answer will never be read.
+                            ServerTaskDraft.inFlight = true
+                            try { server.add(task, names) } finally { ServerTaskDraft.inFlight = false }
+                        }
                         done(answer)
                         if (answer is TaskResult.Saved) version++
                     }

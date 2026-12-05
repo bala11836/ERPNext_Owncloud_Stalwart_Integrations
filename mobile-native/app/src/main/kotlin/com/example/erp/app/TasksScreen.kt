@@ -84,6 +84,9 @@ class TaskDraft(private val newId: () -> String = { UUID.randomUUID().toString()
     var requestId by mutableStateOf(newId())
         private set
 
+    /** A send of it is still running (its answer may never be read): Discard waits, as the server may be adding it now. */
+    var inFlight by mutableStateOf(false)
+
     fun lost(sent: NewTask, sentence: String) {
         unanswered = sent
         why = sentence
@@ -235,7 +238,8 @@ fun TasksScreen(
             gap.mark()
             sending = true
             // Locked as sent before it leaves: leaving the place ends the screen's work with it, and the answer is then
-            // never read. The task comes back locked, so only the same content with the same ID can follow.
+            // never read. Back in the place, the task comes back locked, so only the same content with the same ID can
+            // follow. The lock is in memory only: after a crash or kill, retyping it makes a second task (cleanup 2.69).
             draft.lost(new, NO_ANSWER)
             actions.add(new) { answer ->
                 sending = false
@@ -279,7 +283,7 @@ fun TasksScreen(
             BackHandler(onBack = toList)
             val unanswered = draft.unanswered
             if (unanswered != null) {
-                UnansweredPage(unanswered, draft.why ?: NO_ANSWER, me, names, online, trouble, signs(forMe(unanswered)), busy, sending, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { if (!sending) { draft.done(); toList() } })
+                UnansweredPage(unanswered, draft.why ?: NO_ANSWER, me, names, online, trouble, signs(forMe(unanswered)), busy, sending, onBack = toList, onRetry = { add(unanswered, again = true) }, onDiscard = { if (!sending && !draft.inFlight) { draft.done(); toList() } })
             } else {
                 AddPage(me, people, names, today, online, draft, trouble, busy, sending, signs = { signs(forMe(it)) }, onBack = toList) { add(it) }
             }

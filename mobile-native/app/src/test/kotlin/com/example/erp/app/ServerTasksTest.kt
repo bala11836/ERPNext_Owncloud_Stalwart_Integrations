@@ -327,13 +327,19 @@ class ServerTasksTest {
         // The place is gone (and its work with it) before the answer comes.
         compose.waitForIdle()
         absent("Sending. Wait for the answer.")
-        release.countDown()
-        compose.waitForIdle()
+        assertTrue("locked before the answer", ServerTaskDraft.unanswered != null)
         tap("Tasks")
         tap("New task")
         shown(NO_ANSWER)
         assertEquals("nothing to type in", 0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
         absent("Add with your fingerprint")
+        // The first request is still on its way: Discard waits.
+        tap("Discard")
+        compose.waitForIdle()
+        assertTrue("not discarded while on its way", ServerTaskDraft.unanswered != null)
+        shown(NO_ANSWER)
+        release.countDown()
+        compose.waitUntil(WAIT_MS) { !ServerTaskDraft.inFlight }
         pastTheGap()
         tap("Try again with your fingerprint")
         shown("Added. It is in the list of Worker A.")

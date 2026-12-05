@@ -1936,7 +1936,7 @@ Made against: 3.4.2.
     challenge (proxy flags from `tools/coolify_proxy_tls_resolver.py`; it shares the
     ACME storage), so their port-80 challenges keep reaching the test host.
   - **Relies on:** Traefik skips any name that a loaded certificate covers, without
-    checking its expiry date (`getUncheckedDomains` in 3.7.20). So no copied
+    checking its expiry date (`getUncheckedDomains` in 3.7.20, unchanged in 3.8.0). So no copied
     certificate may be loaded for these names. The challenge handler answers only its
     own tokens.
   - The manual live item, removing the copied wildcard from production, is in the

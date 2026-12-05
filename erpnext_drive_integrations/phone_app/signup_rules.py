@@ -143,6 +143,10 @@ SETTINGS = (
      'low': 3, 'high': 10, 'owner_only': True},
     {'key': 'number_check_inbound_per_sender_hour', 'label': 'Number check: messages read from one sender in an hour',
      'default': 10, 'low': 3, 'high': 60},
+    #   number_check_receiver_beat_minutes: how often the receiver phone checks in; the admin is alerted after three
+    #   missed check-ins (15 minutes at the default: a short loss of signal is not an alert).
+    {'key': 'number_check_receiver_beat_minutes', 'label': 'Number check: minutes between the receiver phone\'s check-ins',
+     'default': 5, 'low': 1, 'high': 30},
 )
 # The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
 # how many check codes may be guessed, and the re-key's face line, head turn and face tries.

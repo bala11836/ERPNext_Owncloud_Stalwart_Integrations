@@ -2020,8 +2020,27 @@ Answers `code` `done`, `check`, `user`, `state` `matched`, `how` `in_person`.
 | `already_verified` | the number on record is verified already |
 | `reason_needed` | no reason, or one too short or too long |
 
-The receiving device's own call (`phone_app.number_check.number_check_inbound`) is not a call of the app: see the
-module README.
+### `number_check_receive` and `number_check_receiver_beat` (POST): the receiver phone
+
+For one phone only (owner, 5 December 2026): the company phone that holds the receiving SIM, with the app signed
+in as an account with the role **SMS Receiver**. The app shows its receiver mode only to an account with that
+role. Both calls are refused `not_allowed` for anyone without the role, and for that account on anything but its
+key phone (a tablet, a browser, a second device).
+
+`number_check_receive` takes `sender` (as the phone shows it), `text` (the whole SMS, unchanged) and `received_at`
+(when the SMS arrived on the phone; optional). It answers `{ok: true}` for **every** message, matched or not: the
+server decides, the app never looks for a code and keeps none.
+
+- Hand over every incoming SMS, also those that are no number check; the server drops them.
+- Keep a message until the call has answered `ok`, and send it again after a failure (no signal, a timeout, a
+  5xx). Sending one twice is safe. Send `received_at` so that a message handed over late still counts from when
+  it arrived. Delete it from the app's queue after `ok`.
+- After `not_allowed` or `not_signed_in`, stop and show the keeper that the phone must be signed in again.
+
+`number_check_receiver_beat` takes nothing and answers `ok`, `every_s` and `silent_after_s`: call it every
+`every_s` seconds (300 by default; an admin setting, so read it from each answer) whether or not messages
+arrive. A handed-over message also counts as a check-in. After `silent_after_s` (three missed check-ins) the
+admin is alerted that the receiver phone is silent; the next check-in closes the alert.
 
 ## Phone alerts: the order of the messages for one mark (S5 on #225; 2 December 2026)
 

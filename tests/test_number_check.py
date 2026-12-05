@@ -4,7 +4,8 @@ the request log are stood in for).
 
 These checks fail if the code is kept anywhere (the record, the kept answer of the request log); if a code sent
 from another number than the one on record verifies; if a late, repeated or unknown code changes anything or the
-receiving device is told which; if the device's call works without its key; if a person gets more codes than the
+receiver phone is told which; if anyone but the receiver account on its key phone can hand a message over; if a
+silent receiver phone is not reported to the admin, or reported twice; if a person gets more codes than the
 day's tries; if anyone but the person's project manager or the admin records the in-person check, or the person
 does it themself; if a number changed on record still counts as verified; or if a setting leaves its range.
 """
@@ -26,7 +27,7 @@ from erpnext_drive_integrations.phone_app import api, number_check, signup, sign
 from erpnext_drive_integrations.phone_app import number_check_rules as rules  # noqa: E402
 
 fake = base.fake
-KEY = 'k' * 40
+RECEIVER = 'sms-receiver@example.com'
 TO = '+91 90000 12345'
 RAVI, PM, ADMIN = 'ravi@example.com', 'pm@example.com', 'admin@example.com'
 RAVI_NUMBER = '+919876543210'
@@ -45,7 +46,13 @@ def _checked(original):
 
 
 base.Doc.save, base.Doc.insert = _checked(_save), _checked(_insert)
-JOBS, NOTICES, RESOLVED, KEPT = [], [], [], []
+JOBS, NOTICES, RESOLVED, KEPT, ALERTS = [], [], [], [], []
+GLOBALS, DEVICE = {}, ['phone']
+fake.db.set_global = lambda key, value: GLOBALS.__setitem__(key, value)
+fake.db.get_global = lambda key: GLOBALS.get(key)
+alerts = types.SimpleNamespace(validate=lambda body: body,
+                               upsert=lambda source, alert: ALERTS.append((source, alert['key'], alert['state'],
+                                                                           alert['severity'], alert['detail'])))
 
 
 def enqueue(method, queue=None, enqueue_after_commit=True, **kwargs):
@@ -73,10 +80,19 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
 
 def setup():
     base.reset()
-    JOBS.clear(), NOTICES.clear(), RESOLVED.clear(), KEPT.clear()
-    fake.conf['cloud_number_check'] = {'to': TO, 'inbound_key': KEY}
+    JOBS.clear(), NOTICES.clear(), RESOLVED.clear(), KEPT.clear(), ALERTS.clear(), GLOBALS.clear()
+    DEVICE[0] = 'phone'
+    fake.conf['cloud_number_check'] = {'to': TO}
     base.TABLES[rules.DOCTYPE] = {}
-    base.HEADERS[number_check.KEY_HEADER] = KEY
+    give_role(RECEIVER, rules.RECEIVER_ROLE)
+
+
+def give_role(name, role):
+    base.TABLES['User'][name] = {'name': name, 'email': name, 'enabled': 1, 'user_type': 'System User',
+                                 'mobile_no': None}
+    base.ROLES[name] = [role]
+    base.TABLES['Has Role'][f'{name}-{role}'] = {'name': f'{name}-{role}', 'parent': name, 'role': role,
+                                                 'parenttype': 'User'}
 
 
 def start(user=RAVI, request_id=None):
@@ -89,9 +105,14 @@ def status(user=RAVI):
     return api.number_check_status()
 
 
-def sms(sender, text, received_at=None):
-    base.as_user('Guest')
-    return number_check.number_check_inbound(sender=sender, text=text, received_at=received_at)
+def sms(sender, text, received_at=None, by=RECEIVER):
+    base.as_user(by)
+    return api.number_check_receive(sender=sender, text=text, received_at=received_at)
+
+
+def beat(by=RECEIVER):
+    base.as_user(by)
+    return api.number_check_receiver_beat()
 
 
 def only():
@@ -103,8 +124,12 @@ def only():
 class Site(unittest.TestCase):
     def setUp(self):
         setup()
+        from erpnext_drive_integrations.custom_hr import presence
+        from erpnext_drive_integrations.phone_app import crash
         patches = [mock.patch.object(signup, '_notices', lambda: (notices, notice_rules)),
-                   mock.patch.object(request_log, 'once', once)]
+                   mock.patch.object(request_log, 'once', once),
+                   mock.patch.object(presence, 'request_device', lambda: DEVICE[0]),
+                   mock.patch.object(crash, '_alerts', lambda: alerts)]
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
@@ -189,7 +214,8 @@ class Rules(unittest.TestCase):
 
     def test_every_setting_has_its_default_and_range_and_a_field(self):
         wanted = {'number_check_code_minutes': (10, 5, 30, False), 'number_check_tries_day': (5, 3, 10, True),
-                  'number_check_inbound_per_sender_hour': (10, 3, 60, False)}
+                  'number_check_inbound_per_sender_hour': (10, 3, 60, False),
+                  'number_check_receiver_beat_minutes': (5, 1, 30, False)}
         path = (ROOT / 'erpnext_drive_integrations' / 'phone_app' / 'doctype' / 'phone_sign_up_settings' /
                 'phone_sign_up_settings.json')
         fields = {f['fieldname']: f for f in json.loads(path.read_text(encoding='utf-8'))['fields']}
@@ -267,20 +293,42 @@ class TheSms(Site):
         sms(RAVI_NUMBER, answer['text'], received_at=str(base.NOW[0] - timedelta(hours=1)))
         self.assertEqual(only()['state'], 'Expired', 'a time before the code existed is not believed')
 
-    def test_the_device_learns_nothing_and_needs_its_key(self):
-        answer = start()
+    def test_the_receiver_phone_learns_nothing(self):
+        start()
         self.assertEqual(sms(RAVI_NUMBER, 'VERIFY ABCDEFGH nothing'), {'ok': True})
         self.assertEqual(sms(RAVI_NUMBER, ''), {'ok': True})
         self.assertEqual(sms('AD-BANKXY', 'your OTP is 123456'), {'ok': True})
         self.assertEqual(only()['state'], 'Waiting')
-        for key in (None, '', 'k' * 39, 'K' * 40):
-            base.HEADERS[number_check.KEY_HEADER] = key
-            self.assertEqual(base.code_of(lambda: sms(RAVI_NUMBER, answer['text']))[0], 'not_allowed', key)
-        fake.conf['cloud_number_check'] = {'to': TO, 'inbound_key': 'short'}
-        base.HEADERS[number_check.KEY_HEADER] = 'short'
-        self.assertEqual(base.code_of(lambda: sms(RAVI_NUMBER, answer['text']))[0], 'not_allowed',
-                         'a short key is no key')
+
+    def test_only_the_receiver_account_on_its_key_phone_hands_messages_over(self):
+        answer = start()
+        for by in ('Guest', RAVI, PM, ADMIN):
+            code = base.code_of(lambda: sms(RAVI_NUMBER, answer['text'], by=by))[0]
+            self.assertEqual(code, 'not_signed_in' if by == 'Guest' else 'not_allowed', by)
+            self.assertIn(base.code_of(lambda: beat(by=by))[0], ('not_signed_in', 'not_allowed'), by)
+        for device in ('tablet', 'qr', 'apple', None):
+            DEVICE[0] = device
+            self.assertEqual(base.code_of(lambda: sms(RAVI_NUMBER, answer['text']))[0], 'not_allowed', device)
+            self.assertEqual(base.code_of(beat)[0], 'not_allowed', device)
         self.assertEqual(only()['state'], 'Waiting')
+        self.assertEqual(GLOBALS, {}, 'a refused call is not a check-in')
+        DEVICE[0] = 'phone'
+        base.TABLES['User'][RECEIVER]['enabled'] = 0
+        base.ROLES[RECEIVER] = []
+        self.assertEqual(base.code_of(lambda: sms(RAVI_NUMBER, answer['text']))[0], 'not_allowed',
+                         'the role taken away')
+        base.ROLES[RECEIVER] = [rules.RECEIVER_ROLE]
+        fake.conf['cloud_features'] = {'phone_app': False}
+        try:
+            self.assertEqual(base.code_of(beat)[0], 'not_available')
+        finally:
+            fake.conf.pop('cloud_features')
+
+    def test_a_message_handed_over_twice_counts_once(self):
+        answer = start()
+        sms(RAVI_NUMBER, answer['text'])
+        self.assertEqual(sms(RAVI_NUMBER, answer['text']), {'ok': True})
+        self.assertEqual(only()['state'], 'Matched')
 
     def test_one_sender_cannot_try_codes_without_end(self):
         answer = start()
@@ -313,9 +361,9 @@ class TheSms(Site):
     def test_what_is_needed_to_start(self):
         base.as_user('Guest')
         self.assertEqual(base.code_of(lambda: api.number_check_start(request_id='r' * 20))[0], 'not_signed_in')
-        fake.conf['cloud_number_check'] = {'inbound_key': KEY}
+        fake.conf['cloud_number_check'] = {}
         self.assertEqual(base.code_of(start)[0], 'number_check_not_configured')
-        fake.conf['cloud_number_check'] = {'to': TO, 'inbound_key': KEY}
+        fake.conf['cloud_number_check'] = {'to': TO}
         self.assertEqual(base.code_of(lambda: start(user='sup@example.com'))[0], 'no_number_on_record')
         fake.conf['cloud_features'] = {'phone_app': False}
         self.assertEqual(base.code_of(start)[0], 'not_available')
@@ -326,6 +374,86 @@ class TheSms(Site):
     def test_the_status_of_a_person_without_a_check(self):
         self.assertEqual(status(), {'state': 'none', 'number_verified': False, 'how': None, 'expires_at': None,
                                     'tries_left': 5, 'in_person': False})
+
+
+class TheReceiverPhone(Site):
+    def watch(self):
+        base.as_user('Administrator')
+        return number_check.watch()
+
+    def test_the_check_in_says_how_often_and_when_the_admin_is_alerted(self):
+        self.assertEqual(beat(), {'ok': True, 'every_s': 300, 'silent_after_s': 900})
+        self.assertEqual(number_check.last_heard(), base.NOW[0])
+
+    def test_three_missed_check_ins_alert_the_admin_once_and_the_next_one_closes_it(self):
+        beat()
+        base.NOW[0] += timedelta(minutes=15)
+        self.assertIsNone(self.watch())
+        base.NOW[0] += timedelta(minutes=1)
+        self.assertEqual(self.watch(), 'silent')
+        self.assertEqual(self.watch(), 'silent')
+        self.assertEqual([(a[1], a[2], a[3]) for a in ALERTS], [('number-check-receiver', 'open', 'critical')])
+        self.assertIn('15 minutes', ALERTS[0][4])
+        beat()
+        self.assertEqual([a[2] for a in ALERTS], ['open', 'resolved'])
+        self.assertIsNone(self.watch())
+        beat()
+        self.assertEqual(len(ALERTS), 2, 'a check-in with no alert open tells the inbox nothing')
+
+    def test_a_message_counts_as_a_check_in(self):
+        beat()
+        base.NOW[0] += timedelta(minutes=14)
+        sms('AD-BANKXY', 'anything')
+        base.NOW[0] += timedelta(minutes=14)
+        self.assertIsNone(self.watch())
+
+    def test_no_receiver_account_or_one_never_heard_is_an_alert_too(self):
+        self.assertEqual(self.watch(), 'never_heard')
+        self.assertEqual(self.watch(), 'never_heard')
+        self.assertEqual(len(ALERTS), 1)
+        beat()
+        del base.TABLES['Has Role'][f'{RECEIVER}-{rules.RECEIVER_ROLE}']
+        self.assertEqual(self.watch(), 'no_receiver')
+        self.assertEqual([a[2] for a in ALERTS], ['open', 'resolved', 'open'])
+
+    def test_nothing_is_watched_where_the_number_check_is_not_set_up(self):
+        fake.conf['cloud_number_check'] = {}
+        self.assertIsNone(self.watch())
+        fake.conf['cloud_number_check'] = {'to': TO}
+        fake.conf['cloud_features'] = {'phone_app': False}
+        try:
+            self.assertIsNone(self.watch())
+        finally:
+            fake.conf.pop('cloud_features')
+        self.assertEqual(ALERTS, [])
+
+    def test_a_broken_inbox_never_fails_the_phone(self):
+        from erpnext_drive_integrations.phone_app import crash
+        GLOBALS[number_check.ALERT_KEY] = 'silent'
+        broken = types.SimpleNamespace(validate=lambda body: body, upsert=mock.Mock(side_effect=RuntimeError('x')))
+        with mock.patch.object(crash, '_alerts', lambda: broken), mock.patch.object(fake, 'log_error', create=True):
+            self.assertTrue(beat()['ok'])
+
+    def test_a_waiting_check_is_closed_a_day_after_its_time_and_not_before(self):
+        answer = start()
+        base.NOW[0] += timedelta(hours=24)
+        self.assertEqual(number_check.sweep(), 0, 'a late hand-over may still come')
+        self.assertEqual(only()['state'], 'Waiting')
+        base.NOW[0] += timedelta(minutes=11)
+        self.assertEqual(number_check.sweep(), 1)
+        self.assertEqual(only()['state'], 'Expired')
+        self.assertEqual(number_check.sweep(), 0)
+        sms(RAVI_NUMBER, answer['text'], received_at=str(base.NOW[0] - timedelta(hours=24, minutes=5)))
+        self.assertEqual(only()['state'], 'Expired', 'a closed check stays closed')
+
+    def test_the_rule(self):
+        now = datetime(2026, 12, 5, 12, 0, 0)
+        self.assertEqual(rules.silent_after(5), 15)
+        self.assertEqual(rules.receiver_problem(False, now, now, 5), 'no_receiver')
+        self.assertEqual(rules.receiver_problem(True, None, now, 5), 'never_heard')
+        self.assertIsNone(rules.receiver_problem(True, now - timedelta(minutes=15), now, 5))
+        self.assertEqual(rules.receiver_problem(True, now - timedelta(minutes=15, seconds=1), now, 5), 'silent')
+        self.assertIsNone(rules.receiver_problem(True, now - timedelta(minutes=89), now, 30))
 
 
 class TheFallback(Site):
@@ -429,18 +557,24 @@ class TheFallback(Site):
 class TheSource(unittest.TestCase):
     APP = ROOT / 'erpnext_drive_integrations' / 'phone_app'
 
-    def test_only_the_devices_call_is_open_and_it_checks_the_key_first(self):
+    def test_there_is_one_way_in_and_it_checks_the_receiver_first(self):
         import ast
         text = (self.APP / 'number_check.py').read_text(encoding='utf-8')
-        opened = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef)
-                  and any('whitelist' in ast.unparse(d) for d in n.decorator_list)]
-        self.assertEqual([n.name for n in opened], ['number_check_inbound'])
-        body = ast.get_source_segment(text, opened[0])
-        self.assertLess(body.index('_inbound_key_ok()'), body.index('receive('))
-        self.assertIn('compare_digest', text)
+        self.assertNotIn('whitelist', text, 'every call is in phone_app/api.py')
+        for gone in ('allow_guest', 'inbound_key', 'X-Number-Check-Key', 'number_check_inbound('):
+            self.assertNotIn(gone, text, 'the shared-key route is removed')
         api_text = (self.APP / 'api.py').read_text(encoding='utf-8')
         self.assertNotIn('allow_guest', api_text, 'the app\'s calls are for signed-in people')
-        self.assertNotIn('number_check_inbound', api_text, 'the device\'s call is not in the app\'s contract')
+        functions = {n.name: ast.get_source_segment(text, n) for n in ast.parse(text).body
+                     if isinstance(n, ast.FunctionDef)}
+        for name, then in (('receive_from_phone', 'receive('), ('beat', 'signup.settings')):
+            body = functions[name]
+            self.assertLess(body.index('_receiver()'), body.index(then), name)
+        self.assertIn('presence.request_device() != presence_rules.PHONE', functions['_receiver'])
+        hooks = (self.APP / 'hooks.py').read_text(encoding='utf-8')
+        self.assertIn('number_check.watch', hooks)
+        self.assertIn('number_check.ensure_role', hooks)
+        self.assertIn('number_check.sweep', hooks)
 
     def test_the_record_is_changed_only_by_its_service_and_holds_no_code_field(self):
         folder = self.APP / 'doctype' / 'phone_number_check'

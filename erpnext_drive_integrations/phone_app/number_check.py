@@ -5,25 +5,29 @@ The flow:
 1. The signed-in person's app asks (`start`): the server makes a one-time code for the number on the person's record
    and answers the company's receiving number, the code and the SMS text. The app opens the phone's SMS app with
    both filled in; the person presses Send. The app never sends an SMS itself.
-2. The receiving device (a company SIM in a phone or modem of ours) hands every SMS to `number_check_inbound`, with
-   the site's shared key. The code is looked up by its keyed hash; a message from the number on record makes the
-   check `Matched`, one from another number `Wrong number`, one after the code's time `Expired`. The answer to the
-   device is always the same, so it never tells whether a code exists.
+2. The receiver phone (a company phone that holds the receiving SIM and runs our own app, signed in as an account
+   with the role "SMS Receiver"; owner, 5 December 2026) hands every SMS it gets to `receive_from_phone` (the app's
+   call `number_check_receive`): the sender and the text, nothing decided on the phone. The code is looked up by
+   its keyed hash; a message from the number on record makes the check `Matched`, one from another number `Wrong
+   number`, one after the code's time `Expired`. The answer to the phone is always the same, so it never tells
+   whether a code exists, and no code is ever kept on the receiver phone.
+   The receiver phone also checks in (`beat`, the app's call `number_check_receiver_beat`) every
+   `number_check_receiver_beat_minutes`; after three missed check-ins the admin is alerted (`watch`, every five
+   minutes), and the alert closes at the next check-in.
 3. The app polls `status`.
 4. After `number_check_tries_day` checks in a day without a match, no new code is given: the person's project
    manager is told (Inbox), calls the number in person and sees that phone ring, and records it
    (`verify_in_person`, a verify: on the key phone, P172).
 
 **Site config** `cloud_number_check` (from the private deployment profile): `to` (the receiving number, shown to
-the app) and `inbound_key` (the receiving device's shared key, at least 32 characters). Without `to` a check
-cannot start (`number_check_not_configured`); without `inbound_key` nothing is received.
+the app). Without it a check cannot start (`number_check_not_configured`). There is no shared key: the receiver
+is a signed-in account on its key phone.
 
 **Refusal codes:** `not_available`, `not_signed_in`, `number_check_not_configured`, `no_number_on_record`,
 `number_check_tries_exceeded`, `rate_limited`; for the in-person check also `not_found`, `own_request`,
 `not_allowed`, `reason_needed`, `already_verified` and P172's (`phone_only`, `no_check_in`, `away_today`,
-`key_suspended`).
+`key_suspended`); for the receiver's two calls `not_allowed` (not the role, or not a key phone).
 """
-import hmac
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -36,11 +40,13 @@ from erpnext_drive_integrations.phone_app import number_check_rules as rules
 
 DOCTYPE = rules.DOCTYPE
 CONFIG_KEY = 'cloud_number_check'
-KEY_HEADER = 'X-Number-Check-Key'
-KEY_MIN = 32
 DAY = 86400
 JOB = 'erpnext_drive_integrations.phone_app.number_check.tell_managers'
-RECEIVED = {'ok': True}   # the one answer the receiving device ever gets
+RECEIVED = {'ok': True}   # the one answer the receiver phone ever gets for a message
+RECEIVER_ROLE = rules.RECEIVER_ROLE
+SEEN_KEY = 'number_check_receiver_seen'     # when the receiver phone was last heard (kept in the database)
+ALERT_KEY = 'number_check_receiver_alert'   # set while the admin's alert about a silent receiver is open
+ALERT = 'number-check-receiver'
 
 
 def refuse(message, code, exc=None):
@@ -202,12 +208,25 @@ def status():
     return out
 
 
-# ---------- the receiving device ----------
+# ---------- the receiver phone ----------
 
-def _inbound_key_ok():
-    kept = str(config().get('inbound_key') or '')
-    sent = str(frappe.get_request_header(KEY_HEADER) or '')
-    return len(kept) >= KEY_MIN and hmac.compare_digest(kept.encode(), sent.encode())
+def ensure_role():
+    """The role of the receiver phone's account exists (after every migrate). It gives nothing in the Desk."""
+    if not frappe.db.exists('Role', RECEIVER_ROLE):
+        frappe.get_doc({'doctype': 'Role', 'role_name': RECEIVER_ROLE, 'desk_access': 0}).insert(
+            ignore_permissions=True)
+
+
+def _receiver():
+    """The signed-in account of the receiver phone: it holds the role "SMS Receiver" and the call comes from our
+    app on a key phone (P172's device, from the checked token). Anything else is refused the same way."""
+    from erpnext_drive_integrations.custom_hr import presence
+    from erpnext_drive_integrations.custom_hr import presence_rules
+    crash.require_feature()
+    user = crash.require_user()
+    if not signup.holds_role(user, RECEIVER_ROLE) or presence.request_device() != presence_rules.PHONE:
+        refuse('Not allowed.', 'not_allowed', frappe.PermissionError)
+    return user
 
 
 def _when(value):
@@ -217,17 +236,60 @@ def _when(value):
         return None
 
 
-@frappe.whitelist(allow_guest=True, methods=['POST'])
-def number_check_inbound(sender=None, text=None, received_at=None):
-    """One SMS from the receiving device (its shared key in the header `X-Number-Check-Key`). Not a call of the phone
-    app and not routed from the internet: the device reaches the business system inside our own network. The answer
-    is `{ok: true}` for every message a key holder sends, matched or not; without the key it is refused
-    (`not_allowed`)."""
-    crash.require_feature()
-    if not _inbound_key_ok():
-        refuse('Not allowed.', 'not_allowed', frappe.PermissionError)
+def _alert(resolved, detail):
+    alerts = crash._alerts()
+    if not alerts:
+        return
+    try:
+        alerts.upsert(crash.SOURCE, alerts.validate({
+            'key': ALERT, 'severity': 'critical', 'state': 'resolved' if resolved else 'open',
+            'title': 'The number check\'s receiver phone is not checking in', 'detail': detail,
+            'link': '/desk/phone-number-check'}))
+    except Exception:  # noqa: BLE001 - the inbox is the admin's; it never fails the receiver's call or the watch
+        frappe.log_error(title='Number check: receiver alert not raised')
+
+
+def heard(user=None):
+    """The receiver phone was heard now (a check-in or a message). An open alert about its silence closes."""
+    frappe.db.set_global(SEEN_KEY, str(now_datetime()))
+    if frappe.db.get_global(ALERT_KEY):
+        frappe.db.set_global(ALERT_KEY, '')
+        _alert(True, 'The receiver phone is checking in again.')
+
+
+def last_heard():
+    return _when(frappe.db.get_global(SEEN_KEY))
+
+
+def receive_from_phone(sender, text, received_at=None):
+    """One SMS the receiver phone got: the sender and the text as they arrived, and when (`received_at`, so a
+    message handed over late, after a gap in the phone's connection, counts from when it arrived). The answer is
+    `{ok: true}` for every message, matched or not."""
+    heard(_receiver())
     receive(sender, text, _when(received_at))
     return dict(RECEIVED)
+
+
+def beat():
+    """The receiver phone's check-in. Answers how often to check in (`every_s`) and after how long a silence the
+    admin is alerted (`silent_after_s`)."""
+    heard(_receiver())
+    minutes = signup.settings()['number_check_receiver_beat_minutes']
+    return {'ok': True, 'every_s': minutes * 60, 'silent_after_s': rules.silent_after(minutes) * 60}
+
+
+def watch():
+    """Every five minutes: when the number check is set up and the receiver phone has missed three check-ins (or
+    no account holds the role, or it never checked in), the admin is alerted once; `heard` closes it."""
+    if not crash.feature_on() or not rules.number(str(config().get('to') or '')):
+        return None
+    people = signup._people_with(RECEIVER_ROLE)
+    minutes = signup.settings()['number_check_receiver_beat_minutes']
+    problem = rules.receiver_problem(bool(people), last_heard(), now_datetime(), minutes)
+    if problem and not frappe.db.get_global(ALERT_KEY):
+        frappe.db.set_global(ALERT_KEY, problem)
+        _alert(False, rules.RECEIVER_PROBLEMS[problem].format(minutes=rules.silent_after(minutes)))
+    return problem
 
 
 def receive(sender, text, received_at=None):
@@ -257,6 +319,22 @@ def receive(sender, text, received_at=None):
             settle(doc.user)
         return outcome
     return None
+
+
+def sweep():
+    """Hourly: a check still `Waiting` a day after its code ended becomes `Expired`. Until then it stays, so a
+    message the receiver phone hands over late (it had no data) is still matched by when it arrived."""
+    before = now_datetime() - timedelta(hours=rules.LATE_HOURS)
+    done = 0
+    for row in frappe.get_all(DOCTYPE, filters={'state': rules.WAITING}, fields=['name', 'expires_at']):
+        if not row.get('expires_at') or get_datetime(row['expires_at']) >= before:
+            continue
+        doc = _lock(row['name'])
+        if doc.state == rules.WAITING:
+            doc.state = rules.EXPIRED
+            _save(doc)
+            done += 1
+    return done
 
 
 # ---------- the project manager's in-person check ----------

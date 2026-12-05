@@ -54,10 +54,6 @@ def get_context(context):
         {'id': 'mail', 'name': 'Mail', 'url': 'https://mail.example.com/mail/folder/inbox', 'logo': '/assets/erpnext_drive_integrations/app-logos/external-mail.svg'},
         {'id': 'dms', 'name': 'DMS', 'url': 'https://dms.example.com/', 'logo': '/assets/erpnext_drive_integrations/app-logos/external-dms.svg'},
     ])
-    # P189: Mail only for people with a mailbox, once the site has started recording who has one. A person without
-    # one reached the webmail's failed sign-in, which has no way back on a screen with no browser buttons.
-    if frappe.db.exists('User', {'cloud_mail_access': 1}) and not frappe.db.get_value('User', frappe.session.user, 'cloud_mail_access'):
-        apps = [a for a in apps if a['id'] != 'mail']
     # The chat screen (P73) is one more application inside the Desk (P111); the proxy lets its sign-in pages
     # show there. Listed only where the site names its address.
     chat = frappe.conf.get('cloud_chat_web_url')
@@ -70,7 +66,9 @@ def get_context(context):
     # Cameras (P87): only on sites with camera settings, only for people who may watch.
     from erpnext_drive_integrations.cameras import desk as cameras_desk
     apps.extend(cameras_desk.entries())
-    context.portal_apps = apps
+    # P189: each application only for the roles the admin named in Desk App Access (no row: everyone).
+    from erpnext_drive_integrations.portal import app_access
+    context.portal_apps = app_access.visible(apps)
     # About (P111): our application under the name the business system installs it, with the version it carries.
     import erpnext_drive_integrations as ours
     context.app_name = 'erpnext_drive_integrations'

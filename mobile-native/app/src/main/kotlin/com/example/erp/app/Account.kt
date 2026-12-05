@@ -276,7 +276,8 @@ class Account(
     }
 
     private fun usable(mine: Int): Tokens? {
-        val now = tokens() ?: return null
+        // Read, then checked: a bound call never goes out with a later person's token.
+        val now = tokens()?.takeIf { generation == mine } ?: return null
         return if (SignIn.renewDue(now, wall())) renew(now, mine) ?: tokens()?.takeIf { generation == mine } else now
     }
 

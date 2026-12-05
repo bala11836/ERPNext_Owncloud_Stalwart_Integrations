@@ -1318,16 +1318,24 @@ class AccountTest {
         assertFalse(files.exists())
     }
 
-    /** P135 (S-b): the face part's calls are bound to their sign-in: after it ended nothing is sent with anyone's token. */
+    /** P135 (S-b): the face part's calls are bound to their sign-in: after it ended nothing is sent under the next person's token. */
     @Test
     fun p135_aBoundCallOfAnEndedSignInSendsNothing() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         val made = account.signInNumber
         account.signOut()
+        // B signs in on the same phone: there are tokens again, B's.
+        server.user = "b@example.com"
+        signIn(account, server)
+        open(account)
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("B's own call goes out", 200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
         val before = server.requests.size
         assertEquals(401, (account.transportFor(made).call(ping, emptyMap(), callId) as Reply.Answer).status)
         assertEquals(401, (account.readerFor(made).call(ping, emptyMap(), callId) as Reply.Answer).status)
-        assertEquals(before, server.requests.size)
-        assertFalse(account.signedIn)
+        val part = java.io.File(app.cacheDir, "bound.part")
+        assertEquals(Fetched.Refused(401, null), account.fetch(ping, emptyMap(), part, 1, {}, expect = made))
+        assertEquals("nothing of A's sign-in reached the server, under B's token or any", before, server.requests.size)
+        assertEquals("a call bound to B's sign-in goes out", 200, (account.transportFor(account.signInNumber).call(ping, emptyMap(), callId) as Reply.Answer).status)
     }
 }

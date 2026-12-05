@@ -131,6 +131,9 @@ object FaceKit {
         // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
         // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
         PhoneFaces.wipe(context, files = true)
+        // The next person never sees the previous person's status lines.
+        PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
+        FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")
         names = emptyMap() // the previous person's list and spellings must not reach the next one (second review, 1 Dec)
         if (started) {
             store.forgetInMemory()

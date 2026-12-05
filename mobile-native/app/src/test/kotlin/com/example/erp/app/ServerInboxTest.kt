@@ -247,6 +247,23 @@ class ServerInboxTest {
         assertTrue("$again", again.height >= 48 * compose.density.density - 1 && again.width >= 180 * compose.density.density - 1)
     }
 
+    /** The foot's sentence is said only over a list read just now: not over an empty list, and not over one that could not be read again. */
+    @Test
+    fun theFootSaysNothingElseWaitsOnlyOverAListReadJustNow() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[]"))
+        show()
+        waitFor("Nothing is waiting for you.")
+        absent("No other requests")
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        tap("Read it again")
+        waitFor("No other requests need you right now.")
+        absent("Needs fix")
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("could not be read again")
+        absent("No other requests")
+    }
+
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
@@ -624,6 +641,9 @@ class ServerInboxTest {
         compose.waitForIdle()
         waitFor("Check-ins waiting for HR could not be read.")
         shown("Attendance to verify")
+        // HR's part is not known: the foot does not say that nothing else waits. A row that did not come back has no "Needs fix".
+        absent("No other requests")
+        absent("Needs fix")
         absent("No connection, or the server did not answer")
         // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
         // frame's reading and the screen's were made.
@@ -817,6 +837,7 @@ class ServerInboxTest {
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
         waitFor("could not be read again")
+        absent("No other requests")
         assertEquals(emptyList<Set<String>>(), gone.toList())
     }
 

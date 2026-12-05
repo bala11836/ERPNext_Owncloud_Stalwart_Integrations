@@ -169,11 +169,15 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         else -> WEB_FOR_NOW
     }
     val words = "${card.label}.$why" + if (lead == null) " $where" else ""
-    // A zero: one quiet row of 48 dp in the muted ink, "<the admin's label>: 0" (money as money), the same tap as any row.
+    // A zero: one quiet row of 48 dp in the muted ink, "<the admin's label>: 0" (money as money), the same tap as any
+    // row and its chevron; one that opens the web says so in words, as a full row does.
     if (figure is Part.Shown && figure.value.signum() == 0) {
         val zero = "${card.label}: $count"
         Surface(onOpen, Modifier.fillMaxWidth().heightIn(min = Look.Tap).semantics { contentDescription = "$zero. $where" }, shape = RoundedCornerShape(Look.Control), color = Look.Ground, contentColor = Look.Muted) {
-            Row(Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text(zero, style = MaterialTheme.typography.bodyMedium) }
+            Row(Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (lead == null) "$zero. $where" else zero, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Icon(painterResource(R.drawable.ic_chevron), null, Modifier.size(24.dp))
+            }
         }
         return
     }

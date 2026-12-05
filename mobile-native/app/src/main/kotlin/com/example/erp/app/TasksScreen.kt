@@ -136,7 +136,7 @@ private enum class TaskChip(val label: String, val empty: String, private val ke
     ;
 
     companion object {
-        /** No chip could narrow [tasks]: each one keeps all of them or none (also: no task at all). */
+        /** No chip could narrow [tasks] (the tasks the list draws): each one keeps all of them or none (also: no task at all). */
         fun oneBucket(tasks: List<TeamTask>, today: LocalDate): Boolean = entries.all { chip -> tasks.count { chip.keeps(it, today) }.let { it == 0 || it == tasks.size } }
     }
 
@@ -363,7 +363,9 @@ fun TasksScreen(
             val team = lists.team
             if (team != null) ViewSwitch(view) { view = it }
             // The delta of 5 Dec: the chips go only when they could not narrow anything (every task is in one bucket).
-            val inView = if (view == TasksView.TEAM && team != null) team else lists.mine + lists.toConfirm + lists.givenByMe
+            // What the list draws, each task once: the team's rows, or the sections' (my pending work, to confirm, given by me).
+            fun drawn(of: TaskLists) = (if (view == TasksView.TEAM && team != null) of.team.orEmpty() else Tasks.sections(of, today).flatMap { it.tasks }).distinctBy { it.name }
+            val inView = drawn(lists)
             if (chip != TaskChip.ALL || !TaskChip.oneBucket(inView, today)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (each in TaskChip.entries) ChoiceChip(each.label, each == chip, { chip = each })
@@ -387,7 +389,8 @@ fun TasksScreen(
                     }
                 }
             }
-            onReload?.let { ReadAgain(inView.distinctBy { task -> task.name }.size.takeIf { n -> n > 0 }?.let { n -> if (n == 1) "1 open task." else "$n open tasks." }, it) }
+            // The foot counts the tasks shown above it, so it follows the chosen chip and never differs from the headings.
+            onReload?.let { ReadAgain(drawn(kept).size.takeIf { n -> n > 0 }?.let { n -> if (n == 1) "1 open task." else "$n open tasks." }, it) }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -444,7 +447,8 @@ private fun TaskCard(task: TeamTask, today: LocalDate, names: Map<String, String
         color = if (selected) Look.Soft else Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow,
     ) {
         Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-          IconTile(R.drawable.ic_tasks, ground = if (selected) Look.Surface else Look.Soft)
+          // With large text the tile goes, so the words keep the row's width.
+          if (!pillBelow) IconTile(R.drawable.ic_tasks, ground = if (selected) Look.Surface else Look.Soft)
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val title = @Composable { modifier: Modifier -> Text(task.title, modifier, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             if (pillBelow) title(Modifier) else Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {

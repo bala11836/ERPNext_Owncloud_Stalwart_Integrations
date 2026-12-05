@@ -37,8 +37,8 @@ fun DisplayScreen(
                 "Showing now",
                 when (palette) {
                     Palettes.OUTDOOR -> "Outdoor: strongest contrast, larger text"
-                    Palettes.DARK -> "Follow the phone: Dark, your phone's night mode"
-                    else -> "Follow the phone: Light, your phone's day mode"
+                    Palettes.DARK -> "Dark: follows your phone's night mode"
+                    else -> "Light: follows your phone's day mode"
                 },
             )
             Panel {

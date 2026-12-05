@@ -206,10 +206,12 @@ class CockpitCardsTest {
         shown("Paid today: ₹0.00")
         absent("Nothing ")
         absent("Reading…")
+        // S4: a zero that opens the web says so in words, as a full row does.
+        assertEquals(5, compose.onAllNodesWithText(WEB_FOR_NOW, substring = true).fetchSemanticsNodes().size)
         val min = 48 * compose.density.density
         for (row in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) assertTrue("a zero row is too small", row.size.height >= min - 1)
-        reach(compose.onNode(hasText("Awaiting materials: 0") and hasClickAction())).performClick()
-        reach(compose.onNode(hasText("Paid today: ₹0.00") and hasClickAction())).performClick()
+        reach(compose.onNode(hasText("Awaiting materials: 0", substring = true) and hasClickAction())).performClick()
+        reach(compose.onNode(hasText("Paid today: ₹0.00", substring = true) and hasClickAction())).performClick()
         assertEquals(listOf("/desk/leave-application?status=Open", "/desk/payment-entry?status=Paid"), opened.toList())
     }
 

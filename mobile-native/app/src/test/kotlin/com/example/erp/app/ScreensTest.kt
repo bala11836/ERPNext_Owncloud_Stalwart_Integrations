@@ -1634,11 +1634,11 @@ class ScreensTest {
     fun theOutdoorSwitchChangesTheLookAndSaysSo() {
         show(Palettes.DARK)
         tool(Tool.DISPLAY)
-        compose.onNodeWithText("Follow the phone: Dark, your phone's night mode").assertIsDisplayed()
+        compose.onNodeWithText("Dark: follows your phone's night mode").assertIsDisplayed()
         compose.onNode(hasText("Outdoor mode now", substring = true) and hasClickAction()).performClick()
         compose.onNodeWithText("Outdoor: strongest contrast, larger text").assertIsDisplayed()
         compose.onNode(hasText("Outdoor mode now", substring = true) and hasClickAction()).performClick()
-        compose.onNodeWithText("Follow the phone: Dark, your phone's night mode").assertIsDisplayed()
+        compose.onNodeWithText("Dark: follows your phone's night mode").assertIsDisplayed()
     }
 
     // --- Settings (bootstrap.settings; the register of 30 November 2026, Part B) ---------------------------------
@@ -1956,18 +1956,17 @@ class ScreensTest {
         absent("Test build data")
         absent("Faces missing")
         // The vault card counts the server's Inbox list (the bar's number); the stand-in Tasks gives no tasks card.
-        // The server's one Inbox item and the team's one rejected entry, on the green card together, with a pill to each.
-        heading("2 need you")
+        // The server's one Inbox item came back to be corrected and is the team's one rejected entry: counted once (seen on the phone, 5 Dec).
+        heading("1 needs you")
         shown("Needs you now")
         absent("Waiting for fingerprint")
-        // The one line: the server's item (with how long it has waited) and the rejected entry, joined.
-        shown("1 to decide, the oldest")
-        shown(" · 1 rejected to correct")
+        // The one line: the rejected entry, and nothing "to decide".
+        shown("1 rejected to correct")
+        absent("to decide")
         absent("1 entry was rejected.")
-        // One pill, to Inbox; the rejected as a small chip that leads to the sent records.
-        reach(compose.onNode(hasText("Open Inbox") and hasClickAction())).assertIsDisplayed()
-        absent("Correct rejected")
-        reach(compose.onNode(hasText("1 rejected") and hasClickAction())).assertIsDisplayed()
+        // One pill, to the sent records, where it is corrected; no chip beside it.
+        reach(compose.onNode(hasText("Correct rejected") and hasClickAction())).assertIsDisplayed()
+        absent("Open Inbox")
         absent("urgent")
         absent("Tasks Today")
         absent("Site A")
@@ -1996,7 +1995,7 @@ class ScreensTest {
         // My sent records from the green card's chip for the rejected: the team's only, and Back returns to Cockpit (walk R8, R9).
         place(Place.COCKPIT).performClick()
         compose.waitUntil(5_000) { compose.onAllNodesWithText("1 rejected to correct", substring = true).fetchSemanticsNodes().isNotEmpty() }
-        tap("1 rejected")
+        tap("Correct rejected")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("My sent records").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
         absent("Own Person")

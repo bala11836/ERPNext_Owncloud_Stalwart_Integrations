@@ -733,7 +733,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (count + rejected == 0) return null', vault_fn)
         self.assertEqual(rules.count('"Waiting for fingerprint"'), 1)
         # A line never appears for a place the person lacks; the small Rejected card is gone (the green card says it once).
-        self.assertIn('val rejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0', vault_fn)
+        self.assertIn('val teamRejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0', vault_fn)
+        # An entry that came back is counted once: the larger of the sent records' count and Inbox's, never the sum.
+        self.assertIn('val rejected = maxOf(teamRejected, if (inbox) facts.inboxReturned else 0)', vault_fn)
         self.assertIn('val hero = Today.vault(facts, now, open)', screen)
         self.assertIn('it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED', screen)
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".

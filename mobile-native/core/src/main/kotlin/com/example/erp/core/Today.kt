@@ -67,6 +67,8 @@ data class TodayFacts(
     val waitingToSend: Int = 0,
     val toVerify: Waiting? = null,
     val toApprove: Waiting? = null,
+    /** Inbox items that came back to be corrected ([Approvals.RETURNED]): never "to decide"; the green card counts them as rejected. */
+    val inboxReturned: Int = 0,
     val sites: SitesDay? = null,
     val facesMissing: Int = 0,
     val myRequest: MyRequest? = null,
@@ -251,8 +253,8 @@ object Today {
 
     /**
      * [facts] with what waits in the server's Inbox ([items]; null: the list could not be read, which is named as
-     * failed and never shown as zero). To verify: the entries that wait for the person's check; to decide: everything
-     * else the list holds. Counts, the oldest wait and the nearest deadline only.
+     * failed and never shown as zero). To verify: the entries that wait for the person's check; came back to be
+     * corrected ([Approvals.RETURNED]): counted apart, never as a decision; to decide: everything else the list holds. Counts, the oldest wait and the nearest deadline only.
      */
     fun withInbox(facts: TodayFacts, items: List<WaitingItem>?, now: LocalDateTime): TodayFacts {
         if (items == null) return facts.copy(failed = facts.failed + Source.APPROVALS)
@@ -263,8 +265,9 @@ object Today {
                 signed = list.all(Approvals::signedHere),
             )
         }
-        val (verify, decide) = items.partition { it.reason == "verify" }
-        return facts.copy(toVerify = waiting(verify), toApprove = waiting(decide))
+        val (back, rest) = items.partition { it.reason == Approvals.RETURNED }
+        val (verify, decide) = rest.partition { it.reason == "verify" }
+        return facts.copy(toVerify = waiting(verify), toApprove = waiting(decide), inboxReturned = back.size)
     }
 
     /** [facts] with the person's tasks ([lists]; null: they could not be read), counted as the bar counts them ([parts], B51). */
@@ -279,7 +282,8 @@ object Today {
      * which places they have ([open]; a kind never appears for a place the person lacks), never by a role's name:
      * - to decide: what waits for their decision in Inbox (approvals, HR's confirmations, away-day incidents);
      * - to verify: the entries that wait for their check;
-     * - rejected: the team entries that came back (the count of My sent records), to correct in My team.
+     * - rejected: the team entries that came back (the count of My sent records), to correct in My team; an Inbox item
+     *   that came back is the same entry and is counted once, and from Inbox alone when the sent records hold none.
      * Most pressing first: a kind due today or already, then to decide, to verify, rejected. The figure is the total:
      * "N waiting" for decisions alone, "N need you" once something is to correct. The one line holds the first two
      * kinds, short, joined with " · " ("8 to decide, the oldest 2 h · 1 rejected to correct"; a third is in the figure
@@ -299,7 +303,11 @@ object Today {
         val inbox = Lead.INBOX in open
         val waiting = if (inbox) listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 } else emptyList()
         val count = waiting.sumOf { it.count }
-        val rejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0
+        // One entry that came back is counted once: it is in the team's sent records and, from before 1 Dec, in Inbox
+        // too. The sent records are its place when they hold it; else Inbox is, so nothing disappears.
+        val teamRejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0
+        val rejected = maxOf(teamRejected, if (inbox) facts.inboxReturned else 0)
+        val rejectedLead = if (teamRejected > 0) Lead.TEAM_RECORDS else Lead.INBOX
         if (inbox && Source.APPROVALS in facts.failed && rejected == 0) {
             return if (!facts.online) Vault("Offline", "Not known", "No connection. The number shows when the phone is connected again.", 0)
             else Vault("Approvals", "Could not be read", "", 0)
@@ -317,15 +325,15 @@ object Today {
         val kinds = listOfNotNull(
             facts.toApprove?.takeIf { inbox && it.count > 0 }?.let { Kind("${it.count} to decide" + tail(it), Lead.INBOX, soon(it), 0) },
             facts.toVerify?.takeIf { inbox && it.count > 0 }?.let { Kind("${it.count} to verify" + tail(it), Lead.INBOX, soon(it), 1) },
-            rejected.takeIf { it > 0 }?.let { Kind("$it rejected to correct", Lead.TEAM_RECORDS, false, 2) },
+            rejected.takeIf { it > 0 }?.let { Kind("$it rejected to correct", rejectedLead, false, 2) },
         ).sortedWith(compareBy<Kind> { !it.urgent }.thenBy { it.rank })
         val total = count + rejected
         val figure = if (rejected == 0) "$total waiting" else if (total == 1) "1 needs you" else "$total need you"
         val label = if (rejected == 0 && waiting.all { it.signed }) "Waiting for fingerprint" else "Needs you now"
-        val pieces = if (!facts.online && count > 0) listOf(kinds.first().piece, "no connection, as last read") else kinds.map { it.piece }
+        val pieces = if (!facts.online && (count > 0 || rejectedLead == Lead.INBOX)) listOf(kinds.first().piece, "no connection, as last read") else kinds.map { it.piece }
         fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)
-        val first = if (count > 0) Lead.INBOX else Lead.TEAM_RECORDS
-        val chips = if (count > 0 && rejected > 0) listOf(VaultAction("$rejected rejected", Lead.TEAM_RECORDS)) else emptyList()
+        val first = if (count > 0) Lead.INBOX else rejectedLead
+        val chips = if (count > 0 && rejected > 0 && rejectedLead == Lead.TEAM_RECORDS) listOf(VaultAction("$rejected rejected", Lead.TEAM_RECORDS)) else emptyList()
         return Vault(label, figure, pieces.take(2).joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)
     }
 

@@ -159,14 +159,14 @@ fun TodayScreen(
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
                 Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let { ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) }
                 // "Nothing is waiting" also counts the vault's cards and the tasks: never over something that waits.
-                if (all.isEmpty() && taskRows.isNullOrEmpty() && figuresQuiet) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
+                if (hero == null && all.isEmpty() && taskRows.isNullOrEmpty() && figuresQuiet) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
             }
             // The cards of the page are 12 apart (the design's gap). A tablet (the design's split): the green card and the
-            // person's own day at the left (45%), the crew, the tasks and the figures at the right (55%).
+            // person's own day at the left (40%, the owner's locked split), the crew, the tasks and the figures at the right (60%).
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Look.Gap)) {
-                    Column(Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(12.dp)) { top() }
-                    Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.weight(0.4f), verticalArrangement = Arrangement.spacedBy(12.dp)) { top() }
+                    Column(Modifier.weight(0.6f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         below()
                         figures?.invoke()
                     }

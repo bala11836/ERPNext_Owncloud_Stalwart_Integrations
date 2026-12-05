@@ -316,7 +316,7 @@ object Approvals {
     const val EXCEPTION = "Field Attendance Exception"
 
     /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
-    private const val RETURNED = "returned"
+    const val RETURNED = "returned"
 
     /** Sir, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
     const val RETURNED_HEADING = "Returned: correct it"

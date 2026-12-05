@@ -66,10 +66,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   size (tested). A stated exception to "every text follows the phone's font size": the bar's labels and badge follow
   the phone's font size up to 1.15 only; the owner, 5 December 2026. More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
   This phone and the app, and Test builds only. Since the delta of 5 December each group is one card of rows (60 dp or
-  more, an inset hairline between them, a 44 dp tile with the row's own icon, the title, one short line, a chevron), with
+  more, an inset hairline between them, a 44 dp tile with the row's own icon, the title, our own line of what it is for, a chevron), with
   its heading in words, not capitals; rows grow and the page scrolls at a large font size. The design's "Handover" group
   is not shown: its one row, Delegation, is a stand-in and stays under Test builds only until the server keeps
-  delegations. Display says "Follow the phone: Light" or "Dark" for the look in use; there is no chooser of looks (the
+  delegations. Display keeps its own sentence for the look in use ("Light: follows your phone's day mode"); there is no chooser of looks (the
   design's four choices): the look follows the phone, and Outdoor has its two switches. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
@@ -276,7 +276,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   stay ours ("Add", "Back to the list"), as the fingerprint question and the other screens use them. **The delta of 5
   December:** "New task" is a filled 48 dp capsule beside the title; the filter chips are hidden only when they could
   not narrow anything (every task in view is in one bucket: each chip would keep all or none); each task card has a 44
-  dp icon tile; under the list one muted line ("3 open tasks.") and a centred tonal "Read it again" pill (48 dp high,
+  dp icon tile (not above a font size of 1.3); under the list one muted line that counts the tasks shown above it, each once, for the chosen chip ("3 open tasks.") and a centred tonal "Read it again" pill (48 dp high,
   180 dp wide or more) in place of the full-width outline.
 
 - **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
@@ -346,7 +346,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the phone opens); an entry to correct, a returned entry, an away-day incident or an HR row the person cannot
   confirm make it "Needs you now". Never an amount, a name or a title: those are inside the place it leads to, after the fingerprint. The pills
   sign nothing. Nothing needs the person: no card (the status line says "Up to date."). The small "Rejected" card is
-  gone from the page: the green card says it once. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
+  gone from the page: the green card says it once. An entry that came back is counted once and never as "to decide": it is in the team's sent records and may also be an Inbox item (reason `returned`); the sent records are its place ("Correct rejected") when they hold it, else Inbox is. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
   bar and the card never differ. A list that could not be read: the card stays under a plain label ("Offline" without
   a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. When the
   rejected are known meanwhile, the card shows them and the page's own line names what could not be read. In the night look its line makes it stand off the dark page.
@@ -355,7 +355,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
   mark that looks like a box to tick; one tap to Tasks) and the other cards. Titles are 17 and headlines 24 on
   Cockpit and Tasks, as the design has them (the other screens keep 19 and 30 until they are redrawn); a capsule that names
-  where a card leads is 48 dp high. The cards are 12 dp apart (the delta of 5 December), the figures 20 under them. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns: the green card and the person's own day at the left (45%), the crew, the tasks and the figures at the right (55%). Signed in, the
+  where a card leads is 48 dp high. The cards are 12 dp apart (the delta of 5 December), the figures 20 under them. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns: the green card and the person's own day at the left (40%, the owner's split; the design has 45), the crew, the tasks and the figures at the right (60%). Signed in, the
   frame reads the server's Inbox list and the person's own tasks (`mine` alone, never the team's board) once for the
   bar's numbers and hands the same readings to Cockpit, so the vault card and "Tasks Today" always say the bar's
   numbers; Cockpit reads neither itself. They are read again when something arrives, when the app comes back, after
@@ -375,7 +375,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   opens the web keeps the words. The hourglass is chosen from the server's fields only (`Cockpit.withEngineer`, K7: a
   Field Attendance Entry card with an "=" filter on `state` for the engineer's state), never from the label's words. A
   figure of zero stays in its place as one quiet 48 dp row in the muted ink, in the admin's own words ("<label>: 0";
-  money as money), and opens what its card opens. A real build has Cockpit only while someone is signed in. One rule
+  money as money) with a chevron, opens what its card opens, and says so in words when that is the web. A real build has Cockpit only while someone is signed in. One rule
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
   a person without it gets the web line).
@@ -435,10 +435,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
-  a mark no longer listed says so. **The delta of 5 December:** a "Returned: correct it" row has its own return icon in
+  a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon in
   a warning tile and the chip "! Needs fix"; under the list the muted line "No other requests need you right now."
   (only when the whole list was read just now, with HR's part) and the centred "Read it again" pill. The stand-in's
-  three views are one segmented bar, Waiting | Done | Sent, 48 dp high; the real Inbox has only Waiting (the other two
+  three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other above a font size of 1.3); the real Inbox has only Waiting (the other two
   are not built against the server), so it shows no bar. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
 
@@ -637,7 +637,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (676), Android lint with warnings as errors, the app's screen, connection and sign-in tests (803, one of them skipped) and a
+runs the rules module's unit tests (677), Android lint with warnings as errors, the app's screen, connection and sign-in tests (806, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

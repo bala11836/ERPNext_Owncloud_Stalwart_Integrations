@@ -102,7 +102,7 @@ class TasksScreensTest {
     private var holdAct = false
     private var heldAct: ((TaskResult) -> Unit)? = null
 
-    private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection) = compose.setContent {
+    private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection, reload: (() -> Unit)? = null) = compose.setContent {
         ErpTheme(Palettes.LIGHT) {
             if (here) {
                 TasksScreen(
@@ -115,6 +115,7 @@ class TasksScreensTest {
                     ),
                     draft,
                     smallStepsSigned,
+                    onReload = reload,
                 )
             } else {
                 Text("Another place")
@@ -153,6 +154,20 @@ class TasksScreensTest {
         absent("Nothing is given to you now.")
         tap("All")
         shown("Order helmets")
+    }
+
+    /** Review of 5 Dec: the foot counts the tasks drawn above it, each once, and follows the chip; a finished task of mine is not drawn, so not counted. */
+    @Test
+    fun theFootCountsTheTasksShown() {
+        val finished = oneTask.copy(name = "TASK-D", title = "Old work", state = com.example.erp.core.TaskState.DONE)
+        val toConfirm = oneTask.copy(name = "TASK-C", title = "Check the pump", state = com.example.erp.core.TaskState.DONE, needsCheck = true, responsible = "worker-b")
+        direct(sequenced(), TaskLists(listOf(oneTask, finished), listOf(toConfirm), listOf(toConfirm), null), reload = {})
+        shown("Clear the drain")
+        shown("Check the pump")
+        absent("Old work")
+        shown("2 open tasks.")
+        compose.onAllNodes(hasText("To confirm") and hasClickAction())[0].performClick() // the chip (the card under it has the same words)
+        shown("1 open task.")
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
@@ -269,7 +284,7 @@ class TasksScreensTest {
         shown("Clear the drain at the Site A gate")
         absent("Today (1)")
         absent("Order safety helmets")
-        tap("To confirm")
+        compose.onAllNodes(hasText("To confirm") and hasClickAction())[0].performClick() // the chip (the card under it has the same words)
         heading("To confirm (1)")
         absent("Given by you (1)")
         shown("Fix the site office door")

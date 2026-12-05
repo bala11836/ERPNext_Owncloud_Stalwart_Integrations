@@ -175,31 +175,31 @@ enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"
 /** What "More" leads to. Each opens a finished screen and leads back. */
 enum class Tool(val title: String, val text: String, val icon: Int, val group: Group, val testOnly: Boolean = false, val module: String? = null, val needsServer: Boolean = false, val screen: Screen? = null) {
     /** The person's own check-in and check-out: the server's when someone is signed in, else the stand-in (test builds). */
-    ATTENDANCE("My attendance", "Check in and out at your site.", R.drawable.ic_schedule, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_ATTENDANCE),
+    ATTENDANCE("My attendance", "Check in and out at your site, with the place and, where the site asks, a selfie.", R.drawable.ic_schedule, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_ATTENDANCE),
 
     /** Marking the team that has no phones, and sending it for approval: the server's, or the stand-in (test builds). */
-    TEAM("My team", "Mark your team and send it for approval.", R.drawable.ic_groups, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_TEAM),
+    TEAM("My team", "Mark your team's attendance and send it for approval.", R.drawable.ic_groups, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_TEAM),
 
     /**
      * Registering the team's faces through the server (rule 5). Listed under More for HR and the admin only, who have
      * no team sheet of their own (walk F1); a supervisor or an engineer opens the same screen from My team.
      */
-    FACES("Faces of the team", "Register the workers' faces, with their consent.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.FACES),
+    FACES("Faces of the team", "Register the faces of the workers, with their consent.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.FACES),
 
     /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
     MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
-    HR("HR", "Your leave, attendance, holidays and pay.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
+    HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
-    PRESENCE("Away-day incidents", "People away who used the app that day.", R.drawable.ic_shield, Group.WORK, module = "hr"),
+    PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
     DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone_lock, Group.APP, screen = Screen.PHONE),
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_timeline, Group.APP, screen = Screen.TRACE),
 
     /** The open-source licences and notices of everything in the app, word for word (Apache-2.0 4(d), BSD clause 2). */
-    LICENCES("Licences", "The open-source licences in this app.", R.drawable.ic_doc, Group.APP),
+    LICENCES("Licences", "The open-source licences of everything in this app.", R.drawable.ic_doc, Group.APP),
 
     /** Against a stand-in until the server keeps delegations and checks them. Test builds only. */
     DELEGATION("Delegation", "Your approvals to your deputy or a peer while you are on leave. Stand-in. Test builds.", R.drawable.ic_swap, Group.TEST, testOnly = true),

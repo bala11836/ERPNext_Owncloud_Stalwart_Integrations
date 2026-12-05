@@ -268,7 +268,7 @@ fun ServerInboxScreen(
             else -> for (row in items) {
               val heading = Approvals.heading(row, presenceTool = onPresence != null)
               // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
-              val back = heading == Approvals.RETURNED_HEADING
+              val back = row.reason == Approvals.RETURNED
               RowCard(if (back) R.drawable.ic_return else R.drawable.ic_inbox, heading, other.line(row, now()) ?: Approvals.rowLine(row, now()), pill = if (back) StatusKind.WARN to "Needs fix" else null, warn = back, chevron = true, minHeight = 84.dp, onClick = { note = null; if (Approvals.lead(row.doctype) == Lead.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
             }
         }

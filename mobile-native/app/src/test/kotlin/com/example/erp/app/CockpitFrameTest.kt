@@ -385,6 +385,39 @@ class CockpitFrameTest {
         assertTrue("$site", site.width >= 64 * compose.density.density - 1 && site.right <= root.right)
     }
 
+    private fun layoutOf(text: String): androidx.compose.ui.text.TextLayoutResult {
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        return layouts.single()
+    }
+
+    /** Review of 5 Dec: at double font size on a 320 dp phone the segmented bar's parts stand one above the other, so no word is broken; a More row is 48 dp or more and its words wrap, never cut. */
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun theSegmentedBarAndAMoreRowAtDoubleFontSizeOn320() {
+        val words = listOf("Waiting", "Done", "Sent")
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f)) {
+                    androidx.compose.foundation.layout.Column {
+                        Segmented(words, 0, {})
+                        GroupCard(rows = listOf({ GroupRow(Tool.ATTENDANCE.icon, Tool.ATTENDANCE.title, Tool.ATTENDANCE.text) {} }))
+                    }
+                }
+            }
+        }
+        val px = 48 * compose.density.density
+        val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
+        for (word in words) {
+            val laid = layoutOf(word)
+            assertTrue("$word is broken or cut", laid.lineCount == 1 && !laid.isLineEllipsized(0) && laid.size.width >= laid.getLineRight(0) - 1)
+            assertTrue(word, compose.onNode(hasText(word) and hasClickAction()).fetchSemanticsNode().boundsInRoot.height >= px - 1)
+        }
+        val row = compose.onNode(hasText(Tool.ATTENDANCE.title) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$row $root", row.height >= px - 1 && row.right <= root.right)
+        val text = layoutOf(Tool.ATTENDANCE.text)
+        assertTrue("the row's words are cut", text.lineCount > 1 && (0 until text.lineCount).none { text.isLineEllipsized(it) } && text.size.height >= text.getLineBottom(text.lineCount - 1) - 1)
+    }
+
     @Test @Config(qualifiers = "w360dp-h800dp") fun theDateIsWholeAtDoubleFontSizeOn360() = theDateIsWholeAndTheSiteIsThere(2f)
 
     @Test @Config(qualifiers = "w320dp-h640dp") fun theDateIsWholeAtDoubleFontSizeOn320() = theDateIsWholeAndTheSiteIsThere(2f)

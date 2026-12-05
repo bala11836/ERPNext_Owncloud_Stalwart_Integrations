@@ -86,7 +86,7 @@ class PaletteTest {
             // The notice's card over the page behind its 64% black scrim: told by its fill (day, Outdoor) or its line (night).
             val scrim = listOf(16, 8, 0).fold(0L) { mixed, shift -> mixed or (((look.ground shr shift and 0xFF) * 36 / 100) shl shift) }
             assertTrue("${look.name}: the notice on the scrim", Contrast.ratio(look.surface, scrim) >= 3.0 || Contrast.ratio(look.line, scrim) >= 3.0)
-            // A figure row's tile in the warning colours (what came back), and a quiet zero row's muted ink on a card.
+            // An Inbox row's tile in the warning colours (what came back): the glyph on the tile.
             assertTrue("${look.name}: the warning glyph on its tile", Contrast.ratio(look.warn, look.warnSoft) >= strong)
         }
     }

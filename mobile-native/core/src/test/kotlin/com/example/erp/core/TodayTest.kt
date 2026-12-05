@@ -229,8 +229,9 @@ class TodayTest {
             now,
         )
         assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1, signed = false), facts.toVerify)
-        // "returned" is corrected on the web and the HR row has no "can confirm": not everything here waits for a fingerprint.
-        assertEquals(Waiting(3, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1, signed = false), facts.toApprove)
+        // "returned" is to correct, never to decide: counted apart. The HR row has no "can confirm": not everything here waits for a fingerprint.
+        assertEquals(1, facts.inboxReturned)
+        assertEquals(Waiting(2, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1, signed = false), facts.toApprove)
         assertEquals("Needs you now", Today.vault(facts, now)!!.label)
         fun entry(reason: String, hr: HrRow? = null) = WaitingItem("m", reason, About.ATTENDANCE, Approvals.ATTENDANCE, "n", null, null, hr = hr)
         assertEquals(
@@ -243,7 +244,7 @@ class TodayTest {
         )
         assertEquals("Waiting for fingerprint", Today.vault(Today.withInbox(TodayFacts(), listOf(entry("approval"), entry("verify")), now), now)!!.label)
         val card = Today.vault(facts, now)!!
-        assertEquals("5 waiting", card.figure)
+        assertEquals("5 need you", card.figure)
         assertEquals(2, card.urgent)
         // Nothing of an item but its reason, its wait and its deadline reaches the card.
         assertTrue(card.line, "private-name-1" !in card.line && "Doc" !in card.line)
@@ -253,6 +254,31 @@ class TodayTest {
         assertEquals(listOf(Source.APPROVALS), unread.failed)
         assertEquals("Could not be read", Today.vault(unread, now)?.figure)
         assertEquals(null, Today.emptyLine(unread))
+    }
+
+    /** Seen on the phone, 5 Dec: an entry that came back is in Inbox and in the sent records; the green card counts it once. */
+    @Test
+    fun anEntryThatCameBackIsCountedOnceAndNeverAsADecision() {
+        fun item(reason: String) = WaitingItem("m", reason, About.ATTENDANCE, Approvals.ATTENDANCE, "n", now.minusDays(6), null)
+        val team = VaultAction("Correct rejected", Lead.TEAM_RECORDS)
+        val inbox = VaultAction("Open Inbox", Lead.INBOX)
+        // (a) In Inbox and in the sent records: one, to correct, where it can be corrected; nothing "to decide".
+        val both = Today.withInbox(TodayFacts(returned = 1), listOf(item(Approvals.RETURNED)), now)
+        assertEquals(null, both.toApprove)
+        assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, team), Today.vault(both, now))
+        // (b) No sent records (not read, or the person has no such place): still one to correct, and Inbox is its place.
+        val alone = Today.withInbox(TodayFacts(), listOf(item(Approvals.RETURNED)), now)
+        for (open in listOf(Lead.entries.toSet(), setOf(Lead.INBOX))) assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, inbox), Today.vault(alone, now, open))
+        assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, inbox), Today.vault(Today.withInbox(TodayFacts(returned = 1), listOf(item(Approvals.RETURNED)), now), now, setOf(Lead.INBOX)))
+        assertEquals(null, Today.vault(alone, now, setOf(Lead.TEAM_RECORDS)))
+        // Held without a connection: said as last read.
+        assertEquals("1 rejected to correct · no connection, as last read", Today.vault(alone.copy(online = false), now)!!.line)
+        // (c) One real decision and the one that came back: two, each said once; the chip only when the sent records hold it.
+        val two = Today.withInbox(TodayFacts(returned = 1), listOf(item("approval"), item(Approvals.RETURNED)), now)
+        assertEquals(Vault("Needs you now", "2 need you", "1 to decide, the oldest 6 days · 1 rejected to correct", 0, inbox, listOf(VaultAction("1 rejected", Lead.TEAM_RECORDS))), Today.vault(two, now))
+        assertEquals(Vault("Needs you now", "2 need you", "1 to decide, the oldest 6 days · 1 rejected to correct", 0, inbox), Today.vault(two.copy(returned = 0), now))
+        // More came back than Inbox holds: the larger count, never the sum.
+        assertEquals("3 need you", Today.vault(Today.withInbox(TodayFacts(returned = 3), listOf(item(Approvals.RETURNED)), now), now)!!.figure)
     }
 
     @Test

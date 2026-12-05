@@ -442,17 +442,18 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
 /**
  * The design's segmented bar (Mine | Team; Waiting | Done | Sent): one capsule in equal parts, the chosen part filled
  * with the accent and carrying the mark (never colour alone), each part 48 dp high and read out as a tab, its word at
- * 15 sp; words wrap inside their part at a large font size.
+ * 15 sp. Above a font size of 1.3 the parts stand one above the other, so no word is broken.
  */
 @Composable
 fun Segmented(words: List<String>, current: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(50)
     val style = MaterialTheme.typography.labelMedium
-    Row(modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(shape).border(Look.LineWidth, Look.Line, shape)) {
+    val stacked = LocalDensity.current.fontScale > 1.3f
+    val shape = if (stacked) RoundedCornerShape(Look.Corner) else RoundedCornerShape(50)
+    val parts = @Composable { part: Modifier ->
         words.forEachIndexed { index, word ->
             val on = index == current
             Surface(
-                selected = on, onClick = { onChoose(index) }, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = androidx.compose.ui.graphics.RectangleShape,
+                selected = on, onClick = { onChoose(index) }, modifier = part.heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = androidx.compose.ui.graphics.RectangleShape,
                 color = if (on) Look.Accent else Look.Surface, contentColor = if (on) MaterialTheme.colorScheme.onPrimary else Look.Ink,
             ) {
                 Row(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
@@ -462,6 +463,9 @@ fun Segmented(words: List<String>, current: Int, onChoose: (Int) -> Unit, modifi
             }
         }
     }
+    val frame = modifier.fillMaxWidth().clip(shape).border(Look.LineWidth, Look.Line, shape)
+    if (stacked) Column(frame) { parts(Modifier.fillMaxWidth()) }
+    else Row(frame.height(androidx.compose.foundation.layout.IntrinsicSize.Min)) { parts(Modifier.weight(1f).fillMaxHeight()) }
 }
 
 /**
@@ -471,7 +475,7 @@ fun Segmented(words: List<String>, current: Int, onChoose: (Int) -> Unit, modifi
 @Composable
 fun ReadAgain(note: String?, onRead: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         CapsuleButton("Read it again", onRead, Modifier.widthIn(min = 180.dp), icon = R.drawable.ic_refresh)
     }
 }

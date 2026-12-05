@@ -192,7 +192,7 @@ class ScreensTest {
         // Everything behind More opens its own screen and leads back to More.
         // Faces of the team is listed under More for HR and the admin only (walk F1); a test build has neither.
         // Away-day incidents is listed only with the server's answer for HR or a manager (P173).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE) {
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.SESSIONS) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -707,8 +707,10 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.SESSIONS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         absent(Tool.FACES.title)
+        // Sign out other devices (P183) is listed only while someone is signed in (state.sessions).
+        absent(Tool.SESSIONS.title)
         // Away-day incidents is not listed without the server's answer for HR or a manager (state.presence).
         absent(Tool.PRESENCE.title)
     }

@@ -209,9 +209,18 @@ object Alerts {
     const val TEST_WORDS = "Test alert. This is how an approval rings."
 
     /**
+     * P183 (sir, 4 Dec): verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet)
+     * is sent to the phone as the alert `approve_on_phone`. Fixed words: no document type, name or amount; it rings
+     * like an approval; its mark is the item's mark in `waiting` (and in `phone_pending`), so a `remove` or a reading
+     * of the list takes it away as any other.
+     */
+    const val FROM_COMPUTER_WORDS = "An approval was sent to your phone from a computer."
+
+    /**
      * One signal in, the new state and what to do out. The server's kinds (the owner's shapes of 28 November 2026,
      * `v: 2`: a kind, `mark`, and `about` when the server has a code):
-     * `approval`, `verify` (something waits for a decision), `returned` (something came back to its sender, shown
+     * `approval`, `verify` (something waits for a decision), `approve_on_phone` (P183: pressed on a computer, sent here;
+     * fixed words, rings like an approval), `returned` (something came back to its sender, shown
      * as "rejected"), `given` and `overdue` (work for the person, under Tasks), `reminder`, `remove`. `message` and `mail` are for the chat and mail senders. `notice` is
      * not used: the owner said on 28 November 2026 that no notice signal comes from the server; a notice arrives
      * as a chat alert for the Notices room.
@@ -226,13 +235,18 @@ object Alerts {
             else -> null
         }
         when (kind) {
-            "approval", "verify" -> {
+            "approval", "verify", "approve_on_phone" -> {
                 val mark = mark(data)
                 val deciding = if (mark == null || state.deciding.size >= MAX_MARKS) state.deciding else state.deciding + mark
                 // A signal without a usable mark still rings: a real approval is never dropped for a missing field.
                 // When this is the only thing waiting, the alert says its kind and can lead straight to it.
                 val only = mark != null && deciding == setOf(mark)
-                val words = if (only || deciding.isEmpty()) about(data)?.words ?: waitingWords(1) else waitingWords(deciding.size)
+                val words = when {
+                    // P183: fixed words, whatever `about` says; with others waiting, the count as for any approval.
+                    kind == "approve_on_phone" && (only || deciding.isEmpty()) -> FROM_COMPUTER_WORDS
+                    only || deciding.isEmpty() -> about(data)?.words ?: waitingWords(1)
+                    else -> waitingWords(deciding.size)
+                }
                 // An alert is shown as it comes, whatever was removed before it (sir, 2 Dec): `waiting` corrects the list.
                 return state.copy(deciding = deciding, seqs = seqs(state, mark.takeIf { it in deciding }, data)) to AlertAction.Show(Slot.DECIDE, words, Strength.RING, item = mark.takeIf { only }, about = about(data).takeIf { only })
             }

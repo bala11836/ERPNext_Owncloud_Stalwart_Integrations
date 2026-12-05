@@ -31,6 +31,7 @@ import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
 import com.example.erp.core.OtherApprovals
+import com.example.erp.core.PhonePending
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Said
@@ -95,6 +96,16 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
         return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
 
+    /**
+     * PP1 (P183): the approvals pressed on a computer and sent to this phone; null when the answer could not be read.
+     * A server without the call (404) or one that says this is not the key phone (403 `phone_only`): none.
+     */
+    fun phonePending(): List<PhonePending>? {
+        val reply = reader.call(Approvals.PHONE_PENDING, emptyMap(), UUID.randomUUID().toString())
+        if (reply is Reply.Answer && (reply.status == 403 || reply.status == 404)) return emptyList()
+        return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { Approvals.phonePending(mapOf("items" to ServerAttendance.nested(it["items"]))) }
+    }
+
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
     /**
@@ -115,8 +126,19 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
 internal object InboxIds {
     private val ids = HashMap<String, String>()
 
+    /** PP3: the `phone_pending` version of each item when it was last opened here, by its mark; in memory only. */
+    private val shownVersions = HashMap<String, String>()
+
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
+
+    @Synchronized
+    fun noteShown(mark: String, version: String) {
+        shownVersions[mark] = version
+    }
+
+    @Synchronized
+    fun shownVersion(mark: String): String? = shownVersions[mark]
 
     /** The decisions kept under keys starting with [prefix] (key, request ID): still unanswered for good. */
     @Synchronized
@@ -128,7 +150,10 @@ internal object InboxIds {
     }
 
     @Synchronized
-    fun clear() = ids.clear()
+    fun clear() {
+        ids.clear()
+        shownVersions.clear()
+    }
 }
 
 @Composable
@@ -165,6 +190,8 @@ fun ServerInboxScreen(
     var loaded by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
     var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
+    // PP1 (P183): what the person's computer sent to this phone; null: could not be read with this list.
+    var pending by remember { mutableStateOf<List<PhonePending>?>(emptyList()) }
     // H5: the HR rows could not be read while the rest could: said, with its own "Try again".
     var hrFailed by remember { mutableStateOf(false) }
     // A reading after the first failed: the list on screen stays as it was read, and a notice says so (poor signal).
@@ -200,7 +227,10 @@ fun ServerInboxScreen(
         stale = kept
         if (!kept) {
             hrFailed = failed
-            list = items
+            // PP2: the computer's rows first, in `phone_pending`'s order.
+            val sent = if (items == null) emptyList() else withContext(Dispatchers.IO) { server.phonePending() }
+            pending = sent
+            list = items?.let { Approvals.fromComputer(it, sent.orEmpty()) }
         }
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed })
@@ -264,8 +294,22 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
+            else -> for (row in items) {
+                // PP2, PP3: a row the computer sent carries its chip, and a notice when its version moved on since it was last opened here.
+                val sent = pending?.firstOrNull { it.mark == row.mark }
+                RowCard(
+                    R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
+                    pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER },
+                    onClick = {
+                        note = null
+                        sent?.let { InboxIds.noteShown(row.mark, it.version) }
+                        if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row
+                    },
+                )
+                if (sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(row.mark))) Status(StatusKind.WARN, Approvals.CHANGED_SINCE)
+            }
         }
+        if (loaded && items != null && pending == null) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
             MainButton("Try again", { loaded = false; version++ })

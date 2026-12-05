@@ -140,7 +140,9 @@ class MobileNativeTests(unittest.TestCase):
         # Everything behind More has a screen. Mail and HR live there, under "Work".
         tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'DISPLAY', 'PHONE', 'TRACE', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'TRACE', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
@@ -153,7 +155,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups; the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'TRACE': 'APP', 'LICENCES': 'APP',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'TRACE': 'APP', 'LICENCES': 'APP',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -168,8 +170,10 @@ class MobileNativeTests(unittest.TestCase):
         # Away-day incidents (P173): only with the server's list, never a stand-in.
         self.assertIn('if (tool == Tool.PRESENCE) {\n        state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }', frame)
         self.assertIn('(it != Tool.PRESENCE || state.presence != null)', frame)
+        # The kill switch (P183): only with the server's part, never a stand-in.
+        self.assertIn('if (tool == Tool.SESSIONS) {\n        state.sessions?.let { SessionsScreen(it, sign, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }', frame)
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'SESSIONS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,

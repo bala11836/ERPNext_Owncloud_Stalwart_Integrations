@@ -318,4 +318,21 @@ class AlertsTest {
             for (seq in listOf("3000", "3001")) assertEquals("$between $seq", AlertState() to AlertAction.Remove(Slot.DECIDE), Alerts.handle(gone(seq), state))
         }
     }
+
+    /** P183: `approve_on_phone` rings with fixed words (never the kind, a name or an amount), under the item's mark. */
+    @Test
+    fun anApprovalSentFromAComputerRingsWithFixedWordsAndIsRemovedByItsMark() {
+        val fromComputer = signal("approve_on_phone", "v" to "2", "needs" to "decide", "sound" to "ring", "mark" to mark(7), "about" to "payment", "seq" to "5")
+        val (state, actions) = run(fromComputer)
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.FROM_COMPUTER_WORDS, Strength.RING, item = mark(7), about = About.PAYMENT), actions.single())
+        assertEquals("An approval was sent to your phone from a computer.", Alerts.FROM_COMPUTER_WORDS)
+        assertEquals(setOf(mark(7)), state.deciding)
+        // With another approval waiting it counts like any approval; a remove by the same mark takes it away.
+        val (_, more) = run(approval(1), fromComputer, remove(7))
+        assertEquals("2 approvals waiting", (more[1] as AlertAction.Show).words)
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.QUIET), more[2])
+        // Alone after the earlier one went: the fixed words, never "Payment waiting".
+        val (_, alone) = run(approval(1), remove(1), fromComputer)
+        assertEquals(Alerts.FROM_COMPUTER_WORDS, (alone[2] as AlertAction.Show).words)
+    }
 }

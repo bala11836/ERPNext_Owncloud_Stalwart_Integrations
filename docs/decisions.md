@@ -6,6 +6,19 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### A name at sign-up may be written in any script (P82, N20 on #225)
+
+- **The developer's point (5 December 2026):** a name typed in an Indian script was refused `name_invalid`, because
+  vowel signs are marks, not letters. Many staff write their name that way.
+- **Decision (owner's go of 5 December 2026: keep building the agreed plan; a default for the owner to confirm):**
+  a name starts with a letter and may hold letters, the marks that belong to letters, the two joiners those scripts
+  use, spaces, dots, apostrophes and hyphens, up to 60 characters. Still refused: digits, symbols, a mark or joiner
+  that stands on nothing, and every other invisible character (zero-width spaces, direction overrides).
+- **Why:** the name is compared by a person with an identity document; refusing the script the person writes it in
+  only makes them type something else.
+- **Where:** `docs/guides/sign-in.md` (guide; no manual step: a check of what is typed); `phone_app/signup_rules.py`
+  (`name_ok`), `custom_hr/API.md`, `tests/test_phone_signup.py`. AI-assisted by Claude Code.
+
 ### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
 
 - **Owner (5 December 2026):** no separate receiver build ("maintaining more versions of the app is difficult. it

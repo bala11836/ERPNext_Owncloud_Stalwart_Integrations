@@ -88,6 +88,7 @@ CORE_PACKAGES = [
     'ca-certificates', 'cage', 'chromium', 'libegl-mesa0', 'libgl1-mesa-dri', 'xkb-data',
     'fonts-dejavu-core', 'fonts-liberation',
     'cups', 'cups-client', 'cups-filters', 'zstd',
+    'python3',   # the download helper (P190)
 ]
 BLUETOOTH_PACKAGES = ['bluez']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
@@ -396,6 +397,13 @@ def chromium_policy(s):
         'RestoreOnStartup': 4,
         'RestoreOnStartupURLs': [s['desk_url']],
         'ExtensionInstallBlocklist': ['*'],
+        # P190: no login box from the browser. The mail server answers its session request with a 401 for a person
+        # without a mailbox, and Chromium turned that into a username and password box over the page (5 December).
+        # Our sign-in is by tokens, never by Basic authentication.
+        'AuthSchemes': 'negotiate',
+        # Downloads go to a folder in memory; the download helper lets the Desk save them into Drive.
+        'DownloadDirectory': '${home}/Downloads',
+        'PromptForDownloadLocation': False,
     }
 
 
@@ -539,6 +547,7 @@ def rootfs_files(s):
         'usr/local/bin/thinclient-browser': kiosk_launcher(s),
         'etc/chromium/policies/managed/thinclient.json': json.dumps(chromium_policy(s), indent=2) + '\n',
         'etc/thinclient/printers.conf': printers_conf(s),
+        'etc/thinclient/desk-origin': '{0.scheme}://{0.netloc}'.format(urlsplit(s['desk_url'])) + '\n',
         'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
             f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n",
         # Sign-in and HTTPS need a right clock; an old PC's own clock may be wrong. Wait briefly, never for ever.

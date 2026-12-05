@@ -4,6 +4,16 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: downloads helper, no browser login box (P190)
+
+- **Owner (5 December 2026), after a colleague's first day on a thin client:** "he can't download"; "panel should
+  always be visible no matter what".
+- **Decision:** the image carries a small download helper on the machine itself (see the module README), the browser's
+  own login box is switched off (`AuthSchemes` `negotiate`), downloads go to a folder in memory without a prompt, and
+  Alt+Home (the browser's home page is the Desk) is the keyboard way home.
+- **Where (SOP, guide):** `docs/guides/thin-clients.md`, `docs/sop/thin-client-image.md`; no manual step beyond the
+  image rollout: nothing to operate.
+
 ## 2026-12-02
 
 ### Thin clients: graphics firmware in the image and a "show messages" boot entry, after the first office PC (P166)

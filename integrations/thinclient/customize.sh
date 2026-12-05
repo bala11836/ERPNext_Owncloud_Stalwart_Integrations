@@ -10,7 +10,7 @@ in_root() { chroot "$root" "$@"; }
 echo "== our files"
 cp -a "$work/render/rootfs/." "$root/"
 chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thinclient-printers" \
-  "$root/usr/local/sbin/thinclient-report"
+  "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads"
 chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
@@ -23,6 +23,7 @@ groups=video,render,input
 if [ "$TC_BLUETOOTH" = yes ]; then groups="$groups,bluetooth"; fi
 in_root useradd --create-home --user-group --shell /usr/sbin/nologin --groups "$groups" kiosk
 in_root usermod --lock --shell /usr/sbin/nologin root
+mkdir -p "$root/home/kiosk/Downloads"; in_root chown kiosk:kiosk /home/kiosk/Downloads; chmod 700 "$root/home/kiosk/Downloads"
 
 echo "== time zone"
 ln -sf "/usr/share/zoneinfo/$TC_TIMEZONE" "$root/etc/localtime"
@@ -30,7 +31,7 @@ echo "$TC_TIMEZONE" > "$root/etc/timezone"
 printf '127.0.0.1\tlocalhost\n127.0.1.1\tthinclient\n::1\tlocalhost ip6-localhost ip6-loopback\n' > "$root/etc/hosts"
 
 echo "== services"
-in_root systemctl enable thinclient-kiosk.service thinclient-printers.service thinclient-printers.timer \
+in_root systemctl enable thinclient-kiosk.service thinclient-downloads.service thinclient-printers.service thinclient-printers.timer \
   thinclient-report.timer systemd-networkd.service systemd-resolved.service systemd-timesyncd.service cups.service
 if [ "$TC_TIME_WAIT" -gt 0 ]; then
   in_root systemctl enable systemd-time-wait-sync.service

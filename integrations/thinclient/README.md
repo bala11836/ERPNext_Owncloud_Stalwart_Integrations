@@ -56,6 +56,12 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   the owner, not something to add here.
 - **Network and time:** systemd-networkd (DHCP on every wired port), systemd-resolved, systemd-timesyncd. The kiosk
   waits up to `time_wait_seconds` (15) for the clock and up to 30 seconds for the network, never longer.
+- **Downloads (P190):** the browser downloads into `~/Downloads` in memory (`DownloadDirectory`, no prompt). The helper
+  `thinclient-downloads` (service `thinclient-downloads`, user `kiosk`, `127.0.0.1:8765` only) lists finished files and
+  serves or removes them for the Desk page, and only for the Desk's own address (`/etc/thinclient/desk-origin`,
+  rendered from `desk_url`) with the header `X-Thinclient: 1`. The Desk hands each file to Drive (see the Desk guide).
+  Files over 512 MB and partial files are never listed. `AuthSchemes` is `negotiate`, so the browser never shows its own
+  username and password box (our sign-in uses tokens).
 - **Logs:** the journal is in memory (32 MB at most). `thinclient-report` writes one line about memory and the
   browser two minutes after start and every ten minutes (for the trial's memory measurements).
 

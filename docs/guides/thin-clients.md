@@ -119,6 +119,10 @@ changes them through the private profile and a new image; the owner decides on p
 
 Tests: `tests/test_thinclient.py`.
 
+**Downloads and the way home (P190, 5 December 2026):** a person's downloads are saved into their Drive folder
+`Downloads` (see the Desk guide); the browser shows no login box; **Alt+Home** returns to the Desk from any page (the
+browser's home page is the Desk). If a page ever fills the screen with no way back, tell the person to press Alt+Home.
+
 ## 6. SOPs and related guides
 
 - SOP: [thin-client image](../sop/thin-client-image.md) (build, try, roll out, roll back, a PC that will not start).

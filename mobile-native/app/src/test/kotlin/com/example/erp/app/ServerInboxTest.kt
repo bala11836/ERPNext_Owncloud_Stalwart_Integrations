@@ -63,6 +63,11 @@ class ServerInboxTest {
     private val verify = "11111111111111111111111111111111"
     private val payment = "22222222222222222222222222222222"
     private val fresh = "44444444444444444444444444444444"
+    private val incident = "55555555555555555555555555555555"
+
+    /** Set: an away-day incident waits too (P173). */
+    @Volatile
+    private var incidentWaits = false
     private val signed = mutableListOf<String>()
     private var fingerprintMatches = true
 
@@ -70,6 +75,9 @@ class ServerInboxTest {
     private var holdFingerprint = false
     private var held: ((Boolean, String?) -> Unit)? = null
     private var webOpened = 0
+
+    @Volatile
+    private var browser = true
     private val opened = mutableListOf<WaitingItem>()
 
     private class Call(val method: String, val args: Map<String, String?>)
@@ -90,6 +98,10 @@ class ServerInboxTest {
     @Volatile
     private var revision: Int? = 3
 
+    /** 4.5 (ead47fb): HR's days wait in `waiting` once each, with reason `hr_confirm` (FAE-8, FAE-9). */
+    @Volatile
+    private var hrWaiting = false
+
     /** Set: the answer to `hr_confirmations` (null: the two rows). */
     @Volatile
     private var hrReply: Reply? = null
@@ -102,6 +114,9 @@ class ServerInboxTest {
         row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance"),
         row(payment, "approval", "Payment Entry", "ACC-PAY-0001", "payment"),
         row(fresh, "approval", Approvals.ATTENDANCE, "FAE-4", "attendance").takeIf { withNew },
+        row(incident, "approval", Approvals.PRESENCE, "PI-7", "presence").takeIf { incidentWaits },
+        row("88888888888888888888888888888888", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-8", "attendance").takeIf { hrWaiting },
+        row("99999999999999999999999999999999", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-9", "attendance").takeIf { hrWaiting },
     ).joinToString(",") + "]"
 
     private val sites = """[{"name": "SITE-A", "label": "Site A", "supervisor": false, "approver": true, "verifier": true, "shift_now": null, "assets": [],
@@ -130,6 +145,10 @@ class ServerInboxTest {
                 else -> Reply.Answer(404)
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
+                """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
+            // P118: the payment's details (ServerApprovalsTest covers them).
+            com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
             Approvals.HR_CONFIRMATIONS -> hrReply ?: Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "FAE-8", "employee": "E8", "employee_name": "PM Eight", "site": "SITE-A", "state": "Approved", "check_in_time": "2026-12-01 08:00:00",
                 "check_out_time": "2026-12-01 18:00:00", "checkout_outside_fence": 1, "checkout_only": true, "can_confirm": true, "revision": 6},
@@ -191,20 +210,21 @@ class ServerInboxTest {
         useUnmergedTree = true,
     ).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() }
 
-    private fun show(signedIn: Boolean = true, hr: Boolean = false) {
+    private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null, hrConfirms = hr),
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null,
+                        presence = if (presence) ServerPresence(reader, writer, Tracer()) else null),
                     { what, done ->
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
                     AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { alertMarks.also { marksAsked?.invoke() } }, noLongerWaiting = { gone += it }), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
@@ -463,26 +483,68 @@ class ServerInboxTest {
         assertEquals(listOf("Flag attendance: Worker Three, Site A, 1 Dec 2026, Day shift. Remark: Not on site at 09:00"), signed)
     }
 
+    /** S5 (P173): an away-day incident's alert or row opens the Away-day incidents tool on that incident, for who has the tool. */
+    @Test
+    fun s5_anAwayDayIncidentOpensItsToolOnThatIncident() {
+        incidentWaits = true
+        show(presence = true)
+        tapAlert(incident, null)
+        waitFor("Suspend the key with your fingerprint")
+        shown("EMP-7")
+        absent("Open it on the web")
+        // Back leads to the tool's list, and the row in Inbox opens the incident as well.
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Away-day incidents")
+        goTo = Place.INBOX
+        waitFor("Away-day incident to decide")
+        tap("Away-day incident to decide")
+        waitFor("Suspend the key with your fingerprint")
+        assertTrue(opened.isEmpty())
+    }
+
+    /** S5: without the tool it stays in Inbox, and the web is never offered for it. */
+    @Test
+    fun s5_withoutTheToolAnAwayDayIncidentIsNeverOfferedOnTheWeb() {
+        incidentWaits = true
+        show()
+        tapAlert(incident, null)
+        // Nit 4: no decision is promised to someone without the tool.
+        waitFor("Away-day incident")
+        absent("to decide")
+        shown("Only HR decides this, in the app.")
+        absent("Open it on the web")
+        absent("PI-7")
+        absent("with your fingerprint")
+    }
+
     @Test
     fun w3_o1_aKindTheServerCannotOpenShowsWhatIsKnownAndOpensItselfOnTheWeb() {
+        // A task (a payment opens on the phone since P118: ServerApprovalsTest).
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(payment, "approval", "Team Task", "TASK-0001", "task") + "]"))
         show()
-        tapAlert(payment, About.PAYMENT)
-        waitFor("Payment to approve")
+        tapAlert(payment, About.TASK)
+        waitFor("Task to approve")
         // Walk R1: what it is in plain words; never the bare record name.
-        shown("The app cannot open a payment approval yet. Open it on the web.")
-        absent("ACC-PAY-0001")
+        shown("The app cannot open a task approval yet. Open it on the web.")
+        absent("TASK-0001")
         absent("with your fingerprint")
         tap("Open it on the web")
         // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).
-        assertEquals(listOf("ACC-PAY-0001"), opened.map { it.name })
+        assertEquals(listOf("TASK-0001"), opened.map { it.name })
         assertEquals(0, webOpened)
-        // Nothing of a payment was read on the phone, so no amount can show.
-        assertTrue(read.none { it.method == Approvals.ENTRY })
+        // Nothing of it was read on the phone.
+        assertTrue(read.none { it.method == Approvals.ENTRY || it.method == com.example.erp.core.OtherApprovals.ONE })
+        // No browser takes it: said, never nothing (second review S3).
+        absent(NO_BROWSER)
+        browser = false
+        tap("Open it on the web")
+        shown(NO_BROWSER)
     }
 
     @Test
     fun h1_h3_hrConfirmsAPmsCheckOutAwayFromTheSite() {
         answers += Reply.Answer(200, fields = mapOf("name" to "FAE-8", "state" to "Approved", "revision" to "7", "checkout_confirmed" to "true"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -503,6 +565,7 @@ class ServerInboxTest {
     @Test
     fun h1_h3_hrRejectsAPmsCheckInOutsideTheSite() {
         answers += Reply.Answer(200, fields = mapOf("name" to "FAE-9", "state" to "Rejected", "revision" to "3", "exception" to "FAX-1"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -522,6 +585,7 @@ class ServerInboxTest {
     @Test
     fun h4_noLongerWaitingForHr_readsTheListAgainAndOffersOnlyBack() {
         answers += Reply.Answer(417, "Already decided.", mapOf("code" to "already_decided"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -542,6 +606,7 @@ class ServerInboxTest {
     @Test
     fun h5_hrsPartFailing_keepsTheWaitingRowsAndSaysSo() {
         hrReply = Reply.Answer(500, "Server error")
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -565,6 +630,7 @@ class ServerInboxTest {
     @Test
     fun h6_notNamedByTheApprovalScreen_noConfirmationsAndNoFailure() {
         hrReply = Reply.Answer(403, "Not permitted", mapOf("code" to "not_allowed"))
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -576,6 +642,7 @@ class ServerInboxTest {
     /** Second review, 4: the person's own day (`can_confirm` false) is never "waiting for me" (walk F6). */
     @Test
     fun h7_ownDayIsNotWaitingForMe() {
+        hrWaiting = true
         show(hr = true)
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -583,6 +650,40 @@ class ServerInboxTest {
         absent("My Own Day")
         // S1: exactly the one check-in of someone else to confirm.
         assertEquals(1, compose.onAllNodesWithText("Check-in to confirm", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** 4.5 (ead47fb): each HR day is listed once, from `waiting`; `hr_confirmations` never adds a second row. */
+    @Test
+    fun h1_anHrDayIsListedOnceFromWaiting() {
+        hrWaiting = true
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        assertEquals(1, compose.onAllNodesWithText("Check-out to confirm", substring = true).fetchSemanticsNodes().size)
+        assertEquals(1, compose.onAllNodesWithText("Check-in to confirm", substring = true).fetchSemanticsNodes().size)
+    }
+
+    /** 4.5: nothing waits for HR in `waiting`: `hr_confirmations` is not even asked, and nothing is listed from it. */
+    @Test
+    fun h1_noHrDayWaiting_noConfirmationsAreAsked() {
+        show(hr = true)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        assertTrue(read.none { it.method == Approvals.HR_CONFIRMATIONS })
+        absent("to confirm")
+    }
+
+    /** Q2 (second review): an `hr_confirm` item for a person the app did not take for HR is still opened from its row. */
+    @Test
+    fun q2_anHrItemIsOpenedForWhoeverTheServerGaveIt() {
+        hrWaiting = true
+        show(hr = false)
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Check-out to confirm")
+        assertTrue(read.any { it.method == Approvals.HR_CONFIRMATIONS })
     }
 
     @Test

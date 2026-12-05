@@ -156,6 +156,9 @@ class ApprovalsTest {
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
         assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))
+        // An away-day incident promises a decision only to who has the tool for it.
+        assertEquals("Away-day incident", Approvals.heading(item(doctype = Approvals.PRESENCE, about = null)))
+        assertEquals("Away-day incident to decide", Approvals.heading(item(doctype = Approvals.PRESENCE, about = null), presenceTool = true))
         assertEquals("Waiting 2 h", Approvals.rowLine(item(), now))
     }
 
@@ -302,6 +305,57 @@ class ApprovalsTest {
         assertFalse(used.keepId)
         // Any other rule: the server's own readable sentence, and the ID is spent.
         assertEquals(Said("Already approved.", done = false), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "Already approved."), "refused"))
+    }
+
+    @Test
+    fun a9_anIdOfOtherContentOrNoIdIsSaidPlainlyAndTheIdIsSpent() {
+        for (code in listOf("request_id_mismatch", "request_id_needed")) {
+            val said = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "This request identifier was already used for a different request."), code)
+            assertEquals(code, Said(Requests.sentence(code)!!, done = false), said)
+            assertFalse("a new ID next time", said.keepId)
+        }
+    }
+
+    @Test
+    fun a10_aRepeatIsTheFirstAnswerAndSaysTheDecision() {
+        // The Saver reads `repeated: true` as saved; the decision's own sentence follows, as for the first answer.
+        assertEquals(Said("Approved.", done = true), Approvals.said(Verdict.APPROVE, SaveResult(Outcome.SAVED, SAVED_BEFORE, Trace("t", "a", 0L, emptyList()), mapOf("repeated" to "true")), null))
+    }
+
+    /** H1 (4.5, ead47fb): `waiting` lists each HR day once; `hr_confirmations` only gives it its row, never a second one. */
+    @Test
+    fun h1_anHrDayWaitsOnceAndTakesItsRowFromHrConfirmations() {
+        val waiting = Approvals.waiting(mapOf("items" to listOf(
+            mapOf("mark" to "a".repeat(32), "reason" to "hr_confirm", "about" to "attendance", "doctype" to Approvals.ATTENDANCE, "docname" to "FAE-9", "waiting_since" to "2026-12-02 08:00:00"),
+            mapOf("mark" to "b".repeat(32), "reason" to "approval", "about" to "attendance", "doctype" to Approvals.ATTENDANCE, "docname" to "FAE-2", "waiting_since" to "2026-12-02 09:00:00"),
+        )))!!
+        val rows = Approvals.hrRows(listOf(hrRow("FAE-9", checkoutOnly = true), hrRow("FAE-77", checkoutOnly = false)))
+        val listed = Approvals.withHr(waiting, rows)
+        assertEquals("never a second listing", listOf("FAE-9", "FAE-2"), listed.map { it.name })
+        assertEquals(HrRow(checkoutOnly = true, canConfirm = true), listed[0].hr)
+        assertEquals("Check-out to confirm", Approvals.heading(listed[0]))
+        assertNull(listed[1].hr)
+        // hr_confirmations unreadable: listed, said so, nothing decided here.
+        val unread = Approvals.withHr(waiting, null)[0]
+        assertEquals("Attendance to confirm", Approvals.heading(unread))
+        assertTrue(Approvals.notHere(unread, null)!!.startsWith("The check-ins waiting for HR could not be read"))
+        // Read, but no row of mine (`not_allowed`, or `can_confirm` false and so left out): "You cannot decide this one here."
+        val notMine = Approvals.withHr(waiting, emptyList())[0]
+        assertEquals("Attendance to confirm", Approvals.heading(notMine))
+        assertEquals("You cannot decide this one here.", Approvals.notHere(notMine, null))
+        assertTrue(Approvals.choices(notMine, Attendance.entryPage(mapOf("name" to "FAE-9", "employee_name" to "PM", "site" to "S", "attendance_date" to "2026-12-02", "state" to "Submitted"))!!).isEmpty())
+    }
+
+    /** L3 (3.5, ead47fb): who marked, by the server's `captured_by_name`; never an ID or a mail address. */
+    @Test
+    fun l3_whoMarkedIsTheServersName() {
+        val page = Attendance.entryPage(mapOf(
+            "name" to "FAE-5", "employee_name" to "Worker Five", "site" to "SITE-A", "attendance_date" to "2026-12-02", "state" to "Approved",
+            "captured_by" to "gone@example.com", "captured_by_name" to "Supervisor Gone", "captured_by_removed" to "true",
+        ))!!
+        assertTrue(Approvals.cautions(page).contains("Marked by Supervisor Gone, who no longer marks at this site."))
+        assertTrue(Approvals.cautions(page.copy(capturedByName = null)).contains("Marked by someone who no longer marks here."))
+        assertTrue(Approvals.cautions(page.copy(capturedByName = "gone@example.com")).contains("Marked by someone who no longer marks here."))
     }
 
     private fun hrRow(name: String, checkoutOnly: Boolean, canConfirm: Boolean = true) = mapOf(

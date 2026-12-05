@@ -130,15 +130,18 @@ class AttendanceTest {
         val leads = Attendance.CODES.associateWith { Attendance.refusal(it, server).after }
         assertEquals(After.READ_PLACE, leads["location_inaccurate"])
         assertEquals(After.READ_PLACE, leads["location_old"])
-        assertEquals(After.WITHOUT_LOCATION, leads["location_needed"])
-        assertEquals(After.WITHOUT_LOCATION, leads["location_invalid"])
+        // O24 (ead47fb): without a Poor GPS site, the location must be on; at one, going on without it is offered.
+        assertEquals(After.PHONE_SETTINGS, leads["location_needed"])
+        assertEquals(After.PHONE_SETTINGS, leads["location_invalid"])
+        assertEquals(After.WITHOUT_LOCATION, Attendance.refusal("location_needed", server, noLocation = true).after)
         assertEquals(After.REASON, leads["reason_needed"])
         assertEquals(After.REASON, leads["remarks_too_long"])
         assertEquals(After.REFRESH, leads["closed_automatically"])
         assertEquals(After.REFRESH, leads["rejected_final"])
         assertEquals(After.BACK, leads["supervisor_records"])
-        // 29, and since P159 the four of teams by department and the nine of team requests, and three of 6fb435cb.
-        assertEquals(45, Attendance.CODES.toSet().size)
+        // 29, and since P159 the four of teams by department and the nine of team requests, three of 6fb435cb, and five
+        // of P157 (every write once: request_id_mismatch, request_id_invalid, attempt_id_needed, in_progress, payload_invalid).
+        assertEquals(50, Attendance.CODES.toSet().size)
     }
 
     @Test
@@ -595,16 +598,83 @@ class AttendanceTest {
         assertTrue(Attendance.OTHER_TEAM in Approvals.cautions(page))
     }
 
+    /** O24 (ead47fb): a site that is not a Poor GPS site says plainly to turn the location on, in and out. */
+    @Test
+    fun o24_withoutAPoorGpsSiteTheLocationMustBeOn() {
+        assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x"))
+        assertEquals(AttendanceRefusal("Turn on location to check out.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", doing = Doing.CHECK_OUT))
+        assertEquals(AttendanceRefusal("Turn on location to mark.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", doing = Doing.MARK))
+        // O27: sent without a location at a site the phone took for a Poor GPS site, and refused: never offered again.
+        assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x", noLocation = true, sentWithout = true))
+        assertFalse(site.noLocationAllowed)
+        // `bootstrap` at ead47fb: both flags read as the server sends them; an older answer without them: not allowed.
+        val boot = mapOf(
+            "check_in_sites" to listOf(
+                mapOf("name" to "SITE-P", "label" to "Poor GPS", "shifts" to emptyList<Any>(), "self_photo_required" to false, "own_face_required" to false,
+                    "no_location_allowed" to true, "no_location_face_required" to true),
+                mapOf("name" to "SITE-N", "label" to "Normal", "shifts" to emptyList<Any>(), "self_photo_required" to false),
+            ),
+        )
+        val (poor, normal) = Attendance.checkInSites(boot)!!
+        assertTrue(poor.noLocationAllowed && poor.noLocationFaceRequired)
+        assertFalse(normal.noLocationAllowed || normal.noLocationFaceRequired)
+    }
+
+    /** O25 (ead47fb): at a Poor GPS site a check-in without a location always takes the selfie with the live face check. */
+    @Test
+    fun o25_aPoorGpsCheckInWithoutALocationTakesTheFaceCheck() {
+        val poor = site.copy(selfPhotoRequired = false, ownFaceRequired = false, noLocationAllowed = true, noLocationFaceRequired = true)
+        assertTrue(Attendance.needsSelfie(poor, noLocation = true, asked = false))
+        assertTrue(Attendance.ownFaceCheck(poor, noLocation = true))
+        assertFalse("with a location the site's own settings decide", Attendance.needsSelfie(poor, noLocation = false, asked = false))
+        assertFalse(Attendance.ownFaceCheck(poor, noLocation = false))
+        assertTrue("the server asked (`photo_needed`)", Attendance.needsSelfie(poor, noLocation = false, asked = true))
+        assertFalse("a normal site offers no check-in without a location at all", Attendance.ownFaceCheck(site.copy(ownFaceRequired = false), noLocation = true))
+        // Either flag is enough: allowed without the face flag still takes the face check (second review of 04187cb).
+        val allowedOnly = poor.copy(noLocationFaceRequired = false)
+        assertTrue(Attendance.needsSelfie(allowedOnly, noLocation = true, asked = false))
+        assertTrue(Attendance.ownFaceCheck(allowedOnly, noLocation = true))
+    }
+
+    /** O26 (4.6, ead47fb): only a check-out that itself waits for HR says so. */
+    @Test
+    fun o26_aCheckOutSaysItWaitsForHrOnlyWhenItDoes() {
+        assertEquals("Checked out at 18:00.", Attendance.checkedOut(mapOf("check_out_time" to "2026-12-02 18:00:00", "hr_confirmation_required" to "false")))
+        assertEquals("Checked out at 18:00. Waiting for HR to confirm (you were outside the site).",
+            Attendance.checkedOut(mapOf("check_out_time" to "2026-12-02 18:00:00", "hr_confirmation_required" to "true", "outside_fence" to "true")))
+    }
+
     /** Review of 9086411: re-registration from My team fails closed: only the row's own supervisor, by the user ID. */
     @Test
     fun mayAskReregistration_failsClosed() {
         val row = TeamWorker("W1", "Worker One", supervisor = "Sup@Example.com")
-        assertTrue("the case of a user ID does not matter", Attendance.mayAskReregistration(row, "sup@example.com"))
-        assertFalse("nobody known", Attendance.mayAskReregistration(row, null))
-        assertFalse("a blank user", Attendance.mayAskReregistration(row, " "))
-        assertFalse("a row that names no supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "sup@example.com"))
-        assertFalse("another supervisor's worker", Attendance.mayAskReregistration(row, "other@example.com"))
-        assertFalse("another team's worker", Attendance.mayAskReregistration(row.copy(otherTeam = true), "sup@example.com"))
+        assertTrue("the case of a user ID does not matter", Attendance.mayAskReregistration(row, "sup@example.com", supervises))
+        assertFalse("nobody known", Attendance.mayAskReregistration(row, null, supervises))
+        assertFalse("a blank user", Attendance.mayAskReregistration(row, " ", supervises))
+        assertFalse("a row that names no supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "sup@example.com", supervises))
+        assertFalse("another supervisor's worker", Attendance.mayAskReregistration(row, "other@example.com", supervises))
+        assertFalse("another team's worker of no department of mine", Attendance.mayAskReregistration(row.copy(otherTeam = true), "sup@example.com", supervises))
+    }
+
+    private val supervises = TeamSite("SITE-A", "Site A", true, false, false, emptyList(), null, emptyList(), departments = listOf("Civil"))
+
+    /** 5.9 (ead47fb): who may ask, as the team row and the site tell it; still fail-closed. */
+    @Test
+    fun mayAskReregistration_5_9_whoTheServerTakes() {
+        val row = TeamWorker("W1", "Worker One", supervisor = "sup@example.com", department = "Civil")
+        assertTrue("the own supervisor, or the engineer who leads the team", Attendance.mayAskReregistration(row, "sup@example.com", supervises))
+        val engineer = supervises.copy(supervisor = false, verifier = true)
+        // S3 (3da0443): the engineer case is the server's `may_ask_reregistration`; without it the row cannot tell: no.
+        assertFalse("without the server's flag", Attendance.mayAskReregistration(row, "eng@example.com", engineer))
+        assertTrue("the server's flag", Attendance.mayAskReregistration(row.copy(mayAskReregistration = true), "eng@example.com", engineer))
+        assertFalse("the server's no wins over the row", Attendance.mayAskReregistration(row.copy(mayAskReregistration = false), "sup@example.com", supervises))
+        assertTrue("their own team's worker, also for whom team lists everyone", Attendance.mayAskReregistration(row, "sup@example.com", supervises.copy(mayRequestTeam = true)))
+        assertTrue("another team of the worker's department, flagged by the server", Attendance.mayAskReregistration(row.copy(otherTeam = true, supervisor = "other@example.com"), "sup@example.com", supervises))
+        assertFalse("another team of another department", Attendance.mayAskReregistration(row.copy(otherTeam = true, department = "Electrical", supervisor = "other@example.com"), "sup@example.com", supervises))
+        assertFalse("a plain supervisor and someone else's worker", Attendance.mayAskReregistration(row.copy(supervisor = "other@example.com"), "sup@example.com", supervises))
+        assertFalse("a project manager (G1)", Attendance.mayAskReregistration(row, "sup@example.com", supervises.copy(approver = true)))
+        assertFalse("no site known", Attendance.mayAskReregistration(row, "sup@example.com", null))
+        assertFalse("an engineer, a row without a supervisor", Attendance.mayAskReregistration(row.copy(supervisor = null), "eng@example.com", engineer))
     }
 
     /** Walk R13: the team in natural order (a run of digits is one number), whatever order the server sent. */
@@ -644,5 +714,31 @@ class AttendanceTest {
         for (state in listOf("Submitted", "Verified", "Approved")) assertEquals(EntryState.of(state).word, Attendance.ownWord(state, unapprovedWaiting = true).second)
         assertEquals("Waiting for approval", EntryState.SUBMITTED.word)
         assertEquals("Approved", EntryState.APPROVED.word)
+    }
+
+    /** S3: `team` rows' `may_ask_reregistration` as the server sends it; a row without it: null (the app's fallback). */
+    @Test
+    fun s3_teamRowsCarryTheServersReregistrationFlag() {
+        fun row(extra: Map<String, Any?>) = mapOf("employee" to "W1", "employee_name" to "Worker One", "state" to "Not recorded", "can_capture" to true) + extra
+        val sheet = Attendance.teamSheet(mapOf(
+            "workers" to listOf(row(mapOf("may_ask_reregistration" to true)), row(mapOf("employee" to "W2", "may_ask_reregistration" to "false")), row(mapOf("employee" to "W3"))),
+            "total" to 3, "truncated" to false, "attendance_date" to "2026-12-02", "missing" to 0,
+        ))!!
+        assertEquals(listOf(true, false, null), sheet.workers.sortedBy { it.employee }.map { it.mayAskReregistration })
+    }
+
+    /** O28 (S1, S2): a place older than `location_max_age_minutes` is read again; `location_old` says the same. */
+    @Test
+    fun o28_aPlaceTooOldIsReadAgain() {
+        val now = java.time.LocalDateTime.of(2026, 12, 2, 9, 0)
+        val fix = { minutes: Long -> PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(minutes)) }
+        assertFalse(Attendance.placeTooOld(fix(5), now, 5))
+        assertTrue(Attendance.placeTooOld(fix(6), now, 5))
+        assertFalse("a longer setting", Attendance.placeTooOld(fix(6), now, 10))
+        assertTrue("a place from the future", Attendance.placeTooOld(fix(-2), now, 5))
+        assertFalse("no place is not old", Attendance.placeTooOld(PlaceRead.Missing(NoPlace.NO_FIX), now, 5))
+        assertEquals(AttendanceRefusal(Attendance.PLACE_TOO_OLD, After.READ_PLACE), Attendance.refusal("location_old", "x"))
+        assertEquals("The place is too old. Read the place again.", Attendance.PLACE_TOO_OLD)
+        assertTrue(Attendance.refusal("closed_automatically", "x").sentence.contains("checked out automatically"))
     }
 }

@@ -53,9 +53,6 @@ import com.example.erp.core.FacePicks
 import com.example.erp.core.FaceRegistration
 import com.example.erp.core.WorkerFace
 import com.example.erp.app.TopBar
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * Registering the faces of the people on the employee list (plan of 1 Dec 2026): the face trial's registration, its
@@ -253,7 +250,8 @@ fun FaceRegister(
     }
 }
 
-private fun clock(t: Long): String = SimpleDateFormat("d MMM HH:mm", Locale.UK).format(Date(t))
+// The app's date and time formats (S2: `date_format`, `time_format`).
+private fun clock(t: Long): String = com.example.erp.core.Format.dayTime(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(t), java.time.ZoneId.systemDefault()))
 
 /** One capture for `face_enrol`: the straight-on frames with their points, the live step's moves and whether it passed. */
 class EnrolCapture(val shots: List<EnrolShot>, val liveActions: List<String>, val passed: Boolean)

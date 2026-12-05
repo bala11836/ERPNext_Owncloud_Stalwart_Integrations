@@ -481,8 +481,8 @@ private fun TaskPage(
                         drafts.refused(message.id)
                         trouble = answer.refusal.sentence + " No task was made."
                     }
-                    // No answer (a timeout too): it may exist. The page locks it as sent until it is tried again or discarded.
-                    TaskResult.NoConnection -> {
+                    // No answer (a timeout too, or a lost answer): it may exist. The page locks it as sent until it is tried again or discarded.
+                    TaskResult.NoConnection, is TaskResult.Lost -> {
                         drafts.lost(message.id, new)
                         trouble = null
                     }

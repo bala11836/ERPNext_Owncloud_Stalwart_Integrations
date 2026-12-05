@@ -94,4 +94,13 @@ class PhotoCheckTest {
         assertEquals("too small", 0.0, PhotoCheck.sharpness(IntArray(4) { it * 60 }, 2, 2), 0.0)
         assertEquals("fewer values than the size says", 0.0, PhotoCheck.sharpness(IntArray(8), 3, 3), 0.0)
     }
+
+    /** S2 (`photo_max_side_px`): the long side at most the setting, never made larger. */
+    @Test
+    fun photoSideFollowsTheSetting() {
+        assertEquals(1280 to 960, PhotoCheck.fit(1920, 1440, 1280))
+        assertEquals(480 to 640, PhotoCheck.fit(1440, 1920, 640))
+        assertEquals(1920 to 1440, PhotoCheck.fit(1920, 1440, 1920))
+        assertEquals(640 to 480, PhotoCheck.fit(640, 480, 1280))
+    }
 }

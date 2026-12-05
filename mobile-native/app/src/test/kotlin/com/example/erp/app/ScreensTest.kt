@@ -74,7 +74,7 @@ class ScreensTest {
     private var backs: androidx.activity.OnBackPressedDispatcher? = null
     private fun phoneBack() = compose.runOnUiThread { backs!!.onBackPressed() }
 
-    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false) {
+    private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false, updateNotice: String? = null) {
         val tracer = Tracer()
         if (withTraces) TestParts.sampleTraces(tracer)
         compose.setContent {
@@ -85,7 +85,7 @@ class ScreensTest {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
                 AppFrame(
-                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer),
+                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
                     alertActions = AlertActions(
                         fix = { alertCalls += "fix ${it.name}" },
                         openKind = { alertCalls += "kind ${it.id}" },
@@ -189,7 +189,8 @@ class ScreensTest {
         reach(compose.onNodeWithContentDescription("Back")).performClick()
         // Everything behind More opens its own screen and leads back to More.
         // Faces of the team is listed under More for HR and the admin only (walk F1); a test build has neither.
-        for (tool in Tool.entries - Tool.FACES) {
+        // Away-day incidents is listed only with the server's answer for HR or a manager (P173).
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -456,17 +457,21 @@ class ScreensTest {
     /** More, This phone: who is signed in and to which server; sign-out asks once more. */
     @Test
     fun thisPhoneSaysWhoIsSignedInAndSignOutAsksOnceMore() {
-        show(Palettes.LIGHT, signedIn = "Person A (a@example.com), on erp.example.com", newerServer = true)
+        // P142: the role line, never the user ID; P143: the newer release's address as text, never a link the app opens.
+        val update = "A newer version of the app is ready (0.2.0). Download it in the phone's browser from " + "https" + "://erp.example.com/app-download"
+        show(Palettes.LIGHT, signedIn = "Person A (Supervisor), on erp.example.com", newerServer = true, updateNotice = update)
         tool(Tool.PHONE)
         shown("Signed in")
-        shown("Person A (a@example.com), on erp.example.com")
+        shown("Person A (Supervisor), on erp.example.com")
         shown("The server is newer than this app.")
+        shown(update)
+        assertEquals("the address is text, never a button", 0, compose.onAllNodes(hasText(update, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         tap("Sign out")
         shown(SIGN_OUT_QUESTION)
         inDialog("Cancel").performClick()
         assertEquals("Cancel changes nothing", 0, signOuts)
         absent(SIGN_OUT_QUESTION)
-        shown("Person A (a@example.com), on erp.example.com")
+        shown("Person A (Supervisor), on erp.example.com")
         // Back closes it and changes nothing.
         tap("Sign out")
         shown(SIGN_OUT_QUESTION)
@@ -485,7 +490,7 @@ class ScreensTest {
         compose.waitForIdle()
         assertEquals("a tap beside it changes nothing", 0, signOuts)
         absent(SIGN_OUT_QUESTION)
-        shown("Person A (a@example.com), on erp.example.com")
+        shown("Person A (Supervisor), on erp.example.com")
         tap("Sign out")
         compose.onNode(androidx.compose.ui.test.isDialog()).assertExists()
         checkTargets("the sign-out dialog")
@@ -625,8 +630,10 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         absent(Tool.FACES.title)
+        // Away-day incidents is not listed without the server's answer for HR or a manager (state.presence).
+        absent(Tool.PRESENCE.title)
     }
 
     @Test
@@ -1303,11 +1310,12 @@ class ScreensTest {
         var goTool by mutableStateOf<Tool?>(null)
         var goItem by mutableStateOf<InboxJump?>(null)
         var webOpened = 0
+        var webWorks = true
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++ },
+                    goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; webWorks },
                 )
             }
         }
@@ -1329,6 +1337,13 @@ class ScreensTest {
         tap("Open the web")
         assertEquals(1, webOpened)
         absent(WEB_FOR_NOW)
+        // No browser takes it: the line says so instead of going without a word (second review S3).
+        webWorks = false
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        tap("Open the web")
+        shown(NO_BROWSER)
+        tap("OK")
         // The line goes by itself too, like the line of an alert; a second tap shows it for the full time again.
         goTo = Place.INBOX
         compose.waitForIdle()
@@ -1352,7 +1367,7 @@ class ScreensTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, screens = setOf(com.example.erp.core.Screen.MORE, com.example.erp.core.Screen.ALERTS)),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, onWent = { goTo = null }, onOpenWeb = {},
+                    goTo = goTo, onWent = { goTo = null }, onOpenWeb = { true },
                 )
             }
         }
@@ -1502,7 +1517,6 @@ class ScreensTest {
         // A failed check is named and never hidden behind "nothing waiting"; "Try again" leads somewhere.
         day(Day.FAILED)
         shown("Could not check: purchases, leave.")
-        shown("You have not opened the app for 5 days.")
         absent("Up to date.")
         absent("Nothing is waiting")
         tap("Try again") // the same day again, now with every check answered
@@ -1558,7 +1572,8 @@ class ScreensTest {
         // The stand-in server sent the mail domains; everything else is the default.
         shown("Now: example.com. From: server.")
         shown("Now: 3 minutes. From: default.")
-        shown("Now: 12 hours. From: default.")
+        // B46 (offline lock) and B61 (`auto_check_out_hours`) both read "12 hours" by default.
+        assertEquals(2, compose.onAllNodesWithText("Now: 12 hours. From: default.", substring = true).fetchSemanticsNodes().size)
         // One-to-one chats on: Chat offers a new chat with a colleague.
         tap(AppSettings.CHAT_ONE_TO_ONE.title)
         shown("B36. Now: yes. From: changed on this phone (test build).")

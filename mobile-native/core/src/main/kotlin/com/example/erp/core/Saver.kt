@@ -72,14 +72,16 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
         tracer.mark(id, Point.GATEWAY, true)
 
         when {
-            reply.status in 200..299 -> tracer.mark(id, Point.SERVER, true, "accepted (${reply.status})")
+            // A repeat (P157) is the first answer again: done once, saved, and the trace says so.
+            reply.status in 200..299 -> tracer.mark(id, Point.SERVER, true, if (Requests.repeated(reply.fields)) "accepted earlier: the first answer, sent again (${reply.status})" else "accepted (${reply.status})")
             reply.status == 403 -> {
                 tracer.mark(id, Point.SERVER, false, "not allowed (403)", detail = reply.message)
                 return done(started, Outcome.NOT_ALLOWED, readable(reply.message) ?: "You are not allowed to do this.")
             }
             reply.status in 400..499 -> {
                 tracer.mark(id, Point.SERVER, false, "refused by a server rule (${reply.status})", detail = reply.message)
-                return done(started, Outcome.REFUSED, readable(reply.message) ?: "The server did not accept this, and gave no reason.")
+                // A refusal about the request ID itself (P157) has the app's own plain words, never the server's.
+                return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The server did not accept this, and gave no reason.")
             }
             else -> {
                 tracer.mark(id, Point.SERVER, false, "the server failed (${reply.status})", detail = reply.message)
@@ -88,7 +90,7 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
             }
         }
 
-        if (readBack == null || kinds.isEmpty()) return done(started, Outcome.SAVED, "Saved.", reply.fields)
+        if (readBack == null || kinds.isEmpty()) return done(started, Outcome.SAVED, if (Requests.repeated(reply.fields)) SAVED_BEFORE else "Saved.", reply.fields)
 
         val again = try {
             readBack(reply.fields)
@@ -113,6 +115,9 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
     private fun done(started: Trace, outcome: Outcome, sentence: String, fields: Map<String, String?> = emptyMap()) =
         SaveResult(outcome, sentence, tracer.find(started.id) ?: started, fields)
 }
+
+/** What a person reads when the server answered a repeat with its first answer (P157). */
+const val SAVED_BEFORE = "Saved. The server already had this request, so it was done only once."
 
 /** What a person reads when the request may have been done: an answer was lost, or the server failed. */
 const val NO_ANSWER = "No answer came back, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."

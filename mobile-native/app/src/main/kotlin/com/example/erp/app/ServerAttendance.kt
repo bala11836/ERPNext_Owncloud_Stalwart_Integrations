@@ -32,6 +32,8 @@ import com.example.erp.core.WorkerFace
 import com.example.erp.core.Identified
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.RefusalCodes
+import com.example.erp.core.RequestStatus
+import com.example.erp.core.Requests
 import com.example.erp.core.Reply
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
@@ -135,7 +137,7 @@ class ServerAttendance(
         val args = unanswered[key]?.args?.takeIf { it["reason"] == reason.trim() }
             ?: FaceRegistration.reregistrationArgs(employee, reason, UUID.randomUUID().toString()) ?: return "Say why in 10 to 300 characters."
         return when (val answer = saveFace(FaceRegistration.REREGISTRATION, args)) {
-            is Enrolled.Done -> { unanswered.remove(key); FaceRegistration.REREGISTRATION_ASKED }
+            is Enrolled.Done -> { unanswered.remove(key); if (answer.otherTeam) FaceRegistration.REREGISTRATION_ASKED_OTHER_TEAM else FaceRegistration.REREGISTRATION_ASKED }
             is Enrolled.Refused -> { unanswered.remove(key); answer.sentence }
             is Enrolled.TryAgain -> { unanswered[key] = Unanswered(FaceRegistration.REREGISTRATION, employee, args); answer.sentence }
         }
@@ -146,6 +148,23 @@ class ServerAttendance(
         FaceRegistration.answered(writer.call(method, args, args["request_id"] ?: UUID.randomUUID().toString())).let { withdrawn((it as? Enrolled.Refused)?.code, it) }
 
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
+
+    /**
+     * `request_status` (GET, P157): what happened to one of the person's own request IDs (a pick's under
+     * `Requests.pickKey`), for the outbox before it resends anything; null when it could not be read. No screen yet.
+     */
+    fun requestStatus(key: String): RequestStatus? = Requests.status(reader.call(Requests.STATUS, Requests.statusArgs(key), UUID.randomUUID().toString()))
+
+    /**
+     * `face_capture_states` (POST only, P158 6(b)): the state of up to 100 of the person's own synced captures by their
+     * IDs; null when there is nothing valid to ask or no readable answer. For the offline face work; no screen yet.
+     */
+    fun captureStates(ids: List<String>): Map<String, String>? {
+        val args = Requests.captureStatesArgs(ids) ?: return null
+        val reply = writer.call(Requests.CAPTURE_STATES, args, UUID.randomUUID().toString())
+        if (reply !is Reply.Answer || reply.status !in 200..299) return null
+        return Requests.captureStates(nested(reply.fields["captures"]))
+    }
 
     /** One save, and the refusal's `code` when the server gave one. */
     fun save(id: String, action: String, method: String, args: Map<String, String?>): Pair<SaveResult, String?> =
@@ -198,6 +217,7 @@ internal fun forgetAttendanceDrafts() {
     ServerOwnDraft.clear()
     ServerTeamDraft.clear()
     ServerFaceUnanswered.clear()
+    PresenceIds.clear()
     TestParts.forgetDrafts()
 }
 

@@ -30,6 +30,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.OtherApprovals
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Said
@@ -55,6 +56,9 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
+    /** The other approvals (P118): payment, purchase, leave, petty cash, store. */
+    val other = ServerApprovals(reader, writer, tracer)
+
     private fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, String?>? {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
         return if (reply is Reply.Answer && reply.status in 200..299) reply.fields else null
@@ -76,14 +80,16 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     }
 
     /**
-     * The list Inbox shows (H1, H5): the waiting rows and, for HR or the admin ([hrConfirms]), HR's; null when the
-     * waiting rows could not be read. The second value: HR's rows could not be read while the rest could. The bar's
-     * number is this list's size (walk R2).
+     * The list Inbox shows (H1, H5): the waiting rows; null when they could not be read. H1 (4.5, ead47fb): `waiting`
+     * lists each day for HR once (reason `hr_confirm`), and `hr_confirmations` only gives those items their row (never
+     * a second listing), for whoever the server gave such an item (Q2: no guess of who confirms). The second value: HR's rows could not be read while the
+     * rest could. The bar's number is this list's size (walk R2).
      */
-    fun list(hrConfirms: Boolean): Pair<List<WaitingItem>?, Boolean> {
+    fun list(): Pair<List<WaitingItem>?, Boolean> {
         val items = waiting()
-        val hr = if (items != null && hrConfirms) hrConfirmations() else emptyList()
-        return items?.let { it + hr.orEmpty() } to (items != null && hr == null)
+        // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
+        val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
 
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
@@ -108,6 +114,10 @@ internal object InboxIds {
 
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
+
+    /** The decisions kept under keys starting with [prefix] (key, request ID): still unanswered for good. */
+    @Synchronized
+    fun under(prefix: String): List<Pair<String, String>> = ids.filterKeys { it.startsWith(prefix) }.toList()
 
     @Synchronized
     fun forget(key: String) {
@@ -135,9 +145,7 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
-    onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
-    /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
-    hrConfirms: Boolean = false,
+    onOpenItem: ((WaitingItem) -> Boolean)? = null, now: () -> LocalDateTime = LocalDateTime::now,
     /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
     count: ReadOrder? = null,
     /** The marks the phone has alerts for, and what to do with those the list no longer has (AlertCenter; blocking). */
@@ -145,10 +153,15 @@ fun ServerInboxScreen(
     noLongerWaiting: (Set<String>) -> Unit = {},
     /** The frame's `inboxChanged`: Inbox may have changed while the app is open; the list is read again (b11). */
     refresh: Int = 0,
+    /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
+    onPresence: ((String) -> Unit)? = null,
+    /** P173 (other approvals): My attendance to check in, and signing out. */
+    onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
+    var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
     // H5: the HR rows could not be read while the rest could: said, with its own "Try again".
     var hrFailed by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
@@ -174,7 +187,7 @@ fun ServerInboxScreen(
             // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
             // of things that still wait on another page.
             val known = alertMarks()
-            server.list(hrConfirms).also { (read, _) -> read?.let { listed -> noLongerWaiting(known - listed.map { it.mark }.toSet()) } }
+            server.list().also { (read, _) -> read?.let { listed -> noLongerWaiting(known - listed.map { it.mark }.toSet()) } }
         }
         hrFailed = failed
         list = items
@@ -183,6 +196,9 @@ fun ServerInboxScreen(
         loaded = true
         readFor = after
         readings++
+        // P118: the other approvals' details for their rows, read after the list shows.
+        other = OtherList.PENDING
+        if (items?.any(OtherApprovals::opensHere) == true) other = withContext(Dispatchers.IO) { server.other.list() }
     }
     // Inbox may have changed while it is on screen (an arrival, a removal, a return to the app): the list is read again,
     // with the bar's number, so the two agree.
@@ -200,13 +216,19 @@ fun ServerInboxScreen(
         if (readFor !== asked || sending) return@LaunchedEffect
         val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"
         val found = Approvals.find(items, asked.id)
+        if (found?.doctype == Approvals.PRESENCE && onPresence != null) {
+            onJumped()
+            onPresence(found.name)
+            return@LaunchedEffect
+        }
         open = found
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
         onJumped()
     }
     val item = open
     if (item != null) {
-        ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
         return
     }
     InboxPage {
@@ -221,19 +243,20 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), Approvals.rowLine(row, now()), onClick = { note = null; open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
             MainButton("Try again", { loaded = false; version++ })
         }
+        if (loaded && items != null) OtherListNote(items, other)
         if (loaded && items != null) OutlineButton("Read it again", { version++ })
     }
 }
 
 @Composable
 private fun ItemView(
-    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Unit)?, now: LocalDateTime,
+    server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -301,7 +324,8 @@ private fun ItemView(
         }
     }
 
-    val web: (@Composable () -> Unit)? = onOpenItem?.let { open -> { OutlineButton("Open it on the web", { open(item) }) } }
+    // A tap no browser took says so ([NO_BROWSER]), never nothing.
+    val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
     InboxPage {
         TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)

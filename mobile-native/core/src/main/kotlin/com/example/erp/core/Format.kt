@@ -11,12 +11,44 @@ import java.util.Locale
  * region setting, so the app and the web always read the same and a date is never ambiguous (no 11/12).
  */
 object Format {
-    private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
-    private val DAY_SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
-    private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+    /** The ways in use: the server's `date_format` and `time_format` (S2 on #225), else the defaults. */
+    private class Ways(val day: DateTimeFormatter, val dayShort: DateTimeFormatter, val time: DateTimeFormatter, val twelve: Boolean)
 
-    /** 26 Nov 2026 */
-    fun date(day: LocalDate): String = DAY.format(day)
+    /** Each allowed `date_format` and its form without the year (AppSettings.DATE_FORMATS). */
+    // The ISO date keeps its year: "12-03" alone reads as 12 March (second review of 19c7660).
+    private val SHORT = mapOf("d MMM yyyy" to "d MMM", "dd-MM-yyyy" to "dd-MM", "dd/MM/yyyy" to "dd/MM", "yyyy-MM-dd" to "yyyy-MM-dd")
+    private val DEFAULT = ways("d MMM yyyy", "24h")!!
+
+    private fun ways(date: String, time: String): Ways? {
+        val short = SHORT[date] ?: return null
+        val twelve = when (time) {
+            "24h" -> false
+            "12h" -> true
+            else -> return null
+        }
+        return try {
+            Ways(DateTimeFormatter.ofPattern(date, Locale.ENGLISH), DateTimeFormatter.ofPattern(short, Locale.ENGLISH), DateTimeFormatter.ofPattern(if (twelve) "h:mm a" else "HH:mm", Locale.ENGLISH), twelve)
+        } catch (e: IllegalArgumentException) {
+            null // a pattern the formatter does not take: the defaults (S2: a safe fallback)
+        }
+    }
+
+    @Volatile
+    private var ways: Ways = DEFAULT
+
+    /** The server's `date_format` and `time_format`; anything that is not one of theirs: the defaults. */
+    fun use(date: String, time: String) {
+        ways = ways(date, time) ?: DEFAULT
+    }
+
+    /** 26 Nov 2026 (or the server's `date_format`) */
+    fun date(day: LocalDate): String = ways.day.format(day)
+
+    /** "3 Dec 18:04": the short date and the time, for lists (the face pages). */
+    fun dayTime(moment: LocalDateTime): String = "${ways.dayShort.format(moment)} ${time(moment)}"
+
+    /** 18:04, or 6:04 pm with `time_format` 12h. */
+    fun time(moment: java.time.temporal.TemporalAccessor): String = ways.let { w -> w.time.format(moment).let { if (w.twelve) it.lowercase(Locale.ENGLISH) else it } }
 
     /** [dateTime] inside a sentence: "as of today, 20:30" (walk F9). */
     fun inSentence(moment: LocalDateTime, now: LocalDateTime): String = dateTime(moment, now).replaceFirstChar { it.lowercaseChar() }
@@ -27,10 +59,10 @@ object Format {
         val prefix = when {
             day == now.toLocalDate() -> "Today"
             day == now.toLocalDate().minusDays(1) -> "Yesterday"
-            day.year == now.year -> DAY_SHORT.format(day)
-            else -> DAY.format(day)
+            day.year == now.year -> ways.dayShort.format(day)
+            else -> ways.day.format(day)
         }
-        return "$prefix, ${TIME.format(moment)}"
+        return "$prefix, ${time(moment)}"
     }
 
     /**

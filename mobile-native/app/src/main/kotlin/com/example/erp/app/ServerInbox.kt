@@ -230,10 +230,8 @@ fun ServerInboxScreen(
         stale = kept
         if (!kept) {
             hrFailed = failed
-            // PP2: the computer's rows first, in `phone_pending`'s order.
-            val sent = if (items == null) emptyList() else withContext(Dispatchers.IO) { server.phonePending() }
-            pending = sent
-            list = items?.let { Approvals.fromComputer(it, sent.orEmpty()) }
+            // PP2: the list shows at once, in the order last known; `phone_pending` is read beside it (below).
+            list = items?.let { Approvals.fromComputer(it, pending.orEmpty()) }
         }
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed })
@@ -242,6 +240,13 @@ fun ServerInboxScreen(
         if (kept) return@LaunchedEffect
         readFor = after
         readings++
+        // PP1, PP2 (review of a86903af): what the computer sent is read after the list shows, and reorders it; a slow
+        // or hanging answer never holds Inbox.
+        if (items != null) launch {
+            val sent = withContext(Dispatchers.IO) { server.phonePending() }
+            pending = sent
+            list = Approvals.fromComputer(items, sent.orEmpty())
+        }
         // P118: the other approvals' details for their rows, read after the list shows.
         other = OtherList.PENDING
         if (items?.any(OtherApprovals::opensHere) == true) other = withContext(Dispatchers.IO) { server.other.list() }
@@ -285,8 +290,17 @@ fun ServerInboxScreen(
     }
     val item = open
     if (item != null) {
-        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
+        // PP3 (review of a86903af): said on the item's own page, above its buttons, whichever way it was opened (a
+        // row's tap, an alert's tap). Each page draws this only once it has loaded, and only then does the version
+        // count as shown; `phone_pending` may answer after the page: the notice comes then.
+        val sent = pending?.firstOrNull { it.mark == item.mark }
+        val above: @Composable () -> Unit = {
+            val changed = remember(item.mark, sent?.version) { sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(item.mark)) }
+            LaunchedEffect(item.mark, sent?.version) { if (sent != null) InboxIds.noteShown(item.mark, sent.version) }
+            if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
+        }
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above)
         return
     }
     InboxPage {
@@ -318,7 +332,7 @@ fun ServerInboxScreen(
                         }
                     },
                 )
-                // PP3: its version moved on since it was last shown on this phone.
+                // PP3: its version moved on since its page was last shown on this phone (said again on that page).
                 if (sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(row.mark))) Status(StatusKind.WARN, Approvals.CHANGED_SINCE)
             }
         }
@@ -336,9 +350,11 @@ fun ServerInboxScreen(
 private fun ItemView(
     server: ServerInbox, item: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
+    /** PP3: drawn above the decisions once the item has loaded. */
+    above: @Composable () -> Unit = {},
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
-    if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided)
+    if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above)
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }
@@ -438,6 +454,7 @@ private fun ItemView(
                 Status(attendanceKind(state.tone), state.word)
                 Panel { for (line in Approvals.lines(entry)) Text(line, style = MaterialTheme.typography.bodyLarge) }
                 for (caution in Approvals.cautions(entry, sites)) Status(StatusKind.WARN, caution)
+                above()
                 val choices = Approvals.choices(item, entry)
                 val why = Approvals.notHere(item, entry)
                 when {

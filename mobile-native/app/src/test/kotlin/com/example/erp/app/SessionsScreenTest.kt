@@ -1,5 +1,8 @@
 package com.example.erp.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -27,6 +30,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -65,6 +69,16 @@ class SessionsScreenTest {
     @Volatile
     private var fingerprint = true
 
+    /** Set: the fingerprint question stays open; its answer is given later through [late]. */
+    @Volatile
+    private var holdSign = false
+
+    @Volatile
+    private var late: ((Boolean, String?) -> Unit)? = null
+
+    /** Whether the screen is on (leaving and coming back). */
+    private var on by mutableStateOf(true)
+
     private fun rows() = Reply.Answer(
         200,
         fields = mapOf(
@@ -96,7 +110,7 @@ class SessionsScreenTest {
 
     private fun show(palette: Palette = Palettes.LIGHT, admin: Boolean = false) = compose.setContent {
         ErpTheme(palette) {
-            SessionsScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, admin = admin, onLeave = {}, now = { LocalDateTime.of(2026, 12, 5, 12, 0) }, zone = ZoneOffset.UTC)
+            if (on) SessionsScreen(server, { what, done -> signed += what; if (holdSign) late = done else done(fingerprint, if (fingerprint) null else "Not recognised.") }, admin = admin, onLeave = {}, now = { LocalDateTime.of(2026, 12, 5, 12, 0) }, zone = ZoneOffset.UTC)
         }
     }
 
@@ -218,9 +232,88 @@ class SessionsScreenTest {
         tap("Try again")
         shown(Sessions.NONE_OPEN)
         shown("End other sessions with your fingerprint")
-        // A damaged list is unreadable, never shorter.
+    }
+
+    @Test
+    fun theKillSwitchIsOfferedAlsoWhenTheListCannotBeRead_butNotWhenNotAllowedOrSignedOut() {
+        // A damaged list is unreadable, never shorter; the button is there all the same.
         list = Reply.Answer(200, fields = mapOf("sessions" to """[{"device": "qr"}]"""))
-        compose.runOnUiThread { }
+        show()
+        shown("The server's answer could not be read, so nothing is shown.")
+        absent("A computer signed in")
+        shown("End other sessions with your fingerprint")
+        list = Reply.Answer(500, message = "<b>Server words</b>")
+        tap("Try again")
+        shown("The server could not answer just now.")
+        shown("End other sessions with your fingerprint")
+        list = Reply.NoConnection("timeout")
+        tap("Try again")
+        shown("No connection.")
+        // Ended without the list: sent, and said.
+        tap("End other sessions")
+        shown("2 other sign-ins were ended.")
+        assertEquals(Sessions.END, sent.single().method)
+        // Not allowed, not the key phone, signed out: no button.
+        list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+        tap("Try again")
+        shown("Not available for your account.")
+        absent("End other sessions with your fingerprint")
+        list = Reply.Answer(403, message = "<b>Server words</b>", fields = mapOf("code" to "phone_only"))
+        tap("Try again")
+        shown(Sessions.PHONE_ONLY)
+        absent("Server words")
+        absent("End other sessions with your fingerprint")
+        list = Reply.Answer(401)
+        tap("Try again")
+        shown("You are signed out.")
+        absent("End other sessions with your fingerprint")
+    }
+
+    @Test
+    fun ks5_aKeptRequestIsOfferedAgainAfterLeavingAndComingBack_andARepeatIsSaidSo() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        answers += Reply.Answer(200, fields = mapOf("repeated" to "true", "ended" to """[{"id": "abcdefghijkl"}]""", "not_ended" to "[]", "tablet_blocked" to "false", "cancelled_requests" to "0"))
+        show()
+        tap("End other sessions")
+        shown("No answer came back")
+        // Left and opened again: the earlier request is offered, never a new one beside it.
+        on = false
+        compose.waitForIdle()
+        absent("Sign out other devices")
+        on = true
+        shown(Sessions.EARLIER_UNANSWERED)
+        shown("Try again (the earlier request)")
+        absent("End other sessions with your fingerprint")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap (the steady clock does not move with a sleep)
+        tap("Try again (the earlier request)")
+        shown("This was your earlier request. 1 other sign-in was ended. This phone stays signed in.")
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].id, sent[1].id)
+        // Then a fresh end, under a new request ID.
+        absent("Try again (the earlier request)")
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap (the steady clock does not move with a sleep)
+        tap("End other sessions")
+        shown("2 other sign-ins were ended.")
+        assertEquals(3, sent.size)
+        assertTrue(sent[2].id != sent[0].id)
+    }
+
+    @Test
+    fun aFingerprintAnswerThatComesAfterLeavingSendsNothing() {
+        holdSign = true
+        show()
+        tap("End other sessions")
+        compose.waitForIdle()
+        assertEquals(1, signed.size)
+        on = false
+        compose.waitForIdle()
+        compose.runOnUiThread { late!!(true, null) }
+        compose.waitForIdle()
+        assertEquals(0, sent.size)
+        // No request ID was made either: coming back offers the plain button.
+        on = true
+        shown("End other sessions with your fingerprint")
+        absent("Try again (the earlier request)")
     }
 
     @Test
@@ -233,7 +326,7 @@ class SessionsScreenTest {
         assertEquals(0, sent.size)
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("person@example.com")
         compose.onAllNodes(hasSetTextAction())[1].performTextInput("Back")
-        shown("Give the reason in at least 5 characters.")
+        shown(com.example.erp.core.Presence.REASON_SHORT)
         compose.onAllNodes(hasSetTextAction())[1].performTextInput(" from repair.")
         answers += Reply.Answer(409, fields = mapOf("code" to "own_request"))
         tap("Allow the tablet")
@@ -248,6 +341,12 @@ class SessionsScreenTest {
         shown(Sessions.TABLET_DONE)
         assertEquals(2, sent.size)
         assertEquals(sent[0].id != sent[1].id, true)
+        // A 2xx answer that does not say `done` is never said as done.
+        answers += Reply.Answer(200, fields = mapOf("user" to "person@example.com"))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap (the steady clock does not move with a sleep)
+        tap("Allow the tablet")
+        shown(Sessions.TABLET_UNREAD)
+        assertEquals(3, sent.size)
     }
 
     @Test

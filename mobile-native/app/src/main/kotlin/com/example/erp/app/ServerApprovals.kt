@@ -152,6 +152,8 @@ internal fun ApprovalPage(
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** P24: My attendance, to check in; null where the person has none. P25: signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
+    /** PP3 (P183): drawn above the decisions once the document has loaded. */
+    above: @Composable () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     // P24, P25: the way on after the last refusal.
@@ -294,7 +296,7 @@ internal fun ApprovalPage(
                     if (got.web) web()
                     OutlineButton("Back to the list", back)
                 }
-                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back)
+                is OtherOpen.Shown -> Shown(got.item, now, answer?.second?.sentence ?: resumed, { if (answer == null && onCheckIn != null) then(resumedStep) }, sending, trouble, seen, { seen = it }, { decide(OtherApprovals.decision(got.item, it), again = false) }, web, back, above)
             }
         }
     }
@@ -303,9 +305,10 @@ internal fun ApprovalPage(
 @Composable
 private fun Shown(
     item: OtherItem, now: LocalDateTime, changed: String?, next: @Composable () -> Unit, sending: Boolean, trouble: String?, seen: Boolean, onSeen: (Boolean) -> Unit,
-    onAction: (String) -> Unit, web: @Composable () -> Unit, back: () -> Unit,
+    onAction: (String) -> Unit, web: @Composable () -> Unit, back: () -> Unit, above: @Composable () -> Unit,
 ) {
     changed?.let { Notice(StatusKind.WARN, it) }
+    above()
     next()
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
     if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")

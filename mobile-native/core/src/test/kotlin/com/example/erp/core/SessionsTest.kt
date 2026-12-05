@@ -23,7 +23,10 @@ class SessionsTest {
         assertNull(list[1].lastUsed)
         assertEquals(emptyList<OtherSession>(), Sessions.sessions(mapOf("sessions" to emptyList<Any>(), "count" to 0)))
         assertNull(Sessions.sessions(mapOf("count" to 0)))
-        for (bad in listOf(row() - "id", row() - "device", row() - "started", row("started" to "yesterday"), row("last_used" to "2026-12-05 06:40:00"))) assertNull(bad.toString(), Sessions.sessions(mapOf("sessions" to listOf(bad))))
+        for (bad in listOf(row() - "id", row() - "device", row() - "started", row("started" to "yesterday"), row("last_used" to "2026-12-05 06:40:00"),
+            // A time outside the years 2000 to 2200 is no time here (it could not be put on the phone's clock).
+            row("started" to "+1000000000-06-01T00:00:00Z"), row("last_used" to "+1000000000-06-01T00:00:00Z"), row("started" to "1999-12-31T23:59:59Z"), row("started" to "2200-01-01T00:00:01Z"),
+        )) assertNull(bad.toString(), Sessions.sessions(mapOf("sessions" to listOf(bad))))
         // The line is on the phone's clock, never the raw text.
         val now = LocalDateTime.of(2026, 12, 5, 12, 0)
         assertEquals("Started today, 06:10, last used today, 06:40.", Sessions.line(list[0], now, ZoneOffset.UTC))
@@ -74,6 +77,9 @@ class SessionsTest {
     fun ks5_theKillSwitchsRefusals() {
         assertEquals(Said("1 other sign-in was ended. This phone stays signed in.", true), Sessions.said(result(Outcome.SAVED), null, Ended(1, 0, emptyList(), false)))
         assertEquals(Said(Sessions.DONE_UNREAD, true), Sessions.said(result(Outcome.SAVED), null, null))
+        // A repeat (the first answer again): said so, before what was done.
+        assertEquals(Said("This was your earlier request. 1 other sign-in was ended. This phone stays signed in.", true), Sessions.said(result(Outcome.SAVED, fields = mapOf("repeated" to "true")), null, Ended(1, 0, emptyList(), false)))
+        assertEquals("An earlier request to end the other sign-ins got no answer. Try again: it is the same request, so nothing is done twice.", Sessions.EARLIER_UNANSWERED)
         assertTrue(Sessions.said(result(Outcome.REFUSED), "in_progress", null).keepId)
         assertEquals(Said(Sessions.PHONE_ONLY, false), Sessions.said(result(Outcome.REFUSED), "phone_only", null))
         assertEquals(Said(Requests.sentence("request_id_used")!!, false), Sessions.said(result(Outcome.REFUSED), "request_id_used", null))
@@ -93,7 +99,7 @@ class SessionsTest {
         assertNull(Sessions.tabletArgs("person@example.com", "Back", "r2"))
         assertNull(Sessions.tabletArgs("person@example.com", "x".repeat(1001), "r2"))
         assertEquals("Give the person's user ID, without spaces.", Sessions.tabletProblem("  ", "Tablet back from repair."))
-        assertEquals("Give the reason in at least 5 characters.", Sessions.tabletProblem("person@example.com", "Back"))
+        assertEquals(Presence.REASON_SHORT, Sessions.tabletProblem("person@example.com", "Back"))
         assertEquals(Sessions.tabletKey("a@example.com", "Why "), Sessions.tabletKey(" a@example.com", "Why"))
         assertEquals("Allow the tablet of a@example.com again. Reason: Repaired́", Sessions.tabletQuestion("a@example.com", "Repaired́​"))
     }
@@ -101,11 +107,13 @@ class SessionsTest {
     @Test
     fun ks7_tabletAllowsAnswers() {
         assertEquals(Said(Sessions.TABLET_DONE, true), Sessions.tabletSaid(result(Outcome.SAVED, fields = mapOf("code" to "done", "tablet_blocked" to "false")), null))
+        // Done only when the answer says `done`: any other 2xx is not known, never said as done.
+        for (other in listOf(emptyMap(), mapOf("code" to "queued"), mapOf<String, String?>("code" to null))) assertEquals(Said(Sessions.TABLET_UNREAD, false), Sessions.tabletSaid(result(Outcome.SAVED, fields = other), null))
         val expected = mapOf(
             "not_allowed" to "Only the admin allows a tablet again, on their key phone. Nothing was changed.",
             "own_request" to "You cannot allow your own tablet. Ask another admin. Nothing was changed.",
             "reason_needed" to "Give the reason in 5 to 1,000 characters.",
-            "not_found" to "No blocked tablet was found for this user ID. Nothing was changed.",
+            "not_found" to "No such user was found. Nothing was changed.",
             "signin_service_error" to "The sign-in service could not do it. Nothing was changed. Try again later.",
             "phone_only" to Sessions.PHONE_ONLY,
             "apple_pay_limit" to Sessions.PHONE_ONLY,

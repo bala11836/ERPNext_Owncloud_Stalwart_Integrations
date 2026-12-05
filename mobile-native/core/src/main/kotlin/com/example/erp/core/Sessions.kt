@@ -17,14 +17,16 @@ import java.time.format.DateTimeParseException
  * | #   | Part                 | Valid row                                                   | Invalid row / edge                                  |
  * |-----|----------------------|-------------------------------------------------------------|-----------------------------------------------------|
  * | KS1 | `my_sessions`        | `sessions`: id, device, started (UTC ISO), last_used or null | no list, a row without id, device or started, a time |
- * |     |                      |                                                             | that is no time: unreadable (null)                  |
+ * |     |                      |                                                             | that is no time or outside the years 2000 to 2200:  |
+ * |     |                      |                                                             | unreadable (null)                                   |
  * | KS2 | a device's words     | qr, tablet, apple, other: fixed words                       | an unknown device: "Another sign-in"                |
  * | KS3 | what `end` sends     | `request_id` only                                           |                                                     |
  * | KS4 | `end`'s answer       | ended (counted), cancelled_requests, not_ended codes,       | a damaged answer: done, but to be read again        |
- * |     |                      | tablet_blocked: each its sentence                           |                                                     |
+ * |     |                      | tablet_blocked: each its sentence; a repeat (`repeated`):   |                                                     |
+ * |     |                      | "This was your earlier request." first                      |                                                     |
  * | KS5 | `end`'s refusals     | phone_only, in_progress (same ID again), request-ID codes   | signed out, no connection, a server failure         |
  * | KS6 | `tablet_allow` fields| user (no blanks), reason 5 to 1,000 characters, request_id  | no user, a short reason: not sent                   |
- * | KS7 | `tablet_allow` answer| `done`; not_allowed, own_request, reason_needed, not_found, | an unknown code: a fixed sentence                   |
+ * | KS7 | `tablet_allow` answer| `code` `done` only (another 2xx: not known); not_allowed, own_request, reason_needed, not_found, | an unknown code: a fixed sentence                   |
  * |     |                      | signin_service_error, the approval refusals, request-ID codes|                                                    |
  */
 
@@ -60,13 +62,25 @@ object Sessions {
     const val SIGNED_OUT = "You are signed out. Sign in again; nothing was changed."
     const val REFUSED = "The server did not accept this. Nothing was changed."
     const val DONE_UNREAD = "Done. The answer could not be read in full: read the list again."
+
+    /** KS4: the server answered its first answer again (`repeated`): said before what was done. */
+    const val EARLIER_REQUEST = "This was your earlier request."
+
+    /** KS5: a request ID is still kept from an earlier end whose answer never came (also after leaving the screen). */
+    const val EARLIER_UNANSWERED = "An earlier request to end the other sign-ins got no answer. Try again: it is the same request, so nothing is done twice."
+
+    /** KS7: a 2xx answer that does not say `done`. */
+    const val TABLET_UNREAD = "The server's answer could not be read, so the app cannot tell whether the tablet is allowed again. Ask the person to try the tablet."
     const val TABLET_DONE = "The tablet is allowed again."
     const val TABLET_BLOCKED = "The tablet's key is blocked until the admin allows it again."
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
+    // KS1: a time far outside these years cannot be said on the phone's clock (the conversion would overflow).
+    private val TIMES = Instant.parse("2000-01-01T00:00:00Z")..Instant.parse("2200-01-01T00:00:00Z")
+
     private fun instant(text: String?): Instant? = try {
-        text?.let(Instant::parse)
+        text?.let(Instant::parse)?.takeIf { it in TIMES }
     } catch (e: DateTimeParseException) {
         null
     }
@@ -141,7 +155,7 @@ object Sessions {
     /** KS5: the kill switch's answer. [keepId]: the same request again. */
     fun said(result: SaveResult, code: String?, done: Ended?): Said = when {
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY ->
-            Said(done?.let { sentences(it).joinToString(" ") } ?: DONE_UNREAD, done = true)
+            Said(listOfNotNull(EARLIER_REQUEST.takeIf { Requests.repeated(result.fields) }, done?.let { sentences(it).joinToString(" ") } ?: DONE_UNREAD).joinToString(" "), done = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
         code == "phone_only" -> Said(PHONE_ONLY, false)
         Requests.sentence(code) != null -> Said(Requests.sentence(code)!!, false)
@@ -171,7 +185,8 @@ object Sessions {
 
     /** KS7: `tablet_allow`'s answer. */
     fun tabletSaid(result: SaveResult, code: String?): Said = when {
-        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(TABLET_DONE, done = true)
+        // Done only when the answer says so; any other 2xx is not known, and never said as done.
+        result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> if (result.fields["code"] == "done") Said(TABLET_DONE, done = true) else Said(TABLET_UNREAD, false)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)
         code != null && tabletRefusal(code) != null -> Said(tabletRefusal(code)!!, false)
         result.outcome == Outcome.NOT_SIGNED_IN -> Said(SIGNED_OUT, false)
@@ -184,7 +199,7 @@ object Sessions {
         "not_allowed" -> "Only the admin allows a tablet again, on their key phone. Nothing was changed."
         "own_request" -> "You cannot allow your own tablet. Ask another admin. Nothing was changed."
         "reason_needed" -> "Give the reason in 5 to 1,000 characters."
-        "not_found" -> "No blocked tablet was found for this user ID. Nothing was changed."
+        "not_found" -> "No such user was found. Nothing was changed."
         "signin_service_error" -> "The sign-in service could not do it. Nothing was changed. Try again later."
         "phone_only" -> PHONE_ONLY
         "no_check_in" -> "Check in for today first. Nothing was changed."

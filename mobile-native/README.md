@@ -407,9 +407,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet) rings on the phone as
   the alert `approve_on_phone` with the fixed words "An approval was sent to your phone from a computer." (never the
   kind, a name or an amount), under the item's own mark, so it is removed like any approval. Inbox reads
-  `phone_pending` (GET) beside `waiting`: the rows it lists come first in Waiting, in its order, with the chip "From
-  your computer"; when an item's `version` differs from the version it had when it was last opened on this phone, the
-  row says "This item changed; review it again." until it is opened again (the item is read live; deciding happens
+  `phone_pending` (GET) after `waiting` (the list shows first and is never held by it): the rows it lists then come
+  first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row
+  stays). When an item's `version` differs from the version it had when its page last loaded on this phone, "This
+  item changed; review it again." is said under the row and on the item's own page above its decisions, by a row's
+  tap and by an alert's; a page that did not load is not a version shown (the item is read live; deciding happens
   only on the open item, with the usual calls). A server without the call, or one that says this is not the key
   phone, lists no such rows; an unreadable answer is said under the list, and every row still waits and opens.
 
@@ -417,14 +419,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `SessionsScreen.kt`; under More, "This phone and the app", while someone is signed in): the person's other sign-ins
   from `my_sessions` (GET), each by its device in fixed words ("A computer signed in by this phone's QR code", "A
   tablet", "An Apple sign-in", "Another sign-in"; never the server's text, never the session's ID) with when it
-  started and was last used on the phone's clock; one button "End other sessions with your fingerprint"
-  (`end_other_sessions`, POST, one request ID; Try again sends the same request after a lost answer or
-  `in_progress`; two taps within 2 seconds are one). The answer in fixed sentences: how many sign-ins were ended
+  started and was last used on the phone's clock (a time outside the years 2000 to 2200 is unreadable); one button
+  "End other sessions with your fingerprint" (`end_other_sessions`, POST, one request ID), offered also when the
+  list could not be read, but not to an account that may not or is signed out. "Try again (the earlier request)"
+  sends the same request after a lost answer or `in_progress`, also after leaving the screen and coming back; a
+  repeat is said ("This was your earlier request.") and a fresh end then gets a new ID; two taps within 2 seconds
+  are one. The answer in fixed sentences: how many sign-ins were ended
   ("This phone stays signed in."), "N approvals sent to this phone were cancelled.", each `not_ended` code
   (`signin_service`, `other_apps`, `tablet_block`) and "The tablet's key is blocked until the admin allows it again.";
   `phone_only` and the request-ID codes have their sentences, any other refusal a fixed one. The admin (the server's
   `manager` fact) also gets "Allow a tablet again": the person's user ID and a reason of 5 to 1,000 characters, signed
-  ("Allow the tablet of <user> again. Reason: ..."), sent to `tablet_allow` with one request ID; `not_allowed`,
+  ("Allow the tablet of <user> again. Reason: ..."), sent to `tablet_allow` with one request ID and done only when the answer's `code` is `done`; `not_allowed`,
   `own_request`, `reason_needed`, `not_found`, `signin_service_error` and the approval refusals each have a sentence.
   Nothing is kept on the phone; the request IDs in memory are wiped at sign-out.
 
@@ -648,7 +653,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (686), Android lint with warnings as errors, the app's screen, connection and sign-in tests (818, one of them skipped) and a
+runs the rules module's unit tests (697), Android lint with warnings as errors, the app's screen, connection and sign-in tests (838, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

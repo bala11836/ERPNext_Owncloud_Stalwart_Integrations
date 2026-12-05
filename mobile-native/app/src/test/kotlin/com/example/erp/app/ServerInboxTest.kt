@@ -158,7 +158,13 @@ class ServerInboxTest {
             com.example.erp.core.NumberCheck.PENDING -> Reply.Answer(200, fields = mapOf("items" to """[{"user": "worker@example.com", "employee": "EMP-7", "person_name": "Worker Seven", "number": "+919999999999", "check": "PNC-7"}]"""))
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
             // P183: what the person's computer sent to this phone (a server without the call answers 404: none).
-            Approvals.PHONE_PENDING -> pendingReply ?: Reply.Answer(404)
+            Approvals.PHONE_PENDING -> run { pendingHold?.await(20, java.util.concurrent.TimeUnit.SECONDS); pendingReply } ?: Reply.Answer(404)
+            // P183: the payment's own page, when a test wants it to load.
+            com.example.erp.core.OtherApprovals.ONE -> if (paymentOpens && args["name"] == "ACC-PAY-0001") Reply.Answer(200, fields = mapOf(
+                "doctype" to "Payment Entry", "name" to "ACC-PAY-0001", "path" to "/desk/x/ACC-PAY-0001", "about" to "payment", "title" to "Title of the payment", "state" to "Pending",
+                "version" to "2026-12-01 08:00:00.000001", "sent_by" to """{"user": "eng@example.com", "name": "A. Example"}""", "since" to "2026-12-02 08:00:00.000001",
+                "amount" to "150000.00", "currency" to "INR", "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
+            )) else Reply.Answer(404)
             Approvals.HR_CONFIRMATIONS -> hrReply ?: Reply.Answer(200, fields = mapOf("value" to
                 """[{"name": "FAE-8", "employee": "E8", "employee_name": "PM Eight", "site": "SITE-A", "state": "Approved", "check_in_time": "2026-12-01 08:00:00",
                 "check_out_time": "2026-12-01 18:00:00", "checkout_outside_fence": 1, "checkout_only": true, "can_confirm": true, "revision": 6},
@@ -178,8 +184,19 @@ class ServerInboxTest {
     @Volatile
     private var pendingReply: Reply? = null
 
+    /** Set: `phone_pending` answers only when the test opens this. */
+    @Volatile
+    private var pendingHold: java.util.concurrent.CountDownLatch? = null
+
+    /** Set: the payment's own page loads (`approval`). */
+    @Volatile
+    private var paymentOpens = false
+
     private fun pendingItems(version: String) = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$payment", "doctype": "Payment Entry", "name": "ACC-PAY-0001", "action": "pay", "about": "payment",
         "version": "$version", "pushed_at": "2026-12-05 10:01:00", "from": "qr"}]""", "count" to "1"))
+
+    /** The top of the text [text] on the page. */
+    private fun y(text: String) = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().positionInRoot.y
 
     /** The top of the row that carries [text], so the order of the rows can be checked. */
     private fun top(text: String) = compose.onNode(hasText(text, substring = true) and hasClickAction()).fetchSemanticsNode().positionInRoot.y
@@ -1061,16 +1078,18 @@ class ServerInboxTest {
 
     @Test
     fun pp1_pp4_anApprovalSentFromTheComputerComesFirstWithItsChip_andAChangedVersionAsksForAnotherLook() {
+        paymentOpens = true
         pendingReply = pendingItems("v1")
         show()
         waitFor("From your computer")
         // PP2: the payment the computer sent is first, above the attendance entries that have waited longer.
         assertTrue(top("Payment to approve") < top("Attendance to approve"))
         absent(Approvals.CHANGED_SINCE)
-        // Opened once (the version v1 is the one shown); back to the list: the same version, no notice.
+        // Opened once (its page loaded: the version v1 is the one shown); back to the list: the same version, no notice.
         tap("Payment to approve")
-        waitFor("Back to the list")
-        tap("Back to the list")
+        waitFor("Title of the payment")
+        absent(Approvals.CHANGED_SINCE)
+        phoneBack()
         waitFor("From your computer")
         absent(Approvals.CHANGED_SINCE)
         // PP3: the document moved on since: the notice, until it is opened again.
@@ -1078,17 +1097,21 @@ class ServerInboxTest {
         tap("Read it again")
         waitFor(Approvals.CHANGED_SINCE)
         shown("This item changed; review it again.")
+        // On the item's own page too, above "I have looked" and so above every decision.
         tap("Payment to approve")
-        waitFor("Back to the list")
-        tap("Back to the list")
+        waitFor("Title of the payment")
+        shown(Approvals.CHANGED_SINCE)
+        assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
+        absent("with your fingerprint")
+        phoneBack()
         waitFor("From your computer")
         absent(Approvals.CHANGED_SINCE)
         // The alert of P183 opens the same row by its mark (W4).
         tapAlert(payment, About.PAYMENT)
-        waitFor("Back to the list")
+        waitFor("Title of the payment")
         // A server without the call: no chip, nothing said.
         pendingReply = null
-        tap("Back to the list")
+        phoneBack()
         waitFor("Read it again")
         val before = read.count { it.method == Approvals.PHONE_PENDING }
         tap("Read it again")
@@ -1102,5 +1125,76 @@ class ServerInboxTest {
         tap("Read it again")
         waitFor("Which approvals were sent from your computer could not be read. Each one still waits here.")
         shown("Payment to approve")
+    }
+
+    @Test
+    fun pp3_anAlertsTapSaysAChangedVersionOnTheItemsPage_andTheFirstTapRecordsTheVersion() {
+        paymentOpens = true
+        pendingReply = pendingItems("v1")
+        show()
+        // The first tap of the alert: the page loads, and v1 is the version shown (no row was tapped).
+        tapAlert(payment, About.PAYMENT)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() && InboxIds.shownVersion(payment) == "v1" }
+        absent(Approvals.CHANGED_SINCE)
+        phoneBack()
+        waitFor("Read it again")
+        // The document moved on; the alert is tapped again: the notice is on the page, above every decision.
+        pendingReply = pendingItems("v2")
+        tapAlert(payment, About.PAYMENT)
+        waitFor(Approvals.CHANGED_SINCE)
+        shown("Title of the payment")
+        assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
+        absent("with your fingerprint")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() && InboxIds.shownVersion(payment) == "v2" }
+    }
+
+    @Test
+    fun pp3_aPageThatDidNotLoadIsNotAVersionShown() {
+        // The payment's page cannot be read here: tapping its row records nothing.
+        pendingReply = pendingItems("v1")
+        show()
+        waitFor("From your computer")
+        tap("Payment to approve")
+        waitFor("Back to the list")
+        compose.waitForIdle()
+        assertNull(InboxIds.shownVersion(payment))
+    }
+
+    @Test
+    fun pp2_theListShowsBeforePhonePendingAnswers_thenTheComputersRowsMoveUp() {
+        val hold = java.util.concurrent.CountDownLatch(1)
+        pendingHold = hold
+        pendingReply = pendingItems("v1")
+        try {
+            show()
+            // `phone_pending` hangs: Inbox shows what waits all the same, in its own order.
+            waitFor("Payment to approve")
+            shown("Attendance to approve")
+            absent("From your computer")
+            absent("Reading what waits for you.")
+            assertTrue(top("Attendance to approve") < top("Payment to approve"))
+        } finally {
+            hold.countDown()
+        }
+        waitFor("From your computer")
+        assertTrue(top("Payment to approve") < top("Attendance to approve"))
+    }
+
+    @Test
+    fun pp1_notTheKeyPhoneIsNoRowFromAComputer_andNothingIsSaid() {
+        pendingReply = Reply.Answer(403, fields = mapOf("code" to "phone_only"))
+        show()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Payment to approve").fetchSemanticsNodes().isNotEmpty() && read.any { it.method == Approvals.PHONE_PENDING } }
+        compose.waitForIdle()
+        absent("From your computer")
+        absent("could not be read")
+    }
+
+    @Test
+    fun pp3_signOutForgetsTheVersionsShown() {
+        InboxIds.noteShown(payment, "v1")
+        assertEquals("v1", InboxIds.shownVersion(payment))
+        InboxIds.clear()
+        assertNull(InboxIds.shownVersion(payment))
     }
 }

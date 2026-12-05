@@ -425,9 +425,13 @@ class ApprovalsTest {
         assertEquals(LocalDateTime.of(2026, 12, 5, 10, 1), list[0].pushedAt)
         assertEquals("tablet", list[1].from)
         assertEquals(emptyList<PhonePending>(), Approvals.phonePending(mapOf("items" to emptyList<Any>())))
-        // Never shorter: a damaged row, an unknown action or source, a wrong mark, no items.
+        // No source, or one this app does not know: no source, and the row stays.
+        val unnamed = Approvals.phonePending(mapOf("items" to listOf(pending(mark1, "from" to null), pending(mark2, "from" to "apple"), pending(mark1) - "from")))!!
+        assertEquals(listOf(mark1, mark2, mark1), unnamed.map { it.mark })
+        assertEquals(listOf<String?>(null, null, null), unnamed.map { it.from })
+        // Never shorter: a damaged row, an unknown action, a wrong mark, no items.
         assertNull(Approvals.phonePending(mapOf("count" to 0)))
-        for (bad in listOf(pending(mark1) - "version", pending(mark1, "action" to "delete"), pending(mark1, "from" to "apple"), pending("short"))) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), bad))))
+        for (bad in listOf(pending(mark1) - "version", pending(mark1, "action" to "delete"), pending(mark1) - "action", pending(mark1) - "mark", pending("short"))) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), bad))))
         // An unknown sort is no sort: never text from the server.
         assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark1, "about" to "Pay A. Example"))))!![0].about)
     }

@@ -264,9 +264,9 @@ object Inbox {
  * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <`captured_by_name` (3.5), else the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
- * | PP1 | `phone_pending` (P183): `items` with mark, doctype, name, action (verify, approve, pay), about, version, pushed_at, from (qr, tablet) | each read strictly, in the server's order (oldest first); a damaged row, an unknown action or `from`: the list is unreadable, never shorter |
+ * | PP1 | `phone_pending` (P183): `items` with mark, doctype, name, action (verify, approve, pay), about, version, pushed_at, from (qr, tablet) | mark, version and action read strictly, in the server's order (oldest first); a damaged row or an unknown action: the list is unreadable, never shorter; `from` null or unknown: no source, the row stays |
  * | PP2 | a `waiting` row whose mark `phone_pending` lists         | shown first in Waiting, in `phone_pending`'s order, with the chip "From your computer"; the rest as before |
- * | PP3 | its `version` differs from the version last shown for it | "This item changed; review it again." under the row; it must be opened again (deciding happens only on the open item, which is read live) |
+ * | PP3 | its `version` differs from the version last shown for it | "This item changed; review it again." under the row and on the item's own page, above its buttons, by a row's tap and by an alert's; the version counts as shown once that page has loaded (deciding happens only on the open item, which is read live) |
  * | PP4 | never shown yet, or the same version                     | no notice                                                           |
  */
 data class WaitingItem(
@@ -304,7 +304,8 @@ data class PhonePending(
     val about: About?,
     val version: String,
     val pushedAt: LocalDateTime?,
-    val from: String,
+    /** `qr` or `tablet`; null: the server named no source, or one this app does not know. */
+    val from: String?,
 )
 
 /** The decisions on an attendance entry, each with the call it goes to and the word the server takes. */
@@ -389,7 +390,7 @@ object Approvals {
             PhonePending(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("doctype") ?: return null, row.text("name") ?: return null,
                 row.text("action")?.takeIf { it in PHONE_ACTIONS } ?: return null, About.of(row.text("about")),
-                row.text("version") ?: return null, Attendance.time(row.text("pushed_at")), row.text("from")?.takeIf { it in PHONE_FROM } ?: return null,
+                row.text("version") ?: return null, Attendance.time(row.text("pushed_at")), row.text("from")?.takeIf { it in PHONE_FROM },
             )
         }
     }

@@ -54,10 +54,19 @@ class Vendor(nc.Site):
         super().setUp()
         base.reset()  # fresh counts; the table and receiver below are set again
         nc.setup()
+        nc.rcv()['for_outsiders'] = 1   # the admin marked this receiver for the public page
         base.TABLES.setdefault('Vendor Onboarding', {})
 
 
 class TheCheck(Vendor):
+    def test_a_number_the_admin_did_not_mark_for_outsiders_is_never_shown_on_the_public_page(self):
+        nc.rcv()['for_outsiders'] = 0
+        self.assertEqual(base.code_of(ask)[0], 'number_check_not_configured')
+        nc.receiver('rcv2', 'second@example.com', '+91 90000 54321', for_outsiders=1,
+                    heard=base.NOW[0] - timedelta(hours=5))
+        self.assertEqual(ask()['to'], '+919000054321', 'the marked one, even when a private one is in better shape')
+        self.assertEqual(nc.start()['to'], '+919000012345', 'staff still get any confirmed receiver')
+
     def test_a_vendor_check_matches_only_the_typed_number(self):
         answer = ask()
         self.assertEqual((answer['state'], answer['to'], answer['expires_in_s']), ('waiting', '+919000012345', 600))
@@ -113,7 +122,7 @@ class TheCheck(Vendor):
         self.assertEqual(only_vendor()['state'], 'Expired')
 
     def test_a_code_counts_only_on_the_receiver_named(self):
-        nc.receiver('rcv2', 'second@example.com', '+91 90000 54321')
+        nc.receiver('rcv2', 'second@example.com', '+91 90000 54321', for_outsiders=1)
         answer = ask()
         named = only_vendor()['receiver']
         other = 'second@example.com' if named == 'rcv1' else nc.RECEIVER

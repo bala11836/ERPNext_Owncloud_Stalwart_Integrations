@@ -35,7 +35,9 @@ does not work.
   the number, hears the vendor answer, and records in the onboarding record's notes: who called, when, what was
   seen. This is a call, not a verified number: the record's "verified mobile number" stays empty. (No in-person
   record for vendors is built yet; this stays a note.)
-- **"Not available right now":** no receiver phone is confirmed or the feature is off. Tell the admin; see the
+- **"Not available right now":** no receiver is ticked "May be shown to outsiders" (the admin ticks it on a
+  company SIM's receiver, never on a person's private number without their agreement), none of those is confirmed,
+  or the feature is off. Tell the admin; see the
   receiver SOP.
 
 ## What is recorded

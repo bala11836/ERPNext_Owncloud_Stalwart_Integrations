@@ -8,6 +8,10 @@ discussion that led to a decision is not repeated here.
 
 ### A vendor's mobile number is checked from a web page, without the app; the verified number can reach vendor onboarding (P184, vendors)
 
+- **Added on review (5 December 2026):** the public page shows a receiving number to anyone on the internet, and
+  since the same day the receivers are people's own phones. So a vendor's check is sent only to a receiver the
+  admin ticked "May be shown to outsiders" (off by default; meant for a company SIM). With none ticked the page says
+  the check is not available. Staff checks are not affected. For the owner to confirm or change.
 - **Owner (4 December 2026):** vendors verify their number with Telegram contact sharing, "otherwise the same reverse
   SMS from a web page (a QR code takes a computer user to their phone)"; a landline or a foreign number is called by
   a staff member and recorded. **Owner's go of 5 December 2026: keep building the agreed plan** (the vendor half of

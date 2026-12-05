@@ -188,6 +188,10 @@ object PhoneFaces {
      * What else goes at [wipe] (a sign-out, another person, a withdrawal, the server's order): the offline marking's
      * outbox registers here. Captures not yet sent are never wiped by the time limit, and never for the clock: the
      * limit deletes only the downloaded faces ([dropDownloaded]) and calls no hook; an untrusted time only locks ([age]).
+     *
+     * A hook runs while the locks of the Account (a sign-out, an ended sign-in), of FaceKit and of this object are
+     * held. It must take no lock that one of its own threads holds while that thread calls [unlessWiped] (which waits
+     * for this object's lock): the two would wait for each other.
      */
     val onWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
 
@@ -302,6 +306,9 @@ object PhoneFaces {
      * P19: the faces this phone may use; null when none (or the app is locked, or the file is damaged: then deleted),
      * and whenever [markable] would say no for the time: no answer kept, a wipe's last sync running, past
      * `wipe_after_days`, or the time not trusted after a restart (D1: locked, nothing deleted). SF-3.
+     *
+     * Call it off the main thread: it reads and decrypts the held faces while holding this object's lock (the one
+     * [keep] and [wipe] hold), so it may wait for a contact's write or a wipe.
      */
     @Synchronized
     fun faces(context: Context): FaceSet? = usableAge(context)?.let { heldFaces(context) }
@@ -406,6 +413,9 @@ object PhoneFaces {
     /**
      * Marking from the held faces may go on: faces are held, the phone did not have to wipe, the time since the last
      * answer can be trusted (P5, D1) and is less than `wipe_after_days` (P4). The sync limit is the next piece's.
+     *
+     * Call it off the main thread: it reads and decrypts the held faces while holding this object's lock (the one
+     * [keep] and [wipe] hold), so it may wait for a contact's write or a wipe.
      */
     @Synchronized
     fun markable(context: Context): Boolean {

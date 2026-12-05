@@ -1483,6 +1483,37 @@ class AccountTest {
         assertNull("the tokens go", stored(Account.TOKENS))
     }
 
+    /**
+     * B1 (review of the merge): the ending for too long unused can be decided by the phone's own clock, so it deletes
+     * nothing of the face part: the local face store, the downloaded faces and the work not yet sent all stay.
+     */
+    @Test
+    fun s34TheUnusedEndingKeepsTheFacesAndUnsentWork() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val people = java.io.File(com.example.erp.face.Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        var outbox = false
+        val hook: (Context) -> Unit = { outbox = true }
+        com.example.erp.face.PhoneFaces.onWipe += hook
+        try {
+            Session.lock()
+            wall += 3 * 86_400_000L + 1 // the phone's clock alone (set ahead, or truly unused): no server said so
+            assertTrue(open(account))
+            account.start()
+            assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+            assertEquals("the local face store stays", "the team's local store", people.readText())
+            assertTrue("the downloaded faces stay (their own limit and lock decide)", faces.exists())
+            assertFalse("the work not yet sent stays", outbox)
+        } finally {
+            com.example.erp.face.PhoneFaces.onWipe -= hook
+            held.deleteRecursively()
+            people.delete()
+        }
+    }
+
     /** B1: after the sign-out for too long unused, signing in again lets the person in for good. */
     @Test
     fun s34AfterTheUnusedSignOutSigningInAgainKeepsThePersonIn() = Pretend().use { server ->

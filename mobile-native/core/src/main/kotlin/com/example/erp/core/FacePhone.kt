@@ -260,14 +260,11 @@ object FacePhone {
         return Since(maxOf(net - anchorMs, proven), false)
     }
 
-    /** `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when absent, not such a time, or out of range. */
-    fun utcMs(text: String?): Long? = try {
-        text?.let { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }
-    } catch (e: java.time.DateTimeException) {
-        null
-    } catch (e: ArithmeticException) {
-        null
-    }
+    /**
+     * `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when absent, not such a time, or implausible:
+     * one rule for the server's time in the whole app ([SignIn.serverTimeMs], 2020 to 2200).
+     */
+    fun utcMs(text: String?): Long? = SignIn.serverTimeMs(text)
 
     /** P2a: the state says wipe, whatever else of the answer is damaged. */
     fun saysWipe(fields: Map<String, String?>, json: (String) -> Any?): Boolean {

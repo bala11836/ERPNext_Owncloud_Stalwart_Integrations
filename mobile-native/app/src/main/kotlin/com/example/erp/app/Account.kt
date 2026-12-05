@@ -369,7 +369,8 @@ class Account(
 
     /**
      * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again, except
-     * the workers' faces (P135): a phone without a sign-in keeps no one's face numbers, its face key or registration.
+     * the workers' faces (P135): after the server's word a phone keeps no one's face numbers, its face key or
+     * registration. The ending for too long unused ([SignInFailure.UNUSED]) keeps them: see below.
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
@@ -382,7 +383,11 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
-        com.example.erp.face.FaceKit.withdraw(app)
+        // The server's word ends face work on this phone (P135). Not the ending for too long unused: that one can be
+        // decided by the phone's own clock, and a clock never deletes faces or unsent work (rule 7); the downloaded
+        // faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of another person
+        // wipes everything.
+        if (why != SignInFailure.UNUSED) com.example.erp.face.FaceKit.withdraw(app)
         // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
         // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
         prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }

@@ -117,8 +117,9 @@ class PhoneLock(context: Context) {
         Safe.wipe(app)
         Session.lock()
         com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
-        // The sign-up's word that a key is enrolled goes before the key itself (as in erase): a stop of the app in
-        // between never leaves "Sign in with fingerprint" for a key that is gone (second review, SF1).
+        // The sign-up's word that a key is enrolled goes before the key itself: a stop of the app in between never
+        // leaves "Sign in with fingerprint" for a key that is gone (second review, SF1). Erase has the other order (the
+        // key first, then this word) and heals itself: its state() runs the erase again after a stop half-way.
         SignupStore(app).forgetKey()
         AppKey.forget(app) // and the app's own sign-in key (P82)
         prefs.edit(commit = true) { clear() }

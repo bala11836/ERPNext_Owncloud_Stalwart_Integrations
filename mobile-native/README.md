@@ -149,7 +149,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   alone is never believed against a check that saw another start (it can be set back), and once a check saw the
   answer's start end the phone stays locked until the network's time or the next answer. While locked, past the
   limit, with no answer kept or while a wipe's last sync runs, the app hands out no faces at all. An answer whose
-  time cannot be saved (storage full) drops only the downloaded faces, like the time limit. EC key agreement only with
+  time cannot be saved (storage full) drops only the downloaded faces, like the time limit. Known gap (cleanup 2.73):
+  a holder with developer options who sets the phone's start count back before the app has checked after a restart,
+  once the phone has run longer than at the last check before the restart, is counted by the running time seen and
+  not by the time the phone was off. The sign-out for too long unused (`key_unused_days`) deletes no faces and no
+  unsent work: the phone's clock may decide it. EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
   ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
 
@@ -531,7 +535,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (668), Android lint with warnings as errors, the app's screen, connection and sign-in tests (759, one of them skipped) and a
+runs the rules module's unit tests (668), Android lint with warnings as errors, the app's screen, connection and sign-in tests (760, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

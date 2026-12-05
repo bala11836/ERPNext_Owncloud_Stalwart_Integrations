@@ -170,6 +170,11 @@ class FacePhoneTest {
         assertNull(FacePhone.utcMs("2026-12-02 04:30:00"))
         assertNull(FacePhone.utcMs(null))
         assertNull("a year too far for milliseconds (ArithmeticException), never a crash", FacePhone.utcMs("+999999999-12-31T23:59:59Z"))
+        // N3: the same plausible window as the sign-in's server time (2020 to 2200): outside it is no time at all.
+        assertNull(FacePhone.utcMs("1970-01-01T00:00:00+00:00"))
+        assertNull(FacePhone.utcMs("2019-12-31T23:59:59+00:00"))
+        assertNull(FacePhone.utcMs("2200-01-01T00:00:01+00:00"))
+        assertEquals(SignIn.serverTimeMs("2026-12-02T04:30:00+00:00"), FacePhone.utcMs("2026-12-02T04:30:00+00:00"))
     }
 
     @Test

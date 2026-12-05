@@ -108,7 +108,8 @@ class PhoneFacesTest {
     }
 
     private val key = SoftKey()
-    private val clock = Clock(100 * 86_400_000L, 1_000, 3)
+    // A plausible day (2027): the server's time of an answer outside 2020 to 2200 is no time at all (N3).
+    private val clock = Clock(1_800_000_000_000L, 1_000, 3)
 
     @Before
     fun setUp() {

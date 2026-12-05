@@ -30,6 +30,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.Lead
 import com.example.erp.core.OtherApprovals
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
@@ -236,7 +237,7 @@ fun ServerInboxScreen(
         if (readFor !== asked || sending) return@LaunchedEffect
         val items = list ?: return@LaunchedEffect // no connection: it opens after "Try again"
         val found = Approvals.find(items, asked.id)
-        if (found?.doctype == Approvals.PRESENCE && onPresence != null) {
+        if (found != null && Approvals.lead(found.doctype) == Lead.PRESENCE && onPresence != null) {
             onJumped()
             onPresence(found.name)
             return@LaunchedEffect
@@ -264,7 +265,7 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (Approvals.lead(row.doctype) == Lead.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")

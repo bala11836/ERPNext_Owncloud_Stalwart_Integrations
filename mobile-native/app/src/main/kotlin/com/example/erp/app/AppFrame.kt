@@ -112,6 +112,7 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.MY_ATTENDANCE -> Place.MORE to Tool.ATTENDANCE
     Lead.MY_TEAM, Lead.TEAM_RECORDS -> Place.MORE to Tool.TEAM
     Lead.FACES -> Place.MORE to Tool.FACES
+    Lead.PRESENCE -> Place.MORE to Tool.PRESENCE
 }
 
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
@@ -381,7 +382,7 @@ fun AppFrame(
     val leads = setOfNotNull(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
-        Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places },
+        Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -556,6 +557,7 @@ fun AppFrame(
                     Lead.TEAM_RECORDS -> open(Tool.TEAM, records = true)
                     Lead.FACES -> open(Tool.FACES)
                     Lead.TASKS -> { fromCockpit = true; go(Place.TASKS) }
+                    Lead.PRESENCE -> open(Tool.PRESENCE)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.

@@ -141,6 +141,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
     // N2: a list on the web that cannot carry the card's filters shows more than the figure counts, and says so.
     val where = when {
         lead == Lead.INBOX -> "Opens Inbox."
+        lead == Lead.PRESENCE -> "Opens Away-day incidents."
         Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
         else -> WEB_FOR_NOW
     }

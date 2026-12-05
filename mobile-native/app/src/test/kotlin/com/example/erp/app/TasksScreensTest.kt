@@ -98,6 +98,10 @@ class TasksScreensTest {
     private val acts = mutableListOf<List<Any?>>()
     private val actAnswers = ArrayDeque<TaskResult>()
 
+    /** With [holdAct], the pretend server keeps the action's answer until the test gives it through [heldAct]. */
+    private var holdAct = false
+    private var heldAct: ((TaskResult) -> Unit)? = null
+
     private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection) = compose.setContent {
         ErpTheme(Palettes.LIGHT) {
             if (here) {
@@ -105,7 +109,7 @@ class TasksScreensTest {
                     TaskPerson("worker-a", Level.MEMBER), lists, mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online = true,
                     TasksActions(
                         sign = { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
-                        act = { name, revision, action, input, done -> acts += listOf(name, revision, action, input); done(actAnswers.removeFirstOrNull() ?: act) },
+                        act = { name, revision, action, input, done -> acts += listOf(name, revision, action, input); if (holdAct) heldAct = done else done(actAnswers.removeFirstOrNull() ?: act) },
                         add = { new, done -> ids += new.requestId; sentTasks += new; done(answers.removeFirstOrNull() ?: TaskResult.Saved(null, "Added.")) },
                         open = { name, done -> done(lists.all().firstOrNull { it.name == name }?.let { Opened.Task(it) } ?: Opened.Failed("That task is no longer in your list.", retry = false)) },
                     ),
@@ -130,7 +134,10 @@ class TasksScreensTest {
     private fun buttons(label: String) = compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().size
     private fun type(label: String, text: String) = reach(compose.onNode(hasSetTextAction() and hasText(label))).performTextInput(text)
     private fun back() = reach(compose.onNodeWithContentDescription("Back")).performClick()
-    private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
+    private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))).assertIsDisplayed()
+
+    /** Words that are not a heading and not a button (a tag, a line). */
+    private fun words(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
 
     /** Everything that can be tapped is at least 48 dp tall, and no text reaches past the screen's side. */
     private fun checkLayout(where: String) {
@@ -222,6 +229,97 @@ class TasksScreensTest {
 
     @Test @Config(fontScale = 2.0f) fun everyLinkOutdoorAtDoubleFontSize() = walk(Palettes.OUTDOOR)
 
+    /** The design's filter chips (D1): each keeps only what it names, in Mine and in Team, and says when that is nothing. */
+    @Test
+    fun theChipsCutTheListToWhatTheyNameAndSayWhenThatIsNothing() {
+        show()
+        heading("Today (1)")
+        heading("Given by you (3)")
+        // Nothing of the supervisor's own is late; one task they gave is.
+        tap("Overdue")
+        heading("Given by you (1)")
+        shown("Clear the drain at the Site A gate")
+        absent("Today (1)")
+        absent("Order safety helmets")
+        tap("To confirm")
+        heading("To confirm (1)")
+        absent("Given by you (1)")
+        shown("Fix the site office door")
+        tap("Today")
+        heading("Today (1)")
+        heading("Given by you (1)")
+        shown("Send the cement stock count")
+        absent("To confirm (1)")
+        tap("Team")
+        shown("Order safety helmets")
+        shown("Send the cement stock count")
+        absent("Clear the drain at the Site A gate")
+        tap("Overdue")
+        shown("Clear the drain at the Site A gate")
+        absent("Send the cement stock count")
+        tap("All")
+        shown("Fix the site office door")
+        // Someone with nothing: the chip says so, in words.
+        for (person in listOf("Supervisor B", "Worker A", "Department head D")) tap("Person: $person (stand-in)")
+        tap("Overdue")
+        shown("Nothing here is overdue.")
+        absent("Nothing is given to you now.")
+        checkLayout("chips")
+    }
+
+    /** From 840 dp the list stays at the left and the open task is at its right (D1 on a tablet). */
+    @Test @Config(qualifiers = "w1100dp-h800dp")
+    fun onATabletTheListStaysBesideTheOpenTask() {
+        show()
+        shown("A task you open is shown here.")
+        tap("Order safety helmets")
+        heading("Order safety helmets")
+        heading("Tasks")
+        tap("Fix the site office door")
+        heading("Fix the site office door")
+        absent("A task you open is shown here.")
+        back()
+        shown("A task you open is shown here.")
+        checkLayout("tablet")
+    }
+
+    /** On a tablet the list stays beside the page: while an answer is awaited or the fingerprint is asked, a tap on another card or on New task does nothing. */
+    @Test @Config(qualifiers = "w1100dp-h800dp")
+    fun onATabletNothingElseOpensWhileARequestIsOnItsWay() {
+        val a = com.example.erp.core.TeamTask("TASK-A", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
+        val b = a.copy(name = "TASK-B", title = "Order helmets")
+        holdAct = true
+        direct(sequenced(), TaskLists(listOf(a, b), emptyList(), emptyList(), null))
+        tap("Clear the drain")
+        tap("Start")
+        tap("Start with your fingerprint")
+        shown("Sending. Wait for the answer.")
+        // The second card and New task are reachable at the left, and do nothing.
+        tap("Order helmets")
+        tap("New task")
+        heading("Start")
+        shown("Sending. Wait for the answer.")
+        assertEquals(0, compose.onAllNodes(hasText("Order helmets") and !hasClickAction()).fetchSemanticsNodes().size)
+        assertEquals(1, acts.size)
+        compose.runOnUiThread { heldAct!!(TaskResult.Saved(a.copy(state = com.example.erp.core.TaskState.WORKING), "Saved. The task is now In progress.")) }
+        // The answer lands on the page it was sent from, and Back to the task opens that task.
+        heading("Clear the drain")
+        shown("Saved. The task is now In progress.")
+        tap("Back to the task")
+        heading("Clear the drain")
+        // The same while the fingerprint is asked.
+        holdFingerprint = true
+        tap("Start")
+        tap("Start with your fingerprint")
+        tap("Order helmets")
+        heading("Start")
+        assertEquals(0, compose.onAllNodes(hasText("Order helmets") and !hasClickAction()).fetchSemanticsNodes().size)
+        compose.runOnUiThread { held!!(false, LockRules.missWords(1)) }
+        shown("Not signed. 4 tries left.")
+        tap("Order helmets")
+        heading("Order helmets")
+    }
+
     @Test
     fun finishingAsksForTheNoteFirstAndTheFingerprintSaysWhatIsSigned() {
         show()
@@ -250,7 +348,7 @@ class TasksScreensTest {
         back()
         heading("Order safety helmets")
         // Nothing reached the task: it is still Open, nothing was started on its history, and Start is still offered.
-        heading("Open")
+        words("Open")
         absent("Started")
         assertEquals(1, buttons("Start"))
     }
@@ -305,7 +403,7 @@ class TasksScreensTest {
         tap("Person: Supervisor B (stand-in)")
         shown("Person: Worker A")
         assertEquals("a team member has no Team view", 0, buttons("Team"))
-        shown("OVERDUE (1)")
+        heading("Overdue (1)")
         tap("Clear the drain at the Site A gate")
         shown("2 days late")
         for (allowed in listOf("Start", "Set to waiting", "Mark as done")) assertEquals(allowed, 1, buttons(allowed))
@@ -323,7 +421,7 @@ class TasksScreensTest {
         compose.waitForIdle()
         assertEquals(2, counts.last())
         assertEquals(2, standInTasksWaiting(now))
-        shown("TO CONFIRM (1)")
+        heading("To confirm (1)")
         tap("Fix the site office door")
         shown("Worker C: New hinges fitted")
         tap("Confirm it is done")
@@ -395,7 +493,7 @@ class TasksScreensTest {
         assertEquals(listOf("Add a task for Worker A: Sweep the store room"), signed)
         shown("Added. It is in the list of Worker A.")
         tap("Back to the list")
-        shown("GIVEN BY YOU (4)")
+        heading("Given by you (4)")
         shown("Sweep the store room")
     }
 

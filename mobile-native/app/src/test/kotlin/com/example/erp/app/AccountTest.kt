@@ -1317,4 +1317,17 @@ class AccountTest {
         account.signOut()
         assertFalse(files.exists())
     }
+
+    /** P135 (S-b): the face part's calls are bound to their sign-in: after it ended nothing is sent with anyone's token. */
+    @Test
+    fun p135_aBoundCallOfAnEndedSignInSendsNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val made = account.signInNumber
+        account.signOut()
+        val before = server.requests.size
+        assertEquals(401, (account.transportFor(made).call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertEquals(401, (account.readerFor(made).call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertEquals(before, server.requests.size)
+        assertFalse(account.signedIn)
+    }
 }

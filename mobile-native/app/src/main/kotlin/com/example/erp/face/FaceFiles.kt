@@ -215,7 +215,7 @@ object FaceFiles {
         }
         worker.execute {
             try {
-                now.value = runNow(app, line, mobileData)
+                runNow(app, line, mobileData).let { if (line.sameSignIn()) now.value = it }
             } finally {
                 running = false
             }
@@ -248,7 +248,8 @@ object FaceFiles {
     private fun run(app: Context, line: FaceLine, mobileData: Boolean, env: FilesEnv): FilesNow {
         if (inApp(app)) return FilesNow(FilesNow.Kind.READY, FaceAddon.IN_APP)
         val mine = deletes
-        now.value = FilesNow(FilesNow.Kind.WORKING, "Checking the face files")
+        // S-c: nothing of a download of an earlier sign-in is shown.
+        if (line.sameSignIn()) now.value = FilesNow(FilesNow.Kind.WORKING, "Checking the face files")
         val reply = line.reader.call(FaceAddon.MANIFEST, emptyMap(), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return stopped("No connection. The face files are checked again at the next start with signal, or tap Try again.")
         reply as Reply.Answer
@@ -294,7 +295,7 @@ object FaceFiles {
             while (p.length() < f.size) {
                 val base = done - p.length()
                 val got = line.fetch(FaceAddon.FILE, mapOf("name" to f.name), p, f.size) { have ->
-                    now.value = FilesNow(FilesNow.Kind.WORKING, FaceAddon.progress(base + have, fetch.total), base + have, fetch.total)
+                    if (line.sameSignIn()) now.value = FilesNow(FilesNow.Kind.WORKING, FaceAddon.progress(base + have, fetch.total), base + have, fetch.total)
                 }
                 // N6: deleted meanwhile (a sign-out): the download ends quietly, never as "damaged" or "lost".
                 if (got !is Fetched.Whole && mine != deletes) {
@@ -357,9 +358,12 @@ class FaceLine(
     val sameSignIn: () -> Boolean = { true },
 ) {
     companion object {
+        /** Bound to the sign-in now: its calls answer 401 once that sign-in ended, and [sameSignIn] turns false (S-b). */
         fun of(account: Account): FaceLine {
             val made = account.signInNumber
-            return FaceLine(account.reader, account.transport, { m, a, p, s, progress -> account.fetch(m, a, p, s, progress) }) { account.signInNumber == made }
+            return FaceLine(account.readerFor(made), account.transportFor(made), { m, a, p, s, progress -> account.fetch(m, a, p, s, progress, expect = made) }) {
+                account.signInNumber == made && account.signedIn
+            }
         }
     }
 }

@@ -69,10 +69,11 @@ class PhoneFacesTest {
         override fun delete() { onDelete(); pair = null }
     }
 
-    private class Clock(var wall: Long, var up: Long, var boot: Int) : FaceClock {
+    private class Clock(var wall: Long, var up: Long, var boot: Int, var auto: Boolean = true) : FaceClock {
         override fun wall(context: Context) = wall
         override fun up(context: Context) = up
         override fun boot(context: Context) = boot
+        override fun autoTime(context: Context) = auto
     }
 
     private val key = SoftKey()
@@ -434,6 +435,66 @@ class PhoneFacesTest {
         assertEquals(FilesNow.Kind.NONE, now.kind)
         assertEquals("", now.words)
         assertTrue(FaceFiles.kept(app).isEmpty())
+    }
+
+    @Test
+    fun aClockSetByHandAfterARestartWipes() {
+        registeredWithFaces()
+        clock.auto = false
+        clock.up += 60_000 // the same start: the running time decides, the setting does not matter
+        assertTrue(PhoneFaces.markable(app))
+        clock.boot = 4
+        clock.up = 60_000
+        assertFalse(PhoneFaces.markable(app))
+        assertTrue(PhoneFaces.wipeIfTooOld(app))
+        assertNull(PhoneFaces.faces(app))
+    }
+
+    @Test
+    fun hoursNeverCheckedThenARestartWithTheClockSetBackReachTheLimit() {
+        registeredWithFaces()
+        clock.auto = false // the person set the clock by hand
+        clock.boot = 4
+        clock.up = 10 * 60_000L
+        PhoneFaces.checkAgeNow(app) // the first check after the restart
+        clock.up += 20 * 3_600_000L // many hours with no check
+        clock.boot = 5
+        clock.up = 10 * 60_000L
+        clock.wall -= day // and the clock set back
+        PhoneFaces.checkAgeNow(app)
+        assertNull("the limit was reached", PhoneFaces.faces(app))
+    }
+
+    @Test
+    fun nothingIsSentForASignInThatEnded() {
+        registeredWithFaces()
+        val s = Server()
+        PhoneFaces.contactNow(app, FaceLine(s.line.reader, s.line.transport, s.line.fetch) { false })
+        assertEquals("not one call", emptyList<String>(), s.calls)
+    }
+
+    @Test
+    fun nothingIsMarkedWhileAHookRunsPastTheCap() {
+        PhoneFaces.hookQuietMs = 100
+        PhoneFaces.hookCapMs = 200
+        registeredWithFaces()
+        val running = java.util.concurrent.CountDownLatch(1)
+        var markableDuring: Boolean? = null
+        var markableAfterCap: Boolean? = null
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { c, _, _, progress ->
+            markableDuring = PhoneFaces.markable(c)
+            // Runs on past the cap; the interrupt at the cap is ignored on purpose.
+            repeat(20) { progress(); try { Thread.sleep(50) } catch (_: InterruptedException) {} }
+            markableAfterCap = PhoneFaces.markable(c)
+            running.countDown()
+        }
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer(facePart = false, wipe = true)))
+        PhoneFaces.contactNow(app, s.line)
+        assertFalse("wiped once the cap passed", PhoneFaces.markable(app))
+        running.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertEquals("not markable while the hook runs", false, markableDuring)
+        assertEquals("not markable after the cap", false, markableAfterCap)
     }
 
     @Test

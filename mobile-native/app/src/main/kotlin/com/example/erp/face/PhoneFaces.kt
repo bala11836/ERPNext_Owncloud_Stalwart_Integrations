@@ -85,6 +85,8 @@ interface FaceClock {
     fun up(context: Context): Long
     /** The phone's start count (`Settings.Global.BOOT_COUNT`), or -1 when unknown. */
     fun boot(context: Context): Int
+    /** The phone sets its clock from the network (`Settings.Global.AUTO_TIME`): a person cannot set it by hand. */
+    fun autoTime(context: Context): Boolean
 }
 
 /**
@@ -308,6 +310,13 @@ object PhoneFaces {
     private fun sinceAnswer(context: Context): Long? {
         val p = prefs(context)
         if (!p.contains(ANSWERED)) return null
+        // B1: after a restart (or with the start unknown) the clock is all there is; one set by hand cannot be trusted,
+        // so it counts as due (the faces go and come back with the next download). Within one start the running time
+        // decides, whatever the clock. ponytail: no background job keeps the time seen while the app is closed
+        // (WorkManager is not in the app); a phone with the network clock on loses no time this way.
+        val bootThen = p.getInt(ANSWERED_BOOT, -1)
+        val bootNow = clock.boot(context)
+        if ((bootThen < 0 || bootNow < 0 || bootThen != bootNow) && !clock.autoTime(context)) return null
         return FacePhone.sinceAnswer(p.getLong(ANSWERED, 0), p.getLong(ANSWERED_UP, Long.MAX_VALUE), p.getInt(ANSWERED_BOOT, -1), clock.wall(context), clock.up(context), clock.boot(context), p.getLong(SEEN, 0), p.getInt(SEEN_BOOT, -1), p.getLong(SEEN_UP, 0))
     }
 
@@ -371,8 +380,8 @@ object PhoneFaces {
     private fun noteSeen(context: Context, since: Long?) {
         if (since == null) return
         // Its result is checked: a time not kept only makes the next check less strict, never a wipe missed.
-        val kept = prefs(context).edit().putLong(SEEN, since).putInt(SEEN_BOOT, clock.boot(context)).putLong(SEEN_UP, clock.up(context)).commit()
-        if (!kept) Log.w(TAG, "the time seen could not be kept")
+        // In the background (apply): the capture path asks this before every capture.
+        prefs(context).edit { putLong(SEEN, since); putInt(SEEN_BOOT, clock.boot(context)); putLong(SEEN_UP, clock.up(context)) }
     }
 
     private fun deleteKey() {
@@ -464,7 +473,8 @@ object PhoneFaces {
             }
             if (line.sameSignIn()) FaceFiles.start(app, line)
             val next = synchronized(this) { again.also { again = null } }
-            if (next != null) contact(app, next)
+            // S-a: only for whom it was asked, and only while they are signed in (a new line binds it to that sign-in).
+            if (next != null && next.signedIn) contact(app, next)
         }
     }
 
@@ -511,6 +521,7 @@ object PhoneFaces {
         val held = held(app)
         if (held == null) return register(app, line, device)
         said(FilesNow.Kind.WORKING, "Checking this phone")
+        if (!line.sameSignIn()) return false
         val reply = line.reader.call(FacePhone.STATUS, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
         reply as Reply.Answer
@@ -585,6 +596,8 @@ object PhoneFaces {
 
     private fun register(app: Context, line: FaceLine, device: String, retried: Boolean = false): Boolean {
         said(FilesNow.Kind.WORKING, "Registering this phone for face work")
+        // S-a: never a registration for nobody, or for a sign-in that has ended.
+        if (!line.sameSignIn()) return false
         val challenge = line.transport.call(FacePhone.CHALLENGE, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (challenge is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
         challenge as Reply.Answer
@@ -596,6 +609,7 @@ object PhoneFaces {
         val chain = key.make(app, bytes, rsa = prefs(app).getBoolean(RSA_ONLY, false))
         val args = FacePhone.registerArgs(device, chain, request) ?: return false.also { said(FilesNow.Kind.STOPPED, "This phone's secure chip gave no usable key. It cannot do face work. Ask your admin.") }
         // One request ID for this registration; a lost answer is sent once more with the same ID and content (P157).
+        if (!line.sameSignIn()) return false
         var reply = line.transport.call(FacePhone.REGISTER, args, request)
         if (reply is Reply.NoConnection && reply.sent) reply = line.transport.call(FacePhone.REGISTER, args, request)
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
@@ -646,6 +660,7 @@ object PhoneFaces {
             while (true) {
                 // N5: the app locked meanwhile: nothing more is asked; the next opening goes on.
                 if (!Session.isOpen) { said(FilesNow.Kind.STOPPED, LOCKED); return }
+                if (!line.sameSignIn()) return
                 val reply = line.transport.call(FacePhone.DOWNLOAD, FacePhone.downloadArgs(device, before?.version ?: 0, after, version), UUID.randomUUID().toString())
                 if (reply is Reply.NoConnection) { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION); return }
                 reply as Reply.Answer
@@ -699,6 +714,7 @@ internal object PhoneClock : FaceClock {
     override fun wall(context: Context) = System.currentTimeMillis()
     override fun up(context: Context) = SystemClock.elapsedRealtime()
     override fun boot(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    override fun autoTime(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.AUTO_TIME, 0) == 1
 }
 
 /** The face key in the phone's secure chip (Android keystore). */

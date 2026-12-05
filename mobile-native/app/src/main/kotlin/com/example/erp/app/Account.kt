@@ -227,9 +227,20 @@ class Account(
     /** The same for calls that only read: sent as GET (see [HttpTransport.callAs]). */
     val reader = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true) }
 
-    private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply {
+    /**
+     * [transport] and [reader] bound to the sign-in numbered [made] (P135's face part): once that sign-in has ended
+     * (signed out, another person) every call answers 401 and nothing is sent under the next person's tokens.
+     */
+    fun transportFor(made: Int) = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = false, expect = made) }
+    fun readerFor(made: Int) = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true, expect = made) }
+
+    /** True while someone is signed in and the app shows their screens. */
+    val signedIn: Boolean get() = door is Door.In
+
+    private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
+        if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
         val first = usable(mine) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read)
@@ -250,9 +261,10 @@ class Account(
      * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
      * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
      */
-    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit): Fetched {
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
+        if (expect != null && expect != mine) return Fetched.Refused(401, null)
         val first = usable(mine) ?: return Fetched.Refused(401, null)
         val got = http.fetch(first.access, method, args, part, size, id(), progress)
         if (got !is Fetched.Refused || got.status != 401) return got

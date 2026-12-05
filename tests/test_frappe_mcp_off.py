@@ -18,13 +18,26 @@ class FrappeMcpStaysOff(unittest.TestCase):
         frappe.db = types.SimpleNamespace(set_single_value=lambda *a: saved.append(a))
         spec = importlib.util.spec_from_file_location('bootstrap_p187', ROOT / 'erpnext_drive_integrations/bootstrap.py')
         module = importlib.util.module_from_spec(spec)
-        with mock.patch.dict(sys.modules, {'frappe': frappe}):
+        made = []
+        field_module = types.ModuleType('frappe.custom.doctype.custom_field.custom_field')
+        field_module.create_custom_fields = lambda fields: made.append(fields)
+        stubs = {'frappe': frappe, 'frappe.custom': types.ModuleType('frappe.custom'),
+                 'frappe.custom.doctype': types.ModuleType('frappe.custom.doctype'),
+                 'frappe.custom.doctype.custom_field': types.ModuleType('frappe.custom.doctype.custom_field'),
+                 'frappe.custom.doctype.custom_field.custom_field': field_module}
+        self.made = made
+        with mock.patch.dict(sys.modules, stubs):
             spec.loader.exec_module(module)
             module.configure()
         return saved
 
     def test_off_with_the_portal(self):
         self.assertIn(('System Settings', 'enable_mcp', 0), self.configure({}))
+
+    def test_the_mail_field_is_made_on_user(self):
+        self.configure({})
+        field = self.made[0]['User'][0]
+        self.assertEqual((field['fieldname'], field['fieldtype'], field['default']), ('cloud_mail_access', 'Check', '0'))
 
     def test_off_without_the_portal(self):
         self.assertEqual(self.configure({'portal': False}), [('System Settings', 'enable_mcp', 0)])

@@ -120,6 +120,9 @@ fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
 /** The words of the one question before sign-out (MD, 1 Dec 2026). */
 const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."
 
+/** The same question where the erased key is the only way to sign in, until re-key exists (second review, S4). */
+const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION An administrator has to remove the old key from your account before this phone can get a new one."
+
 /**
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
  * dialog wherever sign-out is offered.
@@ -128,7 +131,8 @@ const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this 
 fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit) {
     AlertDialog(
         onDismissRequest = onCancel,
-        text = { Text(SIGN_OUT_QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+        // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
+        text = { Text(if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
         // The erasing choice looks different from Cancel, as the erase buttons do everywhere.
         confirmButton = { SmallAction("Sign out", onSignOut, danger = true) },
         dismissButton = { SmallAction("Cancel", onCancel) },

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,23 +30,49 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.erp.core.AccessRequest
-import com.example.erp.core.Approval
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.erp.core.Format
 import com.example.erp.core.SignInFailure
+import com.example.erp.core.Signup
+import com.example.erp.core.SignupForm
+import com.example.erp.core.SignupState
 import com.example.erp.core.Welcome
-import com.example.erp.core.hideMiddle
 import java.time.LocalDateTime
+import java.time.ZoneId
+import kotlinx.coroutines.delay
 
 /** Every tap on a Welcome screen. All are required, so no button can be drawn without somewhere to lead. */
 class WelcomeActions(
+    /** "Request access": the form. */
     val requestAccess: () -> Unit,
+    /** The form, confirmed with the fingerprint and sent (P82 sign-up). */
+    val send: (SignupForm) -> Unit,
+    /** Back from the form. */
+    val closeForm: () -> Unit,
+    /** The in-app camera for the face photo; answers the photo as a data URL, or null. Never started in tests. */
+    val takePhoto: (done: (String?) -> Unit) -> Unit,
+    /** One `status` now (also every [WelcomeFacts.pollMs] while the waiting screen is open). */
     val checkAgain: () -> Unit,
-    val cancelRequest: () -> Unit,
+    /** Forget this phone's request and fill the form again (asked once on a waiting request). */
+    val startAgain: () -> Unit,
+    /** "Your key is gone": read, and ask for a new one. */
     val requestAgain: () -> Unit,
+    /** The fingerprint key of the lock, after a browser sign-in (test builds). */
     val makeKey: () -> Unit,
+    /** The app's own sign-in key, again on the same invitation (after a cancelled fingerprint or a lost answer). */
+    val makeAppKey: () -> Unit,
     val unlock: () -> Unit,
+    /** The app's own sign-in with its key (P82, 3a). */
     val signIn: () -> Unit,
+    /** Test builds only: the phone's browser, for a session made the old way (null in a real build). */
+    val signInBrowser: (() -> Unit)?,
     val tryAgain: () -> Unit,
     val signOut: () -> Unit,
 )
@@ -54,27 +81,37 @@ class WelcomeActions(
 data class WelcomeFacts(
     /** Who the request or key belongs to: the person's name, else the sign-in address (MD hand test, 1 Dec). */
     val account: String,
-    val mobile: String,
     val now: LocalDateTime,
-    /** False when the server could not be asked just now; [checkedAt] then says how old the status is. */
-    val reachable: Boolean = true,
-    val checkedAt: LocalDateTime? = null,
     /** Unlock: tries left after a miss, or null before any miss. */
     val triesLeft: Int? = null,
     /** Unlock: hours the app still opens without a connection, or null when online. */
     val offlineHours: Int? = null,
     /** Make your key: why this phone cannot protect a key fully, or null when it can. */
     val keyProblem: String? = null,
-    /** Make your key and Unlock: why the last touch did not work, when the key is kept and it can be tried again. */
+    /** Why the last step did not work, when it can be tried again. */
     val trouble: String? = null,
-    /** Sign in: false for a build that has no server to sign in to. */
+    /** Something is on its way (its words): the buttons wait. */
+    val busy: String? = null,
+    /** Sign in: false for a build that has no server or sign-in service. */
     val canSignIn: Boolean = true,
-    /** Sign in: the server's name, shown so the person knows where the browser will take them. */
+    /** Sign in: the server's name. */
     val server: String = "",
+    /** Sign in: the user name the phone's key signs in as; Make the key: whom the invitation is for. */
+    val keyFor: String? = null,
+    /** The form: a problem per field (`Signup.problems`). */
+    val problems: Map<String, String> = emptyMap(),
+    /** Make the key: the user ID of another person whose data this phone holds and the key would erase. */
+    val erases: String? = null,
+    /** The waiting screen asks the server again after this long; null: never. */
+    val pollMs: Long? = null,
     /** Make your key: a test build without a server, where nobody signs in and everything inside is made up. */
     val standIn: Boolean = false,
+    /** Sign in: the key on this phone can never sign in again (its count or record is lost), so a new one is offered. */
+    val newKey: Boolean = false,
     /** Working: a signed-in person with a key is checked with the server (after a restart, past the offline hours). */
     val checking: Boolean = false,
+    /** Sign in: the signed-in user ID this phone's data belongs to, compared with [keyFor]; [account] may be the name. */
+    val user: String = "",
 )
 
 /**
@@ -91,15 +128,14 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
     }
     val openHelp = { help = true }
     when (welcome) {
-        Welcome.RequestAccess -> RequestAccess(actions, openHelp)
-        is Welcome.Pending -> Pending(welcome.request, facts, actions, openHelp)
-        is Welcome.Refused -> Refused(welcome.request, facts, actions, openHelp)
-        is Welcome.Expired -> Expired(welcome.request, facts, actions, openHelp)
+        Welcome.RequestAccess -> RequestAccess(facts, actions, openHelp)
+        Welcome.SignUp -> SignUpForm(facts, actions)
+        is Welcome.Asked -> Asked(welcome, facts, actions, openHelp)
+        Welcome.MakeAppKey -> MakeAppKey(facts, actions, openHelp)
         Welcome.MakeKey -> MakeKey(facts, actions, openHelp)
         Welcome.Unlock -> Unlock(facts, actions, openHelp)
         is Welcome.KeyGone -> KeyGone(welcome, actions, openHelp)
-        // The sign-in's own screens carry no "How it works": that page describes the access request, which the
-        // server does not have yet.
+        // The sign-in's own screens carry no "How it works": that page is about getting a key.
         is Welcome.NeedsSignIn -> NeedsSignIn(welcome, facts, actions)
         Welcome.Working -> Working(facts.checking)
         is Welcome.Stuck -> Stuck(welcome, actions)
@@ -116,25 +152,50 @@ private fun KeyMark(modifier: Modifier = Modifier) {
 
 @Composable
 private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actions: WelcomeActions) {
+    var confirm by rememberSaveable { mutableStateOf(false) }
     Page(
         content = {
             TopBar()
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
             Title("ERP Mobile", centre = true)
-            Lead("Sign in once. After that the app opens with your fingerprint.", centre = true)
-            RowCard(R.drawable.ic_shield, "Your passkey, in the browser", "The phone's browser opens. Sign in there as you do on the computer.")
-            RowCard(R.drawable.ic_key, "Then this phone's key", "One touch of the fingerprint sensor makes it.")
+            Lead("Sign in with your fingerprint. This phone's key does it: no password.", centre = true)
             when {
                 !facts.canSignIn -> Notice(StatusKind.BAD, SignInFailure.NOT_SET_UP.sentence)
+                facts.busy != null -> Notice(StatusKind.WAIT, facts.busy)
+                facts.trouble != null -> Notice(StatusKind.WARN, facts.trouble)
                 welcome.why != null -> Notice(StatusKind.WARN, welcome.why.orEmpty())
-                welcome.started -> Notice(StatusKind.INFO, "A sign-in was started. Finish it in the browser, or start again here.")
+                welcome.started -> Notice(StatusKind.INFO, "A sign-in was started. Start it again here.")
             }
-            if (facts.account.isNotBlank()) Small("This phone holds the work of ${facts.account}. If someone else signs in, it is erased first.")
+            if (facts.keyFor != null) Small("This phone's key signs in as ${facts.keyFor}.")
+            // By the user ID only: a display name that equals another person's user name must not hide this.
+            if (facts.account.isNotBlank() && !facts.user.equals(facts.keyFor, ignoreCase = true)) {
+                Small("This phone holds the work of ${facts.account}. If someone else signs in, it is erased first.")
+            }
         },
         buttons = {
-            if (facts.canSignIn) MainButton(if (welcome.started) "Sign in again" else "Sign in", actions.signIn, forward = true)
+            if (facts.canSignIn && facts.keyFor != null) MainButton("Sign in with fingerprint", actions.signIn, forward = true, enabled = facts.busy == null)
+            // Only when this phone's key can never sign in again (facts.newKey), and only after the person said yes:
+            // never after a failure the key survives (no connection, suspended), where giving it up locks them out.
+            if (facts.canSignIn && facts.newKey && facts.busy == null) OutlineButton("Ask for a new key", { confirm = true }, danger = true)
+            if (confirm && facts.newKey) NewKeyDialog(onGiveUp = { confirm = false; actions.requestAccess() }, onCancel = { confirm = false })
+            actions.signInBrowser?.let { OutlineButton("Sign in in the browser (test builds)", it) }
             if (facts.canSignIn && facts.server.isNotBlank()) Small("You sign in to ${facts.server}.", centre = true)
         },
+    )
+}
+
+/** The words of the one question before an enrolled key is given up (second review, B1). */
+const val NEW_KEY_QUESTION = "Ask for a new key? The key on this phone is given up and cannot be brought back. " +
+    "An administrator must remove the old key from your account before a new one can be made. Until then you cannot sign in on this phone."
+
+/** The one question before "Ask for a new key": Cancel, Back or a tap beside it change nothing (as [SignOutDialog]). */
+@Composable
+private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        text = { Text(NEW_KEY_QUESTION, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+        confirmButton = { SmallAction("Give up this key", onGiveUp, danger = true) },
+        dismissButton = { SmallAction("Keep my key", onCancel) },
     )
 }
 
@@ -219,7 +280,7 @@ private fun Small(text: String, centre: Boolean = false) {
 }
 
 @Composable
-private fun RequestAccess(actions: WelcomeActions, onHelp: () -> Unit) {
+private fun RequestAccess(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
     Page(
         content = {
             TopBar(onHelp = onHelp)
@@ -229,98 +290,134 @@ private fun RequestAccess(actions: WelcomeActions, onHelp: () -> Unit) {
             RowCard(R.drawable.ic_fingerprint, "Opens with your fingerprint", "No password to remember or share.")
             RowCard(R.drawable.ic_computer, "Opens your computer too", "Scan a code on the screen with this phone.")
             Notice(StatusKind.INFO, "To start you need: this phone, your ID, and a meeting with your project manager.")
+            if (!facts.canSignIn) Notice(StatusKind.BAD, SignInFailure.NOT_SET_UP.sentence)
+            facts.trouble?.let { Notice(StatusKind.WARN, it) }
         },
         buttons = {
-            MainButton("Request access", actions.requestAccess, forward = true)
+            if (facts.canSignIn) MainButton("Request access", actions.requestAccess, forward = true)
             Small("Had access on another phone? Request access here too. Your old phone's key is then removed.", centre = true)
+            actions.signInBrowser?.let { OutlineButton("Sign in in the browser (test builds)", it) }
         },
     )
 }
 
+/** The sign-up's form (P82): mail, mobile, name as on the ID, a face photo, and the confirmation with the fingerprint. */
 @Composable
-private fun RequestDetails(request: AccessRequest, facts: WelcomeFacts) {
-    Small("${facts.account} · ${hideMiddle(facts.mobile)} · sent ${Format.dateTime(request.sentAt, facts.now)}")
-}
-
-@Composable
-private fun Pending(request: AccessRequest, facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
-    var confirmCancel by rememberSaveable { mutableStateOf(false) }
+private fun SignUpForm(facts: WelcomeFacts, actions: WelcomeActions) {
+    // What the person types and the photo stay in memory only: never written with the screen's saved state.
+    var email by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
+    var first by remember { mutableStateOf("") }
+    var surname by remember { mutableStateOf("") }
+    var photo by remember { mutableStateOf<String?>(null) }
+    BackHandler(onBack = actions.closeForm)
     Page(
         content = {
-            TopBar(onHelp = onHelp)
-            Eyebrow("Access request")
-            Title("Request sent")
-            Lead("Two people must approve before your key is made.")
-            val managerDone = request.projectManager == Approval.CONFIRMED
-            RowCard(
-                R.drawable.ic_person,
-                "Project manager",
-                if (managerDone) request.projectManagerAt?.let { Format.dateTime(it, facts.now) }.orEmpty() else "Meet them with this phone and your ID.",
-                pill = if (managerDone) StatusKind.OK to "Confirmed" else StatusKind.WAIT to "Waiting",
-            )
-            RowCard(
-                R.drawable.ic_shield,
-                "Admin",
-                when {
-                    request.admin == Approval.CONFIRMED -> request.adminAt?.let { Format.dateTime(it, facts.now) }.orEmpty()
-                    managerDone -> "Checks your request next."
-                    else -> "Checks after the project manager."
-                },
-                pill = when {
-                    request.admin == Approval.CONFIRMED -> StatusKind.OK to "Confirmed"
-                    managerDone -> StatusKind.WAIT to "Waiting"
-                    else -> StatusKind.NONE to "Not yet"
-                },
-            )
-            if (facts.reachable) {
-                Notice(StatusKind.INFO, "You get an alert on this phone when it is done. You can close the app.")
-            } else {
-                val last = facts.checkedAt?.let { " Last checked ${Format.dateTime(it, facts.now)}." }.orEmpty()
-                Notice(StatusKind.NONE, "Cannot check right now: no connection.$last")
-            }
-            RequestDetails(request, facts)
+            TopBar(onBack = actions.closeForm)
+            Eyebrow("Request access")
+            Title("Who you are")
+            Lead("Your project manager checks these against your ID when you meet.")
+            Field("Work mail address", email, { email = it }, facts.problems["email"], KeyboardType.Email)
+            Field("Mobile number", mobile, { mobile = it }, facts.problems["mobile"], KeyboardType.Phone)
+            Field("First name, as on your ID", first, { first = it }, facts.problems["first_name"])
+            Field("Surname, as on your ID (if you have one)", surname, { surname = it }, facts.problems["surname"])
+            if (photo == null) RowCard(R.drawable.ic_person, "Photo of your face", "Only your project manager sees it, and it is deleted after the check.")
+            else RowCard(R.drawable.ic_person, "Photo of your face", "Taken. Only your project manager sees it.", pill = StatusKind.OK to "Taken")
+            facts.problems["photo"]?.let { Notice(StatusKind.WARN, it) }
+            OutlineButton(if (photo == null) "Take the photo" else "Take it again", { actions.takePhoto { taken -> if (taken != null) photo = taken } })
+            Notice(StatusKind.INFO, Signup.CONFIRMATION)
+            facts.busy?.let { Notice(StatusKind.WAIT, it) }
+            facts.trouble?.let { Notice(StatusKind.WARN, it) }
         },
         buttons = {
-            if (confirmCancel) {
-                Notice(StatusKind.WARN, "Cancel this request? To get access you would have to send a new one and be approved again.")
-                OutlineButton("Yes, cancel my request", { confirmCancel = false; actions.cancelRequest() }, danger = true)
-                MainButton("Keep my request", { confirmCancel = false })
-            } else {
-                MainButton("Check again", actions.checkAgain)
-                OutlineButton("Cancel my request", { confirmCancel = true }, danger = true)
+            MainButton("Confirm with fingerprint and send", { actions.send(SignupForm(email, mobile, first, surname, photo)) }, forward = true, enabled = facts.busy == null)
+        },
+    )
+}
+
+@Composable
+private fun Field(label: String, value: String, onChange: (String) -> Unit, problem: String?, keyboard: KeyboardType = KeyboardType.Text) {
+    OutlinedTextField(
+        value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, isError = problem != null,
+        supportingText = if (problem != null) ({ Text(problem) }) else null, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner),
+    )
+}
+
+/** A request this phone sent (P82): its state in plain words, the check code while it waits, and asking again. */
+@Composable
+private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    val record = asked.signup
+    val closed = record.state.closed
+    // SU15: asked again only while this screen is open and in front.
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val gap by rememberUpdatedState(facts.pollMs)
+    val check by rememberUpdatedState(actions.checkAgain)
+    LaunchedEffect(record.signupId, closed) {
+        while (!closed) {
+            val wait = gap ?: break // nothing to ask (the stand-in, a refusal that ends it)
+            if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) check()
+            delay(wait)
+        }
+    }
+    Page(
+        content = {
+            TopBar(onHelp = onHelp)
+            Eyebrow("Access request")
+            Title(if (closed) "Request closed" else "Request sent")
+            if (record.state == SignupState.PENDING_IDENTITY) {
+                Small("Show this code to your project manager", centre = true)
+                Text(
+                    record.checkCode.chunked(3).joinToString(" "), Modifier.fillMaxWidth().semantics { contentDescription = "Check code ${record.checkCode.toList().joinToString(" ")}" },
+                    style = MaterialTheme.typography.displayMedium, color = Look.Ink, textAlign = TextAlign.Center,
+                )
+            }
+            Notice(
+                when (record.state) {
+                    SignupState.REFUSED -> StatusKind.BAD
+                    SignupState.EXPIRED, SignupState.ENROLLED -> StatusKind.WARN
+                    else -> StatusKind.WAIT
+                },
+                asked.words,
+            )
+            if (!closed) Small("Open until ${Format.dateTime(LocalDateTime.ofInstant(record.expiresAt, ZoneId.systemDefault()), facts.now)}. The app asks the server again by itself while this screen is open.")
+            facts.busy?.let { Notice(StatusKind.WAIT, it) }
+            facts.trouble?.let { Notice(StatusKind.NONE, it) }
+        },
+        buttons = {
+            when {
+                closed -> MainButton("Ask again", actions.startAgain, forward = true)
+                confirm -> {
+                    Notice(StatusKind.WARN, "Start again? This request is forgotten on this phone, and you meet your project manager again with a new code.")
+                    OutlineButton("Yes, start again", { confirm = false; actions.startAgain() }, danger = true)
+                    MainButton("Keep my request", { confirm = false })
+                }
+                else -> {
+                    MainButton("Check now", actions.checkAgain)
+                    OutlineButton("Start again", { confirm = true }, danger = true)
+                }
             }
         },
     )
 }
 
+/** Approved: the app makes its sign-in key on the invitation (P82 enrolment). */
 @Composable
-private fun Refused(request: AccessRequest, facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
+private fun MakeAppKey(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
     Page(
         content = {
             TopBar(onHelp = onHelp)
-            Eyebrow("Access request")
-            Title("Request refused")
-            val who = if (request.projectManager == Approval.REFUSED) "The project manager" else "The admin"
-            Notice(StatusKind.BAD, "$who refused this request. Reason given: ${request.refusedBecause?.takeIf { it.isNotBlank() } ?: "none"}")
-            Lead("If the reason can be put right, send a new request.")
-            RequestDetails(request, facts)
+            Eyebrow("Approved")
+            Title("Make your sign-in key")
+            Lead("Touch the fingerprint sensor. The key is made in this phone's secure chip and never leaves it.")
+            FingerprintMark(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
+            facts.keyFor?.let { Small("The key is for $it.") }
+            facts.erases?.let { Notice(StatusKind.WARN, "This phone holds the work of $it. The new key is for ${facts.keyFor ?: "another account"}. Making this key erases everything of $it on this phone, also anything not sent yet. Go on only if that is right.") }
+            facts.busy?.let { Notice(StatusKind.WAIT, it) }
+            facts.trouble?.let { Notice(StatusKind.WARN, it) }
         },
-        buttons = { MainButton("Request again", actions.requestAgain, forward = true) },
-    )
-}
-
-@Composable
-private fun Expired(request: AccessRequest, facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
-    Page(
-        content = {
-            TopBar(onHelp = onHelp)
-            Eyebrow("Access request")
-            Title("Request ran out")
-            Notice(StatusKind.WARN, "This request was not approved in the allowed time, so it is closed.")
-            Lead("Send it again, and meet your project manager with this phone and your ID.")
-            RequestDetails(request, facts)
-        },
-        buttons = { MainButton("Request again", actions.requestAgain, forward = true) },
+        buttons = { MainButton("Make my key", actions.makeAppKey, forward = true, enabled = facts.busy == null) },
     )
 }
 
@@ -328,9 +425,9 @@ private fun Expired(request: AccessRequest, facts: WelcomeFacts, actions: Welcom
 private fun MakeKey(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
     Page(
         content = {
-            TopBar(step = 5 to 5, onHelp = onHelp)
-            Eyebrow("Approved")
-            Title("Approved. Make your key")
+            TopBar(onHelp = onHelp)
+            Eyebrow("This phone")
+            Title("Make your key")
             Lead("Touch the fingerprint sensor once. The key is made in this phone's secure chip and never leaves it.")
             FingerprintMark(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
             RowCard(R.drawable.ic_lock, "Stays in this phone", "It cannot be copied, backed up or moved.")
@@ -375,9 +472,9 @@ private fun KeyGone(gone: Welcome.KeyGone, actions: WelcomeActions, onHelp: () -
             Eyebrow("This phone")
             Title("Your key is gone")
             Notice(StatusKind.BAD, gone.why.sentence)
-            Lead("What you already sent is safe on the server. To use the app on this phone again, ask for a new key.")
+            Lead("What you already sent is safe on the server. To use the app on this phone again, ask for a new key. An administrator has to remove the old key from your account before this phone can get a new one.")
         },
-        buttons = { MainButton("Request a new key", actions.requestAgain, forward = true) },
+        buttons = { MainButton("Ask for a new key", actions.requestAgain, forward = true) },
     )
 }
 
@@ -390,9 +487,9 @@ private fun HowItWorks(onBack: () -> Unit) {
             Lead("Five steps, once per phone.")
             RowCard(R.drawable.ic_phone, "1. Phone check", "The app checks the fingerprint sensor and the secure chip.")
             RowCard(R.drawable.ic_fingerprint, "2. Only your fingerprints", "Nobody else's fingerprint may be saved on this phone.")
-            RowCard(R.drawable.ic_person, "3. Request access", "You send your mail address and mobile number.")
-            RowCard(R.drawable.ic_shield, "4. Two approvals", "Your project manager meets you with your ID, then the admin approves.")
-            RowCard(R.drawable.ic_key, "5. Your key", "One touch of the sensor makes the key in this phone.")
+            RowCard(R.drawable.ic_person, "3. Request access", "You send your mail address, mobile number, name and a photo of your face.")
+            RowCard(R.drawable.ic_shield, "4. Two approvals", "Your project manager meets you with your ID and types in your code, then an admin approves.")
+            RowCard(R.drawable.ic_key, "5. Your key", "The app makes the key in this phone, and one touch signs you in.")
             Notice(StatusKind.INFO, "Keeping the key: use the app at least once every 7 days. 5 misses in a row erase the key. Adding a new fingerprint to the phone destroys it.")
         },
         buttons = { MainButton("Back", onBack) },

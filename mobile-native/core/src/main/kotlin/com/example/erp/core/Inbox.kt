@@ -383,6 +383,7 @@ object Approvals {
     fun heading(item: WaitingItem, presenceTool: Boolean = false): String {
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
+        if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
         if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"

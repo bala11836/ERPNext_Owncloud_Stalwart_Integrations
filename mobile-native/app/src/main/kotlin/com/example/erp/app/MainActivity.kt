@@ -52,6 +52,7 @@ import com.example.erp.core.Trace
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.Welcome
+import com.example.erp.core.signedOut
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.concurrent.thread
@@ -77,6 +78,46 @@ class MainActivity : FragmentActivity() {
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(account.reader, account.transport, account.tracer) }
     private val tracer by lazy { account.tracer }
+
+    /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
+    private val desk by lazy { SignupDesk.of(this, account) }
+    private val appKey by lazy { AppKey(this) }
+
+    /** The fingerprint and the app's sign-in key for the sign-up, on this screen. */
+    private val keys = object : KeyAsk {
+        override fun confirm(what: String, done: (Boolean, String?) -> Unit) = withLockKey { problem -> if (problem != null) done(false, problem) else sign(what, done) }
+
+        override fun make(request: com.example.erp.core.CreateRequest, userName: String, done: (KeyOutcome<com.example.erp.core.Created>) -> Unit) =
+            withLockKey { problem ->
+                if (problem != null) done(KeyOutcome.Trouble(problem))
+                // The question names the account, so a key for someone else is never made unseen.
+                else appKey.makeCredential(this@MainActivity, request, title = "Make your key for $userName", done = done)
+            }
+
+        override fun sign(request: com.example.erp.core.GetRequest, done: (KeyOutcome<com.example.erp.core.Asserted>) -> Unit) =
+            appKey.getAssertion(this@MainActivity, request, route = AppKey.Route.OWN, done = done) // P173: the app's own sign-in, an odd counter
+
+        override fun confirmed(credentialId: ByteArray) = appKey.confirmed(credentialId)
+
+        override fun discard(credentialId: ByteArray) = appKey.discard(credentialId)
+    }
+
+    /**
+     * The sign-up's fingerprint questions need the lock's key (the sign-in key's misses count in its row): made here
+     * first when the phone has none, and the app is then open. [next] gets null, or why it was not made.
+     */
+    private fun withLockKey(next: (String?) -> Unit) {
+        if (lock.state() == KeyState.PRESENT) return next(null)
+        if (asking) return next("Another fingerprint question is open. Try again.")
+        asking = true
+        Session.askOnArrival = false
+        lock.make(this) { result ->
+            asking = false
+            if (result is LockResult.Opened) Session.open(result.dataKey)
+            readLock()
+            next(if (result is LockResult.Opened) null else (result as? LockResult.Trouble)?.sentence ?: "No key was made. Touch the sensor to make it.")
+        }
+    }
     private var door by mutableStateOf<Door>(Door.Out())
 
     /**
@@ -131,7 +172,7 @@ class MainActivity : FragmentActivity() {
         thread { block() }
     }
 
-    /** The phone's own browser opens the server's sign-in page. Never a page inside the app. */
+    /** Test builds only (TestParts.browserSignIn): the phone's own browser opens the server's sign-in page. Never a page inside the app. */
     private fun signIn() {
         val address = account.begin() ?: return
         try {
@@ -253,7 +294,8 @@ class MainActivity : FragmentActivity() {
         if (intent.action == Intent.ACTION_VIEW) {
             // A link opened the app: the return from the sign-in in the browser, or something posing as it. The
             // rules decide whether it is believed; nothing in it is used before that.
-            intent.dataString?.let { link -> work { account.returned(link) } }
+            // An invitation link (P82, L9) goes to the sign-up only; everything else is a sign-in's return or nothing.
+            intent.dataString?.let { link -> if (!desk.link(link, keys)) work { account.returned(link) } }
             return
         }
         // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.
@@ -401,7 +443,10 @@ class MainActivity : FragmentActivity() {
                 val view = lockView
                 val now = door
                 // One rule decides what is in front of the app's own screens: the door, the sign-in, "update the app".
-                val front = view?.let { SignIn.screen(it.key, it.loss, Session.isOpen, now, account.waiting, standIn) }
+                val front = view?.let { SignIn.screen(it.key, it.loss, Session.isOpen, now, account.waiting, standIn) }?.let {
+                    // Signed out in a build that can sign up (P82): the sign-up's screens decide (core `signedOut`).
+                    if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words) else it
+                }
                 if (!Session.isOpen) {
                     if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { LockScreen(view, front) }
                 } else if (view != null && front != null) {
@@ -482,33 +527,46 @@ class MainActivity : FragmentActivity() {
      */
     @androidx.compose.runtime.Composable
     private fun LockScreen(view: LockView, front: Welcome) {
+        val senses = rememberPhoneSenses()
         WelcomeScreen(
             front,
             WelcomeFacts(
                 account = account.shownAs.orEmpty(),
-                mobile = "",
+                user = account.user.orEmpty(),
                 now = LocalDateTime.now(),
                 triesLeft = if (view.misses > 0) LockRules.triesLeft(view.misses, SettingsInUse.now.lockMisses) else null,
                 keyProblem = if (view.phone.usable) null else "its fingerprint sensor is not ready. Save your fingerprint in the phone's Settings, then come back.",
-                trouble = view.trouble,
-                canSignIn = account.config.ready,
+                trouble = view.trouble ?: desk.trouble,
+                busy = desk.busy,
+                canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,
+                keyFor = if (front == Welcome.MakeAppKey) desk.enrolName else desk.name,
+                problems = desk.problems,
+                erases = desk.erases,
+                pollMs = desk.pollMs,
                 standIn = standIn,
+                newKey = desk.newKey,
                 checking = account.user != null && PhoneLock.hasKey(this),
             ),
             WelcomeActions(
-                // The three request buttons belong to screens the rule cannot choose before the server has access requests.
-                requestAccess = {},
-                checkAgain = {},
-                cancelRequest = {},
-                requestAgain = { lock.forgetLoss(); readLock() },
+                requestAccess = desk::startOver,
+                send = { form -> desk.send(form, keys) },
+                closeForm = { desk.form = false; desk.trouble = null },
+                takePhoto = { done -> senses.photo.take(selfie = true, done) },
+                checkAgain = { desk.poll(keys) },
+                startAgain = desk::startOver,
+                requestAgain = { lock.forgetLoss(); desk.keyLost(); readLock() },
                 makeKey = { touch(lock::make) },
+                makeAppKey = { desk.makeAgain(keys) },
                 unlock = { touch(lock::open) },
-                signIn = ::signIn,
+                signIn = { desk.signIn(keys) },
+                // Test builds only (TestParts): the phone's browser, for a session made the old way.
+                signInBrowser = if (TestParts.browserSignIn && account.config.ready) ::signIn else null,
                 tryAgain = { work { account.retry() } },
                 signOut = ::signOut,
             ),
         )
+        senses.Camera()
     }
 
     /** Test builds only: one failed and one complete trace, so the screen can be checked before real calls exist (Phase 1). */

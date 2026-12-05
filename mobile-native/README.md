@@ -48,11 +48,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
-  font size (all sizes in sp, none below 15) and its own font, and **Outdoor mode** in bright light from the
+  font size (all sizes in sp, none below 15) and its own sans-serif font (nothing bundled), and **Outdoor mode** in bright light from the
   light sensor (strongest contrast, larger and heavier type), automatic by default and switchable by the person.
   Wallpaper colours are deliberately not used: a status colour must mean the same on every phone. 56 dp touch
   targets, status always as a mark and words, edge to edge with readable system bar icons in every look, no white
-  flash at start in night mode. The app's icon is its own mark, a white key on the accent colour, as one drawing
+  flash at start in night mode. The app's icon is its own mark, a white key on the accent colour (the pine green of the day look), as one drawing
   for every phone's icon shape and for themed icons; Android 12 and newer show it on the page colour while the
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
   owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; More and,
@@ -63,9 +63,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
 - **Building blocks with rules built in** (`Parts.kt`): a plain status line cannot be tapped and must not name an
   action; a message that needs the person to act cannot be created without its action. The look of every screen
-  comes from these: a cool white page with white **row cards** (an icon in a tinted square, a title, one line, and
+  comes from these (colours, corners and type weights follow the design handoff of 5 Dec 2026; where one of its
+  colours failed our contrast rules, a passing value replaced it): a warm paper page with white **row cards** (an icon in a tinted square, a title, one line, and
   a status **pill** that moves under the text at large font sizes), tinted **notice cards**, and one wide main
-  button. The tints behind a status are part of the tested palette; Outdoor mode uses heavy lines and no tints.
+  button. The tints behind a status are part of the tested palette; Outdoor mode uses heavy black lines and pale tints (10:1 or more).
+  Cards have 22 dp corners and, in the day look only, a soft shadow; buttons are round-ended.
   A refusal shown to the person (`RefusalNotice`, `RefusalBuzz`; also a failed face check, MD 1 Dec "2 b") gives
   one short "no" buzz when it first shows: the screen's own touch feedback, so **no VIBRATE permission**; nothing
   when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).

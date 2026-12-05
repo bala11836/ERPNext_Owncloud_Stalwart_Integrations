@@ -52,8 +52,8 @@ class MobileNativeTests(unittest.TestCase):
             self.assertIn(layer, icon)
         themes = (APP / 'res/values/themes.xml').read_text(encoding='utf-8')
         palette = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
-        self.assertIn('<color name="icon_ground">#0B4F9E</color>', themes)
-        self.assertIn('0x0B4F9E', palette, 'the icon ground is the accent of the day look')
+        self.assertIn('<color name="icon_ground">#0D3B2E</color>', themes)
+        self.assertIn('0x0D3B2E', palette, 'the icon ground is the accent of the day look')
         # Vector drawings only: no picture files that could carry a brand.
         pictures = [p.name for p in (APP / 'res').rglob('*') if p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp')]
         self.assertEqual(pictures, [])
@@ -908,15 +908,16 @@ class MobileNativeTests(unittest.TestCase):
             if path.name != 'Theme.kt':
                 self.assertNotRegex(path.read_text(encoding='utf-8'), r'Color\(0x|Color\.(White|Black|Red|Green|Gray)', path.name)
         night = (APP / 'res/values-night/themes.xml').read_text(encoding='utf-8')
-        self.assertIn('#0F141A', night, 'no white flash at start in night mode')
+        self.assertIn('#0E1117', night, 'no white flash at start in night mode')
         palette = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
-        self.assertIn('0x0F141A', palette, 'the start colour is the page colour of the dark look')
+        self.assertIn('0x0E1117', palette, 'the start colour is the page colour of the dark look')
 
     def test_text_sizes_scale_with_the_phone(self):
         theme = (KOTLIN / 'Theme.kt').read_text(encoding='utf-8')
         self.assertNotRegex(theme, r'fontSize = [^,]*\.dp', 'text sizes are in sp so they follow the font size set on the phone')
         sizes = [int(n) for n in re.findall(r'fontSize = \((\d+) \+ more\)\.sp', theme)]
         self.assertTrue(sizes and min(sizes) >= 15, 'no text smaller than 15')
+        self.assertTrue(all(f'{style} = base.copy(' in theme for style in ('labelSmall', 'bodySmall', 'titleLarge', 'headlineSmall')), 'the styles Material uses by default are set too')
 
     def test_the_robot_walks_every_link_in_every_look_and_size(self):
         robot = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/ScreensTest.kt').read_text(encoding='utf-8')

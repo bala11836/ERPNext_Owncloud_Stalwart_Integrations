@@ -1614,6 +1614,16 @@ Made against: 1.1.1; re-checked on 1.2.2 and moved to 1.2.3 (P163).
   ignore it in settings comparisons.
 - **Upgrade:** **re-check** sign-in and logs after every restart or upgrade.
 
+### MAIL-4b The webmail's failed sign-in leads back to the Desk (P189)
+
+- **What and why:** when sign-in fails (a person with no mailbox, say) the callback page offers **Back to the Desk** and,
+  if the Desk started the sign-in, returns to it after 8 seconds. Before, the whole window stayed on the webmail's
+  error page, with no way back on a thin client.
+- **How:** overlay `integrations/mail/overlay/app/(main)/[locale]/auth/callback/page.tsx` (the hook sits above the early
+  returns). English text only.
+- **Upgrade:** **re-apply**; **re-check**: sign in to Mail as a person without a mailbox from the Desk: the error page
+  shows the button and returns to the Desk.
+
 ### MAIL-4a The mail server waits for the sign-in service (P57)
 
 - **What and why:** Stalwart sets up its sign-in directory from the provider's metadata once, at start, and does not try

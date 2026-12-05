@@ -136,6 +136,18 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Work items:** P01, P53, P56, P58, P63, P85, P111, P112, P121, P133, P138, P139.
 - **Register entries:** FRAPPE-4, FRAPPE-5, FRAPPE-7, DRIVE-1, DMS-1, WEBMAIL-1, PROXY-7.
 
+## Only the applications a person may use (P189; owner, 5 December 2026)
+
+- **Rule:** "the person shouldn't see the apps he has no access" (owner). The business system's own apps follow the
+  person's permissions. **Mail** shows only for people ticked **Can use Mail** on their user, as soon as anyone on the
+  site is ticked; until then everyone sees it. Tick it at joining (SOP A7) and when a mailbox is added or removed.
+- **Why:** a person without a mailbox who opened Mail was taken to the webmail's failed sign-in, which took the whole
+  screen. On a thin client there is no Back button.
+- **A way back from the webmail:** its failed sign-in offers **Back to the Desk** and, when the sign-in started from the
+  Desk, returns by itself after 8 seconds.
+- **Code:** `erpnext_drive_integrations/bootstrap.py` (the field), `www/place_holder.py` (the list), the webmail
+  overlay `auth/callback/page.tsx`.
+
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 
 | Icon | Number | Click |

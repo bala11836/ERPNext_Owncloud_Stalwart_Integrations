@@ -4,6 +4,18 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### People see only the applications they may use; a failed webmail sign-in leads back to the Desk (P189)
+
+- **Owner (5 December 2026), after a colleague on a thin client opened Mail without a mailbox:** "the person shouldn't
+  see the apps he has no access. thats a clean setup i would call"; "panel should always be visible no matter what".
+- **Why:** the Desk listed Mail for everyone; opening it took the whole window to the webmail, whose failed sign-in has
+  no way back, and the browser's own login box appeared over the mail page.
+- **Decision:** a user field **Can use Mail**; the Desk lists Mail only for ticked people once anyone is ticked (the
+  ticks are set at joining, SOP A7); the webmail's error page gets **Back to the Desk** with an automatic return after
+  8 seconds. The thin client's browser stops showing the login box (rule `AuthSchemes`), and Alt+Home is the keyboard way
+  home. A sign-in window cannot be made to keep the Desk's bar: the mail sign-in needs the whole window.
+- **Where (SOP, guide):** `docs/sop/joiner-access.md`, `docs/guides/desk-portal.md`; register MAIL-4b.
+
 ## 2026-12-05
 
 ### Frappe's MCP endpoint is off (P187)

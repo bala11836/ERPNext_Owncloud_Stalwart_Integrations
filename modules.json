@@ -90,13 +90,15 @@
         "erpnext_drive_integrations/public/plain-background.svg",
         "tests/test_hook_composition.py",
         "tests/test_hook_asset_paths.py",
-        "tests/test_js_call_methods.py"
+        "tests/test_js_call_methods.py",
+        "tests/test_frappe_mcp_off.py"
       ],
       "depends_on": [],
       "tests": [
         "tests/test_hook_composition.py",
         "tests/test_hook_asset_paths.py",
-        "tests/test_js_call_methods.py"
+        "tests/test_js_call_methods.py",
+        "tests/test_frappe_mcp_off.py"
       ],
       "upstream": [
         {
@@ -432,7 +434,8 @@
         "tests/test_mail_retention.py",
         "tests/test_mail_clients_only.py",
         "tests/test_webmail_signin_after_signout.py",
-        "tests/test_mail_waits_for_signin.py"
+        "tests/test_mail_waits_for_signin.py",
+        "tests/test_webmail_back_to_desk.py"
       ],
       "depends_on": [
         "authentik-identity",
@@ -444,7 +447,8 @@
         "tests/test_mail_retention.py",
         "tests/test_mail_clients_only.py",
         "tests/test_webmail_signin_after_signout.py",
-        "tests/test_mail_waits_for_signin.py"
+        "tests/test_mail_waits_for_signin.py",
+        "tests/test_webmail_back_to_desk.py"
       ],
       "upstream": [
         {

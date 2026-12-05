@@ -54,6 +54,10 @@ def get_context(context):
         {'id': 'mail', 'name': 'Mail', 'url': 'https://mail.example.com/mail/folder/inbox', 'logo': '/assets/erpnext_drive_integrations/app-logos/external-mail.svg'},
         {'id': 'dms', 'name': 'DMS', 'url': 'https://dms.example.com/', 'logo': '/assets/erpnext_drive_integrations/app-logos/external-dms.svg'},
     ])
+    # P189: Mail only for people with a mailbox, once the site has started recording who has one. A person without
+    # one reached the webmail's failed sign-in, which has no way back on a screen with no browser buttons.
+    if frappe.db.exists('User', {'cloud_mail_access': 1}) and not frappe.db.get_value('User', frappe.session.user, 'cloud_mail_access'):
+        apps = [a for a in apps if a['id'] != 'mail']
     # The chat screen (P73) is one more application inside the Desk (P111); the proxy lets its sign-in pages
     # show there. Listed only where the site names its address.
     chat = frappe.conf.get('cloud_chat_web_url')

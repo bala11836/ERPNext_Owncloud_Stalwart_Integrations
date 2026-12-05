@@ -69,7 +69,8 @@ def listing():
 
 def end():
     """End every other session of the signed-in person. Answers `ended` (the sessions ended on this site, as
-    `listing` gives them), `not_ended` (codes, see the module text) and `tablet_blocked`."""
+    `listing` gives them), `not_ended` (codes, see the module text), `tablet_blocked` and `cancelled_requests` (how
+    many approvals sent to the phone from those devices were cancelled)."""
     from erpnext_drive_integrations.custom_hr import signin_service
     from erpnext_drive_integrations.portal import sso
     require_phone()
@@ -77,6 +78,9 @@ def end():
     ended = [row_of(row) for row in sso.end_other_sessions(user, rules.PHONE, _this_browser())]
     # Queued now, whatever this request does (as presence._enqueue): the request log never commits inside a call.
     frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user)
+    # The requests those devices started (an approval sent to the phone) are cancelled with them.
+    from erpnext_drive_integrations.custom_hr import phone_requests
+    cancelled = phone_requests.cancel_all(user, RECORD)
     not_ended, tablet_blocked = [], False
     try:
         signin_service.end_other_sessions(user, RECORD)
@@ -92,7 +96,7 @@ def end():
     except signin_service.Unavailable:
         not_ended = [SIGNIN_SERVICE, TABLET_BLOCK]
     record(user, ended, not_ended)
-    return {'ended': ended, 'not_ended': not_ended, 'tablet_blocked': tablet_blocked}
+    return {'ended': ended, 'not_ended': not_ended, 'tablet_blocked': tablet_blocked, 'cancelled_requests': cancelled}
 
 
 def record(user, ended, not_ended):

@@ -662,11 +662,48 @@ def my_sessions():
 @frappe.whitelist(methods=['POST'])
 def end_other_sessions(request_id=None):
     """End every other session of the signed-in person; the phone stays signed in. Answers `ended` (as
-    `my_sessions` gives them), `not_ended` (`signin_service`, `other_apps`, `tablet_block`) and `tablet_blocked`.
+    `my_sessions` gives them), `not_ended` (`signin_service`, `other_apps`, `tablet_block`), `tablet_blocked` and
+    `cancelled_requests`.
     Once per request ID. From the key phone only. Refusals: phone_only."""
     from erpnext_drive_integrations.custom_hr import kill_switch
     require_user()
     return request_log.once('end_other_sessions', request_id, kill_switch.end, content={})
+
+
+# Approve on the phone, started on a computer (P183): see phone_requests.py.
+@frappe.whitelist(methods=['GET'])
+def phone_pending():
+    """What the signed-in person started on a computer or tablet and must decide on this phone: `items` (each `mark`,
+    `doctype`, `name`, `action`, `about`, `version`, `pushed_at`, `from`) and `count`, oldest first. From the key
+    phone only. Refusals: phone_only."""
+    from erpnext_drive_integrations.custom_hr import phone_requests
+    require_user()
+    return phone_requests.pending()
+
+
+@frappe.whitelist(methods=['GET'])
+def phone_request_status(doctype, name):
+    """For the computer: what happened to the approval it sent to the phone for this document: `state` (`waiting`,
+    `done`, `cancelled`, `expired`, `none`), `pushed_at`, `pushes`, `closed_at`, `resend_after_s`."""
+    from erpnext_drive_integrations.custom_hr import phone_requests
+    require_user()
+    return phone_requests.status(doctype, name)
+
+
+@frappe.whitelist(methods=['POST'])
+def phone_request_resend(doctype, name):
+    """For the computer, "Send again". Refusals: no_request, too_soon."""
+    from erpnext_drive_integrations.custom_hr import phone_requests
+    require_user()
+    return phone_requests.resend(doctype, name)
+
+
+@frappe.whitelist(methods=['POST'])
+def phone_request_cancel(doctype, name):
+    """For the computer, Cancel. Refusals: no_request."""
+    from erpnext_drive_integrations.custom_hr import phone_requests
+    require_user()
+    return phone_requests.cancel(doctype, name)
 
 
 @frappe.whitelist(methods=['GET'])

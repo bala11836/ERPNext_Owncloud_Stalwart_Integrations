@@ -58,9 +58,14 @@ private fun icon(kind: CardKind) = when (kind) {
  * Phone: one column. Tablet: two.
  *
  * @param who the person's name and site, shown under the date.
+ * @param figures the person's figures from the server (`CockpitFigures`), under the cards on the same page.
+ * @param figuresQuiet the figures were all read and there are none: only then may "nothing is waiting" be said.
  */
 @Composable
-fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet()) {
+fun TodayScreen(
+    who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet(),
+    figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true,
+) {
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val cards = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -73,7 +78,7 @@ fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lea
                 Status(kind(tone), line)
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 Today.failedLine(facts)?.let { ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) }
-                if (cards.isEmpty()) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
+                if (cards.isEmpty() && figuresQuiet) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
             }
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Look.Gap)) {
@@ -86,6 +91,7 @@ fun TodayScreen(who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lea
             } else {
                 for (card in cards) TodayCard(card, onOpen, open)
             }
+            if (figures != null) Column(Modifier.widthIn(max = 640.dp)) { figures() }
         }
     }
 }
@@ -102,7 +108,9 @@ private fun TodayCard(card: Card, onOpen: (Lead) -> Unit, open: Set<Lead>) {
  * My team (core `Today.fromServer`), so its numbers are those of the screens behind them. Read each time it is shown.
  */
 @Composable
-fun ServerCockpitScreen(server: ServerAttendance, onOpen: (Lead) -> Unit, open: Set<Lead>) {
+fun ServerCockpitScreen(server: ServerAttendance, onOpen: (Lead) -> Unit, open: Set<Lead>, figures: ServerCockpit? = null) {
+    // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
+    var quiet by remember { mutableStateOf(figures == null) }
     var version by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<Pair<OwnFacts, TeamFacts>?>(null) }
     LaunchedEffect(version) { read = withContext(Dispatchers.IO) { server.own() to server.team() } }
@@ -117,5 +125,8 @@ fun ServerCockpitScreen(server: ServerAttendance, onOpen: (Lead) -> Unit, open: 
     val (own, team) = shown
     // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for.
     val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
-    TodayScreen(who, Today.fromServer(own, team), LocalDateTime.now(), onOpen, onRefresh = { read = null; version++ }, open = open)
+    TodayScreen(
+        who, Today.fromServer(own, team), LocalDateTime.now(), onOpen, onRefresh = { read = null; quiet = figures == null; version++ }, open = open,
+        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }) } }, figuresQuiet = quiet,
+    )
 }

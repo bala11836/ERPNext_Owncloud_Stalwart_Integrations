@@ -361,6 +361,9 @@ object Approvals {
         )
     }?.sortedBy { it.since ?: LocalDateTime.MAX }
 
+    /** P173: an away-day incident is decided in the app's own tool (HR and the admin), never on the web. */
+    const val PRESENCE = "Presence Incident"
+
     /**
      * H1 (4.5, ead47fb): each `waiting` item with reason `hr_confirm` gets its matching `hr_confirmations` row (by name);
      * nothing else is added. [rows] null (not readable): the items stay without one, and cannot be decided here.
@@ -376,11 +379,12 @@ object Approvals {
     /** W4: the row an alert's mark stands for. */
     fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
 
-    /** What a row is, in the app's own words. */
-    fun heading(item: WaitingItem): String {
+    /** What a row is, in the app's own words. [presenceTool]: this person has the tool that decides away-day incidents. */
+    fun heading(item: WaitingItem, presenceTool: Boolean = false): String {
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
         if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
+        if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
@@ -396,6 +400,7 @@ object Approvals {
     /** W3, B3: why it cannot be decided here; null when it can. */
     fun notHere(item: WaitingItem, page: EntryPage?): String? = when {
         item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
+        item.doctype == PRESENCE -> "Only HR decides this, in the app."
         !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."

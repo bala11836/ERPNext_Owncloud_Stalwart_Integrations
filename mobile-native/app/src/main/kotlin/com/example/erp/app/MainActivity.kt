@@ -71,6 +71,10 @@ class MainActivity : FragmentActivity() {
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(account.reader, account.transport, account.tracer) }
 
+    /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
+    private val serverHr by lazy { ServerHr(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
+    private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
+    private val serverCockpit by lazy { ServerCockpit(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(account.reader, account.transport, account.tracer) }
     private val tracer by lazy { account.tracer }
@@ -185,9 +189,16 @@ class MainActivity : FragmentActivity() {
     /**
      * The server's own pages, in the phone's browser: for what this app cannot open yet. [address]: one page of the
      * server ([com.example.erp.core.Approvals.webAddress]: https and the app's own server only); without one, its home page.
+     * False: no browser on this phone takes it, or the one that would is not allowed to be started, so the caller says
+     * so ([NO_BROWSER]); nothing else is caught, so a real fault still shows.
      */
-    private fun openWeb(address: String? = null) {
-        runCatching { startActivity(Intent(Intent.ACTION_VIEW, (address ?: account.config.server).toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
+    private fun openWeb(address: String? = null): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, (address ?: account.config.server).toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+        true
+    } catch (e: ActivityNotFoundException) {
+        false
+    } catch (e: SecurityException) {
+        false
     }
 
     /** Test builds: one real call to the server's "are you there" function, so the path can be seen in Data trace. */
@@ -426,6 +437,10 @@ class MainActivity : FragmentActivity() {
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
                         inbox = if (now is Door.In) serverInbox else null,
+                        hr = if (now is Door.In) serverHr else null,
+                        cockpit = if (now is Door.In) serverCockpit else null,
+                        // P173: HR and the admin decide away-day incidents; the server refuses anyone else.
+                        presence = if ((now as? Door.In)?.facts?.let { it.hr || it.manager } == true) serverPresence else null,
                         tasks = (now as? Door.In)?.let { serverTasks to it.person.user },
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),

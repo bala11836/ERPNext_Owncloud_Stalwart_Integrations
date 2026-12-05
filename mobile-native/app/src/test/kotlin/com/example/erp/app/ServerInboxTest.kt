@@ -60,6 +60,11 @@ class ServerInboxTest {
     private val verify = "11111111111111111111111111111111"
     private val payment = "22222222222222222222222222222222"
     private val fresh = "44444444444444444444444444444444"
+    private val incident = "55555555555555555555555555555555"
+
+    /** Set: an away-day incident waits too (P173). */
+    @Volatile
+    private var incidentWaits = false
     private val signed = mutableListOf<String>()
     private var fingerprintMatches = true
 
@@ -67,6 +72,9 @@ class ServerInboxTest {
     private var holdFingerprint = false
     private var held: ((Boolean, String?) -> Unit)? = null
     private var webOpened = 0
+
+    @Volatile
+    private var browser = true
     private val opened = mutableListOf<WaitingItem>()
 
     private class Call(val method: String, val args: Map<String, String?>)
@@ -103,6 +111,7 @@ class ServerInboxTest {
         row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance"),
         row(payment, "approval", "Payment Entry", "ACC-PAY-0001", "payment"),
         row(fresh, "approval", Approvals.ATTENDANCE, "FAE-4", "attendance").takeIf { withNew },
+        row(incident, "approval", Approvals.PRESENCE, "PI-7", "presence").takeIf { incidentWaits },
         row("88888888888888888888888888888888", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-8", "attendance").takeIf { hrWaiting },
         row("99999999999999999999999999999999", Approvals.HR_REASON, Approvals.ATTENDANCE, "FAE-9", "attendance").takeIf { hrWaiting },
     ).joinToString(",") + "]"
@@ -133,6 +142,8 @@ class ServerInboxTest {
                 else -> Reply.Answer(404)
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            com.example.erp.core.Presence.LIST -> Reply.Answer(200, fields = mapOf("value" to
+                """[{"name": "PI-7", "user": "worker@example.com", "employee": "EMP-7", "site": "Site A", "day": "2026-12-01", "why": "absent", "state": "Open", "version": "v1"}]"""))
             // P118: the payment's details (ServerApprovalsTest covers them).
             com.example.erp.core.OtherApprovals.LIST -> Reply.Answer(200, fields = mapOf("items" to "[]", "more" to "false", "next" to null))
             Approvals.HR_CONFIRMATIONS -> hrReply ?: Reply.Answer(200, fields = mapOf("value" to
@@ -177,19 +188,20 @@ class ServerInboxTest {
         useUnmergedTree = true,
     ).fetchSemanticsNodes().map { it.config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].first() }
 
-    private fun show(signedIn: Boolean = true, hr: Boolean = false) {
+    private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false) {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
-                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null),
+                    FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, inbox = if (signedIn) server else null,
+                        presence = if (presence) ServerPresence(reader, writer, Tracer()) else null),
                     { what, done ->
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++ }, onOpenItem = { opened += it },
+                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
             }
@@ -448,6 +460,40 @@ class ServerInboxTest {
         assertEquals(listOf("Flag attendance: Worker Three, Site A, 1 Dec 2026, Day shift. Remark: Not on site at 09:00"), signed)
     }
 
+    /** S5 (P173): an away-day incident's alert or row opens the Away-day incidents tool on that incident, for who has the tool. */
+    @Test
+    fun s5_anAwayDayIncidentOpensItsToolOnThatIncident() {
+        incidentWaits = true
+        show(presence = true)
+        tapAlert(incident, null)
+        waitFor("Suspend the key with your fingerprint")
+        shown("EMP-7")
+        absent("Open it on the web")
+        // Back leads to the tool's list, and the row in Inbox opens the incident as well.
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Away-day incidents")
+        goTo = Place.INBOX
+        waitFor("Away-day incident to decide")
+        tap("Away-day incident to decide")
+        waitFor("Suspend the key with your fingerprint")
+        assertTrue(opened.isEmpty())
+    }
+
+    /** S5: without the tool it stays in Inbox, and the web is never offered for it. */
+    @Test
+    fun s5_withoutTheToolAnAwayDayIncidentIsNeverOfferedOnTheWeb() {
+        incidentWaits = true
+        show()
+        tapAlert(incident, null)
+        // Nit 4: no decision is promised to someone without the tool.
+        waitFor("Away-day incident")
+        absent("to decide")
+        shown("Only HR decides this, in the app.")
+        absent("Open it on the web")
+        absent("PI-7")
+        absent("with your fingerprint")
+    }
+
     @Test
     fun w3_o1_aKindTheServerCannotOpenShowsWhatIsKnownAndOpensItselfOnTheWeb() {
         // A task (a payment opens on the phone since P118: ServerApprovalsTest).
@@ -465,6 +511,11 @@ class ServerInboxTest {
         assertEquals(0, webOpened)
         // Nothing of it was read on the phone.
         assertTrue(read.none { it.method == Approvals.ENTRY || it.method == com.example.erp.core.OtherApprovals.ONE })
+        // No browser takes it: said, never nothing (second review S3).
+        absent(NO_BROWSER)
+        browser = false
+        tap("Open it on the web")
+        shown(NO_BROWSER)
     }
 
     @Test

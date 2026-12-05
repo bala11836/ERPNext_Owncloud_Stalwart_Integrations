@@ -153,6 +153,9 @@ class FaceStoreTest {
         val store = Store(app)
         assertTrue(store.add(workerA()))
         store.addAttempt(JSONObject().put("time", 5L))
+        // The store's own background load reads attempts.jsonl; on Windows an open file cannot be deleted, so the wipe
+        // waits until it is done (test only: Android deletes open files).
+        attemptsOf(store, 1)
         val voice = File(app.filesDir, "voice").apply { mkdirs() }
         File(voice, "version").writeText("1")
         File(voice, "a-name-sound").writeBytes(ByteArray(8))

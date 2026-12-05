@@ -130,7 +130,7 @@ class ServerApprovalsTest {
                     FrameState(Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = server),
                     { what, done -> signed += what; if (holdFingerprint) held = done else done(true, null) },
                     AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {},
-                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = {}, onOpenItem = { opened += it },
+                    goTo = goTo, goItem = goItem, onWent = { goTo = null; goItem = null }, onOpenWeb = { true }, onOpenItem = { opened += it; true },
                     onSignOut = { signOuts++ },
                 )
             }
@@ -143,7 +143,7 @@ class ServerApprovalsTest {
         val server = ServerInbox(reader, writer, Tracer())
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                ServerInboxScreen(server, { what, done -> signed += what; done(true, null) }, onOpenItem = { opened += it }, onCheckIn = { checkIns++ }, onSignOut = { signOuts++ })
+                ServerInboxScreen(server, { what, done -> signed += what; done(true, null) }, onOpenItem = { opened += it; true }, onCheckIn = { checkIns++ }, onSignOut = { signOuts++ })
             }
         }
     }

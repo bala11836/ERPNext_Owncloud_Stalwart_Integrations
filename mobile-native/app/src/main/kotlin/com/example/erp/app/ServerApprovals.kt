@@ -148,7 +148,7 @@ internal fun OtherListNote(rows: List<WaitingItem>, other: OtherList?) {
  */
 @Composable
 internal fun ApprovalPage(
-    server: ServerApprovals, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Unit)?, now: LocalDateTime,
+    server: ServerApprovals, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onOpenItem: ((WaitingItem) -> Boolean)?, now: LocalDateTime,
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** P24: My attendance, to check in; null where the person has none. P25: signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
@@ -258,7 +258,7 @@ internal fun ApprovalPage(
     }
 
     // P26: the web is to look at the document; it decides nothing (P173), so no sentence sends anyone there to decide.
-    val web: @Composable () -> Unit = { onOpenItem?.let { OutlineButton("See the document on the web", { it(row) }) } }
+    val web: @Composable () -> Unit = { onOpenItem?.let { OpenWebButton({ it(row) }, "See the document on the web") } }
     val then: @Composable (ThenStep?) -> Unit = { next ->
         when (next) {
             ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)

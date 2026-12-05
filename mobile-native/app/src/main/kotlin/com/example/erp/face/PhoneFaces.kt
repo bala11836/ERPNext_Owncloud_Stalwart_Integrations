@@ -1,0 +1,967 @@
+package com.example.erp.face
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import android.provider.Settings
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import android.util.Base64
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import com.example.erp.app.Account
+import com.example.erp.app.Look
+import com.example.erp.app.MainButton
+import com.example.erp.app.Notice
+import com.example.erp.app.OutlineButton
+import com.example.erp.app.Panel
+import com.example.erp.app.Session
+import com.example.erp.app.Status
+import com.example.erp.app.StatusKind
+import com.example.erp.core.Access
+import com.example.erp.core.Door
+import com.example.erp.core.FaceAddon
+import com.example.erp.core.FacePage
+import com.example.erp.core.FacePhone
+import com.example.erp.core.FaceSet
+import com.example.erp.core.PhoneAnswer
+import com.example.erp.core.Reply
+import com.example.erp.core.Seal
+import com.example.erp.core.Standing
+import java.io.File
+import java.io.IOException
+import java.security.GeneralSecurityException
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.KeyStore
+import java.security.PrivateKey
+import java.security.ProviderException
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.MGF1ParameterSpec
+import java.security.spec.X509EncodedKeySpec
+import java.util.UUID
+import java.util.concurrent.Executors
+import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
+import javax.crypto.spec.OAEPParameterSpec
+import javax.crypto.spec.PSource
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** This phone as the server last answered it: its record, its state and the server's limits, and when (phone's clock, for show only). */
+class HeldPhone(val phone: String, val answer: PhoneAnswer, val answeredAtMs: Long)
+
+/** The phone's face key (a seam: the secure chip in the app, a software key in the tests). */
+interface FaceKey {
+    /** A new key pair with [challenge] as its attestation challenge; its certificate chain, leaf first. [rsa]: never EC. */
+    fun make(context: Context, challenge: ByteArray, rsa: Boolean): List<ByteArray>
+    fun exists(): Boolean
+    /** ECDH's shared secret with the server's one-time key (an EC key). */
+    fun agree(ephemeral: ByteArray): ByteArray
+    /** The content key, unwrapped with RSA-OAEP (an RSA key). */
+    fun unwrap(wrapped: ByteArray): ByteArray
+    fun delete()
+}
+
+/** The phone's clocks (a seam for the tests): the wall clock, the time since start, and which start this is. */
+interface FaceClock {
+    fun wall(context: Context): Long
+    fun up(context: Context): Long
+    /** The phone's start count (`Settings.Global.BOOT_COUNT`), or -1 when unknown. */
+    fun boot(context: Context): Int
+    /**
+     * The network's own time (Android 13 and newer: `SystemClock.currentNetworkTimeClock`, the system's NTP time, not
+     * the carrier's), or null before Android 13. Throws when none has come since the phone started (or the system
+     * refuses): the caller takes any exception as "no trusted time". The switch for automatic time is never asked:
+     * some sites' towers give a wrong time, so it is off on purpose there, and on it proves nothing.
+     */
+    fun networkNow(context: Context): Long?
+}
+
+/**
+ * This phone's part of on-phone face attendance (P135; `core` FacePhone has the rules and their path table): the key
+ * in the phone's secure hardware, the registration with its attestation, the state at every contact, and the faces of
+ * the person's own sites (P159), opened with that key and kept sealed with the app's data key (the fingerprint) in the
+ * no-backup folder. Who gets faces is the server's decision only.
+ *
+ * **For the offline marking (the next piece):** [faces] (the workers and their templates), [held] (the server's
+ * `limits` and `phone_state`, never the app's own numbers), [markable] (no marking with nothing held, after a wipe,
+ * while a wipe's last sync runs, past `wipe_after_days`, or while the time cannot be trusted after a restart: in each
+ * of these [faces] gives nothing either, and for the clock nothing is deleted; a clock that is behind or ahead never
+ * deletes), [deviceId] (every `face_sync` sends it),
+ * [standing] (`face_standing`), [wipe] (sign-out, a withdrawal, the server's order: also deletes what the next piece
+ * registers in [onWipe], its waiting photos and entries; the time limit never does, see [dropDownloaded]), and
+ * [beforeRoleWipe] (G4: when the server says wipe, the outbox may send its last sync first), [wipeToken] and
+ * [unlessWiped] (every write the outbox makes, so none lands after a wipe).
+ */
+// Holds only the application's context, which lives as long as the process.
+@SuppressLint("StaticFieldLeak")
+object PhoneFaces {
+    private const val TAG = "PhoneFaces"
+    private const val DIR = "face-phone"
+    private const val PHONE = "phone.sealed"
+    private const val FACES = "faces.sealed"
+    // Plain, because they are needed while the app is locked and say nothing about a person: the install's own ID
+    // (API.md: the same for the life of the installation), when the last answer came (the clock, the server's own time
+    // of it, the time since start and which start), the days to the self-wipe, and whether this phone's chip must use RSA.
+    private const val PREFS = "face-phone"
+    private const val DEVICE = "device_id"
+    private const val ANSWERED = "answered_at"
+    /** The answer's true time: the server's `server_now_utc`, else the network's time then; absent when neither came. */
+    private const val ANCHOR = "answered_true"
+    private const val ANSWERED_UP = "answered_up"
+    private const val ANSWERED_BOOT = "answered_boot"
+    private const val WIPE_DAYS = "wipe_after_days"
+    private const val RSA_ONLY = "rsa_only"
+    private const val SEEN = "seen_since_answer"
+    private const val SEEN_BOOT = "seen_boot"
+    private const val SEEN_UP = "seen_up"
+    /** Committed first and cleared last by [wipe]: a wipe cut short (the app killed) is done again (N-1). */
+    private const val WIPE_PENDING = "wipe_pending"
+
+    /**
+     * S-c: a last-sync hook goes on while it reports progress at least every [hookQuietMs] (60 s), at most [hookCapMs]
+     * (10 minutes) in all, so a slow site network does not lose a supervisor's waiting captures; then the wipe goes on.
+     * Variables only for the tests.
+     */
+    internal var hookQuietMs = 60_000L
+    internal var hookCapMs = 600_000L
+    private val hooks = Executors.newCachedThreadPool()
+
+    /** ponytail: 200 workers a page; 500 pages is 100,000 workers. A server that pages on beyond it is not trusted. */
+    private const val MOST_PAGES = 500
+
+    val now = MutableStateFlow(FilesNow(FilesNow.Kind.NONE, ""))
+    private val worker = Executors.newSingleThreadExecutor()
+    @Volatile private var running = false
+
+    /** The key and the clocks: the phone's own; the tests put theirs here. */
+    internal var key: FaceKey = ChipKey
+    internal var clock: FaceClock = PhoneClock
+
+    /**
+     * Counts the wipes. A contact writes only while no wipe came since it began ([write], under the same lock as
+     * [wipe]), so a download on its way can never put faces back after a wipe or a sign-out (second review, 2 Dec).
+     */
+    @Volatile private var wipes = 0
+    @Volatile private var contactOf = -1
+
+    /** N1: true while the last-sync hooks run before a wipe: nothing is marked from the faces meanwhile. */
+    @Volatile private var wiping = false
+
+    /**
+     * SF-4: the running time at the server's last answer, in memory only (never kept): a process cannot outlive a
+     * restart of the phone, so while this is set the running time since it is trusted, whatever the start count says
+     * (a phone whose count reads -1 would otherwise stay locked after every answer). Internal for the tests, which
+     * play a new process by clearing it.
+     */
+    @Volatile internal var upAtAnswer: Long? = null
+
+    /** Whether the answer's time was committed (a seam: the tests make it false, as a full storage does). */
+    internal var committed: (Boolean) -> Boolean = { it }
+
+    /** The line of the contact on its way (its sign-in), so a result of an earlier sign-in is never shown (S2). */
+    @Volatile private var activeLine: FaceLine? = null
+
+    /** A contact asked while one ran: it runs once more after it (a new sign-in meanwhile is never dropped, S2). */
+    @Volatile private var again: Account? = null
+
+    /**
+     * What else goes at [wipe] (a sign-out, another person, a withdrawal, the server's order): the offline marking's
+     * outbox registers here. Captures not yet sent are never wiped by the time limit, and never for the clock: the
+     * limit deletes only the downloaded faces ([dropDownloaded]) and calls no hook; an untrusted time only locks ([age]).
+     *
+     * A hook runs while the locks of the Account (a sign-out, an ended sign-in), of FaceKit and of this object are
+     * held. It must take no lock that one of its own threads holds while that thread calls [unlessWiped] (which waits
+     * for this object's lock): the two would wait for each other.
+     */
+    val onWipe: MutableList<(Context) -> Unit> = java.util.concurrent.CopyOnWriteArrayList()
+
+    /** A last-sync hook (G4): [token] is [wipeToken] when it began; [progress] says it is still getting on. */
+    fun interface LastSync {
+        /**
+         * [token]: [wipeToken] when the wait began; every write on the phone goes through [unlessWiped] with it.
+         * [sameSignIn]: false once the person who was signed in has signed out (or another signed in): every send to
+         * the server checks it first and sends nothing then. [progress]: the hook is still getting on (S-c).
+         * Exceptions it throws are logged: their messages must never carry a name, an employee ID or a capture's details.
+         */
+        fun run(context: Context, token: Int, sameSignIn: () -> Boolean, progress: () -> Unit)
+    }
+
+    /**
+     * G4 (owner, 1 Dec): the server's answer says wipe (`wipe: true` / `face_part: false`): each hook runs just before
+     * the wipe, while the server answers, so the outbox can send its last `face_sync` (a removed supervisor's captures
+     * taken before the removal are still accepted and go to the project manager). Each runs on its own thread with its
+     * own error handling, as long as it reports progress at least every 60 s and at most 10 minutes in all (S-c); then
+     * the wipe goes on whatever it did. Not run for a refusal code, a sign-out or the self-wipe.
+     *
+     * **A hook may outlive the wipe** (it was stopped waiting, not stopped): every write it makes on the phone (the
+     * outbox's file, a state) goes through [unlessWiped] with its token, so nothing it writes lands after the wipe.
+     *
+     * **For the outbox piece:** the state alone does not tell a removed phone (`face_phone_revoke`) from an ended role
+     * (both answer `face_part: false`, `wipe: true`; a field that tells them apart is asked of sir, 2 Dec). So the hook
+     * first sends an empty `face_sync` batch (no captures, no attempts) and uploads the waiting captures only when that
+     * is not refused `phone_revoked`; a removed phone uploads nothing.
+     */
+    val beforeRoleWipe: MutableList<LastSync> = java.util.concurrent.CopyOnWriteArrayList()
+
+    /** S-b: the wipe count now; a writer that took it may write only while no wipe came since ([unlessWiped]). */
+    fun wipeToken(): Int = wipes
+
+    /** S-b: [write] under the same lock as [wipe], only when no wipe came since [token] was taken; null otherwise. */
+    @Synchronized
+    fun <T> unlessWiped(token: Int, write: () -> T): T? = if (token == wipes) write() else null
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
+
+    /** The install's own identifier: 32 small hex letters, made once. */
+    @Synchronized
+    fun deviceId(context: Context): String = prefs(context).getString(DEVICE, null) ?: UUID.randomUUID().toString().replace("-", "").also { id ->
+        prefs(context).edit(commit = true) { putString(DEVICE, id) }
+    }
+
+    // ---------- the sealed files ----------
+
+    @Synchronized
+    private fun write(context: Context, name: String, text: String) {
+        if (contactOf != wipes) throw IOException("wiped while the contact ran")
+        val dataKey = Session.withKey { it.copyOf() } ?: throw IOException("the app is locked")
+        val sealed = try { Seal.seal(dataKey, name, text.toByteArray()) } finally { dataKey.fill(0) }
+        val f = AtomicFile(File(dir(context).apply { mkdirs() }, name))
+        val out = f.startWrite()
+        try {
+            out.write(sealed)
+            f.finishWrite(out)
+        } catch (e: IOException) {
+            f.failWrite(out)
+            throw e
+        }
+    }
+
+    /** Null when there is nothing, the app is locked, or the file was not sealed with this key (then it is deleted). */
+    private fun read(context: Context, name: String): String? {
+        val f = AtomicFile(File(dir(context), name))
+        if (!f.baseFile.exists()) return null
+        val bytes = try { f.readFully() } catch (e: IOException) { Log.e(TAG, "$name unreadable", e); f.delete(); return null }
+        val open = Session.withKey { k -> Seal.open(k, name, bytes) ?: ByteArray(0) } ?: return null
+        if (open.isEmpty()) {
+            Log.e(TAG, "$name not sealed with this key; deleted")
+            f.delete()
+            return null
+        }
+        return String(open, Charsets.UTF_8)
+    }
+
+    /** This phone as the server last answered it; null when it is not registered (or the app is locked). */
+    fun held(context: Context): HeldPhone? {
+        val o = read(context, PHONE)?.let { JSONObject(it) } ?: return null
+        val fields = mapOf("phone_state" to o.optString("phone_state"), "limits" to o.optString("limits"))
+        val answer = FacePhone.answer(fields, ::jsonOf) ?: return null
+        return HeldPhone(o.getString("phone"), answer, prefs(context).getLong(ANSWERED, 0))
+    }
+
+    @Synchronized
+    private fun keep(context: Context, phone: String, fields: Map<String, String?>, answer: PhoneAnswer) {
+        write(context, PHONE, JSONObject().put("phone", phone).put("phone_state", fields["phone_state"]).put("limits", fields["limits"]).toString())
+        // B2: the answer's true time is the server's own, else the network's; never the phone's clock (it may be wrong).
+        val anchor = FacePhone.utcMs(answer.state.serverNowUtc) ?: networkNow(context)
+        val up = clock.up(context)
+        // The time seen starts anew with the answer (no seen start or running time: the answer's own count, see [age]),
+        // in the same commit and under the same lock as every check ([usableAge], [wipeIfTooOld]).
+        val written = prefs(context).edit()
+            .putLong(ANSWERED, clock.wall(context)).putLong(ANSWERED_UP, up).putInt(ANSWERED_BOOT, clock.boot(context))
+            .apply { if (anchor != null) putLong(ANCHOR, anchor) else remove(ANCHOR) }
+            .putInt(WIPE_DAYS, answer.state.wipeAfterDays).putLong(SEEN, 0).remove(SEEN_BOOT).remove(SEEN_UP)
+            .commit()
+        val timed = committed(written)
+        // N-3: faces are never held without the self-wipe's clock. SF-2: a storage failure is no reason for a full wipe
+        // (rule 7): only what was downloaded goes; unsent work, the local store and the wipe count stay.
+        if (!timed) {
+            dropDownloaded(context.applicationContext)
+            throw IOException("the answer's time could not be kept")
+        }
+        upAtAnswer = up
+    }
+
+    /**
+     * P19: the faces this phone may use; null when none (or the app is locked, or the file is damaged: then deleted),
+     * and whenever [markable] would say no for the time: no answer kept, a wipe's last sync running, past
+     * `wipe_after_days`, or the time not trusted after a restart (D1: locked, nothing deleted). SF-3.
+     *
+     * Call it off the main thread: it reads and decrypts the held faces while holding this object's lock (the one
+     * [keep] and [wipe] hold), so it may wait for a contact's write or a wipe.
+     */
+    @Synchronized
+    fun faces(context: Context): FaceSet? = usableAge(context)?.let { heldFaces(context) }
+
+    /** The faces as they are kept, whatever the clock. */
+    private fun heldFaces(context: Context): FaceSet? {
+        val text = read(context, FACES) ?: return null
+        @Suppress("UNCHECKED_CAST")
+        val page = (jsonOf(text) as? Map<String, Any?>)?.let(FacePhone::content)
+        val set = page?.let { FacePhone.apply(null, listOf(it)) }
+        if (set == null) {
+            Log.e(TAG, "the held faces could not be read; deleted")
+            File(dir(context), FACES).delete()
+        }
+        return set
+    }
+
+    private fun b64(f: FloatArray): String {
+        val b = java.nio.ByteBuffer.allocate(f.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (v in f) b.putFloat(v)
+        return Base64.encodeToString(b.array(), Base64.NO_WRAP)
+    }
+
+    /** The held set in the download's own shape, so it is read back through the same strict reader. */
+    private fun keepFaces(context: Context, set: FaceSet) {
+        val workers = JSONArray()
+        for (w in set.workers.values) workers.put(
+            JSONObject().put("employee", w.employee).put("employee_name", w.name ?: JSONObject.NULL)
+                .put("registration", JSONArray(w.registration.map(::b64))).put("adaptive", JSONArray(w.adaptive.map(::b64))),
+        )
+        val standing = JSONArray()
+        for (s in set.standing.values) standing.put(
+            JSONObject().put("employee", s.employee).put("attempts", s.attempts).put("attempts_needed", s.attemptsNeeded)
+                .put("reregistration_open", s.reregistrationOpen).put("next_counts_at", s.nextCountsAt ?: JSONObject.NULL)
+                .put("next_counts_in_minutes", s.nextCountsInMinutes ?: JSONObject.NULL)
+                .put("reregistration_earliest_at", s.reregistrationEarliestAt ?: JSONObject.NULL)
+                .put("first_attempt_at", s.firstAttemptAt ?: JSONObject.NULL).put("picks", s.picks).put("picks_limit", s.picksLimit)
+                .put("pick_blocked", s.pickBlocked).put("failed_checks_recent", s.failedChecksRecent)
+                .put("failed_checks_limit", s.failedChecksLimit).put("mark_by_hand", s.markByHand).put("hand_marks", s.handMarks)
+                .put("hand_marks_limit", s.handMarksLimit).put("reregistration_by_hand_marks", s.reregistrationByHandMarks)
+                .put("reregistration_requested", s.reregistrationRequested),
+        )
+        // ponytail: one JSON text in memory (cleanup 2.65 c); a phone of every site (the HR Head) holds thousands of
+        // templates. Split the file by worker if that phone runs short of memory.
+        write(context, FACES, JSONObject().put("version", set.version).put("since", JSONObject.NULL).put("full", true).put("model_id", set.modelId)
+            .put("deletions", JSONArray()).put("workers", workers).put("standing", standing).put("after", JSONObject.NULL).put("next", JSONObject.NULL).toString())
+    }
+
+    /**
+     * [since]: the time since the last answer, proven or trusted. [locked]: why the faces are not usable now.
+     * [startOver]: the answer's start of the phone is seen to be over (or was never known).
+     */
+    private class Age(val since: Long, val locked: String? = null, val startOver: Boolean = false)
+
+    /** The network's own time, or null: any exception (none since the start, the system refuses) is "no trusted time". */
+    private fun networkNow(context: Context): Long? = try {
+        clock.networkNow(context)
+    } catch (e: RuntimeException) {
+        Log.i(TAG, "no network time: ${e.javaClass.simpleName}")
+        null
+    }
+
+    /**
+     * P4, P5: the time since the last answer, by what the phone can prove or trust (owner, 5 Dec 2026); null when no
+     * answer is kept. The rule is [FacePhone.sinceAnswer]:
+     * - The server's answer is the anchor: within the start of the phone it came in, the running time since it
+     *   decides, whatever the clock and whatever the switch for automatic time.
+     * - The same while the app keeps running since the answer ([upAtAnswer]), even when the start count is unknown
+     *   (-1): a server answer always unlocks.
+     * - After a restart (a start count of -1 counts as one in every new process; so does a count that does not fit
+     *   the time last seen) and until the next answer of the server,
+     *   only the network's own time counts as "now" ([FaceClock.networkNow], Android 13 and newer), measured against
+     *   the answer's true time (the server's `server_now_utc`, else the network's time at the answer). The phone's
+     *   clock is never asked, behind or ahead, nor the switch for automatic time.
+     * - Without both the faces are locked, never deleted: [Age.locked] says the step, and [Age.since] is only the time
+     *   proven (the time already seen plus the running time since), so the real limit still deletes them.
+     * ponytail: no background job keeps the time seen while the app is closed (WorkManager is not in the app), and
+     * the days a phone was switched off are proven only by the network's time or the server's next answer: until then
+     * the faces stay locked, not deleted. Before Android 13 there is no network time to ask: locked after every
+     * restart until the server answers.
+     */
+    private fun age(context: Context): Age? {
+        val p = prefs(context)
+        if (!p.contains(ANSWERED)) return null
+        val upNow = clock.up(context)
+        // SF-4: the server answered in this very process: the running time since then, whatever the start count.
+        upAtAnswer?.let { if (upNow >= it) return Age(upNow - it) }
+        val upThen = p.getLong(ANSWERED_UP, Long.MAX_VALUE)
+        val bootThen = p.getInt(ANSWERED_BOOT, -1)
+        val since = FacePhone.sinceAnswer(
+            upThen, bootThen, upNow, clock.boot(context), p.getLong(SEEN, 0),
+            // Nothing seen since the answer yet: the answer's own start and running time.
+            seenBoot = if (p.contains(SEEN_BOOT)) p.getInt(SEEN_BOOT, -1) else bootThen,
+            seenUp = if (p.contains(SEEN_UP)) p.getLong(SEEN_UP, 0) else upThen,
+            anchorMs = if (p.contains(ANCHOR)) p.getLong(ANCHOR, 0) else null,
+        ) { networkNow(context) }
+        return Age(since.ms, CLOCK_LOCKED.takeIf { since.locked }, startOver = !since.oneStart)
+    }
+
+    private const val CLOCK_LOCKED = "Connect once after the restart to check the time for face matching. Marking by hand stays open."
+
+    /**
+     * Marking from the held faces may go on: faces are held, the phone did not have to wipe, the time since the last
+     * answer can be trusted (P5, D1) and is less than `wipe_after_days` (P4). The sync limit is the next piece's.
+     *
+     * Call it off the main thread: it reads and decrypts the held faces while holding this object's lock (the one
+     * [keep] and [wipe] hold), so it may wait for a contact's write or a wipe.
+     */
+    @Synchronized
+    fun markable(context: Context): Boolean {
+        usableAge(context) ?: return false
+        val h = held(context) ?: return false
+        return !h.answer.state.mustWipe && heldFaces(context) != null
+    }
+
+    /**
+     * The one check of [markable] and [faces] for the time: the age of the last answer when the held faces may be used
+     * now; null when no answer is kept, while a wipe's last sync runs, past `wipe_after_days`, or locked. Its callers
+     * hold the lock [keep] holds, so the time seen of an old answer is never written over a fresh answer's.
+     */
+    private fun usableAge(context: Context): Age? {
+        if (wiping) return null
+        val age = age(context) ?: return null
+        if (FacePhone.selfWipeDue(age.since, prefs(context).getInt(WIPE_DAYS, 1))) return null
+        // The capture path asks this before every capture: the time seen is kept here too (B1), locked or not.
+        noteSeen(context, age)
+        return age.takeIf { it.locked == null }
+    }
+
+    /**
+     * P3, P8, sign-out (never the time limit: that is [dropDownloaded]): everything face of this phone goes: the
+     * faces, the registration, the key, what the next piece registered in [onWipe] (its waiting captures), and the
+     * choice of RSA (the next person's chip is asked anew). Works while locked. A mark that a wipe is on its way is
+     * committed first and, with what starts the self-wipe (the answer's time), removed last, so a wipe cut short is
+     * done again (N-1). The downloaded face files are not this: a sign-out or another person deletes them too
+     * (FaceKit.forget; MD, 2 Dec), a withdrawal keeps them.
+     */
+    @Synchronized
+    fun wipe(context: Context, files: Boolean = false) {
+        val app = context.applicationContext
+        // N-1: the mark first, before anything is deleted; with [files] it says the face files go too (N5).
+        if (!prefs(app).edit().putString(WIPE_PENDING, if (files) ALL else FACES_ONLY).commit()) Log.e(TAG, "the wipe mark could not be written; the wipe goes on")
+        wipes++
+        upAtAnswer = null
+        if (files) FaceFiles.deleteAll(app)
+        dir(app).deleteRecursively()
+        deleteKey()
+        for (more in onWipe) {
+            // Each on its own: one failing hook never keeps the rest (or the wipe) from happening.
+            try {
+                more(app)
+            } catch (e: Exception) {
+                Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
+            }
+        }
+        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
+            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
+        if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
+    }
+
+    /**
+     * P4, the time limit (rule 7; S1): only what was downloaded for matching without a connection goes: the sealed
+     * faces and registration (the no-backup folder `face-phone`) and the face key, which exists only to open those
+     * downloads; the next contact registers and downloads again. Nothing else: not the local store (`filesDir/face`:
+     * the people, the hand-mark counts), not the names' sounds or spellings, no [onWipe] hook (unsent work stays
+     * until signal returns), not the choice of RSA or the install's ID. The wipe count stays too, so a writer of
+     * unsent work holding a [wipeToken] still writes. Works while locked; a mark makes one cut short be done again.
+     */
+    @Synchronized
+    private fun dropDownloaded(app: Context) {
+        if (!prefs(app).edit().putString(WIPE_PENDING, DOWNLOADED).commit()) Log.e(TAG, "the mark could not be written; the faces are deleted all the same")
+        upAtAnswer = null
+        dir(app).deleteRecursively()
+        deleteKey()
+        // The answer's times and the mark go last, in one commit; the choice of RSA and the install's ID stay.
+        val done = prefs(app).edit().remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
+            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
+        if (!done) Log.e(TAG, "the last step could not be written; it is done again at the next start")
+    }
+
+    private const val ALL = "all"
+    private const val FACES_ONLY = "faces"
+    private const val DOWNLOADED = "downloaded"
+
+    /** N-1, N5: a wipe that was cut short is done again, the face files too when it was a sign-out. */
+    private fun redoWipe(app: Context) {
+        when (prefs(app).getString(WIPE_PENDING, null)) {
+            null -> Unit
+            ALL -> wipe(app, files = true)
+            DOWNLOADED -> dropDownloaded(app)
+            else -> wipe(app)
+        }
+    }
+
+    /**
+     * B1: the time seen since the answer, with the start and running time it was seen at; kept at every check.
+     * SF-1: once a check saw that the answer's start of the phone is over, the answer's start count is forgotten
+     * (-1), so a count set back later (adb) never reads as "the same start" again: locked until the network's time or
+     * the server's next answer, check after check. An honest phone's count only grows, so nothing changes for it.
+     */
+    private fun noteSeen(context: Context, age: Age) {
+        // Written in the background (apply), its result not checked: the capture path asks this before every capture.
+        // A time not kept only makes the next check count less time seen.
+        prefs(context).edit {
+            putLong(SEEN, age.since); putInt(SEEN_BOOT, clock.boot(context)); putLong(SEEN_UP, clock.up(context))
+            if (age.startOver) putInt(ANSWERED_BOOT, -1)
+        }
+    }
+
+    private fun deleteKey() {
+        try {
+            key.delete()
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "the face key could not be deleted", e)
+        } catch (e: IOException) {
+            Log.e(TAG, "the face key could not be deleted", e)
+        }
+    }
+
+    /**
+     * S-4: registering again (`phone_not_registered`, a lost key, the switch to RSA): only the faces, the registration
+     * and the key go. The outbox's waiting captures ([onWipe]) stay, so do the choice of RSA and the self-wipe's clock.
+     * Refused when a wipe came since the contact began (N4); under the same lock as [wipe].
+     */
+    @Synchronized
+    private fun dropRegistration(context: Context) {
+        if (contactOf != wipes) throw IOException("wiped while the contact ran")
+        File(dir(context), PHONE).delete()
+        File(dir(context), FACES).delete()
+        deleteKey()
+    }
+
+    /**
+     * P4: past `wipe_after_days` without an answer: the downloaded faces go ([dropDownloaded], nothing else), without
+     * a connection and without the key. Called at every start of the app's screen (MainActivity, through [checkAge]),
+     * whatever the sign-in, and before each contact. Only a proven or trusted time deletes: the running time (with the
+     * time seen before), or the network's time against the answer's true time ([age]). The phone's clock never does.
+     * Under [keep]'s lock, as every writer of the time seen.
+     */
+    @Synchronized
+    internal fun wipeIfTooOld(context: Context): Boolean {
+        // Nothing answered yet (a new install, after a wipe): nothing to wipe.
+        val age = age(context) ?: return false
+        if (!FacePhone.selfWipeDue(age.since, prefs(context).getInt(WIPE_DAYS, 1))) {
+            // The time seen so far is kept, so the time proven grows over restarts.
+            noteSeen(context, age)
+            return false
+        }
+        dropDownloaded(context.applicationContext)
+        return true
+    }
+
+    /** [wipeIfTooOld] off the main thread (it may delete files and the key). */
+    fun checkAge(context: Context) {
+        val app = context.applicationContext
+        worker.execute { checkAgeNow(app) }
+    }
+
+    /** [checkAge]'s step on the calling thread, never throwing (the tests call it directly). */
+    internal fun checkAgeNow(app: Context) {
+        try {
+            redoWipe(app)
+            if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD) else sayLocked(app)
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "the self-wipe check", e)
+            said(FilesNow.Kind.STOPPED, "The phone could not check how old its faces are. It checks again at the next start.")
+        }
+    }
+
+    /** D1: while the time cannot be trusted the card says the cause and the step. */
+    private fun sayLocked(app: Context) {
+        age(app)?.locked?.let { said(FilesNow.Kind.STOPPED, it) }
+    }
+
+    private const val OLD = "No answer from the server for too long: the downloaded faces of your sites were deleted from this phone. Connect to get them again."
+    private const val LOCKED = "The app locked, so the phone check stopped. Open the app with your fingerprint: it continues then."
+
+    // ---------- the contact ----------
+
+    /** What the card shows; nothing of a contact whose sign-in has changed meanwhile (S2). */
+    private fun said(kind: FilesNow.Kind, words: String) = FilesNow(kind, words).also { if (activeLine?.sameSignIn?.invoke() != false) now.value = it }
+
+    /**
+     * At every start with a person whose role does face work, once the app is open: the self-wipe first, then the
+     * phone's state (or its registration), then the faces, then the face files. Off the main thread; once at a time.
+     * While locked nothing is registered or kept: the start after the fingerprint runs it (Account.start).
+     */
+    fun contact(context: Context, account: Account) {
+        val app = context.applicationContext
+        val line = FaceLine.of(account)
+        synchronized(this) {
+            if (running) {
+                again = account
+                return
+            }
+            running = true
+        }
+        worker.execute {
+            try {
+                contactNow(app, line)
+            } finally {
+                running = false
+            }
+            if (line.sameSignIn()) FaceFiles.start(app, line)
+            val next = synchronized(this) { again.also { again = null } }
+            // S-a: only while that person is signed in with face work (a new line binds it to that sign-in).
+            if (next != null && (next.door as? Door.In)?.facts?.let(Access::faceWork) == true) contact(app, next)
+        }
+    }
+
+    /** The contact's steps on the calling thread (the tests call it directly). */
+    internal fun contactNow(app: Context, line: FaceLine) {
+        activeLine = line
+        try {
+            redoWipe(app)
+            if (wipeIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
+            if (!Session.isOpen) return
+            synchronized(this) { contactOf = wipes }
+            if (phoneStep(app, line)) facesStep(app, line)
+            // Still locked and no connection (or the faces came, on a phone that cannot prove the time): the cause and
+            // the step. A refusal or an unreadable answer keeps its own sentence (S2).
+            if (now.value.words == FacePhone.NO_CONNECTION || now.value.kind == FilesNow.Kind.READY) sayLocked(app)
+        } catch (e: OutOfMemoryError) {
+            // ponytail: the held faces are one JSON text (cleanup 2.65 c); said, never a crash of the app.
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "The faces of your sites are too many for this phone's memory. Ask your admin.")
+        } catch (e: org.json.JSONException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
+        } catch (e: IOException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, if (!Session.isOpen) LOCKED else "This phone could not keep the faces (no space, or a wipe came meanwhile). It runs again at the next start.")
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "This phone's secure chip could not be used for the faces. Ask your admin.")
+        } catch (e: RuntimeException) {
+            Log.e(TAG, "contact", e)
+            said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
+        } finally {
+            activeLine = null
+        }
+    }
+
+    /** A refusal of a phone call: P8 wipes for `phone_revoked` and `face_part_not_granted`. */
+    private fun refused(app: Context, reply: Reply.Answer) {
+        val code = reply.fields["code"]
+        if (FacePhone.wipeCode(code)) FaceKit.withdraw(app)
+        said(FilesNow.Kind.STOPPED, FacePhone.refusal(code))
+    }
+
+    /** True when the phone may download faces after this step. */
+    private fun phoneStep(app: Context, line: FaceLine): Boolean {
+        val device = deviceId(app)
+        val held = held(app)
+        if (held == null) return register(app, line, device)
+        said(FilesNow.Kind.WORKING, "Checking this phone")
+        if (!line.sameSignIn()) return false
+        val reply = line.reader.call(FacePhone.STATUS, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
+        if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        reply as Reply.Answer
+        if (reply.status !in 200..299) {
+            // The server forgot this phone: register again now.
+            if (reply.fields["code"] == "phone_not_registered") {
+                dropRegistration(app)
+                return register(app, line, device)
+            }
+            return false.also { refused(app, reply) }
+        }
+        return taken(app, held.phone, reply.fields)
+    }
+
+    /** A phone answer that may say wipe (P3, P2a): kept, or wiped. True when faces may come. */
+    private fun taken(app: Context, phone: String, fields: Map<String, String?>): Boolean {
+        val answer = FacePhone.answer(fields, ::jsonOf)
+        if (answer == null || answer.state.mustWipe) {
+            if (answer == null && !FacePhone.saysWipe(fields, ::jsonOf)) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
+            // G4: the outbox may send its last sync first ([beforeRoleWipe]); the wipe follows whatever the hooks do.
+            val token = wipeToken() // N3: one token for all the hooks
+            val sameSignIn = activeLine?.sameSignIn ?: { true }
+            wiping = true
+            try {
+                if (beforeRoleWipe.isNotEmpty()) said(FilesNow.Kind.WORKING, "Sending the last attendance captures before face work is removed from this phone")
+                for (last in beforeRoleWipe) lastSync(app, last, token, sameSignIn)
+            } finally {
+                FaceKit.withdraw(app)
+                wiping = false
+            }
+            return false.also { said(FilesNow.Kind.STOPPED, "Face work was removed from this phone. Its faces were deleted. Ask HR if this is wrong.") }
+        }
+        keep(app, phone, fields, answer)
+        return true
+    }
+
+    /**
+     * One [beforeRoleWipe] hook on its own thread, waited for while it reports progress (S-c); its failure is logged,
+     * never kept. A hook stopped waiting for may still run: its writes go through [unlessWiped].
+     */
+    private fun lastSync(app: Context, hook: LastSync, token: Int, sameSignIn: () -> Boolean) {
+        val began = System.nanoTime()
+        val heard = java.util.concurrent.atomic.AtomicLong(began)
+        val job = hooks.submit { hook.run(app, token, sameSignIn) { heard.set(System.nanoTime()) } }
+        try {
+            while (true) {
+                val now = System.nanoTime()
+                val quiet = hookQuietMs - (now - heard.get()) / 1_000_000
+                val left = hookCapMs - (now - began) / 1_000_000
+                if (quiet <= 0 || left <= 0) {
+                    job.cancel(true)
+                    Log.e(TAG, "a last-sync hook made no progress or took too long; the wipe goes on")
+                    return
+                }
+                try {
+                    job.get(minOf(quiet, left), java.util.concurrent.TimeUnit.MILLISECONDS)
+                    return
+                } catch (e: java.util.concurrent.TimeoutException) {
+                    // Look again: it may have reported progress meanwhile.
+                }
+            }
+        } catch (e: java.util.concurrent.ExecutionException) {
+            Log.e(TAG, "a last-sync hook failed; the wipe goes on", e)
+        } catch (e: java.util.concurrent.CancellationException) {
+            Log.e(TAG, "a last-sync hook was cancelled; the wipe goes on", e)
+        } catch (e: InterruptedException) {
+            job.cancel(true)
+            Thread.currentThread().interrupt()
+            Log.e(TAG, "interrupted while the last sync ran; the wipe goes on", e)
+        }
+    }
+
+    private fun register(app: Context, line: FaceLine, device: String, retried: Boolean = false): Boolean {
+        said(FilesNow.Kind.WORKING, "Registering this phone for face work")
+        // S-a: never a registration for nobody, or for a sign-in that has ended.
+        if (!line.sameSignIn()) return false
+        val challenge = line.transport.call(FacePhone.CHALLENGE, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
+        if (challenge is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        challenge as Reply.Answer
+        if (challenge.status !in 200..299) return false.also { refused(app, challenge) }
+        val bytes = FacePhone.challenge(challenge.fields) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
+        // N5: the app locked meanwhile: no new key is made; the next opening goes on.
+        if (!Session.isOpen) return false.also { said(FilesNow.Kind.STOPPED, LOCKED) }
+        // S-a: the sign-in ended while the challenge was on its way: no key is made, nothing is registered.
+        if (!line.sameSignIn()) return false
+        val request = UUID.randomUUID().toString()
+        val chain = key.make(app, bytes, rsa = prefs(app).getBoolean(RSA_ONLY, false))
+        val args = FacePhone.registerArgs(device, chain, request) ?: return false.also { said(FilesNow.Kind.STOPPED, "This phone's secure chip gave no usable key. It cannot do face work. Ask your admin.") }
+        // One request ID for this registration; a lost answer is sent once more with the same ID and content (P157).
+        var reply = line.transport.call(FacePhone.REGISTER, args, request)
+        if (reply is Reply.NoConnection && reply.sent) reply = line.transport.call(FacePhone.REGISTER, args, request)
+        if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        reply as Reply.Answer
+        if (reply.status !in 200..299) {
+            // S3: the EC key cannot receive faces on this chip: once more with RSA.
+            if (reply.fields["code"] == "phone_key_unsupported" && !retried && rsaFromNowOn(app)) return register(app, line, device, retried = true)
+            return false.also { refused(app, reply) }
+        }
+        // A wipe in the answer counts first, even when the record's name is missing or damaged.
+        if (FacePhone.saysWipe(reply.fields, ::jsonOf)) return taken(app, reply.fields["phone"].orEmpty(), reply.fields)
+        val (phone, _) = FacePhone.registered(reply.fields, ::jsonOf) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
+        return taken(app, phone, reply.fields)
+    }
+
+    /** True when this phone was not yet on RSA only: from now on it is. */
+    private fun rsaFromNowOn(app: Context): Boolean {
+        if (prefs(app).getBoolean(RSA_ONLY, false)) return false
+        prefs(app).edit(commit = true) { putBoolean(RSA_ONLY, true) }
+        return true
+    }
+
+    /**
+     * P11 to P17: every page, opened and checked, then applied at once. The server marks a version delivered when it
+     * sends the last page, not when the phone keeps it; so a last page that came but was not kept drops the held faces
+     * and the next download is a full one (`since` 0): a phone never keeps faces of a site the person left (second
+     * review). A lost connection before the last page keeps what the phone held (the server delivered nothing).
+     */
+    private fun facesStep(app: Context, line: FaceLine, again: Boolean = false) {
+        val phone = held(app)?.phone ?: return
+        if (!key.exists()) {
+            // The key is gone (a wipe raced, the chip was reset): register again with a new one.
+            if (again) return
+            dropRegistration(app)
+            if (register(app, line, deviceId(app))) facesStep(app, line, again = true)
+            return
+        }
+        val device = deviceId(app)
+        val before = heldFaces(app)
+        said(FilesNow.Kind.WORKING, "Getting the faces of your sites")
+        val pages = mutableListOf<FacePage>()
+        var after: String? = null
+        var version: Long? = null
+        // The server took the version as delivered: from here on the phone keeps it, or drops what it held.
+        var served = false
+        var kept = false
+        try {
+            while (true) {
+                // N5: the app locked meanwhile: nothing more is asked; the next opening goes on.
+                if (!Session.isOpen) { said(FilesNow.Kind.STOPPED, LOCKED); return }
+                if (!line.sameSignIn()) return
+                val reply = line.transport.call(FacePhone.DOWNLOAD, FacePhone.downloadArgs(device, before?.version ?: 0, after, version), UUID.randomUUID().toString())
+                if (reply is Reply.NoConnection) { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION); return }
+                reply as Reply.Answer
+                if (reply.status !in 200..299) {
+                    // "Register the phone again" (the server's sentence): the key cannot receive faces; RSA from now on.
+                    if (reply.fields["code"] == "phone_key_unsupported" && !again && rsaFromNowOn(app)) {
+                        dropRegistration(app)
+                        if (register(app, line, device)) facesStep(app, line, again = true)
+                        return
+                    }
+                    return refused(app, reply)
+                }
+                // P13: the phone state first: the short answer of a phone that must wipe has no page in it.
+                if (!taken(app, phone, reply.fields)) { kept = true; return }
+                val page = FacePhone.page(reply.fields, ::jsonOf) ?: run { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
+                val envelope = page.envelope ?: run { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
+                if (page.next == null) served = true
+                val opened = FacePhone.open(envelope, FacePhone.aad(phone, page.version, after), key::agree, key::unwrap)
+                @Suppress("UNCHECKED_CAST")
+                val content = opened?.let { jsonOf(String(it, Charsets.UTF_8)) as? Map<String, Any?> }?.let(FacePhone::content)
+                if (content == null || !FacePhone.fits(content, page, after, pages.firstOrNull())) { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
+                pages += content
+                val next = page.next ?: break
+                if (!FacePhone.movesOn(after, next) || pages.size >= MOST_PAGES) { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE); return }
+                after = next
+                version = page.version
+            }
+            val set = FacePhone.apply(before, pages)
+            if (set == null) {
+                // P17: another model, not a full download: the next download asks for everything.
+                said(FilesNow.Kind.STOPPED, "The faces changed on the server. They download again at the next start.")
+                return
+            }
+            keepFaces(app, set)
+            kept = true
+            said(FilesNow.Kind.READY, "This phone holds the faces of ${set.workers.size} workers of your sites.")
+        } finally {
+            if (served && !kept) synchronized(this) { File(dir(app), FACES).delete() }
+        }
+    }
+
+    /** P18: `face_standing` for one worker (off the main thread); null when there is no readable answer. */
+    fun standing(account: Account, employee: String): Standing? {
+        val reply = account.reader.call(FacePhone.STANDING, mapOf("employee" to employee), UUID.randomUUID().toString())
+        return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { FacePhone.standingAnswer(it.fields) }
+    }
+}
+
+/** The phone's own clocks. */
+internal object PhoneClock : FaceClock {
+    override fun wall(context: Context) = System.currentTimeMillis()
+    override fun up(context: Context) = SystemClock.elapsedRealtime()
+    override fun boot(context: Context) = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+    override fun networkNow(context: Context): Long? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) SystemClock.currentNetworkTimeClock().millis() else null
+}
+
+/** The face key in the phone's secure chip (Android keystore). */
+internal object ChipKey : FaceKey {
+    private const val ALIAS = "face-phone"
+    private const val TAG = "PhoneFaces"
+
+    private fun store() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+
+    /**
+     * S3: EC P-256 for key agreement only on Android 12 and newer with KeyMint (`FEATURE_HARDWARE_KEYSTORE` 100) or a key
+     * that is really in the chip (KeyInfo: trusted environment or StrongBox); otherwise RSA 2048 for OAEP with SHA-256.
+     */
+    override fun make(context: Context, challenge: ByteArray, rsa: Boolean): List<ByteArray> {
+        val store = store()
+        store.deleteEntry(ALIAS)
+        if (!rsa && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ec(context, challenge)) return store.getCertificateChain(ALIAS).map { it.encoded }
+        store.deleteEntry(ALIAS)
+        KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, "AndroidKeyStore").apply {
+            initialize(
+                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_DECRYPT).setKeySize(2048)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP).setDigests(KeyProperties.DIGEST_SHA256)
+                    .setAttestationChallenge(challenge).build(),
+            )
+        }.generateKeyPair()
+        return store.getCertificateChain(ALIAS).map { it.encoded }
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+    private fun ec(context: Context, challenge: ByteArray): Boolean {
+        val pair = try {
+            KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply {
+                initialize(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_AGREE_KEY).setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1")).setAttestationChallenge(challenge).build())
+            }.generateKeyPair()
+        } catch (e: ProviderException) {
+            // An older chip without key agreement: RSA instead.
+            Log.i(TAG, "no EC key agreement on this chip", e)
+            return false
+        } catch (e: GeneralSecurityException) {
+            Log.i(TAG, "no EC key agreement on this chip", e)
+            return false
+        }
+        if (context.packageManager.hasSystemFeature(PackageManager.FEATURE_HARDWARE_KEYSTORE, 100)) return true
+        val info = KeyFactory.getInstance(pair.private.algorithm, "AndroidKeyStore").getKeySpec(pair.private, KeyInfo::class.java)
+        return info.securityLevel == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT || info.securityLevel == KeyProperties.SECURITY_LEVEL_STRONGBOX
+    }
+
+    override fun exists() = store().containsAlias(ALIAS)
+
+    private fun key(): PrivateKey = store().getKey(ALIAS, null) as? PrivateKey ?: throw GeneralSecurityException("the face key is gone")
+
+    override fun agree(ephemeral: ByteArray): ByteArray = KeyAgreement.getInstance("ECDH", "AndroidKeyStore").apply {
+        init(key())
+        doPhase(KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(ephemeral)), true)
+    }.generateSecret()
+
+    override fun unwrap(wrapped: ByteArray): ByteArray = Cipher.getInstance("RSA/ECB/OAEPPadding").apply {
+        init(Cipher.DECRYPT_MODE, key(), OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT))
+    }.doFinal(wrapped)
+
+    override fun delete() = store().deleteEntry(ALIAS)
+}
+
+/**
+ * The face work part of This phone, for whom the server's facts give face work (rule 5): the phone check and the face
+ * files with their progress, the note on Wi-Fi and mobile data, and the one step the person may take.
+ */
+@Composable
+fun FaceWorkCard() {
+    val context = LocalContext.current
+    val account = Account.of(context)
+    val files by FaceFiles.now.collectAsState()
+    val phone by PhoneFaces.now.collectAsState()
+    Panel {
+        Text("Face work on this phone", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        if (phone.words.isNotEmpty()) Status(kindOf(phone.kind), phone.words)
+        val ready = remember(files.kind) { FaceFiles.ready(context) }
+        val words = files.words.ifEmpty { if (ready) FaceAddon.READY else "The face files are not on this phone yet." }
+        Status(kindOf(files.kind), words)
+        if (files.total > 0 && files.kind != FilesNow.Kind.READY) {
+            LinearProgressIndicator(progress = { (files.done.toFloat() / files.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+        }
+        if (!remember { FaceFiles.inApp(context) }) Notice(StatusKind.INFO, FaceAddon.WIFI_NOTE)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (files.kind) {
+                FilesNow.Kind.ASK_DATA -> {
+                    MainButton("Download on mobile data", { FaceFiles.start(context, FaceLine.of(account), mobileData = true) })
+                    OutlineButton("Wait for Wi-Fi", { FaceFiles.now.value = files.copy(kind = FilesNow.Kind.NONE, words = "Waiting for Wi-Fi: the face files download at the next start on Wi-Fi.") })
+                }
+                FilesNow.Kind.STOPPED -> MainButton("Try again", { PhoneFaces.contact(context, account) })
+                FilesNow.Kind.NONE -> if (phone.kind == FilesNow.Kind.STOPPED) MainButton("Try again", { PhoneFaces.contact(context, account) })
+                else -> Unit
+            }
+        }
+    }
+}
+
+private fun kindOf(kind: FilesNow.Kind) = when (kind) {
+    FilesNow.Kind.WORKING -> StatusKind.WAIT
+    FilesNow.Kind.READY -> StatusKind.OK
+    FilesNow.Kind.STOPPED -> StatusKind.BAD
+    FilesNow.Kind.ASK_DATA -> StatusKind.WARN
+    FilesNow.Kind.NONE -> StatusKind.INFO
+}

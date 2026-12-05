@@ -168,7 +168,7 @@ object FacePicks {
 
     /** Why a worker with this face cannot be marked (K8, K16), or null when they can. [face] null: no face check here. */
     fun notMarkable(face: WorkerFace?): String? = when (face) {
-        null -> "Face marking needs the face part on this phone. Ask your admin."
+        null -> "Face marking needs the face files on this phone. Open More, then This phone, to download them."
         WorkerFace.NOT_REGISTERED -> NOT_REGISTERED_WORDS
         WorkerFace.WAITING_FOR_PM -> WAITING_FOR_PM_WORDS
         WorkerFace.REGISTERED -> null

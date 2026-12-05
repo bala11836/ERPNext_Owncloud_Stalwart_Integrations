@@ -51,6 +51,8 @@ fun PhoneScreen(
     signedIn: String? = null, newerServer: Boolean = false, onSignOut: (() -> Unit)? = null,
     /** S32: the server offers a newer release; its download address is text to read, never a link the app opens. */
     updateNotice: String? = null,
+    /** P135: the face work part (phone check, face files) for whom the server's facts give face work; null for others. */
+    faceWork: (@Composable () -> Unit)? = null,
 ) {
     var confirm by rememberSaveable { mutableStateOf(false) }
     // One centred column, so text lines stay readable on a tablet.
@@ -66,6 +68,7 @@ fun PhoneScreen(
                 if (check.usable) StatusKind.OK else StatusKind.WARN,
                 if (check.usable) "This phone can keep a fingerprint-locked key." else "This phone cannot keep a fingerprint-locked key yet.",
             )
+            faceWork?.invoke()
             if (onSafeNote != null) {
                 RowCard(R.drawable.ic_lock, "Safe (test builds)", safeNote ?: "Empty.")
                 OutlineButton("Save a test note in the safe", onSafeNote)

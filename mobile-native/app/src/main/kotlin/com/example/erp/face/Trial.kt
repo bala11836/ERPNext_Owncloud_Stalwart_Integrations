@@ -65,9 +65,10 @@ private const val SIGMA_CM = 0.15
 // AuraFace-v1's own recognition model (fal, Apache-2.0, sha256 a7933ea5...). Not the other files in its download,
 // which are InsightFace's non-commercial models.
 private const val AURA = "auraface_glintr100.onnx"
-private const val AURA_SHA256 = "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60" // deployment/face-models.json
-private const val STRANGERS_SHA256 = "5cab33954d3a87d39c30716c4b8bc745989fa102e9584d06d052982bca7c1f32"
-private const val ICT_SHA256 = "5615de8402a2aa16ead451171c22e095ccfadcce3b6913139d359fff680f483c"
+// The publisher files' own sums (deployment/face-models.json): a downloaded copy must have them too (FaceFiles.PINS).
+internal const val AURA_SHA256 = "a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60"
+internal const val STRANGERS_SHA256 = "5cab33954d3a87d39c30716c4b8bc745989fa102e9584d06d052982bca7c1f32"
+internal const val ICT_SHA256 = "5615de8402a2aa16ead451171c22e095ccfadcce3b6913139d359fff680f483c"
 /** Google's Face Landmarker model (Apache-2.0), the one the trial ran on the Samsung; FaceCamera's as well. */
 internal const val LANDMARKER = "face_landmarker.task"
 internal const val LANDMARKER_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
@@ -75,14 +76,11 @@ internal const val LANDMARKER_SHA256 = "64184e229b263107bc2b804c6625db1341ff2bb7
 internal val OLD_MODELS = listOf("face_recognition_sface_2021dec.onnx", "MiniFASNetV2.onnx", "MiniFASNetV1SE.onnx")
 // The ArcFace face layout (112 x 112): eye on the picture's left, other eye, nose tip, mouth corners left and right.
 private val ARC = doubleArrayOf(38.2946, 51.6963, 73.5318, 51.5014, 56.0252, 71.7366, 41.5493, 92.3655, 70.7299, 92.2041)
-// Silent-Face's MiniFASNet weights (Apache-2.0) as ONNX (yakhyo/face-anti-spoofing), converted to float32 LiteRT on the PC
-// (onnx2tf 1.28.8; 0 changed decisions on 3,100 synthetic inputs per model against OpenCV DNN), each with its crop
-// scale and the SHA-256 the file must have (MD, 1 Dec 2026: "2 a"; float16 and int8 changed decisions: never used).
-internal class FasModel(val file: String, val scale: Double, val sha256: String)
-internal val FAS_MODELS = listOf(
-    FasModel("MiniFASNetV2_float32.tflite", 2.7, "895b6c1eed51a91590be893911ef96c832f122f224583f62af1fa15f8ab9a6f6"),
-    FasModel("MiniFASNetV1SE_float32.tflite", 4.0, "4978ad69a0e55ef037fab6f7dac70e4e58dc94bc6647202dd50ce751357450a2"),
-)
+// Silent-Face's MiniFASNet weights (Apache-2.0) in float32 LiteRT, each with its crop scale (MD, 1 Dec 2026: "2 a";
+// float16 and int8 changed decisions: never used). Their SHA-256 is the server's manifest's for a downloaded copy (sir's
+// own build, #229; cleanup 2.60), and in the field build its APK's (FaceFiles); FaceFiles checks it at every load.
+internal class FasModel(val file: String, val scale: Double)
+internal val FAS_MODELS = listOf(FasModel("MiniFASNetV2_float32.tflite", 2.7), FasModel("MiniFASNetV1SE_float32.tflite", 4.0))
 
 /** What one camera frame shows. Pixel points are on the upright, unmirrored frame. */
 class Frame(
@@ -125,7 +123,7 @@ class Engine(context: Context) {
         forgetOldModels(context.filesDir)
         // One thread and LiteRT's default CPU kernels, as on the PC; never the graphics chip or a float16 path.
         fas = FAS_MODELS.map { m ->
-            val net = Interpreter(pinnedModel(context, m.file, m.sha256), Interpreter.Options().setNumThreads(1))
+            val net = Interpreter(FaceFiles.bytes(context, m.file), Interpreter.Options().setNumThreads(1))
             val input = net.getInputTensor(0)
             val output = net.getOutputTensor(0)
             checkFasShape(m.file, input.shape(), input.dataType() == DataType.FLOAT32, output.shape(), output.dataType() == DataType.FLOAT32)
@@ -137,7 +135,7 @@ class Engine(context: Context) {
         // path after copyAsset checked it, instead of the checked bytes, because handing it 250 MB in memory is too much
         // for a 4 GB phone; the copy lies in the app's own files, which nothing else can write.
         ort.setTelemetry(false)
-        aura = ort.createSession(copyAsset(context, AURA, AURA_SHA256).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
+        aura = ort.createSession(FaceFiles.file(context, AURA).path, OrtSession.SessionOptions().apply { setIntraOpNumThreads(4) })
     }
 
     private fun make(context: Context, delegate: Delegate): FaceLandmarker? = try {
@@ -331,7 +329,7 @@ class Strangers(val race: ByteArray, val gender: ByteArray, val age: ShortArray,
         /** Throws when the file cannot be read: without strangers no check may run (audit T-H8), so the app shows
          *  "Could not start" instead of quietly checking against the registered people only. */
         fun load(context: Context): Strangers {
-            val b = pinned(context.assets.open("strangers.bin").use { it.readBytes() }, "strangers.bin", STRANGERS_SHA256).order(ByteOrder.LITTLE_ENDIAN)
+            val b = FaceFiles.bytes(context, "strangers.bin").order(ByteOrder.LITTLE_ENDIAN)
             val n = b.int
             val da = b.int
             val skip = 4 * b.int // numbers of a second model (SFace's, before version 5.4): skipped
@@ -554,7 +552,7 @@ class FaceModel(
 
     companion object {
         fun load(context: Context): FaceModel {
-            val b = pinned(context.assets.open("ict468.bin").use { it.readBytes() }, "ict468.bin", ICT_SHA256).order(ByteOrder.LITTLE_ENDIAN)
+            val b = FaceFiles.bytes(context, "ict468.bin").order(ByteOrder.LITTLE_ENDIAN)
             val expr = b.int
             fun read(n: Int) = DoubleArray(n) { b.float.toDouble() }
             val canon = read(POINTS * 3)

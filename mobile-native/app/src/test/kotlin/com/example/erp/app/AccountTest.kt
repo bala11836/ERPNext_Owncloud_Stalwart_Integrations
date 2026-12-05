@@ -1389,6 +1389,59 @@ class AccountTest {
         assertTrue(ServerFaceUnanswered.isEmpty())
     }
 
+    /** P135: a person whose role does no face work keeps no face files on the phone (they are hundreds of MB). */
+    @Test
+    fun p135_aPersonWithoutFaceWorkKeepsNoFaceFiles() = Pretend().use { server ->
+        val files = java.io.File(com.example.erp.face.FaceFiles.dir(app), "files").apply { mkdirs() }
+        java.io.File(files, "strangers.bin").writeText("x")
+        val account = signedInAndOpen(server)
+        account.start()
+        assertTrue(account.door is Door.In)
+        assertFalse(files.exists())
+    }
+
+    /** P135: when the server ends the sign-in, no worker's face numbers, face key or registration stay on the phone. */
+    @Test
+    fun p135_theEndOfASignInTakesTheFaces() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        java.io.File(held, "faces.sealed").writeText("x")
+        serverEndsIt(server, account)
+        assertTrue(account.door is Door.Out)
+        assertFalse(held.exists())
+    }
+
+    /** P135 (MD, 2 Dec): the downloaded face files go at sign-out; the next person downloads them if given face work. */
+    @Test
+    fun p135_signOutDeletesTheFaceFiles() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val files = java.io.File(com.example.erp.face.FaceFiles.dir(app), "files").apply { mkdirs() }
+        java.io.File(files, "strangers.bin").writeText("x")
+        account.signOut()
+        assertFalse(files.exists())
+    }
+
+    /** P135 (S-b): the face part's calls are bound to their sign-in: after it ended nothing is sent under the next person's token. */
+    @Test
+    fun p135_aBoundCallOfAnEndedSignInSendsNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val made = account.signInNumber
+        account.signOut()
+        // B signs in on the same phone: there are tokens again, B's.
+        server.user = "b@example.com"
+        signIn(account, server)
+        open(account)
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("B's own call goes out", 200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        val before = server.requests.size
+        assertEquals(401, (account.transportFor(made).call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertEquals(401, (account.readerFor(made).call(ping, emptyMap(), callId) as Reply.Answer).status)
+        val part = java.io.File(app.cacheDir, "bound.part")
+        assertEquals(Fetched.Refused(401, null), account.fetch(ping, emptyMap(), part, 1, {}, expect = made))
+        assertEquals("nothing of A's sign-in reached the server, under B's token or any", before, server.requests.size)
+        assertEquals("a call bound to B's sign-in goes out", 200, (account.transportFor(account.signInNumber).call(ping, emptyMap(), callId) as Reply.Answer).status)
+    }
+
     /** MD hand test, 1 Dec: the lock screen names the person by their name; the sign-in address only without one. */
     @Test
     fun theLockScreenNamesThePersonNotTheirAddress() = Pretend().use { server ->
@@ -1428,6 +1481,87 @@ class AccountTest {
         account.start()
         assertEquals("unused for longer: signed out", Door.Out(SignInFailure.UNUSED.sentence), account.door)
         assertNull("the tokens go", stored(Account.TOKENS))
+    }
+
+    /**
+     * B1 (review of the merge): the ending for too long unused can be decided by the phone's own clock, so it deletes
+     * nothing of the face part: the local face store, the downloaded faces and the work not yet sent all stay.
+     */
+    @Test
+    fun s34TheUnusedEndingKeepsTheFacesAndUnsentWork() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val people = java.io.File(com.example.erp.face.Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        var outbox = false
+        val hook: (Context) -> Unit = { outbox = true }
+        com.example.erp.face.PhoneFaces.onWipe += hook
+        try {
+            Session.lock()
+            wall += 3 * 86_400_000L + 1 // the phone's clock alone (set ahead, or truly unused): no server said so
+            assertTrue(open(account))
+            account.start()
+            assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+            assertEquals("the local face store stays", "the team's local store", people.readText())
+            assertTrue("the downloaded faces stay (their own limit and lock decide)", faces.exists())
+            assertFalse("the work not yet sent stays", outbox)
+        } finally {
+            com.example.erp.face.PhoneFaces.onWipe -= hook
+            held.deleteRecursively()
+            people.delete()
+        }
+    }
+
+    /** A sign-in without a renewal token, with a local face store, held faces and a wipe hook; [check] gets "the hook ran". */
+    private fun withFacesAndNoRenewalToken(server: Pretend, check: (Account, java.io.File, java.io.File, () -> Boolean) -> Unit) {
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(Safe(app).put(Account.TOKENS, Tokens("access-1", null, wall + 3_600_000).sealed()))
+        val people = java.io.File(com.example.erp.face.Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        var outbox = false
+        val hook: (Context) -> Unit = { outbox = true }
+        com.example.erp.face.PhoneFaces.onWipe += hook
+        try {
+            check(account, people, faces) { outbox }
+        } finally {
+            com.example.erp.face.PhoneFaces.onWipe -= hook
+            held.deleteRecursively()
+            people.delete()
+        }
+    }
+
+    /**
+     * Rule 7: with nothing to renew the token with, the phone's clock decides nothing ([SignIn.renewDue] is false then):
+     * a clock set ahead ends no sign-in and deletes nothing of the face part; the call goes out and the server decides.
+     */
+    @Test
+    fun aClockSetAheadWithoutARenewalTokenEndsNothingAndKeepsTheFaces() = Pretend().use { server ->
+        withFacesAndNoRenewalToken(server) { account, people, faces, outbox ->
+            wall += 2 * 3_600_000L // past the token's life by the phone's clock; the server said nothing
+            server.requests.clear()
+            assertEquals("the call goes out: the server decides", 200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertTrue("still signed in", account.door is Door.In)
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+            assertEquals("the local face store stays", "the team's local store", people.readText())
+            assertTrue("the downloaded faces stay", faces.exists())
+            assertFalse("the work not yet sent stays", outbox())
+        }
+    }
+
+    /** P135: the server refuses the token (401) and there is nothing to renew it: the server's word, the faces go. */
+    @Test
+    fun aServerRefusalWithoutARenewalTokenEndsTheSignInAndTakesTheFaces() = Pretend().use { server ->
+        withFacesAndNoRenewalToken(server) { account, _, faces, outbox ->
+            server.valid.clear()
+            account.transport.call(ping, emptyMap(), callId)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertFalse("the downloaded faces go", faces.exists())
+            assertTrue("the wipe hooks ran", outbox())
+        }
     }
 
     /** B1: after the sign-out for too long unused, signing in again lets the person in for good. */

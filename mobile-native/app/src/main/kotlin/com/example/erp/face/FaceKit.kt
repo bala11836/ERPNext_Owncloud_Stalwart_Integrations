@@ -45,10 +45,10 @@ object FaceKit {
     private lateinit var safe: Safe
 
     /**
-     * True when the face models are on this phone (the face add-on; for now only a field test build carries them). The
-     * regular install has no recognition model and no voice engine to start.
+     * True when the face files are on this phone: downloaded from the server and checked (P135, [FaceFiles]), or inside
+     * the field build. Without them nothing face starts, and the screens say where to get them.
      */
-    fun available(context: Context): Boolean = context.applicationContext.assets.list("")?.contains(AURA_FILE) == true
+    fun available(context: Context): Boolean = FaceFiles.ready(context)
 
     /**
      * Once per process, when a face screen first opens (the app is unlocked then, so the safe can be read). Started
@@ -121,12 +121,19 @@ object FaceKit {
     }
 
     /**
-     * Everything face on this phone goes (at sign-out and when the phone's key is lost or made anew; plan of 1 Dec):
-     * the people, requests, marks, failed checks, attempts and the names' made-up sounds. Works while locked.
+     * Everything face on this phone goes (at sign-out, another person, and when the phone's key is lost or made anew;
+     * plan of 1 Dec): the people, requests, marks, failed checks, attempts, the names' made-up sounds, the phone's
+     * downloaded faces, key and registration, and the downloaded face files (MD, 2 Dec). Works while locked.
      */
     @Synchronized
     fun forget(context: Context) {
         Store.wipe(context.applicationContext)
+        // The server's faces of the person's sites, the phone's face key and registration (P135), and the downloaded face
+        // files (MD, 2 Dec): the next person downloads them only if the server gives them face work.
+        PhoneFaces.wipe(context, files = true)
+        // The next person never sees the previous person's status lines.
+        PhoneFaces.now.value = FilesNow(FilesNow.Kind.NONE, "")
+        FaceFiles.now.value = FilesNow(FilesNow.Kind.NONE, "")
         names = emptyMap() // the previous person's list and spellings must not reach the next one (second review, 1 Dec)
         if (started) {
             store.forgetInMemory()
@@ -142,6 +149,7 @@ object FaceKit {
     @Synchronized
     fun withdraw(context: Context) {
         Store.wipe(context.applicationContext, trialToo = false)
+        PhoneFaces.wipe(context) // P135: the downloaded faces, the face key and the registration go too
         names = emptyMap()
         // The workers' "say it as" spellings are theirs too: in memory and in the safe.
         Safe(context.applicationContext).remove(SAY_AS)
@@ -152,8 +160,7 @@ object FaceKit {
     }
 
     /** What a face screen says on a phone without the face models. */
-    const val NOT_HERE = "Face work is not on this phone: this build has no face models (the face add-on)."
+    const val NOT_HERE = "The face files are not on this phone yet. Open More, then This phone, to download them."
     private const val VOICE = "face.voice"
     internal const val SAY_AS = "face.say_as"
-    private const val AURA_FILE = "auraface_glintr100.onnx"
 }

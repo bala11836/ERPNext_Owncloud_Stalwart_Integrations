@@ -128,6 +128,9 @@ class Account(
     @Volatile
     private var generation = 0
 
+    /** Which sign-in this is, for work that must not outlive it (the face part's contact and last sync, P135). */
+    val signInNumber: Int get() = generation
+
     @Volatile
     var door: Door = Door.Out()
         private set
@@ -266,9 +269,20 @@ class Account(
     /** The same for calls that only read: sent as GET (see [HttpTransport.callAs]). */
     val reader = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true) }
 
-    private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply {
+    /**
+     * [transport] and [reader] bound to the sign-in numbered [made] (P135's face part): once that sign-in has ended
+     * (signed out, another person) every call answers 401 and nothing is sent under the next person's tokens.
+     */
+    fun transportFor(made: Int) = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = false, expect = made) }
+    fun readerFor(made: Int) = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true, expect = made) }
+
+    /** True while someone is signed in and the app shows their screens. */
+    val signedIn: Boolean get() = door is Door.In
+
+    private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
+        if (expect != null && expect != mine) return Reply.Answer(401)
         // Nothing is sent for nobody: locked, or signed out.
         val first = usable(mine) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read)
@@ -285,13 +299,37 @@ class Account(
         return again
     }
 
-    private fun usable(mine: Int): Tokens? {
-        val now = tokens() ?: return null
-        return if (SignIn.renewDue(now, wall())) renew(now, mine) ?: tokens()?.takeIf { generation == mine } else now
+    /**
+     * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
+     * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
+     */
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null): Fetched {
+        val http = http ?: return Fetched.Lost("no server address is set in this build")
+        val mine = generation
+        if (expect != null && expect != mine) return Fetched.Refused(401, null)
+        val first = usable(mine) ?: return Fetched.Refused(401, null)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress)
+        if (got !is Fetched.Refused || got.status != 401) return got
+        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
+        if (generation != mine) return got
+        val again = http.fetch(second.access, method, args, part, size, id(), progress)
+        if (again is Fetched.Refused && again.status == 401) ended(mine)
+        return again
     }
 
-    /** One renewal at a time: two calls must never both spend the same renewal token. Null: none was made. */
-    private fun renew(old: Tokens, mine: Int): Tokens? = synchronized(renewing) {
+    private fun usable(mine: Int): Tokens? {
+        // Read, then checked: a bound call never goes out with a later person's token.
+        val now = tokens()?.takeIf { generation == mine } ?: return null
+        // By the phone's clock only: no server has refused anything yet. ([SignIn.renewDue] is false without a
+        // renewal token, so the clock alone does not reach the ending in [renew] today; the flag keeps it so.)
+        return if (SignIn.renewDue(now, wall())) renew(now, mine, serverSaid = false) ?: tokens()?.takeIf { generation == mine } else now
+    }
+
+    /**
+     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
+     * [serverSaid]: the server refused the token (a 401); false when only the phone's clock says the token is due.
+     */
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true): Tokens? = synchronized(renewing) {
         val http = http ?: return null
         // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
         if (generation != mine) return null
@@ -299,7 +337,8 @@ class Account(
         if (now.access != old.access) return now // another call of this same sign-in renewed it in the meantime
         val refresh = now.refresh
         if (refresh == null) {
-            ended(mine)
+            // Nothing to renew with: the sign-in ends either way, but only the server's refusal takes the faces.
+            ended(mine, serverSaid = serverSaid)
             return null
         }
         when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
@@ -335,11 +374,13 @@ class Account(
     }
 
     /**
-     * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again.
+     * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again, except
+     * the workers' faces (P135): after the server's word a phone keeps no one's face numbers, its face key or
+     * registration. An ending the server did not say ([serverSaid] false) keeps them: see below.
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
-    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED) {
+    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, serverSaid: Boolean = true) {
         if (of != generation) return
         generation++
         fresh = null
@@ -348,6 +389,11 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
+        // The server's word ends face work on this phone (P135). Not an ending the phone's own clock can decide (too
+        // long unused; a renewal entered by the clock alone): a clock never deletes faces or unsent work (rule 7); the
+        // downloaded faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of
+        // another person wipes everything.
+        if (serverSaid) com.example.erp.face.FaceKit.withdraw(app)
         // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
         // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
         prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
@@ -395,7 +441,7 @@ class Account(
         if (SignIn.unusedTooLong(last, now, days)) {
             val pair = tokens()
             val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
-            ended(generation, SignInFailure.UNUSED)
+            ended(generation, SignInFailure.UNUSED, serverSaid = false)
             val tell = tellServer(pair, null, registered)
             kotlin.concurrent.thread { tell() }
             return false
@@ -433,6 +479,10 @@ class Account(
                 if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
             }
         }
+        // P135: a person with face work: the phone's own self-wipe (also without signal), its state or registration,
+        // the faces of their sites and the face files (com.example.erp.face.PhoneFaces). Its own thread.
+        // A person without face work keeps no face files (they are public models, but take hundreds of MB).
+        (door as? Door.In)?.facts?.let { if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this) else com.example.erp.face.FaceFiles.deleteAll(app) }
     }
 
     /**
@@ -663,7 +713,8 @@ class Account(
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
      * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
- *     (`FaceKit.forget`, plan of 1 Dec).
+ *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
+ *     registration, and the downloaded face files (P135; MD, 2 Dec).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * There are no cached lists yet; whichever piece adds one adds it here.
      */

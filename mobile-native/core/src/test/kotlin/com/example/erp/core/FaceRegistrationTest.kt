@@ -169,6 +169,14 @@ class FaceRegistrationTest {
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", null))
     }
 
+    /** Drift check, 2 Dec: `agreement_outdated` (the worker accepted an older version; now version 4) says what to do. */
+    @Test
+    fun anOutdatedAgreementIsShownAndAcceptedAgain() {
+        assertEquals(FaceRegistration.AGREEMENT_CHANGED, FaceRegistration.refusal("agreement_outdated", "Agreement version 3 is outdated."))
+        assertTrue(FaceRegistration.agreementChanged("agreement_outdated"))
+        assertFalse(FaceRegistration.agreementChanged("agreement_not_accepted"))
+    }
+
     /** 5.9 (ead47fb): a request for another team's worker of one's department is flagged `other_team` and said so. */
     @Test
     fun reregistration_5_9_anotherTeamsWorkerIsFlaggedForThePm() {

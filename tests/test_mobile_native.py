@@ -72,9 +72,20 @@ class MobileNativeTests(unittest.TestCase):
         for page in ('MainActivity.kt', 'RingActivity.kt'):  # the app, and its full page over a locked phone
             self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / page).read_text(encoding='utf-8'), page)
 
+    def test_the_face_files_are_checked_and_never_in_a_backup(self):
+        # P135: the downloaded face files and faces live in the no-backup folder; MiniFASNet's sums are the manifest's.
+        files = (KOTLIN.parent / 'face/FaceFiles.kt').read_text(encoding='utf-8')
+        phone = (KOTLIN.parent / 'face/PhoneFaces.kt').read_text(encoding='utf-8')
+        trial = (KOTLIN.parent / 'face/Trial.kt').read_text(encoding='utf-8')
+        self.assertIn('noBackupFilesDir, DIR', files)
+        self.assertIn('noBackupFilesDir, DIR', phone)
+        self.assertIn('class FasModel(val file: String, val scale: Double)', trial)
+        self.assertNotIn('895b6c1eed51a91590be893911ef96c832f122f224583f62af1fa15f8ab9a6f6', trial)
+        self.assertIn('if (sum != f.sha256)', files, 'a whole file is used only with the manifest sum')
+
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
-        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA'])
+        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA'])
         # No file is shared with another app (photos stay in memory): the one provider named is a library's, removed.
         self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer'])
         self.assertEqual(manifest.count('<provider'), 1)

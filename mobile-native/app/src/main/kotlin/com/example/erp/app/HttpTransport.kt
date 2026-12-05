@@ -1,8 +1,11 @@
 package com.example.erp.app
 
+import com.example.erp.core.FaceAddon
+import com.example.erp.core.FilePiece
 import com.example.erp.core.Page
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.CookieManager
@@ -165,7 +168,9 @@ class HttpTransport(
                 sent = true
             }
             val status = connection.responseCode
-            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
+            // The face download's pages carry many workers' face numbers (up to 200 a page, P135): a larger cap.
+            val cap = if (method == com.example.erp.core.FacePhone.DOWNLOAD) FACE_PAGE_BYTES else MAX_BYTES
+            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, cap) }.orEmpty()
             return answer(status, text, took(), wrapped)
         } catch (e: IOException) {
             // No signal, a timeout, an unknown host, a certificate that is not the server's; or, after the request
@@ -180,11 +185,94 @@ class HttpTransport(
         }
     }
 
+    /**
+     * One face file (P135, `face_addon_file`) streamed into [part], continuing it where it stopped (HTTP Range,
+     * `core` FaceAddon A10 to A16). [size] is the manifest's: nothing beyond it is ever written. The same rules as every
+     * call: the one server, encrypted, no redirect, the token in the header only. [progress] gets the part file's
+     * length as it grows. The caller checks the whole file's SHA-256 before anything uses it.
+     */
+    fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}): Fetched {
+        require(METHOD.matches(method)) { "not a server method name" }
+        require(TRACKING.matches(trackingId)) { "not a tracking number" }
+        val from = part.length()
+        val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
+        val connection = try {
+            root.resolve("/api/method/$method?$query").toURL().openConnection() as HttpURLConnection
+        } catch (e: IOException) {
+            return Fetched.Lost(e.javaClass.simpleName)
+        }
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_MS
+            connection.readTimeout = READ_MS
+            connection.useCaches = false
+            connection.setRequestProperty("X-Request-ID", trackingId)
+            connection.setRequestProperty("X-App-Version", appVersion)
+            bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            FaceAddon.range(from)?.let { connection.setRequestProperty("Range", it) }
+            // Whole bytes, never a compressed stream: the length and the range are the file's own.
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val status = connection.responseCode
+            if (status != 200 && status != 206) {
+                if (status == 416) {
+                    part.delete()
+                    return Fetched.RangeRefused
+                }
+                val text = connection.errorStream?.use(::readCapped).orEmpty()
+                val code = runCatching { JSONObject(text).optString("code").ifEmpty { null } }.getOrNull()
+                return Fetched.Refused(status, code)
+            }
+            val start = when (FaceAddon.piece(status, connection.getHeaderField("Content-Range"), from, size)) {
+                FilePiece.ADD -> from
+                FilePiece.START_AGAIN -> 0L
+                FilePiece.DAMAGED, FilePiece.RANGE_REFUSED -> {
+                    part.delete()
+                    return Fetched.Damaged
+                }
+            }
+            java.io.FileOutputStream(part, start > 0).use { out ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(FILE_CHUNK)
+                    var have = start
+                    var told = have
+                    progress(have)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (have + n > size) {
+                            // More than the manifest's size: not this file.
+                            out.close()
+                            part.delete()
+                            return Fetched.Damaged
+                        }
+                        out.write(buffer, 0, n)
+                        have += n
+                        if (have - told >= PROGRESS_STEP) { progress(have); told = have }
+                    }
+                    out.fd.sync()
+                    progress(have)
+                    return if (have == size) Fetched.Whole else Fetched.Lost("cut short")
+                }
+            }
+        } catch (e: IOException) {
+            // What arrived stays in the part file: the next try asks for the rest.
+            return Fetched.Lost(e.javaClass.simpleName)
+        } catch (e: RuntimeException) {
+            return Fetched.Lost(e.javaClass.simpleName)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private companion object {
+        const val PROGRESS_STEP = 1_000_000L
         const val LOOPBACK = "127.0.0.1"
         const val CONNECT_MS = 10_000
         const val READ_MS = 30_000
         const val MAX_BYTES = 1_048_576
+        /** ponytail: 200 workers of 10 templates is about 7 MB sealed; raise it if the server's pages grow. */
+        const val FACE_PAGE_BYTES = 32 * 1_048_576
+        const val FILE_CHUNK = 1 shl 16
         val METHOD = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*")
         val TRACKING = Regex("[A-Za-z0-9_-]{16,80}")
         val VERSION = Regex("[A-Za-z0-9._+-]{1,40}")
@@ -192,11 +280,11 @@ class HttpTransport(
         fun encode(text: String): String = java.net.URLEncoder.encode(text, Charsets.UTF_8.name())
 
         /** An answer larger than any real one is cut, so a faulty server cannot fill the phone's memory. */
-        fun readCapped(stream: InputStream): String {
+        fun readCapped(stream: InputStream, cap: Int = MAX_BYTES): String {
             val buffer = ByteArray(8192)
             val out = java.io.ByteArrayOutputStream()
-            while (out.size() < MAX_BYTES) {
-                val n = stream.read(buffer, 0, minOf(buffer.size, MAX_BYTES - out.size()))
+            while (out.size() < cap) {
+                val n = stream.read(buffer, 0, minOf(buffer.size, cap - out.size()))
                 if (n < 0) break
                 out.write(buffer, 0, n)
             }
@@ -261,4 +349,22 @@ private fun plain(value: Any?): Any? = when (value) {
     is JSONArray -> (0 until value.length()).map { plain(value.opt(it)) }
     is JSONObject -> settingsMap(value)
     else -> value
+}
+
+/** What one face file request ended with ([HttpTransport.fetch]). */
+sealed interface Fetched {
+    /** The part file holds the whole file, of the manifest's size (its SHA-256 is checked next). */
+    data object Whole : Fetched
+
+    /** The connection was lost or the file was cut short: what arrived is kept, the next try asks for the rest. */
+    data class Lost(val reason: String) : Fetched
+
+    /** Not the asked bytes (another range, more than the size): the part file is deleted. */
+    data object Damaged : Fetched
+
+    /** 416: the range did not fit the server's file: the part file is deleted, the next try asks from the start. */
+    data object RangeRefused : Fetched
+
+    /** The server refused: [code] from its answer, when it sent one (`file_not_found`). */
+    data class Refused(val status: Int, val code: String?) : Fetched
 }

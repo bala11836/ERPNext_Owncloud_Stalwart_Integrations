@@ -168,6 +168,8 @@ object FaceRegistration {
         "not_allowed" -> readable(server) ?: "You may not do this for this face. Ask HR."
         "hr_identity_check_needed" -> AFTER_DELETION
         "agreement_not_accepted" -> "The worker's acceptance of the agreement is needed first."
+        // Drift check, 2 Dec (agreement version 4): the worker accepted an older version.
+        "agreement_outdated" -> AGREEMENT_CHANGED
         "identity_not_checked" -> "The original ID document must be checked first."
         "angles_missing" -> "The server asks for more photos than this phone takes. Ask your admin."
         "face_off" -> FACE_OFF
@@ -185,6 +187,11 @@ object FaceRegistration {
         // P157: the request ID itself (Requests, Q2 to Q5). A refusal is final here, so the next try has a new ID.
         else -> Requests.sentence(code) ?: readable(server) ?: "The server did not accept this."
     }
+
+    /** `agreement_outdated`: the screen loads the current agreement again and the worker accepts it anew. */
+    fun agreementChanged(code: String?): Boolean = code == "agreement_outdated"
+
+    const val AGREEMENT_CHANGED = "The agreement has changed. Show the worker the new agreement and ask them to accept it again, then take the face again."
 
     /** `face_agreement` (as plain values, `texts` already an object): its version and English text, or null. */
     fun agreement(fields: Map<String, Any?>?): Agreement? {

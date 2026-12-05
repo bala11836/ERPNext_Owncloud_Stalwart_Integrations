@@ -1147,7 +1147,7 @@ class AttendanceScreensTest {
         showTeam(Script(), team(one, site = faceSite), faces = null)
         absent("Mark by face")
         absent("Faces of the team")
-        shown("Face marking needs the face part on this phone. Ask your admin.")
+        shown("Face marking needs the face files on this phone. Open More, then This phone, to download them.")
         // Absent stays as before (MD, 1 Dec): the worker opens, with Absent only.
         tap("Worker One")
         cannotBeTapped("Present")
@@ -1299,7 +1299,7 @@ class AttendanceScreensTest {
     @Test
     fun p155_everySiteIsFaceOnly_withoutTheFacePartAbsentOnly() {
         showTeam(Script(), team(one), faces = null)
-        shown("Face marking needs the face part on this phone. Ask your admin.")
+        shown("Face marking needs the face files on this phone. Open More, then This phone, to download them.")
         tap("Worker One")
         cannotBeTapped("Present")
         canBeTapped("Absent")

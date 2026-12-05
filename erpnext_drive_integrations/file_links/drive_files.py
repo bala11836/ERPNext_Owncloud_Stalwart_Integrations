@@ -9,9 +9,12 @@ These two functions are what a module needs to keep a link instead of a copy:
 `fingerprint` reads a file through once and answers its SHA-256 and size (Drive's own checksums are SHA-1, MD5 and
 Adler-32, so the SHA-256 is ours). Nothing is kept on this server.
 
-All HTTP goes through `_propfind` and `_open`, which use the photo store's Drive account and its `_call`
-(`drive_store/drive.py`): the same account, token renewal and errors without a credential. A test stands in for
-those two. Drive's address and token never leave this file.
+`store(space_id, path, source)` keeps a new file (a file uploaded into a chat room, P181) and never writes over one
+that is there.
+
+All HTTP goes through `_propfind`, `_open`, `_put` and `_folders`, which use the photo store's Drive account and its
+`_call` (`drive_store/drive.py`): the same account, token renewal and errors without a credential. A test stands in
+for them. Drive's address and token never leave this file.
 """
 import hashlib
 import xml.etree.ElementTree as ET
@@ -112,6 +115,40 @@ def stream(space_id, path, limit_bytes=None):
     except drive.DriveError as error:
         if _gone(error):
             raise FileGone('Drive has no file at this place.') from None
+        raise
+
+
+class FileThere(drive.DriveError):
+    """Drive already holds a file at this place; nothing was written."""
+
+
+def _put(space_id, path, source, content_type):
+    """Write a new file from an open file object (WebDAV PUT, sent as a stream). `If-None-Match: *` makes Drive
+    refuse (412) to write over a file that is there. Answers Drive's file id."""
+    response = drive._call('PUT', drive._dav(space_id, path), drive._auth(), data=source,
+                           headers={'Content-Type': content_type, 'If-None-Match': '*'})
+    return response.headers.get('OC-FileId') or ''
+
+
+def _folders(space_id, folder):
+    """Make each level of a folder (an existing one is fine)."""
+    drive.ensure_folders(space_id, folder)
+
+
+def store(space_id, path, source, content_type='application/octet-stream'):
+    """Keep a new file in Drive (P181: a file sent in chat is kept once, in Drive): its folders are made, then the
+    file is written from `source` (an open file object at its start) with the store's account. Never writes over an
+    existing file (`FileThere`). Answers Drive's file id. Raises `drive.DriveError` when Drive cannot be asked,
+    ValueError for a path that is not one."""
+    path = drive.clean_path(path)
+    if not space_id or '/' not in path:
+        raise ValueError('path')
+    _folders(space_id, path.rsplit('/', 1)[0])
+    try:
+        return _put(space_id, path, source, content_type)
+    except drive.DriveError as error:
+        if ' 412 ' in str(error):
+            raise FileThere('Drive already holds a file at this place.') from None
         raise
 
 

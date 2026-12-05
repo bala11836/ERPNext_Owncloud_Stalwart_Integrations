@@ -1451,6 +1451,26 @@ configuration we write (`integrations/chat/configure.py`).
   changes.
 - **Tests:** `tests/test_outside_chat.py`, `tests/test_chat_rooms.py` (the reserved address); live: a member's
   reply in a thread reaches a test recipient; a person added by hand is removed at the next run.
+### CHAT-13 The bot is asked who is in a room, and for the room's fixed address (P181, P73)
+
+- **What and why:** a file sent in chat is kept in Drive and opened only by the people in its room. The business
+  system therefore asks the chat server, through its bot `@erp` (CHAT-4) and the ordinary client interface, two
+  things about a room the bot is in: one person's member entry (`GET /_matrix/client/v3/rooms/<room>/state/
+  m.room.member/<user>`; only `join` counts) and the room's fixed address (`.../state/m.room.canonical_alias`), from
+  which the room's folder in Drive is chosen. We rely on: a room made with `room_alias_name` gets that address as
+  its canonical alias (Matrix specification, `createRoom`); only the bot can change that entry in a room it made
+  (our room rules, `state_default` 100); a room the bot is not in is answered 403. No admin right, no change to
+  Synapse. Made against Synapse as pinned on 5 December 2026, from the Matrix specification; not yet tried against
+  a running chat server.
+- **Files:** `erpnext_drive_integrations/chat_rooms/matrix.py` (`membership`, `alias`),
+  `erpnext_drive_integrations/file_links/inside.py` (`member_of`).
+- **Upgrade:** **re-check** on the test site: a member of a site room sends a file and another member opens it; a
+  person who is not in the room is refused (`not_a_member`); a room the bot is not in is refused (`room_unknown`).
+  **Silent** if a member entry's `membership` values change meaning (people would be refused, never let in: only
+  `join` passes). A room without a fixed address keeps its files under `Other rooms`.
+- **Tests:** `tests/test_chat_files.py` (the chat server stood in for at the bot's `send`).
+- **Workaround to retire:** no. Not built here: the chat server refusing a direct upload from another client
+  (P181); that is a change to Synapse's settings and gets its own entry.
 
 ### CHAT-3 Proxy paths that name Matrix endpoints
 
@@ -1976,6 +1996,29 @@ re-checked on the test site from main before that release, and again for the fin
 - **Tests:** `tests/test_file_links.py` (Drive stood in for).
 - **Workaround to retire:** no. If oCIS offers a way to lock one version of a file for a keeping period, use it
   for the sent version (P182).
+
+### DRIVE-7c A file sent in chat written to Drive, never over an existing file; the company chat space (P181)
+
+- **What and why:** a file uploaded into a chat room is kept once, in Drive, by the photo store's account
+  (DRIVE-7). `drive_files.store` makes the folders (`MKCOL`, as the photo store) and writes the file with WebDAV
+  `PUT` on `/dav/spaces/<space id>/<path>`, sent as a stream, with the header `If-None-Match: *`: we rely on oCIS
+  answering 412 instead of writing over a file that is there, and on the answer's `OC-FileId`. Rooms of a project
+  use the project's space, in the folder `Chat (rooms)/<room address>`; other rooms use one project-type space
+  named "Chat files", created at its first use with `POST /graph/v1.0/drives` (as the photo store creates a
+  project's space) and remembered in File Link Settings. A small picture of a chat photo is Drive's own preview
+  (`?preview=1&x=256&y=256`, the photo store's call; needs `256x256` in `THUMBNAILS_RESOLUTIONS`, DRIVE-8). Made
+  against oCIS 9.0.0-rc.3 on 5 December 2026, from its documentation; not yet tried against a running Drive.
+- **Files:** `erpnext_drive_integrations/file_links/drive_files.py` (`store`),
+  `erpnext_drive_integrations/file_links/inside.py`, `erpnext_drive_integrations/file_links/inside_rules.py`
+  (`chat_home`, `chat_path`).
+- **Upgrade:** **re-check** on the test site: a photo sent in a site room is in the project's space under
+  `Chat (rooms)`, and the same upload sent again with another request ID makes a second file, never a changed
+  first one; a `PUT` with `If-None-Match: *` on an existing path answers 412 (**silent** if oCIS stops honouring
+  the header: the path carries the time and a mark of the request, so a clash needs the same second and mark);
+  a file sent in a head-office room is in the space "Chat files"; a picture's preview opens. The document worker
+  must not pick up the space "Chat files" or the folder `Chat (rooms)` (as for the photo spaces).
+- **Tests:** `tests/test_chat_files.py` (Drive stood in for).
+- **Workaround to retire:** no.
 
 ### DRIVE-8 Settings that override oCIS defaults
 

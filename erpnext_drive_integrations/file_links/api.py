@@ -5,11 +5,19 @@
 - `revoke`: withdraw one.
 - `record`: its download record.
 
-The link page's own open calls (no sign-in) are in `public.py`.
+Files for signed-in people (P181, P73, P74; `inside.py`, `inside_rules.py`):
+
+- `places`, `details`, `fetch`: a project's Drive space in the app (a folder is listed by the photo store's
+  `drive_store.api.files`).
+- `chat_link`, `chat_upload`: a file sent in a chat room is kept in Drive and the message keeps a link.
+- `chat_file`: that file, for a person who is in the room.
+
+Every call here is called with the business system's own token, like every other call of the app. The link page's
+own open calls (no sign-in) are in `public.py`.
 """
 import frappe
 
-from erpnext_drive_integrations.file_links import service
+from erpnext_drive_integrations.file_links import inside, service
 
 
 @frappe.whitelist(methods=['POST'])
@@ -59,3 +67,94 @@ def record(link=None, start=0):
     size}], more}: the download record, oldest first, 200 at a time. Its maker or the admin. Refusals:
     not_available, not_signed_in, not_found."""
     return service.record(link, start)
+
+
+# ---------- files for signed-in people (P181, P73, P74) ----------
+
+@frappe.whitelist(methods=['GET'])
+def places():
+    """Answers {projects: [{project, label, has_files, folders: [the folders of my own sites]}]}: the projects
+    whose Drive space I may open through the business system. A folder is listed with
+    `drive_store.api.files(project, path)`. Refusals: not_available, not_signed_in."""
+    return inside.places()
+
+
+@frappe.whitelist(methods=['GET'])
+def details(project=None, path=None):
+    """Answers {project, path, name, size, modified, type, version, image, sensitive, too_large} for one file in one
+    of my own site folders. `version` changes when the file does; `too_large` says `fetch` will refuse it.
+    Refusals: not_available, not_signed_in, no_access, path_invalid, file_not_found, drive_unavailable."""
+    return inside.details(project, path)
+
+
+@frappe.whitelist(methods=['GET'])
+def fetch(project=None, path=None):
+    """The file itself, as a download (`application/octet-stream`, with `X-File-SHA256`). Refusals: those of
+    `details`, rate_limited, file_too_large."""
+    return _send(inside.fetch(project, path))
+
+
+@frappe.whitelist(methods=['POST'])
+def chat_link(room=None, project=None, path=None, always_latest=None, request_id=None):
+    """A file of a project's Drive space, sent in a chat room I am in. Answers {link, state: open, inside: true,
+    room, room_name, file_name, size, sha256, type, image, valid_until, valid_text, always_latest, address,
+    message}. `message` is the content to post in the room; `address` opens the file for a signed-in person who is
+    in the room. Once per request ID. Refusals: not_available, not_signed_in, rate_limited, room_invalid,
+    chat_unavailable, no_chat_name, room_unknown, not_a_member, no_access, path_invalid, file_not_found,
+    file_too_large, drive_unavailable, request_id_needed, request_id_invalid, request_id_mismatch."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    service.require_feature()
+    service.crash.require_user()
+    content = {'room': room, 'project': project, 'path': path, 'always_latest': always_latest}
+    return request_log.once('file_link_chat_link', request_id, lambda: inside.chat_link(
+        request_id=request_id, **content), content={k: str(v) for k, v in content.items() if v is not None})
+
+
+@frappe.whitelist(methods=['POST'])
+def chat_upload(room=None, name=None, always_latest=None, request_id=None):
+    """A file from the phone, sent in a chat room I am in: a multipart request with the file in the part `file`.
+    It is kept in the room's folder in Drive and answered as `chat_link`. Once per request ID (the same ID with
+    another file is refused). Refusals: those of `chat_link` without the file's own, and file_needed, file_empty,
+    file_too_large, name_invalid, type_refused."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    service.require_feature()
+    service.crash.require_user()
+    taken = inside.take_upload(_upload(), service.settings()['chat_upload_mb'])
+    try:
+        content = {'room': str(room or ''), 'name': str(name or ''), 'sha256': taken[1], 'size': str(taken[2]),
+                   'always_latest': str(always_latest or '')}
+        return request_log.once('file_link_chat_upload', request_id, lambda: inside.chat_upload(
+            room=room, name=name, always_latest=always_latest, request_id=request_id, taken=taken), content=content)
+    finally:
+        taken[0].close()
+
+
+@frappe.whitelist(methods=['GET'])
+def chat_file(link=None, preview=None):
+    """A file sent in chat, for a person who is in its room now: the file as a download, or with `preview=1` a
+    small picture (pictures only). Refusals: not_available, not_signed_in, rate_limited, not_found,
+    chat_unavailable, no_chat_name, room_unknown, not_a_member, not_an_image, drive_unavailable (preview); and,
+    as an ordinary answer {ok: false, code, message} that stays on record: link_ended, link_revoked, file_changed,
+    file_gone, file_too_large, drive_unavailable."""
+    answer = inside.chat_file(link, preview)
+    if 'preview' in answer:
+        frappe.local.response.update({'type': 'binary', 'filename': answer['name'], 'filecontent': answer['preview'],
+                                      'display_content_as': 'inline'})
+        return None
+    return _send(answer) if answer.get('file') else answer
+
+
+def _upload():
+    """The uploaded part `file` of a multipart request, or None."""
+    files = getattr(getattr(frappe, 'request', None), 'files', None)
+    return files.get('file') if files else None
+
+
+def _send(answer):
+    """A file as the answer: always a download, never shown on this site's address (`public._file_response`)."""
+    from erpnext_drive_integrations.file_links import public
+    response = public._file_response(answer['file'], answer['name'], answer['size'])
+    headers = getattr(response, 'headers', None)
+    if headers is not None:
+        headers['X-File-SHA256'] = answer['sha256']
+    return response

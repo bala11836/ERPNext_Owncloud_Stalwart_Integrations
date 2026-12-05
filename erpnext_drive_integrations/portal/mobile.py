@@ -210,6 +210,19 @@ def end_tokens(user,devices=None):
             frappe.db.set_value('OAuth Bearer Token',token,'status','Revoked',update_modified=False);ended+=1
     return ended
 
+def end_other_tokens(user,keep_device):
+    """Revoke this person's native tokens on this site that are not on `keep_device` (P183, the kill switch): a
+    token on another device, with no device, or with no binding at all. Answers how many."""
+    if not clients():return 0
+    init_state();ended=0
+    for token in frappe.get_all('OAuth Bearer Token',filters={'client':['in',sorted(clients())],'status':'Active',
+                                                             'user':user},pluck='name'):
+        with sso.registry() as db:
+            binding=db.execute('SELECT * FROM mobile_tokens WHERE hash=? AND site=?',(digest(token),frappe.local.site)).fetchone()
+        if binding is None or binding_device(binding)!=keep_device:
+            frappe.db.set_value('OAuth Bearer Token',token,'status','Revoked',update_modified=False);ended+=1
+    return ended
+
 def refuse_expired_refresh():
     """before_request, on the token endpoint only: a refresh of a native sign-in older than the maximum age is refused
     with the code `sign_in_expired` (401), and its token pair is revoked and committed before the refusal, so the

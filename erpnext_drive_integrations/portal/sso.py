@@ -381,6 +381,34 @@ def end_sessions(user, devices=None):
     return len(rows)
 
 
+def other_sessions(user, keep_device):
+    """This person's live sessions on this site that are not on `keep_device` (P183, the kill switch): every other
+    device, and every session with no device at all (a password session's registry row, one made before P172).
+    Rows: hash, browser, device, created, last_seen, auth_time."""
+    with registry() as db:
+        return db.execute("""SELECT s.hash, s.browser, s.device, s.created, s.last_seen, s.auth_time
+            FROM sessions s JOIN browsers b ON b.id=s.browser
+            WHERE s.site=? AND s.user=? AND b.revoked=0 AND (s.device IS NULL OR s.device<>?)
+            ORDER BY s.created""", (frappe.local.site, user, keep_device)).fetchall()
+
+
+def end_other_sessions(user, keep_device, keep_browser=None):
+    """End every browser of this person on this site that holds a session not on `keep_device` (P183). A browser
+    that also holds a `keep_device` session, or is `keep_browser` (the one asking), is never ended. Answers the
+    rows ended (`other_sessions`)."""
+    with registry() as db:
+        kept = {row["browser"] for row in db.execute(
+            "SELECT DISTINCT browser FROM sessions WHERE site=? AND user=? AND device=?",
+            (frappe.local.site, user, keep_device)).fetchall()}
+    if keep_browser:
+        kept.add(keep_browser)
+    rows = [row for row in other_sessions(user, keep_device) if row["browser"] not in kept]
+    with registry() as db:
+        for browser in sorted({row["browser"] for row in rows}):
+            db.execute("UPDATE browsers SET revoked=1 WHERE id=?", (browser,))
+    return rows
+
+
 def second_sessions(user, devices):
     """This person's live sessions on these devices (for the network rule): (hash, last_address, created)."""
     marks = ",".join("?" * len(devices))

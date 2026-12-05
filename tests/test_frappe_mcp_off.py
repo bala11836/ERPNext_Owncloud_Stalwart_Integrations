@@ -34,11 +34,6 @@ class FrappeMcpStaysOff(unittest.TestCase):
     def test_off_with_the_portal(self):
         self.assertIn(('System Settings', 'enable_mcp', 0), self.configure({}))
 
-    def test_the_mail_field_is_made_on_user(self):
-        self.configure({})
-        field = self.made[0]['User'][0]
-        self.assertEqual((field['fieldname'], field['fieldtype'], field['default']), ('cloud_mail_access', 'Check', '0'))
-
     def test_off_without_the_portal(self):
         self.assertEqual(self.configure({'portal': False}), [('System Settings', 'enable_mcp', 0)])
 

@@ -5,12 +5,6 @@ def configure():
     # Frappe switches its MCP endpoint (AI tools acting as a desk user, with general method calls) on by itself.
     # We keep it off until AI access is designed (owner, 5 December 2026; P187): applied at every install and migrate.
     frappe.db.set_single_value("System Settings", "enable_mcp", 0)
-    # P189: the Desk lists Mail only for people ticked "Can use Mail" (once anyone is ticked); see www/place_holder.py.
-    from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
-    create_custom_fields({"User": [dict(
-        fieldname="cloud_mail_access", label="Can use Mail", fieldtype="Check", insert_after="enabled", default="0",
-        description="Tick when this person may use Mail (a mailbox or a shared mailbox). The Desk then shows Mail to them and hides it "
-                    "from people who are not ticked. Until at least one person is ticked, everyone sees Mail.")]})
     if (frappe.conf.get("cloud_features") or {}).get("portal", True):
         frappe.db.set_single_value("Website Settings", "home_page", "place_holder")
         frappe.db.set_single_value("Website Settings", "disable_signup", 1)

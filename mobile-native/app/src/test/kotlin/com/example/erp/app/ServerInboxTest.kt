@@ -1197,4 +1197,18 @@ class ServerInboxTest {
         InboxIds.clear()
         assertNull(InboxIds.shownVersion(payment))
     }
+
+    /** P183 (5 Dec): an `approve_on_phone` alert while Inbox is open (the frame's signal): `phone_pending` is read again. */
+    @Test
+    fun pp1_anAlertWhileInboxIsOpenReadsPhonePendingAgain() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Payment to approve")
+        absent("From your computer")
+        pendingReply = pendingItems("v1")
+        changed++
+        waitFor("From your computer")
+        assertTrue(top("Payment to approve") < top("Attendance to approve"))
+    }
 }

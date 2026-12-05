@@ -335,4 +335,22 @@ class AlertsTest {
         val (_, alone) = run(approval(1), remove(1), fromComputer)
         assertEquals(Alerts.FROM_COMPUTER_WORDS, (alone[2] as AlertAction.Show).words)
     }
+
+    /** P183 (5 Dec): several documents approved together: fixed words, no number, no item; the tap leads to Inbox's list. */
+    @Test
+    fun severalApprovalsSentTogetherRingOnceWithFixedWordsAndOpenTheList() {
+        val first = signal("approve_on_phone", "v" to "2", "needs" to "decide", "sound" to "ring", "mark" to mark(7), "about" to "payment", "seq" to "5")
+        val several = signal("approve_on_phone", "v" to "2", "needs" to "decide", "sound" to "ring", "mark" to mark(8), "about" to "approvals", "seq" to "6", "count" to "9")
+        val (state, actions) = run(first, several)
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Several approvals wait on your phone", Strength.RING), actions[1])
+        assertEquals(Lead.INBOX, Slot.DECIDE.lead)
+        // Its mark stands for no document: not counted, so a later alert's number is of real items only.
+        assertEquals(setOf(mark(7)), state.deciding)
+        val (_, later) = run(first, several, approval(1))
+        assertEquals("2 approvals waiting", (later[2] as AlertAction.Show).words)
+        // Alone, and with a count in the signal: the same words, never a number from the alert.
+        val (none, only) = run(several)
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), only.single())
+        assertEquals(emptySet<String>(), none.deciding)
+    }
 }

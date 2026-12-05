@@ -406,7 +406,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   **Approve on the phone, started on a computer** (owner's P183, 4 Dec; `core` `Approvals` rows PP1-PP4, `Alerts`):
   verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet) rings on the phone as
   the alert `approve_on_phone` with the fixed words "An approval was sent to your phone from a computer." (never the
-  kind, a name or an amount), under the item's own mark, so it is removed like any approval. Inbox reads
+  kind, a name or an amount), under the item's own mark, so it is removed like any approval. Several documents
+  approved together send one more such alert with `about` = `approvals` and a mark of no item: it says "Several
+  approvals wait on your phone" (never a number from the alert), its tap opens Inbox's list, and its mark is not
+  counted. Every such alert that comes while the app is open has the list and `phone_pending` read again. The
+  refusal `sent_to_phone` may carry `phone_request`; the app ignores it. Inbox reads
   `phone_pending` (GET) after `waiting` (the list shows first and is never held by it): the rows it lists then come
   first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row
   stays). When an item's `version` differs from the version it had when its page last loaded on this phone, "This
@@ -653,7 +657,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (697), Android lint with warnings as errors, the app's screen, connection and sign-in tests (838, one of them skipped) and a
+runs the rules module's unit tests (698), Android lint with warnings as errors, the app's screen, connection and sign-in tests (839, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

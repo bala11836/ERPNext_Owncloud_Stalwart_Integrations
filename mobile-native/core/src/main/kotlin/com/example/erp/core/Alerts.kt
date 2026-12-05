@@ -217,6 +217,13 @@ object Alerts {
     const val FROM_COMPUTER_WORDS = "An approval was sent to your phone from a computer."
 
     /**
+     * P183 (sir, 5 Dec): several documents approved together on a computer send one more `approve_on_phone` alert with
+     * `about` = `approvals` and a mark that stands for no document. Fixed words without a number (any count comes
+     * from `phone_pending`); the tap opens Inbox's list, never one item; the mark is not counted among what waits.
+     */
+    const val SEVERAL_WORDS = "Several approvals wait on your phone"
+
+    /**
      * One signal in, the new state and what to do out. The server's kinds (the owner's shapes of 28 November 2026,
      * `v: 2`: a kind, `mark`, and `about` when the server has a code):
      * `approval`, `verify` (something waits for a decision), `approve_on_phone` (P183: pressed on a computer, sent here;
@@ -236,6 +243,8 @@ object Alerts {
         }
         when (kind) {
             "approval", "verify", "approve_on_phone" -> {
+                // Several at once: its mark is no item's, so nothing is counted or opened by it.
+                if (kind == "approve_on_phone" && data["about"] == "approvals") return state to AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.RING)
                 val mark = mark(data)
                 val deciding = if (mark == null || state.deciding.size >= MAX_MARKS) state.deciding else state.deciding + mark
                 // A signal without a usable mark still rings: a real approval is never dropped for a missing field.

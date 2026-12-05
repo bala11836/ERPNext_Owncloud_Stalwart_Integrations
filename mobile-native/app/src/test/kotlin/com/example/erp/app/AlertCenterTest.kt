@@ -156,6 +156,12 @@ class AlertCenterTest {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         AlertCenter.receive(app, approval(STAND_IN_LEAVE, "leave"))
         assertEquals(2, told.size)
+        // P183: every `approve_on_phone` alert tells the app (Inbox then reads its list and `phone_pending` again):
+        // one document's, and the one for several, which names no item.
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to "7".repeat(32), "about" to "payment", "seq" to "5"))
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to "8".repeat(32), "about" to "approvals", "seq" to "6"))
+        assertEquals(4, told.size)
+        assertEquals(AlertAction.Show(com.example.erp.core.Slot.DECIDE, com.example.erp.core.Alerts.SEVERAL_WORDS, com.example.erp.core.Strength.RING), told[3])
     }
 
     @Test

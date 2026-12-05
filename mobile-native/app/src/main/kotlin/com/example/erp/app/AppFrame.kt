@@ -62,8 +62,8 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
      */
     COCKPIT("Cockpit", "Cockpit", R.drawable.ic_cockpit, module = "cockpit", screen = Screen.COCKPIT),
 
-    /** The tasks against a stand-in (the owner's draft #169), until sign-in and the tasks server exist. Test builds only. */
-    TASKS("Tasks", "Tasks", R.drawable.ic_tasks, testOnly = true, module = "tasks", screen = Screen.TASKS),
+    /** Tasks: the server's (`team_tasks`, Release 1, MD 2 Dec) while someone is signed in; a test build without a server shows the stand-in. */
+    TASKS("Tasks", "Tasks", R.drawable.ic_tasks, module = "tasks", screen = Screen.TASKS),
 
     /**
      * Inbox: what waits for the person's decision, from the server while someone is signed in (Release 1, MD 1 Dec);
@@ -183,8 +183,13 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
  * copy with the bootstrap once it exists.
  */
 object SettingsInUse {
+    /** The settings in use; every change sets `Format`'s date and time formats too (S2: `date_format`, `time_format`). */
     @Volatile
     var now: AppSettings = AppSettings.DEFAULTS
+        set(value) {
+            field = value
+            com.example.erp.core.Format.use(value.dateFormat, value.timeFormat)
+        }
     private var started = false
 
     /** Once per process: the server's settings. A recreated screen keeps what a test build changed. */
@@ -231,10 +236,10 @@ class FrameState(
     val cockpit: ServerCockpit? = null,
     /** Presence incidents against the server, for HR and the admin while signed in; null otherwise (never a stand-in). */
     val presence: ServerPresence? = null,
+    /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val tasks: Pair<ServerTasks, String>? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
-    /** HR or the admin (core `Facts`): Inbox also lists the check-ins and check-outs waiting for their confirmation. */
-    val hrConfirms: Boolean = false,
     /** Face work (core `Access.faceWork`: supervisors, engineers, who registers; never a PM): marking the team by face. */
     val markByFace: Boolean = false,
     /** P142, P143: "A newer version of the app is ready" with the download page's address as text (core SignIn S32). */
@@ -299,8 +304,8 @@ fun AppFrame(
     // A module the server switched off is not shown (B43); More and its own screens always stay.
     // The person's roles decide too (piece 2): a place or tool whose screen they may not use is not shown.
     val mine = { screen: Screen? -> screen == null || state.screens == null || screen in state.screens }
-    // A real build has Inbox and Cockpit only with the server's: nobody signed in, nothing to show (never the stand-in).
-    val serverOnly = { place: Place -> !state.testBuild && (place == Place.INBOX && state.inbox == null || place == Place.COCKPIT && (state.cockpit == null || state.attendance == null)) }
+    // A real build has Inbox, Tasks and Cockpit only with the server's: nobody signed in, nothing to show (never the stand-in).
+    val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
@@ -358,7 +363,7 @@ fun AppFrame(
         if (firstRead) counts.remove(Place.INBOX)
         firstRead = false
         val ticket = inboxOrder.start()
-        val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }
+        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
         inboxOrder.answer(ticket, items?.size?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
@@ -453,10 +458,14 @@ fun AppFrame(
                     state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads, figures = state.cockpit)
                     else -> TestParts.Today(open = leads, onOpen = onLead)
                 }
-                Place.TASKS -> MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
+                Place.TASKS -> {
+                    val server = state.tasks
+                    if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it })
+                    else MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
+                }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, count = inboxOrder,
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null)
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }

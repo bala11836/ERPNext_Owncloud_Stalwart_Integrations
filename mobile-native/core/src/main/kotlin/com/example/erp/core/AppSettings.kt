@@ -77,6 +77,21 @@ package com.example.erp.core
  * | B23 | failed_checks_mark_by_hand       | 5                  | 3           | 1, 5            | 0, 6          | "5"        |
  * | B57 | hand_marks_before_reregistration | 3                  | 4           | 3, 5            | 2, 6          | "3"        |
  * | B54 | hand_mark_review_percent         | 10                 | 12          | 5, 15           | 4, 16         | "10"       |
+ * | B58 | location_max_age_minutes         | 5                  | 3           | 1, 30           | 0, 31         | "5"        |
+ * | B59 | photo_max_side_px                | 1280               | 1024        | 640, 1920       | 639, 1921     | "1280"     |
+ * | B60 | key_unused_days                  | 7                  | 14          | 1, 90           | 0 → 1, 91 → 90 | "7"       |
+ * | B61 | auto_check_out_hours             | 12                 | 10          | 1, 24           | 0, 25         | "12"       |
+ * | B62 | trace_visible_to                 | admin              | all         | " all "         | everyone      | 1          |
+ * | B63 | date_format                      | d MMM yyyy         | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
+ * | B64 | time_format                      | 24h                | 12h         | " 12h "         | 12             | 24        |
+ *
+ * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
+ * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
+ * `mail_company_domains`, left out while empty. The face decimals (`match_line`, `match_margin`, `resembles_floor`)
+ * and the server-only numbers are not read here (P4). `location_max_age_minutes`: a fresh place before every capture;
+ * `photo_max_side_px`: every photo's long side; `key_unused_days`: sign in again after that long unused (owner-only;
+ * a number outside 1 to 90 is the nearest limit); `date_format`, `time_format`: `Format`; `auto_check_out_hours` and
+ * `trace_visible_to` are the server's, shown only.
  *
  * The face rows are the server's own names (P155; sir, #225, 1 December 2026; API.md "What every answer to a phone
  * carries"): they come in the face download's `limits`, not in `bootstrap.settings`, and are read with this same
@@ -86,11 +101,6 @@ package com.example.erp.core
  * window. `hand_mark_review_percent` is counted by the server (a week's marks are not on the phone). The older keys
  * `face_pick_limit`, `face_watch_percent`, `face_stop_days` and `face_wipe_days` are gone; the face check of one's
  * own check-in is per site (`check_in_sites[].own_face_required`), not a setting.
- *
- * The server's table (custom_hr README, "Phone app settings", at 1dd261c8) also sends `auto_check_out_hours`,
- * `location_max_age_minutes`, `photo_max_side_px`, `key_unused_days`, `trace_visible_to`, `date_format` and
- * `time_format`. The app does not read them yet (P4: ignored, no problem; cleanup 2.61): the server enforces the
- * first two and `trace_visible_to` itself.
  *
  * Not settings, because the server decides them and refuses anything else: a new task always has a due date, today
  * or later (owner, 30 November 2026; #169 `check_due_for_new`), and only managers make a task from a chat message
@@ -252,6 +262,13 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val failedChecksMarkByHand: Int get() = this[FAILED_CHECKS_MARK_BY_HAND]
     val handMarksBeforeReregistration: Int get() = this[HAND_MARKS_BEFORE_REREGISTRATION]
     val handMarkReviewPercent: Int get() = this[HAND_MARK_REVIEW_PERCENT]
+    val locationMaxAgeMinutes: Int get() = this[LOCATION_MAX_AGE_MINUTES]
+    val photoMaxSidePx: Int get() = this[PHOTO_MAX_SIDE_PX]
+    val keyUnusedDays: Int get() = this[KEY_UNUSED_DAYS]
+    val autoCheckOutHours: Int get() = this[AUTO_CHECK_OUT_HOURS]
+    val traceVisibleTo: String get() = this[TRACE_VISIBLE_TO]
+    val dateFormat: String get() = this[DATE_FORMAT]
+    val timeFormat: String get() = this[TIME_FORMAT]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -298,6 +315,16 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val HAND_MARKS_BEFORE_REREGISTRATION = Whole("hand_marks_before_reregistration", "B57", "Hand marks of one worker in a rolling 7 days that open re-registration", 3, 3, 5, "hand marks")
         val HAND_MARK_REVIEW_PERCENT = Whole("hand_mark_review_percent", "B54", "A supervisor whose hand marks pass this share of a week's marks goes on review (counted by the server)", 10, 5, 15, "percent")
 
+        // S1 (3da0443): the server's own table, names and ranges as it sends them.
+        val LOCATION_MAX_AGE_MINUTES = Whole("location_max_age_minutes", "B58", "A place may be this old at a check-in, check-out or mark", 5, 1, 30, "minutes")
+        val PHOTO_MAX_SIDE_PX = Whole("photo_max_side_px", "B59", "The longest side of a photo sent", 1280, 640, 1920, "px")
+        val KEY_UNUSED_DAYS = Whole("key_unused_days", "B60", "Sign in again after the app was not opened for", 7, 1, 90, "days", toNearestLimit = true)
+        val AUTO_CHECK_OUT_HOURS = Whole("auto_check_out_hours", "B61", "Automatic check-out after a check-in (the server's)", 12, 1, 24, "hours")
+        val TRACE_VISIBLE_TO = OneOf("trace_visible_to", "B62", "Who sees a task's history (the server's)", "admin", listOf("admin", "all"))
+        val DATE_FORMATS = listOf("d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
+        val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "d MMM yyyy", DATE_FORMATS)
+        val TIME_FORMAT = OneOf("time_format", "B64", "How times are written", "24h", listOf("24h", "12h"))
+
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
             CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
@@ -305,6 +332,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             MODULES, LOCK_AWAY_MINUTES, LOCK_MISSES, OFFLINE_LOCK_HOURS, REMIND_HOURS, LANGUAGE,
             TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT,
             PICKS_BEFORE_BLOCK, DAYS_WITHOUT_SYNC_STOP, FAILED_CHECKS_MARK_BY_HAND, HAND_MARKS_BEFORE_REREGISTRATION, HAND_MARK_REVIEW_PERCENT,
+            LOCATION_MAX_AGE_MINUTES, PHOTO_MAX_SIDE_PX, KEY_UNUSED_DAYS, AUTO_CHECK_OUT_HOURS, TRACE_VISIBLE_TO, DATE_FORMAT, TIME_FORMAT,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

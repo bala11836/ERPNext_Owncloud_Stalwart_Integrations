@@ -37,6 +37,16 @@ data class FrameFacts(
 )
 
 object PhotoCheck {
+    /**
+     * S2 (`photo_max_side_px`): the size a photo is sent at, its long side at most [maxSide] (never made larger). The
+     * server keeps at most 1280 px a side and refuses a photo over about 3 MB or 20 megapixels: within 640 to 1920 px
+     * a JPEG stays far below both.
+     */
+    fun fit(width: Int, height: Int, maxSide: Int): Pair<Int, Int> {
+        val scale = minOf(1.0, maxSide.toDouble() / maxOf(width, height, 1))
+        return if (scale >= 1.0) width to height else Math.round(width * scale).toInt() to Math.round(height * scale).toInt()
+    }
+
     const val SIZE_MIN = 0.10
     const val SIZE_MAX = 0.32
     const val OFF_X = 0.18

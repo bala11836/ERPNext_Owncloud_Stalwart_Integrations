@@ -66,7 +66,20 @@ import java.util.Base64
  * |     | `role_word(s)`, `latest_app_version`, `app_download_url`,  | "true"; the role line is "Name (Supervisor)", never the user ID;    | |
  * |     | `has_mailbox`, `mailboxes`, `settings`, `settings_version`)| yes/no settings arrive as "yes" and "no"                            | |
  * | S32 | `latest_app_version` newer than the app                    | one line "A newer version of the app is ready", the download page's | SignInTest s32; AccountTest s31 |
- * |     |                                                            | address as text; never opened; equal, older or not a version: none  | |
+ * |     |                                                            | address as text, only on the app's own server (https); never opened;| |
+ * |     |                                                            | equal, older, longer than 40 or not a version: no line              | |
+ * | S34 | the app not opened for `key_unused_days` (owner-only, 1 to  | signed out: the tokens go (as S13), the server is told (revoke,     | SignInTest s34; AccountTest s34 |
+ * |     | 90, 7 by default; S2 on #225)                              | alert address), "This app was not opened for too long ..."; within  | |
+ * |     |                                                            | the days: in. Measured by the time since boot within one start of   | |
+ * |     |                                                            | the phone; after a restart the phone's clock is a first check only: | |
+ * |     |                                                            | too long by it shows nothing kept (Busy) until the start answer     | |
+ * |     |                                                            | decides by the server's own time (offline, B46 shows nothing first);| |
+ * |     |                                                            | every start answer counts as a use; any ending of a sign-in clears  | |
+ * |     |                                                            | it, so signing in again: in                                         | |
+ * | B46 | no start answer for `offline_lock_hours` (1 to 24)         | nothing kept is shown: Busy, then "Try again" (the sign-in stays).  | AccountTest b46 |
+ * |     |                                                            | Same start: by the time since boot since the last answer; after a   | |
+ * |     |                                                            | restart the phone's clock only with automatic time on, not before   | |
+ * |     |                                                            | the last use and within the hours of the answer's server time       | |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -98,6 +111,8 @@ enum class SignInFailure(val sentence: String) {
     ENDED("The server ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
     WHO_UNKNOWN("You signed in, but the server could not be asked who you are, so nothing was kept on this phone."),
+    UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the server is reached. Connect, then try again."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
@@ -174,8 +189,14 @@ data class SignedIn(
     /** P141: the number of the settings in force (0 until the first is recorded); null when the server sent none. */
     val settingsVersion: Int? = null,
 ) {
-    /** "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID: it is a mail address. */
-    val label: String get() = roleWord?.let { "$employeeName ($it)" } ?: employeeName
+    /**
+     * "Name (Supervisor)" (P142), or the name alone when no word applies. Never the user ID, which is a mail address:
+     * a name that is the ID (the server's last fallback) or holds an "@" is "Signed in".
+     */
+    val label: String get() {
+        val name = employeeName.takeIf { it != user && '@' !in it } ?: "Signed in"
+        return roleWord?.let { "$name ($it)" } ?: name
+    }
 }
 
 /** What the server's `bootstrap` means for this app. */
@@ -192,6 +213,13 @@ sealed interface Start {
     /** The answer does not say who the person is (S30). */
     data object Unreadable : Start
 }
+
+/**
+ * S34: one use of the app: the server's own time in milliseconds (from its start answer's `server_now_utc`; null when
+ * there was none), the phone's clock, the time since the phone started, and which start of the phone it was (its boot
+ * count; -1: unknown).
+ */
+data class UseMark(val serverMs: Long?, val wallMs: Long, val sinceBootMs: Long, val boot: Int)
 
 /** What the phone does with what it holds when a sign-in names a person. */
 enum class Earlier { NOBODY, SAME_PERSON, DIFFERENT_PERSON }
@@ -234,7 +262,16 @@ object SignIn {
     // 296332beea50 (c27242c1): #218 without the face switch, a PM anywhere is one everywhere, G4, Q5 (1 Dec 2026).
     // 64089e43b406 (1dd261c8): P141-P143 (settings, role words, release, mailboxes), P157 (every write once), P150
     // (crash reports, Cockpit cards), the return path `/signed-in` (1 Dec 2026).
-    val KNOWN_CONTRACTS = setOf("c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8", "a6edef44805b", "64089e43b406")
+    // 812c91d84a95 (cf8dc20): P118 approvals, P144 pay privacy. 301c914b7eed (ead47fb, the test site since 2 Dec 2026):
+    // Poor GPS sites (not additive: no location only there), `captured_by_name`, HR confirmations once in `waiting`.
+    val KNOWN_CONTRACTS = setOf(
+        "c41365d957e6", "efcb14974f4d", "5d654d7d7377", "296332beea50", "f146733e58b8", "a6edef44805b", "64089e43b406", "812c91d84a95", "301c914b7eed",
+        // 3a83b2c49787 (3da0443): settings by their types, `may_ask_reregistration` on `team`, `seq` on alerts (additive).
+        // test/p82-signup (2 Dec 2026, all additive): 27366772fbf6 and 3fd8eddd9530 (the P82 sign-up before and after its
+        // alignment), 4fc7b8f3ddfa and 92d4d1534890 (S1-S6 joined with P82; the test site should report 92d4d1534890).
+        // 5ce39daadfb9 (p82/erp-signup) and defb6bc1b5de (test/p82-signup, the build the test site should report now).
+        "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890", "5ce39daadfb9", "defb6bc1b5de",
+    )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
 
@@ -353,11 +390,63 @@ object SignIn {
      * as text for the person to open in the phone's browser; the app never opens it by itself. An address that is not
      * https is not shown.
      */
-    fun updateNotice(appVersion: String, person: SignedIn): String? {
-        if (!newerRelease(appVersion, person.latestAppVersion)) return null
-        val address = person.appDownloadUrl?.trim()?.takeIf { it.startsWith("https://") && it.length <= 300 && it.none { c -> c <= ' ' } }
-        return "A newer version of the app is ready (${person.latestAppVersion?.trim()})." +
+    fun updateNotice(appVersion: String, person: SignedIn, server: String): String? {
+        val latest = person.latestAppVersion?.trim()?.takeIf { it.length <= 40 } ?: return null
+        if (!newerRelease(appVersion, latest)) return null
+        // Only an https address on the app's own server (second review of 04187cb), never another host.
+        fun authority(address: String): String? = try {
+            URI(address).takeIf { it.scheme == "https" && it.rawUserInfo == null }?.rawAuthority
+        } catch (e: java.net.URISyntaxException) {
+            null
+        }
+        val own = authority(server)
+        val address = person.appDownloadUrl?.trim()?.takeIf { url -> own != null && url.length <= 300 && url.none { c -> c <= ' ' } && authority(url) == own }
+        return "A newer version of the app is ready ($latest)." +
             (address?.let { " Download it in the phone's browser from $it" } ?: " Ask your admin where to download it.")
+    }
+
+    /** S34: the same start of the phone (the same known boot count, the time since boot not smaller). */
+    fun sameStart(last: UseMark, now: UseMark): Boolean = now.boot >= 0 && now.boot == last.boot && now.sinceBootMs >= last.sinceBootMs
+
+    /**
+     * S34: not used for more than [days] days since [last]. Within one start of the phone the time since boot tells
+     * it, whatever the clock did. After a restart: the server's own time when both uses have it (a start answer), else
+     * the phone's clock (offline). No stored offset and no ratchet (second review of b5014ac8). Never used yet: false.
+     * The phone's clock decides only offline, and offline nothing kept is shown past `offline_lock_hours` (1 to 24)
+     * after the last start answer ([LockRules.offlineDue], checked first): past them the person sees "Try again" until
+     * the server decides, so the phone's clock alone judges at most those hours.
+     */
+    fun unusedTooLong(last: UseMark?, now: UseMark, days: Int): Boolean {
+        if (last == null) return false
+        val limit = days * 86_400_000L
+        if (sameStart(last, now)) return now.sinceBootMs - last.sinceBootMs > limit
+        val before = last.serverMs
+        val after = now.serverMs
+        return if (before != null && after != null) after - before > limit else now.wallMs - last.wallMs > limit
+    }
+
+    /**
+     * S34: the use to keep after [now] passed the check. A start answer: its own server time. Within one start of the
+     * phone: the server time moved on by the time since boot (exact). After a restart without a start answer: only the
+     * phone's clock moves; the next start answer decides with the server's time.
+     */
+    fun afterUse(last: UseMark?, now: UseMark): UseMark = when {
+        now.serverMs != null || last == null -> now
+        sameStart(last, now) -> now.copy(serverMs = last.serverMs?.plus(now.sinceBootMs - last.sinceBootMs))
+        else -> last.copy(wallMs = now.wallMs)
+    }
+
+    /** The plausible server times (S5): anything outside is no time at all. */
+    private const val EARLIEST_MS = 1_577_836_800_000L // 2020-01-01
+    private const val LATEST_MS = 7_258_118_400_000L // 2200-01-01
+
+    /** S34: `bootstrap`'s `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when unreadable or implausible. */
+    fun serverTimeMs(serverNowUtc: String?): Long? = try {
+        serverNowUtc?.let { java.time.OffsetDateTime.parse(it.trim()).toInstant().toEpochMilli() }?.takeIf { it in EARLIEST_MS..LATEST_MS }
+    } catch (e: java.time.format.DateTimeParseException) {
+        null
+    } catch (e: ArithmeticException) {
+        null // a time too far out for milliseconds
     }
 
     /** `number.number.number` as three numbers; null for anything else. */

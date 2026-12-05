@@ -181,6 +181,9 @@ class SignInTest {
         assertFalse((SignIn.start(answer + ("contract" to "a6edef44805b"), "0.1.0", null) as Start.Go).newerServer)
         // #218 1dd261c8 (P141-P143, P150, P157, the return path `/signed-in`), 1 Dec 2026.
         assertFalse((SignIn.start(answer + ("contract" to "64089e43b406"), "0.1.0", null) as Start.Go).newerServer)
+        // cf8dc20 and ead47fb (the test site since 2 Dec 2026: Poor GPS sites, `captured_by_name`, HR once in `waiting`).
+        // 3da0443 (S1-S6) and test/p82-signup (the P82 sign-up, and the joined test build the test site runs).
+        for (known in listOf("812c91d84a95", "301c914b7eed", "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890", "5ce39daadfb9", "defb6bc1b5de")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)
@@ -306,6 +309,10 @@ class SignInTest {
         // No word applies (role_word null, role_words empty): the name alone; no Employee record: the full name.
         val plain = (SignIn.start(p142 + mapOf("role_word" to null, "role_words" to emptyList<String>(), "employee_name" to null), "0.1.0", null) as Start.Go).person
         assertEquals("User A", plain.label)
+        // The server's last fallback is the user ID: never on screen (second review of 04187cb).
+        val bare = (SignIn.start(p142 + mapOf("employee_name" to null, "full_name" to null), "0.1.0", null) as Start.Go).person
+        assertEquals("Signed in (Supervisor)", bare.label)
+        assertEquals("Signed in", bare.copy(roleWord = null, employeeName = "a@example.com").label)
         assertNull(plain.roleWord)
         // An older answer without these fields: the defaults, nothing guessed.
         val older = (SignIn.start(answer, "0.1.0", null) as Start.Go).person
@@ -315,20 +322,30 @@ class SignInTest {
         assertNull(older.settingsVersion)
     }
 
+    private val server = address("https", "erp.example.com")
+
     @Test
     fun s32ANewerReleaseIsOneLineWithTheAddressAsText() {
         val person = (SignIn.start(p142, "0.1.0", null) as Start.Go).person
-        assertEquals("A newer version of the app is ready (0.2.0). Download it in the phone's browser from $download", SignIn.updateNotice("0.1.0", person))
+        fun updateNotice(have: String, who: SignedIn) = SignIn.updateNotice(have, who, server)
+        // Only the app's own server's address (second review of 04187cb), and a version of at most 40 characters.
+        val ask = "A newer version of the app is ready (0.2.0). Ask your admin where to download it."
+        assertEquals(ask, updateNotice("0.1.0", person.copy(appDownloadUrl = address("https", "other.example.com/app-download"))))
+        assertEquals(ask, updateNotice("0.1.0", person.copy(appDownloadUrl = address("https", "erp.example.com.other.example/app-download"))))
+        assertEquals(ask, updateNotice("0.1.0", person.copy(appDownloadUrl = address("https", "x@erp.example.com/app-download"))))
+        assertEquals(ask, SignIn.updateNotice("0.1.0", person, address("http", "erp.example.com")))
+        assertNull(updateNotice("0.1.0", person.copy(latestAppVersion = "0.2.0+" + "a".repeat(40))))
+        assertEquals("A newer version of the app is ready (0.2.0). Download it in the phone's browser from $download", updateNotice("0.1.0", person))
         // The same, an older or a build-marked release, or none: no line.
-        for (have in listOf("0.2.0", "0.2.1", "1.0.0", "0.2.0+ab12cd")) assertNull(have, SignIn.updateNotice(have, person))
-        assertNull(SignIn.updateNotice("0.1.0", person.copy(latestAppVersion = null)))
-        assertNull("not a version", SignIn.updateNotice("0.1.0", person.copy(latestAppVersion = "latest")))
+        for (have in listOf("0.2.0", "0.2.1", "1.0.0", "0.2.0+ab12cd")) assertNull(have, updateNotice(have, person))
+        assertNull(updateNotice("0.1.0", person.copy(latestAppVersion = null)))
+        assertNull("not a version", updateNotice("0.1.0", person.copy(latestAppVersion = "latest")))
         assertTrue(SignIn.newerRelease("0.1.9", "0.2.0+4f2a"))
         assertTrue(SignIn.newerRelease("0.1.0-debug", "0.1.1"))
         assertFalse("an app version that cannot be read nags nobody", SignIn.newerRelease("dev", "0.2.0"))
         // An address that is not https is never shown: the person is told to ask.
-        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", SignIn.updateNotice("0.1.0", person.copy(appDownloadUrl = address("http", "erp.example.com/app-download"))))
-        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", SignIn.updateNotice("0.1.0", person.copy(appDownloadUrl = null)))
+        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", updateNotice("0.1.0", person.copy(appDownloadUrl = address("http", "erp.example.com/app-download"))))
+        assertEquals("A newer version of the app is ready (0.2.0). Ask your admin where to download it.", updateNotice("0.1.0", person.copy(appDownloadUrl = null)))
     }
 
     @Test
@@ -373,5 +390,49 @@ class SignInTest {
             assertTrue(failure.name, failure.sentence.length in 20..260 && failure.sentence.endsWith("."))
             assertFalse(failure.name, Regex("\\d{3}|state|token|OAuth|PKCE", RegexOption.IGNORE_CASE).containsMatchIn(failure.sentence))
         }
+    }
+
+    /** S34 (`key_unused_days`): the time since boot within one start; after a restart the server's own time, else the phone's clock. */
+    @Test
+    fun s34TheAppUnusedForTooLongSignsInAgain() {
+        val day = 86_400_000L
+        val t0 = 1_800_000_000_000L
+        fun at(server: Long?, wall: Long, sinceBoot: Long, boot: Int) = UseMark(server, wall, sinceBoot, boot)
+        assertFalse("never used yet", SignIn.unusedTooLong(null, at(t0, 0, 0, 1), 7))
+        // One start of the phone: the time since boot decides, whatever the clock did.
+        assertFalse("the clock corrected forward, 1 minute later", SignIn.unusedTooLong(at(t0, 0, 1000, 4), at(null, 10 * day, 1000 + 60_000, 4), 7))
+        assertTrue("the clock set back, 8 days later", SignIn.unusedTooLong(at(t0, 10 * day, 1000, 4), at(null, 0, 1000 + 8 * day, 4), 7))
+        assertFalse(SignIn.unusedTooLong(at(t0, 0, 0, 4), at(null, 0, 7 * day, 4), 7))
+        assertTrue(SignIn.unusedTooLong(at(t0, 0, 0, 4), at(null, 0, 7 * day + 1, 4), 7))
+        // A restart: the server's own time when both have it, whatever the phone's clock says (SF2, SF3).
+        assertFalse("an honest restart with the clock corrected 5 days", SignIn.unusedTooLong(at(t0, 0, 9 * day, 4), at(t0 + 3_600_000, 5 * day, 1000, 5), 7))
+        assertTrue("8 days on the server's clock, the phone's set back", SignIn.unusedTooLong(at(t0, 10 * day, 9 * day, 4), at(t0 + 8 * day, 0, 1000, 5), 7))
+        // A restart without the server's time (offline): the phone's clock.
+        assertTrue(SignIn.unusedTooLong(at(t0, 0, 9 * day, 4), at(null, 7 * day + 1, 1000, 5), 7))
+        assertFalse(SignIn.unusedTooLong(at(t0, 0, 9 * day, 4), at(null, 2 * day, 1000, 5), 7))
+        assertFalse("the boot count unknown: never the same start", SignIn.sameStart(at(t0, 0, 0, -1), at(null, 0, 10, -1)))
+        assertTrue(SignInFailure.UNUSED.sentence.endsWith("Sign in again."))
+    }
+
+    /** S34: what is kept after a use; no ratchet (the server's own time, or moved on exactly by the time since boot). */
+    @Test
+    fun s34WhatIsKeptAfterAUse() {
+        val t0 = 1_800_000_000_000L
+        val last = UseMark(t0, 100, 1000, 4)
+        assertEquals("a start answer: its own time", UseMark(t0 - 5_000, 50, 2000, 4), SignIn.afterUse(last, UseMark(t0 - 5_000, 50, 2000, 4)))
+        assertEquals("one start: moved on by the time since boot", UseMark(t0 + 1000, 9_999, 2000, 4), SignIn.afterUse(last, UseMark(null, 9_999, 2000, 4)))
+        assertEquals("after a restart, offline: only the phone's clock", UseMark(t0, 9_999, 1000, 4), SignIn.afterUse(last, UseMark(null, 9_999, 5, 5)))
+        assertEquals(UseMark(null, 7, 7, 7), SignIn.afterUse(null, UseMark(null, 7, 7, 7)))
+    }
+
+    /** S34, S5: `server_now_utc` read as the server sends it (handshake.clock); unreadable or implausible: no time. */
+    @Test
+    fun s34TheServersOwnTime() {
+        assertEquals(1_764_559_800_000L, SignIn.serverTimeMs("2025-12-01T03:30:00+00:00"))
+        assertEquals(1_764_559_800_000L, SignIn.serverTimeMs("2025-12-01T09:00:00+05:30"))
+        assertNull(SignIn.serverTimeMs("yesterday"))
+        assertNull(SignIn.serverTimeMs(null))
+        assertNull("implausible: before 2020", SignIn.serverTimeMs("1970-01-01T00:00:00+00:00"))
+        assertNull("implausible: far ahead", SignIn.serverTimeMs("+999999999-12-31T23:59:59+00:00"))
     }
 }

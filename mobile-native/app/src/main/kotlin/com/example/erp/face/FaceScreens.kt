@@ -82,9 +82,6 @@ import com.example.erp.app.TopBar
 import com.example.erp.app.buzzNo
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /*
  * The face trial's screens, copied from its `MainActivity` (MD, 1 Dec 2026: "exactly like the face trial"). Changed
@@ -376,4 +373,5 @@ internal fun resultGood(title: String): Boolean =
     title.startsWith("Recognised") || title.startsWith("Registration complete") ||
         ((title.startsWith("Registration of ") || title.startsWith("Re-registration of ")) && title.endsWith(" sent to the PM for approval."))
 
-private fun clock(t: Long): String = SimpleDateFormat("d MMM HH:mm", Locale.UK).format(Date(t))
+// The app's date and time formats (S2: `date_format`, `time_format`).
+private fun clock(t: Long): String = com.example.erp.core.Format.dayTime(java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(t), java.time.ZoneId.systemDefault()))

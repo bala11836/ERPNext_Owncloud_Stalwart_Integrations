@@ -94,7 +94,7 @@ private fun facts(day: Day, now: LocalDateTime): TodayFacts {
         Day.NEW_PERSON -> TodayFacts(setUp = false)
         Day.HOLIDAY -> supervisor.copy(holiday = true, returned = 0, chatUnread = 0)
         Day.OFFLINE -> supervisor.copy(online = false, waitingToSend = 3, asOf = now.minusMinutes(18), offlineHoursLeft = 3)
-        Day.FAILED -> manager.copy(failed = listOf(Source.PURCHASES, Source.LEAVE), keyUnusedDays = 5)
+        Day.FAILED -> manager.copy(failed = listOf(Source.PURCHASES, Source.LEAVE))
         Day.QUIET -> TodayFacts(attendance = null, clockOffMinutes = -12)
     }
 }

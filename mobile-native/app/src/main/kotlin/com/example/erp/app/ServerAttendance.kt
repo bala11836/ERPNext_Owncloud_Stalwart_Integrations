@@ -137,7 +137,7 @@ class ServerAttendance(
         val args = unanswered[key]?.args?.takeIf { it["reason"] == reason.trim() }
             ?: FaceRegistration.reregistrationArgs(employee, reason, UUID.randomUUID().toString()) ?: return "Say why in 10 to 300 characters."
         return when (val answer = saveFace(FaceRegistration.REREGISTRATION, args)) {
-            is Enrolled.Done -> { unanswered.remove(key); FaceRegistration.REREGISTRATION_ASKED }
+            is Enrolled.Done -> { unanswered.remove(key); if (answer.otherTeam) FaceRegistration.REREGISTRATION_ASKED_OTHER_TEAM else FaceRegistration.REREGISTRATION_ASKED }
             is Enrolled.Refused -> { unanswered.remove(key); answer.sentence }
             is Enrolled.TryAgain -> { unanswered[key] = Unanswered(FaceRegistration.REREGISTRATION, employee, args); answer.sentence }
         }

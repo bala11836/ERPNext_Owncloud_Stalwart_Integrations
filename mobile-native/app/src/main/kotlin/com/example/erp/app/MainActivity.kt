@@ -74,6 +74,8 @@ class MainActivity : FragmentActivity() {
     private val serverHr by lazy { ServerHr(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
     private val serverCockpit by lazy { ServerCockpit(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
+    /** Tasks through the signed-in connection; offered only while someone is signed in. */
+    private val serverTasks by lazy { ServerTasks(account.reader, account.transport, account.tracer) }
     private val tracer by lazy { account.tracer }
     private var door by mutableStateOf<Door>(Door.Out())
 
@@ -385,7 +387,7 @@ class MainActivity : FragmentActivity() {
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
                         // "Name (Supervisor)" (P142): never the user ID, which is a mail address (handbook 7).
                         signedIn = (now as? Door.In)?.let { "${it.person.label}, on ${account.config.host}" },
-                        updateNotice = (now as? Door.In)?.let { SignIn.updateNotice(BuildConfig.VERSION_NAME, it.person) },
+                        updateNotice = (now as? Door.In)?.let { SignIn.updateNotice(BuildConfig.VERSION_NAME, it.person, account.config.server) },
                         // What this person may be shown (piece 2): the server's facts, the face files, the modules.
                         screens = (now as? Door.In)?.let { Access.screens(it.facts, com.example.erp.face.FaceKit.available(this), SettingsInUse.now.modules.toSet()) },
                         attendance = if (now is Door.In) serverAttendance else null,
@@ -394,10 +396,8 @@ class MainActivity : FragmentActivity() {
                         cockpit = if (now is Door.In) serverCockpit else null,
                         // P173: HR and the admin decide away-day incidents; the server refuses anyone else.
                         presence = if ((now as? Door.In)?.facts?.let { it.hr || it.manager } == true) serverPresence else null,
+                        tasks = (now as? Door.In)?.let { serverTasks to it.person.user },
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
-                        // P159: whom the approval screen names confirms (the HR Head by default, or the PM); the server
-                        // refuses anyone else, and that list is then empty (ServerInbox.hrConfirmations).
-                        hrConfirms = (now as? Door.In)?.facts?.let { it.hr || it.hrHead || it.approves } == true,
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),
@@ -460,6 +460,7 @@ class MainActivity : FragmentActivity() {
                 canSignIn = account.config.ready,
                 server = account.config.host,
                 standIn = standIn,
+                checking = account.user != null && PhoneLock.hasKey(this),
             ),
             WelcomeActions(
                 // The three request buttons belong to screens the rule cannot choose before the server has access requests.

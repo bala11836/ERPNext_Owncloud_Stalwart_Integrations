@@ -16,7 +16,7 @@ a test build without a server address runs against stand-ins.
   `team`, `my_records`, `entry`), saves as POST with their request IDs, refusals by their `code`. The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
   the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, only when the
-  frame is good, in memory only, at most 1280 px, never a file). **Not yet:** an entry's
+  frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** an entry's
   photo on the team's entry page (`entry_photo` is an image download the connection does not read), face
   attendance, working without a connection. Re-registration is asked from My team by the worker's own supervisor
   only (the team row's `supervisor`): an engineer cannot ask it there until the server gives a per-row flag.
@@ -56,7 +56,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   for every phone's icon shape and for themed icons; Android 12 and newer show it on the page colour while the
   app starts (Android 9 to 11 show the plain page colour). A frame that shows a bottom bar on phones and a side rail on tablets with the
   owner's five places of 29 November 2026 (Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit; More and,
-  while someone is signed in, Inbox and Cockpit are finished (a real build then opens on Cockpit), the others are in test builds
+  while someone is signed in, Tasks, Inbox and Cockpit are finished (a real build then opens on Cockpit), the others are in test builds
   only, against stand-ins, and a real build shows no made-up number on the bar). More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
   This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
@@ -113,6 +113,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
   test builds have "Try the connection" on Data trace, which makes one real call and shows where it stopped.
 
+- **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
+  location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
+  on location to check in." (or out), and so does `location_needed`. There, a check-in without a location always takes
+  the selfie with the live face check of oneself (`no_location_face_required`). Who marked an entry is
+  `captured_by_name`, never an ID. An HR confirmation is listed once, from `waiting` (reason `hr_confirm`), with its
+  `hr_confirmations` row attached by name. Re-registration is offered where the server's `team` row says
+  `may_ask_reregistration` (contract 3a83b2c49787); a row without it offers it only to the worker's own supervisor or
+  another team of the worker's department (then "The project manager is told").
+
+- **Contract 3a83b2c49787** (#218 `3da0443`): settings read by API.md's table; a place older than
+  `location_max_age_minutes` is read again before every own check-in, check-out and team mark (also after the selfie);
+  every photo's long side at most `photo_max_side_px`; dates and times in the server's `date_format` and `time_format`
+  (an ISO date keeps its year); after `key_unused_days` without an opening the person signs in again (counted by the
+  time since the phone started; after a restart by the server's own time at the start answer, nothing kept shown until
+  then if the phone's clock says too long; the server is told as at a sign-out). Without
+  a start answer for `offline_lock_hours` nothing kept is shown ("Try again"; `LockRules.offlineDue`).
+
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own
   frames only, never a message; the app's version and build, the Android level, the maker and model. The next start
@@ -166,19 +183,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
   the signal and for "manager"); nothing is sent or stored.
 
-- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`), the owner's team tasks (P121, draft #169): Mine (overdue,
-  today, this week, later, to confirm, given by me) and Team (for supervisors and above, overdue first); a task's
-  page with its state, people, what finishing needs and its history; only the actions the server's `can` list
-  offers, each with what it does and whether it can be taken back, a reason or note where needed, signed with the
-  fingerprint; a new task, always with a due date, today or later (the server's rule, `date_needed`), sent with a
-  request ID that a retry repeats (after a lost answer the page says the task may already have been added and to
-  look in Mine first); the result page, including "changed since you opened it". The rules follow #169's
-  `rules.py` row by row (73 path-table rows, one test each). **Not live:** the screens run against a stand-in
-  (`TasksPreview.kt`, test builds only). The task calls are on main: names next to the people, `finished()` and a
-  `photo` as proof on `act` (#198), and `request_id` on `add` and `act` (#202: the same ID again after a call that
-  was carried out answers its first answer; a refused call keeps nothing; the same ID with other content is refused).
-  Connecting the screens to them is the next piece; until then the app sends no `request_id` on `act` and keeps
-  its careful words after a lost answer.
+- **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
+  which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
+  supervisors and above, overdue first); a task's page read from `task` with its state, people, what finishing needs
+  and its history (or "The history of this task is not shown to you." where the server hides it); only the actions
+  the server's `can` list offers, each with what it does, a reason or note where needed, signed with the fingerprint
+  (small steps on one's own task only when B50 says so); a new task, always with a due date, today or later. **Live
+  in a real build** while someone is signed in: `mine`, `board` and `people` are read whole or not at all (a damaged
+  answer is "could not be read", never an empty list); `act` and `add` go through the Saver with one request ID each
+  (argument and `X-Request-ID`), kept in memory for Try again after a lost answer, a server failure or `in_progress`,
+  so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
+  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R87.
+  **Not yet:** a photo as proof (finished on the web), the list of finished tasks. Test builds without a server keep
+  the stand-in (`TasksPreview.kt`).
 
 - **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
   refusals (dates, half day, holidays, overlap with my own requests, balance, reason length), my requests and
@@ -418,7 +435,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (489), Android lint with warnings as errors, the app's screen, connection and sign-in tests (488) and a
+runs the rules module's unit tests (525), Android lint with warnings as errors, the app's screen, connection and sign-in tests (534) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

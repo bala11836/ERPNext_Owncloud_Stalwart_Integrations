@@ -75,14 +75,16 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     }
 
     /**
-     * The list Inbox shows (H1, H5): the waiting rows and, for HR or the admin ([hrConfirms]), HR's; null when the
-     * waiting rows could not be read. The second value: HR's rows could not be read while the rest could. The bar's
-     * number is this list's size (walk R2).
+     * The list Inbox shows (H1, H5): the waiting rows; null when they could not be read. H1 (4.5, ead47fb): `waiting`
+     * lists each day for HR once (reason `hr_confirm`), and `hr_confirmations` only gives those items their row (never
+     * a second listing), for whoever the server gave such an item (Q2: no guess of who confirms). The second value: HR's rows could not be read while the
+     * rest could. The bar's number is this list's size (walk R2).
      */
-    fun list(hrConfirms: Boolean): Pair<List<WaitingItem>?, Boolean> {
+    fun list(): Pair<List<WaitingItem>?, Boolean> {
         val items = waiting()
-        val hr = if (items != null && hrConfirms) hrConfirmations() else emptyList()
-        return items?.let { it + hr.orEmpty() } to (items != null && hr == null)
+        // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
+        val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
 
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
@@ -135,8 +137,6 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
     onOpenItem: ((WaitingItem) -> Boolean)? = null, now: () -> LocalDateTime = LocalDateTime::now,
-    /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
-    hrConfirms: Boolean = false,
     /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
     count: ReadOrder? = null,
     /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
@@ -160,7 +160,7 @@ fun ServerInboxScreen(
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
         val ticket = count?.start()
-        val (items, failed) = withContext(Dispatchers.IO) { server.list(hrConfirms) }
+        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
         hrFailed = failed
         list = items
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.

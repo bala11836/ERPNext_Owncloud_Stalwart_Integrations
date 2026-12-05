@@ -94,6 +94,7 @@ class RequestsTest {
         // A missing or too small number from the server keeps an item no longer than the server's lowest, 90 days.
         assertEquals(90, status("received" to "true", "state" to "done")!!.keepDays)
         assertEquals(90, status("received" to "true", "state" to "done", "keep_days" to "7")!!.keepDays)
+        assertEquals("never over the server's highest", 365, status("received" to "true", "state" to "done", "keep_days" to "100000")!!.keepDays)
     }
 
     @Test

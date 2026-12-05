@@ -1406,7 +1406,6 @@ class ScreensTest {
         // A failed check is named and never hidden behind "nothing waiting"; "Try again" leads somewhere.
         day(Day.FAILED)
         shown("Could not check: purchases, leave.")
-        shown("You have not opened the app for 5 days.")
         absent("Up to date.")
         absent("Nothing is waiting")
         tap("Try again") // the same day again, now with every check answered
@@ -1462,7 +1461,8 @@ class ScreensTest {
         // The stand-in server sent the mail domains; everything else is the default.
         shown("Now: example.com. From: server.")
         shown("Now: 3 minutes. From: default.")
-        shown("Now: 12 hours. From: default.")
+        // B46 (offline lock) and B61 (`auto_check_out_hours`) both read "12 hours" by default.
+        assertEquals(2, compose.onAllNodesWithText("Now: 12 hours. From: default.", substring = true).fetchSemanticsNodes().size)
         // One-to-one chats on: Chat offers a new chat with a colleague.
         tap(AppSettings.CHAT_ONE_TO_ONE.title)
         shown("B36. Now: yes. From: changed on this phone (test build).")

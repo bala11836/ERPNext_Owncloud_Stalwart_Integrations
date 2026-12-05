@@ -211,7 +211,7 @@ class MobileNativeTests(unittest.TestCase):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Tasks is real with the server's part (MD 2 Dec); its stand-in stays in test builds only (TestParts).
         self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, module = "tasks"(, screen = Screen\.\w+)?\)')
-        self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_person, Group\.WORK, module = "hr"(, screen = Screen\.\w+)?\)')
+        self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_receipt, Group\.WORK, module = "hr"(, screen = Screen\.\w+)?\)')
         self.assertRegex(frame, r'SETTINGS\("Settings preview", "[^"]+", R\.drawable\.ic_display, Group\.TEST, testOnly = true\)')
         # The stand-ins keep everything in memory: no storage, no network, no safe.
         for name in ('TasksPreview.kt', 'SettingsPreview.kt'):

@@ -112,8 +112,8 @@ private fun type(outdoor: Boolean): Typography {
 }
 
 /**
- * Cockpit's own sizes, as its design has them: a title is 17 and a headline 26 (two more outdoors, as everywhere). Tasks
- * takes them too; the other screens keep the theme's 19 and 30 until they are redrawn to the design too.
+ * The design's own sizes: a title is 17 and a headline 24 (two more outdoors, as everywhere). Cockpit, Tasks, Inbox and
+ * More take them; the other screens keep the theme's 19 and 30 until they are redrawn to the design too.
  */
 @Composable
 fun CockpitType(content: @Composable () -> Unit) {
@@ -122,7 +122,7 @@ fun CockpitType(content: @Composable () -> Unit) {
     MaterialTheme(
         typography = type.copy(
             titleMedium = type.titleMedium.copy(fontSize = (17 + more).sp, lineHeight = (23 + more).sp),
-            headlineMedium = type.headlineMedium.copy(fontSize = (26 + more).sp, lineHeight = (31 + more).sp),
+            headlineMedium = type.headlineMedium.copy(fontSize = (24 + more).sp, lineHeight = (30 + more).sp, letterSpacing = (-0.02).em),
         ),
         content = content,
     )

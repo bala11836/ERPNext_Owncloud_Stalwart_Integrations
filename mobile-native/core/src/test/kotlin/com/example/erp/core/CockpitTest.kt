@@ -109,9 +109,14 @@ class CockpitTest {
     }
 
     @Test
-    fun k7ZerosAreOneQuietLine() {
-        assertNull(Cockpit.zeroLine(emptyList()))
-        assertEquals("Nothing waiting for the engineer.", Cockpit.zeroLine(listOf("Attendance waiting for the engineer")))
-        assertEquals("Nothing waiting. Incidents open: 0.", Cockpit.zeroLine(listOf("Leave applications waiting", "Incidents open")))
+    fun k7TheEngineersCardIsToldByTheServersFields() {
+        val engineer = card("Anything", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "=", "Pending Verification", false)))
+        assertTrue(Cockpit.withEngineer(one(engineer)!!.cards.single()))
+        // Not by the label, not by another field, operator, state or document type.
+        assertFalse(Cockpit.withEngineer(one(card("Attendance waiting for the engineer", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "=", "Submitted", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "status", "=", "Pending Verification", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "!=", "Pending Verification", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Leave Application", listOf(listOf("Leave Application", "state", "=", "Pending Verification", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Field Attendance Entry", emptyList()))!!.cards.single()))
     }
 }

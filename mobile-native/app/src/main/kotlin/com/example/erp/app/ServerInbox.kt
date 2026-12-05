@@ -133,7 +133,7 @@ internal object InboxIds {
 }
 
 @Composable
-private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
+private fun InboxPage(content: @Composable ColumnScope.() -> Unit) = CockpitType {
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
@@ -254,7 +254,7 @@ fun ServerInboxScreen(
     }
     InboxPage {
         Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-        Text("Waiting for me", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        SectionHeader("Waiting for me", bucket = true)
         note?.let { Notice(StatusKind.INFO, it) }
         if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
         val items = list
@@ -265,14 +265,20 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (Approvals.lead(row.doctype) == Lead.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
+            else -> for (row in items) {
+              val heading = Approvals.heading(row, presenceTool = onPresence != null)
+              // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
+              val back = heading == Approvals.RETURNED_HEADING
+              RowCard(if (back) R.drawable.ic_return else R.drawable.ic_inbox, heading, other.line(row, now()) ?: Approvals.rowLine(row, now()), pill = if (back) StatusKind.WARN to "Needs fix" else null, warn = back, chevron = true, minHeight = 84.dp, onClick = { note = null; if (Approvals.lead(row.doctype) == Lead.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
+            }
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
             MainButton("Try again", { loaded = false; version++ })
         }
         if (loaded && items != null) OtherListNote(items, other)
-        if (loaded && items != null) OutlineButton("Read it again", { version++ })
+        // "No other requests" only when the whole list is known to be as shown: read now, with HR's part.
+        if (loaded && items != null) ReadAgain("No other requests need you right now.".takeIf { items.isNotEmpty() && !stale && !hrFailed }, { version++ })
     }
 }
 

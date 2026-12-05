@@ -235,6 +235,18 @@ class ServerInboxTest {
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
+    /** The delta of 5 Dec: what came back carries "Needs fix" with its mark; the calm foot says nothing else waits, and reads again. */
+    @Test
+    fun aReturnedRowSaysNeedsFixAndTheFootReadsAgain() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row("55555555555555555555555555555555", "returned", Approvals.ATTENDANCE, "FAE-5", "attendance") + "]"))
+        show()
+        waitFor(Approvals.RETURNED_HEADING)
+        shown("Needs fix")
+        shown("No other requests need you right now.")
+        val again = compose.onNode(hasText("Read it again") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$again", again.height >= 48 * compose.density.density - 1 && again.width >= 180 * compose.density.density - 1)
+    }
+
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()

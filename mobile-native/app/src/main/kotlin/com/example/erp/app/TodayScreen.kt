@@ -13,6 +13,8 @@ import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.res.painterResource
@@ -118,6 +120,7 @@ fun TodayScreen(
     val hero = Today.vault(facts, now, open)
     val cards = all.filter { it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED }
     val (first, others) = cards.partition { it.kind == CardKind.MY_ATTENDANCE || it.kind == CardKind.MY_TEAM }
+    val (own, crew) = first.partition { it.kind == CardKind.MY_ATTENDANCE }
     val tasksOpen = Lead.TASKS in open
     val taskRows = facts.tasks?.takeIf { tasksOpen }?.let(Today::taskRows)
     val tasksUnread = tasksOpen && Source.TASKS in facts.failed
@@ -132,9 +135,10 @@ fun TodayScreen(
                 chips = hero.chips.map { it.label to { onOpen(it.lead) } },
             )
         }
-        if (first.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (card in first) TodayCard(card, onOpen, open, facts) }
+        for (card in own) TodayCard(card, onOpen, open, facts)
     }
     val below = @Composable {
+        for (card in crew) TodayCard(card, onOpen, open, facts)
         if (taskRows != null || tasksUnread) TasksCard(taskRows, count = facts.tasks?.takeIf { taskRows != null }?.count, online = facts.online) { onOpen(Lead.TASKS) }
         if (others.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { for (card in others) TodayCard(card, onOpen, open, facts) }
     }
@@ -149,7 +153,7 @@ fun TodayScreen(
                     val tall = Modifier.heightIn(min = 36.dp)
                     if (facts.online) Pill(StatusKind.OK, "Online", tall) else Pill(StatusKind.NONE, "Offline", tall)
                     val (tone, line) = Today.status(facts, now)
-                    Status(kind(tone), line, style = MaterialTheme.typography.bodyMedium)
+                    Status(kind(tone), line, style = MaterialTheme.typography.bodyMedium, weight = FontWeight.Medium)
                 }
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
@@ -157,16 +161,23 @@ fun TodayScreen(
                 // "Nothing is waiting" also counts the vault's cards and the tasks: never over something that waits.
                 if (all.isEmpty() && taskRows.isNullOrEmpty() && figuresQuiet) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
             }
+            // The cards of the page are 12 apart (the design's gap). A tablet (the design's split): the green card and the
+            // person's own day at the left (45%), the crew, the tasks and the figures at the right (55%).
             if (wide) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Look.Gap)) {
-                    Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(Look.Section)) { top() }
-                    Column(Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(Look.Section)) { below() }
+                    Column(Modifier.weight(0.45f), verticalArrangement = Arrangement.spacedBy(12.dp)) { top() }
+                    Column(Modifier.weight(0.55f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        below()
+                        figures?.invoke()
+                    }
                 }
             } else {
-                top()
-                below()
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    top()
+                    below()
+                }
+                if (figures != null) Column(Modifier.widthIn(max = 640.dp)) { figures() }
             }
-            if (figures != null) Column(Modifier.widthIn(max = 640.dp)) { figures() }
         }
     }
 }
@@ -199,15 +210,13 @@ fun unbrokenDate(day: java.time.LocalDate): String = Format.date(day).replace(' 
 private fun CockpitHeader(who: String?, now: LocalDateTime, person: String?, onAccount: (() -> Unit)?) {
     var computer by remember { mutableStateOf(false) }
     if (computer) ComputerNotice { computer = false }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // From a large font size on, the date does not fit whole beside the buttons: the line takes the page's width, over the row.
+    val lineOver = LocalDensity.current.fontScale > 1.3f
+    if (lineOver) SiteAndDate(who, unbrokenDate(now.toLocalDate()))
+    Row(Modifier.fillMaxWidth().padding(top = if (lineOver) 0.dp else 8.dp).heightIn(min = 64.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            // One line, read out as one: the site gives way first, the date is whole or not there.
-            Row(Modifier.semantics(mergeDescendants = true) { }, verticalAlignment = Alignment.CenterVertically) {
-                val small = MaterialTheme.typography.labelMedium
-                if (who != null) Text(who, Modifier.weight(1f, fill = false), style = small, color = Look.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text((if (who != null) " · " else "") + unbrokenDate(now.toLocalDate()), style = small, color = Look.Muted, maxLines = 1, softWrap = false)
-            }
-            val title = MaterialTheme.typography.headlineMedium.let { it.copy(fontSize = (it.fontSize.value - 2).sp, lineHeight = (it.lineHeight.value - 1).sp) }
+            if (!lineOver) SiteAndDate(who, unbrokenDate(now.toLocalDate()))
+            val title = MaterialTheme.typography.headlineMedium
             Text(
                 "Cockpit", Modifier.semantics { heading() }, style = title, color = Look.Ink, maxLines = 1, softWrap = false,
                 autoSize = TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = title.fontSize, stepSize = 1.sp),
@@ -216,7 +225,7 @@ private fun CockpitHeader(who: String?, now: LocalDateTime, person: String?, onA
         val round = Modifier.size(Look.Tap)
         val edge = BorderStroke(Look.LineWidth, Look.Line)
         Surface({ computer = true }, round.semantics { contentDescription = COMPUTER_TITLE }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
-            Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_qr), contentDescription = null) }
+            Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_qr), contentDescription = null, modifier = Modifier.size(22.dp)) }
         }
         val letters = Today.initials(person)
         val account = round.semantics { contentDescription = if (letters != null && person != null) "Your account, ${person.trim()}" else "Your account" }
@@ -228,24 +237,68 @@ private fun CockpitHeader(who: String?, now: LocalDateTime, person: String?, onA
         }
         // The 48 dp slot is the tap target; the circle inside it is 44.
         val circle = @Composable { Surface(shape = CircleShape, color = Look.VaultTop, contentColor = Look.OnVault, border = edge, content = face) }
-        if (onAccount != null) Box(account.clickable(onClick = onAccount, role = androidx.compose.ui.semantics.Role.Button), contentAlignment = Alignment.Center) { circle() }
+        if (onAccount != null) Box(account.clip(CircleShape).clickable(onClick = onAccount, role = androidx.compose.ui.semantics.Role.Button), contentAlignment = Alignment.Center) { circle() }
         else Box(account, contentAlignment = Alignment.Center) { circle() }
     }
 }
 
 /**
- * The QR button's notice (the delta of 5 Dec, A13): a 28 dp rounded card with the look's line, a 44 dp tile with the
+ * Cockpit's first line: the site, " · " and the date on one line, read out as one. The date is never broken or cut: the
+ * site gives way with an ellipsis; when the site would be left with less than 64 dp (a large font size on a narrow
+ * phone), the date goes on its own line under the site instead.
+ */
+@Composable
+private fun SiteAndDate(who: String?, date: String) {
+    val small = MaterialTheme.typography.labelMedium
+    Layout(
+        content = {
+            Text(who.orEmpty(), style = small, color = Look.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(" · ", style = small, color = Look.Muted, maxLines = 1, softWrap = false)
+            Text(date, style = small, color = Look.Muted, maxLines = 1, softWrap = false)
+        },
+        modifier = Modifier.semantics(mergeDescendants = true) { },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val day = measurables[2].measure(loose)
+        val dot = measurables[1].measure(loose)
+        val room = constraints.maxWidth - day.width - dot.width
+        val inRow = room >= 64.dp.roundToPx()
+        val site = measurables[0].measure(loose.copy(maxWidth = if (inRow) room else constraints.maxWidth))
+        when {
+            who == null -> layout(day.width, day.height) { day.place(0, 0) }
+            inRow -> layout(site.width + dot.width + day.width, maxOf(site.height, day.height)) {
+                site.place(0, 0)
+                dot.place(site.width, 0)
+                day.place(site.width + dot.width, 0)
+            }
+            else -> layout(maxOf(site.width, day.width), site.height + day.height) {
+                site.place(0, 0)
+                day.place(0, site.height)
+            }
+        }
+    }
+}
+
+/**
+ * The QR button's notice (the delta of 5 Dec, A13): a 28 dp rounded card (340 dp wide at most on a phone, 400 on a
+ * tablet) with the look's line, over a 64% scrim, a 44 dp tile with the
  * code glyph beside the heading [COMPUTER_TITLE], the sentence [COMPUTER_LATER] (the owner's words, kept), and one 48 dp
  * "Close" capsule, at the right, or as wide as the card from 1.5 times the phone's font size.
  */
 @Composable
 private fun ComputerNotice(onClose: () -> Unit) {
+    // The app's own window says whether this is a tablet (600 dp or more), before the notice opens its own.
+    val tablet = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() } >= 600.dp
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
         val wide = LocalDensity.current.fontScale >= 1.5f
-        Surface(Modifier.padding(24.dp).widthIn(max = 400.dp), shape = RoundedCornerShape(Look.Sheet), color = Look.Surface, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // The design's scrim: 64% black behind the card (LookTest holds the card against it).
+        val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        androidx.compose.runtime.SideEffect { window?.setDimAmount(0.64f) }
+        Surface(Modifier.padding(16.dp).widthIn(max = if (tablet) 400.dp else 340.dp), shape = RoundedCornerShape(Look.Sheet), color = Look.Surface, contentColor = Look.Ink, border = BorderStroke(Look.LineWidth, Look.Line)) {
+            // It scrolls, so Close is reached at a large font size on a phone on its side.
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconTile(R.drawable.ic_qr, tint = Look.OnVault, ground = Look.VaultTop)
+                    IconTile(R.drawable.ic_qr, tint = Look.OnVault, ground = Look.VaultTop, glyph = 24.dp)
                     Text(COMPUTER_TITLE, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                 }
                 Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
@@ -287,7 +340,7 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
         Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Tasks Today", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium)
-                if (count != null) Text("$count", Modifier.semantics { contentDescription = "Tasks that need you today: $count" }, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
+                if (count != null) Text("$count", Modifier.semantics { contentDescription = "Tasks that need you today: $count" }, style = MaterialTheme.typography.titleMedium)
             }
             when {
                 rows == null -> Status(if (online) StatusKind.BAD else StatusKind.NONE, "Your tasks could not be read just now.")

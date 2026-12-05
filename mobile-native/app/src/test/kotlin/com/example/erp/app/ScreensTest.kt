@@ -366,8 +366,8 @@ class ScreensTest {
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
 
-    /** One of Inbox's three view buttons (a Sent row can carry the same word as its pill). */
-    private fun inboxView(label: String) = reach(compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button))).performClick()
+    /** One part of Inbox's segmented bar, read out as a tab (a Sent row can carry the same word as its pill). */
+    private fun inboxView(label: String) = reach(compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab))).performClick()
 
     private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
 
@@ -701,7 +701,7 @@ class ScreensTest {
         assertEquals(listOf("Cockpit", "Tasks", "Inbox", "Chat", "More"), Place.entries.map { it.label })
         // More in three groups; Mail and HR are under Work, and More says how much mail is unread.
         place(Place.MORE).performClick()
-        for (group in Group.entries) shown(group.title.uppercase()) // headings are drawn in capitals (Eyebrow)
+        for (group in Group.entries) shown(group.title) // headings in words, never in capitals (the delta of 5 Dec)
         shown("2 unread. Your mail.")
         // A tap on More shows More's list, also from inside one of its screens.
         tool(Tool.DISPLAY)
@@ -1634,11 +1634,11 @@ class ScreensTest {
     fun theOutdoorSwitchChangesTheLookAndSaysSo() {
         show(Palettes.DARK)
         tool(Tool.DISPLAY)
-        compose.onNodeWithText("Dark: follows your phone's night mode").assertIsDisplayed()
+        compose.onNodeWithText("Follow the phone: Dark, your phone's night mode").assertIsDisplayed()
         compose.onNode(hasText("Outdoor mode now", substring = true) and hasClickAction()).performClick()
         compose.onNodeWithText("Outdoor: strongest contrast, larger text").assertIsDisplayed()
         compose.onNode(hasText("Outdoor mode now", substring = true) and hasClickAction()).performClick()
-        compose.onNodeWithText("Dark: follows your phone's night mode").assertIsDisplayed()
+        compose.onNodeWithText("Follow the phone: Dark, your phone's night mode").assertIsDisplayed()
     }
 
     // --- Settings (bootstrap.settings; the register of 30 November 2026, Part B) ---------------------------------
@@ -2105,7 +2105,7 @@ class ScreensTest {
         show(Palettes.LIGHT)
         heading("Cockpit")
         shown("Site supervisor · Site A")
-        shown(" · ${unbrokenDate(java.time.LocalDate.now())}")
+        shown(unbrokenDate(java.time.LocalDate.now()))
         absent("Good ")
         compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
         shown(COMPUTER_LATER)

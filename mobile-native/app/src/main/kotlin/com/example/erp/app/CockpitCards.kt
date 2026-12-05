@@ -128,13 +128,11 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
                 val cards = read.value.cards
                 if (cards.isEmpty()) Text("No figures are set up for you. Your admin chooses them on the web.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 if (noBrowser) Notice(StatusKind.WARN, NO_BROWSER)
-                // K7 (the delta of 5 Dec): a figure of zero is not a row of its own; the zeros are one quiet line under the rows.
-                val zero = cards.filter { (figures[it.name] as? Part.Shown)?.value?.signum() == 0 }
-                for (card in cards - zero.toSet()) {
+                // The delta of 5 Dec: a figure of zero stays a row, in its place and with its route, but a quiet one.
+                for (card in cards) {
                     val lead = Cockpit.inApp(card)?.takeIf { it in open }
                     Figure(card, figures[card.name], lead) { if (lead != null) onLead(lead) else noBrowser = !server.openWeb(Cockpit.webPath(card)) }
                 }
-                Cockpit.zeroLine(zero.map { it.label })?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
                 val missing = read.value.notShown
                 if (missing > 0) {
                     Text(
@@ -149,9 +147,9 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
 }
 
 /**
- * One figure as a row (the delta of 5 Dec): a 44 dp tile with the card's own icon (the entries waiting for the
- * engineer's check: an hourglass; those waiting for approval: a ticked sheet; incidents: a person; anything else: the
- * Cockpit tiles), the bold count (20 sp), one line of words and a chevron. A row that opens a place of the app says
+ * One figure as a row (the delta of 5 Dec): a 44 dp tile with the card's own icon, chosen from the server's fields
+ * only (`Cockpit.withEngineer`: an hourglass; other attendance entries: a ticked sheet; incidents: a person; anything
+ * else: the Cockpit tiles), the bold count (20 sp), one line of words and a chevron. A row that opens a place of the app says
  * "Opens Inbox." to the screen reader only: the chevron shows it on the screen; a row that opens the web keeps the
  * words, since that is worth knowing before the tap. 64 dp or more, the whole row one tap.
  */
@@ -171,9 +169,16 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         else -> WEB_FOR_NOW
     }
     val words = "${card.label}.$why" + if (lead == null) " $where" else ""
-    val engineer = "engineer" in card.label.lowercase() || card.filters.any { (it as? List<*>)?.getOrNull(3) == "Pending Verification" }
+    // A zero: one quiet row of 48 dp in the muted ink, "<the admin's label>: 0" (money as money), the same tap as any row.
+    if (figure is Part.Shown && figure.value.signum() == 0) {
+        val zero = "${card.label}: $count"
+        Surface(onOpen, Modifier.fillMaxWidth().heightIn(min = Look.Tap).semantics { contentDescription = "$zero. $where" }, shape = RoundedCornerShape(Look.Control), color = Look.Ground, contentColor = Look.Muted) {
+            Row(Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) { Text(zero, style = MaterialTheme.typography.bodyMedium) }
+        }
+        return
+    }
     val icon = when {
-        lead == Lead.INBOX && engineer -> R.drawable.ic_hourglass
+        lead == Lead.INBOX && Cockpit.withEngineer(card) -> R.drawable.ic_hourglass
         lead == Lead.INBOX -> R.drawable.ic_fact_check
         lead == Lead.PRESENCE -> R.drawable.ic_person
         else -> R.drawable.ic_cockpit

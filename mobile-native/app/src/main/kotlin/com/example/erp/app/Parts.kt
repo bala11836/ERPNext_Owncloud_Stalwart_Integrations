@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clip
@@ -92,18 +95,18 @@ private fun StatusKind.tint(): Color = when (this) {
  * action ("open", "tap", "see"). A message that needs the person to act is an [ActionMessage].
  */
 @Composable
-fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge) {
+fun Status(kind: StatusKind, text: String, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge, weight: FontWeight = FontWeight.SemiBold) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.Top) {
         Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = style)
-        Text(text, color = kind.color(), fontWeight = FontWeight.SemiBold, style = style)
+        Text(text, color = kind.color(), fontWeight = weight, style = style)
     }
 }
 
-/** The tinted square an icon sits in at the left of a row or a card (the design's 44 dp tile). */
+/** The tinted square an icon sits in at the left of a row or a card (the design's 44 dp tile, its glyph 22 dp). */
 @Composable
-fun IconTile(icon: Int, modifier: Modifier = Modifier, tint: Color = Look.Accent, ground: Color = Look.Soft) {
+fun IconTile(icon: Int, modifier: Modifier = Modifier, tint: Color = Look.Accent, ground: Color = Look.Soft, glyph: androidx.compose.ui.unit.Dp = 22.dp) {
     Box(modifier.size(44.dp).background(ground, RoundedCornerShape(Look.Control)), contentAlignment = Alignment.Center) {
-        Icon(painterResource(icon), contentDescription = null, tint = tint)
+        Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(glyph), tint = tint)
     }
 }
 
@@ -204,6 +207,11 @@ fun RowCard(
     modifier: Modifier = Modifier,
     pill: Pair<StatusKind, String>? = null,
     selected: Boolean = false,
+    /** The tile in the warning colours: a row that came back and needs a fix. */
+    warn: Boolean = false,
+    /** A chevron at the right (a row of a list that opens a page), and the row's least height. */
+    chevron: Boolean = false,
+    minHeight: androidx.compose.ui.unit.Dp = Look.Touch,
     onClick: (() -> Unit)? = null,
 ) {
     val pillBelow = LocalDensity.current.fontScale > 1.3f
@@ -212,7 +220,7 @@ fun RowCard(
     val color = if (selected) Look.Soft else Look.Surface
     val inside = @Composable {
         Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(icon, ground = if (selected) Look.Surface else Look.Soft)
+            if (warn) IconTile(icon, tint = Look.Warn, ground = Look.WarnSoft) else IconTile(icon, ground = if (selected) Look.Surface else Look.Soft)
             // The title keeps the card's full width; the pill shares the smaller second line.
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.titleMedium)
@@ -228,9 +236,10 @@ fun RowCard(
                     }
                 }
             }
+            if (chevron) Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, modifier = Modifier.size(24.dp), tint = Look.Muted)
         }
     }
-    val size = modifier.fillMaxWidth().heightIn(min = Look.Touch)
+    val size = modifier.fillMaxWidth().heightIn(min = minHeight)
     if (onClick != null) Surface(onClick, size, shape = shape, border = border, color = color, contentColor = Look.Ink, shadowElevation = Look.Shadow, content = inside)
     else Surface(size, shape = shape, border = border, color = color, contentColor = Look.Ink, shadowElevation = Look.Shadow, content = inside)
 }
@@ -374,9 +383,10 @@ fun SmallAction(label: String, onClick: () -> Unit, modifier: Modifier = Modifie
  * in capitals (the design's rule for Cockpit). Read out as a heading.
  */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? = null) {
-    Row(modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? = null, bucket: Boolean = false) {
+    // [bucket]: the design's 15 sp bold heading of a bucket in a list ("Later (1)"), 16 dp under what is above it.
+    Row(modifier.fillMaxWidth().padding(top = if (bucket) 4.dp else 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f).semantics { heading() }, style = if (bucket) MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleMedium, color = Look.Ink)
         if (count != null) Text(count, style = MaterialTheme.typography.labelMedium, color = Look.Muted)
     }
 }
@@ -389,7 +399,7 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, count: String? =
 fun Capsule(label: String, modifier: Modifier = Modifier) {
     Surface(modifier, shape = RoundedCornerShape(50), color = Look.Soft, contentColor = Look.Accent, border = BorderStroke(Look.LineWidth, Look.Accent)) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, style = MaterialTheme.typography.labelMedium)
+            Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             Icon(painterResource(R.drawable.ic_forward), contentDescription = null, modifier = Modifier.size(18.dp))
         }
     }
@@ -397,17 +407,17 @@ fun Capsule(label: String, modifier: Modifier = Modifier) {
 
 /**
  * The capsule as a real button (the design's tonal pill): 48 dp high, as wide as its words, with [icon] before them
- * where one is given. For the one short action beside a page's title ("New task").
+ * where one is given. [filled]: in the accent, for the one short main action beside a page's title ("New task").
  */
 @Composable
-fun CapsuleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null) {
+fun CapsuleButton(label: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: Int? = null, filled: Boolean = false) {
     OutlinedButton(
         onClick, modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(50), border = BorderStroke(Look.LineWidth, Look.Accent),
-        colors = ButtonDefaults.outlinedButtonColors(containerColor = Look.Soft, contentColor = Look.Accent),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = if (filled) Look.Accent else Look.Soft, contentColor = if (filled) MaterialTheme.colorScheme.onPrimary else Look.Accent),
     ) {
         // As large as the words beside it, also at a large font size (a size in sp, not dp).
         if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.padding(end = 6.dp).size(with(LocalDensity.current) { 18.sp.toDp() }))
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -426,6 +436,72 @@ fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: 
             if (selected) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             Text(label, style = MaterialTheme.typography.labelMedium)
         }
+    }
+}
+
+/**
+ * The design's segmented bar (Mine | Team; Waiting | Done | Sent): one capsule in equal parts, the chosen part filled
+ * with the accent and carrying the mark (never colour alone), each part 48 dp high and read out as a tab, its word at
+ * 15 sp; words wrap inside their part at a large font size.
+ */
+@Composable
+fun Segmented(words: List<String>, current: Int, onChoose: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50)
+    val style = MaterialTheme.typography.labelMedium
+    Row(modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(shape).border(Look.LineWidth, Look.Line, shape)) {
+        words.forEachIndexed { index, word ->
+            val on = index == current
+            Surface(
+                selected = on, onClick = { onChoose(index) }, modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = androidx.compose.ui.graphics.RectangleShape,
+                color = if (on) Look.Accent else Look.Surface, contentColor = if (on) MaterialTheme.colorScheme.onPrimary else Look.Ink,
+            ) {
+                Row(Modifier.padding(horizontal = 8.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+                    if (on) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = style)
+                    Text(word, style = style)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * The calm foot of a list (the delta of 5 Dec): one muted line that says where the list stands ([note]) and, centred
+ * under it, the tonal "Read it again" pill, 48 dp high and 180 dp wide or more.
+ */
+@Composable
+fun ReadAgain(note: String?, onRead: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (note != null) Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        CapsuleButton("Read it again", onRead, Modifier.widthIn(min = 180.dp), icon = R.drawable.ic_refresh)
+    }
+}
+
+/** One block of rows on one card (the design's grouped surface): [rows] with an inset hairline between them. */
+@Composable
+fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow) {
+        Column {
+            rows.forEachIndexed { index, row ->
+                if (index > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 8.dp), thickness = Look.LineWidth, color = Look.Line)
+                row()
+            }
+        }
+    }
+}
+
+/** A row of a [GroupCard]: the icon tile, the title, one short line and a chevron; 60 dp or more, taller with large text. */
+@Composable
+fun GroupRow(icon: Int, title: String, text: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconTile(icon)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        }
+        Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = Look.Muted)
     }
 }
 
@@ -463,8 +539,8 @@ fun VaultCard(label: String, figure: String, line: String, modifier: Modifier = 
                     colors = ButtonDefaults.buttonColors(containerColor = Look.VaultAction, contentColor = Look.OnVaultAction),
                 ) {
                     // As large as the words beside it, also at a large font size (a size in sp, not dp).
-                    if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 20.sp.toDp() }))
-                    Text(action.first, style = MaterialTheme.typography.labelLarge)
+                    if (actionIcon != null) Icon(painterResource(actionIcon), contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(with(LocalDensity.current) { 18.sp.toDp() }))
+                    Text(action.first, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -478,14 +554,14 @@ private fun VaultChip(mark: String?, words: String, icon: Int? = null) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (mark != null) Text(mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelMedium)
             Text(words, style = MaterialTheme.typography.labelMedium)
-            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 14.sp.toDp() }))
+            if (icon != null) Icon(painterResource(icon), contentDescription = null, modifier = Modifier.size(with(LocalDensity.current) { 15.sp.toDp() }))
         }
     }
 }
 
 /**
  * A white card of the page with a title, a large [figure] at its right, a line under the title and, when [progress]
- * (0 to 1) is given, a solid 6 dp track with the accent filling it in proportion. Then, without a divider (the delta
+ * (0 to 1) is given, a solid 6 dp track inside the look's line, with the accent filling it in proportion. Then, without a divider (the delta
  * of 5 Dec: the spacing separates them): the state as a pill and, when the card leads somewhere, a capsule that
  * names the place, on one line where they fit. The whole card is one tap target. With large text the figure moves
  * under the title, so nothing is squeezed; [rows] are drawn between the line and the footer.
@@ -501,12 +577,15 @@ fun ProgressCard(
         Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.padding(end = 12.dp), style = MaterialTheme.typography.titleMedium)
-                if (figure != null) Text(figure, style = MaterialTheme.typography.headlineMedium, color = Look.Accent)
+                // The design's 19 sp bold figure: two over the card's title.
+                if (figure != null) Text(figure, style = MaterialTheme.typography.titleMedium.let { it.copy(fontSize = (it.fontSize.value + 2).sp, lineHeight = (it.lineHeight.value + 2).sp) }, color = Look.Accent)
             }
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             if (progress != null) {
-                Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(Look.Track)) {
-                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(6.dp).background(Look.Accent, RoundedCornerShape(50)))
+                // A solid 6 dp bar: the track is told from the card by the look's line around it (3:1), the filled part by the accent.
+                val bar = RoundedCornerShape(50)
+                Box(Modifier.fillMaxWidth().clip(bar).background(Look.Track).border(Look.LineWidth, Look.Line, bar).padding(Look.LineWidth)) {
+                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(6.dp).background(Look.Accent, bar))
                 }
             }
             rows?.invoke(this)

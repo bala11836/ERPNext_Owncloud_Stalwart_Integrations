@@ -219,7 +219,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn(".filterKeys { it != Place.INBOX || state.inbox == null }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
         self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[2])
-        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }\n        inboxCount(items?.size?.takeIf { !failed })', frame)
+        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxCount(items?.size?.takeIf { !failed })', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
         self.assertIn('fun inboxCount(n: Int?) { if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n }', frame)
         # A real build's TestParts has no numbers at all.
@@ -487,12 +487,13 @@ class MobileNativeTests(unittest.TestCase):
         account = kotlin['Account.kt']
         # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
         # And the person's name beside the ID, so the lock screen says whose key it is (MD hand test, 1 Dec).
-        # And (S34, 3a83b2c49787) the server's `key_unused_days`, the server's clock offset, and the last opening (the
-        # server's time, the time since boot, the boot count): numbers only.
+        # And (S34, 3a83b2c49787) the server's `key_unused_days` and the last use (the server's own time, the phone's
+        # clock, the time since boot, the boot count): numbers only.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['LAST_USED', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'CLOCK_OFFSET'])
+                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
-        self.assertIn('putLong(LAST_USED, maxOf(now.serverMs, prefs.getLong(LAST_USED, Long.MIN_VALUE)))', account)
+        # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
+        self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])
         self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
@@ -792,7 +793,10 @@ class MobileNativeTests(unittest.TestCase):
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
         self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
-        self.assertIn('if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }', out)
+        # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
+        self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
+        self.assertIn('http.callAs(p.access, SignIn.FORGET_PHONE, args, request)', out)
+        self.assertIn('pair?.let { p -> if (SignIn.renewDue(p, wall()) || p.expiresAt in 1..wall()) pair = renewed(p) ?: p }', out)
         # Sign-out (MD, 1 Dec): asked once in a dialog; the person reads only that it worked, nothing about the
         # server. The order: wipe, then the alert address removed (best effort), then the token revoked. Google's
         # address is not dropped (second review, 1 Dec: a quick new sign-in would register a dead address).

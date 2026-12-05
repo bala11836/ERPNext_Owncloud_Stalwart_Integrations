@@ -69,7 +69,6 @@ data class TodayFacts(
     val asOf: LocalDateTime? = null,
     /** Minutes the phone's clock differs from the server's. */
     val clockOffMinutes: Int = 0,
-    val keyUnusedDays: Int = 0,
     val offlineHoursLeft: Int? = null,
 )
 
@@ -216,13 +215,11 @@ object Today {
         else -> Tone.GOOD to "Up to date."
     }
 
-    /** Things that cost access if ignored. [unusedLimit]: the server's `key_unused_days` (S34). */
-    fun warnings(facts: TodayFacts, unusedLimit: Int = AppSettings.KEY_UNUSED_DAYS.default): List<String> = listOfNotNull(
-        // Plain words (walk F14): the person knows the app, not its key; past the limit they sign in again (S34).
-        "You have not opened the app for ${facts.keyUnusedDays} days. Open it again within ${many(unusedLimit - facts.keyUnusedDays, "day", "days")}, or you will have to sign in again."
-            .takeIf { facts.keyUnusedDays > 0 && unusedLimit - facts.keyUnusedDays in 1..2 },
-        "You have not opened the app for ${facts.keyUnusedDays} days. Open it with a connection today, or you will have to sign in again."
-            .takeIf { facts.keyUnusedDays > 0 && facts.keyUnusedDays >= unusedLimit },
+    /**
+     * Things that cost access if ignored. (No "not opened for N days" here: an app on screen was just opened; S34
+     * signs in again at the opening after `key_unused_days`, second review of b5014ac8.)
+     */
+    fun warnings(facts: TodayFacts): List<String> = listOfNotNull(
         facts.offlineHoursLeft?.takeIf { !facts.online && it > 0 }?.let { "Without a connection the app opens for ${many(it, "more hour", "more hours")}." },
         "Without a connection the app will not open again. Connect before you close it.".takeIf { !facts.online && facts.offlineHoursLeft != null && facts.offlineHoursLeft <= 0 },
     )

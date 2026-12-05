@@ -1395,7 +1395,6 @@ class ScreensTest {
         // A failed check is named and never hidden behind "nothing waiting"; "Try again" leads somewhere.
         day(Day.FAILED)
         shown("Could not check: purchases, leave.")
-        shown("You have not opened the app for 5 days.")
         absent("Up to date.")
         absent("Nothing is waiting")
         tap("Try again") // the same day again, now with every check answered

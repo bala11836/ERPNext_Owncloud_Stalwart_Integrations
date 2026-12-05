@@ -205,8 +205,6 @@ class FrameState(
     val inbox: ServerInbox? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
-    /** HR or the admin (core `Facts`): Inbox also lists the check-ins and check-outs waiting for their confirmation. */
-    val hrConfirms: Boolean = false,
     /** Face work (core `Access.faceWork`: supervisors, engineers, who registers; never a PM): marking the team by face. */
     val markByFace: Boolean = false,
     /** P142, P143: "A newer version of the app is ready" with the download page's address as text (core SignIn S32). */
@@ -319,7 +317,7 @@ fun AppFrame(
             return@LaunchedEffect
         }
         if (arrived == 0) counts.remove(Place.INBOX)
-        val (items, failed) = withContext(Dispatchers.IO) { server.list(state.hrConfirms) }
+        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
         inboxCount(items?.size?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
@@ -418,7 +416,7 @@ fun AppFrame(
                 Place.TASKS -> MadeUp(madeUp) { TestParts.Tasks(sign, onCount = { counts[Place.TASKS] = it }, settings = settings) }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, hrConfirms = state.hrConfirms, onCount = ::inboxCount)
+                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, onCount = ::inboxCount)
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }

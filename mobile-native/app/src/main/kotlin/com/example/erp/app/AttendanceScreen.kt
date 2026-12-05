@@ -224,9 +224,12 @@ private fun refused(draft: AttendanceDraft, request: Unsent, answer: SaveResult,
 internal fun sendOnce(
     draft: AttendanceDraft, actions: AttendanceActions, request: Unsent, sign: Boolean,
     onSending: (Boolean) -> Unit, onTrouble: (String?) -> Unit, onRefused: (SaveResult, String?) -> Unit, onDone: (SaveResult) -> Unit,
+    /** Checked just before the send, after any fingerprint question: false sends nothing (O28, the place's age). */
+    stillGood: () -> Boolean = { true },
 ) {
     onTrouble(null)
-    val go = {
+    val go = go@{
+        if (!stillGood()) return@go
         onSending(true)
         actions.save(request.id, request.action, request.method, request.args) { answer, code ->
             onSending(false)
@@ -334,10 +337,21 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         trouble = null
     }
 
-    fun send(request: Unsent, where: Pair<String?, PlaceLine?>, done: (SaveResult) -> Unit) {
+    /** O28: a place too old for `location_max_age_minutes` is read again first; nothing is sent. */
+    fun tooOld(at: PlaceRead): Boolean {
+        if (!Attendance.placeTooOld(at, actions.now(), settings.locationMaxAgeMinutes)) return false
+        trouble = Attendance.PLACE_TOO_OLD
+        readPlace()
+        return true
+    }
+
+    fun send(request: Unsent, where: Pair<String?, PlaceLine?>, at: PlaceRead? = null, done: (SaveResult) -> Unit) {
         refusal = null
         sendOnce(
             draft, actions, request, fingerprint, { sending = it }, { trouble = it },
+            // O28: the fingerprint question can take a while too (own_request_fingerprint): the place's age once more.
+            // A retry of an unanswered request ([at] null) is sent exactly as it was.
+            stillGood = { at == null || !tooOld(at) },
             onRefused = { answer, code ->
                 val without = request.noLocation
                 refusal = Attendance.refusal(
@@ -355,14 +369,6 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         )
     }
 
-    /** O28: a place too old for `location_max_age_minutes` is read again first; nothing is sent. */
-    fun tooOld(at: PlaceRead): Boolean {
-        if (!Attendance.placeTooOld(at, actions.now(), settings.locationMaxAgeMinutes)) return false
-        trouble = Attendance.PLACE_TOO_OLD
-        readPlace()
-        return true
-    }
-
     fun checkIn(target: CheckInSite, at: PlaceRead) {
         if (tooOld(at)) return
         val begin = begin@{ photo: String? ->
@@ -372,7 +378,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             val id = draft.id(key)
             val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
             val fields = Attendance.checkInFields(target.name, at, photo, id, facts.clockOffsetS)
-            send(Unsent(key, id, "Check in", Attendance.CHECK_IN, Attendance.payload(fields), "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at)) {
+            send(Unsent(key, id, "Check in", Attendance.CHECK_IN, Attendance.payload(fields), "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at), at) {
                 selfieAsked = false
                 result = Attendance.checkedIn(it.fields, waiting)
             }
@@ -402,7 +408,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         val key = "out|${entry.name}"
         val id = draft.id(key)
         val fields = Attendance.checkOutFields(entry.name, at, id, facts.clockOffsetS)
-        send(Unsent(key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields), "Check out at ${target.label}", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at)) {
+        send(Unsent(key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields), "Check out at ${target.label}", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at), at) {
             result = Attendance.checkedOut(it.fields)
         }
     }

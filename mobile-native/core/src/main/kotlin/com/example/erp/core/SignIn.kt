@@ -71,8 +71,9 @@ import java.util.Base64
  * | S34 | the app not opened for `key_unused_days` (owner-only, 1 to  | signed out: the tokens go (as S13), the server is told (revoke,     | SignInTest s34; AccountTest s34 |
  * |     | 90, 7 by default; S2 on #225)                              | alert address), "This app was not opened for too long ..."; within  | |
  * |     |                                                            | the days: in. Measured by the time since boot within one start of   | |
- * |     |                                                            | the phone, else by the server-corrected clock; a sign-in, or every  | |
- * |     |                                                            | start answer, counts as a use; signing in again after it: in        | |
+ * |     |                                                            | the phone; after a restart by the server's own time at the start    | |
+ * |     |                                                            | answer, or offline by the phone's clock; every start answer counts  | |
+ * |     |                                                            | as a use; any ending of a sign-in clears it, so signing in again: in| |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -207,10 +208,11 @@ sealed interface Start {
 }
 
 /**
- * S34: one opening of the app: the server's time in milliseconds (the phone's clock corrected by the last start
- * answer), the time since the phone started, and which start of the phone it was (its boot count; -1: unknown).
+ * S34: one use of the app: the server's own time in milliseconds (from its start answer's `server_now_utc`; null when
+ * there was none), the phone's clock, the time since the phone started, and which start of the phone it was (its boot
+ * count; -1: unknown).
  */
-data class UseMark(val serverMs: Long, val sinceBootMs: Long, val boot: Int)
+data class UseMark(val serverMs: Long?, val wallMs: Long, val sinceBootMs: Long, val boot: Int)
 
 /** What the phone does with what it holds when a sign-in names a person. */
 enum class Earlier { NOBODY, SAME_PERSON, DIFFERENT_PERSON }
@@ -396,24 +398,45 @@ object SignIn {
             (address?.let { " Download it in the phone's browser from $it" } ?: " Ask your admin where to download it.")
     }
 
+    /** S34: the same start of the phone (the same known boot count, the time since boot not smaller). */
+    fun sameStart(last: UseMark, now: UseMark): Boolean = now.boot >= 0 && now.boot == last.boot && now.sinceBootMs >= last.sinceBootMs
+
     /**
-     * S34: not opened for more than [days] days since [last]. Within one start of the phone (the same boot count, the
-     * time since boot not smaller) the time since boot tells it, whatever the clock did (set wrong, or corrected, second
-     * review of 19c7660). Otherwise the server's time (the phone's clock corrected by the last start answer); a time
-     * that went back cannot tell it: not signed out. Never opened yet: false.
+     * S34: not used for more than [days] days since [last]. Within one start of the phone the time since boot tells
+     * it, whatever the clock did. After a restart: the server's own time when both uses have it (a start answer), else
+     * the phone's clock (offline). No stored offset and no ratchet (second review of b5014ac8). Never used yet: false.
      */
     fun unusedTooLong(last: UseMark?, now: UseMark, days: Int): Boolean {
         if (last == null) return false
         val limit = days * 86_400_000L
-        if (now.boot >= 0 && now.boot == last.boot && now.sinceBootMs >= last.sinceBootMs) return now.sinceBootMs - last.sinceBootMs > limit
-        return now.serverMs >= last.serverMs && now.serverMs - last.serverMs > limit
+        if (sameStart(last, now)) return now.sinceBootMs - last.sinceBootMs > limit
+        val before = last.serverMs
+        val after = now.serverMs
+        return if (before != null && after != null) after - before > limit else now.wallMs - last.wallMs > limit
     }
 
-    /** S34: the server's clock minus the phone's, from `bootstrap`'s `server_now_utc` (ISO 8601); null when unreadable. */
-    fun clockOffsetMs(serverNowUtc: String?, phoneMs: Long): Long? = try {
-        serverNowUtc?.let { java.time.OffsetDateTime.parse(it.trim()).toInstant().toEpochMilli() - phoneMs }
+    /**
+     * S34: the use to keep after [now] passed the check. A start answer: its own server time. Within one start of the
+     * phone: the server time moved on by the time since boot (exact). After a restart without a start answer: only the
+     * phone's clock moves; the next start answer decides with the server's time.
+     */
+    fun afterUse(last: UseMark?, now: UseMark): UseMark = when {
+        now.serverMs != null || last == null -> now
+        sameStart(last, now) -> now.copy(serverMs = last.serverMs?.plus(now.sinceBootMs - last.sinceBootMs))
+        else -> last.copy(wallMs = now.wallMs)
+    }
+
+    /** The plausible server times (S5): anything outside is no time at all. */
+    private const val EARLIEST_MS = 1_577_836_800_000L // 2020-01-01
+    private const val LATEST_MS = 7_258_118_400_000L // 2200-01-01
+
+    /** S34: `bootstrap`'s `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when unreadable or implausible. */
+    fun serverTimeMs(serverNowUtc: String?): Long? = try {
+        serverNowUtc?.let { java.time.OffsetDateTime.parse(it.trim()).toInstant().toEpochMilli() }?.takeIf { it in EARLIEST_MS..LATEST_MS }
     } catch (e: java.time.format.DateTimeParseException) {
         null
+    } catch (e: ArithmeticException) {
+        null // a time too far out for milliseconds
     }
 
     /** `number.number.number` as three numbers; null for anything else. */

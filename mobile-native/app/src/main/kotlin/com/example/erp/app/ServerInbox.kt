@@ -77,10 +77,10 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     /**
      * The list Inbox shows (H1, H5): the waiting rows; null when they could not be read. H1 (4.5, ead47fb): `waiting`
      * lists each day for HR once (reason `hr_confirm`), and `hr_confirmations` only gives those items their row (never
-     * a second listing), for whoever the server gave such an item ([hrConfirms] is no longer asked: Q2). The second value: HR's rows could not be read while the
+     * a second listing), for whoever the server gave such an item (Q2: no guess of who confirms). The second value: HR's rows could not be read while the
      * rest could. The bar's number is this list's size (walk R2).
      */
-    fun list(hrConfirms: Boolean): Pair<List<WaitingItem>?, Boolean> {
+    fun list(): Pair<List<WaitingItem>?, Boolean> {
         val items = waiting()
         // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
         val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
@@ -137,8 +137,6 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
     onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
-    /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
-    hrConfirms: Boolean = false,
     /** The number of what the list shows, each time it is read (the bar's Inbox number, walk R2); null: not all read. */
     onCount: (Int?) -> Unit = {},
 ) {
@@ -159,7 +157,7 @@ fun ServerInboxScreen(
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
-        val (items, failed) = withContext(Dispatchers.IO) { server.list(hrConfirms) }
+        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
         hrFailed = failed
         list = items
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.

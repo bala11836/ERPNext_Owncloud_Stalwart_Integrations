@@ -130,9 +130,7 @@ class TodayTest {
         val offline = TodayFacts(online = false, waitingToSend = 3, asOf = now.minusMinutes(18), offlineHoursLeft = 3)
         assertEquals(Tone.PLAIN to "No connection: 3 things wait to be sent. The numbers are as of today, 08:57.", Today.status(offline, now))
         assertEquals(listOf("Without a connection the app opens for 3 more hours."), Today.warnings(offline))
-        assertEquals(listOf("You have not opened the app for 5 days. Open it again within 2 days, or you will have to sign in again."), Today.warnings(TodayFacts(keyUnusedDays = 5)))
-        assertEquals(emptyList<String>(), Today.warnings(TodayFacts(keyUnusedDays = 2, offlineHoursLeft = 8)))
-        assertEquals(listOf("You have not opened the app for 9 days. Open it with a connection today, or you will have to sign in again."), Today.warnings(TodayFacts(keyUnusedDays = 9)))
+        assertEquals(emptyList<String>(), Today.warnings(TodayFacts(offlineHoursLeft = 8)))
         assertEquals(listOf("Without a connection the app will not open again. Connect before you close it."), Today.warnings(TodayFacts(online = false, offlineHoursLeft = 0)))
     }
 
@@ -178,14 +176,5 @@ class TodayTest {
         assertNull(Today.fromServer(own, team.copy(sites = listOf(site.copy(supervisor = false, approver = true)), marks = false)).team)
         // No connection: said as such.
         assertFalse(Today.fromServer(own.copy(online = false), team).online)
-    }
-
-    /** S34: the warnings count down to the server's `key_unused_days`, and say "sign in again". */
-    @Test
-    fun theUnusedWarningsFollowTheServersDays() {
-        assertEquals(emptyList<String>(), Today.warnings(TodayFacts(keyUnusedDays = 5), unusedLimit = 30))
-        assertEquals(listOf("You have not opened the app for 28 days. Open it again within 2 days, or you will have to sign in again."), Today.warnings(TodayFacts(keyUnusedDays = 28), unusedLimit = 30))
-        assertEquals(listOf("You have not opened the app for 3 days. Open it with a connection today, or you will have to sign in again."), Today.warnings(TodayFacts(keyUnusedDays = 3), unusedLimit = 3))
-        assertEquals(emptyList<String>(), Today.warnings(TodayFacts(keyUnusedDays = 0), unusedLimit = 1))
     }
 }

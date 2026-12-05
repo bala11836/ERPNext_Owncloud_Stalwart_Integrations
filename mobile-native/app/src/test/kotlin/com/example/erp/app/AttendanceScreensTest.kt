@@ -561,6 +561,24 @@ class AttendanceScreensTest {
         assertEquals(0, script.sent.size)
     }
 
+    /** O28: with `own_request_fingerprint`, the age is checked again after the fingerprint question too. */
+    @Test
+    fun o28_aPlaceThatAgedDuringTheFingerprintQuestion_isReadAgain() {
+        var clock = now
+        val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+        val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList())
+        val signed = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
+        val actions = AttendanceActions(
+            // The person takes two minutes over the fingerprint: the place is then six minutes old.
+            { _, done -> clock = now.plusMinutes(2); done(true, null) },
+            script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null, now = { clock },
+        )
+        compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(facts, actions, onLeave = {}, draft = AttendanceDraft(), settings = signed) } }
+        tap("Check in, with your fingerprint")
+        shown("The place is too old. Read the place again.")
+        assertEquals(0, script.sent.size)
+    }
+
     /** O28: a team mark with a place too old is read again first. */
     @Test
     fun o28_aTeamMarkWithAPlaceTooOld_isReadAgainFirst() {

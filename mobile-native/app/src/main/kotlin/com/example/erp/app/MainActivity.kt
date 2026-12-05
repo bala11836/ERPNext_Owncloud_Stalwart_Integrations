@@ -373,9 +373,6 @@ class MainActivity : FragmentActivity() {
                         attendance = if (now is Door.In) serverAttendance else null,
                         inbox = if (now is Door.In) serverInbox else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
-                        // P159: whom the approval screen names confirms (the HR Head by default, or the PM); the server
-                        // refuses anyone else, and that list is then empty (ServerInbox.hrConfirmations).
-                        hrConfirms = (now as? Door.In)?.facts?.let { it.hr || it.hrHead || it.approves } == true,
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,
                     ),

@@ -392,25 +392,47 @@ class SignInTest {
         }
     }
 
-    /** S34 (`key_unused_days`): by the time since boot within one start of the phone, else by the server's time. */
+    /** S34 (`key_unused_days`): the time since boot within one start; after a restart the server's own time, else the phone's clock. */
     @Test
     fun s34TheAppUnusedForTooLongSignsInAgain() {
         val day = 86_400_000L
-        fun at(server: Long, sinceBoot: Long, boot: Int) = UseMark(server, sinceBoot, boot)
-        assertFalse("never opened yet", SignIn.unusedTooLong(null, at(100 * day, 0, 1), 7))
+        val t0 = 1_800_000_000_000L
+        fun at(server: Long?, wall: Long, sinceBoot: Long, boot: Int) = UseMark(server, wall, sinceBoot, boot)
+        assertFalse("never used yet", SignIn.unusedTooLong(null, at(t0, 0, 0, 1), 7))
         // One start of the phone: the time since boot decides, whatever the clock did.
-        assertFalse("the clock corrected forward, 1 minute later", SignIn.unusedTooLong(at(0, 1000, 4), at(10 * day, 1000 + 60_000, 4), 7))
-        assertTrue("the clock set back, 8 days later", SignIn.unusedTooLong(at(10 * day, 1000, 4), at(0, 1000 + 8 * day, 4), 7))
-        assertFalse(SignIn.unusedTooLong(at(0, 0, 4), at(0, 7 * day, 4), 7))
-        assertTrue(SignIn.unusedTooLong(at(0, 0, 4), at(0, 7 * day + 1, 4), 7))
-        // Another start of the phone (or no boot count): the server-corrected clock; a time that went back: not.
-        assertTrue(SignIn.unusedTooLong(at(0, 9 * day, 4), at(7 * day + 1, 1000, 5), 7))
-        assertFalse(SignIn.unusedTooLong(at(10 * day, 0, -1), at(0, 0, -1), 7))
-        assertFalse(SignIn.unusedTooLong(at(0, 0, -1), at(7 * day, 0, -1), 7))
+        assertFalse("the clock corrected forward, 1 minute later", SignIn.unusedTooLong(at(t0, 0, 1000, 4), at(null, 10 * day, 1000 + 60_000, 4), 7))
+        assertTrue("the clock set back, 8 days later", SignIn.unusedTooLong(at(t0, 10 * day, 1000, 4), at(null, 0, 1000 + 8 * day, 4), 7))
+        assertFalse(SignIn.unusedTooLong(at(t0, 0, 0, 4), at(null, 0, 7 * day, 4), 7))
+        assertTrue(SignIn.unusedTooLong(at(t0, 0, 0, 4), at(null, 0, 7 * day + 1, 4), 7))
+        // A restart: the server's own time when both have it, whatever the phone's clock says (SF2, SF3).
+        assertFalse("an honest restart with the clock corrected 5 days", SignIn.unusedTooLong(at(t0, 0, 9 * day, 4), at(t0 + 3_600_000, 5 * day, 1000, 5), 7))
+        assertTrue("8 days on the server's clock, the phone's set back", SignIn.unusedTooLong(at(t0, 10 * day, 9 * day, 4), at(t0 + 8 * day, 0, 1000, 5), 7))
+        // A restart without the server's time (offline): the phone's clock.
+        assertTrue(SignIn.unusedTooLong(at(t0, 0, 9 * day, 4), at(null, 7 * day + 1, 1000, 5), 7))
+        assertFalse(SignIn.unusedTooLong(at(t0, 0, 9 * day, 4), at(null, 2 * day, 1000, 5), 7))
+        assertFalse("the boot count unknown: never the same start", SignIn.sameStart(at(t0, 0, 0, -1), at(null, 0, 10, -1)))
         assertTrue(SignInFailure.UNUSED.sentence.endsWith("Sign in again."))
-        // The server's clock from `bootstrap`'s `server_now_utc`.
-        assertEquals(3_600_000L, SignIn.clockOffsetMs("1970-01-01T05:30:00+05:30", -3_600_000L + 0))
-        assertNull(SignIn.clockOffsetMs("yesterday", 0))
-        assertNull(SignIn.clockOffsetMs(null, 0))
+    }
+
+    /** S34: what is kept after a use; no ratchet (the server's own time, or moved on exactly by the time since boot). */
+    @Test
+    fun s34WhatIsKeptAfterAUse() {
+        val t0 = 1_800_000_000_000L
+        val last = UseMark(t0, 100, 1000, 4)
+        assertEquals("a start answer: its own time", UseMark(t0 - 5_000, 50, 2000, 4), SignIn.afterUse(last, UseMark(t0 - 5_000, 50, 2000, 4)))
+        assertEquals("one start: moved on by the time since boot", UseMark(t0 + 1000, 9_999, 2000, 4), SignIn.afterUse(last, UseMark(null, 9_999, 2000, 4)))
+        assertEquals("after a restart, offline: only the phone's clock", UseMark(t0, 9_999, 1000, 4), SignIn.afterUse(last, UseMark(null, 9_999, 5, 5)))
+        assertEquals(UseMark(null, 7, 7, 7), SignIn.afterUse(null, UseMark(null, 7, 7, 7)))
+    }
+
+    /** S34, S5: `server_now_utc` read as the server sends it (handshake.clock); unreadable or implausible: no time. */
+    @Test
+    fun s34TheServersOwnTime() {
+        assertEquals(1_764_559_800_000L, SignIn.serverTimeMs("2025-12-01T03:30:00+00:00"))
+        assertEquals(1_764_559_800_000L, SignIn.serverTimeMs("2025-12-01T09:00:00+05:30"))
+        assertNull(SignIn.serverTimeMs("yesterday"))
+        assertNull(SignIn.serverTimeMs(null))
+        assertNull("implausible: before 2020", SignIn.serverTimeMs("1970-01-01T00:00:00+00:00"))
+        assertNull("implausible: far ahead", SignIn.serverTimeMs("+999999999-12-31T23:59:59+00:00"))
     }
 }

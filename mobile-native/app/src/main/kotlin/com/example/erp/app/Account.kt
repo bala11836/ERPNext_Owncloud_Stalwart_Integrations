@@ -316,26 +316,49 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
-        // S34: the next sign-in starts its own count of days (second review of 19c7660: never signed out for good).
-        if (why == SignInFailure.UNUSED) prefs.edit(commit = true) { remove(LAST_USED); remove(LAST_USED_SINCE_BOOT); remove(LAST_USED_BOOT) }
+        // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
+        // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
+        prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
         show(Door.Out(why.sentence))
     }
 
-    /** S34: this opening, on the server's clock as the last start answer measured it. */
-    private fun mark() = UseMark(wall() + prefs.getLong(CLOCK_OFFSET, 0L), running(), boot())
+    /** S34: a use now; [serverMs] the server's own time when a start answer brought it. */
+    private fun mark(serverMs: Long? = null) = UseMark(serverMs, wall(), running(), boot())
 
-    /** S34: the last opening kept; null before the first. */
-    private fun lastUse(): UseMark? = if (!prefs.contains(LAST_USED)) null
-    else UseMark(prefs.getLong(LAST_USED, 0L), prefs.getLong(LAST_USED_SINCE_BOOT, 0L), prefs.getInt(LAST_USED_BOOT, -1))
+    /** S34: the last use kept; null before the first. */
+    private fun lastUse(): UseMark? = if (!prefs.contains(LAST_USED_WALL)) null
+    else UseMark(
+        if (prefs.contains(LAST_USED)) prefs.getLong(LAST_USED, 0L) else null,
+        prefs.getLong(LAST_USED_WALL, 0L), prefs.getLong(LAST_USED_SINCE_BOOT, 0L), prefs.getInt(LAST_USED_BOOT, -1),
+    )
 
-    /** S34: a use now. The server's time never moves back (a clock set back must not age the last use). */
-    private fun used() {
-        val now = mark()
+    /** S34: keep [use] as the last use. */
+    private fun keepUse(use: UseMark) {
         prefs.edit(commit = true) {
-            putLong(LAST_USED, maxOf(now.serverMs, prefs.getLong(LAST_USED, Long.MIN_VALUE)))
-            putLong(LAST_USED_SINCE_BOOT, now.sinceBootMs)
-            putInt(LAST_USED_BOOT, now.boot)
+            use.serverMs?.let { putLong(LAST_USED, it) } ?: remove(LAST_USED)
+            putLong(LAST_USED_WALL, use.wallMs)
+            putLong(LAST_USED_SINCE_BOOT, use.sinceBootMs)
+            putInt(LAST_USED_BOOT, use.boot)
         }
+    }
+
+    /**
+     * S34: [now] checked against the last use with [days]: too long unused signs out (as S13) and tells the server as
+     * Sign out does, off this thread; otherwise [now] is kept as the last use. True when still signed in.
+     */
+    @Synchronized
+    private fun stillUsed(now: UseMark, days: Int): Boolean {
+        val last = lastUse()
+        if (SignIn.unusedTooLong(last, now, days)) {
+            val pair = tokens()
+            val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
+            ended(generation, SignInFailure.UNUSED)
+            val tell = tellServer(pair, null, registered)
+            kotlin.concurrent.thread { tell() }
+            return false
+        }
+        keepUse(SignIn.afterUse(last, now))
+        return true
     }
 
     /**
@@ -356,7 +379,11 @@ class Account(
             }
             Outcome.NOT_ALLOWED -> show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
-            else -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
+            // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
+            else -> {
+                if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
+            }
         }
     }
 
@@ -427,10 +454,10 @@ class Account(
                     putInt(MISSES, start.lock.misses)
                     putInt(OFFLINE, start.lock.offlineHours)
                     putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
-                    SignIn.clockOffsetMs(answer["server_now_utc"] as? String, wall())?.let { putLong(CLOCK_OFFSET, it) }
                 }
-                // S34: a sign-in, and every start answer, is a use (second review of 19c7660, B1).
-                if (firstHand) used()
+                // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
+                // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
+                if (firstHand && !stillUsed(mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String)), start.settings.settings.keyUnusedDays)) return
                 SettingsInUse.now = start.settings.settings
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
@@ -468,18 +495,11 @@ class Account(
             if (door !is Door.Out) show(Door.Out())
             return false
         }
-        // S34 (`key_unused_days`, owner-only): not opened for longer than the server's number: signed out, as S13,
-        // and the server is told as at a sign-out (the alert address removed, the token revoked), off this thread.
-        val days = prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default)
-        if (SignIn.unusedTooLong(lastUse(), mark(), days)) {
-            val last = tokens()
-            val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
-            ended(generation, SignInFailure.UNUSED)
-            val tell = tellServer(last, null, registered)
-            kotlin.concurrent.thread { tell() }
-            return false
-        }
-        used()
+        // S34 (`key_unused_days`, owner-only): within one start of the phone, decided now by the time since boot. After
+        // a restart the start answer that follows decides with the server's time (or, without one, the phone's clock).
+        val last = lastUse()
+        val now = mark()
+        if (last != null && SignIn.sameStart(last, now) && !stillUsed(now, prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return false
         if (door !is Door.In && door !is Door.Update) {
             val kept = freshStart ?: safe.get(START)
             // Signed in, but nothing says as whom yet (the first start never came): the server is asked now.
@@ -512,20 +532,33 @@ class Account(
      * and S34's sign-out after too long unused).
      */
     private fun tellServer(last: Tokens?, alertAddress: String?, registered: Boolean): () -> Unit {
-        return {
-            val http = http
+        return tell@{
+            val http = http ?: return@tell
+            // SF1 (second review of b5014ac8): the gateway lets these calls in only with a live access token (the revoke
+            // too: only `get_token` is open), so a pair past its life is renewed once first, and once more on a 401.
+            var pair = last
+            fun renewed(p: Tokens): Tokens? = p.refresh?.let { refresh ->
+                (SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = p) as? TokenAnswer.Got)?.tokens
+            }
+            fun refused(reply: Reply) = reply is Reply.Answer && reply.status == 401
+            pair?.let { p -> if (SignIn.renewDue(p, wall()) || p.expiresAt in 1..wall()) pair = renewed(p) ?: p }
             // After any registration on its way: none can reach the server after this removal.
             synchronized(alerts) {
                 val made = registered || alertsSent != null
-                if (last != null && http != null) {
+                val p = pair
+                if (p != null) {
                     val address = alertAddress ?: alertsSent ?: this.alertAddress ?: if (made) askAddress?.invoke()?.takeIf { it.isNotEmpty() } else null
                     // The alert address first: it needs the token that the revoke below ends.
-                    if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }
+                    if (address != null) id().let { request ->
+                        val args = mapOf("token" to address, "request_id" to request)
+                        if (refused(http.callAs(p.access, SignIn.FORGET_PHONE, args, request))) renewed(p)?.let { again -> pair = again; http.callAs(again.access, SignIn.FORGET_PHONE, args, request) }
+                    }
                 }
                 alertsSent = null
             }
-            if (last != null && http != null) {
-                http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to last.access, "client_id" to config.clientId)), id(), bearer = last.access)
+            pair?.let { p ->
+                val revoke = { t: Tokens -> http.form(SignIn.REVOKE, SignIn.form(mapOf("token" to t.access, "client_id" to config.clientId)), id(), bearer = t.access) }
+                if (refused(revoke(p))) renewed(p)?.let { revoke(it) }
             }
         }
     }
@@ -582,11 +615,10 @@ class Account(
         /** S34: the server's `key_unused_days`, and when the app was last opened (the phone's clock). Not secrets. */
         internal const val UNUSED_DAYS = "key-unused-days"
         internal const val LAST_USED = "last-used"
+        internal const val LAST_USED_WALL = "last-used-phone-clock"
         internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
         internal const val LAST_USED_BOOT = "last-used-boot"
-
-        /** S34: the server's clock minus the phone's, from the last start answer. Not a secret. */
-        internal const val CLOCK_OFFSET = "clock-offset"
+        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT)
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

@@ -483,7 +483,9 @@ class ServerInboxTest {
         incidentWaits = true
         show()
         tapAlert(incident, null)
-        waitFor("Away-day incident to decide")
+        // Nit 4: no decision is promised to someone without the tool.
+        waitFor("Away-day incident")
+        absent("to decide")
         shown("Only HR decides this, in the app.")
         absent("Open it on the web")
         absent("PI-7")

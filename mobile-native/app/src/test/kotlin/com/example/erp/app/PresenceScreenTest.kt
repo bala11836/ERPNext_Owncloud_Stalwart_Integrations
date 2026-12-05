@@ -67,6 +67,10 @@ class PresenceScreenTest {
     @Volatile
     private var gate: CountDownLatch? = null
 
+    /** Set: a reading of the list waits (after it is counted) until the test lets it go. */
+    @Volatile
+    private var listGate: CountDownLatch? = null
+
     @Volatile
     private var fingerprint = true
 
@@ -90,7 +94,7 @@ class PresenceScreenTest {
     private var list: Reply = rows()
 
     private val reader = Transport { method, _, _ ->
-        if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to me)) else list.also { listReads.incrementAndGet() }
+        if (method == ServerAttendance.BOOTSTRAP) Reply.Answer(200, fields = mapOf("user" to me)) else list.also { listReads.incrementAndGet(); listGate?.await(20, TimeUnit.SECONDS) }
     }
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
@@ -106,6 +110,7 @@ class PresenceScreenTest {
     @After
     fun letGo() {
         gate?.countDown()
+        listGate?.countDown()
     }
 
     private fun show(palette: Palette = Palettes.LIGHT, open: String? = null) = compose.setContent {
@@ -216,9 +221,53 @@ class PresenceScreenTest {
         tap("Worker One")
         shown("Sending. Wait for the answer.")
         absent("with your fingerprint")
+        assertEquals(2, listReads.get())
+        // SF2: the decision lands. What this page read is from before it, so the list is read again before any button shows.
+        list = rows(version = "v3", state = "Suspended")
+        listGate = CountDownLatch(1)
         gate!!.countDown()
+        compose.waitUntil(WAIT_MS) { listReads.get() == 3 }
+        compose.waitForIdle()
+        absent("with your fingerprint")
+        listGate!!.countDown()
         waitFor("with your fingerprint")
+        // The buttons are those of the list as read after the decision landed.
+        shown("Lift the suspension with your fingerprint")
+        absent("Suspend the key")
+        assertEquals(3, listReads.get())
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun sf1_stillBeingCarriedOutOffersTryAgain_underTheSameRequestId() {
+        answers += Reply.Answer(409, fields = mapOf("code" to "in_progress"))
+        show()
+        tap("Worker One")
+        reason("Signed in while absent.")
+        tap("Suspend the key")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown("it is the same request, so it happens once.")
+        shown("Reason: Signed in while absent.")
+        // Locked like a lost answer: no field to type in, no other decision.
+        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        absent("with your fingerprint")
+        tap("Try again")
+        shown("The key is suspended.")
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].args, sent[1].args)
+        assertEquals(sent[0].id, sent[1].id)
+        assertEquals(sent[0].id, sent[1].args["request_id"])
+    }
+
+    @Test
+    fun nit1_aReasonNeverSentLeavesNoRequestIdBehind() {
+        fingerprint = false
+        show()
+        tap("Worker One")
+        reason("Signed in while absent.")
+        tap("Suspend the key")
+        shown("Not recognised.")
+        assertTrue(PresenceIds.isEmpty())
     }
 
     @Test

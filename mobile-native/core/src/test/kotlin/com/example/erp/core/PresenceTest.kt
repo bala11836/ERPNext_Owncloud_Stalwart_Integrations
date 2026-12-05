@@ -90,6 +90,13 @@ class PresenceTest {
     }
 
     @Test
+    fun pi5AnotherDecisionOrVersionIsAnotherRequest() {
+        val key = Presence.idKey(one(), IncidentDecision.CLEAR, "Agreed.")
+        assertNotEquals(key, Presence.idKey(one(), IncidentDecision.SUSPEND, "Agreed."))
+        assertNotEquals(key, Presence.idKey(one().copy(version = "2026-12-02 11:00:00.000000"), IncidentDecision.CLEAR, "Agreed."))
+    }
+
+    @Test
     fun pi6Refusals() {
         for (code in listOf("decision_invalid", "reason_needed", "not_found", "not_allowed", "changed", "decided", "signin_service_error", "phone_only", "no_check_in", "away_today", "key_suspended", "apple_pay_limit")) {
             assertNotNull(code, Presence.refusal(code))

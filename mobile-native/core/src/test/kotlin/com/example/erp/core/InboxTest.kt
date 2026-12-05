@@ -156,6 +156,9 @@ class ApprovalsTest {
         assertEquals("Payment to approve", Approvals.heading(item(doctype = "Payment Entry", about = About.PAYMENT)))
         assertEquals("Attendance exception to review", Approvals.heading(item("verify", Approvals.EXCEPTION)))
         assertEquals("Approval waiting", Approvals.heading(item(doctype = "Sales Order", about = null)))
+        // An away-day incident promises a decision only to who has the tool for it.
+        assertEquals("Away-day incident", Approvals.heading(item(doctype = Approvals.PRESENCE, about = null)))
+        assertEquals("Away-day incident to decide", Approvals.heading(item(doctype = Approvals.PRESENCE, about = null), presenceTool = true))
         assertEquals("Waiting 2 h", Approvals.rowLine(item(), now))
     }
 

@@ -337,11 +337,11 @@ object Approvals {
     /** W4: the row an alert's mark stands for. */
     fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
 
-    /** What a row is, in the app's own words. */
-    fun heading(item: WaitingItem): String {
+    /** What a row is, in the app's own words. [presenceTool]: this person has the tool that decides away-day incidents. */
+    fun heading(item: WaitingItem, presenceTool: Boolean = false): String {
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
-        if (item.doctype == PRESENCE) return "Away-day incident to decide"
+        if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"

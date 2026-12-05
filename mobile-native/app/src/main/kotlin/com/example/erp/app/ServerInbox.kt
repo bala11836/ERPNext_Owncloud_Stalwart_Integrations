@@ -207,7 +207,7 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")

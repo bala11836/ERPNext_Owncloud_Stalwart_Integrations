@@ -151,7 +151,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
     HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.MY_HR),
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
-    PRESENCE("Away-day incidents", "People away today who used the app: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
+    PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
     DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP, screen = Screen.DISPLAY),
     PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),

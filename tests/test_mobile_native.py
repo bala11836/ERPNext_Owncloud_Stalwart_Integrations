@@ -196,7 +196,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('"Lorg/opencv/"', build)
         self.assertIn('":app:checkReleaseContents"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
 
-    def test_tasks_hr_and_the_settings_preview_are_stand_ins_for_test_builds_only(self):
+    def test_stand_ins_never_reach_a_real_build(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Tasks is real with the server's part (MD 2 Dec); its stand-in stays in test builds only (TestParts).
         self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, module = "tasks"(, screen = Screen\.\w+)?\)')

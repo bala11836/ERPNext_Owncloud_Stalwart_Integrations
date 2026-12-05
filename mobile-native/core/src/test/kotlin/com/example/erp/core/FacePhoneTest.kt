@@ -145,11 +145,31 @@ class FacePhoneTest {
     }
 
     @Test
+    fun p5_aStartCountSetBackAfterARestartIsNotBelievedAgainstTheTimeLastSeen() {
+        // SF-1: answered in start 5; a check saw start 6; then the count reads 5 again (set back over adb): locked.
+        val faked = FacePhone.sinceAnswer(1_000, 5, 3 * day, 5, 2 * day, 6, day, null) { null }
+        assertTrue(faked.locked)
+        assertFalse(faked.oneStart)
+        assertEquals("the time seen plus this start's whole running time", 5 * day, faked.ms)
+        // The count equal and the running time before the one last seen: another start, locked.
+        assertTrue(FacePhone.sinceAnswer(1_000, 5, 2 * min, 5, 2 * day, 5, 10 * min, null) { null }.locked)
+        // The count equal and the last check in it too: one start, but all the running time already seen still counts.
+        val counted = FacePhone.sinceAnswer(1_000, 5, 2 * day, 5, 5 * day, 5, 2 * day - min, null) { error("not asked") }
+        assertFalse(counted.locked)
+        assertTrue(counted.oneStart)
+        assertEquals(5 * day + min, counted.ms)
+        // An honest phone within one start: the same as before, checked or not.
+        assertEquals(4 * day, FacePhone.sinceAnswer(1_000, 5, 4 * day + 1_000, 5, 3 * day, 5, 3 * day + 1_000, null) { error("not asked") }.ms)
+        assertEquals(4 * day, FacePhone.sinceAnswer(1_000, 5, 4 * day + 1_000, 5, 0, 5, 1_000, null) { error("not asked") }.ms)
+    }
+
+    @Test
     fun theServersTimeOfTheAnswerIsRead() {
         assertEquals(1_796_185_800_000, FacePhone.utcMs("2026-12-02T04:30:00+00:00"))
         assertEquals(1_796_185_800_123, FacePhone.utcMs("2026-12-02T10:00:00.123456+05:30"))
         assertNull(FacePhone.utcMs("2026-12-02 04:30:00"))
         assertNull(FacePhone.utcMs(null))
+        assertNull("a year too far for milliseconds (ArithmeticException), never a crash", FacePhone.utcMs("+999999999-12-31T23:59:59Z"))
     }
 
     @Test

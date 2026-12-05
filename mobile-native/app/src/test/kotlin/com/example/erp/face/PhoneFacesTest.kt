@@ -94,7 +94,10 @@ class PhoneFacesTest {
     }
 
     /** [netAhead]: how far the network's time is ahead of the clock (0: they agree); null: none (before Android 13). [netFails]: asking for it throws. */
-    private class Clock(var wall: Long, var up: Long, var boot: Int, var netAhead: Long? = null, var netFails: RuntimeException? = null) : FaceClock {
+    private class Clock(var wall: Long, var up: Long, boot: Int, var netAhead: Long? = null, var netFails: RuntimeException? = null) : FaceClock {
+        /** Another start of the phone is another process of the app: what PhoneFaces holds in memory of the answer is gone. */
+        var boot: Int = boot
+            set(value) { field = value; PhoneFaces.upAtAnswer = null }
         override fun networkNow(context: Context): Long? {
             netFails?.let { throw it }
             return netAhead?.let { wall + it }
@@ -124,6 +127,7 @@ class PhoneFacesTest {
         PhoneFaces.clock = PhoneClock
         PhoneFaces.hookQuietMs = 60_000L
         PhoneFaces.hookCapMs = 600_000L
+        PhoneFaces.committed = { it }
         FaceFiles.pins = FaceFiles.PINS
         FaceFiles.deleteAll(app)
         Session.lock()
@@ -687,16 +691,27 @@ class PhoneFacesTest {
         s.on(FacePhone.REGISTER, registered)
         s.on(FacePhone.DOWNLOAD, { Reply.Answer(200, null, page(listOf("E1", "E2"))) })
         PhoneFaces.contactNow(app, s.line)
-        // Every check counts as "after a restart": locked without the network's time, and nothing is deleted.
+        assertTrue("SF-4: the server's answer unlocks while the app keeps running", PhoneFaces.markable(app))
         repeat(3) {
+            // A new process of the app (it cannot know whether the phone restarted): locked without the network's
+            // time, and nothing is deleted.
+            PhoneFaces.upAtAnswer = null
             clock.up += min
             clock.wall += min
             PhoneFaces.checkAgeNow(app)
+            assertFalse(PhoneFaces.markable(app))
+            assertNull(PhoneFaces.faces(app))
+            assertEquals(clockLocked, PhoneFaces.now.value.words)
+            assertTrue(heldFile.exists())
+            // The server's next answer unlocks right away, in that process.
             s.on(FacePhone.STATUS, ok(phoneAnswer()))
             PhoneFaces.contactNow(app, s.line)
-            assertFalse(PhoneFaces.markable(app))
-            assertTrue(heldFile.exists())
+            assertTrue(PhoneFaces.markable(app))
+            assertEquals(setOf("E1", "E2"), PhoneFaces.faces(app)!!.workers.keys)
         }
+        PhoneFaces.upAtAnswer = null
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(PhoneFaces.markable(app))
         assertEquals(clockLocked, PhoneFaces.now.value.words)
         assertEquals("registered once: no wipe, no registering again", 1, key.madeRsa.size)
         clock.netAhead = 0
@@ -706,6 +721,139 @@ class PhoneFacesTest {
         clock.up += 7 * day
         assertTrue(PhoneFaces.wipeIfTooOld(app))
         assertFalse(heldFile.exists())
+    }
+
+    // ---------- fix round 3 (SF-1 to SF-4 and the nits) ----------
+
+    private val prefs get() = app.getSharedPreferences("face-phone", Context.MODE_PRIVATE)
+
+    @Test
+    fun aStartCountSetBackAfterARestartStaysLocked() {
+        registeredWithFaces()
+        restart()
+        PhoneFaces.checkAgeNow(app) // a check saw the new start
+        clock.boot -= 1 // the count reads the answer's again (set back over adb)
+        repeat(3) {
+            clock.up += min
+            PhoneFaces.checkAgeNow(app)
+            assertFalse("SF-1: the count alone is not believed, check after check", PhoneFaces.markable(app))
+            assertNull(PhoneFaces.faces(app))
+        }
+        assertEquals(clockLocked, PhoneFaces.now.value.words)
+        assertTrue(heldFile.exists())
+        // The server's next answer unlocks as ever.
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        PhoneFaces.contactNow(app, s.line)
+        assertTrue(PhoneFaces.markable(app))
+    }
+
+    @Test
+    fun aNewProcessInTheSameStartStaysUsableRightAfterAFreshAnswer() {
+        registeredWithFaces()
+        restart()
+        PhoneFaces.checkAgeNow(app) // locked: the time seen is kept with the new start
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        PhoneFaces.contactNow(app, s.line)
+        PhoneFaces.upAtAnswer = null // the app was closed and opened again; the phone was not restarted
+        clock.up += min
+        assertTrue("the answer's own start and running time are the time seen", PhoneFaces.markable(app))
+        clock.up += min
+        assertTrue("and after a check kept its time seen", PhoneFaces.markable(app))
+        assertEquals(setOf("E1", "E2"), PhoneFaces.faces(app)!!.workers.keys)
+    }
+
+    @Test
+    fun anAnswerWhoseTimeCannotBeKeptDropsOnlyTheDownloadedFaces() {
+        registeredWithFaces()
+        val people = File(Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
+        var outbox = false
+        PhoneFaces.onWipe += { outbox = true }
+        val token = PhoneFaces.wipeToken()
+        PhoneFaces.committed = { false } // the storage is full
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        PhoneFaces.contactNow(app, s.line)
+        assertEquals("This phone could not keep the faces (no space, or a wipe came meanwhile). It runs again at the next start.", PhoneFaces.now.value.words)
+        assertFalse("N-3: no faces without the self-wipe's clock", File(app.noBackupFilesDir, "face-phone").exists())
+        assertFalse(key.exists())
+        assertFalse(PhoneFaces.markable(app))
+        assertFalse("SF-2, rule 7: the captures not yet sent stay", outbox)
+        assertEquals("the wipe count stays: a writer of unsent work still writes", "written", PhoneFaces.unlessWiped(token) { "written" })
+        assertEquals("the team's local store", people.readText())
+    }
+
+    @Test
+    fun facesGiveNothingWithoutAnAnswerKept() {
+        registeredWithFaces()
+        prefs.edit().remove("answered_at").commit()
+        assertTrue(heldFile.exists())
+        assertNull("SF-3: as markable says", PhoneFaces.faces(app))
+        assertFalse(PhoneFaces.markable(app))
+    }
+
+    @Test
+    fun facesGiveNothingWhileTheLastSyncRunsBeforeAWipe() {
+        registeredWithFaces()
+        var given: Any? = "not asked"
+        var there = false
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { c, _, _, _ -> there = heldFile.exists(); given = PhoneFaces.faces(c) }
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer(facePart = false, wipe = true)))
+        PhoneFaces.contactNow(app, s.line)
+        assertTrue("the faces were still on the phone then", there)
+        assertNull("SF-3", given)
+    }
+
+    @Test
+    fun facesGiveNothingWhileLockedOrPastTheLimitBeforeAnyCheckDeletes() {
+        registeredWithFaces()
+        clock.up += 7 * day - 1
+        assertNotNull(PhoneFaces.faces(app))
+        clock.up += 1 // the limit, and no check has run yet
+        assertNull("SF-3: past the limit", PhoneFaces.faces(app))
+        assertFalse(PhoneFaces.markable(app))
+        assertTrue("nothing deleted by asking", heldFile.exists())
+        clock.up -= 1
+        restart()
+        assertNull("SF-3: locked", PhoneFaces.faces(app))
+        assertTrue(heldFile.exists())
+    }
+
+    @Test
+    fun aDropOfTheDownloadedFacesCutShortIsDoneAgainAtTheNextStart() {
+        registeredWithFaces()
+        val people = File(Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
+        var outbox = false
+        PhoneFaces.onWipe += { outbox = true }
+        val token = PhoneFaces.wipeToken()
+        // The time limit's drop was cut short (the app killed) after its mark: nothing deleted yet.
+        prefs.edit().putString("wipe_pending", "downloaded").commit()
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(File(app.noBackupFilesDir, "face-phone").exists())
+        assertFalse(key.exists())
+        assertFalse(prefs.contains("wipe_pending"))
+        assertFalse(prefs.contains("answered_at"))
+        assertFalse("only the downloaded faces: no wipe hook", outbox)
+        assertEquals("written", PhoneFaces.unlessWiped(token) { "written" })
+        assertEquals("the team's local store", people.readText())
+    }
+
+    @Test
+    fun theTimeLimitKeepsTheNameSpellingsTheRsaChoiceAndTheDeviceId() {
+        registeredWithFaces()
+        val device = PhoneFaces.deviceId(app)
+        prefs.edit().putBoolean("rsa_only", true).commit()
+        val safe = com.example.erp.app.Safe(app)
+        assertTrue(safe.put(FaceKit.SAY_AS, "{\"E1\":\"Baa-laa\"}"))
+        clock.up += 7 * day
+        PhoneFaces.checkAgeNow(app)
+        assertFalse(heldFile.exists())
+        assertEquals("{\"E1\":\"Baa-laa\"}", safe.get(FaceKit.SAY_AS))
+        assertTrue(prefs.getBoolean("rsa_only", false))
+        assertEquals(device, PhoneFaces.deviceId(app))
+        safe.remove(FaceKit.SAY_AS)
     }
 
     @Test

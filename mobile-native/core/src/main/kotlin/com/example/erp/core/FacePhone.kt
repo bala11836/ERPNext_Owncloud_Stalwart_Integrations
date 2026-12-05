@@ -23,12 +23,14 @@ import javax.crypto.spec.SecretKeySpec
  * | P2  | either one missing a field or with a wrong type or range      | unreadable: nothing is kept, nothing is wiped              |
  * | P3  | `wipe: true`, or `face_part: false`                           | the faces, the key and the registration go now             |
  * | P4  | no answer for `wipe_after_days` days: by the time since start | the downloaded faces, the key and the registration go,     |
- * |     | within one start of the phone; after a restart by the time   | without a connection and without the key; nothing else     |
- * |     | proven (seen before plus the running time since), or by the  | (the local store and unsent work stay)                     |
- * |     | network's time against the server's time of the answer       |                                                            |
+ * |     | within one start of the phone (never less than the time      | without a connection and without the key; nothing else     |
+ * |     | already seen); after a restart by the time proven (seen      | (the local store and unsent work stay)                     |
+ * |     | before plus the running time since), or by the network's     |                                                            |
+ * |     | time against the server's time of the answer                 |                                                            |
  * | P5  | after a restart with no network time (or no server time of   | locked, nothing deleted: no face matching until the        |
- * |     | the answer), or with the start count unknown: the phone's    | network's time or the server's next answer; the clock is   |
- * |     | clock proves nothing, behind or ahead                        | never asked                                                |
+ * |     | the answer), with the start count unknown, or with a start   | network's time or the server's next answer (which always   |
+ * |     | count that does not fit the time last seen (set back): the   | unlocks, while the app keeps running); the clock is never  |
+ * |     | phone's clock proves nothing, behind or ahead                | asked                                                      |
  * | P2a | a state whose `wipe` is true or `face_part` false, the rest   | wiped all the same: a damaged rest never keeps faces       |
  * |     | damaged                                                       |                                                            |
  * | P6  | a challenge that is not 32 bytes of Base64                    | unreadable: no key is made                                 |
@@ -229,12 +231,18 @@ object FacePhone {
     /** P4: the last answer is as old as the limit. Only a time that is proven or trusted comes here ([sinceAnswer]). */
     fun selfWipeDue(sinceMs: Long, days: Int): Boolean = sinceMs >= days * 86_400_000L
 
-    /** [ms]: the time since the last answer, proven or trusted. [locked]: only the proven part; no trusted "now" (P5). */
-    class Since(val ms: Long, val locked: Boolean)
+    /**
+     * [ms]: the time since the last answer, proven or trusted. [locked]: only the proven part; no trusted "now" (P5).
+     * [oneStart]: counted within the answer's own start of the phone; false once that start is over (or not known).
+     */
+    class Since(val ms: Long, val locked: Boolean, val oneStart: Boolean = false)
 
     /**
      * P4, P5: how long since the last answer. The phone's own clock is never asked: behind or ahead, it proves nothing.
-     * - Within one start of the phone ([bootThen] equals [bootNow], both known) the time since start decides.
+     * - Within one start of the phone the time since start decides, and never less than the time already seen. It is
+     *   one start only when [bootThen] equals [bootNow] (both known) AND the last check was in it too ([seenBoot] equals
+     *   [bootNow], [upNow] not before [seenUp]): the start count alone can be set back (adb), so it is never believed
+     *   against a check that saw another start (SF-1).
      * - Otherwise (a restart, or a start count unknown, -1): the time proven is [seenMs] (kept at every check, at the
      *   start [seenBoot] and the running time [seenUp]; when nothing was seen yet, the answer's own) plus the running
      *   time since: `upNow - seenUp` in the same start, [upNow] after another restart. It only ever counts too little.
@@ -243,17 +251,21 @@ object FacePhone {
      *   only the time proven counts towards the limit, so nothing is deleted early.
      */
     fun sinceAnswer(upThen: Long, bootThen: Int, upNow: Long, bootNow: Int, seenMs: Long, seenBoot: Int, seenUp: Long, anchorMs: Long?, netNow: () -> Long?): Since {
-        if (bootThen >= 0 && bootThen == bootNow && upNow >= upThen) return Since(upNow - upThen, false)
+        if (bootThen >= 0 && bootThen == bootNow && upNow >= upThen && seenBoot == bootNow && upNow >= seenUp) {
+            return Since(maxOf(upNow - upThen, seenMs + (upNow - seenUp)), false, oneStart = true)
+        }
         val ran = if ((seenBoot == bootNow || seenBoot < 0 || bootNow < 0) && upNow >= seenUp) upNow - seenUp else upNow
         val proven = seenMs + ran
         val net = anchorMs?.let { netNow() } ?: return Since(proven, true)
         return Since(maxOf(net - anchorMs, proven), false)
     }
 
-    /** `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when absent or not such a time. */
+    /** `server_now_utc` (ISO 8601 with its offset) in milliseconds; null when absent, not such a time, or out of range. */
     fun utcMs(text: String?): Long? = try {
         text?.let { java.time.OffsetDateTime.parse(it).toInstant().toEpochMilli() }
-    } catch (e: java.time.format.DateTimeParseException) {
+    } catch (e: java.time.DateTimeException) {
+        null
+    } catch (e: ArithmeticException) {
         null
     }
 

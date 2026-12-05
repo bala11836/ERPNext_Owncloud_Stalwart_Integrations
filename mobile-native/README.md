@@ -136,7 +136,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   clock is never asked, behind or ahead: the faces are locked, not deleted ("Connect once after the restart to check
   the time for face matching. Marking by hand stays open."), until the network's own time (Android 13 and newer,
   measured against the server's `server_now_utc` of the last answer) or the server's next answer says how long it
-  has been; meanwhile only the running time the phone has itself seen counts towards the limit. EC key agreement only with
+  has been; meanwhile only the running time the phone has itself seen counts towards the limit. A server answer
+  always unlocks while the app keeps running (also on a phone that cannot read its start count); the start count
+  alone is never believed against a check that saw another start (it can be set back), and once a check saw the
+  answer's start end the phone stays locked until the network's time or the next answer. While locked, past the
+  limit, with no answer kept or while a wipe's last sync runs, the app hands out no faces at all. An answer whose
+  time cannot be saved (storage full) drops only the downloaded faces, like the time limit. EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
   ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
 
@@ -429,7 +434,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (499), Android lint with warnings as errors, the app's screen, connection and sign-in tests (498) and a
+runs the rules module's unit tests (500), Android lint with warnings as errors, the app's screen, connection and sign-in tests (506) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

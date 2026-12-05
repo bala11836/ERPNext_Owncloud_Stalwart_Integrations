@@ -19,6 +19,19 @@ import re
 
 from erpnext_drive_integrations.phone_app import signup_rules
 
+RECEIVER_ROLE = 'SMS Receiver'   # the account signed in on the receiver phone (owner, 5 December 2026)
+LATE_HOURS = 24                  # a message the receiver phone hands over late is still matched this long
+MISSED_BEATS = 3                 # check-ins the receiver phone may miss before the admin is alerted (fixed in code)
+NO_RECEIVER, NEVER_HEARD, SILENT = 'no_receiver', 'never_heard', 'silent'
+RECEIVER_PROBLEMS = {
+    NO_RECEIVER: 'No enabled account holds the role "SMS Receiver", so no verification message can arrive. '
+                 'See the SOP "The number check\'s receiver phone".',
+    NEVER_HEARD: 'The receiver phone has not checked in yet. Sign the app in on it as the receiver account. '
+                 'See the SOP "The number check\'s receiver phone".',
+    SILENT: 'The receiver phone has not checked in for more than {minutes} minutes. People verifying their number '
+            'are waiting. Check its power, signal, SIM and that the app is open. See the SOP "The number check\'s '
+            'receiver phone".',
+}
 DOCTYPE = 'Phone Number Check'
 WAITING, MATCHED, EXPIRED, WRONG_NUMBER, IN_PERSON = ('Waiting', 'Matched', 'Expired', 'Wrong number',
                                                      'Verified in person')
@@ -155,3 +168,19 @@ def count_key(secret, what, value, bucket):
     digest = hmac.new(_key(secret, 'number-check-count'), f'{what}\0{value}\0{bucket}'.encode(),
                       hashlib.sha256).hexdigest()
     return f'phone_app:number_check:{what}:' + digest[:24]
+
+
+# ---------- the receiver phone ----------
+
+def silent_after(beat_minutes):
+    """Minutes of silence after which the admin is alerted: three missed check-ins."""
+    return int(beat_minutes) * MISSED_BEATS
+
+
+def receiver_problem(has_receiver, last_heard, now, beat_minutes):
+    """None while the receiver phone is fine; else why the admin is alerted."""
+    if not has_receiver:
+        return NO_RECEIVER
+    if last_heard is None:
+        return NEVER_HEARD
+    return SILENT if (now - last_heard).total_seconds() > silent_after(beat_minutes) * 60 else None

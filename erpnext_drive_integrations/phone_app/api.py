@@ -5,7 +5,8 @@ and both are refused with `not_available` when the feature switch `phone_app` is
 - `cockpit_cards()`: which of ERPNext's Number Cards this person sees on Cockpit, with what the phone sends to
   ERPNext's own call to read each figure as the person. It computes no figure.
 - The mobile number check by reverse SMS (P184; `number_check.py`): `number_check_start`, `number_check_status`
-  for the person; `number_checks_pending`, `number_check_in_person` for the project manager's in-person fallback.
+  for the person; `number_checks_pending`, `number_check_in_person` for the project manager's in-person fallback;
+  `number_check_receive`, `number_check_receiver_beat` for the receiver phone (the role "SMS Receiver").
 """
 import frappe
 
@@ -74,3 +75,22 @@ def number_check_in_person(user=None, reason=None, request_id=None):
     return request_log.once('number_check_in_person', request_id,
                             lambda: number_check.verify_in_person(user, reason), reference=user,
                             reference_doctype='User', content={'user': user, 'reason': reason})
+
+
+@frappe.whitelist(methods=['POST'])
+def number_check_receive(sender=None, text=None, received_at=None):
+    """The receiver phone hands over one SMS it got: `sender` and `text` as they arrived, `received_at` when it
+    arrived (optional). Only for an account with the role "SMS Receiver", on its key phone. Answers {ok: true} for
+    every message, matched or not; the phone decides nothing and keeps no code. Safe to send again: a message that
+    was already counted changes nothing. Refusals: not_available, not_signed_in, not_allowed."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.receive_from_phone(sender, text, received_at)
+
+
+@frappe.whitelist(methods=['POST'])
+def number_check_receiver_beat():
+    """The receiver phone's check-in. Answers {ok: true, every_s, silent_after_s}: check in every `every_s`
+    seconds; after `silent_after_s` of silence the admin is alerted. Refusals: not_available, not_signed_in,
+    not_allowed."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.beat()

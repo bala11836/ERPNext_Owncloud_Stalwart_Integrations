@@ -44,6 +44,7 @@ private companion.
 | A13 | Dual approval for super-administrator access (P28) | two approvers | before privileged sessions | designed | — | yes |
 | A15 | Handling alerts about sign-ins from unusual places or networks; marking office and site networks as usual (P82) | admin | on each alert | designed | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
 | A18 | Verifying a mobile number in person when the SMS check did not work: the project manager calls the number on record and sees that phone ring (P184; owner, 4 Dec) | project manager, admin | the app says "Your manager will call you" | partly (built, not yet on test) | [number check in person](number-check-in-person.md) | no |
+| A19 | Keeping the number check's receiver phone working: the company phone and SIM that receive the verification messages, its set-up, daily look, alert, change and loss (P184; owner, 5 Dec) | admin, the phone's keeper | at set-up; every working day; on the alert | partly (server built, not yet on test; the app's receiver mode not built) | [receiver phone](number-check-receiver-phone.md) | yes |
 | A14 | Leaver offboarding across every app; the Frappe HR exit procedure triggers key removal and purges the app data (owner, 26 Nov) | HR, admin | person leaves | designed | [leavers](leaver-offboarding.md) (draft) | yes |
 
 ### B. Mobile app and devices

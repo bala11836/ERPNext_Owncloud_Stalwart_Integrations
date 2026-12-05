@@ -142,6 +142,8 @@ class CockpitCardsTest {
         shown("₹12,34,567.89")
         val read = calls.filter { it.first == Cockpit.GET_RESULT }
         assertEquals(2, read.size)
+        // A good card calls exactly ERPNext's get_result, and nothing else is called (second review nit 1).
+        assertEquals(listOf(Cockpit.CARDS, Cockpit.GET_RESULT, Cockpit.GET_RESULT), calls.map { it.first })
         val doc = JSONObject(read[0].second["doc"]!!)
         assertEquals("Leave Application", doc.getString("document_type"))
         assertTrue(doc.isNull("aggregate_function_based_on"))

@@ -194,9 +194,12 @@ data class SignedIn(
      * a name that is the ID (the server's last fallback) or holds an "@" is "Signed in".
      */
     val label: String get() {
-        val name = employeeName.takeIf { it != user && '@' !in it } ?: "Signed in"
+        val name = shownName ?: "Signed in"
         return roleWord?.let { "$name ($it)" } ?: name
     }
+
+    /** The person's name as it may be shown (the account button's letters too); null when only the user ID is held. */
+    val shownName: String? get() = employeeName.takeIf { it != user && '@' !in it }
 }
 
 /** What the server's `bootstrap` means for this app. */

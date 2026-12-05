@@ -51,9 +51,9 @@ class CockpitCardsTest {
     private companion object {
         const val WAIT_MS = 30_000L
 
-        fun card(name: String, doctype: String, status: String, currency: String = "") = """{"name": "$name", "label": "$name", "type": "Document Type", "function": "Count",
+        fun card(name: String, doctype: String, status: String, currency: String = "", function: String = "Count") = """{"name": "$name", "label": "$name", "type": "Document Type", "function": "$function",
             "currency": "$currency", "money": ${currency.isNotEmpty()}, "color": "", "show_percentage_stats": false, "call": "${Cockpit.GET_RESULT}",
-            "args": {"doc": {"name": "$name", "document_type": "$doctype", "function": "Count", "aggregate_function_based_on": null, "parent_document_type": null},
+            "args": {"doc": {"name": "$name", "document_type": "$doctype", "function": "$function", "aggregate_function_based_on": null, "parent_document_type": null},
             "filters": [["$doctype", "status", "=", "$status", false]]}}"""
     }
 
@@ -75,7 +75,7 @@ class CockpitCardsTest {
     private var list: Reply = Reply.Answer(
         200,
         fields = mapOf(
-            "cards" to "[${card("Leave applications waiting", "Leave Application", "Open")}, ${card("Paid this month", "Payment Entry", "Submitted", "INR")}]",
+            "cards" to "[${card("Leave applications waiting", "Leave Application", "Open")}, ${card("Paid this month", "Payment Entry", "Submitted", "INR", "Sum")}]",
             "skipped" to """[{"name": "Old report", "reason": "report_card"}]""",
         ),
     )
@@ -169,6 +169,36 @@ class CockpitCardsTest {
         shown(NO_BROWSER)
     }
 
+    /** The test server's shape (5 Dec): a Count card carrying a currency. The count is a plain number, never ₹; with Inbox open it leads there. */
+    @Test
+    fun anAttendanceCountWithACurrencyIsACountAndOpensInbox() {
+        list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Attendance waiting for approval", "Field Attendance Entry", "Submitted", "INR")}, ${card("Attendance waiting for the engineer", "Field Attendance Entry", "Pending Verification", "INR")}]", "skipped" to "[]"))
+        figures["Attendance waiting for approval"] = Reply.Answer(200, fields = mapOf("value" to "2"))
+        figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "0"))
+        val led = CopyOnWriteArrayList<com.example.erp.core.Lead>()
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(com.example.erp.core.Lead.INBOX), onLead = { led += it }) } }
+        shown("Attendance waiting for approval. Opens Inbox.")
+        shown("Attendance waiting for the engineer. Opens Inbox.")
+        absent("₹")
+        absent(WEB_FOR_NOW)
+        compose.onNode(hasText("2") and hasClickAction()).performClick()
+        assertEquals(listOf(com.example.erp.core.Lead.INBOX), led.toList())
+        assertTrue(opened.isEmpty())
+    }
+
+    /** Without Inbox (the person has no such place), the same card keeps the web. */
+    @Test
+    fun anAttendanceCountWithoutInboxKeepsTheWeb() {
+        list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Attendance waiting for approval", "Field Attendance Entry", "Submitted", "INR")}]", "skipped" to "[]"))
+        figures["Attendance waiting for approval"] = Reply.Answer(200, fields = mapOf("value" to "2"))
+        show()
+        shown("Attendance waiting for approval. $WEB_FOR_NOW")
+        absent("₹")
+        absent("Opens Inbox")
+        reach(compose.onNode(hasText("2") and hasClickAction())).performClick()
+        assertEquals(listOf("/desk/field-attendance-entry?status=Submitted"), opened.toList())
+    }
+
     @Test
     fun oneFigureThatCannotBeReadNeverBlanksTheOthersAndIsNeverZero() {
         figures["Leave applications waiting"] = Reply.Answer(200, fields = mapOf("value" to "many"))
@@ -192,7 +222,7 @@ class CockpitCardsTest {
 
     @Test
     fun aFigureCardNamingAnotherCallIsNeverCalled() {
-        val bad = NumberCard("x", "x", null, false, "frappe.client.get_list", mapOf("doctype" to "User"), "User", emptyList())
+        val bad = NumberCard("x", "x", null, false, "Count", "frappe.client.get_list", mapOf("doctype" to "User"), "User", emptyList())
         assertEquals(com.example.erp.core.Part.Missing(Why.NOT_ALLOWED), server.figure(bad))
         assertTrue(calls.isEmpty())
     }

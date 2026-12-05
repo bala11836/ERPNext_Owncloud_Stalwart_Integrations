@@ -21,11 +21,16 @@ import java.math.BigDecimal
  * |     |                  |                                                    | counted as not shown on the phone                    |
  * | K3  | the figure       | a number as the server wrote it ("12", "1234.5"),  | no value, a text, true/false: unreadable, never 0    |
  * |     |                  | also inside a Custom card's {value}                |                                                      |
- * | K4  | how it is written| money with ₹ and the Indian grouping; a count      | a currency other than INR: its code before the       |
- * |     |                  | without decimals; another number with two          | figure                                               |
+ * | K4  | how it is written| a Count card: the count as a plain number, whatever | a currency other than INR: its code before the       |
+ * |     |                  | currency the card carries (the server's `money` is | figure                                               |
+ * |     |                  | `bool(currency)`, and the Desk sets a currency on   |                                                      |
+ * |     |                  | every card); money with ₹ and the Indian grouping;  |                                                      |
+ * |     |                  | another number with two decimals                   |                                                      |
  * | K5  | where it leads   | the list of its document type on the web, with its | other operators, odd field names or values: the list |
  * |     |                  | "=" filters                                        | without filters, and the card says it opens the full |
  * |     |                  |                                                    | list; a document type that is no name: the start page|
+ * | K6  | in the app       | a Field Attendance Entry card leads to Inbox, where | any other document type: the web only                |
+ * |     |                  | its entries are decided                            |                                                      |
  */
 
 /** One Number Card the server lists for the person. [args] are sent as they came, each as JSON. */
@@ -34,6 +39,8 @@ data class NumberCard(
     val label: String,
     val currency: String?,
     val money: Boolean,
+    /** The card's aggregate, as the server names it ("Count", "Sum", "Average", ...). */
+    val function: String,
     val call: String,
     val args: Map<String, Any?>,
     /** The card's document type (a Document Type card), for its place on the web. */
@@ -83,6 +90,7 @@ object Cockpit {
                 label = card.text("label") ?: return null,
                 currency = card.text("currency"),
                 money = card["money"] == true,
+                function = card.text("function") ?: "",
                 call = call,
                 args = args,
                 doctype = map(args["doc"])?.text("document_type"),
@@ -101,8 +109,11 @@ object Cockpit {
     /** K3: the figure in the answer of a card's call (`value`, also a Custom card's {value}); null when unreadable. */
     fun figure(fields: Map<String, String?>): BigDecimal? = HrRead.decimal(fields["value"])
 
-    /** K4: the figure as the person reads it. */
+    const val COUNT = "Count"
+
+    /** K4: the figure as the person reads it. A count is never money, whatever currency the card carries. */
     fun shown(card: NumberCard, value: BigDecimal): String = when {
+        card.function == COUNT -> Money.indian(value, 0)
         card.money -> HrRead.money(value, card.currency)
         value.stripTrailingZeros().scale() <= 0 -> Money.indian(value, 0)
         else -> Money.indian(value, 2)
@@ -131,4 +142,7 @@ object Cockpit {
      * more than the figure counts. Not for the start page (a document type that is no name): that is no list at all.
      */
     fun opensFullList(card: NumberCard): Boolean = card.filters.isNotEmpty() && webPath(card).let { it != DESK && '?' !in it }
+
+    /** K6: the place in the app a card's entries are decided, by its document type; null when the app has none. */
+    fun inApp(card: NumberCard): Lead? = Lead.INBOX.takeIf { card.doctype == Approvals.ATTENDANCE }
 }

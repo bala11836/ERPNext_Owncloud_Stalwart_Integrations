@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.Cockpit
 import com.example.erp.core.CockpitList
 import com.example.erp.core.HrRead
+import com.example.erp.core.Lead
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Part
 import com.example.erp.core.Reply
@@ -77,12 +78,13 @@ internal fun OpenWebButton(open: () -> Boolean, label: String = "Open the web") 
 }
 
 /**
- * The person's figures, as a block for Cockpit's page: each card with its figure, read live, and the place it opens
- * (its list on the web, until the app has it: "Open this on the web for now."). One figure that cannot be read says so
- * on its card and never blanks the others; a list that cannot be read is never "nothing for you".
+ * The person's figures, as a block for Cockpit's page: each card with its figure, read live, and the place it opens:
+ * a place of the app this person has ([open], K6: Inbox for the attendance entries), else its list on the web
+ * ("Open this on the web for now."). One figure that cannot be read says so on its card and never blanks the others;
+ * a list that cannot be read is never "nothing for you".
  */
 @Composable
-fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}) {
+fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open: Set<Lead> = emptySet(), onLead: (Lead) -> Unit = {}) {
     var version by remember { mutableIntStateOf(0) }
     var list by remember { mutableStateOf<Part<CockpitList>?>(null) }
     var figures by remember { mutableStateOf<Map<String, Part<BigDecimal>>>(emptyMap()) }
@@ -111,7 +113,10 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}) {
                 val cards = read.value.cards
                 if (cards.isEmpty()) Text("No figures are set up for you. Your admin chooses them on the web.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 if (noBrowser) Notice(StatusKind.WARN, NO_BROWSER)
-                for (card in cards) Figure(card, figures[card.name]) { noBrowser = !server.openWeb(Cockpit.webPath(card)) }
+                for (card in cards) {
+                    val lead = Cockpit.inApp(card)?.takeIf { it in open }
+                    Figure(card, figures[card.name], lead) { if (lead != null) onLead(lead) else noBrowser = !server.openWeb(Cockpit.webPath(card)) }
+                }
                 val missing = read.value.notShown
                 if (missing > 0) {
                     Text(
@@ -126,7 +131,7 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}) {
 }
 
 @Composable
-private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, onOpen: () -> Unit) {
+private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onOpen: () -> Unit) {
     val (title, pill) = when (figure) {
         null -> "Reading…" to null
         is Part.Shown -> Cockpit.shown(card, figure.value) to null
@@ -134,6 +139,10 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, onOpen: () -> Un
     }
     val why = (figure as? Part.Missing)?.why?.sentence?.let { " $it" }.orEmpty()
     // N2: a list on the web that cannot carry the card's filters shows more than the figure counts, and says so.
-    val where = if (Cockpit.opensFullList(card)) "$WEB_FOR_NOW Opens the full list." else WEB_FOR_NOW
+    val where = when {
+        lead == Lead.INBOX -> "Opens Inbox."
+        Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
+        else -> WEB_FOR_NOW
+    }
     RowCard(R.drawable.ic_cockpit, title, "${card.label}.$why $where", pill = pill, onClick = onOpen)
 }

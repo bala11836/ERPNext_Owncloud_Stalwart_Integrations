@@ -125,7 +125,7 @@ fun TodayScreen(
                 hero.label, hero.figure, hero.lines, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
                 // The main pill leads to the most pressing kind's place; nothing known (the list could not be read): it reads again.
                 action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),
-                actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_person },
+                actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_tasks },
                 second = hero.second?.let { it.label to { onOpen(it.lead) } },
             )
         }
@@ -326,7 +326,7 @@ fun ServerCockpitScreen(
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
     TodayScreen(
         who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open,
-        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }) } }, figuresQuiet = quiet,
+        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen) } }, figuresQuiet = quiet,
         person = person, onAccount = onAccount,
     )
 }

@@ -9,10 +9,10 @@ import org.junit.Test
 
 /** One test per row of the path table in Cockpit.kt, named by the row. Cards are shaped as `cockpit_rules.describe` makes them. */
 class CockpitTest {
-    private fun card(name: String, doctype: String = "Leave Application", filters: List<Any?> = listOf(listOf("Leave Application", "status", "=", "Open", false)), currency: String = "", call: String = Cockpit.GET_RESULT, type: String = "Document Type") = mapOf(
-        "name" to name, "label" to name, "type" to type, "function" to "Count", "currency" to currency, "money" to currency.isNotEmpty(),
+    private fun card(name: String, doctype: String = "Leave Application", filters: List<Any?> = listOf(listOf("Leave Application", "status", "=", "Open", false)), currency: String = "", call: String = Cockpit.GET_RESULT, type: String = "Document Type", function: String = "Count") = mapOf(
+        "name" to name, "label" to name, "type" to type, "function" to function, "currency" to currency, "money" to currency.isNotEmpty(),
         "color" to "", "show_percentage_stats" to false, "call" to call,
-        "args" to mapOf("doc" to mapOf("name" to name, "document_type" to doctype, "function" to "Count", "aggregate_function_based_on" to null, "parent_document_type" to null), "filters" to filters),
+        "args" to mapOf("doc" to mapOf("name" to name, "document_type" to doctype, "function" to function, "aggregate_function_based_on" to null, "parent_document_type" to null), "filters" to filters),
     )
 
     private fun one(vararg cards: Map<String, Any?>, skipped: List<Any?> = emptyList()) = Cockpit.list(mapOf("cards" to cards.toList(), "skipped" to skipped))
@@ -65,11 +65,17 @@ class CockpitTest {
     @Test
     fun k4HowItIsWritten() {
         val count = one(card("n"))!!.cards.single()
-        val paid = one(card("paid", "Payment Entry", currency = "INR"))!!.cards.single()
-        val dollars = one(card("usd", "Payment Entry", currency = "USD"))!!.cards.single()
+        val paid = one(card("paid", "Payment Entry", currency = "INR", function = "Sum"))!!.cards.single()
+        val dollars = one(card("usd", "Payment Entry", currency = "USD", function = "Sum"))!!.cards.single()
+        // The test server's shape (5 Dec): a Count card with a currency, so `money` is true. A count is a count, never ₹.
+        val waiting = one(card("Attendance waiting for approval", "Field Attendance Entry", currency = "INR"))!!.cards.single()
+        assertTrue(waiting.money)
+        assertEquals("2", Cockpit.shown(waiting, BigDecimal("2")))
+        assertEquals("0", Cockpit.shown(waiting, BigDecimal("0")))
         assertEquals("1,234", Cockpit.shown(count, BigDecimal("1234")))
         assertEquals("1,234", Cockpit.shown(count, BigDecimal("1234.0")))
-        assertEquals("4.50", Cockpit.shown(count, BigDecimal("4.5")))
+        // Another aggregate (an average) without a currency: two decimals.
+        assertEquals("4.50", Cockpit.shown(one(card("avg", function = "Average"))!!.cards.single(), BigDecimal("4.5")))
         assertEquals("₹12,34,567.89", Cockpit.shown(paid, BigDecimal("1234567.89")))
         assertEquals("USD 1,000.00", Cockpit.shown(dollars, BigDecimal("1000")))
     }
@@ -91,5 +97,12 @@ class CockpitTest {
         assertEquals(Cockpit.DESK, Cockpit.webPath(one(card("f", "Bad/Type"))!!.cards.single()))
         // The start page is no list: it never says it opens the full one (second review N1).
         assertFalse(Cockpit.opensFullList(one(card("f", "Bad/Type"))!!.cards.single()))
+    }
+
+    @Test
+    fun k6InTheApp() {
+        assertEquals(Lead.INBOX, Cockpit.inApp(one(card("a", "Field Attendance Entry", currency = "INR"))!!.cards.single()))
+        for (type in listOf("Leave Application", "Field Face Capture", "Field Attendance Exception", "Payment Entry", "Employee")) assertNull(type, Cockpit.inApp(one(card("b", type))!!.cards.single()))
+        assertNull(Cockpit.inApp(one(card("c", "Bad/Type"))!!.cards.single()))
     }
 }

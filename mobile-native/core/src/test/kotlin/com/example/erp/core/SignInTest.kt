@@ -313,6 +313,9 @@ class SignInTest {
         val bare = (SignIn.start(p142 + mapOf("employee_name" to null, "full_name" to null), "0.1.0", null) as Start.Go).person
         assertEquals("Signed in (Supervisor)", bare.label)
         assertEquals("Signed in", bare.copy(roleWord = null, employeeName = "a@example.com").label)
+        // The account button's letters: a user ID such as "EMP-0042" with no name is no name (the person glyph, "Your account" alone).
+        assertNull(bare.copy(user = "EMP-0042", employeeName = "EMP-0042").shownName)
+        assertEquals("Worker A", bare.copy(employeeName = "Worker A").shownName)
         assertNull(plain.roleWord)
         // An older answer without these fields: the defaults, nothing guessed.
         val older = (SignIn.start(answer, "0.1.0", null) as Start.Go).person

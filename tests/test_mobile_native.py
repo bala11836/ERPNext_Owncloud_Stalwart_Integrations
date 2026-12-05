@@ -712,7 +712,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('onComputer', frame)
         self.assertIn('if (onComputer != null) {', screen)
         # The letters on the account button are the name the server gave at sign-in, never the user ID.
-        self.assertIn('person = (now as? Door.In)?.person?.employeeName,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('person = (now as? Door.In)?.person?.shownName,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn("val shownName: String? get() = employeeName.takeIf { it != user && '@' !in it }", (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8'))
         self.assertIn("name?.takeIf { '@' !in it }", rules)
         # Cockpit itself reads neither Inbox nor Tasks.
         self.assertNotRegex(screen, r'ServerInbox|ServerTasks|\.list\(\)|\.book\(\)|ReadOrder')

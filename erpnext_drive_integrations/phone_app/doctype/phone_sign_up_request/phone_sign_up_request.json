@@ -46,6 +46,8 @@
   "approval_section",
   "approved_by",
   "approved_at",
+  "bootstrap",
+  "bootstrap_by",
   "invitation_name",
   "invitation_expires_at",
   "invitation_expires_utc",
@@ -268,6 +270,19 @@
    "fieldname": "approved_at",
    "fieldtype": "Datetime",
    "label": "Approved at",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bootstrap",
+   "fieldtype": "Check",
+   "label": "First admin bootstrap",
+   "read_only": 1,
+   "description": "Approved on the server in the owner's name, because nobody had a key phone yet (the SOP first-admin-phone-key)."
+  },
+  {
+   "fieldname": "bootstrap_by",
+   "fieldtype": "Data",
+   "label": "Bootstrap issued by",
    "read_only": 1
   },
   {

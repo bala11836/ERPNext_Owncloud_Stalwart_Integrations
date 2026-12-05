@@ -43,6 +43,7 @@ private companion.
 | A12 | Device and session review (phones and computers); unused-key grace days per group (P82) | admin | periodic, leavers | designed | — | no |
 | A13 | Dual approval for super-administrator access (P28) | two approvers | before privileged sessions | designed | — | yes |
 | A15 | Handling alerts about sign-ins from unusual places or networks; marking office and site networks as usual (P82) | admin | on each alert | designed | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
+| A16 | The first admin's phone key: a one-time approval on the server in the owner's name, because approvals need a key phone and at the start nobody has one (owner, 5 Dec) | owner, operator, first admin | once per system | partly (built, not yet on test) | [first admin's phone key](first-admin-phone-key.md) | yes |
 | A14 | Leaver offboarding across every app; the Frappe HR exit procedure triggers key removal and purges the app data (owner, 26 Nov) | HR, admin | person leaves | designed | [leavers](leaver-offboarding.md) (draft) | yes |
 
 ### B. Mobile app and devices

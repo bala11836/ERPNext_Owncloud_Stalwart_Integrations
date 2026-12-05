@@ -1074,6 +1074,13 @@ def approve(name, version):
     if not _enabled_user(account):
         refuse('This person has no account in the business system yet. Make one (the full mail address), then '
                'approve.', 'no_erp_user')
+    return _grant(doc, user, account)
+
+
+def _grant(doc, user, account, first_only=False):
+    """The approval itself, by `user`: the sign-in service and the flow are checked, the person's keys noted, the
+    request set Approved. `first_only` (the first admin's bootstrap): refused when the person already has a key of
+    the app."""
     cfg = config()
     hours = settings()['invitation_valid_hours']
     service = client(cfg)
@@ -1098,6 +1105,9 @@ def approve(name, version):
         refuse_error(error)
     if not again:
         earlier = frappe.db.exists(DOCTYPE, {'name': ['!=', doc.name], 'state': rules.ENROLLED, 'account': account})
+        if first_only and (before or earlier):
+            refuse('This person already has a phone key. They replace it the normal way.', 'bootstrap_closed',
+                   frappe.PermissionError)
         doc.kind = rules.REPLACEMENT if before or earlier else rules.FIRST
         doc.keys_before = json.dumps(before)
     expires = add_to_date(now_datetime(), hours=hours)
@@ -1113,6 +1123,75 @@ def approve(name, version):
     tell_person(doc, 'approved')
     return {'code': 'done', 'name': doc.name, 'state': doc.state, 'kind': doc.kind, 'account': account,
             'version': rules.stamp(doc.modified), 'invitation_expires_at': str(doc.invitation_expires_at)}
+
+
+BOOTSTRAP = 'first-admin-bootstrap'
+
+
+def bootstrap_open():
+    """Whether the first admin's bootstrap may still be used on this site: nobody has enrolled a phone key through a
+    sign-up yet, and no bootstrap approval is waiting for its phone."""
+    return not frappe.db.exists(DOCTYPE, {'state': rules.ENROLLED}) and not frappe.db.exists(
+        DOCTYPE, {'bootstrap': 1, 'state': rules.APPROVED})
+
+
+def bootstrap_first_admin(name, check_code, id_document, issued_by):
+    """The owner's one-time approval of the first admin's sign-up (owner, 5 December 2026).
+
+    Verify and approve happen only on a key phone (P172), and at the start nobody has one: the first sign-up could
+    never be decided. So the first admin's request, and only that one, is approved here in the owner's name. It
+    stands for both steps: the identity check (the owner, or the person the owner names in `issued_by`, met the
+    admin, saw the identity document and reads the check code from the admin's phone) and the approval.
+
+    * Never a web or app call: it runs on the server only (`bench execute`, the SOP `first-admin-phone-key`), and is
+      refused inside any request.
+    * Only while `bootstrap_open()`: once any person has enrolled a phone key, or while one bootstrap approval waits
+      for its phone, it is refused (`bootstrap_closed`). An approval whose invitation ran out unused frees it again.
+    * Only for a first phone of a person whose account holds the admin role (`not_an_admin` otherwise).
+    * Recorded on the request (`bootstrap`, `bootstrap_by`, a timeline line) and alerted to the admins.
+
+    The app gets its invitation at its next `status`, as after any approval."""
+    if getattr(getattr(frappe, 'local', None), 'request', None) is not None or frappe.session.user != 'Administrator':
+        refuse('This is done on the server only, by the SOP for the first admin.', 'not_allowed',
+               frappe.PermissionError)
+    issued_by = ' '.join(str(issued_by or '').split())[:140]
+    if len(issued_by) < 3:
+        refuse('Say who issues it (the owner, or the person the owner named).', 'issued_by_needed')
+    if not name or not frappe.db.exists(DOCTYPE, name):
+        refuse('This sign-up request was not found.', 'not_found', frappe.DoesNotExistError)
+    doc = lock(name)
+    if doc.kind == rules.REKEY or doc.state not in (rules.PENDING, rules.CONFIRMED):
+        refuse('This request is not waiting for a decision.', 'decided')
+    if not bootstrap_open():
+        refuse('The first admin\'s bootstrap is closed: someone already has a phone key, or one bootstrap approval '
+               'is waiting for its phone. Approvals happen on a key phone.', 'bootstrap_closed', frappe.PermissionError)
+    if now_datetime() > get_datetime(doc.expires_at):
+        refuse('This request has expired. The person asks again.', 'expired')
+    if not person_active(doc):
+        refuse('This person is no longer active.', 'person_inactive')
+    try:
+        document = rules.id_document(id_document)
+    except SignupError as error:
+        refuse_error(error)
+    if not rules.same_code(secret(), check_code, doc.check_code_digest):
+        refuse('The check code is not the one on the person\'s phone.', 'check_code_wrong')
+    account = _account(doc)
+    if not _enabled_user(account):
+        refuse('This person has no account in the business system yet. Make one (the full mail address), then '
+               'run this again.', 'no_erp_user')
+    if not holds_role(account, ADMIN_ROLE):
+        refuse('The bootstrap is for the first admin only. Everyone else is approved on a key phone.',
+               'not_an_admin', frappe.PermissionError)
+    if doc.state == rules.PENDING:
+        doc.id_document, doc.phone_list_seen = document, 1
+        drop_photo(doc)
+    doc.bootstrap, doc.bootstrap_by = 1, issued_by
+    answer = _grant(doc, frappe.session.user, account, first_only=True)
+    note(doc, f'{BOOTSTRAP}: approved on the server for the first admin, issued by {issued_by}.')
+    alert(f'{BOOTSTRAP}-{doc.name}', 'The first admin\'s phone key was approved on the server',
+          'The one-time bootstrap approval was used. Who issued it is on the sign-up request. It is closed once '
+          'that phone has its key.')
+    return dict(answer, bootstrap=True)
 
 
 def supersede(doc):

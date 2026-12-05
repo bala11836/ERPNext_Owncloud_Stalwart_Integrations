@@ -1036,6 +1036,105 @@ def face_photo(person=100, turn=0, live=200):
     return 'data:image/jpeg;base64,' + base64.b64encode(out.getvalue()).decode()
 
 
+class FirstAdminBootstrap(unittest.TestCase):
+    """The owner's one-time approval of the first admin's sign-up (owner, 5 December 2026). These checks fail if it
+    could be called in a request or by a person; used for anyone but an admin; used once somebody has a phone key or
+    while another bootstrap waits; used without the check code on the person's phone; or left unrecorded."""
+
+    def setUp(self):
+        reset()
+        self.answer = ask()
+        self.name = only_request()['name']
+        ROLES['ravi@example.com'] = ['System Manager']   # the person asking is the first admin
+        self.addCleanup(lambda: setattr(fake.local, 'request', None))
+        fake.local.request = None
+
+    def bootstrap(self, user='Administrator', **more):
+        as_user(user)
+        args = dict(check_code=self.answer['check_code'], id_document='Aadhaar', issued_by='the owner')
+        args.update(more)
+        return signup.bootstrap_first_admin(self.name, **args)
+
+    def status(self):
+        fake.session.user = 'Guest'
+        return mobile_signup.status(signup_id=self.answer['signup_id'], install_id=INSTALL)
+
+    def row(self):
+        return TABLES['Phone Sign-up Request'][self.name]
+
+    def test_the_first_admin_is_approved_on_the_server_and_the_app_gets_its_invitation(self):
+        answer = self.bootstrap()
+        self.assertEqual((answer['code'], answer['state'], answer['kind'], answer['bootstrap']),
+                         ('done', 'Approved', 'First phone', True))
+        row = self.row()
+        self.assertEqual((row['bootstrap'], row['bootstrap_by'], row['approved_by']), (1, 'the owner', 'Administrator'))
+        self.assertEqual((row['id_document'], row['phone_list_seen']), ('Aadhaar', 1))
+        self.assertFalse(row.get('photo'), 'the photo is dropped as at the identity check')
+        self.assertIn('invitation_url', self.status(), 'the app gets its link at its next status, as after any approval')
+        notes = [c['content'] for c in TABLES.get('Comment', {}).values() if c.get('reference_name') == self.name]
+        self.assertTrue(any('first-admin-bootstrap' in n and 'the owner' in n for n in notes))
+
+    def test_never_in_a_request_and_never_by_a_person(self):
+        fake.local.request = types.SimpleNamespace(path='/api/method/x', method='POST')
+        self.assertEqual(code_of(self.bootstrap)[0], 'not_allowed')
+        fake.local.request = None
+        for user in ('admin@example.com', 'ravi@example.com', 'Guest'):
+            self.assertEqual(code_of(lambda: self.bootstrap(user=user))[0], 'not_allowed')
+        self.assertEqual(self.row()['state'], 'Pending identity')
+
+    def test_it_is_not_a_call_of_the_app_or_the_web(self):
+        import ast
+        for module in ('signup.py', 'mobile_signup.py', 'api.py'):
+            path = Path(__file__).resolve().parents[1] / 'erpnext_drive_integrations' / 'phone_app' / module
+            for node in ast.parse(path.read_text(encoding='utf-8')).body:
+                if isinstance(node, ast.FunctionDef) and 'bootstrap' in node.name:
+                    self.assertFalse(any('whitelist' in ast.unparse(d) for d in node.decorator_list), node.name)
+        self.assertNotIn('bootstrap_first_admin', (Path(__file__).resolve().parents[1] / 'erpnext_drive_integrations'
+                                                   / 'phone_app' / 'mobile_signup.py').read_text(encoding='utf-8'))
+
+    def test_only_for_an_admin(self):
+        ROLES['ravi@example.com'] = []
+        self.assertEqual(code_of(self.bootstrap)[0], 'not_an_admin')
+        self.assertEqual(self.row()['state'], 'Pending identity')
+
+    def test_the_check_code_on_the_phone_the_document_and_the_issuer_are_needed(self):
+        self.assertEqual(code_of(lambda: self.bootstrap(check_code='000000'))[0], 'check_code_wrong')
+        self.assertEqual(code_of(lambda: self.bootstrap(issued_by=' '))[0], 'issued_by_needed')
+        self.assertNotEqual(code_of(lambda: self.bootstrap(id_document=''))[0], None)
+        self.assertEqual(self.row()['state'], 'Pending identity')
+
+    def test_closed_once_somebody_has_a_phone_key(self):
+        TABLES['Phone Sign-up Request']['PSU-OLD'] = dict(self.row(), name='PSU-OLD', state='Enrolled',
+                                                          account='asha@example.com', user='asha@example.com')
+        self.assertEqual(code_of(self.bootstrap)[0], 'bootstrap_closed')
+
+    def test_one_at_a_time_and_free_again_when_the_invitation_ran_out_unused(self):
+        self.bootstrap()
+        self.assertFalse(signup.bootstrap_open())
+        self.assertEqual(code_of(self.bootstrap)[0], 'decided', 'the same request is not approved twice here')
+        self.row()['state'] = 'Expired'
+        self.assertTrue(signup.bootstrap_open())
+
+    def test_not_for_a_person_who_already_has_a_key(self):
+        SERVICE[0].keys.append({'pk': 'k-old', 'user': {'pk': 7}, 'aaguid': AAGUID, 'accepted': True})
+        code = code_of(self.bootstrap)[0]
+        self.assertEqual(code, 'bootstrap_closed')
+
+    def test_a_sign_in_administrator_is_still_refused_here(self):
+        SERVICE[0].users['ravi@example.com']['is_superuser'] = True
+        self.assertEqual(code_of(self.bootstrap)[0], 'signin_admin_account')
+
+    def test_a_normal_approval_is_unchanged(self):
+        ROLES['ravi@example.com'] = []
+        as_user('pm@example.com')
+        signup.confirm_identity(self.name, check_code=self.answer['check_code'], id_document='Aadhaar',
+                                phone_list_seen=1, version=version(self.name))
+        as_user('admin@example.com')
+        answer = signup.approve(self.name, version(self.name))
+        self.assertEqual((answer['state'], answer['kind']), ('Approved', 'First phone'))
+        self.assertFalse(self.row().get('bootstrap'))
+
+
 class FakeEngine:
     model_id = 'fake-model-1'
 

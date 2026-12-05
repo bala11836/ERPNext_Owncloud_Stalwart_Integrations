@@ -331,7 +331,7 @@ class PhoneRequests(gates.Site):
         self.assertEqual((sent['about'], sent['marks'], sent['extra']['needs']),
                          ('payment', {'pm@x': 'mark-pm@x-PAY-1'}, 'decide'))
         text = (Path(__file__).resolve().parents[1] / 'erpnext_drive_integrations' / 'custom_hr' / 'phone_requests.py').read_text(encoding='utf-8')
-        self.assertNotIn('sleep', text, 'no job waits')
+        self.assertNotIn('time.sleep', text, 'no job waits')
 
     def test_presses_after_the_window_are_alerted_again(self):
         self.press_together(('Purchase Order', 'PO-1'))

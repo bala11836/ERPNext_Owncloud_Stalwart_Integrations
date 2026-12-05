@@ -178,6 +178,13 @@ private companion.
 | K1 | The company's list of chat spaces and rooms; what the bot keeps by itself | owner decides; admin | new office or site, quarterly | in use | [chat spaces and rooms](chat-spaces-and-rooms.md) | yes |
 | K2 | Communicating with outsiders through the company bot; the front desk; room members | outside-room members, front desk, admin | every outside message | designed | [outside communication](outside-communication.md) | yes |
 
+### L. Files, links, numbers and letters (owner, 4 December 2026)
+
+| # | Procedure | Who | When | Status | SOP | Private |
+|---|---|---|---|---|---|---|
+| L1 | Sending a full copy by email with a legal reason (P17) | sender, admin | legal need | designed | [legal copy](legal-copy-by-email.md) | yes |
+| L4 | Sending a file by link on our own page; a link sent to the wrong person; a recipient who cannot open it (P182; owner, 4 Dec) | sender, admin, owner | every file sent; on a wrong send or a complaint | partly (server built, not yet on test; no screens yet) | [file links](file-links.md) | yes |
+
 ### Gaps to settle (no procedure yet, or only a draft)
 
 Lost or stolen phone (B4); attendance corrections and

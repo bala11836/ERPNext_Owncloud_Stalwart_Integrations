@@ -362,6 +362,39 @@
       ]
     },
     {
+      "id": "file-links",
+      "title": "Our own link page",
+      "summary": "Links to files in Drive that end, allow a number of downloads, may ask for a one-time code, keep an unchangeable download record and prove what was sent (P182); and the two functions that resolve and stream a Drive file for the business system (P181). Off unless switched on.",
+      "readme": "erpnext_drive_integrations/file_links/README.md",
+      "paths": [
+        "erpnext_drive_integrations/file_links/**",
+        "erpnext_drive_integrations/www/file_link.*",
+        "tests/test_file_links.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "custom-hr",
+        "drive-store",
+        "phone-app-server",
+        "drive"
+      ],
+      "tests": [
+        "tests/test_file_links.py"
+      ],
+      "upstream": [
+        {
+          "name": "ownCloud Infinite Scale",
+          "license": "Apache-2.0",
+          "url": "https://github.com/owncloud/ocis"
+        },
+        {
+          "name": "Frappe Framework",
+          "license": "MIT",
+          "url": "https://github.com/frappe/frappe"
+        }
+      ]
+    },
+    {
       "id": "mobile-push",
       "title": "Mobile push",
       "summary": "Alerts to the mobile app while it is closed: the Mobile Device list, register / unregister calls, and data-only messages to Google FCM when something waits for a person or was returned to them.",

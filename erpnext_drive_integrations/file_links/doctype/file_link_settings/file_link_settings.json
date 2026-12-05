@@ -1,0 +1,175 @@
+{
+ "doctype": "DocType",
+ "name": "File Link Settings",
+ "module": "File Links",
+ "engine": "InnoDB",
+ "creation": "2026-12-05 20:00:00.000000",
+ "modified": "2026-12-05 20:00:00.000000",
+ "modified_by": "Administrator",
+ "owner": "Administrator",
+ "issingle": 1,
+ "track_changes": 1,
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "description": "The settings of our own link page (P182): how long a link lasts, how many downloads it allows, the one-time code, the rate limits, the largest file, who may make links, which files are sensitive and the notice on the page. Admin only; limits checked on save; the one-time code's minutes and tries are changed only by the owner; every change is kept in the versions (who, what, when).",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  }
+ ],
+ "field_order": [
+  "link_days",
+  "link_days_max",
+  "downloads",
+  "downloads_max",
+  "code_minutes",
+  "code_tries",
+  "codes_per_link_hour",
+  "looks_per_address_hour",
+  "looks_per_link_hour",
+  "downloads_per_address_hour",
+  "downloads_per_link_hour",
+  "links_per_person_day",
+  "max_file_mb",
+  "lists_section",
+  "maker_roles",
+  "sensitive_words",
+  "notice"
+ ],
+ "fields": [
+  {
+   "fieldname": "link_days",
+   "fieldtype": "Int",
+   "label": "Days a new link is valid",
+   "default": "30",
+   "reqd": 1,
+   "description": "1 to 365; default 30."
+  },
+  {
+   "fieldname": "link_days_max",
+   "fieldtype": "Int",
+   "label": "Longest life a person may give a link, in days",
+   "default": "90",
+   "reqd": 1,
+   "description": "1 to 365; default 90."
+  },
+  {
+   "fieldname": "downloads",
+   "fieldtype": "Int",
+   "label": "Downloads a new link allows",
+   "default": "5",
+   "reqd": 1,
+   "description": "1 to 100; default 5."
+  },
+  {
+   "fieldname": "downloads_max",
+   "fieldtype": "Int",
+   "label": "Most downloads a person may give a link",
+   "default": "20",
+   "reqd": 1,
+   "description": "1 to 1000; default 20."
+  },
+  {
+   "fieldname": "code_minutes",
+   "fieldtype": "Int",
+   "label": "Minutes a one-time code is valid",
+   "default": "10",
+   "reqd": 1,
+   "description": "5 to 60; default 10. Owner only."
+  },
+  {
+   "fieldname": "code_tries",
+   "fieldtype": "Int",
+   "label": "Wrong one-time codes before the link locks",
+   "default": "5",
+   "reqd": 1,
+   "description": "3 to 10; default 5. Owner only."
+  },
+  {
+   "fieldname": "codes_per_link_hour",
+   "fieldtype": "Int",
+   "label": "One-time codes one link sends in an hour",
+   "default": "5",
+   "reqd": 1,
+   "description": "1 to 20; default 5."
+  },
+  {
+   "fieldname": "looks_per_address_hour",
+   "fieldtype": "Int",
+   "label": "Openings of the link page from one network address in an hour",
+   "default": "60",
+   "reqd": 1,
+   "description": "10 to 600; default 60."
+  },
+  {
+   "fieldname": "looks_per_link_hour",
+   "fieldtype": "Int",
+   "label": "Openings of one link in an hour",
+   "default": "60",
+   "reqd": 1,
+   "description": "10 to 600; default 60."
+  },
+  {
+   "fieldname": "downloads_per_address_hour",
+   "fieldtype": "Int",
+   "label": "Download tries from one network address in an hour",
+   "default": "20",
+   "reqd": 1,
+   "description": "5 to 200; default 20."
+  },
+  {
+   "fieldname": "downloads_per_link_hour",
+   "fieldtype": "Int",
+   "label": "Download tries on one link in an hour",
+   "default": "20",
+   "reqd": 1,
+   "description": "5 to 200; default 20."
+  },
+  {
+   "fieldname": "links_per_person_day",
+   "fieldtype": "Int",
+   "label": "Links one person makes in a day",
+   "default": "50",
+   "reqd": 1,
+   "description": "1 to 1000; default 50."
+  },
+  {
+   "fieldname": "max_file_mb",
+   "fieldtype": "Int",
+   "label": "Largest file a link hands over, in MB",
+   "default": "100",
+   "reqd": 1,
+   "description": "1 to 2000; default 100."
+  },
+  {
+   "fieldname": "lists_section",
+   "fieldtype": "Section Break",
+   "label": "Who, which files and the notice"
+  },
+  {
+   "fieldname": "maker_roles",
+   "fieldtype": "Small Text",
+   "label": "Roles that may make links (one a line)",
+   "default": "System Manager\nHR Manager\nAccounts Manager",
+   "description": "One role a line, 1 to 20 roles; each must exist. Default: System Manager, HR Manager, Accounts Manager."
+  },
+  {
+   "fieldname": "sensitive_words",
+   "fieldtype": "Small Text",
+   "label": "Words that mark a sensitive file (one a line)",
+   "default": "aadhaar\naadhar\npan card\npassport\nvoter\ndriving licence\ndriving license\nsalary\npayslip\npay slip\nform 16\nbank\ncheque\nstatement",
+   "description": "One word or phrase a line, at most 100. A file whose name or folder carries one always asks for the one-time code. Empty restores the default list."
+  },
+  {
+   "fieldname": "notice",
+   "fieldtype": "Small Text",
+   "label": "The notice above the Download button",
+   "default": "We record the date, time, network (IP) address and browser of every opening and every download of this link.",
+   "description": "One line of at most 500 characters, shown above the Download button. Empty restores the default."
+  }
+ ]
+}

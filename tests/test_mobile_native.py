@@ -52,8 +52,8 @@ class MobileNativeTests(unittest.TestCase):
             self.assertIn(layer, icon)
         themes = (APP / 'res/values/themes.xml').read_text(encoding='utf-8')
         palette = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
-        self.assertIn('<color name="icon_ground">#0B4F9E</color>', themes)
-        self.assertIn('0x0B4F9E', palette, 'the icon ground is the accent of the day look')
+        self.assertIn('<color name="icon_ground">#0D3B2E</color>', themes)
+        self.assertIn('0x0D3B2E', palette, 'the icon ground is the accent of the day look')
         # Vector drawings only: no picture files that could carry a brand.
         pictures = [p.name for p in (APP / 'res').rglob('*') if p.suffix.lower() in ('.png', '.jpg', '.jpeg', '.webp')]
         self.assertEqual(pictures, [])
@@ -115,8 +115,12 @@ class MobileNativeTests(unittest.TestCase):
         # The owner's bar of 29 November 2026, in the owner's order.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\("(\w+)"', block, re.M),
                          [('COCKPIT', 'Cockpit'), ('TASKS', 'Tasks'), ('INBOX', 'Inbox'), ('CHAT', 'Chat'), ('MORE', 'More')])
-        # More and Inbox (with the server's, MD 1 Dec) are finished; the others exist in test builds only until their real screens do.
-        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'TASKS', 'CHAT'])
+        # More, Inbox (with the server's, MD 1 Dec) and Tasks (with the server's, MD 2 Dec) are finished; the others exist
+        # in test builds only until their real screens do.
+        self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', block, re.M), ['COCKPIT', 'CHAT'])
+        # A real build has Inbox and Tasks only with the server's part: without it, never the stand-in.
+        self.assertIn("val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null)) }", frame)
+        self.assertIn('if (server != null) ServerTasksScreen(server.first, server.second, sign, settings, onCount = { counts[Place.TASKS] = it })', frame)
         self.assertNotIn('ComingScreen', frame)
         # The app opens on the first place this build shows: Cockpit, the first of the bar. A stored or asked-for
         # place that this build does not show falls back to the same first one.
@@ -143,14 +147,15 @@ class MobileNativeTests(unittest.TestCase):
                 self.assertIn(tool, test_tools)
         # Mail and HR bring their own way back, so they are drawn before the others; every other tool has its branch.
         self.assertIn('if (tool == Tool.MAIL) {\n        mail { onTool(null) }', frame)
-        self.assertIn('mail = { leave -> TestParts.Mail(', frame)
-        self.assertIn('if (tool == Tool.HR) {\n        TestParts.Hr(', frame)
+        self.assertIn('mail = { leave -> MadeUp(madeUp) { TestParts.Mail(', frame)
+        self.assertIn('if (tool == Tool.HR) {\n        MadeUp(madeUp) { TestParts.Hr(', frame)
         self.assertIn('if (tool == Tool.ATTENDANCE) {', frame)
         self.assertIn('if (tool == Tool.TEAM) {', frame)
         self.assertIn('if (tool == Tool.FACES) {', frame)
         for tool in tools:
             if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES'):
-                self.assertRegex(frame, rf'Tool\.{tool} -> (\w+Screen|TestParts\.\w+)\(')
+                # A stand-in may be wrapped in its made-up label (walk R3).
+                self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
         # so it always stays.
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
@@ -188,7 +193,8 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_tasks_hr_and_the_settings_preview_are_stand_ins_for_test_builds_only(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
-        self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, testOnly = true, module = "tasks"(, screen = Screen\.\w+)?\)')
+        # Tasks is real with the server's part (MD 2 Dec); its stand-in stays in test builds only (TestParts).
+        self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, module = "tasks"(, screen = Screen\.\w+)?\)')
         self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_person, Group\.WORK, testOnly = true, module = "hr"(, screen = Screen\.\w+)?\)')
         self.assertRegex(frame, r'SETTINGS\("Settings preview", "[^"]+", R\.drawable\.ic_display, Group\.TEST, testOnly = true\)')
         # The stand-ins keep everything in memory: no storage, no network, no safe.
@@ -212,17 +218,28 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(counts.index('if (!state.testBuild) mutableStateMapOf()'), counts.index('else mutableStateMapOf'))
         # Every made-up number in the frame is behind the test-build question, and comes from TestParts.
         made_up = [line.strip() for line in frame.splitlines() if 'TestParts.counts(' in line and not line.strip().startswith(('//', '*'))]
-        self.assertEqual(len(made_up), 2)
+        self.assertEqual(len(made_up), 3)
         self.assertTrue(made_up[0].startswith('else mutableStateMapOf'), made_up[0])
-        self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[1])
+        # Walk R2: with the server's Inbox the stand-in's Inbox number is never put in.
+        self.assertIn(".filterKeys { it != Place.INBOX || state.inbox == null }", made_up[0])
+        self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
+        self.assertIn('{ if (state.testBuild) TestParts.counts(', made_up[2])
+        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxOrder.answer(ticket, items?.size?.takeIf { !failed })', frame)
+        # Not all of the list read: no number at all (review of e1bcfd5).
+        self.assertIn('val inboxOrder = remember { ReadOrder { n -> if (n == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = n } }', frame)
+        # An older answer never overwrites a newer one (review of 460c9ba).
+        self.assertIn('        if (ticket <= used) return\n        used = ticket\n        use(n)', frame)
         # A real build's TestParts has no numbers at all.
         self.assertIn('fun counts(now: LocalDateTime, tasksCount: List<String>): Map<Place, Int> = emptyMap()', RELEASE_PARTS.read_text(encoding='utf-8'))
-        # Any other number comes from a screen that only a test build shows.
-        for place, owner in (('TASKS', 'TestParts.Tasks('), ('INBOX', 'TestParts.Inbox('), ('CHAT', 'TestParts.Chat('), ('MORE', 'TestParts.Mail(')):
-            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line]
-            self.assertEqual(len(lines), 1, place)
-            self.assertIn(owner, lines[0])
-        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 5)
+        # Any other number comes from a screen that only a test build shows, or (Tasks) from the server's own lists.
+        for place, owners in (('TASKS', ['ServerTasksScreen(', 'TestParts.Tasks(']), ('INBOX', ['TestParts.Inbox(']), ('CHAT', ['TestParts.Chat(']), ('MORE', ['TestParts.Mail('])):
+            lines = [line for line in frame.splitlines() if f'onCount = {{ counts[Place.{place}] = it }}' in line and 'ServerInboxScreen(' not in line]
+            self.assertEqual(len(lines), len(owners), place)
+            for owner, line in zip(owners, lines):
+                self.assertIn(owner, line)
+        # Inbox's other number is the server's own list (walk R2).
+        self.assertEqual(len([line for line in frame.splitlines() if 'ServerInboxScreen(' in line and 'count = inboxOrder' in line]), 1)
+        self.assertEqual(len(re.findall(r'counts\[Place\.\w+\] = ', frame)), 8)
 
     def test_approvals_stay_signed_whatever_the_settings_say(self):
         # Two settings may switch the fingerprint off: for a person's own request (B33) and for small task steps (B50).
@@ -248,16 +265,18 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val signs = { small: Boolean -> !small || settings.tasksSmallStepFingerprint }', tasks)
         signed = tasks.split('fun signed(what: String, small: Boolean, go: () -> Unit) {')[1].split('\n    }\n')[0]
         self.assertLess(signed.index('if (!signs(small)) return go()'), signed.index('actions.sign(what) { signed, why -> busy = false; if (signed) go() else trouble = why }'))
-        # A second tap while the fingerprint is asked asks nothing more.
-        self.assertLess(signed.index('if (busy) return'), signed.index('if (!signs(small)) return go()'))
+        # A second tap while the fingerprint is asked, or while a request is on its way, asks nothing more.
+        self.assertLess(signed.index('if (busy || sending) return'), signed.index('if (!signs(small)) return go()'))
         self.assertEqual(tasks.count('actions.sign('), 1)
         self.assertIn('val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }', tasks)
         self.assertIn('private val SMALL_STEPS = setOf(TaskAction.START, TaskAction.WAIT)', tasks)
         self.assertIn('val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }', tasks)
-        self.assertEqual(re.findall(r'small = ([^)]+\))', tasks), ['smallStep(target, chosen)', 'forMe(new)'])
+        self.assertEqual(re.findall(r'small = ([^)]+\))', tasks), ['smallStep(target, chosen)', 'smallStep(each.task, each.action)', 'forMe(new)'])
         # The kinds of small step are named in that one rule only, and what a button says is what will happen.
         self.assertEqual(tasks.count('SMALL_STEPS'), 2)
         self.assertEqual(re.findall(r'\bsigns\((\w+\([^)]*\))\)', tasks), ['smallStep(task, chosen)', 'forMe(unanswered)', 'forMe(it)'])
+        # Try again of a lost action says the fingerprint exactly as the first send of it did.
+        self.assertIn('resultTitle, shown, signs(each != null && smallStep(each.task, each.action)), busy || sending, online,', tasks)
         # A task made from a chat message is for someone else: always signed.
         chat = kotlin['ChatScreen.kt']
         self.assertEqual(chat.count('actions.sign('), 1)
@@ -350,7 +369,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertTrue(places)
         for place in places:
             # Inbox: the server's screen while signed in, else the stand-in (test builds).
-            self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) )?(\w+Screen|TestParts\.\w+)\(', f'{place} has no screen')
+            # A stand-in may be wrapped in its made-up label; Cockpit chooses between the server's and the stand-in.
+            self.assertRegex(main, rf'Place\.{place} -> (\{{\n.*\n\s+if \(server != null\) |MadeUp\(madeUp\) \{{ |when \{{\n(?:.*\n)*?\s+else -> )?(\w+Screen|TestParts\.\w+|more)\(', f'{place} has no screen')
+        self.assertIn('val more = @Composable {\n                MoreScreen(', main)
 
     def test_the_welcome_stand_in_stays_out_of_the_real_app(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
@@ -469,7 +490,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('override fun read(raw: Any): Int? = whole(raw)?.takeIf { it in min..max }?.toInt()', settings)
         self.assertIn('fun nearest(raw: Any): Int? = whole(raw)?.takeIf { toNearestLimit && it !in min..max }?.coerceIn(min.toLong(), max.toLong())?.toInt()', settings)
         self.assertIn('val toNearestLimit: Boolean = false)', settings)
-        self.assertEqual(re.findall(r'Whole\("(\w+)"[^\n]*toNearestLimit = true\)', settings), ['lock_away_minutes', 'lock_misses', 'offline_lock_hours'])
+        # And `key_unused_days` (owner-only, S2): a number outside 1 to 90 is the nearest limit, never the default.
+        self.assertEqual(re.findall(r'Whole\("(\w+)"[^\n]*toNearestLimit = true\)', settings), ['lock_away_minutes', 'lock_misses', 'offline_lock_hours', 'key_unused_days'])
         parse = settings.split('fun parse(')[1]
         self.assertLess(parse.index('if (value == null && nearest != null) {'), parse.index('values[setting.key] = nearest'))
         self.assertEqual(re.findall(r'values\[setting\.key\] = (\w+)', parse), ['nearest', 'value'])
@@ -520,7 +542,14 @@ class MobileNativeTests(unittest.TestCase):
         # the fingerprint. The tokens and the server's start answer go only through the safe.
         account = kotlin['Account.kt']
         # And whether this phone was registered for alerts (a yes, never the address), so sign-out knows to remove it.
-        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account), ['ALERTS_TOLD', 'USER', 'AWAY', 'MISSES', 'OFFLINE'])
+        # And the person's name beside the ID, so the lock screen says whose key it is (MD hand test, 1 Dec).
+        # And (S34, 3a83b2c49787) the server's `key_unused_days` and the last use (the server's own time, the phone's
+        # clock, the time since boot, the boot count): numbers only.
+        self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
+                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+        self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
+        # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
+        self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])
         self.assertEqual(sorted(set(re.findall(r'safe\.put\((\w+),', account))), ['START', 'TOKENS'])
         self.assertNotRegex(account, r'prefs\.[^\n]*(TOKENS|START|access|refresh)')
         # What the alerts remember unsealed are two sets of short fingerprints, nothing else.
@@ -641,14 +670,17 @@ class MobileNativeTests(unittest.TestCase):
         # Every card opens its place (walk F5), and only a place this person is shown.
         self.assertIn('Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools }', leads)
         self.assertIn('Lead.FACES.takeIf { Tool.FACES in tools }', leads)
-        self.assertIn('Place.COCKPIT -> TestParts.Today(open = leads, onOpen = {', frame)
+        # Signed in: the server's attendance cards; otherwise the stand-in; a tool opened from a card is drawn over Cockpit.
+        self.assertIn('Place.COCKPIT -> when {\n                    tool != null -> more()', frame)
+        self.assertIn('state.attendance != null -> ServerCockpitScreen(state.attendance, onOpen = onLead, open = leads)', frame)
+        self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead)', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open)', preview)
 
     def test_a_decision_needs_the_fingerprint_and_inbox_is_a_stand_in(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Inbox is in a real build (MD, 1 Dec), but only with the server's: never the stand-in, never without a sign-in.
         self.assertIn('INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX)', frame)
-        self.assertIn('val serverOnly = { place: Place -> place == Place.INBOX && !state.testBuild && state.inbox == null }', frame)
+        self.assertIn('(place == Place.INBOX && state.inbox == null)', frame)
         self.assertIn('if (server != null) ServerInboxScreen(server, sign, jump = jump', frame)
         # The frame cannot be built without the fingerprint question: it has no default.
         self.assertIn('    sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,', frame)
@@ -711,6 +743,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val id = InboxIds.of(key)', decide)
         self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
         self.assertIn('InboxIds.clear()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1])
+        # The same for Tasks: unsent new tasks and the IDs of unanswered actions go at sign-out.
+        self.assertIn('forgetServerTasks()', (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1].split('\n    }\n')[0])
         # Nothing of the Inbox is written to the phone, and it reads no setting: approvals are always signed.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|settings')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
@@ -722,6 +756,33 @@ class MobileNativeTests(unittest.TestCase):
         # Only an attendance entry opens on the phone; no amount is read anywhere.
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
+
+    def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
+        # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).
+        screen = (KOTLIN / 'ServerApprovals.kt').read_text(encoding='utf-8')
+        decide = screen.split('fun decide(decision: OtherDecision, again: Boolean) {')[1].split('\n    }\n')[0]
+        ask = 'sign(OtherApprovals.question(action, doc))'
+        # Nothing goes before the fingerprint matched, and only an action the server gave this person.
+        self.assertLess(decide.index('OtherApprovals.blocked(doc) != null || (!again && decision.action !in doc.actions)'), decide.index(ask))
+        self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
+        self.assertLess(decide.index('if (!signed) {'), decide.index('server.decide(id, decision)'))
+        self.assertEqual(screen.count('server.decide('), 1)
+        self.assertEqual(screen.count('sign('), 1)
+        # One request ID per decision, kept for Try again; a lost answer asks request_status first.
+        self.assertIn('val id = InboxIds.of(key)', decide)
+        self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
+        self.assertIn('server.firstAnswer(id)', decide)
+        self.assertIn('val back = { if (!busy) onBack() }', screen)
+        # Nothing of it is written to the phone; money only through Money.
+        self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|BigDecimal|toDouble')
+        # No "Decide later" in the Inbox (MD, 28 Nov): Back goes back and sends nothing.
+        self.assertNotIn('OutlineButton("Decide later"', screen)
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OtherApprovals.kt').read_text(encoding='utf-8')
+        self.assertIn('map.text("amount")?.let(Money::parse)', rules)
+        self.assertNotRegex(rules, r'toDouble|toFloat|runCatching|getOrDefault')
+        # P173: the web decides nothing, so no sentence of a decision sends anyone there.
+        self.assertIn('const val WEB = "This cannot be decided in the app yet."', rules)
+        self.assertNotRegex(rules, r'(?i)decide (it |this )?on the web|on the web for now')
 
     def test_an_alert_shows_only_the_apps_own_words_and_decides_nothing(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
@@ -791,7 +852,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Lead.MAIL.name -> { goTo = Place.MORE; goTool = Tool.MAIL }', main)
         self.assertEqual(sorted(set(re.findall(r'goTo = (Place\.\w+|null)', main))), ['Place.CHAT', 'Place.INBOX', 'Place.MORE', 'null'])
         self.assertEqual(sorted(set(re.findall(r'goTool = (Tool\.\w+|null)', main))), ['Tool.MAIL', 'null'])
-        self.assertIn('place == Place.MORE && tool == Tool.MAIL -> alertActions.seen("mail")', frame)
+        self.assertIn('tool == Tool.MAIL -> alertActions.seen("mail")', frame)
         # Google's messaging only: no analytics, no settings file, no build plug-in; its values are set privately.
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8') + (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('implementation("com.google.firebase:firebase-messaging:26.0.2")', build)
@@ -813,9 +874,14 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (generation != mine || door !is Door.In || alertsTold == (mine to address)) return', tell)
         # One lock: the registration's check and send, and sign-out's removal, never overlap.
         self.assertLess(tell.index('synchronized(alerts) {'), tell.index('Saver(tracer, transport)'))
-        out = account.split('fun signOut(')[1].split('\n    }\n')[0]
+        # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
+        out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
+        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('synchronized(alerts) {'), out.index('SignIn.FORGET_PHONE'))
-        self.assertIn('if (address != null) id().let { request -> http.callAs(last.access, SignIn.FORGET_PHONE, mapOf("token" to address, "request_id" to request), request) }', out)
+        # SF1 (second review of b5014ac8): with its request ID, and with a live token: renewed once first and on a 401.
+        self.assertIn('val args = mapOf("token" to address, "request_id" to request)', out)
+        self.assertIn('http.callAs(p.access, SignIn.FORGET_PHONE, args, request)', out)
+        self.assertIn('pair?.let { p -> if (SignIn.renewDue(p, wall()) || p.expiresAt in 1..wall()) pair = renewed(p) ?: p }', out)
         # Sign-out (MD, 1 Dec): asked once in a dialog; the person reads only that it worked, nothing about the
         # server. The order: wipe, then the alert address removed (best effort), then the token revoked. Google's
         # address is not dropped (second review, 1 Dec: a quick new sign-in would register a dead address).
@@ -881,15 +947,16 @@ class MobileNativeTests(unittest.TestCase):
             if path.name != 'Theme.kt':
                 self.assertNotRegex(path.read_text(encoding='utf-8'), r'Color\(0x|Color\.(White|Black|Red|Green|Gray)', path.name)
         night = (APP / 'res/values-night/themes.xml').read_text(encoding='utf-8')
-        self.assertIn('#0F141A', night, 'no white flash at start in night mode')
+        self.assertIn('#0E1117', night, 'no white flash at start in night mode')
         palette = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Palette.kt').read_text(encoding='utf-8')
-        self.assertIn('0x0F141A', palette, 'the start colour is the page colour of the dark look')
+        self.assertIn('0x0E1117', palette, 'the start colour is the page colour of the dark look')
 
     def test_text_sizes_scale_with_the_phone(self):
         theme = (KOTLIN / 'Theme.kt').read_text(encoding='utf-8')
         self.assertNotRegex(theme, r'fontSize = [^,]*\.dp', 'text sizes are in sp so they follow the font size set on the phone')
         sizes = [int(n) for n in re.findall(r'fontSize = \((\d+) \+ more\)\.sp', theme)]
         self.assertTrue(sizes and min(sizes) >= 15, 'no text smaller than 15')
+        self.assertTrue(all(f'{style} = base.copy(' in theme for style in ('labelSmall', 'bodySmall', 'titleLarge', 'headlineSmall')), 'the styles Material uses by default are set too')
 
     def test_the_robot_walks_every_link_in_every_look_and_size(self):
         robot = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/ScreensTest.kt').read_text(encoding='utf-8')
@@ -956,7 +1023,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (again is Reply.Answer && again.status == 401) ended(mine)', transport)
         self.assertIn('synchronized(renewing)', account)
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
-        out = account.split('fun signOut(')[1].split('\n    }\n')[0]
+        # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
+        out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
+        self.assertIn('return tellServer(last, alertAddress, registered)', account.split('fun signOut(')[1].split('\n    }\n')[0])
         self.assertLess(out.index('wipe()'), out.index('http.'))
         wipe = account.split('private fun wipe() {')[1].split('\n    }\n')[0]
         for gone in ('attempt = null', 'fresh = null', 'freshStart = null', 'lock.forget()', 'prefs.edit(commit = true) { clear() }',

@@ -80,7 +80,7 @@ object TestParts {
     fun Welcome() = WelcomePreviewScreen()
 
     @Composable
-    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit) = DelegationPreviewScreen(state as DelegationStandIn, sign)
+    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit, realInbox: Boolean = false) = DelegationPreviewScreen(state as DelegationStandIn, sign, realInbox = realInbox)
 
     @Composable
     fun Settings(settings: AppSettings, problems: List<String>, onSettings: (AppSettings) -> Unit) = SettingsPreviewScreen(settings, problems, onSettings)

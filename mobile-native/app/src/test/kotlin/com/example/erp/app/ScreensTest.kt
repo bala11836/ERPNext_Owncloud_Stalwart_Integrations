@@ -7,6 +7,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -68,6 +70,10 @@ class ScreensTest {
     // A test build starts from the stand-in server's settings, as on the phone.
     private var signOuts = 0
 
+    // The phone's own Back, as the frame hears it (walk R8).
+    private var backs: androidx.activity.OnBackPressedDispatcher? = null
+    private fun phoneBack() = compose.runOnUiThread { backs!!.onBackPressed() }
+
     private fun show(palette: Palette, testBuild: Boolean = true, withTraces: Boolean = true, alerts: AlertsView = AlertsView(connected = true, address = "delivery-address-for-tests"), goTo: Place? = null, goTool: Tool? = null, goItem: InboxJump? = null, line: String? = null, settings: AppSettings = STAND_IN_SETTINGS.settings, signedIn: String? = null, newerServer: Boolean = false, updateNotice: String? = null) {
         val tracer = Tracer()
         if (withTraces) TestParts.sampleTraces(tracer)
@@ -76,6 +82,7 @@ class ScreensTest {
             var automatic by androidx.compose.runtime.remember { mutableStateOf(true) }
             var forced by androidx.compose.runtime.remember { mutableStateOf(false) }
             var note by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+            backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
                 AppFrame(
                     FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
@@ -759,7 +766,7 @@ class ScreensTest {
         assertEquals(1, button("Approve 5 with your fingerprint"))
         // One worker is rejected: no reason is asked for, and the rejection is final (P155).
         switch("Reject Worker 3")
-        shown("Rejected. HR and the admin will review it.")
+        shown("Rejected. The project manager reviews it.")
         absent("Choose why")
         absent("Not at this site")
         assertEquals(1, button("Approve 4, reject 1 with your fingerprint"))
@@ -769,7 +776,7 @@ class ScreensTest {
         fingerprintMatches = true
         tap("Approve 4, reject 1 with your fingerprint")
         assertEquals(List(2) { "Approve 4, reject 1: Attendance, Site A, 6 workers" }, signed)
-        shown("4 approved. 1 rejected. HR and the admin will review it.")
+        shown("4 approved. 1 rejected. The project manager reviews it.")
         tap("Back to the list")
         absent("Attendance, Site A, 6 workers")
     }
@@ -797,7 +804,7 @@ class ScreensTest {
         // Nothing is approved, so "I have looked" is not asked for.
         tap("Reject 5 with your fingerprint")
         assertEquals(listOf("Reject 5: Attendance, Site A, 6 workers"), signed)
-        shown("5 rejected. HR and the admin will review them.")
+        shown("5 rejected. The project manager reviews them.")
     }
 
     @Test
@@ -808,14 +815,14 @@ class ScreensTest {
         // Six on the sheet, five of them mine: the sixth I marked myself.
         tap("Reject all 5")
         // No reason is asked for (P155): the rejection is final and HR and the admin review it.
-        shown("A rejection is final. HR and the admin will review them.")
+        shown("A rejection is final. The project manager reviews them.")
         absent("Choose why")
         absent("Was not present")
         // The single switches are away while all are rejected.
         assertEquals(0, compose.onAllNodes(hasText("Reject Worker 1", substring = true)).fetchSemanticsNodes().size)
         tap("Reject 5 with your fingerprint")
         assertEquals(listOf("Reject 5: Attendance, Site A, 6 workers"), signed)
-        shown("5 rejected. HR and the admin will review them.")
+        shown("5 rejected. The project manager reviews them.")
     }
 
     @Test
@@ -1125,8 +1132,8 @@ class ScreensTest {
     @Test
     fun thePlacesShowHowMuchWaitsAndTheNumberFollowsWhatIsDone() {
         show(Palettes.LIGHT)
-        // Made-up numbers of the stand-ins: the 6 that "Waiting for me" lists (walk F6), 3 unread messages, 2 unread mails.
-        for (badge in listOf("Inbox: 6", "Chat: 3", "More: 2")) compose.onNodeWithContentDescription(badge, useUnmergedTree = true).assertExists()
+        // Made-up numbers of the stand-ins: the 6 that "Waiting for me" lists (walk F6), 2 unread messages, 2 unread mails.
+        for (badge in listOf("Inbox: 6", "Chat: 2", "More: 2")) compose.onNodeWithContentDescription(badge, useUnmergedTree = true).assertExists()
         place(Place.INBOX).performClick()
         tap("Leave, 3 days")
         tap("Reject")
@@ -1344,18 +1351,32 @@ class ScreensTest {
         tap("My team today")
         shown(marked)
         heading("My team")
+        // Walk R8: opened from a card, the bar stays on Cockpit, and Back (on the screen or the phone's) returns to it.
+        place(Place.COCKPIT).assertIsSelected()
         reach(compose.onNodeWithContentDescription("Back")).performClick()
-        day(Day.SUPERVISOR)
+        heading("Cockpit")
+        shown("Role: ${Day.SUPERVISOR.label}")
         tap("Rejected")
         heading("My sent records")
-        day(Day.SUPERVISOR)
+        place(Place.COCKPIT).assertIsSelected()
+        phoneBack()
+        heading("My team")
+        phoneBack()
+        heading("Cockpit")
         tap("My attendance")
         heading("My attendance")
-        day(Day.SUPERVISOR)
-        tap("Faces missing")
-        shown("Not available yet.")
-        reach(compose.onNodeWithContentDescription("Back")).performClick()
-        compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
+        phoneBack()
+        heading("Cockpit")
+        // Walk R4: a supervisor has no Faces screen (P159), so no Faces card at all.
+        absent("Faces missing")
+        // Walk R12: the Chat card says the bar's number.
+        val chat = compose.onNode(hasText("Chat") and hasText("unread", substring = true) and hasClickAction()).fetchSemanticsNode().config.toString()
+        assertTrue(chat, "${standInUnreadChats(java.time.LocalDateTime.now())} unread." in chat)
+        reach(compose.onNode(hasText("Chat") and hasText("unread", substring = true) and hasClickAction())).performClick()
+        place(Place.CHAT).assertIsSelected()
+        phoneBack()
+        heading("Cockpit")
+        place(Place.COCKPIT).assertIsSelected()
         day(Day.SUPERVISOR)
         // The engineer: what has a deadline today is first and says its time; it leads to Inbox.
         day(Day.ENGINEER)
@@ -1372,10 +1393,10 @@ class ScreensTest {
         // No face queue or access request card: Inbox holds neither (walk F5).
         absent("Face queue")
         absent("Access requests")
-        reach(compose.onNode(hasText("12 unread.") and hasClickAction())).performClick()
+        reach(compose.onNode(hasText("Mail") and hasText("${standInUnreadMails(java.time.LocalDateTime.now())} unread.") and hasClickAction())).performClick()
         shown("Folder: Received")
         day(Day.PROJECT_MANAGER)
-        reach(compose.onNode(hasText("5 unread.") and hasClickAction())).performClick()
+        reach(compose.onNode(hasText("Chat") and hasText("${standInUnreadChats(java.time.LocalDateTime.now())} unread.") and hasClickAction())).performClick()
         shown("Company chat is not private")
         // Staff see their own day and nothing of anyone else's.
         day(Day.STAFF)
@@ -1404,7 +1425,6 @@ class ScreensTest {
         // A failed check is named and never hidden behind "nothing waiting"; "Try again" leads somewhere.
         day(Day.FAILED)
         shown("Could not check: purchases, leave.")
-        shown("You have not opened the app for 5 days.")
         absent("Up to date.")
         absent("Nothing is waiting")
         tap("Try again") // the same day again, now with every check answered
@@ -1460,7 +1480,8 @@ class ScreensTest {
         // The stand-in server sent the mail domains; everything else is the default.
         shown("Now: example.com. From: server.")
         shown("Now: 3 minutes. From: default.")
-        shown("Now: 12 hours. From: default.")
+        // B46 (offline lock) and B61 (`auto_check_out_hours`) both read "12 hours" by default.
+        assertEquals(2, compose.onAllNodesWithText("Now: 12 hours. From: default.", substring = true).fetchSemanticsNodes().size)
         // One-to-one chats on: Chat offers a new chat with a colleague.
         tap(AppSettings.CHAT_ONE_TO_ONE.title)
         shown("B36. Now: yes. From: changed on this phone (test build).")
@@ -1609,9 +1630,10 @@ class ScreensTest {
     @Test
     fun aCockpitCardDoesNotLeadToAModuleThatIsOffAndMoreSaysNoMailWhenMailIsOff() {
         show(Palettes.LIGHT, settings = standIn.with(AppSettings.MODULES, listOf("cockpit", "inbox"))!!)
-        // The supervisor's day has a Chat card; with Chat off it is still told, but leads nowhere.
-        reach(compose.onNode(hasText("3 unread.", substring = true))).assertIsDisplayed()
-        assertEquals(0, compose.onAllNodes(hasText("3 unread.", substring = true) and hasClickAction()).fetchSemanticsNodes().size)
+        // The supervisor's day has a Chat card; with Chat off it is not shown at all (walk F5, R4: a card opens its place or is not shown).
+        shown("Up to date.")
+        absent("My team today") // the hr module is off too
+        absent("unread.")
         // No made-up mail count on More, as a number or in words.
         assertEquals(0, compose.onAllNodesWithContentDescription("More:", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size)
         place(Place.MORE).performClick()
@@ -1700,5 +1722,87 @@ class ScreensTest {
         reach(last)
         val lineTop = compose.onNode(hasText("An approval waits for you.")).fetchSemanticsNode().boundsInRoot.top
         assertTrue("the last row, scrolled to, ends above the line", last.fetchSemanticsNode().boundsInRoot.bottom <= lineTop + 0.5f)
+    }
+
+    /**
+     * Walk R2, R3: signed in to a server, Cockpit's attendance cards are the server's (the numbers My team and My sent
+     * records show), the Inbox number is the server's list, and every stand-in beside them says it is made up.
+     */
+    @Test
+    fun signedInTheCockpitAndTheInboxNumberAreTheServersAndStandInsSaySo() {
+        val shift = """[{"name": "NIGHT", "label": "Night", "start": "19:00", "end": "07:00", "attendance_date": "2026-12-01"}]"""
+        val workers = (1..10).joinToString(",", "[", "]") { """{"employee": "W$it", "employee_name": "fake-staff$it", "state": "Not recorded", "can_capture": true}""" }
+        val reader = com.example.erp.core.Transport { method, _, _ ->
+            when (method.substringAfterLast('.')) {
+                "bootstrap" -> com.example.erp.core.Reply.Answer(200, fields = mapOf(
+                    "user" to "sup@example.com", "employee" to "ME",
+                    "check_in_sites" to """[{"name": "S1", "label": "Mobile Attendance QA", "shifts": $shift, "shift_now": "NIGHT"}]""",
+                    "sites" to """[{"name": "S1", "label": "Mobile Attendance QA", "supervisor": true, "shifts": $shift, "shift_now": "NIGHT", "assets": []}]""",
+                ))
+                "my_attendance" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to "[]"))
+                "team" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("workers" to workers, "total" to "10", "missing" to "10", "attendance_date" to "2026-12-01"))
+                "my_records" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to
+                    """[{"name": "R1", "employee": "W3", "employee_name": "fake-staff3", "site": "S1", "shift": "NIGHT", "attendance_date": "2026-11-28", "state": "Rejected"},
+                       {"name": "R2", "employee": "ME", "employee_name": "Own Person", "site": "S1", "shift": "NIGHT", "attendance_date": "2026-11-26", "state": "Rejected"}]"""))
+                "waiting" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("items" to
+                    """[{"mark": "0123456789abcdef0123456789abcdef", "reason": "returned", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "cqfqk7cvid", "waiting_since": "2026-11-28 21:20:00"}]"""))
+                else -> com.example.erp.core.Reply.NoConnection("test")
+            }
+        }
+        val none = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }
+        val attendance = ServerAttendance(reader, none, Tracer())
+        val inbox = ServerInbox(reader, none, Tracer())
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = attendance, inbox = inbox), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Marked 0 of 10. Not sent yet.").fetchSemanticsNodes().isNotEmpty() }
+        shown("Mobile Attendance QA")
+        // The team's one rejected entry; the person's own rejected check-in is in My attendance (walk R9).
+        shown("1 entry was rejected.")
+        shown("Not checked in yet.")
+        absent("Role:")
+        absent("Faces missing")
+        absent("Site A")
+        // The bar's Inbox number is the server's one item, never the stand-in's (walk R2).
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Inbox: 1", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        // The left-over item: no record name, no "returned" (walk R1).
+        place(Place.INBOX).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Returned: correct it").fetchSemanticsNodes().isNotEmpty() }
+        tap("Returned: correct it")
+        shown("The app cannot correct a team entry: correct it on the web.")
+        absent("cqfqk7cvid")
+        // Stand-ins beside the real screens say they are made up (walk R3).
+        place(Place.TASKS).performClick()
+        shown(MADE_UP)
+        place(Place.CHAT).performClick()
+        shown(MADE_UP)
+        tool(Tool.HR)
+        shown(MADE_UP)
+        tool(Tool.MAIL)
+        shown(MADE_UP)
+        tool(Tool.DELEGATION)
+        shown(MADE_UP)
+        // Inbox is the server's here, which has no made-up delegated item (walk R14).
+        shown("delegated one approval to you.")
+        absent("It is in Inbox.")
+        // My sent records from the Cockpit card: the team's only, and Back returns to Cockpit (walk R8, R9).
+        place(Place.COCKPIT).performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 entry was rejected.").fetchSemanticsNodes().isNotEmpty() }
+        tap("Rejected")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("My sent records").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        absent("Own Person")
+        place(Place.COCKPIT).assertIsSelected()
+    }
+
+    /** Walk R12: with the keyboard open on a phone the bottom bar goes, so the screen keeps its room; a rail stays. */
+    @Test
+    fun theBottomBarGoesWhileTypingOnAPhoneOnly() {
+        assertEquals(NavigationSuiteType.None, barWhileTyping(true, NavigationSuiteType.NavigationBar))
+        assertEquals(NavigationSuiteType.None, barWhileTyping(true, NavigationSuiteType.ShortNavigationBarCompact))
+        assertEquals(NavigationSuiteType.NavigationBar, barWhileTyping(false, NavigationSuiteType.NavigationBar))
+        assertEquals(NavigationSuiteType.NavigationRail, barWhileTyping(true, NavigationSuiteType.NavigationRail))
     }
 }

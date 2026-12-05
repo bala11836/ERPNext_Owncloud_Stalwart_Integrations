@@ -118,6 +118,7 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
         // In the screen tests the stand-in's face check above answers directly, so a stand-in for the server's check
         // is enough; on a phone (`camera`) there is none, and My team says face marking is not connected (cleanup 2.51).
         identify = if (camera) null else FaceIdentifier { _, _, _, _, _, done -> done(com.example.erp.core.Identified.NoMatch) },
+        now = server.now,
     )
     Column(Modifier.fillMaxSize()) {
         OutlineButton(if (online) "Signal: on (stand-in)" else "Signal: off (stand-in)", { online = !online; server.signal = online }, Modifier.padding(horizontal = Look.Gap, vertical = 4.dp))
@@ -133,7 +134,7 @@ private fun StandIn(sign: (String, (Boolean, String?) -> Unit) -> Unit, server: 
  * the reading calls with the real server's field names, states and refusal codes, so the screens and the rules read
  * exactly what they will read later. It is a stand-in, not a copy of the server's rules: the real server decides.
  */
-class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::now) : Transport {
+class PretendAttendance(val now: () -> LocalDateTime = LocalDateTime::now) : Transport {
     var signal = true
     var where = PretendPlace.INSIDE
 
@@ -203,7 +204,9 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
         "user" to "you@example.com", "employee" to ME, "server_now" to now().toString().replace('T', ' '),
         "check_in_sites" to listOf(
             mapOf("name" to SITE_A, "label" to "Site A", "latitude" to LATITUDE, "longitude" to LONGITUDE, "radius_m" to RADIUS, "maximum_accuracy_m" to 50, "shifts" to shifts(), "shift_now" to shiftNow().first, "self_photo_required" to true),
-            mapOf("name" to OFFICE, "label" to "Office", "latitude" to null, "longitude" to null, "radius_m" to 0, "maximum_accuracy_m" to null, "shifts" to shifts(), "shift_now" to shiftNow().first, "self_photo_required" to false),
+            mapOf("name" to OFFICE, "label" to "Office", "latitude" to null, "longitude" to null, "radius_m" to 0, "maximum_accuracy_m" to null, "shifts" to shifts(), "shift_now" to shiftNow().first, "self_photo_required" to false,
+                // ead47fb: a Poor GPS site, where a check-in or check-out may go without a location (with the selfie).
+                "no_location_allowed" to true, "no_location_face_required" to true),
         ),
         "sites" to listOf(mapOf(
             "name" to SITE_A, "label" to "Site A", "supervisor" to true, "approver" to false, "verifier" to false, "shifts" to shifts(), "shift_now" to shiftNow().first, "face_on" to false,
@@ -268,7 +271,8 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
 
     /** The place of a payload against a site: null when it passes, else the refusal. */
     private fun placeRefusal(data: JSONObject, site: String, mayBeMissing: Boolean): Reply.Answer? {
-        if (mayBeMissing && data.optBoolean("no_location")) return null
+        // ead47fb: without a location only at a Poor GPS site (the office); anywhere else `location_needed`.
+        if (mayBeMissing && site == OFFICE && data.optBoolean("no_location")) return null
         if (!data.has("latitude") || !data.has("longitude") || !data.has("accuracy_m") || !data.has("gps_captured_at")) return refuse("Capture a fresh device location before continuing.", "location_needed")
         if (site != SITE_A) return null
         if (data.getDouble("accuracy_m") > 50) return refuse("GPS is not accurate enough. Move outdoors and fetch the location again.", "location_inaccurate")
@@ -301,6 +305,7 @@ class PretendAttendance(private val now: () -> LocalDateTime = LocalDateTime::no
         }
         if (data.optBoolean("mock_location")) return madeUp
         if (site == SITE_A && !data.has("photo")) return refuse("Take a selfie to check in.", "photo_needed")
+        if (site == OFFICE && data.optBoolean("no_location") && !data.has("photo")) return refuse("A check-in without a location needs a selfie.", "photo_needed")
         placeRefusal(data, site, mayBeMissing = true)?.let { return it }
         val missing = data.optBoolean("no_location")
         // Site A needs approval; the office does not, but a check-in without a location always goes to an approver.

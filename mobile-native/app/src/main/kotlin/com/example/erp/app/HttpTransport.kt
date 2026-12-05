@@ -224,8 +224,10 @@ class HttpTransport(
                 json.optString("exc_type") == "TimestampMismatchError" -> mapOf("code" to "changed")
                 else -> emptyMap()
             }
+            // P118: `approval_decide`'s `decided` and `changed` carry `now` beside the code (who decided, the state now).
+            val now = if (status >= 400 && wrapped && json.has("now") && !json.isNull("now")) mapOf("now" to plain(json.get("now"))) else emptyMap()
             // A refusal of the sign-in's own calls has no sentence for a person: the app says its own.
-            return Reply.Answer(status, if (status >= 400 && wrapped) sentence(json) else null, fields + code, tookMs)
+            return Reply.Answer(status, if (status >= 400 && wrapped) sentence(json) else null, fields + code + now, tookMs)
         }
 
         /**

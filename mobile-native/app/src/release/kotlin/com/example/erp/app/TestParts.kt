@@ -57,7 +57,7 @@ object TestParts {
     fun Welcome() = Unit
 
     @Composable
-    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit) = Unit
+    fun Delegation(state: Any, sign: (String, (Boolean, String?) -> Unit) -> Unit, realInbox: Boolean = false) = Unit
 
     @Composable
     fun Settings(settings: AppSettings, problems: List<String>, onSettings: (AppSettings) -> Unit) = Unit

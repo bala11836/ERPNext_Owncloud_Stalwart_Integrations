@@ -79,7 +79,7 @@ class WelcomeActions(
 
 /** What the Welcome screens show besides the situation itself. */
 data class WelcomeFacts(
-    /** The mail address the phone's data belongs to (the signed-in person's, kept beside the key). */
+    /** Who the request or key belongs to: the person's name, else the sign-in address (MD hand test, 1 Dec). */
     val account: String,
     val now: LocalDateTime,
     /** Unlock: tries left after a miss, or null before any miss. */
@@ -108,6 +108,10 @@ data class WelcomeFacts(
     val standIn: Boolean = false,
     /** Sign in: the key on this phone can never sign in again (its count or record is lost), so a new one is offered. */
     val newKey: Boolean = false,
+    /** Working: a signed-in person with a key is checked with the server (after a restart, past the offline hours). */
+    val checking: Boolean = false,
+    /** Sign in: the signed-in user ID this phone's data belongs to, compared with [keyFor]; [account] may be the name. */
+    val user: String = "",
 )
 
 /**
@@ -133,7 +137,7 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         is Welcome.KeyGone -> KeyGone(welcome, actions, openHelp)
         // The sign-in's own screens carry no "How it works": that page is about getting a key.
         is Welcome.NeedsSignIn -> NeedsSignIn(welcome, facts, actions)
-        Welcome.Working -> Working()
+        Welcome.Working -> Working(facts.checking)
         is Welcome.Stuck -> Stuck(welcome, actions)
         is Welcome.UpdateApp -> UpdateApp(welcome)
     }
@@ -163,7 +167,7 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
                 welcome.started -> Notice(StatusKind.INFO, "A sign-in was started. Start it again here.")
             }
             if (facts.keyFor != null) Small("This phone's key signs in as ${facts.keyFor}.")
-            if (facts.account.isNotBlank() && !facts.account.equals(facts.keyFor, ignoreCase = true)) {
+            if (facts.account.isNotBlank() && !facts.account.equals(facts.keyFor, ignoreCase = true) && !facts.user.equals(facts.keyFor, ignoreCase = true)) {
                 Small("This phone holds the work of ${facts.account}. If someone else signs in, it is erased first.")
             }
         },
@@ -195,12 +199,13 @@ private fun NewKeyDialog(onGiveUp: () -> Unit, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun Working() {
+private fun Working(checking: Boolean) {
     Page(
         content = {
             TopBar()
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
-            Title("Signing you in", centre = true)
+            // A signed-in person opening the app (after a restart, past the offline hours) is checked, not signed in.
+            Title(if (checking) "Checking with the server…" else "Signing you in", centre = true)
             Lead("The server is asked who you are and what you may do. This takes a few seconds.", centre = true)
         },
         buttons = {},
@@ -282,7 +287,6 @@ private fun RequestAccess(facts: WelcomeFacts, actions: WelcomeActions, onHelp: 
             Title("ERP Mobile", centre = true)
             Lead("Your phone becomes your key.", centre = true)
             RowCard(R.drawable.ic_fingerprint, "Opens with your fingerprint", "No password to remember or share.")
-            RowCard(R.drawable.ic_offline, "Works at site without signal", "What you record is kept safe and sent later.")
             RowCard(R.drawable.ic_computer, "Opens your computer too", "Scan a code on the screen with this phone.")
             Notice(StatusKind.INFO, "To start you need: this phone, your ID, and a meeting with your project manager.")
             if (!facts.canSignIn) Notice(StatusKind.BAD, SignInFailure.NOT_SET_UP.sentence)

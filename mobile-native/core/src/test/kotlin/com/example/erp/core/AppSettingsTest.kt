@@ -364,4 +364,49 @@ class AppSettingsTest {
             assertTrue("no test $name", name in tested)
         }
     }
+
+    /** S1 (3da0443): the server's table, each setting with its five ways. */
+    @Test
+    fun b58LocationMaxAgeMinutes() = whole(AppSettings.LOCATION_MAX_AGE_MINUTES, 3)
+
+    @Test
+    fun b59PhotoMaxSidePx() = whole(AppSettings.PHOTO_MAX_SIDE_PX, 1024)
+
+    @Test
+    fun b60KeyUnusedDays() = lock(AppSettings.KEY_UNUSED_DAYS, 14)
+
+    @Test
+    fun b61AutoCheckOutHours() = whole(AppSettings.AUTO_CHECK_OUT_HOURS, 10)
+
+    @Test
+    fun b62TraceVisibleTo() = fiveWays(AppSettings.TRACE_VISIBLE_TO, "all" to "all", listOf(" all " to "all"), listOf("everyone", "All"), 1)
+
+    @Test
+    fun b63DateFormat() = fiveWays(AppSettings.DATE_FORMAT, "dd/MM/yyyy" to "dd/MM/yyyy", listOf("yyyy-MM-dd" to "yyyy-MM-dd"), listOf("MM/dd/yyyy", "d MMMM yyyy"), 1)
+
+    @Test
+    fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
+
+    /** S1: every key as API.md's table sends it (the defaults, by their types): read without a single problem. */
+    @Test
+    fun s1_theServersWholeTableIsReadWithoutAProblem() {
+        val parsed = AppSettings.parse(mapOf(
+            "modules" to listOf("cockpit", "tasks", "inbox", "chat", "mail", "hr"), "lock_away_minutes" to 3, "lock_misses" to 5, "offline_lock_hours" to 12,
+            "remind_hours" to 2, "language" to "en", "attendance_unapproved_shown_as" to "waiting", "own_request_fingerprint" to "no", "leave_apply" to "yes",
+            "payslips" to "yes", "tasks_small_step_fingerprint" to "no", "tasks_count" to listOf("overdue", "today", "to_confirm"), "chat_one_to_one" to "no",
+            "chat_announcement_posters" to listOf("HR User"), "chat_pin_announcements" to "yes", "chat_pinned_rooms" to emptyList<String>(), "chat_own_site_first" to "yes",
+            "chat_archive_hours" to 72, "chat_keep_days" to 7, "chat_make_task" to "managers", "mail_save_attachments" to "no", "auto_check_out_hours" to 12,
+            "location_max_age_minutes" to 5, "photo_max_side_px" to 1280, "key_unused_days" to 7, "trace_visible_to" to "admin", "date_format" to "d MMM yyyy",
+            "time_format" to "24h", "match_line" to 0.45, "match_margin" to 0.05, "resembles_floor" to 0.3, "reregistration_attempts" to 3, "reregistration_days" to 7,
+            "reregistration_min_hours" to 1, "attempt_window_minutes" to 10, "picks_before_block" to 5, "failed_checks_mark_by_hand" to 5,
+            "hand_marks_before_reregistration" to 3, "hand_mark_review_percent" to 10, "days_without_sync_stop" to 2, "days_without_contact_wipe" to 7,
+            "attestation_list_max_days" to 3, "adaptive_templates" to 3, "identify_per_hour" to 120, "capture_per_hour" to 120, "enrol_per_hour" to 40,
+            "request_keep_days" to 90, "recheck_tries" to 3, "recheck_stale_minutes" to 5,
+        ))
+        assertEquals(emptyList<String>(), parsed.problems)
+        assertEquals(5, parsed.settings.locationMaxAgeMinutes)
+        assertEquals(1280, parsed.settings.photoMaxSidePx)
+        assertEquals(7, parsed.settings.keyUnusedDays)
+        assertEquals("d MMM yyyy", parsed.settings.dateFormat)
+    }
 }

@@ -48,7 +48,9 @@ class HrScreensTest {
     private var left = 0
 
     /** Most tests follow the signed path: the fingerprint on one's own requests switched on (B33; off by default). */
-    private val fingerprintOn = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
+    // Asking for leave is Release 2 (off by default, walk R14); these tests show its form with the setting on.
+    private val leaveOn = AppSettings.DEFAULTS.with(AppSettings.LEAVE_APPLY, true)!!
+    private val fingerprintOn = leaveOn.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
 
     /** The settings the screen follows; a test may change them while the screen is shown. */
     private var settingsNow by mutableStateOf(fingerprintOn)
@@ -317,7 +319,7 @@ class HrScreensTest {
         val sent = mutableListOf<String>()
         val saver = com.example.erp.core.Saver(com.example.erp.core.Tracer()) { _, _, _ -> com.example.erp.core.Reply.Answer(200) }
         val actions = HrActions(sign = { _, done -> done(true, null) }, save = { id, action, method, args, kinds, done -> sent += id; done(saver.save(id, action, method, args, kinds)) })
-        compose.setContent { ErpTheme(Palettes.LIGHT) { HrScreen(oneType, today, actions, onLeave = {}, draft = HrDraft(), settings = AppSettings.DEFAULTS) } }
+        compose.setContent { ErpTheme(Palettes.LIGHT) { HrScreen(oneType, today, actions, onLeave = {}, draft = HrDraft(), settings = leaveOn) } }
         tap("Ask for leave")
         tap("Casual Leave, 4.5 days left")
         val send = reach(compose.onNode(hasText("Send") and hasClickAction())).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
@@ -355,7 +357,7 @@ class HrScreensTest {
 
     @Test
     fun aDoubleTapOnSendWithoutTheFingerprintSendsOnce() {
-        val (asked, sent) = doubleTapSend(AppSettings.DEFAULTS, "Send")
+        val (asked, sent) = doubleTapSend(leaveOn, "Send")
         assertEquals(0, asked.size)
         assertEquals(1, sent.size)
     }
@@ -553,7 +555,7 @@ class HrScreensTest {
 
     @Test
     fun byDefaultOnesOwnRequestIsSentWithoutTheFingerprintAndWithItWhenTheSettingSaysSo() {
-        show(settings = AppSettings.DEFAULTS)
+        show(settings = leaveOn)
         tap("Ask for leave")
         tap("Casual Leave, 4.5 days left")
         absent("Send with your fingerprint")
@@ -582,7 +584,8 @@ class HrScreensTest {
 
     @Test
     fun askingForLeaveAndPayslipsFollowTheirSettings() {
-        show(settings = AppSettings.DEFAULTS.with(AppSettings.LEAVE_APPLY, false)!!.with(AppSettings.PAYSLIPS, false)!!)
+        // Walk R14: asking for leave is Release 2, so it is off by default (B32); no "Ask for leave" is promised.
+        show(settings = AppSettings.DEFAULTS.with(AppSettings.PAYSLIPS, false)!!)
         heading("HR")
         absent("Ask for leave")
         shown("Leave is asked for on the web desk, not in this app.")

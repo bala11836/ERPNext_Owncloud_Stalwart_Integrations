@@ -29,6 +29,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.OtherApprovals
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Said
@@ -56,6 +57,9 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
+    /** The other approvals (P118): payment, purchase, leave, petty cash, store. */
+    val other = ServerApprovals(reader, writer, tracer)
+
     private fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, String?>? {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
         return if (reply is Reply.Answer && reply.status in 200..299) reply.fields else null
@@ -74,6 +78,19 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
         val reply = reader.call(Approvals.HR_CONFIRMATIONS, emptyMap(), UUID.randomUUID().toString())
         if (reply is Reply.Answer && reply.status == 403 && reply.fields["code"] == "not_allowed") return emptyList()
         return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { Approvals.hrRows(ServerAttendance.nested(it["value"])) }?.filter { it.hr?.canConfirm == true }
+    }
+
+    /**
+     * The list Inbox shows (H1, H5): the waiting rows; null when they could not be read. H1 (4.5, ead47fb): `waiting`
+     * lists each day for HR once (reason `hr_confirm`), and `hr_confirmations` only gives those items their row (never
+     * a second listing), for whoever the server gave such an item (Q2: no guess of who confirms). The second value: HR's rows could not be read while the
+     * rest could. The bar's number is this list's size (walk R2).
+     */
+    fun list(): Pair<List<WaitingItem>?, Boolean> {
+        val items = waiting()
+        // Q2 (second review of 19c7660): not the app's guess of who confirms; whoever the server gave such an item.
+        val hr = if (items != null && items.any { it.reason == Approvals.HR_REASON }) hrConfirmations() else emptyList()
+        return items?.let { Approvals.withHr(it, hr) } to (items != null && hr == null)
     }
 
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
@@ -98,6 +115,10 @@ internal object InboxIds {
 
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
+
+    /** The decisions kept under keys starting with [prefix] (key, request ID): still unanswered for good. */
+    @Synchronized
+    fun under(prefix: String): List<Pair<String, String>> = ids.filterKeys { it.startsWith(prefix) }.toList()
 
     @Synchronized
     fun forget(key: String) {
@@ -126,12 +147,15 @@ private fun InboxPage(content: @Composable ColumnScope.() -> Unit) {
 fun ServerInboxScreen(
     server: ServerInbox, sign: (String, (Boolean, String?) -> Unit) -> Unit, jump: InboxJump? = null, onJumped: () -> Unit = {},
     onOpenItem: ((WaitingItem) -> Unit)? = null, now: () -> LocalDateTime = LocalDateTime::now,
-    /** HR or the admin: the days waiting for their confirmation are listed too (H1). */
-    hrConfirms: Boolean = false,
+    /** The bar's Inbox number (walk R2): each reading of the list answers in the frame's order; null: not here. */
+    count: ReadOrder? = null,
+    /** P173 (other approvals): My attendance to check in, and signing out. */
+    onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
+    var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
     // H5: the HR rows could not be read while the rest could: said, with its own "Try again".
     var hrFailed by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
@@ -146,11 +170,17 @@ fun ServerInboxScreen(
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
-        val (items, hr) = withContext(Dispatchers.IO) { server.waiting().let { it to if (it != null && hrConfirms) server.hrConfirmations() else emptyList() } }
-        hrFailed = items != null && hr == null
-        list = items?.let { it + hr.orEmpty() }
+        val ticket = count?.start()
+        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
+        hrFailed = failed
+        list = items
+        // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
+        if (ticket != null) count.answer(ticket, items?.size?.takeIf { !failed })
         loaded = true
         readFor = after
+        // P118: the other approvals' details for their rows, read after the list shows.
+        other = OtherList.PENDING
+        if (items?.any(OtherApprovals::opensHere) == true) other = withContext(Dispatchers.IO) { server.other.list() }
     }
     // A new tap: the list is read again, unless the reading under way already began after it.
     LaunchedEffect(jump) {
@@ -171,7 +201,8 @@ fun ServerInboxScreen(
     }
     val item = open
     if (item != null) {
-        ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
         return
     }
     InboxPage {
@@ -186,12 +217,13 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), Approvals.rowLine(row, now()), onClick = { note = null; open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; open = row })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
             MainButton("Try again", { loaded = false; version++ })
         }
+        if (loaded && items != null) OtherListNote(items, other)
         if (loaded && items != null) OutlineButton("Read it again", { version++ })
     }
 }
@@ -285,7 +317,7 @@ private fun ItemView(
                 OutlineButton("Back to the list", back)
             }
             !Approvals.opensHere(item) -> {
-                Panel { Text("Reference: ${item.name}", style = MaterialTheme.typography.bodyLarge) }
+                // What it is in plain words, never the bare record name (walk R1).
                 Notice(StatusKind.INFO, Approvals.notHere(item, null)!!)
                 web?.invoke()
             }

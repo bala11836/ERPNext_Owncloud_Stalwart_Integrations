@@ -17,7 +17,7 @@ import java.time.LocalDate
  * |     |                 | read; an unknown state word allows nothing           | that is no date, no list: unreadable (null)         |
  * | PI2 | who may decide  | anyone the server lists it to, except the person     | the person it concerns: no decision at all          |
  * | PI3 | which decision  | Open: Suspend or Clear; Suspended: Lift              | Cleared, Lifted, unknown: none                      |
- * | PI4 | the reason      | 5 visible characters (N19: spaces, zero-width and     | 4 visible ("a b c" is 3, "ab​cd" is 4), 1,001, |
+ * | PI4 | the reason      | 5 visible characters (N19: spaces, zero-width and     | 4 visible ("a b c" is 3, "ab\u200Bcd" is 4), 1,001, |
  * |     |                 | control characters do not count) to 1,000 after      | only spaces: not sent; the server's `reason_needed` |
  * |     |                 | trimming, counted as the server counts them (an      | says the same sentence                              |
  * |     |                 | emoji is one)                                        |                                                     |
@@ -121,7 +121,7 @@ object Presence {
     }
 
     /** PI4: the one sentence for too short a reason, typed or refused by the server (`reason_needed`). */
-    const val REASON_SHORT = "Give a reason of at least five letters or numbers."
+    const val REASON_SHORT = "Give a reason of at least five characters, not counting spaces."
 
     /** PI4: how many visible characters [text] has: spaces, line breaks, zero-width and control characters do not count. */
     fun visible(text: String): Int = text.codePoints().filter { !Character.isWhitespace(it) && !Character.isSpaceChar(it) && Character.getType(it).let { t -> t != Character.CONTROL.toInt() && t != Character.FORMAT.toInt() } }.count().toInt()

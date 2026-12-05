@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Cockpit
+import com.example.erp.core.Lead
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
@@ -175,14 +176,14 @@ class CockpitCardsTest {
         list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Attendance waiting for approval", "Field Attendance Entry", "Submitted", "INR")}, ${card("Attendance waiting for the engineer", "Field Attendance Entry", "Pending Verification", "INR")}]", "skipped" to "[]"))
         figures["Attendance waiting for approval"] = Reply.Answer(200, fields = mapOf("value" to "2"))
         figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "0"))
-        val led = CopyOnWriteArrayList<com.example.erp.core.Lead>()
-        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(com.example.erp.core.Lead.INBOX), onLead = { led += it }) } }
+        val led = CopyOnWriteArrayList<Lead>()
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.INBOX), onLead = { led += it }) } }
         shown("Attendance waiting for approval. Opens Inbox.")
         shown("Attendance waiting for the engineer. Opens Inbox.")
         absent("₹")
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("2") and hasClickAction()).performClick()
-        assertEquals(listOf(com.example.erp.core.Lead.INBOX), led.toList())
+        assertEquals(listOf(Lead.INBOX), led.toList())
         assertTrue(opened.isEmpty())
     }
 
@@ -191,12 +192,12 @@ class CockpitCardsTest {
     fun anIncidentCardOpensTheAwayDayIncidentsTool() {
         list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Incidents open", "Presence Incident", "Open")}]", "skipped" to "[]"))
         figures["Incidents open"] = Reply.Answer(200, fields = mapOf("value" to "3"))
-        val led = CopyOnWriteArrayList<com.example.erp.core.Lead>()
-        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(com.example.erp.core.Lead.PRESENCE), onLead = { led += it }) } }
+        val led = CopyOnWriteArrayList<Lead>()
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.PRESENCE), onLead = { led += it }) } }
         shown("Incidents open. Opens Away-day incidents.")
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("3") and hasClickAction()).performClick()
-        assertEquals(listOf(com.example.erp.core.Lead.PRESENCE), led.toList())
+        assertEquals(listOf(Lead.PRESENCE), led.toList())
         assertTrue(opened.isEmpty())
     }
 

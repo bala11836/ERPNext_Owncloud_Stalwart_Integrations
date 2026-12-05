@@ -316,12 +316,12 @@ class PresenceScreenTest {
         tap("Worker One")
         reason("ok")
         tap("Clear the incident")
-        shown("Give a reason of at least five letters or numbers.")
+        shown("Give a reason of at least five characters, not counting spaces.")
         assertEquals(0, signed.size)
         // N19: spaces and zero-width characters do not make a reason: still the one sentence, nothing signed.
-        reason(" ​ ​ ")
+        reason(" \u200B \u200B ")
         tap("Clear the incident")
-        shown("Give a reason of at least five letters or numbers.")
+        shown("Give a reason of at least five characters, not counting spaces.")
         assertEquals(0, signed.size)
         fingerprint = false
         reason(" and more")
@@ -338,7 +338,7 @@ class PresenceScreenTest {
         tap("Worker One")
         reason("Agreed by phone.")
         tap("Clear the incident")
-        shown("Give a reason of at least five letters or numbers.")
+        shown("Give a reason of at least five characters, not counting spaces.")
         shown("Clear the incident with your fingerprint")
         assertEquals(1, sent.size)
     }

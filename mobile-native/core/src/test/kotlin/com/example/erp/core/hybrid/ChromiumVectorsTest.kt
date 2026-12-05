@@ -45,14 +45,14 @@ class ChromiumVectorsTest {
 
     private fun qr(map: Map<Long, Any>): String = "FIDO:/" + digits(Cbor.encode(map))
 
-    @Test
+    @Test(timeout = 30_000)
     fun digitsMatchChromiumsFixedExample() { // v2_handshake_unittest.cc, Digits: BytesToDigits({'a', 'b', 255}) == "16736865"
         assertArrayEquals(byteArrayOf('a'.code.toByte(), 'b'.code.toByte(), 0xff.toByte()), Hybrid.digitsToBytes("16736865"))
         // The same test: non-digits, and "999" (three digits are one byte, 999 > 255) are refused.
         for (bad in listOf("a", "ab", "abc", "999")) assertThrows(bad, IllegalArgumentException::class.java) { Hybrid.digitsToBytes(bad) }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun knownQrCasesAreReadAsChromiumReadsThem() { // v2_handshake_unittest.cc, KnownQRs (secret: 16 zero bytes)
         val secret = ByteArray(16)
         val base = mapOf(0L to point, 1L to secret)
@@ -77,7 +77,7 @@ class ChromiumVectorsTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun relayZeroAndTheNewTunnelPathAreChromiums() { // v2_handshake_unittest.cc TunnelServerURLs; v2_handshake.cc GetNewTunnelURL
         assertEquals("cable.ua5v.com", Hybrid.RELAY_HOST)
         // Chromium writes the tunnel ID in capitals (base::HexEncode); the trial's lower case was accepted by the relay on
@@ -85,7 +85,7 @@ class ChromiumVectorsTest {
         assertTrue(Regex("/cable/new/[0-9a-f]{32}").matches(Hybrid.tunnelPath(ByteArray(16) { (it * 17).toByte() })))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun thePurposesAreChromiumsAsLittleEndianNumbers() { // v2_handshake.h DerivedValueType: kEIDKey 1, kTunnelID 2, kPSK 3; v2_handshake.cc Derive: info = the uint32
         val secret = ByteArray(16) { it.toByte() }
         val advert = ByteArray(16) { (it * 3).toByte() }
@@ -94,7 +94,7 @@ class ChromiumVectorsTest {
         assertArrayEquals(Hybrid.hkdf(secret, advert, byteArrayOf(3, 0, 0, 0), 32), Hybrid.psk(secret, advert))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun theAdvertIsOneAesBlockAndFourBytesOfHmacAsChromiumsEncrypt() { // v2_handshake.cc eid::Encrypt
         val key = ByteArray(64) { it.toByte() }
         val plain = Hybrid.advertPlaintext(ByteArray(10) { 7 }, byteArrayOf(9, 10, 11))
@@ -107,7 +107,7 @@ class ChromiumVectorsTest {
     /** v2_handshake.cc ConstructNonce: 8 zero bytes, then the counter as a big-endian uint32. */
     private fun chromiumNonce(counter: Int) = ByteArray(8) + ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).putInt(counter).array()
 
-    @Test
+    @Test(timeout = 30_000)
     fun theChannelsNonceAndPaddingAreChromiumsCrypter() { // v2_handshake.cc Crypter::Encrypt / Decrypt
         val write = ByteArray(32) { 2 }
         val phone = Channel(read = ByteArray(32) { 1 }, write = write)
@@ -125,7 +125,7 @@ class ChromiumVectorsTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun aMessageThatDoesNotOpenDoesNotMoveTheReadCounter() { // v2_handshake.cc Crypter::Decrypt: ++read_sequence_num_ only after Open
         val key = ByteArray(32) { 3 }
         val phone = Channel(read = key, write = ByteArray(32))
@@ -137,7 +137,7 @@ class ChromiumVectorsTest {
         assertArrayEquals(byteArrayOf(1, 4), phone.open(chromiumSeal(1, padded)))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun thePostHandshakeMessageIsRevisionOneAsChromiumReadsIt() { // fido_tunnel_device.cc kWaitingForPostHandshakeMessage
         // Chromium reads it as plain CBOR first (revision 1; padded means revision 0), a map whose key 1 is the getInfo
         // answer as a byte string without its status byte (Chromium adds kSuccess itself when asked for getInfo).
@@ -148,7 +148,7 @@ class ChromiumVectorsTest {
         assertTrue(CborIn.decode(info) is Map<*, *>)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun theComputersHandshakeBuiltAsChromiumBuildsItOpensHere() { // v2_handshake.cc HandshakeInitiator::BuildInitialMessage (KNpsk0)
         // Chromium's initiator: prologue {1}, the QR's static point, MixKeyAndHash(psk), its ephemeral point mixed into the
         // hash and the key, then an empty sealed payload: 65 + 16 bytes. The tests' computer ([Noise.start]) does exactly

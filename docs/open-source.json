@@ -1110,6 +1110,17 @@
       ],
       "status": "evaluating",
       "note": "considered for team tasks and set aside for now (owner, 28 November 2026): young (v0.1.38), mostly one developer, built around discussions. Not installed"
+    },
+    {
+      "name": "Chromium (device/fido/cable)",
+      "repo": "https://github.com/chromium/chromium",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "P82"
+      ],
+      "status": "borrowed",
+      "not_watched": "only fixed test values and layouts from its hybrid (caBLE v2) tests and source at commit 5b8c951c (2 Dec 2026) are read back in mobile-native core ChromiumVectorsTest; no code is copied and none runs; re-read at a change of the FIDO hybrid transport",
+      "credit": "Chromium (FIDO hybrid test vectors)"
     }
   ]
 }

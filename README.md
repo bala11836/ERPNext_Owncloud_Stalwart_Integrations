@@ -80,11 +80,12 @@ node_exporter, cAdvisor, Expo and Expo Router, React Native, React, MediaPipe (F
 ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0); converted to AuraFace face numbers; no pictures,
 OpenCV for Android, LiteRT (TensorFlow Lite runtime for Android), ONNX Runtime for Android, Kokoro-82M (int8
 ONNX) and voices Heart, Bella, misaki (word sound dictionaries), ICT Face Model (Light), Synapse, Matrix
-Authentication Service, Sygnal, Firebase Cloud Messaging (Google service) and Element Web. Used before: Raven
-(removed from the ERP image in P108 (owner, 27 November 2026); Matrix replaces it as the internal chat (P73)),
-Collabora Online (used until November 2026, replaced by ONLYOFFICE Docs, P42). Thank you to their communities.
-Each remains under its own licence; the full list with licences, where each is used, how we track it and what
-we are evaluating is in [docs/open-source.md](docs/open-source.md) (see also LICENSES.md).
+Authentication Service, Sygnal, Firebase Cloud Messaging (Google service), Element Web and Chromium (FIDO
+hybrid test vectors). Used before: Raven (removed from the ERP image in P108 (owner, 27 November 2026); Matrix
+replaces it as the internal chat (P73)), Collabora Online (used until November 2026, replaced by ONLYOFFICE
+Docs, P42). Thank you to their communities. Each remains under its own licence; the full list with licences,
+where each is used, how we track it and what we are evaluating is in
+[docs/open-source.md](docs/open-source.md) (see also LICENSES.md).
 <!-- OPEN-SOURCE:END -->
 
 ## AI-assisted development

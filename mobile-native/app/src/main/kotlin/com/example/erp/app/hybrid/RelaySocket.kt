@@ -33,6 +33,7 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
     /** One writer at a time: two writers must never mix their frames. */
     private val writing = ReentrantLock()
     private var closeSent = false // under [writing]
+    private var pings = 0 // on the reading thread
 
     /** One binary message to the relay. */
     fun send(message: ByteArray) = writing.withLock { frame(OP_BINARY, message) }
@@ -58,6 +59,10 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
                 else -> low
             }
             if (length > Hybrid.MAX_MESSAGE_BYTES) throw IOException("the relay's message is too large")
+            // RFC 6455 5.5: a control frame (close, ping, pong) is whole and at most 125 bytes; pings are counted (a
+            // relay that only pings would otherwise hold a silent tunnel open for as long as it likes).
+            if (opcode >= OP_CLOSE && (!fin || length > MAX_CONTROL_BYTES)) throw IOException("the relay sent a broken control frame ($opcode)")
+            if (opcode == OP_PING && ++pings > MAX_PINGS) throw IOException("the relay pinged too often")
             val payload = readFully(length)
             when (opcode) {
                 OP_BINARY, OP_CONTINUATION -> {
@@ -134,6 +139,8 @@ internal class RelaySocket private constructor(private val socket: Socket, priva
         private const val OP_PONG = 10
         private const val GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
         private const val MAX_HEADERS = 8192
+        private const val MAX_CONTROL_BYTES = 125
+        internal const val MAX_PINGS = 64 // a sign-in lasts about 3 minutes; one ping every few seconds is far below
 
         /**
          * The real connection: [raw] connected to the relay, then TLS over it, its certificate checked by the phone and its

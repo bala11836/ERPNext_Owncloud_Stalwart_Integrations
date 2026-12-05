@@ -9,6 +9,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -155,6 +156,25 @@ class RelaySocketTest {
             val socket = RelaySocket.open(relay.connect(), "relay.example", "/cable/new/00")
             assertThrows(IOException::class.java) { socket.receive() }
             socket.close()
+        }
+    }
+
+    @Test(timeout = 30_000) // never longer: a stuck socket fails the test instead of holding the build
+    fun controlFramesAreWholeAndSmallAndPingsAreCounted() { // RFC 6455 5.5
+        val cases = listOf(
+            frame(9, ByteArray(126)) to "the relay sent a broken control frame (9)", // a ping above 125 bytes
+            frame(9, byteArrayOf(1), fin = false) to "the relay sent a broken control frame (9)", // a fragmented ping
+            frame(8, ByteArray(126)) to "the relay sent a broken control frame (8)", // a close above 125 bytes
+            (1..RelaySocket.MAX_PINGS + 1).fold(ByteArray(0)) { all, _ -> all + frame(9, byteArrayOf(1)) } to "the relay pinged too often",
+        )
+        for ((bytes, message) in cases) {
+            val read = CountDownLatch(1) // the relay stays open until the phone has read everything: the pongs must have somewhere to go
+            Relay({ upgraded(it) }) { _, output -> output.write(bytes); output.flush(); read.await(10, TimeUnit.SECONDS) }.use { relay ->
+                val socket = RelaySocket.open(relay.connect(), "relay.example", "/cable/new/00")
+                assertEquals(message, assertThrows(IOException::class.java) { socket.receive() }.message)
+                read.countDown()
+                socket.close()
+            }
         }
     }
 }

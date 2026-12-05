@@ -53,7 +53,7 @@ class End(val sentence: String, val done: Boolean)
  * What the app does next: [send] these to the relay, start the Bluetooth [advert], ask the person ([ask]), end
  * ([end]: stop the advert and close the tunnel). [note] is the one line for the phone's log: types and numbers only.
  */
-class Out(val send: List<ByteArray> = emptyList(), val advert: ByteArray? = null, val ask: Ask? = null, val end: End? = null, val note: String? = null)
+class Out(val send: List<ByteArray> = emptyList(), val advert: ByteArray? = null, val ask: Ask? = null, val end: End? = null, val note: String? = null, val answer: Boolean = false)
 
 /**
  * One sign-in on a computer, from the read QR code to the end, as a state machine over bytes: the app moves the bytes
@@ -73,6 +73,12 @@ class Session(private val qr: Hybrid.Qr, private val scope: KeyScope, now: Long,
     private var channel: Channel? = null
     private var messages = 0
     private var asked = false
+    private var answering = false
+    private var doneWords = HybridWords.SIGNED
+
+    /** How the sign-in ended, once it has: kept, so an end whose message could not be delivered is never lost. */
+    var ending: End? = null
+        private set
     private val aaguid = scope.aaguid
 
     val tunnelPath: String = Hybrid.tunnelPath(qr.secret)
@@ -116,7 +122,7 @@ class Session(private val qr: Hybrid.Qr, private val scope: KeyScope, now: Long,
         if (frame.isEmpty()) return end(HybridWords.DAMAGED, "an empty frame")
         val type = frame[0].toInt() and 0xff
         return when (type) {
-            Hybrid.FRAME_SHUTDOWN -> if (phase == Phase.ANSWERED) end(HybridWords.SIGNED, "shutdown", done = true) else end(HybridWords.COMPUTER_ENDED, "shutdown before the answer")
+            Hybrid.FRAME_SHUTDOWN -> if (phase == Phase.ANSWERED) end(doneWords, "shutdown", done = true) else end(HybridWords.COMPUTER_ENDED, "shutdown before the answer")
             Hybrid.FRAME_CTAP -> if (frame.size < 2) end(HybridWords.DAMAGED, "a CTAP frame without a command") else request(open, frame[1].toInt() and 0xff, frame.copyOfRange(2, frame.size), now)
             else -> Out(note = "frame type $type ignored") // H16: update (2) and anything newer; no linking is offered
         }
@@ -145,27 +151,38 @@ class Session(private val qr: Hybrid.Qr, private val scope: KeyScope, now: Long,
         return Out(ask = ask, note = note)
     }
 
-    /** H13, H19: the person's answer to the one [Ask]. */
+    /**
+     * H13, H19: the person's answer to the one [Ask]. A made or signed answer counts as given only once the app sent it
+     * ([sent]); until then the sign-in is still asking, so a failed send ends it as not answered.
+     */
     fun answered(answer: Answer, now: Long): Out {
         val open = channel
-        if (phase != Phase.ASKING || open == null) return Out(note = "an answer after the end, not sent")
+        if (phase != Phase.ASKING || answering || open == null) return Out(note = "an answer after the end, not sent")
         return when (answer) {
             is Answer.Made -> {
-                move(Phase.ANSWERED, now)
-                Out(send = listOf(reply(open, Hybrid.createAnswer(answer.created))), note = "answer sent")
+                answering = true
+                doneWords = HybridWords.MADE
+                Out(send = listOf(reply(open, Hybrid.createAnswer(answer.created))), note = "answer written", answer = true)
             }
             is Answer.Signed -> {
-                move(Phase.ANSWERED, now)
-                Out(send = listOf(reply(open, Hybrid.signInAnswer(answer.asserted))), note = "answer sent")
+                answering = true
+                Out(send = listOf(reply(open, Hybrid.signInAnswer(answer.asserted))), note = "answer written", answer = true)
             }
             is Answer.Refused -> refuse(open, answer.status, answer.sentence, "refused (status ${answer.status})")
         }
     }
 
+    /** The answer of [answered] left the phone: from now on the computer has it (H18). */
+    fun sent(now: Long): Out {
+        if (phase != Phase.ASKING || !answering) return Out()
+        move(Phase.ANSWERED, now)
+        return Out(note = "answer sent")
+    }
+
     /** H18: the relay closed the tunnel. */
     fun closed(): Out = when (phase) {
         Phase.ENDED -> Out()
-        Phase.ANSWERED -> end(HybridWords.SIGNED, "relay closed after the answer", done = true)
+        Phase.ANSWERED -> end(doneWords, "relay closed after the answer", done = true)
         Phase.CONNECTING -> end(HybridWords.NO_RELAY, "relay closed")
         else -> end(HybridWords.COMPUTER_ENDED, "relay closed")
     }
@@ -179,7 +196,7 @@ class Session(private val qr: Hybrid.Qr, private val scope: KeyScope, now: Long,
             Phase.CONNECTED -> Hybrid.REQUEST_MS
             Phase.ASKING -> Long.MAX_VALUE
             // H18: the computer has the answer; only the short wait for its shutdown is left.
-            Phase.ANSWERED -> return if (now - since >= Hybrid.AFTER_ANSWER_MS) end(HybridWords.SIGNED, "no shutdown after the answer", done = true) else Out()
+            Phase.ANSWERED -> return if (now - since >= Hybrid.AFTER_ANSWER_MS) end(doneWords, "no shutdown after the answer", done = true) else Out()
         }
         if (now - since >= limit || now - started >= Hybrid.SESSION_MS) return end(HybridWords.TOO_SLOW, "time limit in ${phase.name.lowercase()}")
         return Out()
@@ -191,7 +208,7 @@ class Session(private val qr: Hybrid.Qr, private val scope: KeyScope, now: Long,
     /** Something on the phone failed (the Bluetooth advert): ended with [sentence]. After the answer it is done (H18). */
     fun failed(sentence: String, note: String): Out = when (phase) {
         Phase.ENDED -> Out()
-        Phase.ANSWERED -> end(HybridWords.SIGNED, "$note after the answer", done = true)
+        Phase.ANSWERED -> end(doneWords, "$note after the answer", done = true)
         else -> end(sentence, note)
     }
 
@@ -209,7 +226,7 @@ class Session(private val qr: Hybrid.Qr, private val scope: KeyScope, now: Long,
         phase = Phase.ENDED
         channel = null
         noise = null
-        return Out(end = End(sentence, done), note = note)
+        return End(sentence, done).let { ending = it; Out(end = it, note = note) }
     }
 }
 

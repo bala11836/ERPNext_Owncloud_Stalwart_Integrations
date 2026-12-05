@@ -12,16 +12,22 @@ import com.example.erp.core.hybrid.Hybrid
 import com.example.erp.core.hybrid.HybridWords
 import com.example.erp.core.hybrid.Noise
 import java.io.DataInputStream
+import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.interfaces.ECPublicKey
+import java.time.Duration
 import java.util.Base64
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -39,8 +45,13 @@ import org.robolectric.annotation.Config
 /**
  * One sign-in on a computer on the phone's side ([HybridRun]) against a pretend relay on this computer and a simulated
  * computer (the core's own initiator): the whole sign-in, a made key discarded when its answer never reached the
- * computer, one sign-in at a time and the gate opening again, Back during a stuck connect ending at once, not a code.
- * The key, the Bluetooth advert and the clock are pretend; the camera and the phone are never touched.
+ * computer (the sign-in ended first, or the write failed), a refusal whose write failed still ending the sign-in, one
+ * sign-in at a time and the gate opening again, Back during a stuck connect or a stalled write ending at once, the
+ * connect's and the sign-in's hard time limits, not a code. The key, the Bluetooth advert and the clock are pretend;
+ * the camera and the phone are never touched.
+ *
+ * Time limits: Robolectric's main looper belongs to the test thread, so JUnit's `timeout` (another thread) is not
+ * used; instead every wait here is bounded ([waitFor] 10 s, the relay's socket 10 s, joins and latches 5-10 s).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -173,10 +184,54 @@ class HybridRunTest {
         }
     }
 
+    /**
+     * The phone's socket as the run sees it, but once [stalled] is set every write blocks until the socket is cut (a
+     * relay that stopped reading, with the send buffers full); [stalling] is counted down when a write first stalls.
+     */
+    private class Stalling(private val raw: Socket) : Socket() {
+        @Volatile
+        var stalled = false
+        val stalling = CountDownLatch(1)
+
+        override fun getInputStream(): InputStream = raw.getInputStream()
+
+        override fun getOutputStream(): OutputStream = object : OutputStream() {
+            private val real = raw.getOutputStream()
+
+            override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                if (stalled) {
+                    stalling.countDown()
+                    val until = System.currentTimeMillis() + 15_000 // never without a limit
+                    while (!raw.isClosed && System.currentTimeMillis() < until) Thread.sleep(20)
+                    throw SocketException("the socket was cut during a stalled write")
+                }
+                real.write(b, off, len)
+            }
+
+            override fun flush() = real.flush()
+        }
+
+        override fun setSoTimeout(timeout: Int) = raw.setSoTimeout(timeout)
+
+        override fun close() = raw.close()
+
+        override fun isClosed(): Boolean = raw.isClosed
+    }
+
     private class Pretend(val relay: Relay) {
         val states: MutableList<RunState> = Collections.synchronizedList(mutableListOf())
         @Volatile
         var advert: ByteArray? = null
+        @Volatile
+        var raw: Socket? = null
+        @Volatile
+        var socket: Stalling? = null
+        @Volatile
+        var clock = 1_000L // the phone's steady clock, in ms; the tests move it
+        @Volatile
+        var promptsClosed = 0
         var makeDone: ((KeyOutcome<Created>) -> Unit)? = null
         val discarded: MutableList<ByteArray> = Collections.synchronizedList(mutableListOf())
         val created = Created(ByteArray(16) { 3 }, null, ByteArray(148) { 1 }, byteArrayOf(7), listOf(byteArrayOf(8)))
@@ -186,9 +241,12 @@ class HybridRunTest {
             discard = { id -> discarded += id; true },
             relay = { raw, path ->
                 raw.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), relay.server.localPort), 5_000)
-                RelaySocket.open(raw, "relay.test", path)
+                this.raw = raw
+                RelaySocket.open(Stalling(raw).also { socket = it }, "relay.test", path)
             },
             announce = { data, _ -> advert = data; {} },
+            closePrompt = { promptsClosed++ },
+            now = { clock },
         )
 
         fun ended(): RunState.Ended? = states.toList().filterIsInstance<RunState.Ended>().firstOrNull()
@@ -230,6 +288,7 @@ class HybridRunTest {
 
     @Test
     fun aMadeKeyWhoseAnswerNeverReachedTheComputerIsDiscarded() {
+        // The sign-in ended while the fingerprint question was open: the question is closed, a late match discarded.
         Relay().use { relay ->
             val computer = Computer()
             val pretend = Pretend(relay)
@@ -239,9 +298,106 @@ class HybridRunTest {
             relay.close() // the connection is lost while the fingerprint question is open
             waitFor { pretend.ended() != null }
             assertFalse(pretend.ended()!!.done)
+            assertEquals(1, pretend.promptsClosed)
             pretend.makeDone!!(KeyOutcome.Done(pretend.created)) // the fingerprint matched too late
             waitFor { pretend.discarded.isNotEmpty() }
             assertArrayEquals(pretend.created.credentialId, pretend.discarded.single())
+        }
+        // The real case (S1): the fingerprint matched, the key was made, but the answer could not be written. Not
+        // "Done": the key is discarded and the sign-in ends as the computer's.
+        Relay().use { relay ->
+            val computer = Computer()
+            val pretend = Pretend(relay)
+            connected(computer, pretend)
+            relay.send(computer.channel.seal(makeRequest()))
+            waitFor { pretend.makeDone != null }
+            pretend.raw!!.shutdownOutput() // from here every write fails, as on a tunnel that died
+            pretend.makeDone!!(KeyOutcome.Done(pretend.created))
+            waitFor { pretend.ended() != null }
+            assertFalse(pretend.ended()!!.done)
+            assertEquals(HybridWords.COMPUTER_ENDED, pretend.ended()!!.sentence)
+            assertFalse(RunState.Answered in pretend.states)
+            waitFor { pretend.discarded.isNotEmpty() }
+            assertArrayEquals(pretend.created.credentialId, pretend.discarded.single())
+            assertEquals(0, pretend.promptsClosed) // the question had been answered
+        }
+    }
+
+    @Test
+    fun aRefusalWhoseWriteFailsStillEndsTheSignInAndOpensTheGate() { // B1
+        Relay().use { relay ->
+            val computer = Computer()
+            val pretend = Pretend(relay)
+            connected(computer, pretend)
+            pretend.raw!!.shutdownOutput() // the tunnel dies before the refusal can be written
+            relay.send(computer.channel.seal(signRequest(rpId = "other.example.org"))) // H10: refused without a fingerprint
+            waitFor { pretend.ended() != null }
+            assertEquals(HybridWords.NOT_OUR_SITE, pretend.ended()!!.sentence)
+            assertFalse(pretend.ended()!!.done)
+            assertTrue(pretend.raw!!.isClosed)
+        }
+        // The gate is open: a second sign-in starts (before the fix it stayed shut until the app restarted).
+        Relay(answers = false).use { other ->
+            val second = Pretend(other)
+            Thread { other.accept() }.apply { isDaemon = true }.start()
+            assertNotNull(start(Computer(), second))
+            assertNull(second.ended())
+        }
+    }
+
+    @Test
+    fun theConnectHasItsTimeLimitThroughTheRun() { // S2: the 20 s connect
+        Relay(answers = false).use { relay -> // the relay takes the connection and never answers its upgrade
+            val pretend = Pretend(relay)
+            val accepted = Thread { relay.accept() }.apply { isDaemon = true }.also { it.start() }
+            assertNotNull(start(Computer(), pretend))
+            accepted.join(5_000)
+            waitFor { pretend.raw != null }
+            pretend.clock += Hybrid.CONNECT_MS - 1
+            Thread.sleep(1_500) // more than one of the session's checks
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(pretend.ended())
+            pretend.clock += 1
+            waitFor { pretend.ended() != null }
+            assertEquals(HybridWords.TOO_SLOW, pretend.ended()!!.sentence)
+            assertTrue("the stuck connect was cut", pretend.raw!!.isClosed)
+        }
+    }
+
+    /** Up to a write that stalls: the relay stopped reading while the phone answers its getInfo. */
+    private fun stalled(computer: Computer, pretend: Pretend) {
+        connected(computer, pretend)
+        pretend.socket!!.stalled = true
+        pretend.relay.send(computer.channel.seal(byteArrayOf(Hybrid.FRAME_CTAP.toByte(), Hybrid.CMD_GET_INFO.toByte())))
+        assertTrue("the write stalled", pretend.socket!!.stalling.await(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun backCutsAStalledWriteWithinASecond() { // S2
+        Relay().use { relay ->
+            val pretend = Pretend(relay)
+            stalled(Computer(), pretend)
+            runs.last().stop()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(pretend.ended()) // the worker is held by the write; Back waits its one second
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+            waitFor { pretend.ended() != null }
+            assertFalse(pretend.ended()!!.done)
+            assertTrue(pretend.raw!!.isClosed)
+        }
+    }
+
+    @Test
+    fun theHardEndCutsAStalledWrite() { // S2: the sign-in's last limit, whatever the worker is doing
+        Relay().use { relay ->
+            val pretend = Pretend(relay)
+            stalled(Computer(), pretend)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(Hybrid.SESSION_MS + Hybrid.AFTER_ANSWER_MS - 1))
+            assertNull(pretend.ended())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+            waitFor { pretend.ended() != null }
+            assertFalse(pretend.ended()!!.done)
+            assertTrue(pretend.raw!!.isClosed)
         }
     }
 
@@ -274,11 +430,28 @@ class HybridRunTest {
         }
     }
 
-    /** Fails until b19's per-key counter is merged and wired (the seam [EVEN_COUNTER_WIRED]; cleanup 2.66 (i)). */
+    /**
+     * Fails until b19's per-key counter is merged and wired (the seam [EVEN_COUNTER_WIRED]; cleanup 2.66 (i)): then the
+     * pretend `sign` takes the counter the run asks for, and the computer must read an even one above 0 in the answer's
+     * authenticator data (bytes 33-36, big-endian).
+     */
     @Ignore("until b19's AppKey counter (nextEven) is merged: sir's contract p173, even counter on this route, no tablet key")
     @Test
     fun aComputerSignInUsesAnEvenCounterAndNeverATabletKey() {
         assertTrue("the QR route signs with nextEven() and refuses a tablet key", EVEN_COUNTER_WIRED)
+        Relay().use { relay ->
+            val computer = Computer()
+            val pretend = Pretend(relay)
+            connected(computer, pretend)
+            relay.send(computer.channel.seal(signRequest()))
+            waitFor { RunState.Answered in pretend.states }
+            val answer = computer.channel.open(relay.receive())
+            // The answer is a CTAP map; key 2 is the 37-byte authenticator data: 0x02, then a byte string of 37 (0x58 0x25).
+            val at = answer.toList().windowed(3).indexOf(listOf(2.toByte(), 0x58.toByte(), 37.toByte()))
+            assertTrue("authenticator data in the answer", at > 0)
+            val counter = ByteBuffer.wrap(answer, at + 3 + 33, 4).int.toLong() and 0xffffffffL
+            assertTrue("counter $counter is even and above 0", counter > 0 && counter % 2 == 0L)
+        }
     }
 
     @Test

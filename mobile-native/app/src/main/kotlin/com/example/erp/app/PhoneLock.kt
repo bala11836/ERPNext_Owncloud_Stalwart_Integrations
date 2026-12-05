@@ -205,9 +205,10 @@ class PhoneLock(context: Context) {
     /**
      * One touch signs with the app's own sign-in key ([AppKey], P82): the same strong-fingerprint question as the
      * door. Misses count in the same row as the door's and the set number erases the key (owner, 26 Nov: 5 misses in
-     * a row erase the key and the person onboards again); a match resets the row.
+     * a row erase the key and the person onboards again); a match resets the row. Gives back how to close the question
+     * (the own QR route closes it when its sign-in ends first; closing counts as cancelled, not as a miss).
      */
-    internal fun sign(activity: FragmentActivity, title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult) =
+    internal fun sign(activity: FragmentActivity, title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult): () -> Unit =
         ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done) { crypto ->
             onMatch(crypto.signature!!).also { prefs.edit(commit = true) { remove(MISSES) } }
         }
@@ -242,7 +243,7 @@ class PhoneLock(context: Context) {
         done: (LockResult) -> Unit,
         what: String? = null,
         onMatch: (BiometricPrompt.CryptoObject) -> LockResult,
-    ) {
+    ): () -> Unit {
         var finished = false
         var missedHere = false
         fun finish(result: LockResult) {
@@ -304,6 +305,7 @@ class PhoneLock(context: Context) {
             .setAllowedAuthenticators(BIOMETRIC_STRONG)
             .build()
         prompt.authenticate(info, crypto)
+        return { if (!finished) prompt.cancelAuthentication() } // the prompt then reports ERROR_CANCELED: Cancelled
     }
 
     companion object {

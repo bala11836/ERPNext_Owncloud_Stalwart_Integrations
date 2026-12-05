@@ -64,7 +64,7 @@ import javax.crypto.spec.SecretKeySpec
  * | H10 | makeCredential or getAssertion for a site other than this deployment's sign-in host (`KeyScope`) | CTAP "operation denied", ended: "not our site"; no fingerprint asked |
  * | H11 | makeCredential without ES256, or naming a key this phone holds (AppKey's NotSupported, AlreadyRegistered) | CTAP "unsupported algorithm" / "credential excluded", ended; no fingerprint asked (app `HybridRun.answerOf`) |
  * | H12 | a request whose CBOR is damaged or lacks a required field | CTAP "invalid CBOR" / "missing parameter", ended |
- * | H13 | a good request | one ask for one fingerprint match; the answer sealed; nothing else is asked in this sign-in |
+ * | H13 | a good request | one ask for one fingerprint match; the answer sealed and counted as given only once it was sent (a failed send: not answered); nothing else is asked in this sign-in |
  * | H14 | a second makeCredential or getAssertion in the same sign-in | CTAP "operation denied"; the first stands |
  * | H15 | an unknown CTAP command, among them command 0 after the answer (the trial's two-byte message) | CTAP "invalid command"; logged as its type and command number only |
  * | H16 | an update message (type 2) or any other type | ignored, logged as its type only (no linking is offered) |

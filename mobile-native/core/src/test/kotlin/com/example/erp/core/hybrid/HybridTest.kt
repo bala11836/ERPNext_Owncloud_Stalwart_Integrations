@@ -14,6 +14,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -93,19 +94,19 @@ class HybridTest {
 
     // ---- the trial's tests, ported ------------------------------------------------------------------------------
 
-    @Test
+    @Test(timeout = 30_000)
     fun hkdfMatchesTheStandardExample() { // RFC 5869, test case 1
         val out = Hybrid.hkdf(ByteArray(22) { 0x0b }, unhex("000102030405060708090a0b0c"), unhex("f0f1f2f3f4f5f6f7f8f9"), 42)
         assertEquals("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865", hex(out))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun hkdfWithoutSaltMatchesTheStandardExample() { // RFC 5869, test case 3 (no salt, no info): the purposes' empty salt
         val out = Hybrid.hkdf(ByteArray(22) { 0x0b }, ByteArray(0), ByteArray(0), 42)
         assertEquals("8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8", hex(out))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun cborReaderRoundTripsAndRefusesBrokenInput() {
         val value = mapOf(0L to byteArrayOf(1, 2), 1L to "text", 2L to listOf(1L, -7L, 300L))
         val back = CborIn.decode(Cbor.encode(value)) as Map<*, *>
@@ -131,7 +132,7 @@ class HybridTest {
         assertThrows(IllegalArgumentException::class.java) { CborIn.decode(ByteArray(20) { 0x81.toByte() }) } // nested too deep
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun qrCodeIsReadBackExactly() {
         val computer = Computer()
         val qr = Hybrid.parseQr(computer.qrText)
@@ -141,7 +142,7 @@ class HybridTest {
         assertEquals(qr.peerKey.w, Hybrid.parseQr("fido:/" + computer.qrText.substring(6)).peerKey.w)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun digitsCoverEveryTailLength() {
         for (size in 0..20) {
             val data = ByteArray(size) { (200 + it).toByte() }
@@ -149,7 +150,7 @@ class HybridTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun bothPointFormsGiveTheSameKey() {
         repeat(8) {
             val key = Hybrid.newKeyPair().public as ECPublicKey
@@ -158,7 +159,7 @@ class HybridTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun pointsThatAreNotOnTheCurveAreRefused() {
         val good = Hybrid.uncompressed(Hybrid.newKeyPair().public as ECPublicKey)
         Hybrid.fromUncompressed(good)
@@ -170,18 +171,19 @@ class HybridTest {
         assertThrows(IllegalArgumentException::class.java) { Hybrid.decompress(ByteArray(33)) }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun channelGivesEveryMessageItsOwnNonceAlsoFromManyThreads() {
         val a = Channel(read = ByteArray(32) { 1 }, write = ByteArray(32) { 2 })
         val sealed = java.util.Collections.synchronizedList(mutableListOf<ByteArray>())
         val threads = List(8) { Thread { repeat(200) { sealed += a.seal(ByteArray(0)) } } }
         threads.forEach(Thread::start)
-        threads.forEach(Thread::join)
+        threads.forEach { it.join(10_000) }
+        assertTrue("every thread finished within 10 s", threads.none { it.isAlive })
         // The same empty message under the same key: equal bytes would mean a nonce was used twice.
         assertEquals(1600, sealed.map { hex(it) }.toSet().size)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun channelPadsAsTheStandardSays() {
         val write = ByteArray(32) { 2 }
         val phone = Channel(read = ByteArray(32) { 1 }, write = write)
@@ -194,7 +196,7 @@ class HybridTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun advertIsOnlyReadableWithTheQrSecret() {
         val key = Hybrid.eidKey(ByteArray(16) { 1 })
         val plain = Hybrid.advertPlaintext(ByteArray(10) { 9 }, byteArrayOf(0xa, 0xb, 0xc))
@@ -207,7 +209,7 @@ class HybridTest {
         assertEquals("0001", hex(Hybrid.advertPlaintext(ByteArray(10), ByteArray(3), 256).copyOfRange(14, 16)))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun relayAndTunnelFollowTheStandard() {
         assertEquals(0, Hybrid.RELAY)
         assertEquals("cable.ua5v.com", Hybrid.RELAY_HOST) // the standard's relay number 0
@@ -218,7 +220,7 @@ class HybridTest {
         for (bad in listOf(null, "", "0a0b", "0a0b0c0d", "0a0b0g")) assertNull(bad, Hybrid.routingId(bad))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun handshakeGivesBothSidesTheSameChannelAndRejectsAStranger() {
         val computerStatic = Hybrid.newKeyPair()
         val secret = ByteArray(16) { 5 }
@@ -242,7 +244,7 @@ class HybridTest {
 
     // ---- the path table -----------------------------------------------------------------------------------------
 
-    @Test
+    @Test(timeout = 30_000)
     fun h1AnythingButAComputersSignInCodeIsRefused() {
         val c = Computer()
         val digits = c.qrText.substring(6)
@@ -256,7 +258,7 @@ class HybridTest {
         )) assertThrows(bad, IllegalArgumentException::class.java) { Hybrid.parseQr(bad) }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h2AndH3OneSignInAtATimeAndEachCodeOnce() {
         val first = Hybrid.parseQr(Computer().qrText)
         val second = Hybrid.parseQr(Computer().qrText)
@@ -269,7 +271,7 @@ class HybridTest {
         assertFalse(first.fingerprint.contains(hex(first.secret)))
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h4NoRoutingIdNoAdvert() {
         for (routing in listOf(null, ByteArray(2), ByteArray(4))) {
             val out = Session(Hybrid.parseQr(Computer().qrText), scope, 0).opened(routing, 0)
@@ -278,7 +280,7 @@ class HybridTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h5AStrangerWhoDidNotHearThePhoneIsRefused() {
         val p = Pair2()
         // The same QR code, but an advert of another phone: another psk.
@@ -289,7 +291,7 @@ class HybridTest {
         assertEquals(Session.Phase.ENDED, p.session.phase)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h6AShortOrOffCurveHandshakeIsRefused() {
         val p = Pair2()
         val hello = p.computer.hear(p.advert)!!
@@ -298,7 +300,7 @@ class HybridTest {
         assertEquals(HybridWords.STRANGER, p.session.received(offCurve, 0).end!!.sentence)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun aFullSignInBetweenASimulatedComputerAndThePhone() {
         val p = Pair2()
         val greeting = p.handshake()
@@ -329,6 +331,11 @@ class HybridTest {
         assertEquals(37, (map[2L] as ByteArray).size)
         assertArrayEquals(byteArrayOf(9, 9), map[3L] as ByteArray)
         assertArrayEquals(byteArrayOf(2), (map[4L] as Map<*, *>)["id"] as ByteArray)
+        // The answer counts as given only once the app wrote it (S1).
+        assertTrue(sent.answer)
+        assertEquals(Session.Phase.ASKING, p.session.phase)
+        assertEquals("answer sent", p.session.sent(p.clock).note)
+        assertEquals(Session.Phase.ANSWERED, p.session.phase)
         // H15: the trial's two-byte message (type 1, command 0) after the answer: "invalid command", logged by number only
         val zero = p.session.received(p.computer.channel.seal(byteArrayOf(1, 0)), p.clock)
         assertEquals("frame type 1, command 0, unknown", zero.note)
@@ -340,7 +347,7 @@ class HybridTest {
         assertEquals(HybridWords.SIGNED, end.sentence)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun aKeyMadeForTheComputerCarriesItsAttestation() {
         val p = Pair2()
         p.handshake()
@@ -351,6 +358,9 @@ class HybridTest {
         val created = Created(ByteArray(16) { 3 }, null, ByteArray(148) { 1 }, byteArrayOf(7), listOf(byteArrayOf(8), byteArrayOf(9)))
         val frame = p.computer.read(p.session.answered(Answer.Made(created), p.clock).send.single())
         assertEquals(0, frame[1].toInt())
+        p.session.sent(p.clock)
+        // A made key's end has its own words, so the person knows a key was made, not used.
+        assertEquals(HybridWords.MADE, p.session.closed().end!!.sentence)
         val made = CborIn.decode(frame.copyOfRange(2, frame.size)) as Map<*, *>
         assertEquals("android-key", made[1L])
         assertEquals(148, (made[2L] as ByteArray).size)
@@ -360,7 +370,7 @@ class HybridTest {
         assertEquals(2, (statement["x5c"] as List<*>).size)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h7DamagedAndReplayedFramesAreRefused() {
         // damaged
         val p = Pair2()
@@ -386,7 +396,7 @@ class HybridTest {
         assertEquals(HybridWords.DAMAGED, s.session.received(hello, s.clock).end!!.sentence)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun aRecordedHandshakeDoesNotOpenANewSignInWithTheSameCode() {
         val p = Pair2()
         val hello = p.computer.hear(p.advert)!!
@@ -396,7 +406,7 @@ class HybridTest {
         assertEquals(HybridWords.STRANGER, again.received(hello, 0).end!!.sentence)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h8AnEmptyFrameIsAProtocolError() {
         val p = Pair2()
         p.handshake()
@@ -406,7 +416,7 @@ class HybridTest {
         assertEquals(HybridWords.DAMAGED, q.session.received(q.computer.channel.seal(byteArrayOf(1)), q.clock).end!!.sentence) // CTAP without a command
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h10AnotherSiteIsRefusedWithoutAFingerprint() {
         for (request in listOf(Hybrid.CMD_GET_ASSERTION to signRequest(rpId = "example.org"), Hybrid.CMD_MAKE_CREDENTIAL to makeRequest(rpId = "evil.example"))) {
             val p = Pair2()
@@ -418,7 +428,7 @@ class HybridTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h12DamagedOrIncompleteRequestsAreRefused() {
         val cases = listOf(
             byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte(), 0x44) to Hybrid.STATUS_INVALID_CBOR, // cut short
@@ -445,7 +455,7 @@ class HybridTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h14OneCredentialRequestPerSignIn() {
         val p = Pair2()
         p.handshake()
@@ -457,7 +467,7 @@ class HybridTest {
         assertEquals(Session.Phase.ASKING, p.session.phase)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h15UnknownCommandsAreAnsweredInvalidAndLoggedByNumber() {
         val p = Pair2()
         p.handshake()
@@ -469,7 +479,7 @@ class HybridTest {
         assertEquals(Session.Phase.CONNECTED, p.session.phase)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h16UpdateAndNewerTypesAreIgnoredByType() {
         val p = Pair2()
         p.handshake()
@@ -481,7 +491,7 @@ class HybridTest {
         }
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h17ShutdownBeforeTheAnswerSignsNothing() {
         val p = Pair2()
         p.handshake()
@@ -494,12 +504,13 @@ class HybridTest {
         assertTrue(late.send.isEmpty())
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h18TheEndAfterTheAnswerIsDone() {
         fun answered(): Pair2 = Pair2().also {
             it.handshake()
             it.session.received(it.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest()), it.clock)
             it.session.answered(Answer.Signed(Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2))), it.clock)
+            it.session.sent(it.clock)
         }
         assertTrue(answered().session.closed().end!!.done)
         // Leaving the screen or a phone fault after the answer: done, never "nothing signed" (the key is the person's).
@@ -510,6 +521,7 @@ class HybridTest {
         late.handshake()
         late.session.received(late.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest()), 0)
         late.session.answered(Answer.Signed(Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2))), Hybrid.SESSION_MS - 1)
+        late.session.sent(Hybrid.SESSION_MS - 1)
         assertNull(late.session.check(Hybrid.SESSION_MS + 5).end)
         assertTrue(late.session.check(Hybrid.SESSION_MS - 1 + Hybrid.AFTER_ANSWER_MS).end!!.done)
         val q = answered()
@@ -518,7 +530,7 @@ class HybridTest {
         assertFalse(Pair2().session.closed().end!!.done)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h19RefusalsGoToTheComputerAndThePerson() {
         val p = Pair2()
         p.handshake()
@@ -527,9 +539,37 @@ class HybridTest {
         assertArrayEquals(byteArrayOf(1, Hybrid.STATUS_NO_CREDENTIALS.toByte()), p.computer.read(out.send.single()))
         assertEquals(HybridWords.NO_KEY, out.end!!.sentence)
         assertFalse(out.end!!.done)
+        // The end is kept, so an app whose refusal could not be written still knows how the sign-in ended (B1).
+        assertSame(out.end, p.session.ending)
+        assertNull(p.session.closed().end)
     }
 
-    @Test
+    @Test(timeout = 30_000)
+    fun h13AnAnswerCountsOnlyOnceItWasSent() {
+        val signed = Answer.Signed(Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2)))
+        // The write failed before `sent`: the relay closing ends it as not answered, so a made key is discarded.
+        val p = Pair2()
+        p.handshake()
+        p.session.received(p.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest()), p.clock)
+        assertTrue(p.session.answered(signed, p.clock).answer)
+        val end = p.session.closed().end!!
+        assertFalse(end.done)
+        assertEquals(HybridWords.COMPUTER_ENDED, end.sentence)
+        assertNull(p.session.sent(p.clock).end) // after the end: nothing
+        assertEquals(Session.Phase.ENDED, p.session.phase)
+        // While the answer is being written, a second answer and `sent` without an answer are nothing.
+        val q = Pair2()
+        q.handshake()
+        q.session.received(q.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest()), q.clock)
+        assertTrue(q.session.sent(q.clock).note == null && q.session.phase == Session.Phase.ASKING)
+        q.session.answered(signed, q.clock)
+        assertTrue(q.session.answered(signed, q.clock).send.isEmpty())
+        assertEquals(Session.Phase.ASKING, q.session.phase)
+        q.session.sent(q.clock)
+        assertTrue(q.session.closed().end!!.done)
+    }
+
+    @Test(timeout = 30_000)
     fun h20EveryWaitHasItsTimeLimit() {
         // the relay
         val relay = Session(Hybrid.parseQr(Computer().qrText), scope, 0)
@@ -552,7 +592,7 @@ class HybridTest {
         assertTrue(r.session.answered(Answer.Signed(Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2))), Hybrid.SESSION_MS).send.isEmpty())
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun h21MoreMessagesThanASignInNeedsEndIt() {
         val p = Pair2()
         p.handshake()
@@ -563,7 +603,7 @@ class HybridTest {
         assertEquals(HybridWords.DAMAGED, big.session.received(ByteArray(Hybrid.MAX_MESSAGE_BYTES + 1), 0).end!!.sentence)
     }
 
-    @Test
+    @Test(timeout = 30_000)
     fun theWordsNameNoSiteAndTheLogNoteHoldsOnlyTypesAndNumbers() {
         val p = Pair2()
         val notes = mutableListOf<String?>()

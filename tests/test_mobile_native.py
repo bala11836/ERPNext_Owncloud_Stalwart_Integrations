@@ -490,7 +490,7 @@ class MobileNativeTests(unittest.TestCase):
         # And (S34, 3a83b2c49787) the server's `key_unused_days` and the last use (the server's own time, the phone's
         # clock, the time since boot, the boot count): numbers only.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
         # SF2 (second review of b5014ac8): the server's own time, never a ratchet.
         self.assertNotIn('maxOf(', account.split('private fun keepUse(')[1].split('\n    }\n')[0])

@@ -126,7 +126,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `location_max_age_minutes` is read again before every own check-in, check-out and team mark (also after the selfie);
   every photo's long side at most `photo_max_side_px`; dates and times in the server's `date_format` and `time_format`
   (an ISO date keeps its year); after `key_unused_days` without an opening the person signs in again (counted by the
-  time since the phone started, else by the server-corrected clock; the server is told as at a sign-out).
+  time since the phone started; after a restart by the server's own time at the start answer, nothing kept shown until
+  then if the phone's clock says too long; the server is told as at a sign-out). Without
+  a start answer for `offline_lock_hours` nothing kept is shown ("Try again"; `LockRules.offlineDue`).
 
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own

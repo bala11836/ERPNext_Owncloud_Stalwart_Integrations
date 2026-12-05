@@ -9,6 +9,7 @@ import com.example.erp.core.AppSettings
 import com.example.erp.core.Door
 import com.example.erp.core.Earlier
 import com.example.erp.core.LockNumbers
+import com.example.erp.core.LockRules
 import com.example.erp.core.Outcome
 import com.example.erp.core.Reply
 import com.example.erp.core.Returned
@@ -61,6 +62,8 @@ class Account(
     private val askAddress: (() -> String?)? = null,
     /** S34: which start of the phone this is (its boot count); -1 when the phone does not say. */
     private val boot: () -> Int = { -1 },
+    /** B46: whether the phone sets its clock by itself (`Settings.Global.AUTO_TIME`); off, its clock is not believed. */
+    private val autoTime: () -> Boolean = { true },
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
@@ -335,6 +338,17 @@ class Account(
         prefs.getLong(LAST_USED_WALL, 0L), prefs.getLong(LAST_USED_SINCE_BOOT, 0L), prefs.getInt(LAST_USED_BOOT, -1),
     )
 
+    /** B46: the last start answer the server gave (its time, the boot count, the time since boot); null before one. */
+    private fun lastAnswer(): UseMark? = if (!prefs.contains(ANSWER_SINCE_BOOT)) null
+    else UseMark(
+        if (prefs.contains(ANSWER_SERVER)) prefs.getLong(ANSWER_SERVER, 0L) else null,
+        0L, prefs.getLong(ANSWER_SINCE_BOOT, 0L), prefs.getInt(ANSWER_BOOT, -1),
+    )
+
+    /** B46: past the offline hours since the last start answer, by [LockRules.offlineDue]. */
+    private fun offlineDue(now: UseMark): Boolean =
+        LockRules.offlineDue(lastAnswer(), now, lastUse()?.wallMs, autoTime(), prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
+
     /** S34: keep [use] as the last use. */
     private fun keepUse(use: UseMark) {
         prefs.edit(commit = true) {
@@ -384,6 +398,11 @@ class Account(
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
             else -> {
+                // B46: past the offline hours nothing kept is shown; the sign-in stays for the next answer ("Try again").
+                if ((freshStart ?: safe.get(START)) != null && offlineDue(mark())) {
+                    show(Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true))
+                    return
+                }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
                 if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
             }
@@ -448,6 +467,13 @@ class Account(
             freshOwner = who
             freshStart = text
         }
+        val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
+        // B46: the offline hours count from every start answer that names the person.
+        if (firstHand && who != null) prefs.edit(commit = true) {
+            now.serverMs?.let { putLong(ANSWER_SERVER, it) } ?: remove(ANSWER_SERVER)
+            putLong(ANSWER_SINCE_BOOT, now.sinceBootMs)
+            putInt(ANSWER_BOOT, now.boot)
+        }
         when (val start = SignIn.start(answer, appVersion, keptLock)) {
             Start.Unreadable -> if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignInFailure.WHO_UNKNOWN.sentence, retry = true))
             is Start.Update -> show(Door.Update(start.have, start.need))
@@ -460,7 +486,7 @@ class Account(
                 }
                 // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
                 // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
-                if (firstHand && !stillUsed(mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String)), start.settings.settings.keyUnusedDays)) return
+                if (firstHand && !stillUsed(now, start.settings.settings.keyUnusedDays)) return
                 SettingsInUse.now = start.settings.settings
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
@@ -506,7 +532,8 @@ class Account(
         if (last != null && SignIn.sameStart(last, now) && !stillUsed(now, days)) return false
         // After a restart, provisionally by the phone's clock (second review of bf3fcd47): too long unused, nothing kept
         // is shown; the start answer that follows decides (the server's time), or without one the phone's clock.
-        if (last != null && !SignIn.sameStart(last, now) && SignIn.unusedTooLong(last, now, days)) {
+        // B46: past the offline hours, the same: only a new start answer shows what is kept (start() says "Try again").
+        if ((last != null && !SignIn.sameStart(last, now) && SignIn.unusedTooLong(last, now, days)) || offlineDue(now)) {
             show(Door.Busy)
             return true
         }
@@ -628,7 +655,11 @@ class Account(
         internal const val LAST_USED_WALL = "last-used-phone-clock"
         internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
         internal const val LAST_USED_BOOT = "last-used-boot"
-        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT)
+        /** B46: the last start answer the server gave. */
+        internal const val ANSWER_SERVER = "last-answer-server"
+        internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
+        internal const val ANSWER_BOOT = "last-answer-boot"
+        private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
 
         /** The key of b5014ac8's stored clock offset, removed on upgrade. */
         internal const val OLD_CLOCK_OFFSET = "clock-offset"
@@ -658,6 +689,7 @@ class Account(
                 TestParts.serverSettings,
                 askAddress = if (AlertCenter.connect(context.applicationContext)) ({ AlertCenter.addressNow() }) else null,
                 boot = { android.provider.Settings.Global.getInt(context.applicationContext.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1) },
+                autoTime = { android.provider.Settings.Global.getInt(context.applicationContext.contentResolver, android.provider.Settings.Global.AUTO_TIME, 0) == 1 },
             ).also { one = it }
         }
 

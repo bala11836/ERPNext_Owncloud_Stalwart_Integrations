@@ -71,9 +71,15 @@ import java.util.Base64
  * | S34 | the app not opened for `key_unused_days` (owner-only, 1 to  | signed out: the tokens go (as S13), the server is told (revoke,     | SignInTest s34; AccountTest s34 |
  * |     | 90, 7 by default; S2 on #225)                              | alert address), "This app was not opened for too long ..."; within  | |
  * |     |                                                            | the days: in. Measured by the time since boot within one start of   | |
- * |     |                                                            | the phone; after a restart by the server's own time at the start    | |
- * |     |                                                            | answer, or offline by the phone's clock; every start answer counts  | |
- * |     |                                                            | as a use; any ending of a sign-in clears it, so signing in again: in| |
+ * |     |                                                            | the phone; after a restart the phone's clock is a first check only: | |
+ * |     |                                                            | too long by it shows nothing kept (Busy) until the start answer     | |
+ * |     |                                                            | decides by the server's own time (offline, B46 shows nothing first);| |
+ * |     |                                                            | every start answer counts as a use; any ending of a sign-in clears  | |
+ * |     |                                                            | it, so signing in again: in                                         | |
+ * | B46 | no start answer for `offline_lock_hours` (1 to 24)         | nothing kept is shown: Busy, then "Try again" (the sign-in stays).  | AccountTest b46 |
+ * |     |                                                            | Same start: by the time since boot since the last answer; after a   | |
+ * |     |                                                            | restart the phone's clock only with automatic time on, not before   | |
+ * |     |                                                            | the last use and within the hours of the answer's server time       | |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -106,6 +112,7 @@ enum class SignInFailure(val sentence: String) {
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
     WHO_UNKNOWN("You signed in, but the server could not be asked who you are, so nothing was kept on this phone."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the server is reached. Connect, then try again."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */
@@ -405,8 +412,9 @@ object SignIn {
      * S34: not used for more than [days] days since [last]. Within one start of the phone the time since boot tells
      * it, whatever the clock did. After a restart: the server's own time when both uses have it (a start answer), else
      * the phone's clock (offline). No stored offset and no ratchet (second review of b5014ac8). Never used yet: false.
-     * The phone's clock decides only offline, and offline the app locks after `offline_lock_hours` (at most 24), so
-     * that fallback spans at most a day of the person's own use.
+     * The phone's clock decides only offline, and offline nothing kept is shown past `offline_lock_hours` (1 to 24)
+     * after the last start answer ([LockRules.offlineDue], checked first): past them the person sees "Try again" until
+     * the server decides, so the phone's clock alone judges at most those hours.
      */
     fun unusedTooLong(last: UseMark?, now: UseMark, days: Int): Boolean {
         if (last == null) return false

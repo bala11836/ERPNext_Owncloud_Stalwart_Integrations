@@ -434,6 +434,7 @@ class MainActivity : FragmentActivity() {
                 canSignIn = account.config.ready,
                 server = account.config.host,
                 standIn = standIn,
+                checking = account.user != null && PhoneLock.hasKey(this),
             ),
             WelcomeActions(
                 // The three request buttons belong to screens the rule cannot choose before the server has access requests.

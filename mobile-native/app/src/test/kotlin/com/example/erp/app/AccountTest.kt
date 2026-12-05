@@ -26,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,7 +46,7 @@ import org.robolectric.annotation.Config
 class AccountTest {
     private val app: Context get() = RuntimeEnvironment.getApplication()
     private val settingsBefore = SettingsInUse.now
-    private var wall = 1_000_000L
+    private var wall = START_MS
     private var running = 50_000L
     private val ping = "frappe.ping"
     private val callId = "req_0123456789abcdef"
@@ -56,7 +57,7 @@ class AccountTest {
     }
 
     /** A server that answers every request by its script and keeps what it was sent. */
-    private class Pretend : AutoCloseable {
+    private inner class Pretend : AutoCloseable {
         private val socket = ServerSocket(0, 20, InetAddress.getByName("127.0.0.1"))
         val requests = CopyOnWriteArrayList<Request>()
         val base: String = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
@@ -106,8 +107,8 @@ class AccountTest {
         @Volatile var clock: () -> Long = { 0L }
         val expires = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-        /** S34: the server's own time for `bootstrap`'s `server_now_utc`; null: not sent. */
-        @Volatile var serverNow: (() -> Long)? = null
+        /** S34: the server's own time for `bootstrap`'s `server_now_utc` (by default the test's `wall`); null: not sent. */
+        @Volatile var serverNow: (() -> Long)? = { wall }
 
         private fun issue(): String {
             issued++
@@ -222,6 +223,8 @@ class AccountTest {
     }
 
     private companion object {
+        /** The test's clock at its start, a plausible time (2026-12-01): the server's own time is read only within 2020-2200. */
+        const val START_MS = 1_796_083_200_000L
         const val MAILBOXES = """["office@example.com", "site-a@example.com"]"""
         const val DOWNLOAD = "https" + "://erp.example.com/app-download"
         const val OFFICE = "\"office@example.com\""
@@ -230,8 +233,11 @@ class AccountTest {
     /** S34: which start of the phone this is; -1: the phone does not say. */
     private var boot = -1
 
+    /** B46: the phone's automatic time (`Settings.Global.AUTO_TIME`). */
+    private var autoTime = true
+
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot })
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime })
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -309,7 +315,8 @@ class AccountTest {
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
         // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets).
-        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used-phone-clock", "last-used-since-boot", "last-used-boot"), plain(Account.FILE).keys)
+        assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -771,7 +778,7 @@ class AccountTest {
 
     /** `bootstrap` as api.py answers it at 39177a27 (P159: `hr` and `hr_head` yes/no fields, no `roles`), with the given [sites]. */
     private fun serverBoot(user: String, hr: Boolean, sites: String, checkIn: String = "[]") = """{"user": "$user", "full_name": "Person A", "manager": false, "hr": $hr, "hr_head": $hr,
-        "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "employee": "EMP-1", "version": "0.2.0+39177a27aaaa",
+        "sites": $sites, "check_in_sites": $checkIn, "server_now": "2026-12-01 09:00:00", "server_now_utc": "2026-12-01T03:30:00+00:00", "employee": "EMP-1", "version": "0.2.0+39177a27aaaa",
         "contract": "f146733e58b8", "minimum_app_version": "0.0.0"}"""
 
     private val supervisorSite = """[{"name": "SITE-1", "label": "Site A", "supervisor": true, "approver": false, "verifier": false, "face_on": true, "shifts": [], "supervisors": [], "assets": [],
@@ -1453,9 +1460,9 @@ class AccountTest {
         assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
     }
 
-    /** S34: after a restart without a connection the phone's clock decides. */
+    /** S34 with B46: after a restart without a connection past the offline hours nothing is shown; the server then decides. */
     @Test
-    fun s34AfterARestartOfflineThePhonesClockDecides() = Pretend().use { server ->
+    fun s34AfterARestartOfflineNothingIsShownUntilTheServerDecides() = Pretend().use { server ->
         boot = 1
         server.settings = """{"key_unused_days": 3}"""
         val account = signedInAndOpen(server)
@@ -1468,7 +1475,10 @@ class AccountTest {
         wall += 2 * 86_400_000L
         assertTrue(open(account))
         account.start()
-        assertTrue("2 days on the phone's clock: in", account.door is Door.In)
+        assertEquals("2 days offline: nothing shown", Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true), account.door)
+        server.bootstrapStatus = 200
+        account.retry()
+        assertTrue("2 days on the server's clock: in", account.door is Door.In)
         Session.lock()
         boot = 3
         wall += 4 * 86_400_000L
@@ -1529,6 +1539,7 @@ class AccountTest {
         server.settings = """{"key_unused_days": 3}"""
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In }
+        assertNotNull("a start answer is kept", stored(Account.START))
         Session.lock()
         // A new process after a restart; the phone's clock (corrected) says 5 days, the server one hour.
         val again = account(server)
@@ -1567,5 +1578,93 @@ class AccountTest {
         assertTrue(server.phones.isEmpty())
         assertEquals("access-2", server.requests[3].form["token"])
         assertEquals(1, server.revoked)
+    }
+
+    /** B46 (second review of 77597a1b, S1): a person signed in, then the phone offline; [offline_lock_hours] is 3. */
+    private fun offlineAfterAnAnswer(server: Pretend): Account {
+        boot = 1
+        server.settings = """{"offline_lock_hours": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        Session.lock()
+        server.bootstrapStatus = 503
+        return account
+    }
+
+    private val offlineStuck = Door.Stuck(SignInFailure.OFFLINE_TOO_LONG.sentence, retry = true)
+
+    @Test
+    fun b46TheSameStartPastTheOfflineHoursShowsNothingKept() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 2 * 3_600_000L
+        assertTrue(open(account))
+        assertTrue("within the hours: in", account.door is Door.In)
+        Session.lock()
+        running += 3_600_000L + 1
+        assertTrue(open(account))
+        assertEquals("nothing kept is shown", Door.Busy, account.door)
+        account.start()
+        assertEquals(offlineStuck, account.door)
+        assertNotNull("the sign-in stays for the next answer", stored(Account.TOKENS))
+    }
+
+    @Test
+    fun b46ARestartWithTheClockSetBackShowsNothingKept() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        boot = 2
+        running = 1_000L
+        wall -= 3_600_000L
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+        account.start()
+        assertEquals(offlineStuck, account.door)
+    }
+
+    @Test
+    fun b46ARestartWithoutAutomaticTimeShowsNothingKept() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        boot = 2
+        running = 1_000L
+        wall += 60_000L
+        autoTime = false
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+        account.start()
+        assertEquals(offlineStuck, account.door)
+    }
+
+    @Test
+    fun b46AnHonestRestartWithinTheHoursOpens() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        boot = 2
+        running = 1_000L
+        wall += 2 * 3_600_000L
+        assertTrue(open(account))
+        assertTrue("within the hours: in", account.door is Door.In)
+        account.start()
+        assertTrue("no answer: what was kept stays", account.door is Door.In)
+        // Past the hours on the phone's clock after another restart: nothing kept.
+        Session.lock()
+        boot = 3
+        wall += 3_600_000L + 1
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+    }
+
+    @Test
+    fun b46OnlineTheServersTimeStillWins() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 5 * 3_600_000L
+        assertTrue(open(account))
+        assertEquals(Door.Busy, account.door)
+        server.bootstrapStatus = 200
+        account.start()
+        assertTrue("a new start answer: in", account.door is Door.In)
+        // The hours count again from that answer.
+        Session.lock()
+        server.bootstrapStatus = 503
+        running += 2 * 3_600_000L
+        assertTrue(open(account))
+        assertTrue(account.door is Door.In)
     }
 }

@@ -1697,6 +1697,14 @@ Made against: commit `c843a4a` (1.22.1, re-applied 2 December 2026, P163), `inte
   `claimAutoSsoAttempt` in `lib/auto-sso-guards.ts`: the attempt's time, refused for 30 s), so that part of our change
   is **retired** (P163, 2 December 2026).
   **Upgrade: re-apply** with the file; **re-check** a Desk sign-out, then sign-in: Mail opens by itself.
+- **No sign-in from a hidden page (P180, 5 December 2026; made against 1.22.1):** inside the Desk, neither automatic
+  path starts, or notes its attempt, while the frame is 0 wide (the Desk loads Mail hidden for the unread number);
+  a page that loaded hidden does not start one later either: the Desk reloads a signed-out Mail frame when it is
+  opened, and that page signs in. Before, a Desk reload between the hidden page's request and the person
+  opening Mail lost the request while upstream's 30 s guard refused another, and Mail stayed on its sign-in page
+  (same with 1.21.2 and 1.22.1). Relies on a hidden frame reporting `innerWidth` 0 and on the Desk reloading it when shown (`wake` in
+  `place_holder.html`).
+  **Upgrade: re-apply**; **re-check**: open the Desk, wait 5 s, reload, wait 20 s, open Mail: signed in by itself.
 - **How:** `integrations/mail/overlay/`, applied by `tools/prepare_mail.py`, which also
   packs the matching source for the AGPL.
 - **Upgrade:** **re-apply** by a three-way merge of each file against the new commit:

@@ -246,7 +246,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
   refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R87.
   **Not yet:** a photo as proof (finished on the web), the list of finished tasks. Test builds without a server keep
-  the stand-in (`TasksPreview.kt`).
+  the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
+  "New task" capsule beside it; Mine | Team as one segmented switch; the filter chips All, Overdue, Today, To confirm,
+  48 dp high (the design's 32 to 40 is below our rule; no "Done" chip, since the server sends open work only); each
+  task a card of 56 dp or more with the title on up to two lines, the status pill at its right and under it the
+  project, the due date and the person; section headings in words, never in capitals; the task's page as one grouped
+  card with its pills (how urgent it is, its state where that says more, its kind, its priority), the title, "Given by
+  A → B", where and when, the description, what finishing needs, then "What happened so far" and the server's buttons
+  (the design's "Cannot finish" and "Send back" are not server actions; its action sheet stays a page, since a sheet
+  opens its own window outside FLAG_SECURE); the new task as one grouped card with "Today" and "Tomorrow" chips over
+  the day-by-day buttons (no date-picker dialog: a second window with Material's own sizes and colours); the locked
+  unanswered task shows its request ID. Titles 17, headlines 26 ([CockpitType]); 16 dp margin on a phone, 24 from 600
+  dp; from 840 dp the list stays at the left (40%) and the open page is at the right. The words on buttons and fields
+  stay ours ("Add", "Back to the list"), as the fingerprint question and the other screens use them.
 
 - **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
   refusals (dates, half day, holidays, overlap with my own requests, balance, reason length), my requests and
@@ -315,7 +327,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Marked so far." with the state beside it, a bar and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
   mark that looks like a box to tick; one tap to Tasks) and the other cards. Titles are 17 and headlines 26 on
-  Cockpit, as the design has them (the other screens keep 19 and 30 until they are redrawn); a capsule that names
+  Cockpit and Tasks, as the design has them (the other screens keep 19 and 30 until they are redrawn); a capsule that names
   where a card leads is 48 dp high. Sections are 20 dp apart (the design: 20 to 24), the cards of one section 12. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns, 55 to 45. Signed in, the
   frame reads the server's Inbox list and the person's own tasks (`mine` alone, never the team's board) once for the
   bar's numbers and hands the same readings to Cockpit, so the vault card and "Tasks Today" always say the bar's
@@ -587,7 +599,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (673), Android lint with warnings as errors, the app's screen, connection and sign-in tests (788, one of them skipped) and a
+runs the rules module's unit tests (674), Android lint with warnings as errors, the app's screen, connection and sign-in tests (793, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

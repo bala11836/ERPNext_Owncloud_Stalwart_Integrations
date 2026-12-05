@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -14,6 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.NewTask
 import com.example.erp.core.Opened
@@ -172,10 +176,13 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     val scope = rememberCoroutineScope()
     when {
         !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks from the server.") }
-        shown == null -> Column(Modifier.fillMaxSize().padding(Look.Gap)) {
-            Text("Tasks", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Notice(StatusKind.NONE, why)
-            MainButton("Try again", { loaded = false; version++ })
+        // The design's sizes, as the screen itself has them.
+        shown == null -> CockpitType {
+            Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Tasks", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+                Notice(StatusKind.NONE, why)
+                MainButton("Try again", { loaded = false; version++ })
+            }
         }
         else -> {
             val names = shown.names

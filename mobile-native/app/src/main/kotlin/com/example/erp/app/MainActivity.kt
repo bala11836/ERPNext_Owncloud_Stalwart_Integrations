@@ -58,7 +58,7 @@ import java.util.UUID
 import kotlin.concurrent.thread
 
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
-private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null)
+private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null, val oldKey: Boolean = false)
 
 // FragmentActivity: the fingerprint question of the AndroidX library needs it.
 class MainActivity : FragmentActivity() {
@@ -331,7 +331,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun readLock(trouble: String? = null) {
-        lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble)
+        lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
     }
 
     private fun touch(ask: (FragmentActivity, (LockResult) -> Unit) -> Unit) {
@@ -546,6 +546,7 @@ class MainActivity : FragmentActivity() {
                 pollMs = desk.pollMs,
                 standIn = standIn,
                 newKey = desk.newKey,
+                oldKey = view.oldKey,
                 checking = account.user != null && PhoneLock.hasKey(this),
             ),
             WelcomeActions(

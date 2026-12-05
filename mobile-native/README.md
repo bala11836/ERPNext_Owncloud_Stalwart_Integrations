@@ -406,10 +406,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   by the app itself on the ERP or the sign-in host only, the flow API at `/if/flow/<slug>/` (identification with the
   user name the key was made for, the passkey step signed with the fingerprint), up to the return address, which goes
   through the same checks and token exchange as before. `APP_KEY_SIGNIN_REFUSED` offers the sign-up again. "Ask for a
-  new key" is offered only when the phone's key can never sign in again (its count or record is lost), never after no
-  connection, a suspension or an ended session, and it asks once first: until re-key exists, an administrator must
-  remove the old key before a new one can be made (the sign-out question of a real build and "your key is gone" say
-  the same). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
+  new key" is offered only when the phone's key can never sign in again (its count or record is lost), or the sign-in
+  service says the account has no key or asks for other keys than this phone's (the key is kept until the person
+  says yes), never after no connection, a suspension or an ended session, and it asks once first: until re-key
+  exists, an administrator must remove an old key the account still has before a new one can be made ("your key is
+  gone" says so only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
   builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
   token for the app's own sign-in (see the handbook, P82 point Q1).
 
@@ -498,7 +499,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (631), Android lint with warnings as errors, the app's screen, connection and sign-in tests (670, one of them skipped) and a
+runs the rules module's unit tests (631), Android lint with warnings as errors, the app's screen, connection and sign-in tests (678, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

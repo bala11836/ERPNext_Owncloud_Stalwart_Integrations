@@ -188,7 +188,7 @@ class SignupDesk internal constructor(
     /**
      * The last sign-in showed that the key on this phone can never sign in again (its count or its record is lost:
      * [AppKey.NO_COUNT], [AppKey.DAMAGED]), or the sign-in service said the account has no key it accepts
-     * ([FlowRefusal.NO_KEY]), so "Ask for a new key" is offered and the person decides. Never after a failure the key
+     * ([FlowRefusal.NO_KEY]) or asked for other keys than this phone's ([KeyOutcome.NotNamed]), so "Ask for a new key" is offered and the person decides. Never after a failure the key
      * survives (no connection, suspended, an ended session, a rejected step, a full phone: [AppKey.NOT_KEPT]): giving
      * up an enrolled key locks the person out until an administrator removes it at the sign-in service (second review, B1).
      */
@@ -454,6 +454,12 @@ class SignupDesk internal constructor(
                         keyChanged++
                         stopSignIn(KEY_GONE)
                     }
+                    // The service named other keys, not this one: as its "no key" refusal, the key is kept and giving
+                    // it up is the person's own, confirmed choice ("Ask for a new key").
+                    KeyOutcome.NotNamed -> {
+                        newKey = true
+                        stopSignIn(NOT_NAMED)
+                    }
                     KeyOutcome.Cancelled -> stopSignIn(null)
                     is KeyOutcome.Trouble -> {
                         newKey = outcome.sentence == AppKey.NO_COUNT || outcome.sentence == AppKey.DAMAGED
@@ -496,7 +502,7 @@ class SignupDesk internal constructor(
                     keyChanged++
                     run(keys) { it.sendKey(outcome.value) }
                 }
-                KeyOutcome.Cancelled, KeyOutcome.Gone -> trouble = NOT_MADE
+                KeyOutcome.Cancelled, KeyOutcome.Gone, KeyOutcome.NotNamed -> trouble = NOT_MADE
                 // Nothing on this phone can change these: the enrolment ends and the person asks the admin.
                 KeyOutcome.AlreadyRegistered -> endEnrolment(ALREADY)
                 KeyOutcome.NotSupported -> endEnrolment(NOT_SUPPORTED)
@@ -607,6 +613,7 @@ class SignupDesk internal constructor(
         const val NO_SPACE = "This phone could not keep the app's own number. Free some space on the phone and try again."
         const val NOT_SUPPORTED = "The sign-in service does not take the kind of key this phone makes. Ask your admin."
         const val NOT_SIGNED = "The phone's key could not sign this. Try again; if it stays, ask your admin."
+        const val NOT_NAMED = "The sign-in service did not ask for this phone's key, so nothing was signed. Try again; if it stays, ask your admin."
         const val KEY_GONE = "This phone has no sign-in key that the sign-in service accepts any more. Ask for access again. An administrator has to remove the old key from your account before this phone can get a new one."
 
         /** The picture's own size, read from the data URL without making a bitmap. (0, 0) when it is not a picture. */

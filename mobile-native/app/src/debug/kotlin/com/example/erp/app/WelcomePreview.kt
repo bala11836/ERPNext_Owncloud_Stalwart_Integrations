@@ -82,6 +82,7 @@ fun WelcomePreviewScreen(now: LocalDateTime = LocalDateTime.now()) {
             else -> null
         },
         newKey = situation == Situation.SIGN_IN_NO_COUNT,
+        oldKey = situation == Situation.GONE,
         server = "erp.example.com",
         keyFor = "name@example.com",
         problems = if (situation == Situation.FORM_PROBLEMS) mapOf("email" to "Enter your work mail address, like name@example.com.", "photo" to "Take a photo of your face.") else emptyMap(),

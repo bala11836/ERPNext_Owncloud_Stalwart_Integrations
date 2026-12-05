@@ -140,6 +140,7 @@ class SignUpTest {
         var confirmAnswer = true
         var cancelMaking = false
         var signTrouble: String? = null
+        var notNamed = false
         var asked = 0
 
         override fun confirm(what: String, done: (Boolean, String?) -> Unit) {
@@ -167,6 +168,7 @@ class SignUpTest {
         override fun sign(request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) {
             asked++
             signTrouble?.let { return done(KeyOutcome.Trouble(it)) }
+            if (notNamed) return done(KeyOutcome.NotNamed)
             val (name, pair) = pairs.entries.single().toPair()
             val id = Base64.getUrlDecoder().decode(name)
             if (!request.allows(id)) return done(KeyOutcome.Gone)
@@ -727,6 +729,80 @@ class SignUpTest {
         assertFalse(desk.hasKey)
         assertTrue(desk.form)
         assertFalse(desk.newKey)
+    }
+
+    /** SF3: the service asking for other keys than this phone's is not a lost key: kept, and given up only by the person. */
+    @Test
+    fun aKeyTheServiceDidNotNameIsKeptAndOffersANewOne() {
+        keys.notNamed = true
+        approve()
+        assertEquals(SignupDesk.NOT_NAMED, desk.trouble)
+        assertTrue("kept until the person says so", desk.hasKey)
+        assertTrue(desk.newKey)
+        assertTrue(account.door is Door.Out)
+        desk.startOver()
+        assertFalse(desk.hasKey)
+        assertTrue(desk.form)
+        assertFalse(desk.newKey)
+    }
+
+    /** A wipe (sign-out, another person) takes the offer of a new key with it. */
+    @Test
+    fun aWipeTakesTheOfferOfANewKeyWithIt() {
+        keys.signTrouble = AppKey.NO_COUNT
+        approve()
+        assertTrue(desk.newKey)
+        account.signOut()
+        assertFalse(desk.newKey)
+    }
+
+    /** SF1: sign-out leaves no "enrolled" behind, and the lock's own forget drops it before the keys go. */
+    @Test
+    fun signOutLeavesNoEnrolledKeyBehind() {
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        assertTrue(SignupStore(app).enrolled)
+        // The app stopped inside the wipe, after the lock forgot its keys: nothing says a key is enrolled.
+        PhoneLock(app).forget()
+        assertFalse(SignupStore(app).enrolled)
+        assertNull(SignupStore(app).name)
+        account.signOut()
+        assertFalse(desk.hasKey)
+        assertNull(desk.name)
+        assertFalse(SignupStore(app).enrolled)
+    }
+
+    /** K1: "Ask for a new key" after the lock was erased drops a sign-in answer still on its way: nothing is signed with the lost key. */
+    @Test
+    fun aKeyLostDropsASignInAnswerStillOnItsWay() {
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        signInRefusal = null
+        val waiting = mutableListOf<() -> Unit>()
+        val slow = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { waiting += it })
+        val asked = keys.asked
+        slow.signIn(keys)
+        assertEquals(SignupDesk.WORKING, slow.busy)
+        assertEquals("the sign-in service is being asked", 1, waiting.size)
+        slow.keyLost()
+        assertNull(slow.busy)
+        waiting.removeAt(0)() // the answer comes now: the step that asks the key to sign
+        assertEquals("the lost key is not asked to sign", asked, keys.asked)
+        assertNull(slow.busy)
+        assertNull(slow.trouble)
+        assertFalse(slow.hasKey)
+        assertTrue(account.door is Door.Out)
+    }
+
+    /** SF2: the erase notes whether an enrolled sign-in key went with the lock's key, and a restart still knows. */
+    @Test
+    fun anErasedLockRemembersWhetherAnEnrolledKeyWentWithIt() {
+        assertFalse("no sign-in key was ever enrolled", eraseTheLock().lostEnrolled)
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        val lock = eraseTheLock()
+        assertTrue(lock.lostEnrolled)
+        assertEquals("a later look at the empty phone does not take it back", com.example.erp.core.KeyState.LOST, PhoneLock(app).state())
+        assertTrue("also after a restart", PhoneLock(app).lostEnrolled)
+        lock.forgetLoss()
+        assertFalse(PhoneLock(app).lostEnrolled)
     }
 
     /** What the signed-out phone shows (`MainActivity`'s rule for a build that can sign up). */

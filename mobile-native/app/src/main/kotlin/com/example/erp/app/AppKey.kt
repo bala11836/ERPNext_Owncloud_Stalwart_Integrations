@@ -36,10 +36,16 @@ sealed interface KeyOutcome<out T> {
     data object Cancelled : KeyOutcome<Nothing>
 
     /**
-     * No usable key on this phone for that account: never made here, not one the server names, or destroyed by the
-     * chip after a fingerprint was added (or erased after the set misses). The route starts the approved sign-up.
+     * No usable key on this phone for that account: never made here, or destroyed by the chip after a fingerprint was
+     * added (or erased after the set misses). The route starts the approved sign-up.
      */
     data object Gone : KeyOutcome<Nothing>
+
+    /**
+     * This phone holds a key for the sign-in service, but the service's request names other keys and not this one.
+     * Nothing was signed and the key is kept: the service's word alone never takes a key away.
+     */
+    data object NotNamed : KeyOutcome<Nothing>
 
     /** This phone already holds a key the server names as registered (`excludeCredentials`; WebAuthn's InvalidStateError). Nothing made. */
     data object AlreadyRegistered : KeyOutcome<Nothing>
@@ -90,7 +96,7 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK16 | fingerprint cancelled or missed at making; no lock key on the phone | no key and no record left behind; without the lock key nothing is made and no fingerprint asked, so a miss never erases a lock key that never existed (misses count in the lock's row: P82, 5 erase) |
  * | PK17 | make again for the same account | both keys kept until the route reports the server accepted the new one ([confirmed]: after enrolment step 3's redirect, or after the server accepted a sign-in with it); only then the older keys of that relying party and user go; a failed upload leaves the old key signing |
  * | PK18 | a different account | its own key; signing in for one never uses the other's |
- * | PK19 | sign in, no key here, or not one the server names | Gone, nothing signed, no fingerprint asked |
+ * | PK19 | sign in, no key here; or a key here, but not one the server names | no key: Gone; not named: NotNamed and the key kept; nothing signed, no fingerprint asked |
  * | PK20 | sign in after a fingerprint was added (the chip says the key is destroyed) | key and record deleted, Gone |
  * | PK21 | the chip fails at making or signing for another reason | Trouble; a key already made is kept |
  * | PK22 | two keys of the same relying party, and the server names none | Trouble, nothing signed |
@@ -331,6 +337,8 @@ class AppKey internal constructor(
         val record = when {
             mine.size > 1 -> return done(KeyOutcome.Trouble(MANY))
             mine.isEmpty() && held.any { it.damaged } -> return done(KeyOutcome.Trouble(DAMAGED))
+            // PK19: a key is here, the server named others: not a lost key. It stays, and the route says so.
+            mine.isEmpty() && held.any { it.rpId == request.rpId } -> return done(KeyOutcome.NotNamed)
             mine.isEmpty() -> return done(KeyOutcome.Gone)
             else -> mine.single()
         }

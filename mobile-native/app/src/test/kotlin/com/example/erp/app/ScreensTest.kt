@@ -587,6 +587,27 @@ class ScreensTest {
         compose.waitForIdle()
         absent(NEW_KEY_QUESTION)
         absent("Ask for a new key")
+        // The offer comes again: the question does not open by itself.
+        facts = facts.copy(newKey = true)
+        compose.waitForIdle()
+        absent(NEW_KEY_QUESTION)
+        shown("Ask for a new key")
+        // Shown beside the service's "no key" refusal too: it does not say the account still holds the old key.
+        assertTrue(NEW_KEY_QUESTION.contains("If your account still has the old key, an administrator must remove it before a new one can be made."))
+    }
+
+    /** SF2: the administrator's sentence only when an enrolled sign-in key went with the lock's key. */
+    @Test
+    fun theKeyGoneScreenNamesTheAdministratorOnlyWhenAnEnrolledKeyWasLost() {
+        var facts by mutableStateOf(WelcomeFacts(account = "", now = java.time.LocalDateTime.of(2026, 12, 5, 9, 0)))
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(com.example.erp.core.Welcome.KeyGone(com.example.erp.core.KeyLoss.MISSES), facts, actions) } }
+        shown(KEY_GONE_LEAD)
+        absent("administrator")
+        facts = facts.copy(oldKey = true)
+        compose.waitForIdle()
+        shown("An administrator has to remove the old key from your account before this phone can get a new one.")
     }
 
     @Test fun everyLinkLight() = walk(Palettes.LIGHT, wide = false)

@@ -466,7 +466,9 @@ fun AppFrame(
                 Place.INBOX -> {
                     val server = state.inbox
                     if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder,
-                        onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null)
+                        onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
+                        onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
+                    )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
                 Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }

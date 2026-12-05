@@ -29,6 +29,7 @@ import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
+import com.example.erp.core.OtherApprovals
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Said
@@ -53,6 +54,9 @@ import kotlinx.coroutines.withContext
 class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
+
+    /** The other approvals (P118): payment, purchase, leave, petty cash, store. */
+    val other = ServerApprovals(reader, writer, tracer)
 
     private fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, String?>? {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
@@ -110,6 +114,10 @@ internal object InboxIds {
     @Synchronized
     fun of(key: String): String = ids.getOrPut(key) { UUID.randomUUID().toString() }
 
+    /** The decisions kept under keys starting with [prefix] (key, request ID): still unanswered for good. */
+    @Synchronized
+    fun under(prefix: String): List<Pair<String, String>> = ids.filterKeys { it.startsWith(prefix) }.toList()
+
     @Synchronized
     fun forget(key: String) {
         ids.remove(key)
@@ -141,10 +149,13 @@ fun ServerInboxScreen(
     count: ReadOrder? = null,
     /** Opens the Away-day incidents tool on one incident (P173); null when this person has no such tool. */
     onPresence: ((String) -> Unit)? = null,
+    /** P173 (other approvals): My attendance to check in, and signing out. */
+    onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
+    var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
     // H5: the HR rows could not be read while the rest could: said, with its own "Try again".
     var hrFailed by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
@@ -167,6 +178,9 @@ fun ServerInboxScreen(
         if (ticket != null) count.answer(ticket, items?.size?.takeIf { !failed })
         loaded = true
         readFor = after
+        // P118: the other approvals' details for their rows, read after the list shows.
+        other = OtherList.PENDING
+        if (items?.any(OtherApprovals::opensHere) == true) other = withContext(Dispatchers.IO) { server.other.list() }
     }
     // A new tap: the list is read again, unless the reading under way already began after it.
     LaunchedEffect(jump) {
@@ -192,7 +206,8 @@ fun ServerInboxScreen(
     }
     val item = open
     if (item != null) {
-        ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ })
         return
     }
     InboxPage {
@@ -207,12 +222,13 @@ fun ServerInboxScreen(
                 MainButton("Try again", { loaded = false; version++ })
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
+            else -> for (row in items) RowCard(R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null), other.line(row, now()) ?: Approvals.rowLine(row, now()), onClick = { note = null; if (row.doctype == Approvals.PRESENCE && onPresence != null) onPresence(row.name) else open = row })
         }
         if (loaded && hrFailed) {
             Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
             MainButton("Try again", { loaded = false; version++ })
         }
+        if (loaded && items != null) OtherListNote(items, other)
         if (loaded && items != null) OutlineButton("Read it again", { version++ })
     }
 }

@@ -4,6 +4,8 @@ and both are refused with `not_available` when the feature switch `phone_app` is
 - `report_crash(report)`: one crash report, with no personal data (see `crash_rules.py` for the fields).
 - `cockpit_cards()`: which of ERPNext's Number Cards this person sees on Cockpit, with what the phone sends to
   ERPNext's own call to read each figure as the person. It computes no figure.
+- The mobile number check by reverse SMS (P184; `number_check.py`): `number_check_start`, `number_check_status`
+  for the person; `number_checks_pending`, `number_check_in_person` for the project manager's in-person fallback.
 """
 import frappe
 
@@ -24,3 +26,51 @@ def cockpit_cards():
     skipped: [{name, reason}]}: the phone calls `call` with `args`, signed in as the person, for each figure."""
     crash.require_feature()
     return cockpit.cards(crash.require_user())
+
+
+# The mobile number check by reverse SMS (P184; owner, 4 December 2026): see number_check.py.
+@frappe.whitelist(methods=['POST'])
+def number_check_start(request_id=None):
+    """A new one-time code for the number on the signed-in person's record. Answers {check, state: waiting, to,
+    code, text, expires_at, expires_in_s}: the app opens the phone's SMS app with `to` and `text` filled in and the
+    person presses Send. Once per request ID; the kept answer never holds the code (it is added here, while the check
+    waits). Refusals: not_available, not_signed_in, number_check_not_configured, no_number_on_record,
+    number_check_tries_exceeded, request_id_needed, request_id_invalid, request_id_mismatch."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    from erpnext_drive_integrations.phone_app import number_check
+    crash.require_feature()
+    crash.require_user()
+    return number_check.with_code(request_log.once('number_check_start', request_id,
+                                                   lambda: number_check.start(request_id), content={}))
+
+
+@frappe.whitelist(methods=['GET'])
+def number_check_status():
+    """Answers {state: none | waiting | matched | expired | wrong_number, number_verified, how: sms | in_person |
+    null, expires_at, tries_left, in_person}. `in_person` true: the app shows "Your manager will call you".
+    Refusals: not_available, not_signed_in, rate_limited."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.status()
+
+
+@frappe.whitelist(methods=['GET'])
+def number_checks_pending():
+    """Answers {items: [{user, employee, person_name, number, check}]}: the people whose number this project manager
+    (or admin) verifies in person, each with the number on record to call. Refusals: not_available, not_signed_in."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.pending()
+
+
+@frappe.whitelist(methods=['POST'])
+def number_check_in_person(user=None, reason=None, request_id=None):
+    """The project manager (or the admin) called the number on the person's record and saw that phone ring. On the
+    key phone (P172); never by the person. Answers {code: done, check, user, state: matched, how: in_person}.
+    Refusals: not_available, not_signed_in, not_found, own_request, not_allowed, no_number_on_record,
+    already_verified, reason_needed, phone_only, no_check_in, away_today, key_suspended, request_id_needed,
+    request_id_mismatch."""
+    from erpnext_drive_integrations.custom_hr import request_log
+    from erpnext_drive_integrations.phone_app import number_check
+    crash.require_feature()
+    return request_log.once('number_check_in_person', request_id,
+                            lambda: number_check.verify_in_person(user, reason), reference=user,
+                            reference_doctype='User', content={'user': user, 'reason': reason})

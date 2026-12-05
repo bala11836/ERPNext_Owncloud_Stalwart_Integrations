@@ -1957,6 +1957,72 @@ the sign-in service because it needs no new open address on the ERP and no share
 the key list is the truth either way (an event can be lost; the list cannot). A link that was handed but led to no
 key found before it expired raises an admin alert (for example a key enrolled with another AAGUID).
 
+## Mobile number check (P184; owner, 4 December 2026)
+
+The person's own phone sends an SMS with a one-time code to the company's receiving number; the server matches the
+code and the sender with the mobile number **on the person's record**. It proves control of the number only. The
+calls are in `erpnext_drive_integrations.phone_app.api`, for signed-in people; all are refused `not_available` when
+the feature `phone_app` is off and `not_signed_in` without a sign-in.
+
+### `number_check_start` (POST)
+
+Takes `request_id`. Makes a new code for the number on record (an earlier waiting code of the person ends) and
+answers:
+
+| Field | Meaning |
+|---|---|
+| `check` | the check's name |
+| `state` | `waiting` |
+| `to` | the company's receiving number, `+` and digits |
+| `code` | 8 characters (`2`-`9`, `A`-`Z` without `I` and `O`) |
+| `text` | the SMS body to fill in: it carries the code. Send it unchanged; small letters are accepted |
+| `expires_at`, `expires_in_s` | when the code ends (UTC, `2026-12-05T06:10:00Z`) and its life in seconds |
+
+The app opens the phone's SMS app with `to` and `text` filled in and the person presses Send; the app never sends
+an SMS itself. A repeat with the same `request_id` gets the same check and code while it waits (no second try is
+used); after the code's time the repeat's answer has no `code` and no `text`. `request_status` answers for a lost
+one, without the code.
+
+| Code | When |
+|---|---|
+| `number_check_not_configured` | the site has no receiving number yet |
+| `no_number_on_record` | the person's record has no mobile number: HR adds it |
+| `number_check_tries_exceeded` | the day's tries (`number_check_tries_day`, default 5) are used up: the project manager is told and verifies in person |
+| `request_id_needed`, `request_id_invalid`, `request_id_mismatch` | as for every write |
+
+### `number_check_status` (GET)
+
+Answers `state` (`none`: no check yet; `waiting`; `matched`; `expired`; `wrong_number`: the code came from another
+number than the one on record), `number_verified` (the number on record **now** is verified; a changed number needs
+a new check), `how` (`sms`, `in_person` or null), `expires_at` (while waiting), `tries_left` and `in_person`.
+`in_person` true means the day's tries are used up and no code is still waiting: the app shows "Your manager will
+call you". Poll it gently while the screen is open (the limit is `status_per_install_hour` per person). Refusal:
+`rate_limited`.
+
+### `number_checks_pending` (GET) and `number_check_in_person` (POST): the project manager's fallback
+
+`number_checks_pending` answers `items`: the people whose number the signed-in project manager (or admin) verifies
+in person, each with `user`, `employee`, `person_name`, `number` (the number on record, which is the one to call)
+and `check`. The project manager also gets an Inbox item of the kind `decide`, reason `verify`, for the record
+`Phone Number Check`: the app opens this list for it.
+
+`number_check_in_person` takes `user`, `reason` (5 to 280 characters with something visible) and `request_id`. The
+project manager (or the admin) called the number on record and saw that phone ring (SOP
+`number-check-in-person`). It is a verify: on the key phone, with the refusals of "Device and presence security".
+Answers `code` `done`, `check`, `user`, `state` `matched`, `how` `in_person`.
+
+| Code | When |
+|---|---|
+| `not_found` | no such enabled person |
+| `own_request` | the person themself, under any of their accounts |
+| `not_allowed` | not the person's project manager and not the admin |
+| `no_number_on_record` | nothing to call: HR adds the number |
+| `already_verified` | the number on record is verified already |
+| `reason_needed` | no reason, or one too short or too long |
+
+The receiving device's own call (`phone_app.number_check.number_check_inbound`) is not a call of the app: see the
+module README.
+
 ## Phone alerts: the order of the messages for one mark (S5 on #225; 2 December 2026)
 
 A phone alert is a data-only FCM message (`mobile_push/rules.py`, `message`; what it carries and why: the

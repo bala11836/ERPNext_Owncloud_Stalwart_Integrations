@@ -131,6 +131,18 @@ SETTINGS = (
     #   within this many minutes of the first; the owner's 10. A security number: how long a link may be shown again.
     {'key': 'link_refetch_minutes', 'label': 'Minutes in which the same app install may fetch a lost link once more',
      'default': 10, 'low': 1, 'high': 30, 'owner_only': True},
+    # P184, the mobile number check by reverse SMS (owner, 4 December 2026: "code valid 10 minutes, 5 tries").
+    #   number_check_code_minutes: an SMS usually arrives within a minute; ten leaves room for a weak signal.
+    #   number_check_tries_day: checks one person may start in a day (each start is a new code); after them the
+    #   project manager verifies the number in person. A security number: how often a code may be asked for.
+    #   number_check_inbound_per_sender_hour: messages read from one sending number in an hour; the rest are dropped
+    #   unread, so one phone cannot try codes without end.
+    {'key': 'number_check_code_minutes', 'label': 'Number check: minutes a code stays valid', 'default': 10,
+     'low': 5, 'high': 30},
+    {'key': 'number_check_tries_day', 'label': 'Number check: checks a person may start in a day', 'default': 5,
+     'low': 3, 'high': 10, 'owner_only': True},
+    {'key': 'number_check_inbound_per_sender_hour', 'label': 'Number check: messages read from one sender in an hour',
+     'default': 10, 'low': 3, 'high': 60},
 )
 # The security numbers (the owner's working agreements: owner-only within their ranges): how long a link may be used,
 # how many check codes may be guessed, and the re-key's face line, head turn and face tries.

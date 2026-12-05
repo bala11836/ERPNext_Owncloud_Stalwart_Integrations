@@ -4,6 +4,41 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-05
+
+### Mobile numbers are checked by an SMS the person sends to us; the server side (P184)
+
+- **Owner (4 December 2026):** SMS codes sent by us are not wanted. The person's own phone sends an SMS with a
+  one-time code to a spare company SIM, and the server matches the code and the sender's number. The fallback for
+  staff is an in-person call by the project manager, recorded with the reason; no Telegram for staff. Defaults:
+  the code valid 10 minutes, 5 tries. **Owner's go of 5 December 2026** for the server side.
+- **Decision:**
+  - The app asks for a code (`number_check_start`) for the number **on the person's record**, never one typed in,
+    and opens the phone's SMS app with our number and the text filled in. It polls `number_check_status`.
+  - The receiving device hands every SMS to one call (`number_check_inbound`) with a shared key. A code from the
+    number on record verifies; from another number it is a wrong number; after its time it expires. A used code
+    stays used. The device is answered the same for every message, so it never tells whether a code exists.
+  - "5 tries" is read as five codes a person may start in a day. After them the project manager is told once,
+    calls the number on record in person and records it (`number_check_in_person`): a verify, on the key phone.
+  - A number changed on the record needs a new check.
+- **Why this shape:**
+  - **The code is never kept:** the record holds a random seed and a keyed hash; the code is derived with the
+    site's key when the person's own app asks. The request log's kept answer has no code either.
+  - **The device's call is open only to a holder of the shared key** (site config, at least 32 characters,
+    compared in constant time) and has no route from the internet: the device reaches the business system inside
+    our network. A server-only command was the alternative; it would need the device to hold a login on the server,
+    which is worse than one key that can only hand in messages.
+  - **The receiving device is not chosen here:** anything that can post a sender, a text and a time works, so the
+    choice of device and software stays open ("Choosing a tool").
+- **Settings** (Phone Sign-up Settings, ranges checked on save): `number_check_code_minutes` 10 (5 to 30),
+  `number_check_tries_day` 5 (3 to 10, owner only), `number_check_inbound_per_sender_hour` 10 (3 to 60).
+- **Not built:** the receiving SIM device and its monitoring; vendors (the web page, the public QR, Telegram
+  sharing); asking again on a new phone; where the check sits in the sign-up.
+- **Where:** `phone_app/number_check_rules.py`, `phone_app/number_check.py`, `phone_app/api.py`, the record Phone
+  Number Check, `signup_rules.py` (settings), `tests/test_number_check.py`, `custom_hr/API.md` ("Mobile number
+  check"), the module README, [SOP](sop/number-check-in-person.md). The contract fingerprint is renewed (four calls
+  added, nothing changed for an existing app). No new library. AI-assisted by Claude Code.
+
 ## 2026-12-02
 
 ### Device and presence security, the business system's rules: approvals on the key phone, work tied to the day's check-in (P173 for P172)

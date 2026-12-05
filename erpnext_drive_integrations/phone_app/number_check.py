@@ -1,0 +1,353 @@
+"""The mobile number check by reverse SMS on the site (P184; owner, 4 December 2026). The rules are in
+`number_check_rules.py`; the phone app's calls are in `phone_app/api.py`.
+
+The flow:
+1. The signed-in person's app asks (`start`): the server makes a one-time code for the number on the person's record
+   and answers the company's receiving number, the code and the SMS text. The app opens the phone's SMS app with
+   both filled in; the person presses Send. The app never sends an SMS itself.
+2. The receiving device (a company SIM in a phone or modem of ours) hands every SMS to `number_check_inbound`, with
+   the site's shared key. The code is looked up by its keyed hash; a message from the number on record makes the
+   check `Matched`, one from another number `Wrong number`, one after the code's time `Expired`. The answer to the
+   device is always the same, so it never tells whether a code exists.
+3. The app polls `status`.
+4. After `number_check_tries_day` checks in a day without a match, no new code is given: the person's project
+   manager is told (Inbox), calls the number in person and sees that phone ring, and records it
+   (`verify_in_person`, a verify: on the key phone, P172).
+
+**Site config** `cloud_number_check` (from the private deployment profile): `to` (the receiving number, shown to
+the app) and `inbound_key` (the receiving device's shared key, at least 32 characters). Without `to` a check
+cannot start (`number_check_not_configured`); without `inbound_key` nothing is received.
+
+**Refusal codes:** `not_available`, `not_signed_in`, `number_check_not_configured`, `no_number_on_record`,
+`number_check_tries_exceeded`, `rate_limited`; for the in-person check also `not_found`, `own_request`,
+`not_allowed`, `reason_needed`, `already_verified` and P172's (`phone_only`, `no_check_in`, `away_today`,
+`key_suspended`).
+"""
+import hmac
+import secrets
+import time
+from datetime import datetime, timedelta, timezone
+
+import frappe
+from frappe.utils import get_datetime, now_datetime
+
+from erpnext_drive_integrations.phone_app import crash, signup
+from erpnext_drive_integrations.phone_app import number_check_rules as rules
+
+DOCTYPE = rules.DOCTYPE
+CONFIG_KEY = 'cloud_number_check'
+KEY_HEADER = 'X-Number-Check-Key'
+KEY_MIN = 32
+DAY = 86400
+JOB = 'erpnext_drive_integrations.phone_app.number_check.tell_managers'
+RECEIVED = {'ok': True}   # the one answer the receiving device ever gets
+
+
+def refuse(message, code, exc=None):
+    crash.refuse(message, code, exc)
+
+
+def refuse_error(error, exc=None):
+    refuse(str(error), error.code, exc)
+
+
+def config():
+    value = frappe.conf.get(CONFIG_KEY) or {}
+    return value if isinstance(value, dict) else {}
+
+
+def receiving_number():
+    """The company's receiving number as the app shows it (`+` and digits), or a refusal when it is not set."""
+    to = str(config().get('to') or '').strip()
+    if not rules.number(to):
+        refuse('The number check is not set up on this site. Tell the operator.', 'number_check_not_configured')
+    return ('+' if to.startswith('+') else '') + rules.number(to)
+
+
+def person(user):
+    """The person's employee record and the mobile number on record: the employee's, else the user's own."""
+    employee = frappe.db.get_value('Employee', {'user_id': user, 'status': 'Active'}, 'name')
+    number = employee and frappe.db.get_value('Employee', employee, 'cell_number')
+    if not rules.number(number):
+        number = frappe.db.get_value('User', user, 'mobile_no')
+    return employee or None, rules.number(number)
+
+
+def _epoch_text(epoch):
+    return datetime.fromtimestamp(int(epoch), tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _rows(user, **more):
+    rows = frappe.get_all(DOCTYPE, filters=dict({'user': user}, **more),
+                          fields=['name', 'state', 'number', 'requested_at', 'expires_at', 'expires_utc',
+                                  'matched_at'])
+    return sorted(rows, key=lambda row: (get_datetime(row['requested_at']), row['name']), reverse=True)
+
+
+def latest(user):
+    rows = _rows(user)
+    return rows[0] if rows else None
+
+
+def verified(user, number=None):
+    """Whether the number on the person's record now is verified: their newest verified check is for that number.
+    A changed number on record needs a new check."""
+    if number is None:
+        _, number = person(user)
+    for row in _rows(user):
+        if row['state'] in rules.VERIFIED:
+            return bool(number) and rules.same_number(row['number'], number)
+    return False
+
+
+def _day_key(user):
+    return rules.count_key(signup.secret(), 'start', user, str(int(time.time()) // DAY))
+
+
+def tries_used(user):
+    return crash.read_count(_day_key(user))
+
+
+def needs_in_person(user, number=None):
+    """The fallback applies: today's tries are used up, the number on record is not verified, and no code of the
+    person is still waiting within its time."""
+    if tries_used(user) < signup.settings()['number_check_tries_day'] or verified(user, number):
+        return False
+    now = now_datetime()
+    return not any(row.get('expires_at') and now <= get_datetime(row['expires_at'])
+                   for row in _rows(user, state=rules.WAITING))
+
+
+def _save(doc):
+    doc.flags.number_check_service = True
+    doc.save(ignore_permissions=True)
+
+
+def _insert(doc):
+    doc.flags.number_check_service = True
+    return doc.insert(ignore_permissions=True)
+
+
+def _lock(name):
+    return frappe.get_doc(DOCTYPE, name, for_update=True)
+
+
+# ---------- the person's own calls ----------
+
+def start(request_id=None):
+    """A new check for the signed-in person: the answer names the check (`check`), the receiving number (`to`) and
+    when the code ends (`expires_at`, `expires_in_s`). The code is not in this answer, so no log of answers ever
+    holds it: `with_code` adds it for the person while the check waits."""
+    crash.require_feature()
+    user = crash.require_user()
+    to = receiving_number()
+    employee, number = person(user)
+    if not number:
+        refuse('There is no mobile number on your record. Ask HR to add it, then verify it here.',
+               'no_number_on_record')
+    values = signup.settings()
+    if signup.bump(_day_key(user), DAY) > values['number_check_tries_day']:
+        # Queued now, whatever this refused call does: the project manager is told once that they are needed.
+        frappe.enqueue(JOB, queue='short', enqueue_after_commit=False, user=user)
+        refuse('You have used today\'s tries. Your manager will call you to verify your number.',
+               'number_check_tries_exceeded')
+    now = now_datetime()
+    # One waiting check per person: an earlier one ends when a new code is made.
+    for row in _rows(user, state=rules.WAITING):
+        earlier = _lock(row['name'])
+        if earlier.state == rules.WAITING:
+            earlier.state = rules.EXPIRED
+            _save(earlier)
+    seed = secrets.token_urlsafe(18)
+    minutes = values['number_check_code_minutes']
+    doc = _insert(frappe.get_doc({
+        'doctype': DOCTYPE, 'user': user, 'employee': employee, 'number': number, 'state': rules.WAITING,
+        'requested_at': now, 'expires_at': now + timedelta(minutes=minutes),
+        'expires_utc': _epoch_text(time.time() + minutes * 60), 'request_id': request_id,
+        'code_seed': seed, 'code_digest': rules.code_digest(signup.secret(), rules.code(signup.secret(), seed))}))
+    return {'check': doc.name, 'state': rules.APP_STATE[rules.WAITING], 'to': to,
+            'expires_at': doc.expires_utc, 'expires_in_s': minutes * 60}
+
+
+def with_code(answer):
+    """The start's answer with the code and the SMS text, for the person whose check it is and only while it waits
+    (a repeat of the call after the code's time gets the answer without them)."""
+    out = dict(answer or {})
+    row = out.get('check') and frappe.db.get_value(DOCTYPE, {'name': out['check'], 'user': frappe.session.user},
+                                                   ['state', 'expires_at', 'code_seed'], as_dict=True)
+    if row and row.get('state') == rules.WAITING and now_datetime() <= get_datetime(row.get('expires_at')):
+        code = rules.code(signup.secret(), row.get('code_seed'))
+        out.update(code=code, text=rules.message(code))
+    return out
+
+
+def status():
+    """The person's newest check as the app shows it. `in_person` says "Your manager will call you"."""
+    crash.require_feature()
+    user = crash.require_user()
+    signup.limited('number-status', user, 3600, signup.settings()['status_per_install_hour'])
+    _, number = person(user)
+    row = latest(user)
+    done = verified(user, number)
+    limit = signup.settings()['number_check_tries_day']
+    out = {'state': rules.NONE, 'number_verified': done, 'how': None, 'expires_at': None,
+           'tries_left': rules.tries_left(tries_used(user), limit),
+           'in_person': needs_in_person(user, number)}
+    if row:
+        ends = row.get('expires_at')
+        out['state'] = rules.shown_state(row['state'], get_datetime(ends) if ends else None, now_datetime())
+        out['how'] = {rules.MATCHED: rules.SMS, rules.IN_PERSON: rules.PERSON}.get(row['state'])
+        if out['state'] == rules.APP_STATE[rules.WAITING]:
+            out['expires_at'] = row.get('expires_utc')
+    return out
+
+
+# ---------- the receiving device ----------
+
+def _inbound_key_ok():
+    kept = str(config().get('inbound_key') or '')
+    sent = str(frappe.get_request_header(KEY_HEADER) or '')
+    return len(kept) >= KEY_MIN and hmac.compare_digest(kept.encode(), sent.encode())
+
+
+def _when(value):
+    try:
+        return get_datetime(value) if value not in (None, '') else None
+    except (TypeError, ValueError):
+        return None
+
+
+@frappe.whitelist(allow_guest=True, methods=['POST'])
+def number_check_inbound(sender=None, text=None, received_at=None):
+    """One SMS from the receiving device (its shared key in the header `X-Number-Check-Key`). Not a call of the phone
+    app and not routed from the internet: the device reaches the business system inside our own network. The answer
+    is `{ok: true}` for every message a key holder sends, matched or not; without the key it is refused
+    (`not_allowed`)."""
+    crash.require_feature()
+    if not _inbound_key_ok():
+        refuse('Not allowed.', 'not_allowed', frappe.PermissionError)
+    receive(sender, text, _when(received_at))
+    return dict(RECEIVED)
+
+
+def receive(sender, text, received_at=None):
+    """Match one message. Nothing is raised and nothing is answered about it; what happened is on the check."""
+    values = signup.settings()
+    digits = rules.number(sender) or str(sender or '')[:40]
+    if not signup.count('inbound', digits, 3600, values['number_check_inbound_per_sender_hour']):
+        return None   # too many from this sender this hour: dropped unread
+    for code in rules.codes_in(text):
+        name = frappe.db.get_value(DOCTYPE, {'code_digest': rules.code_digest(signup.secret(), code),
+                                             'state': rules.WAITING}, 'name')
+        if not name:
+            continue
+        doc = _lock(name)
+        now = now_datetime()
+        at = rules.received_time(received_at, get_datetime(doc.requested_at), now)
+        outcome = rules.inbound_outcome(doc.state, get_datetime(doc.expires_at), at, sender, doc.number)
+        if not outcome:
+            continue
+        doc.state, doc.received_at = outcome, at
+        if outcome == rules.MATCHED:
+            doc.matched_at, doc.sender_seen = now, rules.number(sender)
+        elif outcome == rules.WRONG_NUMBER:
+            doc.sender_seen = rules.mask(sender)
+        _save(doc)
+        if outcome == rules.MATCHED:
+            settle(doc.user)
+        return outcome
+    return None
+
+
+# ---------- the project manager's in-person check ----------
+
+def _notices():
+    return signup._notices()
+
+
+def tell_managers(user):
+    """Background job: the person's project manager gets one Inbox item (a decision waits: `decide`, reason
+    `verify`) on the person's newest check, when today's tries are used up and the number is not verified."""
+    notices, notice_rules = _notices()
+    row = latest(user)
+    if not notices or not row or verified(user):
+        return []
+    employee, _ = person(user)
+    people, _role = signup.checkers(user, employee)
+    theirs = signup.user_marks(user)
+    people = [u for u in people if not (signup.user_marks(u) & theirs)]
+    return notices.notify(people, notice_rules.DECIDE, DOCTYPE, row['name'], reason='verify', state=row['state'])
+
+
+def settle(user):
+    """The number is verified: the Inbox items about this person's checks close."""
+    notices, _ = _notices()
+    if notices:
+        for row in _rows(user):
+            notices.resolve(DOCTYPE, row['name'], None)
+
+
+def pending():
+    """The in-person checks waiting for the signed-in person: people whose tries are used up today, whose project
+    manager (or admin) this is. Each with the number on record, which is the number to call."""
+    crash.require_feature()
+    actor = crash.require_user()
+    is_admin = signup.holds_role(actor, signup.ADMIN_ROLE)
+    mine, items, seen = signup.user_marks(actor), [], set()
+    since = now_datetime() - timedelta(days=2)
+    for row in frappe.get_all(DOCTYPE, filters={'state': ['in', [rules.EXPIRED, rules.WRONG_NUMBER, rules.WAITING]],
+                                                'requested_at': ['>=', since]},
+                              fields=['name', 'user', 'requested_at']):
+        user = row['user']
+        if user in seen:
+            continue
+        seen.add(user)
+        employee, number = person(user)
+        if not number or not needs_in_person(user, number) or (signup.user_marks(user) & mine):
+            continue
+        if not is_admin and actor not in signup.checkers(user, employee)[0]:
+            continue
+        items.append({'user': user, 'employee': employee, 'number': number,
+                      'person_name': (employee and frappe.db.get_value('Employee', employee, 'employee_name'))
+                      or frappe.db.get_value('User', user, 'full_name') or user,
+                      'check': latest(user)['name']})
+    return {'items': sorted(items, key=lambda item: item['person_name'])}
+
+
+def verify_in_person(user, reason):
+    """The project manager (or the admin) called the number on the person's record, in person or on a video call,
+    and saw that phone ring: recorded as "Verified in person" with the reason. A verify: on the key phone (P172)."""
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('verify')
+    crash.require_feature()
+    actor = crash.require_user()
+    if not user or not frappe.db.exists('User', {'name': user, 'enabled': 1}):
+        refuse('This person was not found.', 'not_found', frappe.DoesNotExistError)
+    employee, number = person(user)
+    people, role = signup.checkers(user, employee)
+    is_admin = signup.holds_role(actor, signup.ADMIN_ROLE)
+    problem = rules.may_verify_in_person(actor, is_admin, people,
+                                         actor == user or bool(signup.user_marks(actor) & signup.user_marks(user)))
+    if problem:
+        refuse(problem[0], problem[1], frappe.PermissionError)
+    if not number:
+        refuse('There is no mobile number on this person\'s record. HR adds it first.', 'no_number_on_record')
+    if verified(user, number):
+        refuse('This number is already verified.', 'already_verified')
+    try:
+        why = rules.reason(reason)
+    except rules.NumberCheckError as error:
+        refuse_error(error)
+    now = now_datetime()
+    for row in _rows(user, state=rules.WAITING):
+        earlier = _lock(row['name'])
+        if earlier.state == rules.WAITING:
+            earlier.state = rules.EXPIRED
+            _save(earlier)
+    doc = _insert(frappe.get_doc({
+        'doctype': DOCTYPE, 'user': user, 'employee': employee, 'number': number, 'state': rules.IN_PERSON,
+        'requested_at': now, 'matched_at': now, 'verified_in_person_by': actor,
+        'in_person_role': 'admin' if actor not in people else role, 'in_person_reason': why}))
+    settle(user)
+    return {'code': 'done', 'check': doc.name, 'user': user, 'state': rules.APP_STATE[rules.IN_PERSON],
+            'how': rules.PERSON}

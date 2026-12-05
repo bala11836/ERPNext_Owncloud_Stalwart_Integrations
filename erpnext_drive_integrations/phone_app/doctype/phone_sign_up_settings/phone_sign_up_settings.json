@@ -30,7 +30,11 @@
   "rekeys_before_hr_alert",
   "rekey_window_days",
   "rekey_fallback_hours",
-  "link_refetch_minutes"
+  "link_refetch_minutes",
+  "number_check_section",
+  "number_check_code_minutes",
+  "number_check_tries_day",
+  "number_check_inbound_per_sender_hour"
  ],
  "fields": [
   {
@@ -161,6 +165,35 @@
    "default": "10",
    "reqd": 1,
    "description": "1 to 30; default 10. Owner only."
+  },
+  {
+   "fieldname": "number_check_section",
+   "fieldtype": "Section Break",
+   "label": "Mobile number check (P184)"
+  },
+  {
+   "fieldname": "number_check_code_minutes",
+   "fieldtype": "Int",
+   "label": "Number check: minutes a code stays valid",
+   "default": "10",
+   "reqd": 1,
+   "description": "5 to 30; default 10."
+  },
+  {
+   "fieldname": "number_check_tries_day",
+   "fieldtype": "Int",
+   "label": "Number check: checks a person may start in a day",
+   "default": "5",
+   "reqd": 1,
+   "description": "3 to 10; default 5. Owner only."
+  },
+  {
+   "fieldname": "number_check_inbound_per_sender_hour",
+   "fieldtype": "Int",
+   "label": "Number check: messages read from one sender in an hour",
+   "default": "10",
+   "reqd": 1,
+   "description": "3 to 60; default 10."
   }
  ],
  "permissions": [

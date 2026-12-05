@@ -18,10 +18,15 @@ class SignInAfterSignOut(unittest.TestCase):
         self.assertNotIn("if (signedOutOnPurpose.current) return;", LOGIN)
 
     def test_the_loop_guard_refuses_only_for_30_seconds(self):
-        self.assertIn('if (Date.now() - (Number(sessionStorage.getItem("sso_attempted")) || 0) < 30000) return;', LOGIN)
-        self.assertIn('sessionStorage.setItem("sso_attempted", String(Date.now()));', LOGIN)
+        # Upstream fixed the stuck flag itself in 1.22.1 (#1819): claimAutoSsoAttempt() in lib/auto-sso-guards.ts
+        # records the time and refuses only within SSO_ATTEMPT_WINDOW_MS (30 s), which our P139 change did by hand.
+        # Our change is retired; both automatic sign-in paths use upstream's guard.
+        self.assertEqual(LOGIN.count('if (!claimAutoSsoAttempt()) return;'), 2)
+        self.assertNotIn('sessionStorage.setItem("sso_attempted"', LOGIN)
         self.assertNotIn('if (sessionStorage.getItem("sso_attempted")) return;', LOGIN)
 
+    def test_the_lite_sign_in_follows_the_same_desk_rule(self):
+        self.assertIn("if (signedOutOnPurpose.current && !inDeskLite) return;", LOGIN)
 
 if __name__ == '__main__':
     unittest.main()

@@ -102,6 +102,8 @@ through sender-only service accounts. Every message is kept in an archive.
   password only over the private network. People and our apps sign in with tokens and are not affected; the
   administrator's way in stays on the private entry point.
 
+- **Webmail version** (P163): Bulwark 1.22.1 with our overlay; upstream's own guard replaced our sign-in loop guard.
+
 ## 5. In the code
 
 | Part | Where |

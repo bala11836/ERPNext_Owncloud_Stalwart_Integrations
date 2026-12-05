@@ -864,6 +864,7 @@ docs/sop/mail-archive-access.md, docs/sop/quarterly-recovery-check.md
 - **Where:** P126 (the 9.0 upgrade plan) and P127 in the work list; OpenCloud in `docs/open-source.json`
   (considered, set aside for now).
 - **Where (SOP, guide):** `docs/sop/upgrade-checklist.md`, `docs/sop/editor-bridge-after-drive-restart.md`, `docs/guides/drive-and-work-photos.md` (P162).
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the build carries the overlay.
 
 ## 2026-11-29
 
@@ -3855,4 +3856,21 @@ check themselves in keep their existing workflows.
 - **Where:** `integrations/monitoring/observability/compose.yml`, `deployment/upstream-watch.json`, the About list
   (`components.json`). Register MONITORING-1 re-checked. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/guides/operations-monitoring-and-alerts.md`; no manual step: the compose file carries the pins.
+
+### Bulwark Webmail 1.22.1 (P163, 2 December 2026)
+
+- **Why:** 1.22.0 moves to Next.js 16.4.6, which fixes seven moderate advisories (GHSA-pc58-hwjq-p385 among them).
+  1.22.1 refuses every password sign-in when `OAUTH_ONLY` is on, checks links in Safari like in other browsers, and
+  isolates plugin frames. The webmail is public, so these count.
+- **Advisories checked (2 December 2026):** bulwarkmail/webmail on GitHub, none open for 1.22.1.
+- **Overlay re-applied** (WEBMAIL-1): three-way merges of the five upstream files we replace that changed. Two
+  conflicts:
+  - **login page:** upstream now does what our P139 loop-guard change did (#1819), so ours is retired. Our Desk rule
+    also covers upstream's new Lite sign-in path.
+  - **auth store:** our workspace sign-out hook is kept before upstream's new `markSignedOut()`.
+  Every other change of ours carried over unchanged: Desk sign-in, session guard, test marker, mail policy, Drive
+  attach button, coordinated sign-out and the build arguments.
+- **Compatibility:** 1.22 works with Stalwart 1.1.1, which we keep (its 1.2 note only adds app passwords on 1.2).
+- **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the build carries the overlay. Code: `integrations/mail/overlay/`, `integrations/mail/upstream.json`,
+  `tests/test_webmail_signin_after_signout.py`, register WEBMAIL-1. AI-assisted by Claude Code.
 

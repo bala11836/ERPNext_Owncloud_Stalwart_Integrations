@@ -364,12 +364,13 @@
     {
       "id": "file-links",
       "title": "Our own link page",
-      "summary": "Links to files in Drive that end, allow a number of downloads, may ask for a one-time code, keep an unchangeable download record and prove what was sent (P182); and the two functions that resolve and stream a Drive file for the business system (P181). Off unless switched on.",
+      "summary": "Links to files in Drive that end, allow a number of downloads, may ask for a one-time code, keep an unchangeable download record and prove what was sent (P182); and the two functions that resolve and stream a Drive file for the business system (P181). A file goes out by mail as a link, a document mailed from the ERP carries links, and files attached to listed ERP record types live in Drive with a pointer on the record (P17, P20). Off unless switched on.",
       "readme": "erpnext_drive_integrations/file_links/README.md",
       "paths": [
         "erpnext_drive_integrations/file_links/**",
         "erpnext_drive_integrations/www/file_link.*",
-        "tests/test_file_links.py"
+        "tests/test_file_links.py",
+        "tests/test_mail_erp_links.py"
       ],
       "depends_on": [
         "erp-addon-shell",
@@ -379,7 +380,8 @@
         "drive"
       ],
       "tests": [
-        "tests/test_file_links.py"
+        "tests/test_file_links.py",
+        "tests/test_mail_erp_links.py"
       ],
       "upstream": [
         {

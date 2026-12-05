@@ -130,6 +130,14 @@ class PhoneRequests(gates.Site):
         return fake.local.response.get('code')
 
     # ---------- the checks ----------
+    def test_the_refusal_names_the_document_for_the_desk_panel(self):
+        self.assertEqual(self.press('qr'), 'sent_to_phone')
+        self.assertEqual(fake.local.response.get('phone_request'), {'doctype': 'Payment Entry', 'name': 'PAY-1'})
+
+    def test_a_refusal_that_sends_nothing_names_no_document(self):
+        self.assertEqual(self.press('qr', doctype='Journal Entry', name='new-journal-entry-1'), 'phone_only')
+        self.assertNotIn('phone_request', fake.local.response)
+
     def test_an_approve_on_a_computer_is_not_done_there_and_goes_to_the_phone(self):
         self.assertEqual(self.press('qr'), 'sent_to_phone')
         self.assertIn('open_job', gates.JOBS)

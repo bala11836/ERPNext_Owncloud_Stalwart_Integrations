@@ -22,12 +22,27 @@ discussion that led to a decision is not repeated here.
   at once (as the presence incidents are), and the computer needs something to ask about, send again and cancel.
 - **Fixed in code, not settings:** which routes are offered (the product's rule) and the 30-second floor between
   two alerts for the same item (against flooding a phone).
-- **Not built yet:** one alert for several documents selected together; the Desk's own panel; the sign-in
-  service's half of the kill switch.
+- **Not built yet:** one alert for several documents selected together; the sign-in service's half of the kill
+  switch. (The Desk's own panel: see the next entry.)
 - **Where:** `custom_hr/phone_requests.py`, the DocType Phone Approval Request, `custom_hr/presence.py`
   (`require_phone`, `guard`), `custom_hr/api.py`, `custom_hr/kill_switch.py`, `custom_hr/app_settings.py`,
   `custom_hr/hooks.py` (hourly `expire`), `custom_hr/API.md`, `custom_hr/README.md`,
   `tests/test_phone_requests.py`. AI-assisted by Claude Code.
+
+### The Desk's "Sent to your phone" panel (P183, third part)
+
+- **Owner's go of 5 December 2026.** When Approve, Submit or Pay is refused on a computer or tablet with
+  `sent_to_phone`, the Desk shows a panel instead of only the refusal sentence.
+- **Decision:** the panel says to open the app on the phone and decide there; shows the state from
+  `phone_request_status`, asked every 5 seconds only while it is open and the request waits; offers Send again and
+  Cancel (the server's answer, such as the 30-second rule, is shown in the panel); on done it closes and reloads the
+  document. The refusal now also carries `phone_request` (`doctype`, `name`) so the browser knows the document; the
+  Desk script reacts to the code only, so every other refusal behaves as before.
+- **Why:** the refusal's sentence alone left the person guessing whether it worked and whether to press again.
+- **Where:** `public/custom_hr/phone-request-20261205.js`, `custom_hr/hooks.py` (`app_include_js`),
+  `custom_hr/phone_requests.py` (`name_document`), `custom_hr/presence.py` (`require_phone`),
+  `custom_hr/API.md`, `tests/test_phone_request_panel.py`, `tests/test_phone_requests.py`. Not tried in a real
+  browser yet. AI-assisted by Claude Code.
 
 ### The kill switch on the server: "End all other sessions" (P183, first part)
 

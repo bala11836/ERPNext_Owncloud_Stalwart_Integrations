@@ -240,6 +240,7 @@
         "tests/test_presence_rules.py",
         "tests/test_kill_switch.py",
         "tests/test_phone_requests.py",
+        "tests/test_phone_request_panel.py",
         "tests/test_presence_gates.py",
         "tests/test_site_boundary.py", "tests/test_check_in_photo_digest.py"
       ],

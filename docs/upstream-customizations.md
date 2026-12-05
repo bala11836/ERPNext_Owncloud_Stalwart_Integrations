@@ -509,6 +509,9 @@ Made against: v16.60.2 (`2df0425`).
   the sign-in gate and rewritten (`replacePath`) to `portal.native_app.assetlinks`, because Frappe 16 answers every
   GET `/.well-known/*` itself in `frappe/app.py` (`handle_wellknown`, NotFound for unknown paths) and has no hook
   for another one.
+  P182: `GET /file-link` and `POST` `erpnext_drive_integrations.file_links.public.look`, `.send_code` and
+  `.download` on the ERP host pass without the sign-in gate (our own link page; each call checks the link's
+  secret itself); `tests/test_file_links.py::Wiring` checks exactly these four and no broader path.
 - **How:** `deployment/config/proxy/cloud-native-clients.yaml` (was `cloud-raven-native.yaml` until P108),
   `cloud-push-registration.yaml`.
 - **Upgrade:** **re-check:** **silent** if an endpoint is renamed (it falls behind the
@@ -969,6 +972,24 @@ Made against: v16.60.2 (`2df0425`).
   refused `phone_only`; the same from the phone session works; a Data Import of Payment Entries is refused on the
   laptop.
 - **Tests:** `tests/test_presence_gates.py`, `tests/test_presence_rules.py` (offline).
+
+### FRAPPE-37 Our own link page relies on Frappe passing a streamed answer through, guest calls and its mail (P182)
+
+- **What:** `file_links.public.download` (a whitelisted guest call) returns a werkzeug `Response` that streams a
+  temporary spool (`wrap_file`, `direct_passthrough`); Frappe's handler passes a `Response` returned by a
+  whitelisted method on as it is, and closing the answer closes (and deletes) the spool. The three open calls are
+  POST, so what they write (the download record, the count of wrong codes) is committed with the answer; they are
+  called without a cookie (`credentials: "omit"`), so Frappe's CSRF check does not apply. The visitor's address is
+  `frappe.local.request_ip`. The one-time code is sent with `frappe.sendmail(..., delayed=False)`; Frappe's mail
+  queue keeps the sent mail until its own clean-up. The page is a `www` file with a route rule and no base
+  template. Made against Frappe 16.60.2 on 5 December 2026; not yet tried on a running site.
+- **How:** our code only; nothing of Frappe's is patched.
+- **Files:** `erpnext_drive_integrations/file_links/public.py`, `service.py`, `www/file_link.*`.
+- **Upgrade:** **re-check** on the test site: a download of a file larger than 8 MB arrives whole and leaves no
+  temporary file behind; a wrong code is counted (the row is there after the refusal); the record shows the
+  visitor's real address, not the proxy's. **Loud** if `Response` or `wrap_file` move (the download fails).
+- **Tests:** `tests/test_file_links.py` (Frappe faked; the streamed answer itself is not exercised offline).
+- **Workaround to retire:** no.
 
 ## ERPNext
 
@@ -1887,6 +1908,23 @@ re-checked on the test site from main before that release, and again for the fin
 - **Upgrade:** **re-check** on the test site with a made-up person: a file handed over appears in Personal, Downloads;
   a second file of the same name becomes "name (2)"; the page's own token location (`oc_oAuth.user:`) is unchanged.
 - **Tests:** `tests/test_downloads_to_drive.py`.
+
+### DRIVE-7b A Drive file resolved and read as a stream for our own link page (P181, P182)
+
+- **What and why:** our link page hands a Drive file to a visitor through the business system, so Drive's address
+  and token never reach the visitor and Drive's own public links are not used. `drive_files.resolve` asks WebDAV
+  `PROPFIND` (Depth 0) on `/dav/spaces/<space id>/<path>` for `d:getcontentlength`, `d:getetag`,
+  `d:getlastmodified`, `d:getcontenttype`, `d:resourcetype`, `oc:fileid` and `oc:checksums` (oCIS answers its own
+  SHA1, MD5 and ADLER32; the SHA-256 is computed by us). `drive_files.stream` reads the same address with `GET` as a
+  stream. Both use the photo store's account and app token (DRIVE-7). Made against oCIS 9.0.0-rc.3 on
+  5 December 2026, from its documentation; not yet tried against a running Drive.
+- **Files:** `erpnext_drive_integrations/file_links/drive_files.py`.
+- **Upgrade:** **re-check** on the test site: a link made for a file shows its size; the download's SHA-256 in the
+  record equals the file's; a file changed in Drive is refused; a folder and a missing file are refused. Loud
+  (`drive_unavailable` on the page, a line in the error log).
+- **Tests:** `tests/test_file_links.py` (Drive stood in for).
+- **Workaround to retire:** no. If oCIS offers a way to lock one version of a file for a keeping period, use it
+  for the sent version (P182).
 
 ### DRIVE-8 Settings that override oCIS defaults
 

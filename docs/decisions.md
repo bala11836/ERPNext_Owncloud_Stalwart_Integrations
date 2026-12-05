@@ -6,6 +6,62 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### Our own link page: links that end, a download record, a one-time code and proof of what was sent; and Drive files for the business system (P182, P181)
+
+- **Owner (4 December 2026):** files are sent through our own page; every link expires after an admin-set time,
+  inside the company too; the page records date, time, IP address and device of each opening and download and says
+  so above the Download button; ordinary files open without a password or code, sensitive ones (ID proofs, salary,
+  bank documents) need a one-time code sent to the recipient's own address; a send record nobody can edit. Agent
+  proposals with the owner's "go" of the same day: 30 days by default, one link per recipient, a code valid
+  10 minutes with 5 tries. **Owner's go of 5 December 2026: keep building the agreed plan.**
+- **Decision (what is built, server side; off unless `cloud_features.file_links` is true):**
+  - **A link record** (File Link): which Drive file (space, path, Drive id; never its content), who made it, for
+    whom, through which app, when it ends, the downloads it allows, whether it asks for a code, its state (Open,
+    Ended, Revoked, Locked). Changed only by its own service; never deleted.
+  - **The secret is in the address's fragment** (`/file-link#<secret>`, 256 bits) and kept only as a keyed hash,
+    with a seed that is useless without the site's key (the pattern of the number check). Why the fragment: a
+    browser never sends it in a request line, so no proxy or server log holds it; the page sends it in the body
+    of its calls.
+  - **The page hands the file over through the business system**, read from Drive with the photo store's account.
+    Why: Drive's address and token never reach the visitor, the business system alone decides, and Drive's own
+    public links (and their passwords) are not needed at all. The file is always sent as a download, never shown
+    on the ERP's address.
+  - **The one-time code** is 6 digits, mailed to the recipient's address on the link, kept only as a keyed hash
+    bound to the link, valid `code_minutes` (10), used once. After `code_tries` (5) wrong codes in a row the link
+    locks for good; its maker makes a new one. A file is sensitive when its name or folder carries one of the
+    admin's words (`sensitive_words`); the maker cannot switch its code off, and may ask for a code on any link.
+  - **The download record** (File Link Event): every look, code and download, with the time, the visitor's address
+    as the proxy gives it, the user agent cut to 200 characters and whether the code was right. Written once.
+  - **Proof of what was sent:** the file's SHA-256 and size when the link was made. Before every download the
+    file is read again into a temporary spool and fingerprinted; a changed file is refused, and only the checked
+    bytes are sent. A link may say "always the latest" (off by default): then the record keeps the fingerprint of
+    what was really handed over.
+  - **Who makes links:** a person who holds a role of the setting `maker_roles` (default: admin, HR Head, Accounts
+    Manager) and may read the file. Today "may read" is the photo store's rule (the folders of the person's own
+    sites in the project's Drive space), because project spaces are the part of Drive the business system reaches.
+  - **Every number is a setting** with a default and a checked range (File Link Settings; the code's minutes and
+    tries are the owner's): link life 30 days (1 to 365), longest life 90, downloads 5 (most 20), the rate limits
+    by address and by link, 50 links a person a day, files up to 100 MB.
+  - **P181's server part:** `drive_files.resolve` (space, path, Drive id, name, size, Drive's checksums and
+    version mark) and `drive_files.stream`; chat, mail, ERP attachments and Telegram will call them.
+- **Why these defaults:** the exact version by default because the point of the proof is that the recipient got
+  what the sender saw; five downloads because a recipient needs one or two and a forwarded link should run out; the
+  lock for good because unlocking would need a second identity check we do not have for outsiders.
+- **Considered:** Drive's own public links with a password (set aside: the owner wants our own page, and a
+  password through a second channel is the hassle the plan removes); the secret in the path (set aside: it would
+  sit in every proxy log); passing the file straight through without the temporary spool (set aside: the
+  fingerprint would be known only after the last byte, too late to refuse); a signed address straight to Drive
+  (set aside: it shows Drive's address and skips the record).
+- **Not built:** the screens in the Desk and the phone app; chat files in Drive, links in mail (with the validity
+  line under them), ERP attachments as links, Telegram (code and files); staff signing in instead of a code;
+  links for files outside project spaces (personal and shared spaces); the locked sent version and its 7 years
+  (the pinned oCIS offers no call we know of to lock one version); deleting network addresses after a keeping
+  time (waits for the lawyer); the legal copy by mail; Paperless's second copy. Not yet on the test site.
+- **Where (SOP, guide):** `docs/guides/files-and-links.md`, `docs/sop/file-links.md`;
+  `erpnext_drive_integrations/file_links/` (README: every setting, call and refusal code),
+  `erpnext_drive_integrations/www/file_link.html`, `deployment/config/proxy/cloud-native-clients.yaml`,
+  `tests/test_file_links.py`; register entries DRIVE-7b, FRAPPE-14 and FRAPPE-37.
+
 ### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
 
 - **Owner (5 December 2026):** no separate receiver build ("maintaining more versions of the app is difficult. it

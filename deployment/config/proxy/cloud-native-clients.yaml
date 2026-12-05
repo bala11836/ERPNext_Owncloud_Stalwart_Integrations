@@ -105,6 +105,48 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    # P182: our own link page, opened by a recipient without a sign-in. The page is static (the link's secret is
+    # in the fragment, never sent in a request line); its three calls are POST, these exact paths, and check the
+    # secret themselves (file_links/public.py). Nothing else of the site passes.
+    cloud-native-file-link-page:
+      rule: Host(`erp.example.com`) && Path(`/file-link`) && Method(`GET`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
+    cloud-native-file-link-look:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.file_links.public.look`)
+        && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
+    cloud-native-file-link-code:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.file_links.public.send_code`)
+        && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
+    cloud-native-file-link-download:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.file_links.public.download`)
+        && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer

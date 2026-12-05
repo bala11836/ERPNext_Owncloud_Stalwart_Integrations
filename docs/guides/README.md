@@ -54,6 +54,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [The admin's alert inbox](admin-alerts.md) | Alerts from every check, and who gets them |
 | [Cameras](cameras.md) | Recording and watching through the business system |
 | [Insights and the front page](insights-and-website.md) | Reports and the company front page |
+| [Files and links](files-and-links.md) | Drive as the one home, and links that expire: our own link page is built, the rest is planned (P181, P182) |
 
 **Operations**
 

@@ -13,6 +13,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,7 +76,7 @@ class WebAuthnTest {
         assertEquals(77, key.size)
         assertEquals("a5010203262001215820", hexOf(key.copyOf(10)))
         assertEquals("225820", hexOf(key.copyOfRange(42, 45)))
-        val signIn = WebAuthn.assertionData("example.org")
+        val signIn = WebAuthn.assertionData("example.org", 1)
         assertEquals(37, signIn.size)
         assertArrayEquals(WebAuthn.sha256("example.org".toByteArray()), signIn.copyOf(32))
         assertEquals(0x05, signIn[32].toInt())
@@ -286,13 +287,17 @@ class WebAuthnTest {
         assertTrue("a changed client data fails", !verify(key, authData + WebAuthn.sha256(made.clientDataJson!! + 0), statement["sig"] as ByteArray))
         // At sign-in.
         val get = GetRequest.own(scope, rp, web, ByteArray(32) { 5 }, emptyList())!!
-        val signed = WebAuthn.assertionData(get.rpId)
+        val signed = WebAuthn.assertionData(get.rpId, 1)
         assertTrue(verify(key, signed + WebAuthn.sha256(get.clientData.json!!), sign(pair, WebAuthn.signedBytes(signed, get.clientData.hash))))
     }
 
     @Test
     fun pk12AuthenticatorDataAtSignInIsHashFlagsAndCounterOnly() {
-        assertEquals("a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce1947" + "05" + "00000000", hexOf(WebAuthn.assertionData(rp)))
+        assertEquals("a379a6f6eeafb9a55e378c118034e2751e682fab9f2d30ab13d2125586ce1947" + "05" + "00000001", hexOf(WebAuthn.assertionData(rp, 1)))
+        // P173: the counter, big-endian; 0 and above 2^32-1 are never sent.
+        assertEquals("01020304", hexOf(WebAuthn.assertionData(rp, 0x01020304).copyOfRange(33, 37)))
+        assertEquals("ffffffff", hexOf(WebAuthn.assertionData(rp, 0xFFFFFFFFL).copyOfRange(33, 37)))
+        for (bad in listOf(0L, -1L, 0x100000000L)) assertThrows(IllegalArgumentException::class.java) { WebAuthn.assertionData(rp, bad) }
     }
 
     @Test

@@ -1,0 +1,782 @@
+package com.example.erp.app
+
+import android.content.Context
+import com.example.erp.core.Asserted
+import com.example.erp.core.CreateRequest
+import com.example.erp.core.Created
+import com.example.erp.core.Door
+import com.example.erp.core.GetRequest
+import com.example.erp.core.KeyScope
+import com.example.erp.core.Signup
+import com.example.erp.core.SignupForm
+import com.example.erp.core.SignupState
+import com.example.erp.core.SignIn
+import com.example.erp.core.SignInConfig
+import com.example.erp.core.Tracer
+import com.example.erp.core.Transport
+import com.example.erp.core.WebAuthn
+import java.net.CookieManager
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.URI
+import java.net.URLDecoder
+import java.security.KeyPairGenerator
+import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+
+/** Addresses are written from parts, so no host stands in the source as a link (repository rule). */
+private const val WEB = "https:" + "//"
+
+/**
+ * The P82 sign-up, the key's enrolment and the app's own sign-in, through the real connection against a pretend
+ * server on this computer that plays the ERP's `mobile_signup` (API.md 06100d2) and the sign-in service's flow API
+ * (contract d6097fb) with their answers' exact shapes (numbers as numbers, base64url as text, Frappe's "message").
+ * The key is a software stand-in ([keys]): the computer has no chip and no fingerprint; the camera is never started.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class SignUpTest {
+    private val app: Context get() = RuntimeEnvironment.getApplication()
+    private val rp = "sso.example.com"
+    private val scope = KeyScope.of(rp)!!
+    private val photo = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(ByteArray(2000) { 1 })
+    private val form = SignupForm("name@example.com", "+91 90000 00000", "Ravi", "", photo)
+    private val signupId = "S".repeat(40) + "abcdefgh"
+    private val token = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+
+    private class Request(val method: String, val target: String, val headers: Map<String, String>, val body: String) {
+        val path: String get() = target.substringBefore('?')
+        val query: String get() = target.substringAfter('?', "")
+        val json: JSONObject get() = JSONObject(body)
+        fun param(name: String): String? = query.split('&').firstOrNull { it.startsWith("$name=") }?.let { URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+    }
+
+    private class Answer(val status: Int, val body: String = "{}", val headers: List<String> = emptyList())
+
+    /** One loopback server, the ERP or the sign-in service; [route] answers each request. A failed check inside is kept in [errors]. */
+    private inner class Pretend : AutoCloseable {
+        private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        val base: String = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+        val requests = CopyOnWriteArrayList<Request>()
+        val errors = CopyOnWriteArrayList<Throwable>()
+
+        @Volatile var route: (Request) -> Answer = { Answer(404) }
+
+        init {
+            thread(isDaemon = true) {
+                while (!socket.isClosed) {
+                    val client = try {
+                        socket.accept()
+                    } catch (e: java.io.IOException) {
+                        break
+                    }
+                    client.use {
+                        val input = it.getInputStream().bufferedReader(Charsets.UTF_8)
+                        val first = input.readLine() ?: return@use
+                        val headers = mutableMapOf<String, String>()
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                            headers[line.substringBefore(':').lowercase()] = line.substringAfter(':').trim()
+                        }
+                        val length = headers["content-length"]?.toInt() ?: 0
+                        val chars = CharArray(length)
+                        var read = 0
+                        while (read < length) {
+                            val n = input.read(chars, read, length - read)
+                            if (n < 0) break
+                            read += n
+                        }
+                        val request = Request(first.substringBefore(' '), first.split(' ')[1], headers, String(chars, 0, read))
+                        requests += request
+                        val answer = try {
+                            route(request)
+                        } catch (e: Throwable) { // an assertion of the pretend server: reported by the test, not lost here
+                            errors += e
+                            Answer(500)
+                        }
+                        val bytes = answer.body.toByteArray()
+                        val head = "HTTP/1.1 ${answer.status} Answer\r\nContent-Type: application/json\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n" +
+                            answer.headers.joinToString("") { h -> "$h\r\n" } + "\r\n"
+                        it.getOutputStream().apply { write(head.toByteArray() + bytes); flush() }
+                    }
+                }
+            }
+        }
+
+        override fun close() = socket.close()
+    }
+
+    private lateinit var server: Pretend
+    private lateinit var sso: Pretend
+    private lateinit var account: Account
+    private lateinit var desk: SignupDesk
+    private val config get() = SignInConfig(server.base, "client-1", "erp.example.com", "/signed-in")
+
+    /** The stand-in for the fingerprint and the chip: a software key per credential, kept here. */
+    private inner class Keys : KeyAsk {
+        val pairs = mutableMapOf<String, java.security.KeyPair>()
+        var handle = ByteArray(0)
+        var confirmedIds = mutableListOf<String>()
+        var discarded = mutableListOf<String>()
+        var confirmAnswer = true
+        var cancelMaking = false
+        var signTrouble: String? = null
+        var asked = 0
+
+        override fun confirm(what: String, done: (Boolean, String?) -> Unit) {
+            asked++
+            assertEquals(Signup.CONFIRMATION, what)
+            done(confirmAnswer, if (confirmAnswer) null else "Cancelled.")
+        }
+
+        val names = mutableListOf<String>()
+
+        override fun make(request: CreateRequest, userName: String, done: (KeyOutcome<Created>) -> Unit) {
+            asked++
+            names += userName
+            if (cancelMaking) return done(KeyOutcome.Cancelled)
+            if (alreadyRegistered) return done(KeyOutcome.AlreadyRegistered)
+            val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+            val id = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+            pairs[WebAuthn.b64url(id)] = pair
+            handle = request.userHandle
+            val auth = WebAuthn.registrationData(request.rpId, request.aaguid, id, pair.public as ECPublicKey)
+            val sig = Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private); update(WebAuthn.signedBytes(auth, request.clientData.hash)) }.sign()
+            done(KeyOutcome.Done(Created(id, request.clientData.json, auth, sig, listOf("leaf".toByteArray()))))
+        }
+
+        override fun sign(request: GetRequest, done: (KeyOutcome<Asserted>) -> Unit) {
+            asked++
+            signTrouble?.let { return done(KeyOutcome.Trouble(it)) }
+            val (name, pair) = pairs.entries.single().toPair()
+            val id = Base64.getUrlDecoder().decode(name)
+            if (!request.allows(id)) return done(KeyOutcome.Gone)
+            val auth = WebAuthn.assertionData(request.rpId, 1)
+            val sig = Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private); update(WebAuthn.signedBytes(auth, request.clientData.hash)) }.sign()
+            done(KeyOutcome.Done(Asserted(id, request.clientData.json, auth, sig, handle)))
+        }
+
+        override fun confirmed(credentialId: ByteArray): Boolean = pairs.containsKey(WebAuthn.b64url(credentialId)).also { if (it) confirmedIds += WebAuthn.b64url(credentialId) }
+
+        override fun discard(credentialId: ByteArray): Boolean = (pairs.remove(WebAuthn.b64url(credentialId)) != null).also { if (it) discarded += WebAuthn.b64url(credentialId) }
+    }
+
+    private val keys = Keys()
+
+    // ---- what the pretend server says (each test changes what it needs) ----
+    private var statusState = "pending_identity"
+    private var handLink = false
+    private var enrolRefusal: String? = null
+    private var signInRefusal: String? = null
+    private val challenge = ByteArray(32) { 4 }
+    private val userHandle = ByteArray(32) { 6 }
+    private var stateParam: String? = null
+
+    private fun message(vararg fields: Pair<String, Any?>) = JSONObject().put("message", JSONObject(mapOf(*fields))).toString()
+
+    private var promptFails = 0
+    private var keyFails = 0
+    private var finishedAnyway = false
+    private var consent = false
+    private var consented = false
+    private var alreadyRegistered = false
+
+    private fun erp(request: Request): Answer = when (request.path.removePrefix("/api/method/")) {
+        Signup.REQUEST -> Answer(200, message("signup_id" to signupId, "check_code" to "042517", "state" to "pending_identity", "expires_at" to "2026-12-05T10:00:00Z"))
+        Signup.STATUS -> Answer(
+            200,
+            message(
+                *listOfNotNull(
+                    "signup_id" to signupId, "state" to statusState, "check_code" to "042517", "expires_at" to "2026-12-05T10:00:00Z",
+                    ("invitation_url" to "${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment").takeIf { handLink.also { handLink = false } },
+                ).toTypedArray(),
+            ),
+        )
+        SignIn.AUTHORISE -> {
+            request.param("state")?.let { stateParam = it }
+            // The sign-in service's page for an unauthenticated person, then back here (contract 3a.1).
+            if (request.param("again") == "1") Answer(302, headers = listOf("Location: ${WEB}erp.example.com/signed-in?code=code-1&state=$stateParam"))
+            else Answer(302, headers = listOf("Location: ${sso.base}/if/flow/erp-sign-in/?next=%2Fapi%2Fmethod%2F" + SignIn.AUTHORISE))
+        }
+        SignIn.TOKEN -> Answer(200, """{"access_token": "access-1", "refresh_token": "refresh-1", "token_type": "Bearer", "expires_in": 3600}""")
+        SignIn.BOOTSTRAP -> Answer(200, message("user" to "name@example.com", "full_name" to "Name", "contract" to SignIn.KNOWN_CONTRACTS.first()))
+        else -> Answer(404)
+    }
+
+    private val csrf = "csrf-123"
+
+    private fun webauthnRegistration() = JSONObject(
+        mapOf(
+            "component" to "ak-stage-authenticator-webauthn",
+            "registration" to mapOf(
+                "rp" to mapOf("id" to rp, "name" to "Sign-in"), "user" to mapOf("id" to WebAuthn.b64url(userHandle), "name" to "name@example.com", "displayName" to "Name"),
+                "challenge" to WebAuthn.b64url(challenge), "pubKeyCredParams" to listOf(mapOf("type" to "public-key", "alg" to -7)),
+                "excludeCredentials" to emptyList<Any>(), "authenticatorSelection" to mapOf("residentKey" to "required", "userVerification" to "required"), "attestation" to "direct",
+            ),
+        ),
+    ).toString()
+
+    private var sentKey: JSONObject? = null
+
+    private fun signInService(request: Request): Answer = when {
+        request.path.startsWith("/api/v3/flows/executor/") -> flow(request)
+        // authentik's authorize after the flow: back to the ERP (contract 3a.4).
+        // An explicit consent flow first when the test asks for one (sir, b1b67a5: run it through, never prompt=consent).
+        request.path == "/application/o/authorize/" && consent && !consented -> Answer(302, headers = listOf("Location: /if/flow/provider-consent/?next=%2Fapplication%2Fo%2Fauthorize%2F"))
+        request.path == "/application/o/authorize/" -> Answer(302, headers = listOf("Location: ${server.base}/api/method/${SignIn.AUTHORISE}?again=1"))
+        else -> Answer(404)
+    }
+
+    private fun flow(request: Request): Answer {
+        val slug = request.path.removePrefix("/api/v3/flows/executor/").removeSuffix("/")
+        val cookie = listOf("Set-Cookie: authentik_csrf=$csrf; Path=/")
+        if (request.method == "POST") assertEquals("the CSRF header on every POST", csrf, request.headers["x-authentik-csrf"])
+        if (slug == "provider-consent") {
+            if (request.method == "GET") return Answer(200, """{"component": "ak-stage-consent", "token": "consent-1", "permissions": []}""", cookie)
+            assertEquals("consent-1", request.json.getString("token"))
+            consented = true
+            return Answer(200, """{"component": "xak-flow-redirect", "to": "/application/o/authorize/?client_id=erp"}""")
+        }
+        if (slug == Signup.FLOW) {
+            if (request.method == "GET") {
+                assertEquals("itoken=$token", request.param("query"))
+                // The same session opened again: authentik answers the step it is at.
+                if (sentKey != null && finishedAnyway) return Answer(200, """{"component": "xak-flow-redirect", "to": "/if/user/"}""")
+                if (sentKey != null && promptFails < 0) return Answer(200, """{"component": "ak-stage-access-denied", "error_message": "Invalid invite/invite not found"}""")
+                if (sentKey != null) return Answer(200, """{"component": "ak-stage-prompt", "fields": [{"field_key": "app_key_attestation_object"}, {"field_key": "app_key_client_data"}]}""")
+                return Answer(200, webauthnRegistration(), cookie)
+            }
+            val body = request.json
+            return when (body.getString("component")) {
+                "ak-stage-authenticator-webauthn" -> {
+                    if (keyFails > 0) {
+                        keyFails--
+                        return Answer(502, "<html>Bad gateway</html>")
+                    }
+                    sentKey = body.getJSONObject("response")
+                    Answer(200, """{"component": "ak-stage-prompt", "fields": [{"field_key": "app_key_attestation_object"}, {"field_key": "app_key_client_data"}]}""")
+                }
+                "ak-stage-prompt" -> {
+                    if (promptFails > 0) {
+                        promptFails--
+                        return Answer(502, "<html>Bad gateway</html>")
+                    }
+                    val inner = sentKey!!.getJSONObject("response")
+                    assertEquals("the same attestation again", inner.getString("attestationObject"), body.getString("app_key_attestation_object"))
+                    assertEquals(inner.getString("clientDataJSON"), body.getString("app_key_client_data"))
+                    enrolRefusal?.let { Answer(200, """{"component": "ak-stage-access-denied", "error_message": "$it: the key did not pass"}""") }
+                        ?: Answer(200, """{"component": "xak-flow-redirect", "to": "/if/user/"}""")
+                }
+                else -> Answer(400)
+            }
+        }
+        // The sign-in flow (3a).
+        if (request.method == "GET") {
+            assertEquals("next=%2Fapi%2Fmethod%2F" + SignIn.AUTHORISE, request.param("query"))
+            return Answer(200, """{"component": "ak-stage-identification", "user_fields": ["username", "email"]}""", cookie)
+        }
+        val body = request.json
+        return when (body.getString("component")) {
+            "ak-stage-identification" -> {
+                assertEquals("name@example.com", body.getString("uid_field"))
+                signInRefusal?.let { Answer(200, """{"component": "ak-stage-access-denied", "error_message": "$it"}""") }
+                    ?: Answer(200, JSONObject(mapOf("component" to "ak-stage-authenticator-validate", "device_challenges" to listOf(mapOf("device_class" to "webauthn", "device_uid" to "1",
+                        "challenge" to mapOf("challenge" to WebAuthn.b64url(challenge), "rpId" to rp, "allowCredentials" to keys.pairs.keys.map { mapOf("id" to it, "type" to "public-key") }, "userVerification" to "required"))))).toString())
+            }
+            "ak-stage-authenticator-validate" -> {
+                val webauthn = body.getJSONObject("webauthn")
+                assertEquals(WebAuthn.b64url(userHandle), webauthn.getJSONObject("response").getString("userHandle"))
+                val clientData = JSONObject(String(Base64.getUrlDecoder().decode(webauthn.getJSONObject("response").getString("clientDataJSON"))))
+                assertEquals("https://$rp", clientData.getString("origin"))
+                assertEquals("webauthn.get", clientData.getString("type"))
+                Answer(200, """{"component": "xak-flow-redirect", "to": "/application/o/authorize/?client_id=erp"}""")
+            }
+            else -> Answer(400)
+        }
+    }
+
+    @Before
+    fun start() {
+        server = Pretend()
+        sso = Pretend()
+        server.route = ::erp
+        sso.route = ::signInService
+        app.getSharedPreferences(SignupStore.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        account = Account(app, config, "0.1.0", PhoneLock(app), Tracer())
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+    }
+
+    @After
+    fun stop() {
+        server.close()
+        sso.close()
+        assertEquals("the pretend servers' own checks", emptyList<Throwable>(), server.errors + sso.errors)
+    }
+
+    private fun sent(path: String) = server.requests.filter { it.path == "/api/method/$path" }
+
+    @Test
+    fun theInstallIdIsMadeOnceAndKept() {
+        val first = InstallId.of(app)
+        assertTrue(Signup.installIdOk(first))
+        assertEquals(first, InstallId.of(app))
+        // Sign-out's wipe leaves it: only uninstalling removes it.
+        SignupStore.forget(app)
+        assertEquals(first, InstallId.of(app))
+    }
+
+    @Test
+    fun aFormWithProblemsSendsNothingAndAsksNoFingerprint() {
+        desk.send(form.copy(email = "nope", photo = null), keys)
+        assertEquals(setOf("email", "photo"), desk.problems.keys)
+        assertEquals(0, keys.asked)
+        assertTrue(sent(Signup.REQUEST).isEmpty())
+    }
+
+    @Test
+    fun aCancelledConfirmationSendsNothing() {
+        keys.confirmAnswer = false
+        desk.send(form, keys, size = 640 to 480)
+        assertTrue(sent(Signup.REQUEST).isEmpty())
+        assertEquals("Cancelled.", desk.trouble)
+    }
+
+    @Test
+    fun theRequestGoesWithApiMdsFieldsAndTheCodeIsKept() {
+        desk.send(form, keys, size = 640 to 480)
+        val request = sent(Signup.REQUEST).single()
+        assertNull("open: no token", request.headers["authorization"])
+        val body = request.json
+        assertEquals(setOf("email", "mobile", "first_name", "surname", "photo", "install_id", "confirmation_version", "request_id"), body.keys().asSequence().toSet())
+        assertEquals("the request ID is also the tracking number", body.getString("request_id"), request.headers["x-request-id"])
+        assertEquals(InstallId.of(app), body.getString("install_id"))
+        assertEquals("042517", desk.record?.checkCode)
+        assertEquals(desk.record, SignupStore(app).record)
+        assertFalse(desk.form)
+    }
+
+    @Test
+    fun aLostAnswerIsSentAgainWithTheSameRequestId() {
+        server.route = { if (it.path == "/api/method/${Signup.REQUEST}") Answer(503, "<html>") else erp(it) }
+        desk.send(form, keys, size = 640 to 480)
+        assertNull(desk.record)
+        assertNotNull(desk.trouble)
+        server.route = { erp(it) }
+        desk.send(form, keys, size = 640 to 480)
+        val ids = sent(Signup.REQUEST).map { it.json.getString("request_id") }
+        assertEquals(2, ids.size)
+        assertEquals("the same request: done once", ids[0], ids[1])
+    }
+
+    @Test
+    fun aRefusalSaysItsSentenceAndAMismatchSpendsTheId() {
+        server.route = { if (it.path == "/api/method/${Signup.REQUEST}") Answer(417, """{"exc_type": "ValidationError", "code": "request_id_mismatch"}""") else erp(it) }
+        desk.send(form, keys, size = 640 to 480)
+        assertEquals(Signup.refusal("request_id_mismatch").sentence, desk.trouble)
+        desk.send(form, keys, size = 640 to 480)
+        val ids = sent(Signup.REQUEST).map { it.json.getString("request_id") }
+        assertTrue("a new ID after the mismatch", ids[0] != ids[1])
+    }
+
+    @Test
+    fun pollingReadsTheStateAndForgetsAnUnknownRequest() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "identity_confirmed"
+        desk.poll(keys)
+        val status = sent(Signup.STATUS).single().json
+        assertEquals(signupId, status.getString("signup_id"))
+        assertEquals(InstallId.of(app), status.getString("install_id"))
+        assertEquals(SignupState.IDENTITY_CONFIRMED, desk.record?.state)
+        server.route = { if (it.path == "/api/method/${Signup.STATUS}") Answer(404, """{"exc_type": "DoesNotExistError", "code": "not_found"}""") else erp(it) }
+        desk.poll(keys)
+        assertNull(desk.record)
+        assertNull(SignupStore(app).record)
+    }
+
+    @Test
+    fun approvedRunsTheEnrolmentAndSignsTheAppIn() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        desk.poll(keys)
+        // The key's answer: the contract's shape and the exact client data with the sign-in host's origin.
+        val response = sentKey!!
+        assertEquals(response.getString("id"), response.getString("rawId"))
+        assertEquals("platform", response.getString("authenticatorAttachment"))
+        assertEquals("internal", response.getJSONObject("response").getJSONArray("transports").getString(0))
+        val clientData = JSONObject(String(Base64.getUrlDecoder().decode(response.getJSONObject("response").getString("clientDataJSON"))))
+        assertEquals("https://$rp", clientData.getString("origin"))
+        assertEquals(WebAuthn.b64url(challenge), clientData.getString("challenge"))
+        // Sir's AAGUID inside the attestation's authenticator data (contract 1, P173), sent again in the prompt step.
+        val attestation = Base64.getUrlDecoder().decode(response.getJSONObject("response").getString("attestationObject"))
+        val aaguid = WebAuthn.aaguid(KeyScope.AAGUID)!!
+        assertTrue("the AAGUID is in the attestation", (0..attestation.size - 16).any { i -> attestation.copyOfRange(i, i + 16).contentEquals(aaguid) })
+        // Taken: confirmed, the request done, and the sign-in ran at once with the same key.
+        assertEquals(listOf(response.getString("id")), keys.confirmedIds.distinct())
+        assertTrue(desk.hasKey)
+        assertNull(SignupStore(app).record)
+        assertEquals(1, sent(SignIn.TOKEN).size)
+        assertTrue(account.door is Door.In)
+        // Nothing of the invitation or the code was kept.
+        val kept = app.getSharedPreferences(SignupStore.FILE, Context.MODE_PRIVATE).all.values.joinToString()
+        assertFalse(kept.contains(token) || kept.contains("code-1"))
+    }
+
+    @Test
+    fun aRefusedKeyIsDeletedAndTheInvitationIsSpent() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        enrolRefusal = "APP_KEY_REFUSED"
+        desk.poll(keys)
+        assertEquals(1, keys.discarded.size)
+        assertFalse(desk.enrolling)
+        assertFalse(desk.hasKey)
+        assertEquals(com.example.erp.core.FlowRefusal.KEY.sentence, desk.words)
+        assertTrue("no sign-in was tried", sent(SignIn.TOKEN).isEmpty())
+    }
+
+    @Test
+    fun aCancelledFingerprintKeepsTheInvitationForMakeMyKey() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        keys.cancelMaking = true
+        desk.poll(keys)
+        assertTrue(desk.enrolling)
+        assertEquals(SignupDesk.NOT_MADE, desk.trouble)
+        keys.cancelMaking = false
+        desk.makeAgain(keys)
+        assertTrue(desk.hasKey)
+        assertEquals("the invitation was opened once", 1, sso.requests.count { it.path.endsWith("/${Signup.FLOW}/") && it.method == "GET" })
+    }
+
+    @Test
+    fun anInvitationLinkForNoRequestOfThisPhoneIsNotUsed() {
+        assertTrue(desk.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
+        assertTrue(server.requests.isEmpty() && sso.requests.isEmpty())
+        assertFalse("another link is not the sign-up's", desk.link("${WEB}erp.example.com/signed-in?code=1", keys))
+        // Nor while this phone's request still waits for the project manager (second review: an invitation slipped in).
+        desk.send(form, keys, size = 640 to 480)
+        assertTrue(desk.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertEquals(SignupDesk.NOT_ASKED, desk.trouble)
+        assertTrue(sso.requests.isEmpty())
+    }
+
+    private fun approve() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        desk.poll(keys)
+    }
+
+    /** Sir's P1 (4b916c8): a lost `status` answer; the next poll gets the same link once more and the key is made. */
+    @Test
+    fun aLostStatusAnswerIsAskedAgainAndTheLinkComesOnceMore() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        server.route = { if (it.path == "/api/method/${Signup.STATUS}") Answer(502, "<html>Bad gateway</html>") else erp(it) }
+        desk.poll(keys)
+        assertEquals(SignupDesk.CANNOT_CHECK, desk.trouble)
+        assertEquals(Signup.POLL_SLOW_MS, desk.pollMs)
+        assertFalse(desk.enrolling)
+        server.route = ::erp // the server hands the same invitation once more to this install
+        desk.poll(keys)
+        assertTrue(desk.hasKey)
+        assertEquals(2, sent(Signup.STATUS).size)
+    }
+
+    @Test
+    fun theFingerprintQuestionNamesTheAccountAndALinkDuringTheEnrolmentIsNotUsed() {
+        keys.cancelMaking = true
+        approve()
+        assertEquals(listOf("name@example.com"), keys.names)
+        assertTrue(desk.link("${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment", keys))
+        assertEquals(SignupDesk.ALREADY_MAKING, desk.trouble)
+        assertEquals(1, sso.requests.count { it.method == "GET" })
+    }
+
+    @Test
+    fun aGatewayFailureDuringTheEnrolmentKeepsTheInvitationAndMakeMyKeyGoesOn() {
+        promptFails = 1
+        approve()
+        assertTrue(desk.enrolling)
+        assertEquals("true when the key was made and sent (N5)", KeyFlow.KEY_SENT_LOST, desk.trouble)
+        desk.makeAgain(keys)
+        assertTrue(desk.hasKey)
+        assertEquals("one key made", 1, keys.pairs.size)
+        assertTrue(account.door is Door.In)
+    }
+
+    /** Second review, S1: each "Make my key" counts its own steps, so many lost answers never spend the invitation. */
+    @Test
+    fun manyLostAnswersNeverReachTooManySteps() {
+        promptFails = com.example.erp.core.AuthFlow.MOST_HOPS + 4
+        approve()
+        repeat(com.example.erp.core.AuthFlow.MOST_HOPS + 3) {
+            desk.makeAgain(keys)
+            assertTrue("the invitation is kept at retry $it", desk.enrolling)
+            assertEquals(KeyFlow.KEY_SENT_LOST, desk.trouble)
+        }
+        desk.makeAgain(keys)
+        assertTrue(desk.hasKey)
+        assertEquals("one key made", 1, keys.pairs.size)
+    }
+
+    /** FL18, sir b1b67a5: the key's answer lost; the same session asks for a new key, and the unsent one is deleted. */
+    @Test
+    fun aLostKeyAnswerMakesANewKeyAndDeletesTheUnsentOne() {
+        keyFails = 1
+        approve()
+        assertTrue(desk.enrolling)
+        assertEquals(1, keys.pairs.size + keys.discarded.size)
+        desk.makeAgain(keys)
+        assertEquals("the unsent key deleted", 1, keys.discarded.size)
+        assertEquals("the new key kept", 1, keys.pairs.size)
+        assertTrue(desk.hasKey)
+    }
+
+    /** FL18: the prompt step's answer lost, but the service had finished: the session answers xak-flow-redirect. */
+    @Test
+    fun aLostPromptAnswerOfAFinishedEnrolmentIsEnrolled() {
+        promptFails = 1
+        approve()
+        finishedAnyway = true
+        desk.makeAgain(keys)
+        assertTrue(desk.hasKey)
+        assertEquals(1, keys.confirmedIds.distinct().size)
+        assertTrue(account.door is Door.In)
+    }
+
+    /** FL18: a new attempt (the session gone) deletes the key of the attempt that never finished. */
+    @Test
+    fun aNewInvitationDeletesTheKeyOfTheUnfinishedAttempt() {
+        promptFails = 9
+        approve()
+        assertEquals(1, keys.pairs.size)
+        // The app's process ended: the session and the invitation are gone; the admin approves again.
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        promptFails = 0
+        sentKey = null
+        handLink = true
+        desk.poll(keys)
+        assertEquals("the unfinished key deleted at the new start", 1, keys.discarded.size)
+        assertTrue(desk.hasKey)
+    }
+
+    /** FL17, sir b1b67a5: a consent flow at the own sign-in is run through the executor, never asked for. */
+    @Test
+    fun aConsentFlowAtTheOwnSignInIsRunThrough() {
+        consent = true
+        approve()
+        assertTrue(consented)
+        assertTrue(account.door is Door.In)
+        assertFalse("never prompt=consent", server.requests.any { it.target.contains("prompt=") } || sso.requests.any { it.target.contains("prompt=") })
+    }
+
+    @Test
+    fun aLostLastAnswerIsConfirmedByStatusEnrolled() {
+        promptFails = 1
+        approve()
+        promptFails = -1 // the service had finished: the invitation is spent
+        statusState = "enrolled"
+        desk.makeAgain(keys)
+        assertFalse(desk.enrolling)
+        assertTrue("the key was taken: status said enrolled", desk.hasKey)
+        assertEquals(1, keys.confirmedIds.size)
+    }
+
+    @Test
+    fun anotherPersonsDataIsErasedOnlyAfterTheTapAndTheRequestStays() {
+        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putString("user", "other@example.com").commit()
+        approve()
+        assertEquals("other@example.com", desk.erases)
+        assertEquals("nothing made before the tap", 0, keys.pairs.size)
+        assertEquals("other@example.com", account.user)
+        desk.makeAgain(keys)
+        assertNull(desk.erases)
+        assertTrue(desk.hasKey)
+        assertEquals("name@example.com", account.user)
+    }
+
+    @Test
+    fun aKeyTheServiceAlreadyHoldsEndsTheEnrolment() {
+        alreadyRegistered = true
+        approve()
+        assertFalse(desk.enrolling)
+        assertEquals(SignupDesk.ALREADY, desk.words)
+    }
+
+    @Test
+    fun anExpiredInvitationSaysAskTheAdminToApproveAgain() {
+        sso.route = { if (it.method == "GET" && it.path.endsWith("/${Signup.FLOW}/")) Answer(200, """{"component": "ak-stage-access-denied", "error_message": "APP_KEY_INVITATION_REFUSED: expired"}""") else signInService(it) }
+        approve()
+        assertFalse(desk.enrolling)
+        assertEquals(com.example.erp.core.FlowRefusal.INVITATION.sentence, desk.words)
+    }
+
+    @Test
+    fun aSignInTheServiceRefusesOffersTheSignUpAgain() {
+        desk.send(form, keys, size = 640 to 480)
+        statusState = "approved"
+        handLink = true
+        signInRefusal = "APP_KEY_SIGNIN_REFUSED: not an enrolled key"
+        desk.poll(keys)
+        assertFalse(desk.hasKey)
+        assertEquals(com.example.erp.core.FlowRefusal.SIGN_IN.sentence, desk.trouble)
+        assertTrue(account.door is Door.Out)
+        assertTrue(sent(SignIn.TOKEN).isEmpty())
+    }
+
+    /** The key is enrolled, and the sign-in that follows at once is answered [refusal]. */
+    private fun enrolledThenRefused(refusal: String) {
+        signInRefusal = refusal
+        approve()
+        assertTrue(account.door is Door.Out)
+    }
+
+    /** Nothing offers a new key, and asking for one anyway gives up nothing. */
+    private fun theKeyStays() {
+        assertTrue("the key is kept", desk.hasKey)
+        assertFalse("no new key is offered", desk.newKey)
+        desk.startOver()
+        assertTrue("the key is still kept", desk.hasKey)
+        assertFalse(desk.form)
+    }
+
+    /** Second review, B1: a failure the key survives never offers "Ask for a new key". */
+    @Test
+    fun aSuspendedSignInKeepsTheKeyAndOffersNoNewOne() {
+        enrolledThenRefused("APP_KEY_SUSPENDED: suspended")
+        assertEquals(com.example.erp.core.FlowRefusal.SUSPENDED.sentence, desk.trouble)
+        theKeyStays()
+    }
+
+    @Test
+    fun anEndedSessionKeepsTheKeyAndOffersNoNewOne() {
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        assertEquals(com.example.erp.core.FlowRefusal.SESSION.sentence, desk.trouble)
+        theKeyStays()
+    }
+
+    @Test
+    fun aSignInWithoutAConnectionKeepsTheKeyAndOffersNoNewOne() {
+        enrolledThenRefused("APP_KEY_SESSION_REFUSED: ended")
+        sso.close() // the sign-in service cannot be reached
+        desk.signIn(keys)
+        assertEquals(com.example.erp.core.SignInFailure.NO_CONNECTION.sentence, desk.trouble)
+        theKeyStays()
+    }
+
+    /** B1: a key that lost its count can never sign in again: the new key is offered, and given up only by [SignupDesk.startOver]. */
+    @Test
+    fun aKeyThatLostItsCountOffersANewOne() {
+        keys.signTrouble = AppKey.NO_COUNT
+        approve()
+        assertEquals(AppKey.NO_COUNT, desk.trouble)
+        assertTrue("kept until the person says so", desk.hasKey)
+        assertTrue(desk.newKey)
+        desk.startOver()
+        assertFalse(desk.hasKey)
+        assertTrue(desk.form)
+        assertFalse(desk.newKey)
+    }
+
+    /** N4: a wipe (sign-out, another person) clears what the desk holds in memory of the request. */
+    @Test
+    fun aWipeClearsTheRequestInTheDesksMemory() {
+        desk.send(form, keys, size = 640 to 480)
+        assertNotNull(desk.record)
+        account.signOut()
+        assertNull(desk.record)
+    }
+
+    /** S2: the applicant's photo is shown at about 1280 px, and a huge one is not decoded at all. */
+    @Test
+    fun aHugePhotoIsRefusedAndALargeOneIsMadeSmaller() {
+        assertNull(photoSample(4001, 100))
+        assertNull(photoSample(100, 4001))
+        assertNull(photoSample(0, 0))
+        assertNull("no picture at all", photoSample(-1, -1))
+        assertEquals(1, photoSample(640, 480))
+        assertEquals(1, photoSample(2000, 1500))
+        assertEquals(2, photoSample(4000, 3000))
+        assertEquals(2, photoSample(1500, 2560))
+    }
+
+    /** The project manager's side (P82, API.md 91d5286): `detail` read strictly, `confirm_identity` once per request ID. */
+    @Test
+    fun theProjectManagerConfirmsOnceAndBusyIsTriedAgainWithTheSameId() {
+        var busyOnce = true
+        server.route = { request ->
+            when (request.path.removePrefix("/api/method/")) {
+                com.example.erp.core.SignupChecks.DETAIL -> Answer(200, message("name" to "PSR-0001", "state" to "Pending identity", "person_name" to "Ravi Kumar", "email" to "name@example.com",
+                    "version" to "2026-12-02 10:00:00.123456", "actions" to org.json.JSONArray(listOf("confirm_identity", "refuse")), "photo" to photo))
+                com.example.erp.core.SignupChecks.CONFIRM -> if (busyOnce) {
+                    busyOnce = false
+                    Answer(409, """{"exc_type": "QueryDeadlockError", "code": "busy"}""")
+                } else Answer(200, message("code" to "done", "name" to "PSR-0001", "state" to "Identity confirmed", "version" to "2026-12-02 10:05:00.000001"))
+                else -> Answer(404)
+            }
+        }
+        val http = HttpTransport(server.base, "0.1.0") { "token-1" }
+        val reader = Transport { method, args, id -> http.callAs("token-1", method, args, id, read = true) }
+        val signups = ServerSignups(reader, http, Tracer())
+        val item = signups.detail("PSR-0001")!!
+        assertEquals(setOf("confirm_identity", "refuse"), item.actions)
+        assertEquals(photo, item.photo)
+        assertEquals("GET", server.requests.last().method)
+        val decision = com.example.erp.core.SignupDecision.CONFIRM
+        val key = com.example.erp.core.SignupChecks.idKey(decision, item, "042517", "Passport", "")
+        val first = signups.decide(decision, InboxIds.of(key), com.example.erp.core.SignupChecks.args(decision, item, "042517", "Passport", "", InboxIds.of(key)))
+        assertTrue(first.keepId)
+        val second = signups.decide(decision, InboxIds.of(key), com.example.erp.core.SignupChecks.args(decision, item, "042517", "Passport", "", InboxIds.of(key)))
+        assertTrue(second.done)
+        val sent = server.requests.filter { it.path.endsWith(com.example.erp.core.SignupChecks.CONFIRM) }.map { it.json }
+        assertEquals("the same request ID both times", sent[0].getString("request_id"), sent[1].getString("request_id"))
+        assertEquals(sent[0].getString("request_id"), server.requests.last().headers["x-request-id"])
+        assertEquals("1", sent[0].getString("phone_list_seen"))
+        assertNull("an answer about another request is not shown (N3)", signups.detail("PSR-0002"))
+        assertNull("a damaged detail is unreadable", run { server.route = { Answer(200, message("name" to "PSR-0001")) }; signups.detail("PSR-0001") })
+        InboxIds.clear()
+    }
+
+    @Test
+    fun aHopKeepsCookiesSendsTheCsrfAndFollowsNoRedirect() {
+        server.route = { Answer(302, "{}", listOf("Set-Cookie: authentik_csrf=abc; Path=/", "Location: ${WEB}evil.example.com/x")) }
+        val http = HttpTransport(server.base, "0.1.0", sso.base)
+        val jar = CookieManager()
+        val page = http.hop(jar, server.base + "/api/v3/flows/executor/x/")!!
+        assertEquals(302, page.status)
+        assertEquals("${WEB}evil.example.com/x", page.location)
+        http.hop(jar, server.base + "/api/v3/flows/executor/x/", mapOf("component" to "ak-stage-identification"))
+        val post = server.requests.last()
+        assertEquals("abc", post.headers["x-authentik-csrf"])
+        assertTrue(post.headers["cookie"].orEmpty().contains("authentik_csrf=abc"))
+        assertNull("no app version or token on a hop", post.headers["x-app-version"] ?: post.headers["authorization"])
+        assertEquals(2, server.requests.size)
+        assertNull("only the two hosts", http.hop(jar, "${WEB}evil.example.com/x"))
+    }
+}

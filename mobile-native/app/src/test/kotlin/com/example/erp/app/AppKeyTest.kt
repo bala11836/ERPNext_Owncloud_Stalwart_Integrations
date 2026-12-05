@@ -16,6 +16,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -59,6 +60,7 @@ class AppKeyTest {
     @Before
     fun clean() {
         app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).edit().clear().commit()
+        java.io.File(app.noBackupFilesDir, AppKey.COUNTERS).delete()
     }
 
     private fun create(user: ByteArray = byteArrayOf(1), algorithms: List<Long> = listOf(-7L), excluded: List<ByteArray> = emptyList()) =
@@ -75,10 +77,102 @@ class AppKeyTest {
     private fun registered(user: ByteArray = byteArrayOf(1)): Created =
         (make(user) as KeyOutcome.Done).value.also { assertTrue(key.confirmed(it.credentialId)) }
 
-    private fun signIn(request: GetRequest, ask: AskFingerprint = touch, title: String = AppKey.SIGN): KeyOutcome<com.example.erp.core.Asserted> {
+    private fun signIn(request: GetRequest, ask: AskFingerprint = touch, title: String = AppKey.SIGN, route: AppKey.Route = AppKey.Route.OWN, with: AppKey = key): KeyOutcome<com.example.erp.core.Asserted> {
         var result: KeyOutcome<com.example.erp.core.Asserted>? = null
-        key.getAssertion(request, ask, title) { result = it }
+        with.getAssertion(request, ask, title, route) { result = it }
         return result!!
+    }
+
+    /** The counter inside the signed authenticator data (bytes 33 to 36, big-endian). */
+    private fun counterOf(signed: com.example.erp.core.Asserted): Long = signed.authenticatorData.copyOfRange(33, 37).fold(0L) { n, b -> (n shl 8) or (b.toLong() and 0xFF) }
+
+    private fun signed(purpose: AppKey.Purpose, payload: ByteArray, ask: AskFingerprint = touch): KeyOutcome<ByteArray> {
+        var result: KeyOutcome<ByteArray>? = null
+        key.sign(purpose, payload, ask, "Sign your check-in") { result = it }
+        return result!!
+    }
+
+    @Test
+    fun pk35APayloadIsSignedUnderItsPurposeByTheConfirmedKeyAfterTheFingerprint() {
+        val payload = "2026-12-02 09:00 SITE-A".toByteArray()
+        assertEquals("no key yet", KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, payload))
+        val made = registered()
+        val signature = (signed(AppKey.Purpose.CHECK_IN, payload) as KeyOutcome.Done).value
+        val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
+        assertTrue("ECDSA P-256 over the prefix, then the payload", verify(pair, "unformat-check-in-v1\n".toByteArray() + payload, signature))
+        assertEquals("Sign your check-in", titles.last())
+        assertEquals(KeyOutcome.Cancelled, signed(AppKey.Purpose.CHECK_IN, payload, cancel))
+    }
+
+    /** Second review, S3: the sign-in key never signs bytes the caller chose freely, so never a sign-in's bytes. */
+    @Test
+    fun pk35WhatIsSignedAlwaysStartsWithOneOfTheTwoPrefixes() {
+        assertEquals(listOf("unformat-check-in-v1\n", "unformat-boundary-v1\n"), AppKey.Purpose.entries.map { it.prefix })
+        val made = registered()
+        val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
+        // A payload shaped like a sign-in's bytes (authenticator data, then the client data's hash).
+        val shaped = WebAuthn.signedBytes(WebAuthn.assertionData(rp, 1), ByteArray(32) { 9 })
+        for (purpose in AppKey.Purpose.entries) {
+            val signature = (signed(purpose, shaped) as KeyOutcome.Done).value
+            assertTrue(purpose.name, verify(pair, purpose.prefix.toByteArray() + shaped, signature))
+            assertFalse("never the payload alone", verify(pair, shaped, signature))
+        }
+    }
+
+    /** N1: a damaged count file does not stop a new key; the new key counts from its own start, the old key never restarts. */
+    @Test
+    fun pk34ANewKeyReplacesADamagedCountFileAndTheOldKeyStaysWithoutACount() {
+        val file = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS)
+        val old = registered()
+        file.writeText("garbage\n")
+        val made = (make(byteArrayOf(2)) as KeyOutcome.Done).value
+        assertTrue(key.confirmed(made.credentialId))
+        assertEquals(listOf(WebAuthn.b64url(made.credentialId) + " 0"), file.readLines())
+        assertEquals(1L, counterOf((signIn(get(made.credentialId)) as KeyOutcome.Done).value))
+        assertEquals("the old key's count never restarts", AppKey.NO_COUNT, (signIn(get(old.credentialId)) as KeyOutcome.Trouble).sentence)
+    }
+
+    @Test
+    fun pk34TheCounterIsOddForTheOwnSignInEvenForAComputerAndAlwaysGrows() {
+        val made = registered()
+        val own = { counterOf((signIn(get(made.credentialId)) as KeyOutcome.Done).value) }
+        val computer = { counterOf((signIn(get(made.credentialId), route = AppKey.Route.COMPUTER) as KeyOutcome.Done).value) }
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 7L, 8L, 10L), listOf(own(), computer(), own(), computer(), own(), own(), computer(), computer()))
+        // A cancelled fingerprint spends its number: the next one is still above it, never the same again.
+        signIn(get(made.credentialId), ask = cancel)
+        assertEquals(13L, own())
+    }
+
+    @Test
+    fun pk34NoCounterIsReusedAfterARestartOrAStopBeforeTheAnswer() {
+        val made = registered()
+        assertEquals(1L, counterOf((signIn(get(made.credentialId)) as KeyOutcome.Done).value))
+        // The app's process ended after the signing: a new AppKey reads the kept counter, never sends 1 again.
+        val again = AppKey(app, chip, lockReady = { lockKey }, scope = { scopeInUse }, now = { clock })
+        assertEquals(3L, counterOf((signIn(get(made.credentialId), with = again) as KeyOutcome.Done).value))
+        assertEquals(4L, counterOf((signIn(get(made.credentialId), route = AppKey.Route.COMPUTER, with = again) as KeyOutcome.Done).value))
+    }
+
+    @Test
+    fun pk34ALostOrDamagedCountNeverRestartsAtZero() {
+        val file = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS)
+        val made = registered()
+        file.delete() // the count is gone, the key is not
+        assertEquals(AppKey.NO_COUNT, (signIn(get(made.credentialId)) as KeyOutcome.Trouble).sentence)
+        file.writeText("garbage\n")
+        assertEquals(AppKey.NO_COUNT, (signIn(get(made.credentialId)) as KeyOutcome.Trouble).sentence)
+    }
+
+    @Test
+    fun pk34TheCounterGoesWithTheKey() {
+        val file = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS)
+        val made = registered()
+        signIn(get(made.credentialId))
+        assertEquals("in the no-backup folder, one line per key", listOf(WebAuthn.b64url(made.credentialId) + " 1"), file.readLines())
+        key.forget()
+        assertFalse("wiped with the keys", file.exists())
+        val next = registered()
+        assertEquals("a new key starts again at 1", 1L, counterOf((signIn(get(next.credentialId)) as KeyOutcome.Done).value))
     }
 
     private fun records() = app.getSharedPreferences(AppKey.FILE, Context.MODE_PRIVATE).all
@@ -150,7 +244,7 @@ class AppKeyTest {
         assertArrayEquals(byteArrayOf(2), signed.userHandle)
         val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(b.credentialId)]!!
         assertTrue("signed with b's key", verify(pair, signed.authenticatorData + get().clientData.hash, signed.signature))
-        assertArrayEquals(WebAuthn.assertionData(rp), signed.authenticatorData)
+        assertArrayEquals(WebAuthn.assertionData(rp, 1), signed.authenticatorData)
         assertArrayEquals(a.credentialId, (signIn(get(a.credentialId)) as KeyOutcome.Done).value.credentialId)
     }
 
@@ -457,7 +551,7 @@ class AppKeyRequestTest {
             done(onMatch(signature))
         }
         key.makeCredential(CreateRequest.fromHybrid(scope, "example.com", ByteArray(32), byteArrayOf(1), listOf(-7L), emptyList())!!, ask) {}
-        key.getAssertion(GetRequest.fromHybrid(scope, "example.com", ByteArray(32), emptyList())!!, ask, AppKey.SIGN_ON_COMPUTER) {}
+        key.getAssertion(GetRequest.fromHybrid(scope, "example.com", ByteArray(32), emptyList())!!, ask, AppKey.SIGN_ON_COMPUTER, AppKey.Route.COMPUTER) {}
         assertEquals(listOf(AppKey.MAKE, "Sign in on the computer"), titles)
     }
 }

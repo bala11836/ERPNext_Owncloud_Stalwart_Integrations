@@ -126,6 +126,10 @@ class Account(
     @Volatile
     var onChange: () -> Unit = {}
 
+    /** Called at the end of every wipe: the sign-up's desk drops what it holds in memory ([SignupDesk]). */
+    @Volatile
+    var onWipe: (() -> Unit)? = null
+
     private fun show(next: Door) {
         door = next
         onChange()
@@ -180,6 +184,28 @@ class Account(
     fun notStarted() {
         attempt = null
         show(Door.Out(SignInFailure.NO_BROWSER.sentence))
+    }
+
+    /**
+     * The app's own sign-in (P82, [SignupDesk]) stopped before its return: the attempt is dropped and [why] is shown
+     * (null: the person cancelled the fingerprint; nothing to say).
+     */
+    @Synchronized
+    fun stopped(why: String?) {
+        attempt = null
+        if (door !is Door.In) show(Door.Out(why))
+    }
+
+    /**
+     * Before a key is made for [user] (P82 enrolment): the data of a different person on this phone is wiped first,
+     * the lock's key too, as at a sign-in (S24). The user names are mail addresses: compared without case.
+     * Assumed, and for the server's owner to confirm: the sign-in service's user name (the registration's
+     * `user.name`) is always the ERP's user ID. Where they differ, the same person's data is wiped here.
+     */
+    @Synchronized
+    fun forgetEarlier(user: String) {
+        val kept = this.user ?: return
+        if (!kept.equals(user, ignoreCase = true)) wipe()
     }
 
     /** A link opened the app. Believed only as the one return of the attempt in progress (S1 to S10). */
@@ -482,7 +508,8 @@ class Account(
      * 3. the safe, whole: the tokens, the server's last start answer (person, roles, sites, settings), the test note;
      * 4. the open app (the data key in memory is overwritten);
      * 5. every alert on the phone, the reminder alarm and what the alerts remembered;
-     * 6. who was signed in and the kept lock numbers (this class's plain file);
+     * 6. who was signed in and the kept lock numbers (this class's plain file), and the sign-up's file (`SignupStore`:
+     *    the request, the sign-in key's user name and ID; P82). Not the install ID, which only uninstalling removes;
      * 7. the Data trace list;
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
@@ -507,6 +534,8 @@ class Account(
         // does it too; here as well, so this list stays whole whatever the lock does.
         com.example.erp.face.FaceKit.forget(app)
         prefs.edit(commit = true) { clear() }
+        SignupStore.forget(app) // the sign-up's record, and the sign-in key's name and ID (P82)
+        onWipe?.invoke() // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
         tracer.clear()
         TestParts.forgetDrafts()
         forgetAttendanceDrafts()

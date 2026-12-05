@@ -1,0 +1,206 @@
+package com.example.erp.core
+
+import java.time.Instant
+import java.util.Base64
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+
+/** Addresses are written from parts, so no host stands in the source as a link (repository rule). */
+private const val WEB = "https:" + "//"
+
+/**
+ * One test per row of the path table in Signup.kt (SU rows). Answers shaped from API.md "Phone sign-up" (06100d2) as
+ * the connection hands them on: every field as text, `repeated` as "true".
+ */
+class SignupTest {
+    private val id = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdEfGhIj"
+    private val erp = "erp.example.com"
+    private val token = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+    private val link = "https://$erp/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment"
+    private val photo = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(ByteArray(3000) { 7 })
+    private val form = SignupForm("name@example.com", "+91 90000 00000", "Ravi", "Kumar", photo)
+
+    private fun ok(vararg fields: Pair<String, String?>) = Reply.Answer(200, null, mapOf("signup_id" to id, "check_code" to "042517", "state" to "pending_identity", "expires_at" to "2026-12-05T10:00:00Z") + fields)
+    private fun refused(status: Int, code: String) = Reply.Answer(status, "The server's words.", mapOf("code" to code))
+
+    @Test
+    fun su1_theInstallIdIs43LettersAndOnlyItsOwnFormCounts() {
+        val made = Signup.installId(ByteArray(32) { it.toByte() })
+        assertEquals(43, made.length)
+        assertTrue(Signup.installIdOk(made))
+        assertTrue(Signup.installIdOk("a".repeat(32)) && Signup.installIdOk("Z_-9".repeat(32)))
+        for (bad in listOf(null, "a".repeat(31), "a".repeat(129), "a".repeat(31) + "=", "a".repeat(31) + " ", "a".repeat(31) + "é")) assertFalse(bad, Signup.installIdOk(bad))
+    }
+
+    @Test
+    fun su2_eachFieldIsCheckedAsTheServerChecksIt() {
+        assertEquals(emptyMap<String, String>(), Signup.problems(form, 640, 480))
+        assertEquals(emptyMap<String, String>(), Signup.problems(form.copy(surname = "", mobile = "9000000000", firstName = "Mary-Ann O'Neil Jr."), 640, 480))
+        assertEquals(setOf("email"), Signup.problems(form.copy(email = "name@example"), 640, 480).keys)
+        assertEquals(setOf("email"), Signup.problems(form.copy(email = "a@b@example.com"), 640, 480).keys)
+        assertEquals(setOf("mobile"), Signup.problems(form.copy(mobile = "900000000"), 640, 480).keys) // 9 digits
+        assertEquals(setOf("mobile"), Signup.problems(form.copy(mobile = "+91 9000000000 12345"), 640, 480).keys) // 17 digits
+        assertEquals(setOf("mobile"), Signup.problems(form.copy(mobile = "90000x00000"), 640, 480).keys)
+        assertTrue(Signup.mobileOk("+91 (900) 000-0000"))
+        assertEquals(setOf("first_name"), Signup.problems(form.copy(firstName = ""), 640, 480).keys)
+        assertEquals(setOf("first_name"), Signup.problems(form.copy(firstName = "R2D2"), 640, 480).keys)
+        assertEquals(setOf("first_name"), Signup.problems(form.copy(firstName = ".Ravi"), 640, 480).keys)
+        assertEquals(setOf("first_name"), Signup.problems(form.copy(firstName = "a".repeat(61)), 640, 480).keys)
+        assertEquals(setOf("surname"), Signup.problems(form.copy(surname = "K9"), 640, 480).keys)
+        assertTrue("letters beyond English", Signup.nameOk("José Müller", required = true))
+    }
+
+    @Test
+    fun su3_thePhotoIsAJpegUnder3MbAndAtLeast100PxASide() {
+        assertEquals(setOf("photo"), Signup.problems(form.copy(photo = null), 640, 480).keys)
+        assertEquals("Take a photo of your face.", Signup.problems(form.copy(photo = null), 0, 0)["photo"])
+        assertEquals(setOf("photo"), Signup.problems(form, 99, 480).keys)
+        assertEquals(setOf("photo"), Signup.problems(form.copy(photo = photo.replace("jpeg", "png")), 640, 480).keys)
+        val big = "data:image/jpeg;base64," + "A".repeat(4_000_000)
+        assertFalse(Signup.photoOk(big, 640, 480))
+        assertTrue(Signup.photoOk(photo, 100, 100))
+    }
+
+    @Test
+    fun su4_requestSendsExactlyApiMdsFields() {
+        val args = Signup.requestArgs(form.copy(email = " name@example.com "), "i".repeat(43), "req-0123456789abcdef")
+        assertEquals(listOf("email", "mobile", "first_name", "surname", "photo", "install_id", "confirmation_version", "request_id"), args.keys.toList())
+        assertEquals("name@example.com", args["email"])
+        assertEquals(Signup.CONFIRMATION_VERSION, args["confirmation_version"])
+        assertEquals("req-0123456789abcdef", args["request_id"])
+        assertTrue(Signup.CONFIRMATION.startsWith("I confirm that the only fingerprints and face enrolled on this phone are my own"))
+    }
+
+    @Test
+    fun su5_theRequestsAnswerIsKeptOnlyWhenEveryPartIsRight() {
+        val got = Signup.answer(ok(), erp) as SignupAnswer.Got
+        assertEquals(SignupRecord(id, "042517", SignupState.PENDING_IDENTITY, Instant.parse("2026-12-05T10:00:00Z")), got.record)
+        assertNull(got.invitation)
+        assertTrue((Signup.answer(ok("repeated" to "true"), erp) as SignupAnswer.Got).repeated)
+        for (bad in listOf("signup_id" to "short", "check_code" to "42517", "check_code" to "04251a", "state" to "approved", "state" to "Pending identity",
+            "expires_at" to "2026-12-05 10:00:00", "expires_at" to null, "signup_id" to null)) {
+            assertEquals(bad.toString(), SignupAnswer.Unreadable, Signup.answer(ok(bad), erp))
+        }
+        assertEquals(SignupAnswer.Unreadable, Signup.answer(Reply.Answer(302), erp))
+    }
+
+    @Test
+    fun su6_noAnswerKeepsTheRequestForTryAgain() {
+        assertEquals(SignupAnswer.Lost(sent = true), Signup.answer(Reply.NoConnection("SocketTimeoutException", sent = true), erp))
+        assertEquals(SignupAnswer.Lost(sent = false), Signup.answer(Reply.NoConnection("UnknownHostException"), erp))
+    }
+
+    @Test
+    fun su7_everyRefusalCodeHasItsSentence() {
+        val codes = listOf("not_available", "install_id_invalid", "request_id_needed", "request_id_invalid", "request_id_mismatch", "rate_limited",
+            "email_invalid", "mobile_invalid", "name_invalid", "confirmation_needed", "photo_invalid", "not_found")
+        val generic = Signup.refusal("something_new").sentence
+        for (code in codes) {
+            val refusal = Signup.answer(refused(417, code), erp) as SignupAnswer.Refused
+            assertTrue(code, refusal.sentence.isNotBlank() && refusal.sentence != generic && !refusal.sentence.contains(code))
+        }
+        assertTrue(Signup.refusal("request_id_mismatch").newId)
+        assertTrue(Signup.refusal("not_found").forget)
+        assertFalse(Signup.refusal("rate_limited").newId)
+        assertEquals(Signup.POLL_SLOW_MS, Signup.nextPollMs(Signup.refusal("rate_limited")))
+        assertNull(Signup.nextPollMs(Signup.refusal("not_found")))
+        assertEquals("a 403 without a code", generic, (Signup.answer(Reply.Answer(403), erp) as SignupAnswer.Refused).sentence)
+    }
+
+    @Test
+    fun su8_statusSendsTheSignupIdAndTheInstallId() {
+        val record = SignupRecord(id, "042517", SignupState.PENDING_IDENTITY, Instant.parse("2026-12-05T10:00:00Z"))
+        assertEquals(linkedMapOf("signup_id" to id, "install_id" to "i".repeat(43)), Signup.statusArgs(record, "i".repeat(43)))
+    }
+
+    @Test
+    fun su9_aStatusAnswerForAnotherSignupIsUnreadable() {
+        assertEquals(SignupAnswer.Unreadable, Signup.answer(ok(), erp, asked = "b".repeat(48)))
+        assertTrue(Signup.answer(ok("state" to "identity_confirmed"), erp, asked = id) is SignupAnswer.Got)
+    }
+
+    @Test
+    fun su10_eachStateHasItsWords() {
+        assertEquals(SignupState.entries.size, SignupState.entries.map { it.words }.toSet().size)
+        assertEquals(listOf("pending_identity", "identity_confirmed", "approved", "enrolled", "refused", "expired"), SignupState.entries.map { it.wire })
+        assertEquals(listOf(false, false, false, true, true, true), SignupState.entries.map { it.closed })
+    }
+
+    @Test
+    fun su11_theInvitationsTokenComesFromTheFragmentOnly() {
+        val got = Signup.answer(ok("state" to "approved", "invitation_url" to link), erp, asked = id) as SignupAnswer.Got
+        assertEquals(token, got.invitation?.token)
+        assertFalse("never printed", got.invitation.toString().contains(token))
+        assertEquals(token, Signup.invitation("https://$erp/erp-mobile-invite#flow=erp-mobile-enrollment&itoken=$token", erp)?.token)
+        // Only the approved state hands a link on.
+        assertNull((Signup.answer(ok("state" to "identity_confirmed", "invitation_url" to link), erp, asked = id) as SignupAnswer.Got).invitation)
+    }
+
+    @Test
+    fun su12_aLinkThatIsNotTheAppsOwnGivesNoToken() {
+        for (bad in listOf(
+            "${WEB}other.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment",
+            "http://$erp/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment",
+            "https://$erp:8443/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment",
+            "https://$erp/erp-mobile-invite/#itoken=$token&flow=erp-mobile-enrollment",
+            "https://$erp/erp-mobile-invite?itoken=$token&flow=erp-mobile-enrollment",
+            "https://$erp/erp-mobile-invite?x=1#itoken=$token&flow=erp-mobile-enrollment",
+            "https://$erp/erp-mobile-invite#itoken=$token&flow=default-enrollment",
+            "https://$erp/erp-mobile-invite#itoken=$token",
+            "https://$erp/erp-mobile-invite#itoken=$token&itoken=$token&flow=erp-mobile-enrollment",
+            "https://$erp/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment&next=${WEB}evil.example.com",
+            "https://$erp/erp-mobile-invite#itoken=not+a+token!&flow=erp-mobile-enrollment",
+            "https://$erp/erp-mobile-invite#itoken=%zz&flow=erp-mobile-enrollment",
+            "${WEB}user@$erp/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment",
+            "not a link",
+        )) assertNull(bad, Signup.invitation(bad, erp))
+    }
+
+    @Test
+    fun su13_approvedWithoutALinkKeepsWaiting() {
+        val got = Signup.answer(ok("state" to "approved"), erp, asked = id) as SignupAnswer.Got
+        assertNull(got.invitation)
+        assertFalse(got.linkLost)
+        assertEquals(Signup.POLL_MS, Signup.nextPollMs(got))
+        assertTrue(Signup.words(got.record, waitedForLink = true).contains("ask your admin to approve your request again"))
+    }
+
+    @Test
+    fun su14_approvedWithADamagedLinkSaysItIsLost() {
+        val got = Signup.answer(ok("state" to "approved", "invitation_url" to "${WEB}other.example.com/x"), erp, asked = id) as SignupAnswer.Got
+        assertNull(got.invitation)
+        assertTrue(got.linkLost)
+        assertTrue(Signup.words(got.record, linkLost = true).startsWith("Approved, but the key's link could not be read"))
+    }
+
+    @Test
+    fun su15_askAgainOnlyWhileSomethingCanChange() {
+        assertEquals(Signup.POLL_MS, Signup.nextPollMs(Signup.answer(ok(), erp)))
+        assertTrue(Signup.POLL_MS in 15_000L..60_000L && Signup.POLL_SLOW_MS in 15_000L..60_000L)
+        assertEquals(Signup.POLL_SLOW_MS, Signup.nextPollMs(SignupAnswer.Lost(sent = false)))
+        assertEquals(Signup.POLL_SLOW_MS, Signup.nextPollMs(SignupAnswer.Unreadable))
+        for (closed in listOf("enrolled", "refused", "expired")) assertNull(closed, Signup.nextPollMs(Signup.answer(ok("state" to closed), erp, asked = id)))
+    }
+
+    @Test
+    fun su16_theRecordKeepsOnlyTheIdTheCodeTheStateAndTheEnd() {
+        val record = SignupRecord(id, "042517", SignupState.IDENTITY_CONFIRMED, Instant.parse("2026-12-05T10:00:00Z"))
+        assertEquals("$id 042517 identity_confirmed 2026-12-05T10:00:00Z", record.kept())
+        assertEquals(record, SignupRecord.parse(record.kept()))
+        for (bad in listOf(null, "", "$id 042517 identity_confirmed", "$id 42517 identity_confirmed 2026-12-05T10:00:00Z", "$id 042517 nope 2026-12-05T10:00:00Z",
+            "$id 042517 approved 2026-12-05T10:00:00Z $token")) assertNull(bad, SignupRecord.parse(bad))
+    }
+
+    @Test
+    fun su17_aLostStatusIsAskedAgainWhileTheServerStillHandsTheLinkOnceMore() {
+        val lost = Signup.answer(Reply.Answer(502), erp, asked = id)
+        assertEquals(SignupAnswer.Lost(sent = true), lost)
+        val again = Signup.nextPollMs(lost)!!
+        assertTrue("inside the shortest link_refetch_minutes (1)", again <= 60_000L)
+        assertEquals(SignupAnswer.Lost(sent = true), Signup.answer(Reply.NoConnection("SocketTimeoutException", sent = true), erp, asked = id))
+    }
+}

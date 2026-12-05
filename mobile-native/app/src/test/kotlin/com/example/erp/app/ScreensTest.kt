@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -203,7 +204,7 @@ class ScreensTest {
             compose.onNodeWithText("Situation: ${situation.label}").assertIsDisplayed()
             checkLayout("$name / welcome, ${situation.label}")
             // The sign-in's own screens carry no help: "How it works" describes the access request, which is not live.
-            val signInScreen = situation in setOf(Situation.SIGN_IN, Situation.SIGN_IN_STARTED, Situation.SIGN_IN_ENDED, Situation.WORKING, Situation.STUCK, Situation.UPDATE)
+            val signInScreen = situation in setOf(Situation.SIGN_IN, Situation.SIGN_IN_STARTED, Situation.SIGN_IN_ENDED, Situation.SIGN_IN_NO_COUNT, Situation.WORKING, Situation.STUCK, Situation.UPDATE, Situation.FORM, Situation.FORM_PROBLEMS)
             assertEquals("help on ${situation.label}", if (signInScreen) 0 else 1, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Help")).fetchSemanticsNodes().size)
             if (!signInScreen) {
                 compose.onNodeWithContentDescription("Help").performClick()
@@ -364,21 +365,38 @@ class ScreensTest {
     fun everyWelcomeButtonLeadsSomewhere() {
         show(Palettes.LIGHT)
         tool(Tool.WELCOME)
+        fun go(to: Situation) {
+            while (compose.onAllNodesWithText("Situation: ${to.label}").fetchSemanticsNodes().isEmpty()) compose.onNodeWithText("Situation:", substring = true).performClick()
+        }
         shown("Your phone becomes your key.")
         tap("Request access")
-        shown("Request sent")
-        shown("Meet them with this phone and your ID.")
-        shown("+91 90••• ••000")
-        // Cancelling asks once more, and "keep" really keeps.
-        tap("Cancel my request")
-        shown("Cancel this request?")
+        shown("Who you are")
+        shown("I confirm that the only fingerprints and face enrolled on this phone are my own")
+        tap("Take the photo") // the stand-in starts no camera and answers no photo
+        shown("Only your project manager sees it, and it is deleted after the check.")
+        tap("Confirm with fingerprint and send")
+        shown("Show this code to your project manager")
+        shown("042 517")
+        // Starting again asks once more, and "keep" really keeps.
+        tap("Start again")
+        shown("Start again?")
         tap("Keep my request")
         shown("Request sent")
-        tap("Check again") // the project manager confirmed
-        shown("Checks your request next.")
-        tap("Check again") // the admin approved
-        shown("Approved. Make your key")
-        shown("STEP 5 OF 5")
+        tap("Check now") // the project manager confirmed
+        shown("Your project manager confirmed who you are.")
+        tap("Check now") // the admin approved and the link came
+        shown("Make your sign-in key")
+        shown("The key is for name@example.com.")
+        tap("Make my key")
+        shown("Signing you in")
+        go(Situation.WAITING)
+        tap("Start again")
+        tap("Yes, start again")
+        shown("Who you are")
+        // The form's own Back (the preview's frame has one too, above it).
+        compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+        shown("Your phone becomes your key.")
+        go(Situation.MAKE_LOCK)
         tap("Make my key")
         shown("Welcome back")
         shown("This phone's key belongs to name@example.com.")
@@ -386,15 +404,6 @@ class ScreensTest {
         shown("3 tries left")
         tap("Open with fingerprint") // and then with the last one
         shown("not recognised too many times in a row")
-        compose.onNodeWithText("Situation: ${Situation.GONE.label}").performClick() // round to "new here"
-        repeat(Situation.UNLOCK.ordinal) { compose.onNodeWithText("Situation:", substring = true).performClick() }
-        // From waiting, a confirmed cancel leads back to the start.
-        compose.onNodeWithText("Situation: ${Situation.UNLOCK.label}").performClick() // after a miss
-        shown("3 tries left")
-        repeat(Situation.entries.size - Situation.MISS.ordinal + Situation.WAITING.ordinal) { compose.onNodeWithText("Situation:", substring = true).performClick() }
-        tap("Cancel my request")
-        tap("Yes, cancel my request")
-        shown("Your phone becomes your key.")
     }
 
     /** The sign-in's screens: every button leads on, "update the app" offers nothing, and sign-out asks once more. */
@@ -407,21 +416,21 @@ class ScreensTest {
         }
         fun buttons() = compose.onAllNodes(hasClickAction()).fetchSemanticsNodes().size
         go(Situation.SIGN_IN)
-        shown("Sign in once. After that the app opens with your fingerprint.")
+        shown("Sign in with your fingerprint. This phone's key does it: no password.")
         shown("You sign in to erp.example.com.")
-        shown("If someone else signs in, it is erased first.")
+        shown("This phone's key signs in as name@example.com.")
         // Everything else that can be tapped (the bar, the preview's own switch) is the same on every situation.
         val around = buttons() - 1
-        tap("Sign in")
+        tap("Sign in with fingerprint")
         shown("Signing you in")
         assertEquals("nothing to tap while the server is asked", around, buttons())
         go(Situation.SIGN_IN_STARTED)
         shown("A sign-in was started.")
-        tap("Sign in again")
+        tap("Sign in with fingerprint")
         shown("Signing you in")
         go(Situation.SIGN_IN_ENDED)
         shown("The server ended your sign-in on this phone.")
-        tap("Sign in")
+        tap("Sign in with fingerprint")
         shown("Signing you in")
         go(Situation.STUCK)
         shown("No connection, so the sign-in could not be finished.")
@@ -436,7 +445,7 @@ class ScreensTest {
         shown("Not finished")
         tap("Sign out")
         inDialog("Sign out").performClick()
-        shown("Sign in once.")
+        shown("Sign in with your fingerprint.")
         go(Situation.UPDATE)
         shown("Update the app")
         shown("version 0.1.0")
@@ -505,22 +514,43 @@ class ScreensTest {
         fun go(to: Situation) {
             while (compose.onAllNodesWithText("Situation: ${to.label}").fetchSemanticsNodes().isEmpty()) compose.onNodeWithText("Situation:", substring = true).performClick()
         }
+        go(Situation.APPROVED)
+        shown("Approved. The app makes your sign-in key now.")
+        go(Situation.LINK_LOST)
+        shown("Ask your admin to approve your request again.")
         go(Situation.OFFLINE)
         shown("Cannot check right now: no connection.")
         go(Situation.REFUSED)
-        shown("The admin refused this request. Reason given: The mobile number does not match our records.")
-        tap("Request again")
-        shown("Your phone becomes your key.")
+        shown("refused after the identity check")
+        assertEquals("no code once it is closed", 0, compose.onAllNodesWithText("042 517").fetchSemanticsNodes().size)
+        tap("Ask again")
+        shown("Who you are")
         go(Situation.EXPIRED)
-        shown("not approved in the allowed time")
-        tap("Request again")
-        shown("Your phone becomes your key.")
+        shown("This request ran out")
+        tap("Ask again")
+        shown("Who you are")
+        go(Situation.FORM_PROBLEMS)
+        shown("Enter your work mail address, like name@example.com.")
+        shown("Take a photo of your face.")
         go(Situation.WEAK_PHONE)
         shown("No key was made.")
         assertEquals(0, compose.onAllNodesWithText("Make my key").fetchSemanticsNodes().size)
+        // B1: a new key is offered only when this phone's key can never sign in again, and given up only after a yes.
+        go(Situation.SIGN_IN_ENDED)
+        absent("Ask for a new key")
+        go(Situation.SIGN_IN_NO_COUNT)
+        shown(AppKey.NO_COUNT)
+        tap("Ask for a new key")
+        shown(NEW_KEY_QUESTION)
+        inDialog("Keep my key").performClick()
+        absent(NEW_KEY_QUESTION)
+        shown("Sign in with fingerprint")
+        tap("Ask for a new key")
+        inDialog("Give up this key").performClick()
+        shown("Who you are")
         go(Situation.GONE)
         shown("not recognised too many times in a row")
-        tap("Request a new key")
+        tap("Ask for a new key")
         shown("Your phone becomes your key.")
     }
 

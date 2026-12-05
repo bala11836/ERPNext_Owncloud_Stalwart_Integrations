@@ -318,6 +318,7 @@ object Approvals {
     /** What a row is, in the app's own words. */
     fun heading(item: WaitingItem): String {
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
+        if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
         item.hr?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         val noun = item.about?.noun ?: return "Approval waiting"
         return when (item.reason) {

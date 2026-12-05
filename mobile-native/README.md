@@ -69,15 +69,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   A refusal shown to the person (`RefusalNotice`, `RefusalBuzz`; also a failed face check, MD 1 Dec "2 b") gives
   one short "no" buzz when it first shows: the screen's own touch feedback, so **no VIBRATE permission**; nothing
   when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).
-- **The Welcome screens** (`core` `Welcome`, `app` `WelcomeScreen.kt`): the app's first screen is decided by a
-  rule, never by the person, from what the phone knows (its key) and what the server says about this phone's
-  access request: request access, pending approval (two approvers, with cancel that asks once more), refused with
-  the reason, ran out, approved and make your key, unlock, and "your key is gone" with the reason. A key on the
-  phone always wins; "approved" needs both approvers in any order. "How it works" opens from every situation and
-  leads back. The sign-in's own screens ("Sign in", "Signing you in", "Not finished" with try again or sign out,
-  and "Update the app", which offers nothing else) are real. **Not live:** the server part for access requests and the fingerprint lock do not exist yet, so the
-  screens run against a stand-in (`WelcomePreview.kt`) that only test builds can reach; no key is made and
-  nothing is sent.
+- **The Welcome screens** (`core` `Welcome`, `Signup`, `app` `WelcomeScreen.kt`, `SignUp.kt`): the app's first screen is
+  decided by a rule, never by the person (`signedOut`, path table W1-W6): an invitation in memory makes the key, an
+  enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, sir's API.md 06100d2):** "Request
+  access" (work mail, mobile, first name and optional surname as on the ID, a face photo from the in-app camera,
+  the SOP's confirmation text confirmed with the fingerprint, `confirmation_version` "1"), sent once per request ID
+  to `phone_app.mobile_signup.request` without a token; then the **check code** large ("Show this code to your
+  project manager") and `status` asked every 20 s (60 s after no connection) only while that screen is open and in
+  front; every state and every refusal code in plain words; "Start again" asks once more. The **install ID** is
+  made once (32 random bytes, base64url), kept in the app's private storage, never in a backup and wiped only by
+  uninstalling. The invitation link is never kept or shown. The test builds' stand-in (`WelcomePreview.kt`) shows
+  every screen with made-up data and starts no camera. **The project manager's and the admin's side** (`core`
+  `SignupCheck`, `app` `SignupChecks.kt`): a `Phone Sign-up Request` in the Inbox opens its own page (`detail`: the
+  person's details and photo), with exactly the server's decisions: confirm the identity (the 6-digit code typed from
+  the person's phone, the document's type, the phone's fingerprints and faces checked), approve, refuse with a reason,
+  each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID).
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
   match. A key is made inside the phone's secure chip (StrongBox where the phone has one) that can be used only
@@ -316,13 +322,26 @@ tap leads to a finished screen. This folder currently holds the foundation every
   not available for you.", and the full page and the banner of a real build offer "Open" only, never "Approve". The full page blocks screenshots in a real build, as the app does.
   The tests arrive through the phone's alarm service, so they also come when the app was closed. Until the real Inbox exists the
   reminder ends only on a "decided" signal and has no upper limit, so it stays in test builds.
-- **The app's own sign-in key (P82, core only, not yet used):** `core` `WebAuthn` writes the WebAuthn bytes every
-  route needs (client data, authenticator data with user present and verified and never backed up, counter 0, the
-  COSE P-256 key, the `android-key` attestation object, strict canonical CBOR), with the AAGUID and the relying
-  party as inputs; `AppKey` makes one key per account in the phone's chip under the lock's rules (strong
-  fingerprint for every use, destroyed by a new fingerprint, StrongBox where present), with the client data's hash
-  in its attestation, signs after the fingerprint, and deletes every such key with each wipe. Nothing calls it
-  until the owner's sign-in contract and route are settled; it makes no network call.
+- **The app's own sign-in key (P82, sir's contract d6097fb):** `core` `WebAuthn` writes the WebAuthn bytes (client
+  data, authenticator data with user present and verified and never backed up, counter 0, the COSE P-256 key, the
+  `android-key` attestation object, strict canonical CBOR); `AppKey` makes one key per account in the phone's chip
+  under the lock's rules. **Enrolment** (`core` `AuthFlow`, `app` `KeyFlow.kt`, path table FL1-FL16): on the first
+  `approved` answer with `invitation_url` (or the verified App Link `/erp-mobile-invite` on the ERP host, only for a
+  request this phone sent), the token is read from the link's fragment and the flow `erp-mobile-enrollment` runs at
+  the app's own sign-in address through the flow API, in its own cookie jar (`X-authentik-CSRF` on every POST, no
+  redirect followed): the registration, the key (origin exactly `https://<sign-in host>`, its rp ID, the challenge
+  as received), the WebAuthn answer (`transports` ["internal"], `authenticatorAttachment` "platform"), the same
+  attestation again in the prompt step, then `xak-flow-redirect`: the key is confirmed. `APP_KEY_REFUSED` deletes
+  the key; every refusal has its sentence. **The app's own sign-in (3a):** PKCE S256 as before, each redirect taken
+  by the app itself on the ERP or the sign-in host only, the flow API at `/if/flow/<slug>/` (identification with the
+  user name the key was made for, the passkey step signed with the fingerprint), up to the return address, which goes
+  through the same checks and token exchange as before. `APP_KEY_SIGNIN_REFUSED` offers the sign-up again. "Ask for a
+  new key" is offered only when the phone's key can never sign in again (its count or record is lost), never after no
+  connection, a suspension or an ended session, and it asks once first: until re-key exists, an administrator must
+  remove the old key before a new one can be made (the sign-out question of a real build and "your key is gone" say
+  the same). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
+  builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
+  token for the app's own sign-in (see the handbook, P82 point Q1).
 
 ## Settings
 
@@ -409,7 +428,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (380), Android lint with warnings as errors, the app's screen, connection and sign-in tests (321) and a
+runs the rules module's unit tests (533), Android lint with warnings as errors, the app's screen, connection and sign-in tests (490, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

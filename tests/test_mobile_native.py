@@ -359,14 +359,51 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }', frame)
         self.assertIn('(!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null)', frame)
         self.assertEqual(frame.count('.entries.filter {'), 2)
-        # The first screen is decided in the rules module, never by the person, and a key on the phone wins.
+        # A signed-out phone's screen (P82 sign-up) is decided by one rule in the rules module, never by the person: an
+        # invitation in memory makes the key first, an enrolled key signs in, and only then the request's own screens.
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8')
-        self.assertIn('key == KeyState.PRESENT -> Welcome.Unlock', rules.split('fun welcomeFor(')[1].split('\n')[1])
+        decide = rules.split('fun signedOut(')[1].split('\n}\n')[0]
+        self.assertLess(decide.index('enrolling -> Welcome.MakeAppKey'), decide.index('hasKey -> signIn'))
+        self.assertLess(decide.index('hasKey -> signIn'), decide.index('form -> Welcome.SignUp'))
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words) else it', main)
         # Every button of a Welcome screen needs its action: none has a default.
         screen = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
         actions = screen.split('class WelcomeActions(')[1].split(')\n')[0]
-        self.assertEqual(actions.count('() -> Unit,'), 9)
+        self.assertEqual(actions.count('() -> Unit,'), 11)
         self.assertNotIn('= {', actions)
+
+    def test_the_sign_up_runs_in_the_apps_own_session_and_keeps_no_invitation(self):
+        # P82 (sir's contract d6097fb, API.md 06100d2): the invitation is a verified App Link on the ERP host, path
+        # /erp-mobile-invite; its token is read from the fragment only; the flow runs at the app's own sign-in
+        # address; every step goes through the one connection, in its own cookie jar, no redirect followed.
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        invite = manifest.split('<data android:path="/erp-mobile-invite" />')[0].rsplit('<intent-filter', 1)[1]
+        self.assertIn('android:autoVerify="true"', invite)
+        self.assertIn('<data android:host="${appLinkHost}" />', invite)
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Signup.kt').read_text(encoding='utf-8')
+        self.assertIn('uri.rawFragment', rules)
+        self.assertIn('const val FLOW = "erp-mobile-enrollment"', rules)
+        flow = (KOTLIN / 'KeyFlow.kt').read_text(encoding='utf-8')
+        self.assertIn('AuthFlow.executor(signInBase, Signup.FLOW,', flow)
+        self.assertIn('fun newJar(): CookieManager = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)', flow)
+        self.assertIn('private val jar: CookieManager = newJar(),', flow)
+        transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        hop = transport.split('fun hop(')[1].split('\n    }\n')[0]
+        self.assertIn('connection.instanceFollowRedirects = false', hop)
+        self.assertIn('"X-authentik-CSRF"', hop)
+        self.assertNotIn('X-App-Version', hop)
+        self.assertNotIn('Authorization', hop)
+        for name in ('KeyFlow.kt', 'SignUp.kt'):
+            self.assertNotRegex((KOTLIN / name).read_text(encoding='utf-8'), r'\bLog\.|println|HttpURLConnection', name)
+        # The browser sign-in is a test-build part only.
+        self.assertIn('const val browserSignIn = false', (APP.parent / 'release/kotlin/com/example/erp/app/TestParts.kt').read_text(encoding='utf-8'))
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('signInBrowser = if (TestParts.browserSignIn && account.config.ready) ::signIn else null,', main)
+        # The install ID is not in the sign-out's wipe (only uninstalling removes it); the sign-up's file is.
+        wipe = (KOTLIN / 'Account.kt').read_text(encoding='utf-8').split('private fun wipe()')[1].split('\n    }\n')[0]
+        self.assertNotIn('InstallId', wipe)
+        self.assertIn('SignupStore.forget(app)', wipe)
 
     def test_the_lock_opens_only_for_a_strong_fingerprint(self):
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
@@ -469,7 +506,12 @@ class MobileNativeTests(unittest.TestCase):
         # Only the lock's own state and the display settings are stored unsealed.
         kotlin = {p.name: p.read_text(encoding='utf-8') for p in KOTLIN.glob('*.kt')}
         writers = sorted(name for name, text in kotlin.items() if 'getSharedPreferences(' in text)
-        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt'])
+        self.assertEqual(writers, ['Account.kt', 'AlertCenter.kt', 'AppKey.kt', 'MainActivity.kt', 'PhoneLock.kt', 'Safe.kt', 'SignUp.kt'])
+        # The sign-up (P82) keeps unsealed the install ID, its request (ID, code, state, end) and the sign-in key's user
+        # name and ID: never the invitation link or its token.
+        signup = kotlin['SignUp.kt']
+        self.assertEqual(sorted(set(re.findall(r'getSharedPreferences\((\w+),', signup))), ['FILE'])
+        self.assertNotRegex(signup, r'put\w+\([^\n]*(invitation|token|link)')
         # The sign-in key (P82) keeps only public details unsealed: its ID, the relying party and the user handle.
         self.assertEqual(re.findall(r'putString\(([^\n]+)\)\.commit\(\)', kotlin['AppKey.kt']),
                          ['WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW + " " + madeAt',
@@ -871,9 +913,10 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        self.assertEqual(manifest.count('android:autoVerify='), 1)
+        # Two verified App Links: the sign-in's return and the sign-up's invitation (P82, L9).
+        self.assertEqual(manifest.count('android:autoVerify='), 2)
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
-        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https'])
+        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):
@@ -1043,6 +1086,21 @@ class MobileNativeTests(unittest.TestCase):
         for case in cases:
             verdict, host = case.split(' ', 1)
             self.assertEqual(verdict == 'ok', len(host) <= 253 and bool(rule.fullmatch(host)), case)
+        # P173 (second review): the app's own sign-in asks for an odd counter; the counts live in the no-backup folder
+        # (a restored, older count would end every sign-in) and are replaced whole, in one move.
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('appKey.getAssertion(this@MainActivity, request, route = AppKey.Route.OWN, done = done)', main)
+        self.assertEqual(main.count('appKey.getAssertion('), 1)
+        self.assertIn('Counters(java.io.File(app.noBackupFilesDir, COUNTERS))', key)
+        self.assertIn('java.nio.file.StandardCopyOption.ATOMIC_MOVE', key)
+        # The sign-in key signs nothing a caller chose freely: two fixed purposes, each with its own first line.
+        self.assertIn(r'CHECK_IN("unformat-check-in-v1\n")', key)
+        self.assertIn(r'BOUNDARY("unformat-boundary-v1\n")', key)
+        self.assertNotIn('fun signBytes', key)
+        # An enrolled key is given up only when it can never sign in again, and only after the person said yes.
+        welcome = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('if (facts.canSignIn && facts.newKey && facts.busy == null) OutlineButton("Ask for a new key", { confirm = true }, danger = true)', welcome)
+        self.assertIn('if (store.enrolled && !newKey) return', (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8'))
         self.assertIn('const val FLAGS_MADE: Byte = 0x45', core)
         self.assertIn('const val FLAGS_SIGNED: Byte = 0x05', core)
 

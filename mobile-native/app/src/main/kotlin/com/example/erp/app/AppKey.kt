@@ -101,6 +101,8 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK30 | a request for another relying party than this build's, or no sign-in host set | Trouble, before any chip call or fingerprint question |
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered |
+ * | PK34 | a sign-in's counter (sir's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key |
+ * | PK35 | sign a payload for one of two fixed purposes (the signed check-in of P172, a boundary) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the payload, never over the caller's bytes alone (so never over bytes shaped like a sign-in); no confirmed key: Gone; cancelled: nothing signed |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -121,13 +123,97 @@ class AppKey internal constructor(
     private val app = context.applicationContext
     private val records = records ?: app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
+    /**
+     * PK34: each key's last sign-in counter, by the key's record name (a public number), in the no-backup folder (a
+     * restored, older number would make every sign-in fail), written whole and atomically. Wiped with the key.
+     */
+    private val counters = Counters(java.io.File(app.noBackupFilesDir, COUNTERS))
+
     /** One fingerprint makes the key and signs its attestation. The route calls [confirmed] once the server took it. */
     fun makeCredential(activity: FragmentActivity, request: CreateRequest, title: String = MAKE, done: (KeyOutcome<Created>) -> Unit) =
         makeCredential(request, asker(activity), title, done)
 
-    /** One fingerprint signs one sign-in; the own QR route passes [SIGN_ON_COMPUTER] as the [title]. */
-    fun getAssertion(activity: FragmentActivity, request: GetRequest, title: String = SIGN, done: (KeyOutcome<Asserted>) -> Unit) =
-        getAssertion(request, asker(activity), title, done)
+    /**
+     * One fingerprint signs one sign-in. [route]: the app's own sign-in on this phone ([Route.OWN], an odd counter), or
+     * a computer through the phone ([Route.COMPUTER], an even counter; the own QR route also passes
+     * [SIGN_ON_COMPUTER] as the [title]).
+     */
+    fun getAssertion(activity: FragmentActivity, request: GetRequest, title: String = SIGN, route: Route, done: (KeyOutcome<Asserted>) -> Unit) =
+        getAssertion(request, asker(activity), title, route, done)
+
+    /**
+     * PK35: what the sign-in key may sign besides a sign-in, each with its own fixed first line. The key is a WebAuthn
+     * key, so it never signs bytes a caller chose freely: what is signed always starts with one of these two prefixes,
+     * which no sign-in's bytes can (those start with the SHA-256 of the sign-in host's name).
+     */
+    internal enum class Purpose(val prefix: String) {
+        CHECK_IN("unformat-check-in-v1\n"),
+        BOUNDARY("unformat-boundary-v1\n"),
+    }
+
+    /**
+     * PK35: the app key signs the [purpose]'s prefix followed by [payload] (ECDSA P-256 with SHA-256), after one strong
+     * fingerprint match whose question says [title] (the signed check-in of P172 names what is signed). The confirmed
+     * key of this build's sign-in service; none: Gone, more than one person's: Trouble. No counter and no WebAuthn
+     * framing. Called by nothing yet.
+     */
+    internal fun sign(activity: FragmentActivity, purpose: Purpose, payload: ByteArray, title: String, done: (KeyOutcome<ByteArray>) -> Unit) =
+        sign(purpose, payload, asker(activity), title, done)
+
+    internal fun sign(purpose: Purpose, payload: ByteArray, ask: AskFingerprint, title: String, done: (KeyOutcome<ByteArray>) -> Unit) {
+        val bytes = purpose.prefix.toByteArray(Charsets.US_ASCII) + payload
+        val rp = scope()?.rpId ?: return done(KeyOutcome.Trouble(WRONG_SERVICE))
+        if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
+        val held = stored().filter { !it.damaged && !it.fresh && it.rpId == rp }
+        val record = when {
+            held.isEmpty() -> return done(KeyOutcome.Gone)
+            held.size > 1 -> return done(KeyOutcome.Trouble(MANY))
+            else -> held.single()
+        }
+        val signer = try {
+            chip.signer(PREFIX + record.name)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "the chip did not answer", e)
+            return done(KeyOutcome.Trouble(CHIP))
+        }
+        if (signer == null) {
+            forgetOne(record.name)
+            return done(KeyOutcome.Gone)
+        }
+        var signed: ByteArray? = null
+        ask(title, signer, { result ->
+            val value = signed
+            done(if (result is LockResult.Confirmed && value != null) KeyOutcome.Done(value) else outcome(result))
+        }) { matched ->
+            matched.update(bytes)
+            signed = matched.sign()
+            LockResult.Confirmed
+        }
+    }
+
+    /** P173: what a sign-in's counter says (contract section 3). */
+    enum class Route { OWN, COMPUTER }
+
+    /** PK34: the next odd counter of the key [name] (the app's own sign-in), kept already; null when it could not be kept. */
+    internal fun nextOdd(name: String): Long? = nextCounter(name, Route.OWN)
+
+    /** PK34: the next even counter of the key [name] (a computer through the phone), kept already; null when it could not be kept. */
+    internal fun nextEven(name: String): Long? = nextCounter(name, Route.COMPUTER)
+
+    /**
+     * The smallest number above the last one kept for [name] with the route's parity, written before it is used: a
+     * sign-in that fails or a stop after the signing can only skip numbers, never send one twice or go back.
+     */
+    private fun nextCounter(name: String, route: Route): Long? = synchronized(Counters) {
+        // A key without its count (a lost or damaged file) never guesses: it cannot sign until a new key is made.
+        val last = counters.read()?.get(name) ?: return null
+        var next = last + 1
+        if ((next % 2L == 1L) != (route == Route.OWN)) next++
+        if (next > 0xFFFFFFFFL) return null
+        next.takeIf { counters.put(name, it) && counters.read()?.get(name) == it }
+    }
 
     private fun asker(activity: FragmentActivity): AskFingerprint = { title, signature, done, onMatch ->
         PhoneLock(app).sign(activity, title, signature, done, onMatch)
@@ -175,6 +261,8 @@ class AppKey internal constructor(
             // Kept beside any older key, marked new, until the route reports the server took it ([confirmed]).
             // Made-at only grows (the clock may be set back): the newest key is always the last one made.
             val madeAt = maxOf(now(), (stored().maxOfOrNull { it.madeAt } ?: 0) + 1)
+            // PK34: the key's count starts at 0 (the enrolment's) before its record exists, so no record lacks one.
+            if (!synchronized(Counters) { counters.start(WebAuthn.b64url(credentialId)) }) return@ask LockResult.Trouble(NOT_KEPT)
             if (!records.edit().putString(WebAuthn.b64url(credentialId), request.rpId + " " + WebAuthn.b64url(request.userHandle) + " " + NEW + " " + madeAt).commit()) {
                 return@ask LockResult.Trouble(NOT_KEPT)
             }
@@ -210,7 +298,7 @@ class AppKey internal constructor(
         return forgetOne(key.name)
     }
 
-    internal fun getAssertion(request: GetRequest, ask: AskFingerprint, title: String = SIGN, done: (KeyOutcome<Asserted>) -> Unit) {
+    internal fun getAssertion(request: GetRequest, ask: AskFingerprint, title: String = SIGN, route: Route, done: (KeyOutcome<Asserted>) -> Unit) {
         if (request.rpId != scope()?.rpId) return done(KeyOutcome.Trouble(WRONG_SERVICE))
         if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
         val held = stored()
@@ -245,7 +333,8 @@ class AppKey internal constructor(
             forgetOne(record.name)
             return done(KeyOutcome.Gone)
         }
-        val authData = WebAuthn.assertionData(request.rpId)
+        val counter = (if (route == Route.OWN) nextOdd(record.name) else nextEven(record.name)) ?: return done(KeyOutcome.Trouble(NO_COUNT))
+        val authData = WebAuthn.assertionData(request.rpId, counter)
         var signed: Asserted? = null
         ask(title, signer, { result ->
             val value = signed
@@ -271,6 +360,7 @@ class AppKey internal constructor(
         val named = records.all.keys.map { PREFIX + it }
         // A wipe deletes the keys whatever happens to the records: without its key a record names nothing usable.
         if (!records.edit().clear().commit()) Log.e(TAG, "the sign-in key records could not be cleared")
+        if (!synchronized(Counters) { counters.clear() }) Log.e(TAG, "the sign-in counters could not be cleared")
         (inChip + named).toSet().forEach(::deleteKey)
     }
 
@@ -284,6 +374,7 @@ class AppKey internal constructor(
             return false
         }
         deleteKey(PREFIX + name)
+        if (!synchronized(Counters) { counters.remove(name) }) Log.e(TAG, "a sign-in counter could not be removed")
         return true
     }
 
@@ -334,6 +425,7 @@ class AppKey internal constructor(
 
     companion object {
         const val FILE = "app-key"
+        const val COUNTERS = "app-key-counters"
         const val PREFIX = "passkey-"
         private const val ID_BYTES = 32 // the contract's recommendation (16 to 1023 allowed)
         private const val TAG = "AppKey"
@@ -344,6 +436,7 @@ class AppKey internal constructor(
         const val NO_LOCK = "Make your fingerprint key for this app first, then try again."
         const val WRONG_SERVICE = "This sign-in is not for this app's sign-in service, so the key was not used."
         const val NOT_MADE = "This phone could not lock a sign-in key to your fingerprint, so no key was made. Check that your fingerprint is saved in the phone's Settings."
+        const val NO_COUNT = "This phone lost the count of its sign-in key, so it cannot sign in with it. Ask for a new key."
         const val NOT_KEPT = "This phone could not keep your sign-in key. Free some space on the phone and try again."
         const val CHIP = "The phone's secure chip did not answer. Restart the phone and try again."
         const val MANY = "This phone holds sign-in keys of more than one person. Sign out, then sign in again."
@@ -395,4 +488,70 @@ internal class KeystoreChip(context: Context) : KeyChip {
     override fun delete(alias: String) = store().deleteEntry(alias)
 
     override fun aliases(): List<String> = store().aliases().toList()
+}
+
+/**
+ * PK34: the keys' last sign-in counters, one line `<record name> <count>` each, in one file of the no-backup folder.
+ * Read strictly (a damaged file is no counts at all: nothing signs, nothing restarts at 0) and replaced whole through a
+ * temporary file, so a stop half-way leaves the old file. The companion object is the one lock of every [AppKey].
+ */
+internal class Counters(private val file: java.io.File) {
+    companion object
+
+    /** Null when the file is damaged; empty when there is none. */
+    fun read(): Map<String, Long>? {
+        if (!file.exists()) return emptyMap()
+        val text = try {
+            file.readText()
+        } catch (e: java.io.IOException) {
+            return null
+        }
+        return text.lines().filter { it.isNotEmpty() }.associate { line ->
+            val parts = line.split(' ')
+            val count = parts.getOrNull(1)?.toLongOrNull()
+            if (parts.size != 2 || parts[0].isEmpty() || count == null || count !in 0..0xFFFFFFFFL) return null
+            parts[0] to count
+        }
+    }
+
+    fun put(name: String, count: Long): Boolean {
+        val all = read() ?: return false
+        return write(all + (name to count))
+    }
+
+    /**
+     * A key just made starts its own count at 0. A damaged file is replaced here (free space would not mend it): the
+     * new key's name is new, so no existing key's count restarts; the other keys' counts were unreadable already and
+     * stay missing ([AppKey.NO_COUNT]).
+     */
+    fun start(name: String): Boolean = write((read() ?: emptyMap()) + (name to 0L))
+
+    fun remove(name: String): Boolean = write((read() ?: emptyMap()) - name)
+
+    fun clear(): Boolean = !file.exists() || file.delete()
+
+    private fun write(all: Map<String, Long>): Boolean {
+        val next = java.io.File(file.parentFile, file.name + ".new")
+        return try {
+            java.io.FileOutputStream(next).use { out ->
+                out.write(all.entries.joinToString("") { "${it.key} ${it.value}" + "\n" }.toByteArray())
+                out.fd.sync()
+            }
+            // Replaces the old file in one step (File.renameTo refuses an existing target on some systems).
+            java.nio.file.Files.move(next.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            syncFolder()
+            true
+        } catch (e: java.io.IOException) {
+            false
+        }
+    }
+
+    /** The move itself is kept through a power cut only once the folder is synced. Best effort: the file is whole either way. */
+    private fun syncFolder() {
+        try {
+            java.nio.channels.FileChannel.open(file.parentFile!!.toPath(), java.nio.file.StandardOpenOption.READ).use { it.force(true) }
+        } catch (e: java.io.IOException) {
+            // Some systems (the test computer) do not open a folder this way.
+        }
+    }
 }

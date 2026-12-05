@@ -1,9 +1,11 @@
 package com.example.erp.app
 
+import com.example.erp.core.Page
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
 import java.io.IOException
 import java.io.InputStream
+import java.net.CookieManager
 import java.net.HttpURLConnection
 import java.net.URI
 import org.json.JSONArray
@@ -11,8 +13,9 @@ import org.json.JSONObject
 
 /**
  * The one real connection to the server. Every call of the app goes through here, so these hold for all of them:
- * - it talks to the one configured server and to nothing else: a redirect is never followed, it is handed back
- *   (the saving layer reads it as "signed out");
+ * - it talks to the one configured server and to nothing else (and, for the app's own sign-in and key enrolment
+ *   only, the sign-in service: [hop]): a redirect is never followed, it is handed back (the saving layer reads it as
+ *   "signed out");
  * - encrypted only (https). The single exception is the device's own loopback address, which the tests' pretend
  *   server uses; nothing sent there leaves the device;
  * - the tracking number travels with every call (`X-Request-ID`): each caller passes the write's own request ID as
@@ -22,8 +25,15 @@ import org.json.JSONObject
  * - the sign-in token, when there is one, goes only into the Authorization header, never into an address.
  * It must be called off the main thread.
  */
-class HttpTransport(base: String, private val appVersion: String = BuildConfig.VERSION_NAME, private val token: () -> String? = { null }) : Transport {
+class HttpTransport(
+    base: String,
+    private val appVersion: String = BuildConfig.VERSION_NAME,
+    /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
+    signIn: String = "",
+    private val token: () -> String? = { null },
+) : Transport {
     private val root: URI
+    private val signInRoot: URI?
 
     init {
         // API.md: at most 40 of A-Z a-z 0-9 . _ + -; a build with another version name is a build fault.
@@ -35,6 +45,66 @@ class HttpTransport(base: String, private val appVersion: String = BuildConfig.V
         ) { "the server address is a host and nothing else" }
         require(uri.scheme == "https" || (uri.scheme == "http" && uri.host == LOOPBACK)) { "the server is reached encrypted only" }
         root = uri
+        signInRoot = signIn.takeIf { it.isNotEmpty() }?.let { URI(it) }?.also {
+            require(it.host != null && it.userInfo == null && it.query == null && it.path.orEmpty().isEmpty()) { "the sign-in address is a host and nothing else" }
+            require(it.scheme == "https" || (it.scheme == "http" && it.host == LOOPBACK)) { "the sign-in service is reached encrypted only" }
+        }
+    }
+
+    /**
+     * One step of the app's own sign-in or key enrolment (P82, [KeyFlow]): a GET, or a POST of [json], to the ERP or
+     * the sign-in service only, in the session [jar] (its cookies sent and kept; on a POST the `authentik_csrf`
+     * cookie's value as `X-authentik-CSRF`, as the sign-in service asks). A redirect is never followed: its Location
+     * is handed back for the rules to decide. No `X-App-Version` or token goes with it, and nothing of it is logged.
+     * Null: no answer (no connection, a timeout, an address that is not one of the two).
+     */
+    fun hop(jar: CookieManager, address: String, json: Map<String, Any?>? = null): Page? {
+        val uri = try {
+            URI(address)
+        } catch (e: java.net.URISyntaxException) {
+            return null
+        }
+        if (uri.rawUserInfo != null || listOfNotNull(root, signInRoot).none { it.scheme == uri.scheme && it.rawAuthority == uri.rawAuthority }) return null
+        val connection = try {
+            uri.toURL().openConnection() as HttpURLConnection
+        } catch (e: IOException) {
+            return null
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        try {
+            connection.requestMethod = if (json == null) "GET" else "POST"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_MS
+            connection.readTimeout = READ_MS
+            connection.useCaches = false
+            // JSON for every step, as sir's reference client (p82/android-key-reference) does against the same service.
+            connection.setRequestProperty("Accept", "application/json")
+            jar.get(uri, emptyMap())["Cookie"]?.takeIf { it.isNotEmpty() }?.let { connection.setRequestProperty("Cookie", it.joinToString("; ")) }
+            if (json != null) {
+                jar.cookieStore.get(uri).firstOrNull { it.name == "authentik_csrf" }?.let { connection.setRequestProperty("X-authentik-CSRF", it.value) }
+                val bytes = JSONObject(json).toString().toByteArray()
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.doOutput = true
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
+            }
+            val status = connection.responseCode
+            jar.put(uri, connection.headerFields)
+            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
+            val body = try {
+                settingsMap(JSONObject(text))
+            } catch (e: org.json.JSONException) {
+                null // a page, not an answer of the flow API: the rules read it as such
+            }
+            return Page(status, connection.getHeaderField("Location"), body)
+        } catch (e: IOException) {
+            return null
+        } catch (e: RuntimeException) {
+            return null // some phones' network code throws unchecked errors (as in [send])
+        } finally {
+            connection.disconnect()
+        }
     }
 
     override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply = callAs(token(), method, args, trackingId)

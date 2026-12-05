@@ -43,15 +43,16 @@ import java.util.Base64
  * | PK9  | the public key | COSE EC2, alg -7, P-256, x and y 32 bytes each, canonical order; any other curve refused |
  * | PK10 | attestation object | canonical CBOR: fmt `android-key`, attStmt {alg -7, sig, x5c leaf first}, authData; no chain refused |
  * | PK11 | the signatures | verify over authData followed by the client data's hash, when made and at sign-in |
- * | PK12 | authenticator data at sign-in | rpIdHash, flags UP UV only, counter 0, nothing more |
+ * | PK12 | authenticator data at sign-in | rpIdHash, flags UP UV only, the counter as given (P173: 1 to 2^32-1, big-endian), nothing more |
  * | PK13 | the server names which keys it takes | a key it does not name is not used; no names: any key of that relying party |
  * | PK14 | credential ID | 16 to 1023 bytes, else refused |
  * | PK25 | a relying party other than this deployment's sign-in host, on any route; no sign-in host set | refused: no request |
  * | PK26 | the key kinds the server takes (`pubKeyCredParams`) and the keys it already holds (`excludeCredentials`) | carried in the request; the app refuses without ES256 (-7) and when it holds an excluded key |
  * | PK27 | sir's AAGUID | written once, in [KeyScope.AAGUID], and parses to its 16 bytes |
  *
- * The counter is always 0: the phone's chip keeps no counter, and the key cannot be copied out of it, so a counter
- * would prove nothing (WebAuthn allows 0, "not supported"). The server must accept 0.
+ * The counter is 0 when the key is made. At sign-in it tells the route (sir's P173, contract section 3): odd when the
+ * app signs itself in on this phone, even for a computer through the phone, growing at every sign-in; the app keeps
+ * it per key (`AppKey`). It proves the route only because it is inside the signed bytes, not that the key is unique.
  */
 object WebAuthn {
     const val CREATE = "webauthn.create"
@@ -166,7 +167,11 @@ object WebAuthn {
     }
 
     /** PK12: the authenticator data at sign-in. */
-    fun assertionData(rpId: String): ByteArray = sha256(rpId.toByteArray(Charsets.UTF_8)) + FLAGS_SIGNED + COUNTER
+    fun assertionData(rpId: String, counter: Long): ByteArray {
+        require(counter in 1..0xFFFFFFFFL) { "a sign-in counter is 1 to 2^32-1" }
+        val bytes = ByteArray(4) { (counter ushr (24 - 8 * it)).toByte() }
+        return sha256(rpId.toByteArray(Charsets.UTF_8)) + FLAGS_SIGNED + bytes
+    }
 
     /** PK11: what the key signs, both when it is made (the attestation) and at every sign-in. */
     fun signedBytes(authData: ByteArray, clientDataHash: ByteArray): ByteArray {

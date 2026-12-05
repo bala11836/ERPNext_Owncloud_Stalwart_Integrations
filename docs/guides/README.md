@@ -48,7 +48,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Documents](documents-dms.md) | The document system and the document worker |
 | [Mail](mail.md) | The mail server, webmail and mail from the business system |
 | [Chat](chat.md) | Chat, its rooms and its alerts |
-| [Outside communication](outside-communication.md) | The Telegram bot for outsiders (planned, P178) |
+| [Outside communication](outside-communication.md) | The Telegram bot for outsiders (P178: first part built, not deployed) |
 | [Team tasks and the Inbox](team-tasks-and-inbox.md) | Tasks, their levels, and the Inbox |
 | [Notifications and phone alerts](notifications-and-phone-alerts.md) | What rings, reminders, notice mail and push |
 | [The admin's alert inbox](admin-alerts.md) | Alerts from every check, and who gets them |

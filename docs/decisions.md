@@ -6,6 +6,55 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-05
 
+### The company Telegram bot, first part: connection, first contact, landing, outside rooms and the log (P178)
+
+- **Owner's go of 5 December 2026: keep building the agreed plan.** This builds the first part of the decision of
+  3 December 2026 ("A company Telegram bot is the channel for short communication with outsiders"). **Built, not
+  deployed;** the feature is off unless a site switches it on (`cloud_features.outside_chat: true`).
+- **Decision (what is built):**
+  1. **The bot's connection.** Telegram delivers updates to one address of the business system, accepted only
+     with our secret in Telegram's header, compared in constant time before the body is read; rate limited; the
+     body never logged. The bot's token and the secret come from the private site config, as file paths or values.
+     All calls to Telegram go through one function. No new library (`requests`, which Frappe ships).
+  2. **First contact.** An outsider is unknown until they share their own number with the bot's button; it counts
+     only when the shared contact's user id is the sender's. Someone else's number is refused and not kept. The
+     number is compared in one function with the numbers ERPNext keeps for suppliers and customers.
+  3. **Where a message lands.** A reply to one of our messages goes to the department that sent it; one allowed
+     department: there; several: a menu of only those; unknown, duplicate or doubtful: the front desk. Which kind of
+     contact may reach which department is the admin's list.
+  4. **The outside rooms.** One chat room per department on the admin's list and one front desk, made by the
+     existing chat bot. Members come only from the admin's list; project staff are refused; anyone else found in a
+     room is removed and reported as critical. A listed member's text in an outsider's thread goes to the outsider
+     under the department's name.
+  5. **The record.** Every message in and out is saved on arrival in a log that neither a person nor the service
+     can change or delete; an outsider's edit is a second row.
+- **Why these shapes:**
+  - *The business system reads the outside rooms every minute instead of being called by the chat server.* The
+    bot has no call-back address and holds no admin right (27 November 2026); keeping that means a member's reply
+    leaves within about a minute. The alternative (the chat server pushes each message) is on record in the guide.
+  - *Nothing is sent from the request that receives an update.* The update is saved and placed in the request; a
+    job passes it on. A chat server or Telegram that is away loses nothing and never makes Telegram wait.
+  - *Numbers are compared whole.* A number kept without a country code gets the site's default code (a setting);
+    comparing only the last ten digits would match a number of another country.
+  - *A doubt goes to a person.* Two parties of one kind with the same number, a number another Telegram account
+    verified before, or a changed number are never resolved by the code.
+  - *The chat server reserves `#outside-…` for the bot,* and the bot uses a room only when it made it, so nobody
+    can point an outside room's address at a room of their own.
+- **Settled by a default while building** (each with its alternative in the guide, for the owner to change): the
+  points in the guide's table "Settled while building the first part", and the settings with their defaults and
+  ranges (Outside Chat Settings).
+- **Not built (second part):** consent buttons; moving a thread and the front desk assigning a department; alerts
+  from ERP workflows; the 30-working-minutes front desk alert; edits and deletions by employees; files; mail as the
+  fallback; the website link; the agreed wording. **Also not built: the public route Telegram needs to reach the
+  address** (the business system is behind the sign-in gateway; opening one unauthenticated path is the owner's
+  decision). Until then the bot can send but not receive.
+- **Not tested:** the real Telegram Bot API and the real chat server (to try on the test site; listed in the
+  module README).
+- **Where:** `erpnext_drive_integrations/outside_chat/` (README: settings, site config key names, refusal codes),
+  `erpnext_drive_integrations/chat_rooms/matrix.py` (threads, reading a room), `integrations/chat/configure.py`
+  (the reserved address), `tests/test_outside_chat.py`, `docs/guides/outside-communication.md`,
+  `docs/sop/outside-communication.md`, register CHAT-12 and TELEGRAM-1, P178. AI-assisted by Claude Code.
+
 ### One app for everyone: the admin designates the number check's receivers, and the app shows what the admin gave (P184, P177)
 
 - **Owner (5 December 2026):** no separate receiver build ("maintaining more versions of the app is difficult. it
@@ -388,7 +437,8 @@ own phone; the server decides the match as below.)*
 - **Replaces:** WhatsApp as the outside channel (22 and 27 November 2026), including the WhatsApp sign-up code
   (P82; its replacement is open) and the planned `frappe_whatsapp` wrapper, which was never built. P04 is closed as
   superseded.
-- **Not built.** The software for the bot and connector is not chosen.
+- **Not built.** The software for the bot and connector is not chosen. *(5 December 2026: the first part is built
+  with no new software, on Frappe's `requests` and the existing chat bot; see the entry of 2026-12-05.)*
 - **Where:** `docs/guides/outside-communication.md`, `docs/sop/outside-communication.md`, P178. AI-assisted by
   Claude Code.
 

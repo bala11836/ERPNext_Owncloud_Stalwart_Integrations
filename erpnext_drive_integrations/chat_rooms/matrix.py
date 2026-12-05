@@ -142,3 +142,34 @@ class Bot:
         """`key` makes a repeat harmless: the chat server keeps one message per key."""
         self.call('PUT', self._room(room_id, '/send/m.room.message/' + urllib.parse.quote(key, safe='')),
                   {'msgtype': 'm.notice' if notice else 'm.text', 'body': text})
+
+    # ---- for the outside rooms (P178): threads, and reading what members wrote ----
+
+    def send(self, room_id, key, content):
+        """Post one message with the given content (for example inside a thread); answers its event ID. `key`
+        makes a repeat harmless, as in `post`."""
+        answer = self.call('PUT', self._room(room_id, '/send/m.room.message/' + urllib.parse.quote(key, safe='')),
+                           content)
+        return answer.get('event_id') if isinstance(answer, dict) else None
+
+    def creator(self, room_id):
+        """Who made the room (the sender of its first entry), whatever the room version keeps in that entry."""
+        for event in self.call('GET', self._room(room_id, '/state')):
+            if isinstance(event, dict) and event.get('type') == 'm.room.create':
+                return event.get('sender') or (event.get('content') or {}).get('creator')
+        return None
+
+    def position(self, room_id):
+        """A mark for "now" in the room's history: messages after it are read with `messages`."""
+        answer = self.call('GET', self._room(room_id, '/messages?dir=b&limit=1'))
+        return answer.get('start') if isinstance(answer, dict) else None
+
+    def messages(self, room_id, since, limit=100):
+        """The room's messages after the mark `since`, oldest first: (events, the next mark). The next mark is
+        `since` again when there is nothing new."""
+        query = urllib.parse.urlencode({'dir': 'f', 'from': since, 'limit': int(limit),
+                                        'filter': json.dumps({'types': ['m.room.message']}, separators=(',', ':'))})
+        answer = self.call('GET', self._room(room_id, '/messages?' + query))
+        if not isinstance(answer, dict):
+            return [], since
+        return [e for e in answer.get('chunk') or [] if isinstance(e, dict)], answer.get('end') or since

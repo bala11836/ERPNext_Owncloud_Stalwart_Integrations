@@ -80,10 +80,19 @@ class PhoneLock(context: Context) {
         }
     }
 
+    /**
+     * With [loss]: a sign-in key the sign-in service had taken went with the lock's key, so an administrator has to
+     * remove it there before a new one. False when no sign-in key was enrolled yet (the lock's key is made first).
+     */
+    val lostEnrolled: Boolean get() = prefs.getBoolean(LOST_ENROLLED, false)
+
     /** The person has read why the key is gone and asks for a new one. */
-    fun forgetLoss() = prefs.edit(commit = true) { remove(LOSS) }
+    fun forgetLoss() = prefs.edit(commit = true) { remove(LOSS); remove(LOST_ENROLLED) }
 
     private fun erase(why: KeyLoss) {
+        // Noted before anything goes, so a stop half-way (the erase then runs again) still knows it; never taken back by a later look.
+        val enrolled = lostEnrolled || SignupStore(app).enrolled
+        if (enrolled) prefs.edit(commit = true) { putBoolean(LOST_ENROLLED, true) }
         runCatching { store().deleteEntry(ALIAS) }
         Safe.wipe(app) // what the lost key protected can never be opened again
         Session.lock() // also when the key went while the app was open
@@ -93,7 +102,7 @@ class PhoneLock(context: Context) {
         // in between would leave "Sign in with fingerprint" for a key that is gone, with no way on (second review, K1).
         SignupStore(app).forgetKey()
         val first = loss ?: why // a later look at the empty store must not replace the real reason
-        prefs.edit(commit = true) { clear(); putString(LOSS, first.name) }
+        prefs.edit(commit = true) { clear(); putString(LOSS, first.name); if (enrolled) putBoolean(LOST_ENROLLED, true) }
         // After the key is marked gone, so a signal arriving now is refused: no alert stays behind for a key that is gone.
         AlertCenter.clear(app)
     }
@@ -108,6 +117,9 @@ class PhoneLock(context: Context) {
         Safe.wipe(app)
         Session.lock()
         com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
+        // The sign-up's word that a key is enrolled goes before the key itself (as in erase): a stop of the app in
+        // between never leaves "Sign in with fingerprint" for a key that is gone (second review, SF1).
+        SignupStore(app).forgetKey()
         AppKey.forget(app) // and the app's own sign-in key (P82)
         prefs.edit(commit = true) { clear() }
         AlertCenter.clear(app)
@@ -322,6 +334,7 @@ class PhoneLock(context: Context) {
         const val WRAPPED = "wrapped"
         const val MISSES = "misses"
         const val LOSS = "loss"
+        private const val LOST_ENROLLED = "loss-enrolled"
     }
 }
 

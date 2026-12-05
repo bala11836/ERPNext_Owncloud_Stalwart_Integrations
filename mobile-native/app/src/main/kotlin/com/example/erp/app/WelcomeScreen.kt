@@ -112,6 +112,8 @@ data class WelcomeFacts(
     val checking: Boolean = false,
     /** Sign in: the signed-in user ID this phone's data belongs to, compared with [keyFor]; [account] may be the name. */
     val user: String = "",
+    /** Your key is gone: a sign-in key the sign-in service had taken went with it (`PhoneLock.lostEnrolled`). */
+    val oldKey: Boolean = false,
 )
 
 /**
@@ -134,7 +136,7 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
         Welcome.MakeAppKey -> MakeAppKey(facts, actions, openHelp)
         Welcome.MakeKey -> MakeKey(facts, actions, openHelp)
         Welcome.Unlock -> Unlock(facts, actions, openHelp)
-        is Welcome.KeyGone -> KeyGone(welcome, actions, openHelp)
+        is Welcome.KeyGone -> KeyGone(welcome, facts, actions, openHelp)
         // The sign-in's own screens carry no "How it works": that page is about getting a key.
         is Welcome.NeedsSignIn -> NeedsSignIn(welcome, facts, actions)
         Welcome.Working -> Working(facts.checking)
@@ -153,6 +155,8 @@ private fun KeyMark(modifier: Modifier = Modifier) {
 @Composable
 private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actions: WelcomeActions) {
     var confirm by rememberSaveable { mutableStateOf(false) }
+    // The offer went: the question is closed for good, so it cannot open by itself when an offer comes again.
+    LaunchedEffect(facts.newKey) { if (!facts.newKey) confirm = false }
     Page(
         content = {
             TopBar()
@@ -184,9 +188,12 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
     )
 }
 
-/** The words of the one question before an enrolled key is given up (second review, B1). */
+/**
+ * The words of the one question before an enrolled key is given up (second review, B1). True also beside the service's
+ * "no key" refusal, which says the account has none: the question does not claim the account still holds the old key.
+ */
 const val NEW_KEY_QUESTION = "Ask for a new key? The key on this phone is given up and cannot be brought back. " +
-    "An administrator must remove the old key from your account before a new one can be made. Until then you cannot sign in on this phone."
+    "If your account still has the old key, an administrator must remove it before a new one can be made. Until then you cannot sign in on this phone."
 
 /** The one question before "Ask for a new key": Cancel, Back or a tap beside it change nothing (as [SignOutDialog]). */
 @Composable
@@ -464,15 +471,19 @@ private fun Unlock(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> U
     )
 }
 
+const val KEY_GONE_LEAD = "What you already sent is safe on the server. To use the app on this phone again, ask for a new key."
+const val KEY_GONE_OLD_KEY = "An administrator has to remove the old key from your account before this phone can get a new one."
+
 @Composable
-private fun KeyGone(gone: Welcome.KeyGone, actions: WelcomeActions, onHelp: () -> Unit) {
+private fun KeyGone(gone: Welcome.KeyGone, facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
     Page(
         content = {
             TopBar(onHelp = onHelp)
             Eyebrow("This phone")
             Title("Your key is gone")
             Notice(StatusKind.BAD, gone.why.sentence)
-            Lead("What you already sent is safe on the server. To use the app on this phone again, ask for a new key. An administrator has to remove the old key from your account before this phone can get a new one.")
+            // The administrator's part only when a sign-in key was enrolled: before that the account holds no key to remove.
+            Lead(KEY_GONE_LEAD + if (facts.oldKey) " $KEY_GONE_OLD_KEY" else "")
         },
         buttons = { MainButton("Ask for a new key", actions.requestAgain, forward = true) },
     )

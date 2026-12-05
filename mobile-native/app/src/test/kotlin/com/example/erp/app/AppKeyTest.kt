@@ -259,7 +259,7 @@ class AppKeyTest {
         // The route reports the server took it: only now the old key goes.
         assertTrue(key.confirmed(second.credentialId))
         assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(second.credentialId)), chip.keys.keys)
-        assertEquals(KeyOutcome.Gone, signIn(get(first.credentialId)))
+        assertEquals("the old key is gone; the new one is not named, and stays", KeyOutcome.NotNamed, signIn(get(first.credentialId)))
         assertArrayEquals(second.credentialId, (signIn(get()) as KeyOutcome.Done).value.credentialId)
         assertTrue("an unknown key is not confirmed", !key.confirmed(ByteArray(16) { 9 }))
     }
@@ -281,9 +281,37 @@ class AppKeyTest {
     @Test
     fun pk19NoKeyHereMeansGoneWithoutAFingerprint() {
         assertEquals(KeyOutcome.Gone, signIn(get()))
-        make()
-        assertEquals("not one the server names", KeyOutcome.Gone, signIn(get(ByteArray(16) { 9 })))
-        assertEquals("only the making asked", 1, asked)
+        assertEquals("no key here, whatever the server names", KeyOutcome.Gone, signIn(get(ByteArray(16) { 9 })))
+        assertEquals(0, asked)
+    }
+
+    /** SF3: the server naming other keys is not a lost key: nothing is signed and the key and its record stay. */
+    @Test
+    fun pk19AKeyTheServerDidNotNameIsNotGoneAndIsKept() {
+        val made = registered()
+        val before = asked
+        assertEquals(KeyOutcome.NotNamed, signIn(get(ByteArray(16) { 9 })))
+        assertEquals("no fingerprint asked", before, asked)
+        assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(made.credentialId)), chip.keys.keys)
+        assertEquals(setOf(WebAuthn.b64url(made.credentialId)), records().keys)
+        assertArrayEquals("and it signs when it is named", made.credentialId, (signIn(get(made.credentialId)) as KeyOutcome.Done).value.credentialId)
+    }
+
+    /** A count file that could not be read this time is left alone: no key's count is started or removed over it. */
+    @Test
+    fun pk34ACountFileThatCannotBeReadIsNotWrittenOver() {
+        val file = java.io.File(app.noBackupFilesDir, AppKey.COUNTERS)
+        val counters = Counters(file)
+        assertTrue(counters.start("a") && counters.put("a", 5))
+        val kept = file.readText()
+        // Reading fails: a folder stands where the file was.
+        assertTrue(file.delete() && file.mkdir())
+        assertFalse(counters.start("b"))
+        assertFalse(counters.remove("a"))
+        assertTrue("nothing was written in its place", file.isDirectory && !java.io.File(app.noBackupFilesDir, AppKey.COUNTERS + ".new").exists())
+        assertTrue(file.delete())
+        file.writeText(kept)
+        assertEquals(mapOf("a" to 5L), counters.read())
     }
 
     @Test
@@ -329,7 +357,8 @@ class AppKeyTest {
         // The route's word that the server accepted B: only now A goes.
         assertTrue(key.confirmed(b.credentialId))
         assertEquals(setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
-        assertEquals(KeyOutcome.Gone, signIn(get(a.credentialId)))
+        assertEquals(KeyOutcome.NotNamed, signIn(get(a.credentialId)))
+        assertEquals("B is kept", setOf(AppKey.PREFIX + WebAuthn.b64url(b.credentialId)), chip.keys.keys)
     }
 
     @Test

@@ -186,6 +186,20 @@ class CockpitCardsTest {
         assertTrue(opened.isEmpty())
     }
 
+    /** N19: a Presence Incident card leads to the Away-day incidents tool when the person has it; no browser opens. */
+    @Test
+    fun anIncidentCardOpensTheAwayDayIncidentsTool() {
+        list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Incidents open", "Presence Incident", "Open")}]", "skipped" to "[]"))
+        figures["Incidents open"] = Reply.Answer(200, fields = mapOf("value" to "3"))
+        val led = CopyOnWriteArrayList<com.example.erp.core.Lead>()
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(com.example.erp.core.Lead.PRESENCE), onLead = { led += it }) } }
+        shown("Incidents open. Opens Away-day incidents.")
+        absent(WEB_FOR_NOW)
+        compose.onNode(hasText("3") and hasClickAction()).performClick()
+        assertEquals(listOf(com.example.erp.core.Lead.PRESENCE), led.toList())
+        assertTrue(opened.isEmpty())
+    }
+
     /** Without Inbox (the person has no such place), the same card keeps the web. */
     @Test
     fun anAttendanceCountWithoutInboxKeepsTheWeb() {

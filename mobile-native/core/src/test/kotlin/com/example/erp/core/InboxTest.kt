@@ -163,6 +163,13 @@ class ApprovalsTest {
     }
 
     @Test
+    fun w5_theAppsOwnPlaceForADocumentType() {
+        assertEquals(Lead.PRESENCE, Approvals.lead(Approvals.PRESENCE))
+        assertEquals(Lead.INBOX, Approvals.lead(Approvals.ATTENDANCE))
+        for (type in listOf(Approvals.EXCEPTION, "Payment Entry", "Leave Application", "Team Task", "Presence incident", null)) assertNull(type, Approvals.lead(type))
+    }
+
+    @Test
     fun w4_anAlertsMarkFindsItsRowOrNothing() {
         val list = listOf(item(), item().copy(mark = mark2, name = "FAE-2"))
         assertEquals("FAE-2", Approvals.find(list, mark2)?.name)

@@ -329,7 +329,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
   person (ERPNext's permissions count it), money with ₹ and the Indian grouping, nothing kept. Every card opens its
   list on the web ("Open this on the web for now."); a figure that cannot be read says so on its card only; a call
-  into `frappe.client` is never made. A real build has Cockpit only while someone is signed in.
+  into `frappe.client` is never made. A real build has Cockpit only while someone is signed in. One rule
+  (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
+  Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool (never the web, no browser).
+- **Away-day incidents** (`core` `Presence`, `app` `PresenceScreen.kt`; P173): each row and its page show the
+  person's name (`employee_name`) and the site's label (`site_label`) when the server sends them, else the Employee
+  ID and the site. A decision's reason needs five visible characters (spaces, zero-width and control characters do
+  not count), else "Give a reason of at least five letters or numbers."; the server's `reason_needed` says the same.
 
 - **Inbox** (`core` `Inbox`, `app` `InboxScreen.kt`): what waits for the person's decision, what they decided, and
   where what they sent is now (three views). Waiting: what was rejected back to me first, then what is due today,

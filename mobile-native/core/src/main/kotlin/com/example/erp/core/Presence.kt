@@ -17,8 +17,10 @@ import java.time.LocalDate
  * |     |                 | read; an unknown state word allows nothing           | that is no date, no list: unreadable (null)         |
  * | PI2 | who may decide  | anyone the server lists it to, except the person     | the person it concerns: no decision at all          |
  * | PI3 | which decision  | Open: Suspend or Clear; Suspended: Lift              | Cleared, Lifted, unknown: none                      |
- * | PI4 | the reason      | 5 to 1,000 characters after trimming, counted as the | 4 characters, 1,001, only spaces: not sent          |
- * |     |                 | server counts them (an emoji is one)                 |                                                     |
+ * | PI4 | the reason      | 5 visible characters (N19: spaces, zero-width and     | 4 visible ("a b c" is 3, "ab​cd" is 4), 1,001, |
+ * |     |                 | control characters do not count) to 1,000 after      | only spaces: not sent; the server's `reason_needed` |
+ * |     |                 | trimming, counted as the server counts them (an      | says the same sentence                              |
+ * |     |                 | emoji is one)                                        |                                                     |
  * | PI5 | what is sent    | name, decision, reason (trimmed), version, request_id| a decision the state does not allow: nothing        |
  * | PI6 | refusals        | each code of API.md its plain sentence               | an unknown code: the server's own words, or a fixed |
  * |     |                 |                                                      | sentence                                            |
@@ -118,11 +120,17 @@ object Presence {
         else -> emptyList()
     }
 
+    /** PI4: the one sentence for too short a reason, typed or refused by the server (`reason_needed`). */
+    const val REASON_SHORT = "Give a reason of at least five letters or numbers."
+
+    /** PI4: how many visible characters [text] has: spaces, line breaks, zero-width and control characters do not count. */
+    fun visible(text: String): Int = text.codePoints().filter { !Character.isWhitespace(it) && !Character.isSpaceChar(it) && Character.getType(it).let { t -> t != Character.CONTROL.toInt() && t != Character.FORMAT.toInt() } }.count().toInt()
+
     /** PI4: why the reason cannot go, or null. */
-    fun reasonProblem(reason: String): String? = reason.trim().let { it.codePointCount(0, it.length) }.let {
+    fun reasonProblem(reason: String): String? = reason.trim().let {
         when {
-            it < REASON_MIN -> "Give the reason in at least $REASON_MIN characters."
-            it > REASON_MAX -> "At most 1,000 characters."
+            visible(it) < REASON_MIN -> REASON_SHORT
+            it.codePointCount(0, it.length) > REASON_MAX -> "At most 1,000 characters."
             else -> null
         }
     }
@@ -146,7 +154,7 @@ object Presence {
     /** PI6: the plain sentence for a refusal's code. */
     fun refusal(code: String?): String? = when (code) {
         "decision_invalid" -> "Choose Suspend, Clear or Lift."
-        "reason_needed" -> "Give the reason in 5 to 1,000 characters."
+        "reason_needed" -> REASON_SHORT
         "not_found" -> "This incident is no longer there. Refresh the list."
         "not_allowed" -> "Only HR or the admin decides this, and never the person it concerns."
         "changed" -> "This incident changed after you opened it. Refresh before deciding."

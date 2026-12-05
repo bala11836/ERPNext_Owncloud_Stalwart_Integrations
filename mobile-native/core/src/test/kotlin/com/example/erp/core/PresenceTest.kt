@@ -65,6 +65,18 @@ class PresenceTest {
         assertNotNull(Presence.reasonProblem("Fine"))
         assertNotNull(Presence.reasonProblem("   ok   "))
         assertNotNull(Presence.reasonProblem("x".repeat(1001)))
+        // N19: five VISIBLE characters: spaces, zero-width and control characters do not count; the one sentence, typed or refused.
+        assertEquals(3, Presence.visible("a b c"))
+        assertEquals(0, Presence.visible("     "))
+        assertEquals(4, Presence.visible("ab​cd"))
+        assertEquals(5, Presence.visible("abcde"))
+        assertEquals(4, Presence.visible("ab\u0007c\td\n"))
+        assertNull(Presence.reasonProblem("abcde"))
+        assertEquals(Presence.REASON_SHORT, Presence.reasonProblem("a b c d"))
+        assertEquals(Presence.REASON_SHORT, Presence.reasonProblem("ab​cd​​"))
+        assertEquals(Presence.REASON_SHORT, Presence.reasonProblem("​".repeat(10)))
+        assertEquals("Give a reason of at least five letters or numbers.", Presence.REASON_SHORT)
+        assertEquals(Presence.REASON_SHORT, Presence.refusal("reason_needed"))
         // Counted as the server counts: an emoji (two chars here) is one character, and is never cut in half.
         val emoji = "\uD83D\uDE00"
         assertNotNull(Presence.reasonProblem(emoji.repeat(4)))

@@ -1430,8 +1430,9 @@ re-checked on the test site from main before that release, and again for the fin
 - **What and why:** a thin client has no disk, so a download would be lost at the next start. Our Drive page script
   (`integrations/drive/workspace.js`, `saveDownload`) accepts a file from the Desk and saves it in the person's own
   Personal space, folder `Downloads`, with the person's own sign-in token (never overwriting: a taken name gets
-  " (2)", " (3)"). It uses Graph `/graph/v1.0/me/drive` for the space id and WebDAV `MKCOL` and `PUT` with
-  `If-None-Match: *` under `/dav/spaces/<id>/Downloads/`.
+  " (2)", " (3)"). It uses Graph `/graph/v1.0/me/drive` for the space id and WebDAV `MKCOL`, `HEAD` and `PUT` under
+  `/dav/spaces/<id>/Downloads/`. oCIS ignores `If-None-Match: *` (tried on the test site: the second file with the same
+  name overwrote the first), so the name is looked for with `HEAD` first.
 - **Upgrade:** **re-check** on the test site with a made-up person: a file handed over appears in Personal, Downloads;
   a second file of the same name becomes "name (2)"; the page's own token location (`oc_oAuth.user:`) is unchanged.
 - **Tests:** `tests/test_downloads_to_drive.py`.

@@ -37,7 +37,8 @@ class DeskHandsFilesToDrive(unittest.TestCase):
         part = DRIVE[DRIVE.index('async function saveDownload'):]
         part = part[:part.index("addEventListener('message'")]
         self.assertIn('const t=token();if(!t)return done(false,{reason:\'signed-out\'})', part)
-        self.assertIn("'If-None-Match':'*'", part)
+        self.assertIn("method:'HEAD'", part)
+        self.assertLess(part.index("method:'HEAD'"), part.index("method:'PUT'"))
         self.assertIn("/graph/v1.0/me/drive", part)
         self.assertIn("/Downloads", part)
         self.assertIn("e.origin!==DESK||e.source!==window.parent", DRIVE.split("if(d.type==='save-download')")[0][-400:])

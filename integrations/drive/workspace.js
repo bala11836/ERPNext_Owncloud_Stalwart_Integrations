@@ -83,8 +83,9 @@ try{const t=token();if(!t)return done(false,{reason:'signed-out'});const auth={.
 const me=await fetch('/graph/v1.0/me/drive',{headers:auth});if(!me.ok)return done(false,{reason:'no-space'});const space=(await me.json())?.id;if(!space)return done(false,{reason:'no-space'});
 const base='/dav/spaces/'+encodeURIComponent(space)+'/Downloads';const made=await fetch(base,{method:'MKCOL',headers:auth});if(![201,405].includes(made.status))return done(false,{reason:'no-folder'});
 const dot=name.lastIndexOf('.'),stem=dot>0?name.slice(0,dot):name,ext=dot>0?name.slice(dot):'';
-for(let n=1;n<=20;n++){const tryName=n===1?name:stem+' ('+n+')'+ext;const r=await fetch(base+'/'+encodeURIComponent(tryName),{method:'PUT',headers:{...auth,'If-None-Match':'*'},body:d.buffer});
-if(r.ok)return done(true,{name:tryName});if(r.status!==412&&r.status!==409)return done(false,{reason:'upload-'+r.status});}
+for(let n=1;n<=20;n++){const tryName=n===1?name:stem+' ('+n+')'+ext,url=base+'/'+encodeURIComponent(tryName);/* oCIS ignores If-None-Match, so a taken name is looked for first */
+if((await fetch(url,{method:'HEAD',headers:auth})).status===200)continue;const r=await fetch(url,{method:'PUT',headers:auth,body:d.buffer});
+if(r.ok)return done(true,{name:tryName});return done(false,{reason:'upload-'+r.status});}
 return done(false,{reason:'names-taken'});}catch(_){return done(false,{reason:'error'});}}
 addEventListener('message',e=>{if(e.origin!==DESK||e.source!==window.parent||e.data?.source!=='cloud-desk')return;const d=e.data;if(d.type==='save-download')void saveDownload(d);else if(d.type==='find'&&typeof d.text==='string')find(d.text,d.round);else if(d.type==='search'&&typeof d.text==='string')void search(d.text,d.round);else if(d.type==='notifications?')void notifications();else if(d.type==='open'&&typeof d.path==='string'&&/^\/(?!\/)[^\s\\]*$/.test(d.path))go(d.path);else if(d.type==='look'){if([0.9,1,1.15].includes(d.font))document.documentElement.style.zoom=String(d.font);mode(d.theme);}});
 /* The Desk's mode (light, dark, automatic). Drive reads its theme when it starts, so the page is loaded again,

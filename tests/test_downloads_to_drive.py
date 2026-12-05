@@ -1,4 +1,7 @@
 import re
+import shutil
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -47,6 +50,30 @@ class DeskHandsFilesToDrive(unittest.TestCase):
         part = DRIVE[DRIVE.index('async function saveDownload'):]
         self.assertIn(r".replace(/^\.+/,'')", part)
         self.assertRegex(part, r"replace\(/\[\\/\u0000-\u001f\]/g,'_'\)")
+
+
+class WholeDeskScript(unittest.TestCase):
+    """The block must sit inside the Desk script's function (it uses frameFor, manifest and frames): the whole script
+    has to parse. An earlier version put the block after the function's closing brace and the page script did not run."""
+
+    def script(self):
+        match = re.search(r'<script>\{% raw %\}(.*?)\{% endraw %\}</script>', DESK, re.S)
+        self.assertIsNotNone(match)
+        return match.group(1)
+
+    def test_the_block_is_inside_the_function_that_ends_the_script(self):
+        script = self.script()
+        self.assertTrue(script.rstrip().endswith('})();'))
+        self.assertLess(script.index('/* P190: downloads on a thin client.'), script.rindex('})();'))
+        self.assertNotIn('}/* P190:', script)
+
+    @unittest.skipUnless(shutil.which('node'), 'needs node')
+    def test_the_whole_script_parses(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'desk.js'
+            path.write_text(self.script(), encoding='utf-8')
+            done = subprocess.run(['node', '--check', str(path)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr[:400])
 
 
 if __name__ == '__main__':

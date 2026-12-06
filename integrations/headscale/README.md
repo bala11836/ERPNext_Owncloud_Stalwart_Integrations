@@ -31,7 +31,7 @@ the sign-in service (authentik) client for the optional sign-in section.
 | `HEADSCALE_CONFIG`, `HEADSCALE_POLICY` | environment | `./config.yaml`, `./policy.hujson` | file paths |
 | `server_url`, `base_domain` | config | from the profile | an HTTPS address; a name different from the server's |
 | `prefixes.v4` | config | `100.100.0.0/16` | a range inside 100.64.0.0/10 that the company's existing private network does not use |
-| `ephemeral_node_inactivity_timeout` | config | 30m | a removed phone's node is deleted after this idle time |
+| `node.ephemeral.inactivity_timeout` | config | 30m | a removed phone's node is deleted after this idle time |
 
 ## Reuse
 
@@ -57,6 +57,13 @@ the sign-in service (authentik) client for the optional sign-in section.
 digest, that the one published port is bound to a required single address, that the template holds no secret, and that
 the policy denies by default and lets phones reach only the servers' web port. The behaviour of the running server
 (health, a node joining, the policy applied) is tried on the test VM, not by this test.
+
+**Tried on the test VM, 6 December 2026** (image `v0.29.8`, Tailscale clients `v1.104.4` in userspace containers):
+`configtest` and `policy check` pass; the health address answers on the one bound address and not on the loopback; a
+phone-tagged and a thin-client-tagged node each joined with a single-use, ephemeral, 10-minute tagged key, got an
+address in `100.100.0.0/16`, and the phone could not reach the thin client ("no matching peer"); the test nodes were
+removed afterwards. **Not tried:** sign-in through authentik, a public HTTPS name, a phone outside the private
+network, the apps' embedded nodes, a restart of the server with nodes joined.
 
 ## Licenses
 

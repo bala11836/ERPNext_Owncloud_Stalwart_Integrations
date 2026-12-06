@@ -39,6 +39,7 @@ import com.example.erp.core.Said
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
 import com.example.erp.core.TeamSite
+import com.example.erp.core.ThenStep
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.Verdict
@@ -300,7 +301,7 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, changed = changed)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, onCheckIn = onCheckIn, onSignOut = onSignOut)
         return
     }
     InboxPage {
@@ -356,6 +357,8 @@ private fun ItemView(
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** PP3: drawn above the decisions once the item has loaded. */
     above: @Composable () -> Unit = {},
+    /** A11 (N26): after `no_check_in`, My attendance; after `away_today` or `key_suspended`, signing out. */
+    onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above)
@@ -370,9 +373,14 @@ private fun ItemView(
     val busy = asking || sending
     var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
     var flagging by remember(item.mark) { mutableStateOf(false) }
+    // N26: the server asked a reason for this rejection: the field shows, and the rejection goes again with it.
+    var rejecting by remember(item.mark) { mutableStateOf<Verdict?>(null) }
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
+    // A11 (N26): the one way on after a refusal, as the approval pages offer it (OtherApprovals.next).
+    var step by remember(item.mark) { mutableStateOf<ThenStep?>(null) }
+    var confirm by remember(item.mark) { mutableStateOf(false) }
     // Whether this view is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(item.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
     DisposableEffect(item.mark) { onDispose { shown.set(false) } }
@@ -393,10 +401,12 @@ private fun ItemView(
     fun decide(verdict: Verdict) {
         val entry = page ?: return
         if (busy || !Approvals.decidable(entry)) return
-        Approvals.remarkProblem(verdict, remark)?.let { trouble = it; return }
+        val reasonAsked = rejecting == verdict
+        Approvals.remarkProblem(verdict, remark, reasonAsked)?.let { trouble = it; return }
         trouble = null
         asking = true
-        val words = remark
+        // A remark goes only with a flag, or with a rejection the server asked a reason for.
+        val words = if (verdict == Verdict.FLAG || reasonAsked) remark else ""
         sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true)) { signed, why ->
             // The view went while the question was open: nothing is sent.
             if (!shown.get()) return@sign
@@ -414,7 +424,14 @@ private fun ItemView(
                     val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
                     val answer = Approvals.said(verdict, result, code)
                     if (!answer.keepId) InboxIds.forget(key)
-                    said = verdict to answer
+                    // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
+                    if (answer.reason) {
+                        rejecting = verdict
+                        trouble = answer.sentence
+                    } else {
+                        step = OtherApprovals.next(code).takeIf { !answer.done }
+                        said = verdict to answer
+                    }
                     // H4: no longer waiting for this person: the list is read again, and only "Back to the list" stays.
                     if (answer.done || answer.reread) onDecided()
                 } finally {
@@ -426,6 +443,7 @@ private fun ItemView(
 
     // A tap no browser took says so ([NO_BROWSER]), never nothing.
     val web: (@Composable () -> Unit)? = onOpenItem?.takeIf { item.doctype != Approvals.PRESENCE && item.doctype != Approvals.NUMBER_CHECK }?.let { open -> { OpenWebButton({ open(item) }, "Open it on the web") } }
+    if (confirm && onSignOut != null) SignOutDialog(onSignOut = { confirm = false; onSignOut() }, onCancel = { confirm = false })
     InboxPage {
         TopBar(onBack = back)
         Text(Approvals.heading(item), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -436,8 +454,14 @@ private fun ItemView(
             answer != null -> {
                 val (verdict, words) = answer
                 if (words.done) Notice(StatusKind.OK, words.sentence) else RefusalNotice(words.sentence)
+                when (step) {
+                    ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
+                    ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
+                    null -> Unit
+                }
                 if (words.keepId) MainButton("Try again", { said = null; decide(verdict) })
-                if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; pageVersion++ })
+                // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
+                if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; trouble = null; pageVersion++ })
                 if (words.web) web?.invoke()
                 OutlineButton("Back to the list", back)
             }
@@ -461,6 +485,7 @@ private fun ItemView(
                 above()
                 val choices = Approvals.choices(item, entry)
                 val why = Approvals.notHere(item, entry)
+                val asked = rejecting
                 when {
                     // The decision is on its way: no button, and the line says why Back waits.
                     sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
@@ -479,6 +504,14 @@ private fun ItemView(
                         trouble?.let { Notice(StatusKind.WARN, it) }
                         MainButton("Flag with your fingerprint", { decide(Verdict.FLAG) })
                         OutlineButton("Do not flag", { flagging = false; trouble = null })
+                    }
+                    // Only after "I have looked", and only for a decision the server still offers here.
+                    asked != null && seen && asked in choices -> {
+                        Text("Why do you reject it? The reason is sent with the rejection.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                        ReasonField(remark, { remark = it.take(Attendance.MAX_REMARKS + 1) }, "Your reason (needed)")
+                        trouble?.let { Notice(StatusKind.WARN, it) }
+                        OutlineButton("Reject with your fingerprint", { decide(asked) }, danger = true)
+                        OutlineButton("Do not reject", { rejecting = null; trouble = null })
                     }
                     else -> {
                         trouble?.let { Notice(StatusKind.WARN, it) }

@@ -249,15 +249,21 @@ class ApprovalsTest {
     fun f2_theFieldsSentAndARemarkOnlyWithAFlag() {
         assertEquals(
             mapOf("name" to "FAE-1", "decision" to "Reject", "request_id" to "req-0000000000000001", "revision" to "3"),
-            Approvals.args(Verdict.REJECT, page, "ignored", "req-0000000000000001"),
+            Approvals.args(Verdict.REJECT, page, "", "req-0000000000000001"),
         )
         assertEquals("Flag", Approvals.args(Verdict.FLAG, page, "  Not on site  ", "r")["decision"])
         assertEquals("Not on site", Approvals.args(Verdict.FLAG, page, "  Not on site  ", "r")["remarks"])
         assertFalse("revision" in Approvals.args(Verdict.VERIFY, page.copy(revision = null), "", "r"))
         assertEquals(Approvals.REVIEW, Verdict.APPROVE.method)
         assertEquals(Approvals.VERIFY, Verdict.FLAG.method)
+        // N26: a rejection's reason goes in `remarks` (the page passes "" when none was asked).
+        assertEquals("Not on site", Approvals.args(Verdict.REJECT, page, " Not on site ", "r")["remarks"])
+        assertEquals("Not on site", Approvals.args(Verdict.HR_REJECT, page, "Not on site", "r")["remarks"])
+        assertFalse("remarks" in Approvals.args(Verdict.APPROVE, page, "ignored", "r"))
+        assertFalse("remarks" in Approvals.args(Verdict.REJECT, page, "  ", "r"))
         // One request per entry, version, decision and remark: a retry of the same is the same request.
-        assertEquals(Approvals.idKey(Verdict.REJECT, page, "a"), Approvals.idKey(Verdict.REJECT, page, "b"))
+        assertEquals(Approvals.idKey(Verdict.APPROVE, page, "a"), Approvals.idKey(Verdict.APPROVE, page, "b"))
+        assertTrue(Approvals.idKey(Verdict.REJECT, page, "a") != Approvals.idKey(Verdict.REJECT, page, "b"))
         assertTrue(Approvals.idKey(Verdict.FLAG, page, "a") != Approvals.idKey(Verdict.FLAG, page, "b"))
         assertTrue(Approvals.idKey(Verdict.APPROVE, page, "") != Approvals.idKey(Verdict.REJECT, page, ""))
         assertTrue(Approvals.idKey(Verdict.APPROVE, page, "") != Approvals.idKey(Verdict.APPROVE, page.copy(revision = 4), ""))
@@ -270,6 +276,18 @@ class ApprovalsTest {
         assertNull(Approvals.remarkProblem(Verdict.FLAG, "x".repeat(2000)))
         assertNull(Approvals.remarkProblem(Verdict.VERIFY, ""))
         assertNull(Approvals.remarkProblem(Verdict.REJECT, ""))
+    }
+
+    @Test
+    fun f4_n26_aReasonAskedForARejectionNeedsFiveVisibleCharacters() {
+        for (v in listOf(Verdict.REJECT, Verdict.HR_REJECT)) {
+            assertEquals(Presence.REASON_SHORT, Approvals.remarkProblem(v, " a b\u200Bc d ", reasonAsked = true))
+            assertNull(Approvals.remarkProblem(v, "abcde", reasonAsked = true))
+            assertEquals("At most 2,000 characters.", Approvals.remarkProblem(v, "x".repeat(2001), reasonAsked = true))
+            assertNull(Approvals.remarkProblem(v, "", reasonAsked = false))
+        }
+        assertNull(Approvals.remarkProblem(Verdict.APPROVE, "", reasonAsked = true))
+        assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Reason: Not on site", Approvals.question(Verdict.REJECT, page, remark = "Not on site"))
     }
 
     @Test
@@ -304,8 +322,9 @@ class ApprovalsTest {
         assertEquals("You may not decide this one. Nothing was decided.", Approvals.said(Verdict.APPROVE, result(Outcome.NOT_ALLOWED), null).sentence)
         assertEquals("You may not decide this one. Nothing was decided.", Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "not_allowed").sentence)
         assertEquals("Write what is wrong. A flag needs a remark.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "reason_needed").sentence)
-        // A server from before #218 asks a reason for a rejection: the app has no field for it (P155), the web has.
-        assertEquals(Said("The server asks for a reason. Decide this one on the web for now.", done = false, web = true), Approvals.said(Verdict.REJECT, result(Outcome.REFUSED), "reason_needed"))
+        // A6 (N26): a server that asks a reason for a rejection: it is typed in the app, never the web.
+        for (v in listOf(Verdict.REJECT, Verdict.HR_REJECT))
+            assertEquals(Said("The server asks for a reason. Write it below, then reject again.", done = false, reason = true), Approvals.said(v, result(Outcome.REFUSED), "reason_needed"))
         assertEquals("The remark is too long: at most 2,000 characters.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "remarks_too_long").sentence)
         for (code in listOf("return_off", "decision_unknown")) assertEquals("The server does not take this decision. Nothing was decided. Update the app.", Approvals.said(Verdict.VERIFY, result(Outcome.REFUSED), code).sentence)
         val used = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "request_id_used")
@@ -313,6 +332,17 @@ class ApprovalsTest {
         assertFalse(used.keepId)
         // Any other rule: the server's own readable sentence, and the ID is spent.
         assertEquals(Said("Already approved.", done = false), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "Already approved."), "refused"))
+    }
+
+    @Test
+    fun a11_n26_theKeyPhoneAndPresenceRefusalsSayTheApprovalPagesSentences() {
+        val expected = mapOf(
+            "phone_only" to OtherApprovals.PHONE_ONLY, "sent_to_phone" to OtherApprovals.PHONE_ONLY, "no_check_in" to OtherApprovals.CHECK_IN_FIRST,
+            "away_today" to OtherApprovals.AWAY_TODAY, "key_suspended" to OtherApprovals.KEY_SUSPENDED,
+        )
+        for ((code, sentence) in expected) for (v in Verdict.entries) for (outcome in listOf(Outcome.REFUSED, Outcome.NOT_ALLOWED)) {
+            assertEquals("$code $v", Said(sentence, done = false), Approvals.said(v, result(outcome), code))
+        }
     }
 
     @Test
@@ -454,5 +484,22 @@ class ApprovalsTest {
         assertFalse(Approvals.changedSince(sent, sent.version))
         assertFalse(Approvals.changedSince(sent, null))
         assertEquals("This item changed; review it again.", Approvals.CHANGED_SINCE)
+    }
+
+    @Test
+    fun pp3_u1a_aPressedVersionThatDiffersIsSaidAlsoAtTheFirstLook() {
+        fun one(vararg more: Pair<String, Any?>) = Approvals.phonePending(mapOf("items" to listOf(pending(mark1, *more))))!!.single()
+        val pressed = one("pressed_version" to "2026-12-05 09:00:00.000001")
+        assertEquals("2026-12-05 09:00:00.000001", pressed.pressedVersion)
+        assertTrue("first look", Approvals.changedSince(pressed, null))
+        assertTrue(Approvals.changedSince(pressed, pressed.version))
+        // The same as `version`, null or absent: nothing from this field; the app's own check stays.
+        for (same in listOf(one("pressed_version" to "2026-12-05 10:00:00.000001"), one("pressed_version" to null), one())) {
+            assertFalse(Approvals.changedSince(same, null))
+            assertFalse(Approvals.changedSince(same, same.version))
+            assertTrue(Approvals.changedSince(same, "2026-12-04 09:00:00.000001"))
+        }
+        // Not text, or blank: the row is damaged and the list unreadable, never shorter (fail closed).
+        for (bad in listOf(1, true, listOf("x"), " ", "")) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), pending(mark1, "pressed_version" to bad)))))
     }
 }

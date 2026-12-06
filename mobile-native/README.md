@@ -96,7 +96,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The Welcome screens** (`core` `Welcome`, `Signup`, `app` `WelcomeScreen.kt`, `SignUp.kt`): the app's first screen is
   decided by a rule, never by the person (`signedOut`, path table W1-W6): an invitation in memory makes the key, an
   enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, sir's API.md 06100d2):** "Request
-  access" (work mail, mobile, first name and optional surname as on the ID, a face photo from the in-app camera,
+  access" (work mail, mobile, first name and optional surname as on the ID, in English letters only: A to Z first,
+  then A to Z, spaces and . ' -, up to 60, with the hint "As on your identity document, in English letters." under
+  each name field; N20, sir's round 7; the server's `name_invalid` says the same; a face photo from the in-app camera,
   the SOP's confirmation text confirmed with the fingerprint, `confirmation_version` "1"), sent once per request ID
   to `phone_app.mobile_signup.request` without a token; then the **check code** large ("Show this code to your
   project manager") and `status` asked every 20 s (60 s after no connection) only while that screen is open and in
@@ -431,8 +433,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the same call again). A kind the app does not know opens on the web only. **Every other kind** (tasks, HR's
   attendance exceptions, unknown kinds) shows what is known and "Open it on the web", which opens the item's own page
   (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
-  home page). A server that still
-  asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
+  home page). A server that
+  asks a reason for a rejection (`reason_needed`, `review` or `hr_confirm`) gets it typed in the app (N26, 5 Dec): "The
+  server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in
+  `remarks` and named in the fingerprint question; never the web. `review` and `hr_confirm` are guarded like every
+  approval: `phone_only`, `sent_to_phone`, `no_check_in`, `away_today` and `key_suspended` say the approval pages'
+  own sentences, with their way on (Check in, or Sign out) as there. A reason page or a flag left open is closed by
+  "Look at it again", and "I have looked" is asked again. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
   a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon in
@@ -452,11 +459,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   refusal `sent_to_phone` may carry `phone_request`; the app ignores it. Inbox reads
   `phone_pending` (GET) after `waiting` (the list shows first and is never held by it): the rows it lists then come
   first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row
-  stays). When an item's `version` differs from the version it had when its page last loaded on this phone, "This
+  stays). When an item's `version` differs from the version it had when its page last loaded on this phone, or from
+  its `pressed_version` (the version when the button was pressed on the computer; U1-a, 5 Dec; then also at the first
+  look; null says nothing; anything but text, or a blank text, makes the answer unreadable), "This
   item changed; review it again." is said under the row and on the item's own page above its decisions, by a row's
   tap and by an alert's; a page that did not load is not a version shown (the item is read live; deciding happens
   only on the open item, with the usual calls). A server without the call, or one that says this is not the key
   phone, lists no such rows; an unreadable answer is said under the list, and every row still waits and opens.
+
+- **What the admin gave this app** (`bootstrap` `granted`, contract round 6; `core` `Access.granted`, rows G1-G5):
+  `{module: number_receiver, state}` and `{module: site_boundary, site, site_label, expires_at, expires_in_s}`, read
+  strictly (a damaged list is empty, never granted; a module the app does not know is left out), kept in memory from
+  the server's own answers only (`Account.granted`: every start answer when the app comes to the front, and read again
+  on the alert of a decision or of work while the app is open, off the alert's thread, one reading at a time, and
+  dropped when a start answer came meanwhile), and empty after sign-out. **Nothing shows it yet:** the receiver module and the
+  site-boundary screen come later. The app has no call to the site boundary's `start` yet.
 
 - **Sign out other devices** (the kill switch, owner's P183; `core` `Sessions.kt` with its path table KS1-KS7, `app`
   `SessionsScreen.kt`; under More, "This phone and the app", while someone is signed in): the person's other sign-ins
@@ -551,7 +568,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   normal sound, its own phone switch "Tasks") lead to Tasks; mail to More, Mail; chat to Chat; a real build without
   that place says "Open this on the web for now.". `remove` clears decisions, what came back and work; each reading of
   the Inbox list also takes away the alerts of marks it no longer lists (a lost removal; never one whose alert arrived
-  again while the list was being read), and a removal while the app
+  again while the list was being read, and only decision alerts: the list holds only `decide` records, so a `work`
+  alert that shares a decision's mark stays, N30), and a removal while the app
   is open makes the frame read Inbox's number (and, with Inbox on screen, its list) again, as an arrival and a return
   to the app do, after half a second so a burst is one reading. When such a later reading fails, the list on screen
   stays with a notice that it could not be read again and "Read it again" (the bar shows no number); only a first
@@ -696,7 +714,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (701), Android lint with warnings as errors, the app's screen, connection and sign-in tests (858, one of them skipped) and a
+runs the rules module's unit tests (707), Android lint with warnings as errors, the app's screen, connection and sign-in tests (866, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

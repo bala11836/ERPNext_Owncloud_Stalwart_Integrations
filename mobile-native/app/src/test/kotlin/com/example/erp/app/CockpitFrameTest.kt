@@ -336,8 +336,9 @@ class CockpitFrameTest {
 
     /**
      * The first row as the owner's picture has it: the site and the date in a small line over the title "Cockpit"; at
-     * the right the QR button (the owner wants it seen, 5 Dec: it says that computer sign-in comes in a later build, and
-     * nothing else happens) and the account button with the real person's letters, which opens More.
+     * the right the QR button (the owner wants it seen, 5 Dec: where the route cannot run, as on this test computer
+     * without Bluetooth advertising, it says why and nothing else happens) and the account button with the real
+     * person's letters, which opens More.
      */
     @Test
     fun theFirstRowIsThePicturesAndTheAccountButtonOpensMore() {
@@ -346,16 +347,45 @@ class CockpitFrameTest {
         reach(compose.onNode(hasText("Cockpit") and !isSelectable())).assertIsDisplayed()
         shown("Pretend Site · ${Format.date(today)}")
         absent("Good ")
+        val why = com.example.erp.app.hybrid.HybridRoute.why(org.robolectric.RuntimeEnvironment.getApplication())
+        assertNotNull("the route cannot run on the test computer", why)
         compose.onNodeWithContentDescription("Computer sign-in").performClick()
-        shown(COMPUTER_LATER)
+        shown(why!!)
         place(Place.COCKPIT).assertIsSelected()
         tap("Close")
-        absent(COMPUTER_LATER)
+        absent(why)
         // The letters are a picture of the name: the name itself is what is read out.
         absent("Not yet")
         absent("VD")
         compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
         place(Place.MORE).assertIsSelected()
+    }
+
+    /**
+     * Cleanup 2.74: the QR button opens "Sign in on a computer" where the route is offered, and shows no notice; where it
+     * cannot run it shows only why not (here a tablet's sentence), with Close, and opens nothing.
+     */
+    @Test
+    fun theQrButtonOpensTheRouteWhereItIsOfferedAndSaysWhyNotElsewhere() {
+        var opened = 0
+        var offered by mutableStateOf(true)
+        val tablet = com.example.erp.app.hybrid.ComputerWords.TABLET
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                TodayScreen("Site A", TodayFacts(), LocalDateTime.now(), onOpen = {}, onRefresh = {}, onComputer = if (offered) ({ opened++ }) else null, computerNote = tablet)
+            }
+        }
+        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        assertEquals(1, opened)
+        absent(tablet)
+        absent(COMPUTER_LATER)
+        compose.runOnUiThread { offered = false }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        shown(tablet)
+        assertEquals("nothing opened", 1, opened)
+        tap("Close")
+        absent(tablet)
     }
 
     /** At double font size the round buttons stay 48 dp and nothing lies over anything; without a name: a person glyph, no letters. */

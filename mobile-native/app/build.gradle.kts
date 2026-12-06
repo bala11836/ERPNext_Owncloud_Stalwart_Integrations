@@ -158,6 +158,10 @@ dependencies {
     // dependency is its own litert-api; the 2.x line pulls Play services' model delivery. Apache-2.0; OSV: none
     // (1 Dec 2026); no manifest parts, no permissions, its bundled runtime only (never the Play services one).
     implementation("com.google.ai.edge.litert:litert:1.4.2")
+    // The own QR route's code reader (P82; MD, 5 Dec 2026: ZXing on the app's own CameraX, cleanup 2.66 (a)): ZXing's
+    // core only, read for QR codes only. Apache-2.0; no dependencies (its POM names only JUnit, for its own tests);
+    // OSV and GitHub advisories: none (5 Dec 2026). Never ZXing's Android wrapper, ML Kit or Play services.
+    implementation("com.google.zxing:core:3.5.4")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).

@@ -1,0 +1,187 @@
+package com.example.erp.app.hybrid
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.app.Look
+import com.example.erp.app.MainButton
+import com.example.erp.app.Notice
+import com.example.erp.app.OutlineButton
+import com.example.erp.app.Status
+import com.example.erp.app.StatusKind
+import com.example.erp.core.hybrid.HybridWords
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.ReaderException
+import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.qrcode.QRCodeReader
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+private const val TAG = "QrReader"
+
+/** The reader's fixed words. */
+internal object QrWords {
+    const val POINT = "Point the camera at the code on the computer."
+    const val CAMERA_REFUSED = "The camera is not allowed for this app, so the code cannot be scanned. Allow the camera in the app's settings."
+    const val ASKING = "Asking for the camera."
+    const val NOT_OPENED = "The camera could not be opened."
+    const val NO_REAR = "This phone has no rear camera."
+}
+
+/**
+ * The text of a QR code in one camera frame's brightness plane ([luminance], [rowStride] bytes a row), or null when
+ * the frame holds none, or a damaged one. ZXing core's QR reader only: no other kind of code is read.
+ */
+internal fun readQr(luminance: ByteArray, rowStride: Int, width: Int, height: Int): String? = try {
+    QRCodeReader().decode(BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)))).text
+} catch (e: ReaderException) {
+    null // no code in this frame, or one that does not decode: the next frame is read
+}
+
+/** Only a computer's hybrid sign-in code (`FIDO:/`, as core `Hybrid.parseQr` takes it) leaves the reader. */
+internal fun isSignInCode(text: String): Boolean = text.startsWith("FIDO:/", ignoreCase = true)
+
+private fun cameraAllowed(context: Context) = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+/**
+ * [HybridRoute.reader]: the computer's code read on the app's own CameraX (the rear camera, a preview and the analysis
+ * of each frame's brightness, never a photo: nothing is saved). The camera is asked for as the in-app camera asks it
+ * (`FaceCamera`). Only a `FIDO:/` code is handed on ([onRead], once); any other code shows [HybridWords.NOT_A_CODE]
+ * and reading goes on. Back, or leaving the screen, stops the camera and hands on null.
+ */
+@Composable
+internal fun QrScanner(onRead: (String?) -> Unit) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(cameraAllowed(context)) }
+    var refused by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        allowed = granted
+        refused = !granted
+    }
+    LaunchedEffect(Unit) { if (!allowed) ask.launch(Manifest.permission.CAMERA) }
+    // Back from the phone's settings: allowed there is allowed here at once.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { if (cameraAllowed(context)) allowed = true }
+    BackHandler { onRead(null) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            when {
+                allowed -> Finder(onRead)
+                refused -> {
+                    Notice(StatusKind.WARN, QrWords.CAMERA_REFUSED)
+                    MainButton(ComputerWords.APP_SETTINGS, {
+                        context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    })
+                }
+                else -> Status(StatusKind.WAIT, QrWords.ASKING)
+            }
+            OutlineButton(ComputerWords.BACK, { onRead(null) })
+        }
+    }
+}
+
+@Composable
+private fun Finder(onRead: (String?) -> Unit) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var line by remember { mutableStateOf(QrWords.POINT) }
+    var refusedCode by remember { mutableStateOf(false) }
+    // False once a code was handed on or the screen is left: every late frame then changes nothing.
+    val alive = remember { AtomicBoolean(true) }
+    val main = remember { Handler(Looper.getMainLooper()) }
+    val worker = remember { Executors.newSingleThreadExecutor() }
+    val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
+    DisposableEffect(Unit) {
+        val future = ProcessCameraProvider.getInstance(context)
+        future.addListener({
+            if (!alive.get()) return@addListener
+            val provider = try {
+                future.get()
+            } catch (e: ExecutionException) {
+                Log.w(TAG, "the camera did not start: ${e.javaClass.simpleName}")
+                line = QrWords.NOT_OPENED
+                return@addListener
+            }
+            val preview = Preview.Builder().build().also { it.setSurfaceProvider(view.surfaceProvider) }
+            // The default format (YUV 420): its first plane is the brightness, one byte a pixel.
+            val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()
+            analysis.setAnalyzer(worker) { proxy ->
+                val text = proxy.use {
+                    if (!alive.get()) return@use null
+                    val plane = it.planes[0]
+                    val bytes = ByteArray(plane.rowStride * it.height)
+                    plane.buffer.let { b -> b.get(bytes, 0, minOf(b.remaining(), bytes.size)) }
+                    readQr(bytes, plane.rowStride, it.width, it.height)
+                } ?: return@setAnalyzer
+                main.post {
+                    when {
+                        !isSignInCode(text) -> if (alive.get()) refusedCode = true
+                        alive.compareAndSet(true, false) -> onRead(text)
+                    }
+                }
+            }
+            try {
+                provider.unbindAll()
+                provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+            } catch (e: IllegalArgumentException) {
+                line = QrWords.NO_REAR
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "the camera did not open: ${e.javaClass.simpleName}")
+                line = QrWords.NOT_OPENED
+            }
+        }, ContextCompat.getMainExecutor(context))
+        onDispose {
+            alive.set(false)
+            if (future.isDone) {
+                try {
+                    future.get().unbindAll()
+                } catch (e: ExecutionException) {
+                    Log.i(TAG, "no camera to stop: ${e.javaClass.simpleName}")
+                }
+            }
+            worker.shutdown()
+        }
+    }
+    AndroidView({ view }, Modifier.fillMaxWidth().aspectRatio(1f))
+    Status(StatusKind.WAIT, line)
+    if (refusedCode) Notice(StatusKind.WARN, HybridWords.NOT_A_CODE)
+}

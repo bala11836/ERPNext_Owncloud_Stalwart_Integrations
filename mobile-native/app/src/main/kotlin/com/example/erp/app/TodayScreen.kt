@@ -85,8 +85,8 @@ private fun icon(kind: CardKind) = when (kind) {
 /**
  * Cockpit, the home screen (design stage 2). What is shown is decided by core `Today` from what the server says
  * exists for this person. From the top: the first row as the owner's picture of 5 December 2026 has it (the site and
- * the date in a small line over the title "Cockpit"; at the right the round account button and, where signing in on a
- * computer is in the build, the round button for it); "Online" or "Offline" and the status line; the green card
+ * the date in a small line over the title "Cockpit"; at the right the round account button and the round button for
+ * signing in on a computer); "Online" or "Offline" and the status line; the green card
  * (core `Today.vault`), only when something needs the person (what waits for their decision, what they verify, the
  * team entries that came back: counts only, with a pill to each place) or when the Inbox count is not known; the
  * attendance cards (the person's own day, the team's with its bar); "Tasks Today" (counts by
@@ -100,12 +100,14 @@ private fun icon(kind: CardKind) = when (kind) {
  * @param figuresQuiet the figures were all read and there are none: only then may "nothing is waiting" be said.
  * @param person the signed-in person's name, for the letters on the account button; null: a person glyph.
  * @param onAccount what the account button opens (More). Null: it is drawn but is not a button.
+ * @param onComputer what the QR button opens: the computer sign-in screen where the route is offered. Null: the button
+ *   says [computerNote] (why the route cannot run here) and nothing else.
  */
 @Composable
 fun TodayScreen(
     who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet(),
     figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true,
-    person: String? = null, onAccount: (() -> Unit)? = null,
+    person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
 ) = CockpitType {
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val all = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
@@ -138,7 +140,7 @@ fun TodayScreen(
         val wide = maxWidth >= 840.dp
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(Look.Section)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                CockpitHeader("$who · ${Format.date(now.toLocalDate())}", person, onAccount)
+                CockpitHeader("$who · ${Format.date(now.toLocalDate())}", person, onAccount, onComputer, computerNote)
                 // Directly under the first row, on one line where they fit: whether the phone reaches the server, and the status.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     if (facts.online) Pill(StatusKind.OK, "Online") else Pill(StatusKind.NONE, "Offline")
@@ -168,25 +170,26 @@ fun TodayScreen(
 /** The design's outer margin of Cockpit: 16 on a phone, 24 from a tablet's width (600 dp) on. */
 private fun cockpitMargin(width: Dp): Dp = if (width >= 600.dp) 24.dp else 16.dp
 
-/** What the QR button says until the computer sign-in route is in the app (the owner, 5 Dec; cleanup row 2.15). */
+/** What the QR button says where this build has no computer sign-in route (no sign-in host; the owner, 5 Dec; cleanup 2.74). */
 const val COMPUTER_LATER = "Sign in on a computer comes in a later build."
 
 /**
  * Cockpit's first row, as the owner's picture has it: at the left a small muted line (the site and the date) over the
  * large bold title "Cockpit"; at the right, centred on the two lines, the round buttons, 48 dp each: signing in on a
- * computer (a card-coloured circle with the code glyph; its route is not in the build yet, so it says [COMPUTER_LATER]
- * and nothing else: the owner wants it seen, 5 Dec; a cleanup row) and the account (a dark
+ * computer (a card-coloured circle with the code glyph; it opens the computer sign-in screen ([onComputer]) where the route
+ * is offered, and elsewhere says only why not ([note]: a tablet, no Bluetooth advertising, or [COMPUTER_LATER]; the
+ * owner wants it seen, 5 Dec) and the account (a dark
  * green circle with the person's letters in white, or a person glyph when no name is held; it opens More, where
  * signing out and This phone are). With large text the title shrinks to stay on its line; the buttons stay 48 dp, and
  * the letters keep their size, as a glyph does (the name is read out in full).
  */
 @Composable
-private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)?) {
+private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)?, onComputer: (() -> Unit)? = null, note: String = COMPUTER_LATER) {
     var computer by remember { mutableStateOf(false) }
     if (computer) {
         AlertDialog(
             onDismissRequest = { computer = false },
-            text = { Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+            text = { Text(note, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
             confirmButton = { SmallAction("Close", { computer = false }) },
         )
     }
@@ -201,7 +204,7 @@ private fun CockpitHeader(line: String, person: String?, onAccount: (() -> Unit)
         }
         val round = Modifier.size(48.dp)
         val edge = BorderStroke(Look.LineWidth, Look.Line)
-        Surface({ computer = true }, round.semantics { contentDescription = "Computer sign-in" }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
+        Surface({ if (onComputer != null) onComputer() else computer = true }, round.semantics { contentDescription = "Computer sign-in" }, shape = CircleShape, color = Look.Surface, contentColor = Look.Ink, border = edge, shadowElevation = Look.Shadow) {
             Box(contentAlignment = Alignment.Center) { Icon(painterResource(R.drawable.ic_qr), contentDescription = null) }
         }
         val letters = Today.initials(person)
@@ -281,14 +284,16 @@ private fun TasksCard(rows: List<TaskRow>?, count: Int?, online: Boolean, onOpen
  * @param tasks the frame's reading of the person's own tasks and what the bar's Tasks number counts (B51). Null: this
  *   person has no Tasks, so no tasks card.
  * @param onReload "Try again": the frame reads Inbox and Tasks again, as this screen reads the attendance again.
- * @param person the signed-in person's name and [onAccount] what the account button opens (see [TodayScreen]).
+ * @param person the signed-in person's name, [onAccount] what the account button opens and [onComputer] with
+ *   [computerNote] what the QR button does (see [TodayScreen]).
  * @param clock the phone's clock, asked again every minute.
  */
 @Composable
 fun ServerCockpitScreen(
     server: ServerAttendance, onOpen: (Lead) -> Unit, open: Set<Lead>, figures: ServerCockpit? = null,
     inbox: Reading<List<WaitingItem>>? = null, tasks: Pair<Reading<TaskBook>, List<String>>? = null, onReload: () -> Unit = {},
-    person: String? = null, onAccount: (() -> Unit)? = null, clock: () -> LocalDateTime = LocalDateTime::now,
+    person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
+    clock: () -> LocalDateTime = LocalDateTime::now,
 ) {
     // "Nothing is waiting" waits for the figures too: said only once they were read and there are none (b14).
     var quiet by remember { mutableStateOf(figures == null) }
@@ -318,7 +323,7 @@ fun ServerCockpitScreen(
         CockpitType {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    CockpitHeader(Format.date(now.toLocalDate()), person, onAccount)
+                    CockpitHeader(Format.date(now.toLocalDate()), person, onAccount, onComputer, computerNote)
                     Status(StatusKind.WAIT, "Reading your day from the server.")
                 }
             }
@@ -336,6 +341,6 @@ fun ServerCockpitScreen(
     TodayScreen(
         who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open,
         figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen) } }, figuresQuiet = quiet,
-        person = person, onAccount = onAccount,
+        person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
     )
 }

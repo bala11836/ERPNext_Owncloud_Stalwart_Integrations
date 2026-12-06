@@ -130,10 +130,10 @@ private fun madeUp(day: Day, now: LocalDateTime): TodayFacts {
 }
 
 @Composable
-fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTime.now(), open: Set<Lead> = Lead.entries.toSet(), onAccount: (() -> Unit)? = null) {
+fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTime.now(), open: Set<Lead> = Lead.entries.toSet(), onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER) {
     var day by rememberSaveable { mutableStateOf(Day.SUPERVISOR) }
     var retried by rememberSaveable { mutableStateOf(false) }
-    // The stand-in shows the button for signing in on a computer, which no build offers yet: its tap says so.
+    // The QR button as in a real build: the route where it is offered, otherwise why not.
     Column(Modifier.fillMaxSize()) {
         // The design's test-build marker, and its strip of roles and situations: one capsule each, scrolled sideways.
         Pill(StatusKind.INFO, "Test build data", Modifier.padding(start = Look.Gap, top = 8.dp))
@@ -152,6 +152,6 @@ fun TodayPreviewScreen(onOpen: (Lead) -> Unit, now: LocalDateTime = LocalDateTim
         }
         // "Try again" asks no server here: the stand-in shows the same made-up day with every check answered.
         val shown = facts(day, now).let { if (retried) it.copy(failed = emptyList()) else it }
-        Box(Modifier.weight(1f)) { TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount) }
+        Box(Modifier.weight(1f)) { TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote) }
     }
 }

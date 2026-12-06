@@ -277,7 +277,7 @@ fun ServerInboxScreen(
             MainButton("Try again", { loaded = false; version++ })
         }
         if (loaded && items != null) OtherListNote(items, other)
-        // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and not cut by the server.
+        // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
         if (loaded && items != null) ReadAgain("No other requests need you right now.".takeIf { items.isNotEmpty() && items.size < Approvals.WAITING_LIMIT && !stale && !hrFailed }, { version++ })
     }
 }

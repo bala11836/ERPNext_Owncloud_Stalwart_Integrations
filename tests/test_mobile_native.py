@@ -735,7 +735,7 @@ class MobileNativeTests(unittest.TestCase):
         # A line never appears for a place the person lacks; the small Rejected card is gone (the green card says it once).
         self.assertIn('val inboxBack = if (inbox) facts.inboxReturned.size else 0', vault_fn)
         # An entry that came back is counted once, by its document name: Inbox's, and the sent records' that are not among them.
-        self.assertIn('val recordsOnly = if (Lead.TEAM_RECORDS in open) facts.returned - (if (inbox) facts.returnedIds.count { it in facts.inboxReturned } else 0) else 0', vault_fn)
+        self.assertIn('inbox && facts.returnedIds.isNotEmpty() -> (facts.returnedIds - facts.inboxReturned).size', vault_fn)
         self.assertIn('val hero = Today.vault(facts, now, open)', screen)
         self.assertIn('it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED', screen)
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
@@ -750,9 +750,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore)', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount) }', preview)
         # The green card (the owner, 5 Dec): the design's C1 shape, one summary line of at most two kinds, one pill, chips for the rest.
-        # Without a connection the two kinds are the first and what came back through Inbox, then "as last read".
-        self.assertIn('kinds.map { it.piece }.take(2)', rules)
-        self.assertIn('listOfNotNull(kinds.first().piece, kinds.firstOrNull { it.rank == 2 && inboxBack > 0 && it !== kinds.first() }?.piece, "no connection, as last read")', rules)
+        # The two kinds are the first and what came back through Inbox, ahead of any other; without a connection then "as last read".
+        self.assertIn('val ahead = listOfNotNull(kinds.first(), kinds.firstOrNull { it.rank == 2 && inboxBack > 0 }).distinct()', rules)
+        self.assertIn('ahead.map { it.piece } + "no connection, as last read" else (ahead + kinds).distinct().take(2).map { it.piece }', rules)
         self.assertIn('return Vault(label, figure, pieces.joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)', rules)
         self.assertIn('chips = hero.chips.map { it.label to { onOpen(it.lead) } },', screen)
         self.assertNotIn('second =', screen.split('VaultCard(')[1].split(')\n')[0])

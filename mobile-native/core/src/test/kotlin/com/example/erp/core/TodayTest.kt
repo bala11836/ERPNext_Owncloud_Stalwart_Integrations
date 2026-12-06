@@ -146,6 +146,8 @@ class TodayTest {
         fun record(name: String, employee: String, state: String) = SentRecord(name, employee, employee, "S1", "NIGHT", day.minusDays(3), state)
         val team = TeamFacts("ME", listOf(site), mapOf("S1" to sheet), listOf(record("A", "W3", "Rejected"), record("B", "ME", "Rejected"), record("C", "W1", "Approved")))
         val facts = Today.fromServer(own, team)
+        // The names behind the count are the team's rejected records: the green card joins them with Inbox by name.
+        assertEquals(1 to setOf("A"), facts.returned to facts.returnedIds)
         val cards = Today.cards(facts, now)
         assertEquals(listOf(CardKind.MY_ATTENDANCE, CardKind.MY_TEAM, CardKind.RETURNED), cards.map { it.kind })
         assertEquals("Not checked in yet.", cards[0].line)
@@ -229,9 +231,10 @@ class TodayTest {
             now,
         )
         assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1, signed = false), facts.toVerify)
-        // "returned" is to correct, never to decide: counted apart. The HR row has no "can confirm": not everything here waits for a fingerprint.
-        assertEquals(setOf("private-name-1"), facts.inboxReturned)
-        assertEquals(Waiting(2, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1, signed = false), facts.toApprove)
+        // Only an attendance entry that came back is counted apart; "returned" on another kind of document stays with the decisions.
+        // It is corrected on the web and the HR row has no "can confirm": not everything here waits for a fingerprint.
+        assertEquals(emptySet<String>(), facts.inboxReturned)
+        assertEquals(Waiting(3, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1, signed = false), facts.toApprove)
         assertEquals("Needs you now", Today.vault(facts, now)!!.label)
         fun entry(reason: String, hr: HrRow? = null) = WaitingItem("m", reason, About.ATTENDANCE, Approvals.ATTENDANCE, "n", null, null, hr = hr)
         assertEquals(
@@ -244,7 +247,7 @@ class TodayTest {
         )
         assertEquals("Waiting for fingerprint", Today.vault(Today.withInbox(TodayFacts(), listOf(entry("approval"), entry("verify")), now), now)!!.label)
         val card = Today.vault(facts, now)!!
-        assertEquals("5 need you", card.figure)
+        assertEquals("5 waiting", card.figure)
         assertEquals(2, card.urgent)
         // Nothing of an item but its reason, its wait and its deadline reaches the card.
         assertTrue(card.line, "private-name-1" !in card.line && "Doc" !in card.line)
@@ -292,6 +295,9 @@ class TodayTest {
         assertEquals(Vault("Needs you now", "2 need you", "1 to decide, the oldest 6 days · 1 rejected to correct", 0, inbox), Today.vault(two, now))
         val twoApart = Today.withInbox(records("E2"), listOf(item("approval", "E9"), item(Approvals.RETURNED)), now)
         assertEquals(Vault("Needs you now", "3 need you", "1 to decide, the oldest 6 days · 2 rejected to correct", 0, inbox, chip), Today.vault(twoApart, now))
+        // To decide, to verify and one that came back through Inbox: the line names it ahead of "to verify" (it has no chip).
+        val threeKinds = Today.vault(Today.withInbox(records("E1"), listOf(item("approval", "E9"), item("verify", "E8"), item(Approvals.RETURNED)), now), now)!!
+        assertEquals(Vault("Needs you now", "3 need you", "1 to decide, the oldest 6 days · 1 rejected to correct", 0, inbox), threeKinds)
         // Held without a connection: what came back through Inbox stays on the line (it has no chip), then "as last read".
         assertEquals("1 rejected to correct · no connection, as last read", Today.vault(alone.copy(online = false), now)!!.line)
         assertEquals("1 to decide, the oldest 6 days · 1 rejected to correct · no connection, as last read", Today.vault(two.copy(online = false), now)!!.line)

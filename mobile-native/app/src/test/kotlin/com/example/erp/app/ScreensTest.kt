@@ -1919,6 +1919,34 @@ class ScreensTest {
      * Walk R2, R3: signed in to a server, Cockpit's attendance cards are the server's (the numbers My team and My sent
      * records show), the Inbox number is the server's list, and every stand-in beside them says it is made up.
      */
+    /** Seen on the phone, 5 Dec: the Inbox item that came back is the team's one rejected record (the same document name): one, the pill to Inbox, no chip. */
+    @Test
+    fun signedInAnEntryInInboxAndInTheSentRecordsIsCountedOnce() {
+        val reader = com.example.erp.core.Transport { method, _, _ ->
+            when (method.substringAfterLast('.')) {
+                "bootstrap" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("user" to "sup@example.com", "employee" to "ME", "check_in_sites" to "[]", "sites" to """[{"name": "S1", "label": "Site One", "supervisor": true, "shifts": [], "assets": []}]"""))
+                "my_attendance" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to "[]"))
+                "my_records" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to
+                    """[{"name": "R1", "employee": "W3", "employee_name": "fake-staff3", "site": "S1", "shift": "NIGHT", "attendance_date": "2026-11-28", "state": "Returned"}]"""))
+                "waiting" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("items" to
+                    """[{"mark": "0123456789abcdef0123456789abcdef", "reason": "returned", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "R1", "waiting_since": "2026-11-28 21:20:00"}]"""))
+                else -> com.example.erp.core.Reply.NoConnection("test")
+            }
+        }
+        val none = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = ServerAttendance(reader, none, Tracer()), inbox = ServerInbox(reader, none, Tracer())), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 rejected to correct", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        heading("1 needs you")
+        absent("to decide")
+        reach(compose.onNode(hasText("Open Inbox") and hasClickAction())).assertIsDisplayed()
+        absent("Correct rejected")
+        assertEquals(0, compose.onAllNodes(hasText("1 rejected") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
     @Test
     fun signedInTheCockpitAndTheInboxNumberAreTheServersAndStandInsSaySo() {
         val shift = """[{"name": "NIGHT", "label": "Night", "start": "19:00", "end": "07:00", "attendance_date": "2026-12-01"}]"""

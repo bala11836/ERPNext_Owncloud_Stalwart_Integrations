@@ -346,7 +346,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the phone opens); an entry to correct, a returned entry, an away-day incident or an HR row the person cannot
   confirm make it "Needs you now". Never an amount, a name or a title: those are inside the place it leads to, after the fingerprint. The pills
   sign nothing. Nothing needs the person: no card (the status line says "Up to date."). The small "Rejected" card is
-  gone from the page: the green card says it once. An entry that came back is counted once and never as "to decide": the Inbox items with the reason `returned` and the team's sent records that are not among them are joined by document name (the server promises neither list holds the other's). The pill leads to Inbox for anything that is there, since Inbox is where such an entry can still be corrected; entries only in the sent records get "Correct rejected", or a chip with their own count beside the Inbox pill. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
+  gone from the page: the green card says it once. An entry that came back is counted once and never as "to decide": the Inbox items with the reason `returned` and the team's sent records that are not among them are joined by document name (the server does not promise that either list holds the other's entries). The pill leads to Inbox for anything that is there, since Inbox is where such an entry can still be corrected; entries only in the sent records get "Correct rejected", or a chip with their own count beside the Inbox pill. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
   bar and the card never differ. A list that could not be read: the card stays under a plain label ("Offline" without
   a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. When the
   rejected are known meanwhile, the card shows them and the page's own line names what could not be read. In the night look its line makes it stand off the dark page.
@@ -437,7 +437,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
   a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon in
   a warning tile and the chip "! Needs fix"; under the list the muted line "No other requests need you right now."
-  (only when the whole list was read just now, with HR's part, and is shorter than the 50 the server cuts it at) and the centred "Read it again" pill. "Needs fix" and "No other requests need you right now." are the designer's words, adopted by the MD, 5 Dec. The stand-in's
+  (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "Needs fix" and "No other requests need you right now." are the designer's words, adopted by the MD, 5 Dec. The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
   are not built against the server), so it shows no bar. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
@@ -637,7 +637,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (677), Android lint with warnings as errors, the app's screen, connection and sign-in tests (810, one of them skipped) and a
+runs the rules module's unit tests (677), Android lint with warnings as errors, the app's screen, connection and sign-in tests (811, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

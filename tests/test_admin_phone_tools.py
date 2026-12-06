@@ -248,7 +248,7 @@ class AdminTools(gates.Site):
         self.assertEqual(self.code(admin_tools.blocked_tablets), 'signin_service_error')
 
     def test_the_sign_in_service_reading_keeps_only_blocked_people(self):
-        users = [{'username': 'pm@x', 'attributes': {'app_keys_tablet_block': {'since': 'S', 'reason': 'R'}}},
+        users = [{'username': 'pm@x', 'attributes': {'app_keys_tablet_blocked': {'since': 'S', 'reason': 'R'}}},
                  {'username': 'hr@x', 'attributes': {}}, {'username': 'other@x'}]
         with mock.patch.object(signin_service, 'client', return_value=types.SimpleNamespace(pages=lambda path: users)):
             self.assertEqual(REAL_BLOCKED(), [{'user': 'pm@x', 'since': 'S', 'reason': 'R'}])

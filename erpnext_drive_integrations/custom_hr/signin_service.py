@@ -155,12 +155,14 @@ def allow_tablet(user, reason):
     return command(user, 'allow_tablet', reason)
 
 
-TABLET_BLOCK_ATTRIBUTE = 'app_keys_tablet_block'   # on the person: {'since': <ISO time>, 'reason': <text>} while blocked
+# The sign-in service's own name (integrations/authentik/app-keys/app_keys.py TABLET_BLOCK): on the person,
+# {'since': <ISO time>, 'reason': <text>, 'by': <who>} while blocked; any value counts as blocked there.
+TABLET_BLOCK_ATTRIBUTE = 'app_keys_tablet_blocked'
 
 
 def blocked_tablets():
     """The people whose tablet key the sign-in service blocks (the kill switch's block, until the admin allows it
-    again), read from the person's `attributes.app_keys_tablet_block`: a list of {user, since, reason}. Unavailable
+    again), read from the person's `attributes.app_keys_tablet_blocked`: a list of {user, since, reason}. Unavailable
     when the sign-in service cannot be read; never an empty list in its place."""
     from erpnext_drive_integrations.phone_app import signup_authentik
     try:

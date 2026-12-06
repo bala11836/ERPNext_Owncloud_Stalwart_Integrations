@@ -18,8 +18,8 @@ discussion that led to a decision is not repeated here.
   left the key and the sessions alive. The screens need the records' names to call revoke, lift and allow-tablet.
 - **Defaults chosen:** lists capped at 500 (as `pending`); a block's reason 5 to 1,000 characters (as incidents);
   the block records an Activity Log entry `block-person` and alerts without names (critical when a step failed).
-  The tablet block is read from the sign-in service's person attribute `app_keys_tablet_block` (`since`, `reason`);
-  that name is our assumption until the sign-in service's contract names it.
+  The tablet block is read from the sign-in service's person attribute `app_keys_tablet_blocked` (`since`, `reason`, `by`),
+  the name the sign-in service itself writes (`app_keys.py`, `TABLET_BLOCK`).
 - **Where:** `docs/guides/device-and-presence.md` (section "The admin's phone"), SOP `docs/sop/block-a-person-now.md`;
   `custom_hr/admin_tools.py`, `custom_hr/api.py`, `custom_hr/signin_service.py`, `phone_app/number_check.py`,
   `phone_app/api.py`, `phone_app/signup.py`, `custom_hr/API.md`, `tests/test_admin_phone_tools.py`,

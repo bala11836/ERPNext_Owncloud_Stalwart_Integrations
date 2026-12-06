@@ -828,24 +828,37 @@ class PhoneFacesTest {
     }
 
     @Test
-    fun anAnswerWhoseTimeCannotBeKeptDeletesNothingAndIsNoFreshContact() {
+    fun anAnswerWhoseTimeCannotBeKeptDeletesNothingAndANewProcessCountsTheOlderTime() {
         registeredWithFaces()
         val people = File(Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
         var outbox = false
         PhoneFaces.onWipe += { outbox = true }
         val token = PhoneFaces.wipeToken()
         clock.up += 3 * day
+        val stored = prefs.all.toMap() // what storage holds: the older answer's times
         PhoneFaces.committed = { false } // the storage is full
         val s = Server()
         s.on(FacePhone.STATUS, ok(phoneAnswer()))
         PhoneFaces.contactNow(app, s.line)
+        // A new process of the app (same start of the phone): only what storage held, never the failed answer's time.
+        PhoneFaces.upAtAnswer = null
+        prefs.edit().clear().apply {
+            for ((k, v) in stored) when (v) {
+                is Long -> putLong(k, v)
+                is Int -> putInt(k, v)
+                is String -> putString(k, v)
+                is Boolean -> putBoolean(k, v)
+                else -> error("unexpected $k")
+            }
+        }.commit()
+        assertTrue("three days since the older answer", PhoneFaces.markable(app))
         assertEquals("This phone could not keep the faces (no space, or a wipe came meanwhile). It runs again at the next start.", PhoneFaces.now.value.words)
         assertTrue("N-3 (owner, 6 Dec): nothing deleted", heldFile.exists())
         assertNotNull(PhoneFaces.held(app))
         assertTrue(key.exists())
         // The older answer's clock still counts: four more days reach its limit, and the faces lock.
         clock.up += 4 * day
-        assertTrue("N-3: the answer not kept never counts as a fresh contact", PhoneFaces.lockIfTooOld(app))
+        assertTrue("N-3: the older answer's time counts after a restart of the app", PhoneFaces.lockIfTooOld(app))
         assertFalse(PhoneFaces.markable(app))
         assertTrue(heldFile.exists())
         assertFalse("SF-2, rule 7: the captures not yet sent stay", outbox)

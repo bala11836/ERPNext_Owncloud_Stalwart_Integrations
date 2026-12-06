@@ -177,7 +177,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   alone is never believed against a check that saw another start (it can be set back), and once a check saw the
   answer's start end the phone stays locked until the network's time or the next answer. While locked, past the
   limit, with no answer kept or while a wipe's last sync runs, the app hands out no faces at all. An answer whose
-  time cannot be saved keeps the older answer's time (or none: no faces given) and deletes nothing. Known gap (cleanup 2.73):
+  time cannot be saved deletes nothing: while the app runs its own time may still count (it stays in memory), and
+  after a restart the older answer's time counts (or none: no faces given). Known gap (cleanup 2.73):
   a holder with developer options who sets the phone's start count back before the app has checked after a restart,
   once the phone has run longer than at the last check before the restart, is counted by the running time seen and
   not by the time the phone was off. An ending of the sign-in that the phone's clock can decide (too long unused, `key_unused_days`)

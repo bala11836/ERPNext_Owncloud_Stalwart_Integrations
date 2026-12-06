@@ -295,9 +295,11 @@ object PhoneFaces {
             .putInt(WIPE_DAYS, answer.state.wipeAfterDays).putLong(SEEN, 0).remove(SEEN_BOOT).remove(SEEN_UP)
             .commit()
         val timed = committed(written)
-        // N-3, SF-2 (rule 7; owner, 6 Dec 2026): a storage failure deletes nothing. The time kept is then none (the
-        // faces give nothing: [usableAge]) or an older answer's (its limit comes no later), so faces are never held
-        // without the time limit's clock, and this answer never counts as a fresh contact (no [upAtAnswer]).
+        // N-3, SF-2 (rule 7; owner, 6 Dec 2026): a storage failure deletes nothing. In this process the failed answer's
+        // own time may still count (a failed commit keeps the new values in memory; it is the server's real answer),
+        // though [upAtAnswer] is not set. After the app or the phone restarts, the time on storage counts: an older
+        // answer's (its limit comes no later) or none (the faces give nothing: [usableAge]). So faces are never held
+        // without the time limit's clock.
         if (!timed) throw IOException("the answer's time could not be kept")
         upAtAnswer = up
     }
@@ -935,6 +937,7 @@ fun FaceWorkCard() {
                 files.kind == FilesNow.Kind.ASK_DATA -> {
                     MainButton("Download on mobile data", { FaceFiles.start(context, FaceLine.of(account), mobileData = true) })
                     OutlineButton("Wait for Wi-Fi", { FaceFiles.now.value = files.copy(kind = FilesNow.Kind.NONE, words = "Waiting for Wi-Fi: the face files download at the next start on Wi-Fi.") })
+                    if (phone.kind == FilesNow.Kind.STOPPED) OutlineButton("Try again", { PhoneFaces.contact(context, account) })
                 }
                 // Every stopped line has its tap, the phone check's too ("Connect to the internet to open it again").
                 files.kind == FilesNow.Kind.STOPPED || phone.kind == FilesNow.Kind.STOPPED -> MainButton("Try again", { PhoneFaces.contact(context, account) })

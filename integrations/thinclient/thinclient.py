@@ -594,6 +594,7 @@ def render(s, out, version):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
+    (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
 
 
 def main(argv=None):

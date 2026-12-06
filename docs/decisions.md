@@ -607,6 +607,9 @@ own phone; the server decides the match as below.)*
   the job cannot see rows other jobs save later, so on the real database it would have counted one. A counter in
   the cache needs none of that. Without the cache each document is alerted, as before this rule, never none; a
   counter that lost its end time gets one again.
+- **Added 6 December 2026 (the developer's question on #225):** every one of these alerts leaves only after the
+  job's request is saved for good (`_after_commit`), so a phone that reads its pending list the moment the alert
+  arrives always finds the document. A job that is rolled back sends nothing.
 - **Not changed:** the 30-second rule per document, `phone_request_resend` (one document, its own mark), cancel,
   the kill switch and expiry.
 - **Where:** `docs/guides/device-and-presence.md` (guide; no manual step: the server counts and sends); `custom_hr/phone_requests.py` (`_count`, `_alert`, `push_bundle`), `custom_hr/API.md`,

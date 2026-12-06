@@ -121,8 +121,19 @@ def open_job(user, action, doctype, name, device=None, session=None):
             made = doc.insert(ignore_permissions=True).name
         except frappe.UniqueValidationError:
             return None  # the same press arrived twice at the same moment; the other one sends it
-    _alert(user, doctype, name, now, made)
+    _after_commit(lambda: _alert(user, doctype, name, now, made))
     return made
+
+
+def _after_commit(send):
+    """The alert leaves only once the request is saved for good (the developer's question on #225, 6 December
+    2026): otherwise a phone that reads its pending list the moment the alert arrives would find nothing and clear
+    the alert. A rolled-back job sends nothing. Where the database offers no such hook, it is sent at once."""
+    after = getattr(frappe.db, 'after_commit', None)
+    if after is not None and hasattr(after, 'add'):
+        after.add(send)
+    else:
+        send()
 
 
 def _count(user):

@@ -214,4 +214,21 @@ class SignupCheckTest {
         assertNull("the admin's answer carries one: dropped", SignupChecks.item(admin + ("photo" to "data:image/jpeg;base64,AAAA"))!!.photo)
         assertNull(SignupChecks.item(row("actions" to listOf("refuse")))!!.photo)
     }
+
+    @Test
+    fun sc19_aRequestFromTheListHasItsHeadingAndTheListsNumberCheck() {
+        val one = SignupChecks.item(admin)!!
+        assertEquals("Phone sign-up to check", SignupChecks.heading(item))
+        assertEquals("Phone sign-up to approve", SignupChecks.heading(one))
+        assertEquals("Phone sign-up approved", SignupChecks.heading(one.copy(state = "Approved")))
+        assertEquals("Phone sign-up waiting for the identity check", SignupChecks.heading(item.copy(actions = setOf("refuse"))))
+        assertEquals("Re-key request", SignupChecks.heading(one.copy(kind = "Re-key")))
+        assertEquals("Phone sign-up waiting", SignupChecks.heading(one.copy(state = "Something new")))
+        // number_verified: the detail's own when sent, otherwise the list's for the same request, otherwise none.
+        val bare = one.copy(numberVerified = null)
+        assertEquals(true, SignupChecks.withList(bare, one).numberVerified)
+        assertEquals(false, SignupChecks.withList(one.copy(numberVerified = false), one).numberVerified)
+        assertNull("another request's says nothing", SignupChecks.withList(bare, one.copy(name = "PSR-0002")).numberVerified)
+        assertNull("from the Inbox: no list item", SignupChecks.withList(bare, null).numberVerified)
+    }
 }

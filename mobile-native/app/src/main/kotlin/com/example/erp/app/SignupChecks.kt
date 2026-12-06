@@ -24,6 +24,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.example.erp.core.CheckLine
 import com.example.erp.core.HrRead
 import com.example.erp.core.Outcome
@@ -73,7 +75,7 @@ import kotlinx.coroutines.withContext
  * table SC1-SC18): `pending` and `detail` read as the person (GET), and `confirm_identity`, `approve` and `refuse`
  * through the Saver with one request ID kept in memory for Try again ([InboxIds]).
  */
-class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tracer) {
+class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tracer, private val user: () -> String?) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -93,11 +95,11 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
     }
 
     /**
-     * SC17: who reads (`bootstrap.user`), for the warning that they checked the identity themselves. Null when it could
-     * not be read: then nothing is claimed either way, and the server still refuses `second_approver_needed`.
+     * SC17: who reads (the signed-in user the frame already knows, `bootstrap.user`), for the warning that they checked
+     * the identity themselves. Null when not known: then nothing is claimed either way, and the server still refuses
+     * `second_approver_needed`.
      */
-    fun me(): String? = (reader.call(ServerAttendance.BOOTSTRAP, emptyMap(), UUID.randomUUID().toString()) as? Reply.Answer)
-        ?.takeIf { it.status in 200..299 }?.fields?.get("user")?.trim()?.takeIf { it.isNotEmpty() }
+    fun me(): String? = user()?.trim()?.takeIf { it.isNotEmpty() }
 
     /** SC7 to SC12: one decision, and what it means. */
     fun decide(decision: SignupDecision, id: String, args: Map<String, String?>): SignupSaid {
@@ -109,19 +111,23 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
 
 /** A sign-up request's page from the Inbox row (SC1). */
 @Composable
-fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onDecided: () -> Unit, above: @Composable () -> Unit = {}) =
-    SignupRequestPage(server, row.name, SignupChecks.heading(row), row.mark, sign, onBack, onDecided, above)
+fun SignupCheckPage(
+    server: ServerSignups, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
+    above: @Composable () -> Unit = {}, onSending: (Boolean) -> Unit = {},
+) = SignupRequestPage(server, row.name, SignupChecks.heading(row), row.mark, sign, onBack, onDecided, above, onSending = onSending)
 
 /**
  * One access request (AD2), from the Inbox or from Access requests: who asked, the checks done before a decision
  * (SC17, with `number_verified`), the history, and exactly the server's decisions, each signed with the fingerprint;
  * a refusal through its own sheet with a reason (AD3). The check code is typed from the person's phone, never shown
  * here (the server never sends it); the photo only for the one who checks the identity (SC18). No screenshot in any build.
+ * [heading] null: by the request itself (SC19); [listed]: the list's item it was opened from, for `number_verified`
+ * (SC19). [onSending] is told while a decision is asked or on its way, so the screen around keeps it on this page.
  */
 @Composable
 fun SignupRequestPage(
-    server: ServerSignups, name: String, heading: String, key: String, sign: (String, (Boolean, String?) -> Unit) -> Unit,
-    onBack: () -> Unit, onDecided: () -> Unit, above: @Composable () -> Unit = {},
+    server: ServerSignups, name: String, heading: String?, key: String, sign: (String, (Boolean, String?) -> Unit) -> Unit,
+    onBack: () -> Unit, onDecided: () -> Unit, above: @Composable () -> Unit = {}, listed: SignupItem? = null, onSending: (Boolean) -> Unit = {},
 ) = CockpitType {
     KeepOffScreenshots()
     val scope = rememberCoroutineScope()
@@ -141,14 +147,19 @@ fun SignupRequestPage(
     var trouble by remember(key) { mutableStateOf<String?>(null) }
     var said by remember(key) { mutableStateOf<Pair<SignupDecision, SignupSaid>?>(null) }
     val shown = remember(key) { java.util.concurrent.atomic.AtomicBoolean(true) }
-    DisposableEffect(key) { onDispose { shown.set(false) } }
+    DisposableEffect(key) {
+        onDispose {
+            shown.set(false)
+            onSending(false)
+        }
+    }
+    LaunchedEffect(busy) { onSending(busy) }
     val back = { if (!busy) onBack() }
     BackHandler(onBack = back)
     LaunchedEffect(key, readAgain) {
         loaded = false
-        val (read, reader) = withContext(Dispatchers.IO) { server.detail(name) to server.me() }
-        item = read
-        me = reader
+        item = withContext(Dispatchers.IO) { server.detail(name) }
+        me = server.me()
         now = LocalDateTime.now()
         loaded = true
     }
@@ -190,8 +201,8 @@ fun SignupRequestPage(
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = back)
-            Text(heading, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            val current = item
+            val current = item?.let { SignupChecks.withList(it, listed) }
+            Text(heading ?: current?.let(SignupChecks::heading) ?: "Phone sign-up waiting", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             val answer = said
             when {
                 answer != null -> {
@@ -259,7 +270,11 @@ fun SignupRequestPage(
                     OutlineButton("Back to the list", back)
                     if (refusing) {
                         RefuseSheet(
-                            reason, { reason = it.take(SignupChecks.REASON_MAX) }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY, trouble = sheetTrouble,
+                            reason, {
+                                // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent.
+                                reason = it
+                                sheetTrouble = SignupChecks.problem(SignupDecision.REFUSE, "", null, false, it).takeIf { _ -> SignupChecks.reasonLength(it) > SignupChecks.REASON_MAX }
+                            }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY, trouble = sheetTrouble,
                             onRefuse = { decide(SignupDecision.REFUSE) }, onCancel = { if (!busy) refusing = false },
                         )
                     }
@@ -359,6 +374,8 @@ private fun CheckRow(line: CheckLine) {
 private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck: Boolean, trouble: String?, onRefuse: () -> Unit, onCancel: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        // Its own window: no screenshot of it either, in any build (not only inherited from the page's window).
+        properties = ModalBottomSheetProperties(securePolicy = SecureFlagPolicy.SecureOn),
         shape = RoundedCornerShape(topStart = Look.Sheet, topEnd = Look.Sheet), containerColor = Look.Surface, contentColor = Look.Ink,
     ) {
         CockpitType {

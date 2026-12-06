@@ -3,7 +3,6 @@ package com.example.erp.app
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,6 +30,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Part
@@ -54,6 +55,8 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
     var read by remember { mutableStateOf<Part<List<SignupItem>>?>(null) }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
+    // While the open request's decision is asked or on its way, no other request opens and the screen is not left: its answer is always shown on its own page.
+    var sending by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         read = withContext(Dispatchers.IO) { server.pending() }
         now = LocalDateTime.now()
@@ -63,12 +66,13 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
         read = null
         version++
     }
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 840.dp
+    // A tablet by the window's width (840 dp and wider), as the design's window classes.
+    val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
+    Box(Modifier.fillMaxSize()) {
         val list = @Composable {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (wide) 20.dp else Look.Gap)) {
                 Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TopBar(onBack = onLeave)
+                    TopBar(onBack = { if (!sending) onLeave() })
                     Text("Access requests", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
                     when (val shown = read) {
                         null -> Status(StatusKind.WAIT, "Reading the requests.")
@@ -78,7 +82,7 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
                             for ((section, rows) in SignupChecks.sections(shown.value)) {
                                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                     SectionHeader(section.heading, bucket = true)
-                                    for (row in rows) RequestCard(row, now, selected = wide && row.name == open) { open = row.name }
+                                    for (row in rows) RequestCard(row, now, selected = wide && row.name == open, enabled = !sending) { open = row.name }
                                 }
                             }
                             ReadAgain(null, again)
@@ -90,7 +94,10 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
         val name = open
         val page = name?.let {
             @Composable {
-                SignupRequestPage(server, it, "Phone sign-up to check", it, sign, onBack = { open = null; again() }, onDecided = again)
+                SignupRequestPage(
+                    server, it, null, it, sign, onBack = { open = null; again() }, onDecided = again,
+                    listed = (read as? Part.Shown)?.value?.firstOrNull { row -> row.name == it }, onSending = { busy -> sending = busy },
+                )
             }
         }
         if (wide) {
@@ -118,9 +125,9 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
 
 /** One request in the list (the design's card): the person and the kind, the state in mark and words, the time left. One tap target. */
 @Composable
-private fun RequestCard(item: SignupItem, now: LocalDateTime, selected: Boolean, onOpen: () -> Unit) {
+private fun RequestCard(item: SignupItem, now: LocalDateTime, selected: Boolean, enabled: Boolean, onOpen: () -> Unit) {
     Surface(
-        onOpen, Modifier.fillMaxWidth().heightIn(min = 84.dp), shape = RoundedCornerShape(Look.Corner),
+        onOpen, Modifier.fillMaxWidth().heightIn(min = 84.dp), enabled = enabled, shape = RoundedCornerShape(Look.Corner),
         border = BorderStroke(if (selected) 2.dp else Look.LineWidth, if (selected) Look.Accent else Look.Line), color = Look.Surface, contentColor = Look.Ink,
         shadowElevation = Look.Shadow,
     ) {

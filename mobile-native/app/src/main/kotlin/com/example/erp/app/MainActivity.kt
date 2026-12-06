@@ -74,7 +74,7 @@ class MainActivity : FragmentActivity() {
     private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
-    private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) }
+    private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }
 
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }

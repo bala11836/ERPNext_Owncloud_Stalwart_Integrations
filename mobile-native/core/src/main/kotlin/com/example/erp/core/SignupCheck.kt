@@ -10,7 +10,8 @@ import java.time.LocalDateTime
  * refuses (`refuse`, with a reason). Every decision is signed with the fingerprint and sent once per request ID. The
  * buttons are exactly the server's `actions`. These are the rules, free of Android.
  *
- * Path table (one test per row in SignupCheckTest; through the real connection in SignupCheckScreenTest):
+ * Path table (one test per row in SignupCheckTest; through the real connection in SignUpTest, on the screens in
+ * AccessRequestsScreenTest):
  *
  * | #    | Way in                                                    | What happens                                                    |
  * |------|-----------------------------------------------------------|-----------------------------------------------------------------|
@@ -47,6 +48,9 @@ import java.time.LocalDateTime
  * |      |                                                           | the server sends none); a re-key's reason, face and confirmer   |
  * | SC18 | the photo                                                 | kept only with `confirm_identity` in actions (the checker):     |
  * |      |                                                           | never for the admin, even when an answer carries one            |
+ * | SC19 | a request opened from Access requests (AD2)               | heading by kind, actions and state; `number_verified` from the  |
+ * |      |                                                           | list's item when `detail` sends none (round 8 documents it on   |
+ * |      |                                                           | `pending` only); from the Inbox with neither: no line           |
  */
 
 /**
@@ -129,6 +133,20 @@ object SignupChecks {
 
     /** SC1. */
     fun heading(item: WaitingItem): String = if (item.reason == "verify") "Phone sign-up to check" else "Phone sign-up waiting"
+
+    /** SC19: a request's page heading, by the server's fields. */
+    fun heading(item: SignupItem): String = when {
+        item.kind == REKEY -> "Re-key request"
+        "confirm_identity" in item.actions -> "Phone sign-up to check"
+        item.state == CONFIRMED -> "Phone sign-up to approve"
+        item.state == APPROVED -> "Phone sign-up approved"
+        item.state == PENDING_IDENTITY -> "Phone sign-up waiting for the identity check"
+        else -> "Phone sign-up waiting"
+    }
+
+    /** SC19: [detail] with the list's `number_verified` when it sends none itself; [listed] only when it is the same request. */
+    fun withList(detail: SignupItem, listed: SignupItem?): SignupItem =
+        if (detail.numberVerified == null && listed?.name == detail.name) detail.copy(numberVerified = listed.numberVerified) else detail
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 

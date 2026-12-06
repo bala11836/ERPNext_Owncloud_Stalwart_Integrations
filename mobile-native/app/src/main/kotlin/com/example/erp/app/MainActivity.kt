@@ -157,6 +157,8 @@ class MainActivity : FragmentActivity() {
     private val onAccount: () -> Unit = {
         runOnUiThread {
             door = account.door
+            // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
+            PhoneBeat.of(this).follow(door)
             traces = tracer.all()
             if (!asking) readLock()
             alerts = alerts.copy(registered = registered())
@@ -360,6 +362,7 @@ class MainActivity : FragmentActivity() {
                 Session.open(result.dataKey)
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
                 if (account.opened()) work { account.start() }
+                PhoneBeat.of(this).run()
             }
             readSafeNote()
             readLock((result as? LockResult.Trouble)?.sentence)
@@ -398,6 +401,7 @@ class MainActivity : FragmentActivity() {
         com.example.erp.face.PhoneFaces.checkAge(this)
         // Back in front with the app still open: what waits may have changed meanwhile.
         if (Session.isOpen) inboxChanged++
+        PhoneBeat.of(this).run()
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }

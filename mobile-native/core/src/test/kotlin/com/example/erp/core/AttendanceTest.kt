@@ -141,8 +141,9 @@ class AttendanceTest {
         assertEquals(After.BACK, leads["supervisor_records"])
         // 29, and since P159 the four of teams by department and the nine of team requests, three of 6fb435cb, and five
         // of P157 (every write once: request_id_mismatch, request_id_invalid, attempt_id_needed, in_progress, payload_invalid),
-        // and the thirteen of P172 (O34: the key phone, the signature, the step, offline, the own face at the server).
-        assertEquals(63, Attendance.CODES.toSet().size)
+        // and the thirteen of P172 (O34: the key phone, the signature, the step, offline, the own face at the server), and
+        // P174's one for a check-in (O41).
+        assertEquals(64, Attendance.CODES.toSet().size)
     }
 
     @Test
@@ -1111,5 +1112,57 @@ class AttendanceTest {
     fun o36_aCheckOutIsUnchanged_noPhotoNoSignatureNoStep() {
         val out = Attendance.checkOutFields("FAE-1", inside, "req-0000000000000002", 0)
         assertEquals(setOf("name", "request_id", "latitude", "longitude", "accuracy_m", "gps_captured_at"), out.keys)
+    }
+
+    private fun homeSites(vararg extra: Pair<String, Any?>) = Attendance.checkInSites(mapOf(
+        "check_in_sites" to listOf(mapOf("name" to "SITE-A", "label" to "Site A", "latitude" to 17.0, "longitude" to 78.0, "radius_m" to 100.0, "shifts" to emptyList<Any>(),
+            "self_photo_required" to false, "own_face_required" to false, "work_from_home_today" to true, *extra)),
+    ))!!.single()
+
+    /** O38 (P174): on an approved day of work from home no fence is claimed; a made-up or inexact place still is. */
+    @Test
+    fun o38_aWorkFromHomeDaySaysSoInsteadOfTheFence() {
+        assertTrue(homeSites().workFromHomeToday)
+        assertFalse("an older answer without it: a normal day", Attendance.checkInSites(mapOf("check_in_sites" to listOf(mapOf("name" to "S", "shifts" to emptyList<Any>()))))!!.single().workFromHomeToday)
+        assertEquals(PlaceLine(PlaceKind.WORK_FROM_HOME, "Work from home today (approved)."), Attendance.placeLine(fence, "Site A", outside, workFromHome = true))
+        assertEquals(PlaceKind.WORK_FROM_HOME, Attendance.placeLine(fence, "Site A", inside, workFromHome = true).kind)
+        assertEquals(PlaceKind.MADE_UP, Attendance.placeLine(fence, "Site A", outside.copy(mock = true), workFromHome = true).kind)
+        assertEquals(PlaceKind.INEXACT, Attendance.placeLine(fence, "Site A", outside.copy(accuracyM = 500.0), workFromHome = true).kind)
+        // The place still goes, as on any day.
+        assertEquals(outside.latitude, Attendance.checkInFields("SITE-A", outside, null, "req-0000000000000001", 0)["latitude"])
+    }
+
+    /** O39 (P174): a real location is needed, at a Poor GPS site too. */
+    @Test
+    fun o39_aWorkFromHomeDayNeverGoesWithoutALocation() {
+        val home = homeSites("no_location_allowed" to true, "no_location_face_required" to true)
+        assertFalse(home.noLocationAllowed)
+        assertEquals(PlaceKind.MISSING, Attendance.placeLine(fence, "Site A", PlaceRead.Missing(NoPlace.LOCATION_OFF), workFromHome = true).kind)
+        assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x"))
+    }
+
+    /** O40 (P174): the selfie always, checked against one's own face with the live check. */
+    @Test
+    fun o40_aWorkFromHomeDayTakesTheOwnFaceSelfie() {
+        val home = homeSites()
+        assertTrue(Attendance.needsSelfie(home, noLocation = false, asked = false))
+        assertTrue(Attendance.ownFaceCheck(home, noLocation = false))
+        assertFalse(Attendance.ownFaceCheck(home.copy(workFromHomeToday = false), noLocation = false))
+    }
+
+    /** O41 (P174): a supervisor has no work from home. */
+    @Test
+    fun o41_wfhNotForSupervisorsHasItsSentence() {
+        assertTrue("wfh_not_for_supervisors" in Attendance.CODES)
+        assertEquals(AttendanceRefusal("Work from home is not for supervisors. Check in at your site.", After.BACK), Attendance.refusal("wfh_not_for_supervisors", "x"))
+    }
+
+    /** O42 (P174): the answer's `work_from_home` is said on the result line. */
+    @Test
+    fun o42_theAnswersWorkFromHomeIsSaid() {
+        assertEquals("Checked in at 09:00. Work from home. Waiting for approval.",
+            Attendance.checkedIn(mapOf("check_in_time" to "2026-12-02 09:00:00", "state" to "Submitted", "work_from_home" to "true"), unapprovedWaiting = true))
+        assertEquals("Checked in at 09:00. Waiting for approval.",
+            Attendance.checkedIn(mapOf("check_in_time" to "2026-12-02 09:00:00", "state" to "Submitted", "work_from_home" to "false"), unapprovedWaiting = true))
     }
 }

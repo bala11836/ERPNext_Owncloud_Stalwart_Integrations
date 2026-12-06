@@ -250,7 +250,7 @@ internal fun attendanceKind(tone: Tone) = when (tone) {
 private fun placeKind(kind: PlaceKind) = when (kind) {
     PlaceKind.INSIDE -> StatusKind.OK
     PlaceKind.OUTSIDE, PlaceKind.INEXACT -> StatusKind.WARN
-    PlaceKind.NO_FENCE -> StatusKind.INFO
+    PlaceKind.NO_FENCE, PlaceKind.WORK_FROM_HOME -> StatusKind.INFO
     PlaceKind.MISSING -> StatusKind.NONE
     PlaceKind.MADE_UP -> StatusKind.BAD
 }
@@ -313,8 +313,8 @@ internal fun AttendancePage(content: @Composable ColumnScope.() -> Unit) {
 
 /** The place in words and the way to read it again. [place] null: still being read. */
 @Composable
-internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit) {
-    val line = place?.let { Attendance.placeLine(fence, siteLabel, it) }
+internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit, workFromHome: Boolean = false) {
+    val line = place?.let { Attendance.placeLine(fence, siteLabel, it, workFromHome) }
     Eyebrow("Where you are")
     if (line == null) Status(StatusKind.WAIT, "Looking for your location.") else Status(placeKind(line.kind), line.words)
     // Walk R7: no fix in time with everything allowed is "try again", not a fault in the settings; the phone's
@@ -599,7 +599,7 @@ private fun OwnHome(
                 Status(attendanceKind(now.tone), now.line)
                 val acts = now.action == OwnAction.CHECK_IN || now.action == OwnAction.CHECK_OUT
                 if (acts) {
-                    PlacePart(site.fence, site.label, place, actions, onRead)
+                    PlacePart(site.fence, site.label, place, actions, onRead, site.workFromHomeToday)
                     // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
                     if (place is PlaceRead.Missing) {
                         if (site.noLocationAllowed) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")

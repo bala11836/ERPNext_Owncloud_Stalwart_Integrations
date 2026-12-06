@@ -1467,6 +1467,66 @@ class AccountTest {
         assertFalse(held.exists())
     }
 
+    /** Chat C19: a chat store, its key and the chat session on the phone, as a chat sign-in leaves them. */
+    private fun chatHeld(): java.io.File {
+        assertTrue(Safe(app).put(ChatStore.SESSION, "a chat session"))
+        assertTrue(Safe(app).put(ChatStore.STORE_KEY, "a store key"))
+        return java.io.File(ChatStore.dir(app).apply { mkdirs() }, "store.sqlite3").apply { writeText("x") }
+    }
+
+    private fun chatGone(store: java.io.File) {
+        assertFalse(store.exists())
+        assertFalse(ChatStore.dir(app).exists())
+        val kept = storedRaw().keys
+        assertFalse(ChatStore.SESSION in kept || ChatStore.STORE_KEY in kept)
+    }
+
+    @Test
+    fun chatSignOutWipesTheChatStore() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val store = chatHeld()
+        account.signOut()
+        chatGone(store)
+    }
+
+    /** S24: chat held by an earlier person (left after an ending that kept it) goes before the next person is in. */
+    @Test
+    fun chatAnotherPersonWipesTheChatStoreFirst() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        serverEndsIt(server, account)
+        val store = chatHeld()
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", account.user)
+        chatGone(store)
+    }
+
+    @Test
+    fun chatTheServerEndingTheSignInWipesChat() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val store = chatHeld()
+        serverEndsIt(server, account)
+        assertTrue(account.door is Door.Out)
+        chatGone(store)
+    }
+
+    /** Rule 7: an ending the phone's clock decided (too long unused) deletes nothing of chat; the next sign-in decides. */
+    @Test
+    fun chatTheUnusedEndingKeepsChat() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val store = chatHeld()
+        Session.lock()
+        wall += 3 * 86_400_000L + 1
+        assertTrue(open(account))
+        account.start()
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+        assertTrue(store.exists())
+        assertEquals("a chat session", stored(ChatStore.SESSION))
+        ChatStore.forget(app)
+    }
+
     /** P135 (MD, 2 Dec): the downloaded face files go at sign-out; the next person downloads them if given face work. */
     @Test
     fun p135_signOutDeletesTheFaceFiles() = Pretend().use { server ->

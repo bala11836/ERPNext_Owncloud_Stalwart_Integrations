@@ -277,6 +277,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   view at a time; tablet: lists and conversation side by side. **Not live:** no chat library, chat server or
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
   the signal and for "manager"); nothing is sent or stored.
+  **The real chat's seam, without the library** (b39, `core` `ChatConnect`, `app` `ChatLink.kt`; plan of 6 Dec): the
+  chat connection trusts only ISRG Root YR and X1 (backups X2, YE; `res/raw`, the phone's own store off); chat runs only
+  when the person has it, has a chat name, the phone is 64-bit ARM, the app is open, within the offline hours and the
+  roots are exactly the four; the chat session and the store's key only in the safe; the store in
+  `noBackupFilesDir/chat`, closed on lock, deleted with every wipe; the chat sign-in's address and return checked
+  (PKCE S256; an https return in real builds). The library (`sdk-android` 26.12.02) may be added from 16 Dec 2026;
+  nothing calls `ChatLink` yet (cleanup row 2.80).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -758,7 +765,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (918, one of them skipped) and a
+runs the rules module's unit tests (785), Android lint with warnings as errors, the app's screen, connection and sign-in tests (936, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

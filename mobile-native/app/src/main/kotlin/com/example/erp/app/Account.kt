@@ -409,7 +409,10 @@ class Account(
         // long unused; a renewal entered by the clock alone): a clock never deletes faces or unsent work (rule 7); the
         // downloaded faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of
         // another person wipes everything.
-        if (serverSaid) com.example.erp.face.FaceKit.withdraw(app)
+        if (serverSaid) {
+            com.example.erp.face.FaceKit.withdraw(app)
+            ChatStore.forget(app) // the chat store, its key and the chat session go with it (chat plan, row 7; C19)
+        }
         // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
         // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
         prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
@@ -762,7 +765,9 @@ class Account(
      * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
- *     registration, and the downloaded face files (P135; MD, 2 Dec).
+ *     registration, and the downloaded face files (P135; MD, 2 Dec);
+ * 11. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
+ *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * There are no cached lists yet; whichever piece adds one adds it here.
      */
@@ -780,6 +785,7 @@ class Account(
         // The face files, the names' made-up sounds and what the face screens hold (plan of 1 Dec). PhoneLock.forget
         // does it too; here as well, so this list stays whole whatever the lock does.
         com.example.erp.face.FaceKit.forget(app)
+        ChatStore.forget(app) // item 11; PhoneLock.forget does it too
         prefs.edit(commit = true) { clear() }
         SignupStore.forget(app) // the sign-up's record, and the sign-in key's name and ID (P82)
         onWipe?.invoke() // what the sign-up's desk holds in memory (the request, the form's copy with the photo)

@@ -1409,5 +1409,41 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
 
+    def test_chat_trusts_only_the_four_roots_and_goes_with_every_wipe(self):
+        import hashlib
+        # CH3 (owner, 6 Dec 2026): ISRG Root YR and X1, backups X2 and YE, as published in the ISRG CP/CPS.
+        roots = {
+            'chat_root_isrg_yr.der': 'e57b7e6f150c419102e8d5c055729ff967b9d1a829bf00cec89ca604ebf4a86f',
+            'chat_root_isrg_x1.der': '96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6',
+            'chat_root_isrg_x2.der': '69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470',
+            'chat_root_isrg_ye.der': 'e14ffcad5b0025731006caa43a121a22d8e9700f4fb9cf852f02a708aa5d5666',
+        }
+        raw = APP / 'res/raw'
+        self.assertEqual(sorted(p.name for p in raw.glob('chat_root*')), sorted(roots))
+        for name, digest in roots.items():
+            self.assertEqual(hashlib.sha256((raw / name).read_bytes()).hexdigest(), digest, name)
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
+        self.assertIn('const val BUILT_IN_ROOTS_OFF = true', core)
+        for digest in roots.values():
+            self.assertIn(digest, core)
+        # The chat store goes with every wipe: sign-out and another person, the key erased, forgotten or made anew,
+        # the server ending the sign-in (not an ending the phone's clock decided).
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        wipe = account.split('    private fun wipe() {')[1].split('\n    }\n')[0]
+        self.assertIn('ChatStore.forget(app)', wipe)
+        ended = account.split('    private fun ended(')[1].split('\n    }\n')[0]
+        self.assertIn('if (serverSaid) {\n            com.example.erp.face.FaceKit.withdraw(app)\n            ChatStore.forget(app)', ended)
+        lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
+        for part in ('    private fun erase(why: KeyLoss) {', '    fun forget() {', '            Safe.wipe(app) // a new key starts with an empty safe'):
+            self.assertIn('ChatStore.forget(app)', lock.split(part)[1].split('\n    }\n')[0], part)
+        link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
+        self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', link)
+        self.assertIn('Safe(context).remove(SESSION)', link)
+        self.assertIn('Safe(context).remove(STORE_KEY)', link)
+        # The chat library's TLS helper is never fetched from a repository other than Google's and Maven Central.
+        settings = (NATIVE / 'settings.gradle.kts').read_text(encoding='utf-8')
+        self.assertNotIn('maven(', settings)
+        self.assertNotIn('github', settings.lower())
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -6,7 +6,8 @@ set -eu
 profile_dir="$HOME/.browser"
 rm -rf "$profile_dir"
 mkdir -m 700 "$profile_dir"
-exec /usr/bin/chromium \
+url={{desk_url}}
+{{wifi_check}}exec /usr/bin/chromium \
   {{flags}} \
   --user-data-dir="$profile_dir" \
-  {{desk_url}}
+  "$url"

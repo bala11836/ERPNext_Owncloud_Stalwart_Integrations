@@ -124,6 +124,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `display_scale` | `1.0` | 0.5 to 3.0, for small or very large screens. |
 | `silent_printing` | `false` | `true` prints straight to the default printer without the print dialog (`--kiosk-printing`). |
 | `bluetooth` | `true` | Installs and enables BlueZ for phone sign-in (QR code). |
+| `wifi` | `false` | `true` (the USB stick, see below) keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds: the Wi-Fi password is typed there, kept in memory only and never written to the stick. A PC with a cable never sees it. |
 | `printers` | `[]` | 0 to 8 printers: `name` (letter, then letters, digits, `-`, `_`; up to 32), `address` (host name or IPv4), `path` (default `/ipp/print`), `description` and `location` (up to 80 characters). |
 | `default_printer` | `""` = the first printer | The name of one of the printers. |
 | `printer_retry_seconds` | `60` | 15 to 3600: how often a printer that has not answered yet is tried again. |
@@ -149,6 +150,21 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `boot.firewall` | `none` | `none`, or `iptables`: each boot service opens its own ports (DHCP 67, PXE 4011, TFTP 69 and `boot.tftp_ports`, the HTTP port) for the office network in a chain of its own while it runs, and removes it when it stops. For a host whose firewall drops by default. |
 | `boot.tftp_ports` | `[50000, 50049]` | First and last port, 1024 to 65535, at most 1000: the ports TFTP transfers answer from after the request on port 69 (what a firewall opens). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. |
+
+## The USB stick (P166, decided 6 December 2026)
+
+The same system can also start from a USB stick that stays in the PC, so a branch needs no boot server, no router
+setting and no cable. `build_stick.sh` (in a container: `stick_in_container.sh`) turns a built version into
+`stick.img`: a GPT disk with a boot partition (Debian's Microsoft-signed shim and signed grub, so Secure Boot stays
+on), slot A (the system), slot B (empty until the first update) and a small data partition (the Wi-Fi name, which is
+not a secret). The PC loads the whole system into memory (`toram`), so a stick that fails later does not stop the
+screen. grub's state file says which slot is good; an update writes the idle slot, sets a trial with two tries, and
+grub falls back to the good slot when the trial slot did not report success. `qemu_stick_test.sh` starts the stick
+in a virtual PC with Secure Boot on. Build the image with `wifi: true` for PCs without a cable.
+
+Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image, so someone with
+the stick in hand can change it; the protection is the passkey on the person's phone and the stick's custody.
+Nothing secret is on the stick: the Wi-Fi password is typed at each start (owner, 6 December 2026).
 
 ## Build, try and roll out
 

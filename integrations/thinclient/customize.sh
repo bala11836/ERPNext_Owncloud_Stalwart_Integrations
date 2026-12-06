@@ -10,7 +10,7 @@ in_root() { chroot "$root" "$@"; }
 echo "== our files"
 cp -a "$work/render/rootfs/." "$root/"
 chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thinclient-printers" \
-  "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads"
+  "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi"
 chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
@@ -38,6 +38,9 @@ if [ "$TC_TIME_WAIT" -gt 0 ]; then
 fi
 if [ "$TC_BLUETOOTH" = yes ]; then
   in_root systemctl enable bluetooth.service
+fi
+if [ "$TC_WIFI" = yes ]; then
+  in_root systemctl enable iwd.service thinclient-wifi.service
 fi
 in_root systemctl set-default graphical.target
 # No login prompt anywhere: no consoles, no serial login, no debug shell, no Ctrl+Alt+Del reboot.

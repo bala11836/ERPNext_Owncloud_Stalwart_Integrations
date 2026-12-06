@@ -37,6 +37,7 @@ DEFAULTS = {
     'display_scale': 1.0,
     'silent_printing': False,
     'bluetooth': True,
+    'wifi': False,                  # the USB stick (P166): Wi-Fi drivers, firmware and the start-up password page
     'printers': [],
     'default_printer': '',          # empty: the first printer
     'printer_retry_seconds': 60,
@@ -91,6 +92,7 @@ CORE_PACKAGES = [
     'python3',   # the download helper (P190)
 ]
 BLUETOOTH_PACKAGES = ['bluez']
+WIFI_PACKAGES = ['iwd', 'wireless-regdb']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
@@ -146,6 +148,8 @@ def merged(profile):
             out[key].update(value)
         else:
             out[key] = value
+    if out['wifi'] is True:   # Wi-Fi drivers and their firmware stay in the image
+        out['drop_module_dirs'] = [d for d in out['drop_module_dirs'] if d != 'kernel/drivers/net/wireless']
     return out
 
 
@@ -198,7 +202,7 @@ def check_profile(profile):
     if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not \
             LIMITS['display_scale'][0] <= scale <= LIMITS['display_scale'][1]:
         errors.append('display_scale: 0.5 to 3.0')
-    for flag in ('silent_printing', 'bluetooth'):
+    for flag in ('silent_printing', 'bluetooth', 'wifi'):
         if not isinstance(s[flag], bool):
             errors.append(flag + ' must be true or false')
 
@@ -377,6 +381,8 @@ def chromium_policy(s):
         if h not in allow:
             allow.append(h)
     # Print preview and the PDF viewer are browser pages; blocking them breaks printing.
+    if s['wifi']:
+        allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
     allow += ['chrome://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai', 'about:blank']
     return {
         'URLBlocklist': ['*'],
@@ -496,6 +502,8 @@ def packages(s):
     out = list(CORE_PACKAGES)
     if s['bluetooth']:
         out += BLUETOOTH_PACKAGES
+    if s['wifi']:
+        out += WIFI_PACKAGES
     out += s['firmware_packages'] + s['extra_packages']
     seen, unique = set(), []
     for p in out:
@@ -530,6 +538,7 @@ def build_env(s, version):
         'TC_DROP_MODULE_DIRS': ' '.join(s['drop_module_dirs']),
         'TC_TIMEZONE': s['timezone'],
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
+        'TC_WIFI': 'yes' if s['wifi'] else 'no',
         'TC_LANGUAGE': s['language'],
         'TC_TIME_WAIT': s['time_wait_seconds'],
         # Wi-Fi drivers left out: their firmware is dead weight (the network comes over the cable).
@@ -540,8 +549,9 @@ def build_env(s, version):
 
 def kiosk_launcher(s):
     flags = ' \\\n  '.join(shlex.quote(f) for f in chromium_flags(s))
+    check = ('if /usr/local/sbin/thinclient-wifi needed; then url=http://127.0.0.1:8766/; fi\n' if s['wifi'] else '')
     return fill((TEMPLATES / 'thinclient-browser.template').read_text(encoding='utf-8'),
-                {'flags': flags, 'desk_url': shlex.quote(s['desk_url'])})
+                {'flags': flags, 'desk_url': shlex.quote(s['desk_url']), 'wifi_check': check})
 
 
 def rootfs_files(s):

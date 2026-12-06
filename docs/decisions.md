@@ -6,6 +6,38 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-06
 
+### The check-in's location details are signed by the app now, compared by the server later (P172, CI-7 on #225)
+
+- **Decision (owner, 6 December 2026: "go" to the recommendation):** the app adds `mock_location`,
+  `gps_captured_at` and `clock_offset_s` to the document its key signs. The server ignores extra keys in `signed`
+  today, so nothing breaks; a later contract version compares them with the values sent, announced on the project
+  thread before it is deployed.
+- **Why:** today only the encrypted connection protects them. Comparing them at once would refuse every check-in of
+  an app build that does not sign them yet.
+- **Also on this branch (6 December 2026, CI-2):** API.md now says the signature covers the **decoded** bytes of
+  `signed` (the UTF-8 JSON), as the code always did; "the exact bytes" was read as the base64url text.
+- **Where:** `docs/guides/device-and-presence.md` (guide; no manual step: what the app signs);
+  `custom_hr/API.md` (the signed check-in and the boundary signature), `custom_hr/presence_rules.py` (unchanged).
+  AI-assisted by Claude Code.
+
+### The chat library in the app: the November release, the phone's trust store, device keys accepted (P73, CH1-CH4 on #225)
+
+- **Decision (owner, 6 December 2026: "go" to the recommendations), for `matrix-rust-sdk` (Kotlin bindings) in the
+  phone app:**
+  - **Version:** the developer may adopt the November release (the 0.19.x line) now; the December one (0.20.0) is
+    younger than their 14-day rule. All four advisories of the last year were fixed by 0.19.0. "0.20.0 or later" of
+    27 November is replaced by "0.19.0 or later, moving up once a release is 14 days old".
+  - **Size:** about 50 MB is accepted; the first builds are for 64-bit ARM phones only.
+  - **Certificates:** the app trusts the phone's normal trust store for the chat server, without pinning our own
+    certificate. **Risk accepted by the owner in writing (this entry):** a certificate wrongly issued for the chat
+    host, or one the phone's user installed, could let someone read chat traffic. Rooms are not encrypted (the server
+    forces it off) and sign-in goes through our sign-in service with PKCE.
+  - **Device keys:** the library uploads its device keys although no room is encrypted; harmless, accepted.
+- **Why:** the developer's check before adding the library (CH1-CH4); the MD accepted the library on that condition.
+- **Where:** `docs/guides/chat.md` (guide; no manual step: the app's build). AI-assisted by Claude Code.
+
+## 2026-12-06
+
 ### On a test copy the one-time code's mail goes out, to a short list only (P182)
 
 - **Why:** a test copy mutes all mail, so the one-time code of a sensitive file could never be tried there.

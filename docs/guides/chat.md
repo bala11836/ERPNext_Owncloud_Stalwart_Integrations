@@ -147,3 +147,11 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
   [leaver-offboarding.md](../sop/leaver-offboarding.md) (deactivate the sign-in account, never delete it).
 - Guides: [team-tasks-and-inbox.md](team-tasks-and-inbox.md), [notifications-and-phone-alerts.md](notifications-and-phone-alerts.md).
 - Work items: P18, P73, P108, P129, P139, P146, P147.
+
+## The chat library in the phone app (owner, 6 December 2026)
+
+`matrix-rust-sdk` through its Kotlin bindings, at 0.19.0 or later (the developer moves up once a release is 14 days
+old); about 50 MB, 64-bit ARM phones first; the phone's normal trust store for the chat server, no certificate
+pinning (a risk the owner accepted in writing, see the decision log of 6 December 2026); the library's device keys
+are uploaded although no room is encrypted (accepted).
+

@@ -383,7 +383,7 @@ Takes `payload`:
 | `shift` | no | Leave it out: the server chooses the shift from the time (P122). An older app's shift is still taken |
 | `request_id` | yes | Made by the client; the same one on a retry |
 | `photo` | yes | The selfie (P172: always; refused with `photo_needed` without it) |
-| `signed`, `signature` | yes (P172) | The check-in signed by the phone's key: `signed` is base64url of a UTF-8 JSON object with `user`, `site`, `request_id`, `latitude`, `longitude`, `accuracy_m`, `no_location`, `offline`, `device_captured_at`, `photo_sha256` (SHA-256, hex, of the photo's bytes exactly as sent in `photo`: base64-decoded, before any re-encoding; the server keeps a re-encoded copy, which is never what is signed), `cue_id`, `cue`, `cue_result`, each the same as sent in `payload` (an absent field is signed as absent or null); `signature` is ECDSA P-256 with SHA-256 by the key, base64url (DER or r‖s), over `unformat-check-in-v1` + a newline + the exact bytes of `signed` |
+| `signed`, `signature` | yes (P172) | The check-in signed by the phone's key: `signed` is base64url of a UTF-8 JSON object with `user`, `site`, `request_id`, `latitude`, `longitude`, `accuracy_m`, `no_location`, `offline`, `device_captured_at`, `photo_sha256` (SHA-256, hex, of the photo's bytes exactly as sent in `photo`: base64-decoded, before any re-encoding; the server keeps a re-encoded copy, which is never what is signed), `cue_id`, `cue`, `cue_result`, each the same as sent in `payload` (an absent field is signed as absent or null); **the app also signs `mock_location`, `gps_captured_at` and `clock_offset_s`** (owner, 6 December 2026, CI-7): the server ignores them in `signed` today and compares them from a later contract version, announced on the project thread first; `signature` is ECDSA P-256 with SHA-256 by the key, base64url (DER or r‖s), over `unformat-check-in-v1` + a newline + the **decoded** bytes of `signed` (the UTF-8 JSON itself, not the ASCII of its base64url text; CI-2 on #225, 6 December 2026) |
 | `cue_id`, `cue`, `cue_result` | yes (P172) | Online: the step `check_in_cue` gave (`cue_id`, `cue`) and `cue_result` `passed`. Offline: no `cue_id`; the app's own random step (`blink`, `turn_left`, `turn_right`) and its result, recorded for the approver |
 | `latitude`, `longitude`, `accuracy_m`, `gps_captured_at` | yes, unless `no_location` | The place and its time |
 | `no_location` | no | `true` when the phone has no location at all; send no coordinates with it. Only where `check_in_sites[].no_location_allowed` (a "Poor GPS site"; owner, 2 December 2026), and then with `photo`; elsewhere refused with `location_needed` |
@@ -2118,8 +2118,8 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
   - `signed` = base64url of UTF-8 JSON `{user, site, session, points: [[seq, latitude, longitude, accuracy_m,
     device_captured_at], ...], closed_at}`, `seq` 1..n in walking order, values exactly as sent to `add_points`;
   - `signature` = ECDSA P-256 / SHA-256, base64url, DER or r‖s, over `unformat-boundary-v1` + "
-" + the exact
-    bytes of `signed`;
+" + the **decoded**
+    bytes of `signed` (the UTF-8 JSON, not the ASCII of its base64url text);
   - the server verifies it against the person's `public_key_spki` (CONTRACT 9) and compares every stored point with
     the signed list: `signature_needed`, `signature_invalid`, `signature_mismatch`, or `signature_unavailable` (no
     enrolled phone key, or the server's key check is not installed yet).

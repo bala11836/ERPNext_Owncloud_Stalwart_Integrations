@@ -758,7 +758,7 @@ class TheSource(unittest.TestCase):
             encoding='utf-8'))
         by_hand = [f['fieldname'] for f in record['fields']
                    if not f.get('read_only') and f['fieldtype'] not in ('Section Break', 'Column Break')]
-        self.assertEqual(by_hand, ['user', 'number', 'enabled', 'for_outsiders'], 'everything else is the service\'s')
+        self.assertEqual(by_hand, ['user', 'number', 'enabled'], 'everything else is the service\'s')
         self.assertEqual([p['role'] for p in record['permissions']], ['System Manager'])
         hooks = (self.APP / 'hooks.py').read_text(encoding='utf-8')
         self.assertIn('number_check.watch', hooks)

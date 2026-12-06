@@ -168,6 +168,24 @@ class NumberCheckScreenTest {
         assertEquals(1, sent.size)
     }
 
+    /** N31 (round 6): `to` can differ from one check to the next; every message uses the newest answer's `to`, never a kept one. */
+    @Test
+    fun nc7_eachCheckUsesTheNumberOfItsOwnAnswer_neverAnOlderOne() {
+        show()
+        tap("Verify my number")
+        shown(NumberCheck.SMS_OPENS)
+        clockMs += 400_000
+        compose.mainClock.advanceTimeBy(1_100)
+        absent("Open the message again")
+        val other = "+918888888888"
+        answers += Reply.Answer(200, fields = started.fields + ("check" to "PNC-2") + ("to" to other))
+        tap("Verify my number")
+        shown("5 min 0 s left")
+        tap("Open the message again")
+        compose.waitUntil(WAIT_MS) { opened.size == 3 }
+        assertEquals(listOf(TO to TEXT, other to TEXT, other to TEXT), opened.toList())
+    }
+
     @Test
     fun nc6_theTimeLeftFollowsTheSteadyClock_andTheMessageIsNotOfferedAfterItEnded() {
         show()

@@ -25,6 +25,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
 import androidx.core.location.LocationManagerCompat
+import com.example.erp.core.Cue
 import com.example.erp.core.NoPlace
 import com.example.erp.face.FaceCheck
 import com.example.erp.face.FaceKit
@@ -37,7 +38,12 @@ import java.time.LocalDateTime
  */
 class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: () -> Unit, private val asking: MutableState<Ask?>) {
     /** A photo asked for: which camera, whose face (none: a photo only), and who gets the answer. */
-    class Ask(val selfie: Boolean, val who: FaceWho? = null, val candidates: List<FaceWho> = emptyList(), val face: Boolean = false, val run: CaptureRun? = null, val done: (FaceShot?) -> Unit)
+    class Ask(
+        val selfie: Boolean, val who: FaceWho? = null, val candidates: List<FaceWho> = emptyList(), val face: Boolean = false, val run: CaptureRun? = null,
+        /** P172 (O30): the check-in's step, judged by the camera; the shot names it only when it was seen. */
+        val cue: Cue? = null,
+        val done: (FaceShot?) -> Unit,
+    )
 
     /**
      * The camera as a full-screen dialog of its own: nothing below can be tapped or reached by Back or the screen
@@ -53,8 +59,9 @@ class PhoneSenses(val place: PlaceReader, val photo: PhotoTaker, val settings: (
         Dialog(onDismissRequest = { answer(null) }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, securePolicy = SecureFlagPolicy.SecureOn)) {
             // With the face models (the face add-on): the face trial's capture, live, with no button (MD, 1 Dec).
             // ponytail: without them the F-1 camera and its "Take the photo" button stay (cleanup 2.47).
-            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer)
-            else FaceCamera(ask.selfie) { photo -> answer(photo?.let(::FaceShot)) }
+            if (remember { FaceKit.available(context) }) FaceCheck(ask.selfie, ask.who, ask.candidates, ask.face, ask.run, answer, ask.cue)
+            // With a step, FaceCamera gives a photo only after it saw the step done (O30).
+            else FaceCamera(ask.selfie, ask.cue) { photo -> answer(photo?.let { FaceShot(it, cue = ask.cue) }) }
         }
     }
 }
@@ -106,6 +113,10 @@ fun rememberPhoneSenses(): PhoneSenses {
 
                 override fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun?, done: (FaceShot?) -> Unit) {
                     if (asking.value == null) asking.value = PhoneSenses.Ask(selfie, who, candidates, face = true, run = run, done = done)
+                }
+
+                override fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) {
+                    if (asking.value == null) asking.value = PhoneSenses.Ask(true, who, face = who != null, cue = cue, done = done)
                 }
             },
             // Not allowed: the app's own page, where precise location is switched on; otherwise the phone's location switch.

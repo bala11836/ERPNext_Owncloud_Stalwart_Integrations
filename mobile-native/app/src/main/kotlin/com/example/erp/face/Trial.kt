@@ -664,6 +664,10 @@ class Session(
     // The app's registration through the server (P155, `face_enrol`): the live face and its photo only; nothing is
     // decided or kept on this phone, the server registers and its project manager confirms.
     private val forServer: Boolean = false,
+    // P172 (O30): the own check-in's step (blink once, turn left, turn right), asked after the straight-on reading (LOOK,
+    // which gives the photo) and followed by the last straight-on reading (AGAIN), which must be the same face: the
+    // photo comes from before the step, and AGAIN binds it. Attendance only; null: nothing is asked (the trial).
+    private val cue: Step? = null,
 ) {
     /** The live step's moves as the server names them (`face_enrol` `live_step`). */
     val liveActions: List<String> get() = liveActionsOf(plan)
@@ -721,8 +725,13 @@ class Session(
             plan += listOf(Step.POSITION, Step.STRAIGHT) + listOf(Step.BLINK, Step.LEFT, Step.RIGHT, Step.UP, Step.DOWN).shuffled(UNGUESSABLE) + Step.AGAIN
         } else {
             plan += Step.LOOK
+            if (cue != null) plan += listOf(cue, Step.AGAIN)
         }
     }
+
+    /** O30: the check-in's step was done, and the session ended live with the same face. Set before `ui` gets the result. */
+    @Volatile var cueSeen = false
+        private set
 
     // What the decision found, for the caller (plan of 1 Dec, addition 7). Read only; set before `ui` gets the result.
     /** The capture's AuraFace template, the one the decision used (null when nothing was read). */
@@ -1111,6 +1120,7 @@ class Session(
         val changed = firstLast != null && !(firstLast >= SAME_SESSION)
         val live = Rules.live(register, fail != null || changed, flat, reals, stepUp, extraBlink)
         this.live = live // (plan of 1 Dec, addition 7)
+        cueSeen = cue != null && live && fail == null && !changed && cue.name in passed
         if (changed) failTitle = "The face changed during the check. Try again."
         val how = when {
             register -> "moves"

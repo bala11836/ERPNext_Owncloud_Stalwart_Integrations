@@ -78,6 +78,15 @@ def number_check_in_person(user=None, reason=None, request_id=None):
                             reference_doctype='User', content={'user': user, 'reason': reason})
 
 
+@frappe.whitelist(methods=['GET'])
+def admin_number_check_receivers():
+    """For the admin's phone, read only: `items` (each `name`, `user`, `full_name`, `number`, `enabled`, `state`,
+    `battery_pct`, `charging`, `last_heard`, `last_used_at`), `count` and `limit` (`number_check_receivers_max`). The
+    admin only, on the key phone. Refusals: not_available, not_signed_in, not_allowed, phone_only."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.receiver_listing()
+
+
 @frappe.whitelist(methods=['POST'])
 def number_check_receive(sender=None, text=None, received_at=None):
     """A receiver's phone hands over one SMS it got that carries our fixed word (`word` in the check-in's answer):

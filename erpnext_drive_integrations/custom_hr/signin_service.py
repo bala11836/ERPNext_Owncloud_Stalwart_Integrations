@@ -155,6 +155,28 @@ def allow_tablet(user, reason):
     return command(user, 'allow_tablet', reason)
 
 
+TABLET_BLOCK_ATTRIBUTE = 'app_keys_tablet_block'   # on the person: {'since': <ISO time>, 'reason': <text>} while blocked
+
+
+def blocked_tablets():
+    """The people whose tablet key the sign-in service blocks (the kill switch's block, until the admin allows it
+    again), read from the person's `attributes.app_keys_tablet_block`: a list of {user, since, reason}. Unavailable
+    when the sign-in service cannot be read; never an empty list in its place."""
+    from erpnext_drive_integrations.phone_app import signup_authentik
+    try:
+        rows = client().pages('core/users/?' + urllib.parse.urlencode({'page_size': 200}))
+    except signup_authentik.SigninServiceError as error:
+        raise Unavailable(str(error)) from None
+    out = []
+    for row in rows:
+        record = (row.get('attributes') or {}).get(TABLET_BLOCK_ATTRIBUTE)
+        if record:
+            record = record if isinstance(record, dict) else {}
+            out.append({'user': str(row.get('username') or ''), 'since': record.get('since'),
+                        'reason': record.get('reason')})
+    return out
+
+
 def phone_public_key(user):
     """The enrolled phone key's public key, as {'spki': <DER, standard base64>}, or Unavailable."""
     key = _key_cache(user)

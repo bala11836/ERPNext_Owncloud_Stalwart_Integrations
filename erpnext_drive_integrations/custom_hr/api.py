@@ -681,6 +681,42 @@ def tablet_allow(user, reason, request_id=None):
                             content=dict(user=user, reason=reason))
 
 
+# The admin's phone screens (owner, 6 December 2026): see admin_tools.py and docs/guides/device-and-presence.md.
+@frappe.whitelist(methods=['POST'])
+def person_block(user, reason, request_id=None):
+    """The admin blocks one person now, with a reason (5 to 1,000 characters): their face phones are revoked, their
+    phone key suspended at the sign-in service and all their sessions ended. Answers `code` (`done` or `partly`),
+    `user` and `steps` (`face_phones`, `phone_key`, `sessions`, each `outcome` `done`, `nothing_to_do` or `failed`
+    with a `code`). On the admin's key phone; never oneself, and another admin only while a second admin with an
+    enrolled key is left. Refusals: not_allowed, own_request, reason_needed, not_found, last_admin,
+    signin_service_error, phone_only, no_check_in."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    require_user()
+    return request_log.once('person_block', request_id, lambda: admin_tools.block_person(user, reason), user,
+                            content=dict(user=user, reason=reason))
+
+
+@frappe.whitelist(methods=['GET'])
+def admin_face_phones():
+    """For the admin's phone, read only: `items` (each `name`, `user`, `full_name`, `state`, `face_granted`,
+    `attested_at`, `last_contact`, `revoked_at`, `revoked_by`, `revoked_reason`, `revoked_kind`, `lifted`,
+    `lifted_by`, `lifted_at`, `lift_reason`) and `count`; `name` is what `face_phone_revoke` and `face_phone_lift`
+    take. Capped at 500. Refusals: not_allowed, phone_only."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    require_user()
+    return admin_tools.face_phone_list()
+
+
+@frappe.whitelist(methods=['GET'])
+def admin_blocked_tablets():
+    """For the admin's phone, read only: the people whose tablet key is blocked (`items`: `user`, `full_name`,
+    `since`, `reason`; `count`); `user` is what `tablet_allow` takes. Refusals: not_allowed, phone_only,
+    signin_service_error (the sign-in service could not be read)."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    require_user()
+    return admin_tools.blocked_tablets()
+
+
 # Approve on the phone, started on a computer (P183): see phone_requests.py.
 @frappe.whitelist(methods=['GET'])
 def phone_pending():

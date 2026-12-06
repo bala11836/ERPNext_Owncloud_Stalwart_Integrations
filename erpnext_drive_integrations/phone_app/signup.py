@@ -944,6 +944,21 @@ def view(doc, user, with_photo=False):
     return out
 
 
+def number_verified(doc):
+    """Whether this request's mobile number was verified by the number check (P184): the number on the request is
+    the one of the account's newest verified check (SMS or in person). False when the request has no account yet, no
+    number, or the check is not there."""
+    from erpnext_drive_integrations.phone_app import number_check
+    user, number = erp_user(doc), doc.get('mobile')
+    if not user or not number:
+        return False
+    try:
+        return bool(number_check.verified(user, number))
+    except Exception:  # noqa: BLE001 - a flag for the screen must never stop the list
+        frappe.log_error(title='Sign-up number check flag not read')
+        return False
+
+
 def pending():
     """The sign-up requests waiting for this person: a project manager's identity checks, an admin's approvals (and
     approved requests not yet enrolled, which an admin may approve again or refuse). Never their own."""
@@ -962,6 +977,7 @@ def pending():
             continue
         item = view(doc, user)
         if item['actions']:
+            item['number_verified'] = number_verified(doc)   # additive (6 December 2026): the admin's phone shows it
             items.append(item)
     return {'items': items}
 

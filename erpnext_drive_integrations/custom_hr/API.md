@@ -2217,6 +2217,46 @@ their own tablet. Answers `code` `done`, `user` and `tablet_blocked` false. Refu
 `reason_needed`, `not_found`, `signin_service_error`, and the refusals of every approval. Recorded in the Activity
 Log (subject `kill-switch`).
 
+### The admin's phone: block a person now and the lists (owner, 6 December 2026)
+
+All four are for the admin (System Manager or Administrator) on their key phone (`phone_only` otherwise; an Apple
+sign-in never counts; others `not_allowed`). Lists are capped at 500. No names go into any push.
+
+#### `person_block` (POST)
+
+Takes `user`, `reason` (5 to 1,000 characters) and `request_id`. Also needs the day's check-in, as every approval.
+Answers `code` (`done`, or `partly` when a step failed), `user` and `steps`: `face_phones` (`outcome`, `phones`,
+and `failed` names when some phone was not revoked), `phone_key` and `sessions` (`outcome`, and for sessions
+`ended_here`). `outcome` is `done`, `nothing_to_do` or `failed`; a failed step carries `code`
+(`face_phone_not_revoked`, `signin_service_error`). One failing step never stops the others. Recorded in the
+Activity Log (subject `block-person`); a critical alert when a step failed. Lifting: `face_phone_lift`, the
+sign-in service's lift, `tablet_allow`. Refusals: `not_allowed`, `own_request`, `reason_needed`, `not_found`,
+`last_admin` (the person is an admin and no other admin with an enrolled phone key is left), `signin_service_error`
+(the sign-in service could not be read for that check), `phone_only`, `no_check_in`, `away_today`, `key_suspended`.
+
+#### `admin_face_phones` (GET)
+
+Answers `items` and `count`. Each item: `name` (what `face_phone_revoke` and `face_phone_lift` take), `user`,
+`full_name`, `state`, `face_granted`, `attested_at`, `last_contact`, `revoked_at`, `revoked_by`, `revoked_reason`,
+`revoked_kind`, `lifted`, `lifted_by`, `lifted_at`, `lift_reason`. Refusals: `not_allowed`, `phone_only`.
+
+#### `admin_blocked_tablets` (GET)
+
+Answers `items` (each `user`, what `tablet_allow` takes; `full_name`, `since`, `reason`) and `count`. Read from the
+sign-in service; when it cannot be read the answer is the refusal `signin_service_error`, never an empty list.
+Refusals: `not_allowed`, `phone_only`, `signin_service_error`.
+
+#### `admin_number_check_receivers` (GET)
+
+Answers `items` (each `name`, `user`, `full_name`, `number`, `enabled`, `state`, `battery_pct`, `charging`,
+`last_heard`, `last_used_at`; on or off), `count` and `limit` (`number_check_receivers_max`). Refusals:
+`not_available`, `not_signed_in`, `not_allowed`, `phone_only`.
+
+#### Sign-up `pending`: new field `number_verified`
+
+Each item of the sign-up `pending` answer also has `number_verified` (true or false): the request's mobile number is
+the one of its account's newest verified number check (SMS or in person). False while the request has no account.
+
 ### Approve on the phone, started on a computer (P183)
 
 Owner, 4 December 2026. When a person presses verify, approve or pay on a laptop, desktop, thin client or tablet

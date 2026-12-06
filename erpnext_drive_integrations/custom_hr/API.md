@@ -2118,8 +2118,8 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
   - `signed` = base64url of UTF-8 JSON `{user, site, session, points: [[seq, latitude, longitude, accuracy_m,
     device_captured_at], ...], closed_at}`, `seq` 1..n in walking order, values exactly as sent to `add_points`;
   - `signature` = ECDSA P-256 / SHA-256, base64url, DER or r‖s, over `unformat-boundary-v1` + "
-" + the exact
-    bytes of `signed`;
+" + the **decoded**
+    bytes of `signed` (the UTF-8 JSON, not the ASCII of its base64url text);
   - the server verifies it against the person's `public_key_spki` (CONTRACT 9) and compares every stored point with
     the signed list: `signature_needed`, `signature_invalid`, `signature_mismatch`, or `signature_unavailable` (no
     enrolled phone key, or the server's key check is not installed yet).

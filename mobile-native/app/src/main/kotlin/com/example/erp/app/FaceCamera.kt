@@ -66,6 +66,7 @@ import androidx.core.graphics.scale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.core.Attendance
 import com.example.erp.core.Cue
 import com.example.erp.core.CueJudge
 import com.example.erp.core.FaceBox
@@ -91,7 +92,9 @@ import kotlin.math.hypot
  * [cue] (P172, O30): the check-in's step. Here, without the face files, the photo can be taken only while `core`
  * `CueJudge`'s pass holds: the step was seen, the same face has stayed in view without a break since (no frame
  * without it or with a second face, no jump, the same size and eye gap as before the step), and at most
- * `CueJudge.HOLD_MS` have passed; otherwise the step starts again. The photo is taken after the step. (With the face
+ * `CueJudge.HOLD_MS` have passed; otherwise the step starts again. The photo is taken after the step, for that same
+ * pass only (its `passedAt` token, review SF2), and the photo itself is read once more: exactly one face, where and as
+ * big as in the last judged frame (SF1); otherwise "The step was not seen" and nothing is handed on. (With the face
  * files `FaceCheck` and the trial's session run instead: there the photo comes from the reading before the step, and
  * the last straight-on reading after it must be the same face.)
  */
@@ -134,6 +137,8 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
     var ready by remember { mutableStateOf(false) }
     var lit by remember { mutableStateOf(false) }
     var taking by remember { mutableStateOf(false) }
+    // O30: the photo was refused for the step; said until the step is seen again (not overwritten by the next frame).
+    var missed by remember { mutableStateOf(false) }
     // False once the screen is left: every late frame and photo then changes nothing and answers nothing.
     val alive = remember { AtomicBoolean(true) }
     // The rear camera's torch, where the phone has one; the screen is always there for a selfie.
@@ -183,6 +188,8 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
                 proxy.close()
                 val frame = picture?.let { runCatching { finder.look(it) }.onFailure { _ -> it.recycle() }.getOrNull() }
                 if (frame == null) {
+                    // O30: a frame that could not be read is a break after the step's pass (review nit).
+                    judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)
                     // The face finder could not start on this phone: said once, never a silent wait.
                     if (finder.failed) main.post { if (alive.get()) line = "The face check could not start on this phone. Go back and mark by hand." }
                     return@setAnalyzer
@@ -196,8 +203,9 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
                 main.post {
                     if (!alive.get()) return@post
                     ready = now.ready && stepSeen
+                    if (stepSeen) missed = false
                     line = when {
-                        !stepSeen -> cue!!.say
+                        !stepSeen -> if (missed) Attendance.STEP_NOT_SEEN else cue!!.say
                         problem != null -> problem
                         now.ready -> if (cue != null) "Step seen. Take the photo." else "Good. Take the photo."
                         else -> "Hold still."
@@ -230,20 +238,34 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
     LaunchedEffect(lit, control) { light() }
 
     fun take() {
-        if (!ready || taking || judge?.holds(SystemClock.elapsedRealtime()) == false) return
+        if (!ready || taking) return
+        // O30, SF2: the pass this photo belongs to; the photo is used only while that same pass still holds.
+        val token = judge?.passedAt
+        if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {
+            missed = true
+            line = Attendance.STEP_NOT_SEEN
+            return
+        }
         taking = true
         line = "Taking the photo."
         shot.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
-                val photo = runCatching { dataUrl(upright(image)) }.getOrNull()
+                val picture = runCatching { upright(image) }.getOrNull()
                 image.close()
+                // SF1: the photo itself, read on the judge's own thread: exactly one face, the same as just before.
+                val stillSeen = judge == null || picture != null &&
+                    judge.still(runCatching { finder.look(picture.copy(Bitmap.Config.ARGB_8888, false)).box }.getOrNull())
+                val photo = picture?.let { runCatching { dataUrl(it) }.getOrNull() }
                 main.post {
                     if (!alive.get()) return@post // left meanwhile: the photo goes nowhere
                     taking = false
                     when {
+                        // O30: another face, a swap, or the pass ended or was replaced while the photo was taken.
+                        judge != null && (!stillSeen || !judge.holds(SystemClock.elapsedRealtime(), token)) -> {
+                            missed = true
+                            line = Attendance.STEP_NOT_SEEN
+                        }
                         photo == null -> line = "The photo could not be used. Take it again."
-                        // O30: the face left or another came while the photo was taken: the step again, no photo.
-                        judge?.holds(SystemClock.elapsedRealtime()) == false -> line = cue!!.say
                         else -> onDone(photo)
                     }
                 }

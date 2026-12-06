@@ -208,12 +208,17 @@ data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, 
  * The pass holds only while the same face stays in view without a break (security review S1: no step done, then a
  * printout raised): any frame after it with no face or with two, [HOLD_MS] without a photo, the face's width or eye
  * gap more than [CHANGE] away from the straight-on start's, or one frame's jump of more than [CHANGE] in the box's
- * centre (in face widths) or size cancels it, and the step starts again. Used on one thread; [holds] may be asked
- * from another.
+ * centre (in face widths) or size cancels it, and the step starts again. Without a box nothing counts (review SF3):
+ * a straight start needs one on every frame, and a frame after the pass with one face but no box ends the pass. The
+ * camera asks the pass by its [passedAt] token, so the photo belongs to that pass and no later one (SF2), and the
+ * photo itself must show the same face ([still], SF1). Used on one thread; [passedAt] and [holds] may be read from
+ * another.
  */
 class CueJudge(val cue: Cue) {
+    /** When the step was seen (the frames' clock); null while no pass holds. The camera keeps it as the pass's token. */
     @Volatile
-    private var passedAt: Long? = null
+    var passedAt: Long? = null
+        private set
     private val start = mutableListOf<Double>()
     private val startBoxes = mutableListOf<FaceBox>()
     private var turn0: Double? = null
@@ -223,36 +228,42 @@ class CueJudge(val cue: Cue) {
     private var closed = false
     private var lost = 0
 
-    /** The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock). */
-    fun holds(nowMs: Long): Boolean = passedAt?.let { nowMs - it <= HOLD_MS } == true
+    /**
+     * The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock).
+     * With [since] (SF2): and it is still that pass, not a later one.
+     */
+    fun holds(nowMs: Long, since: Long? = null): Boolean = passedAt?.let { (since == null || it == since) && nowMs - it <= HOLD_MS } == true
 
-    /** One frame at [nowMs] with [faces] faces and the one face's [box]; true while the step's pass holds. */
-    fun frame(faces: Int, blink: Double, turn: Double, nowMs: Long, box: FaceBox? = null): Boolean {
+    /**
+     * One frame at [nowMs] with [faces] faces and the one face's [box] (null when there is not exactly one, or it
+     * could not be measured); true while the step's pass holds. A frame that could not be read at all is
+     * `frame(0, ...)`: after the pass, a break.
+     */
+    fun frame(faces: Int, blink: Double, turn: Double, nowMs: Long, box: FaceBox?): Boolean {
         val at = passedAt
         if (at != null) {
             val previous = last
             last = box
-            return if (faces != 1 || nowMs - at > HOLD_MS || changed(box) || jumped(previous, box)) reset() else true
+            return if (faces != 1 || box == null || nowMs - at > HOLD_MS || changed(box) || jumped(previous, box)) reset() else true
         }
         if (faces > 1) return reset()
-        if (faces == 0) return if (++lost > LOST_MAX) reset() else false
+        // No face, or one that could not be measured: a lost frame (SF3: never judged without its box).
+        if (faces == 0 || box == null) return if (++lost > LOST_MAX) reset() else false
         lost = 0
         last = box
         val straight = turn0
         if (straight == null) {
             if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) {
                 start += turn
-                box?.let { startBoxes += it }
+                startBoxes += box
             } else {
                 start.clear()
                 startBoxes.clear()
             }
             if (start.size >= START_FRAMES) {
                 turn0 = start.sorted()[start.size / 2]
-                if (startBoxes.size == start.size) {
-                    width0 = startBoxes.map { it.width }.sorted()[startBoxes.size / 2]
-                    gap0 = startBoxes.map { it.eyeGap }.sorted()[startBoxes.size / 2]
-                }
+                width0 = startBoxes.map { it.width }.sorted()[startBoxes.size / 2]
+                gap0 = startBoxes.map { it.eyeGap }.sorted()[startBoxes.size / 2]
             }
             return false
         }
@@ -268,17 +279,28 @@ class CueJudge(val cue: Cue) {
         return seen
     }
 
-    /** The face's width or eye gap more than [CHANGE] away from the straight-on start's (no box: not judged). */
-    private fun changed(box: FaceBox?): Boolean {
-        if (box == null) return false
+    /**
+     * SF1: the photo itself, [box] its one face (null: none, two, or not measured). True when it is the same face as
+     * the last judged frame: within [CHANGE] in centre (in face widths), size and eye gap. Otherwise the pass ends
+     * and the step starts again.
+     */
+    fun still(box: FaceBox?): Boolean {
+        val before = last
+        val same = passedAt != null && box != null && before != null && !jumped(before, box) &&
+            kotlin.math.abs(box.eyeGap / before.eyeGap - 1) <= CHANGE
+        return same || reset()
+    }
+
+    /** The face's width or eye gap more than [CHANGE] away from the straight-on start's. */
+    private fun changed(box: FaceBox): Boolean {
         val w = width0
         val g = gap0
         return (w != null && kotlin.math.abs(box.width / w - 1) > CHANGE) || (g != null && kotlin.math.abs(box.eyeGap / g - 1) > CHANGE)
     }
 
     /** One frame's jump of the box: its centre by more than [CHANGE] of the face's width, or its size by more than [CHANGE]. */
-    private fun jumped(before: FaceBox?, now: FaceBox?): Boolean {
-        if (before == null || now == null) return false
+    private fun jumped(before: FaceBox?, now: FaceBox): Boolean {
+        if (before == null) return false
         val moved = kotlin.math.hypot(now.centreX - before.centreX, now.centreY - before.centreY)
         return moved > CHANGE * before.width || kotlin.math.abs(now.width / before.width - 1) > CHANGE
     }

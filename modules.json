@@ -188,6 +188,7 @@
         "erpnext_drive_integrations/www/signed_out.*",
         "erpnext_drive_integrations/www/signed_in.*",
         "erpnext_drive_integrations/www/mail_signed_in.*",
+        "erpnext_drive_integrations/www/chat_signed_in.*",
         "erpnext_drive_integrations/www/place_holder.*",
         "erpnext_drive_integrations/www/no_mailbox.*",
         "tests/test_desk_no_mailbox.py",

@@ -34,6 +34,7 @@ import com.example.erp.app.FaceVerdict
 import com.example.erp.app.FaceWho
 import com.example.erp.app.SettingsInUse
 import com.example.erp.core.Capture
+import com.example.erp.core.Cue
 import com.example.erp.core.CaptureStep
 import com.example.erp.core.FaceDecision
 import com.example.erp.core.FaceIdentify
@@ -62,7 +63,7 @@ import com.example.erp.core.TeamCapture
  * server checks the selfie again.
  */
 @Composable
-fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: Boolean, run: CaptureRun?, onDone: (FaceShot?) -> Unit) {
+fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: Boolean, run: CaptureRun?, onDone: (FaceShot?) -> Unit, cue: Cue? = null) {
     val context = LocalContext.current
     remember { FaceKit.start(context); true }
     val state by FaceKit.status.collectAsState()
@@ -93,14 +94,14 @@ fun FaceCheck(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, face: B
     }
     // speakResult false: the result is said here, by the rules below. record false: no attempts record (the face
     // points and every person's score) outside the trial's own page (second review, 1 Dec).
-    fun newSession() = Session(false, "", tag, if (selfie) "front" else "back", FaceKit.engine!!, FaceKit.store, FaceKit.voice, speakResult = false, record = false)
+    fun newSession() = Session(false, "", tag, if (selfie) "front" else "back", FaceKit.engine!!, FaceKit.store, FaceKit.voice, speakResult = false, record = false, cue = cue?.let(::stepOf))
     var session by remember { mutableStateOf(newSession()) }
     key(session) {
         val s = session
         val check = rememberCheck(s, selfie, who, people, face, run)
         FaceCapture(
             s, selfie, onClose = { s.cancel(); onDone(null) }, onAgain = { s.cancel(); session = newSession() }, failed = {},
-            card = { _ -> FaceCard(check, people, face, run, onAgain = { s.cancel(); session = newSession() }, onDone = onDone) },
+            card = { _ -> FaceCard(check, people, face, run, onAgain = { s.cancel(); session = newSession() }, onDone = onDone, cue = cue) },
             outcome = check.good, outcomeText = check.headline,
         )
     }
@@ -172,6 +173,15 @@ private class Check(val own: Boolean, val byName: Boolean, val team: TeamCheck?)
     var good by mutableStateOf<Boolean?>(null)
     var headline by mutableStateOf<String?>(null)
     var asking by mutableStateOf(false)
+    /** O30: the session saw the check-in's step done. */
+    var cueSeen = false
+}
+
+/** P172 (O30): the check-in's step as the trial's session asks it (the trial's own words and measures). */
+internal fun stepOf(cue: Cue): Step = when (cue) {
+    Cue.BLINK -> Step.BLINK_ONCE
+    Cue.TURN_LEFT -> Step.LEFT
+    Cue.TURN_RIGHT -> Step.RIGHT
 }
 
 private val ACCEPTED = setOf(FaceOutcome.ACCEPTED, FaceOutcome.ACCEPTED_FAILED_ATTEMPT, FaceOutcome.HAND_MARK, FaceOutcome.BLOCKED_BY_HAND)
@@ -230,6 +240,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
         // A session that ended in an error is never a live face (second review, 1 Dec).
         check.live = s.live == true && s.template != null && !s.failed && s.photo != null && !r.title.startsWith("Error:")
         check.photo = s.photo
+        check.cueSeen = s.cueSeen
         check.notSure = r.title.startsWith("Not sure")
         check.finished = true
         if (!check.live) {
@@ -291,7 +302,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
 /** What a finished capture means, said on the trial's result card, with the one way on. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: CaptureRun?, onAgain: () -> Unit, onDone: (FaceShot?) -> Unit) {
+private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: CaptureRun?, onAgain: () -> Unit, onDone: (FaceShot?) -> Unit, cue: Cue?) {
     val d = check.decision
     val good = check.good == true
     Text(if (good) "✓" else "✗", fontSize = 64.sp, color = if (good) GREEN else RED)
@@ -313,12 +324,13 @@ private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: Ca
     }
     check.note?.let { Text("⚠ $it", fontSize = 15.sp, color = RED) }
     val photo = check.photo
+    val seen = cue?.takeIf { check.cueSeen }
     val answer: FaceShot? = when {
         !check.live || photo == null -> null
-        !face -> FaceShot(photo)
+        !face -> FaceShot(photo, cue = seen)
         d == null || check.picked == null || check.asking -> null
         // How the worker was chosen goes with the save (T5): built by the rules (`TeamCapture`), never here.
-        else -> FaceShot(photo, FaceVerdict(good, check.picked, d.words, toPm, mark = check.mark.takeIf { good && !check.own }))
+        else -> FaceShot(photo, FaceVerdict(good, check.picked, d.words, toPm, mark = check.mark.takeIf { good && !check.own }), cue = seen)
     }
     if (answer != null && (good || d?.outcome == FaceOutcome.TO_PM || d?.outcome == FaceOutcome.TO_PM_AND_HR)) {
         Button(onClick = { onDone(answer) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text(if (good) "Use this" else "Done", fontSize = 18.sp) }

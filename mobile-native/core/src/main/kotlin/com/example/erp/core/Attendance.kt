@@ -67,6 +67,28 @@ import java.util.Locale
  * | O22 | the site's `own_face_required` (P155)    | true: a selfie always, checked against one's own face; false: a photo |
  * |     |                                          | where the site wants one, with no face check                          |
  *
+ * The signed check-in (P172, P173; sir's round 2, contract 62148e689e35, API.md "The person's own attendance"):
+ * | O29 | `check_in_cue` answers                   | read strictly (`cue_id` text, `cue` one of blink, turn_left,           |
+ * |     |                                          | turn_right, `expires_in_s` a whole number); damaged or no answer: no  |
+ * |     |                                          | step, nothing sent; a refusal: its sentence                           |
+ * | O30 | the step on the phone (`CueJudge`)       | passed only when seen after a straight-on start: a blink (eyes closed |
+ * |     |                                          | then open), or the nose's move of 0.12 of the face's width that way;  |
+ * |     |                                          | a second face, or the face gone for more than 5 frames, starts again; |
+ * |     |                                          | an unfinished step gives no photo and no send                         |
+ * | O31 | `signed` and the signature input         | base64url (no padding) of the UTF-8 JSON of the listed fields, each   |
+ * |     |                                          | as in `payload` (an absent one left out); the key signs               |
+ * |     |                                          | `unformat-check-in-v1\n` + the ASCII of `signed`                      |
+ * | O32 | `photo_sha256`                           | SHA-256, hex, of the photo's bytes exactly as sent (the data URL's    |
+ * |     |                                          | base64 decoded); a photo that is no base64 data URL: nothing signed   |
+ * | O33 | offline (no signal at the photo)         | no `cue_id`, the app's own random step, `offline`, the phone's time;  |
+ * |     |                                          | the fields only: the app keeps nothing to send later yet (cleanup)    |
+ * | O34 | the cue, key and face refusals           | each code its sentence (`phone_only`, `signature_*`,                  |
+ * |     |                                          | `key_check_unavailable`, `cue_*`, `offline_check_in_off`, the face's) |
+ * | O35 | the key: none here, cancelled, a fault   | nothing sent: its sentence; the fingerprint of the signature is the   |
+ * |     |                                          | only one asked (never a second for `own_request_fingerprint`)         |
+ * | O36 | check-out                                | as before: no photo, no signature, no step (API.md `self_check_out`)  |
+ * | O37 | a lost answer, then Try again            | exactly the signed request again: no new step, no new fingerprint     |
+ *
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
  * K1-K16), and a phone past `days_without_sync_stop` marks nobody. Absent stays as before (MD, 1 Dec). The site's
@@ -148,6 +170,88 @@ data class CheckInSite(
 )
 
 data class SiteAsset(val name: String, val label: String)
+
+/** P172: the step of one own check-in: the server's from `check_in_cue` online, the app's own offline (O29-O33). */
+enum class Cue(val server: String, val say: String) {
+    BLINK("blink", "Blink once."),
+    TURN_LEFT("turn_left", "Turn your head to your left."),
+    TURN_RIGHT("turn_right", "Turn your head to your right."),
+    ;
+
+    companion object {
+        fun of(word: String?): Cue? = entries.firstOrNull { it.server == word }
+
+        /** O33: offline, the app's own step. [random]: the phone's secure source. */
+        fun random(random: java.util.Random): Cue = entries[random.nextInt(entries.size)]
+    }
+}
+
+/** O29: `check_in_cue`'s answer: the step, its ID, and how many seconds it may be used. */
+data class ServerCue(val id: String, val cue: Cue, val expiresInS: Int)
+
+/** O29: a step, or why there is none (nothing is sent then). */
+data class CueAnswer(val cue: ServerCue?, val refusal: AttendanceRefusal?)
+
+/** O30-O33: a step that was seen on the phone; [id] null offline (no `cue_id`). Only a seen step is ever sent. */
+data class CueSeen(val cue: Cue, val id: String?)
+
+/**
+ * O30: judges the check-in's step frame by frame from MediaPipe's numbers: `blink` is the larger of the two eyes'
+ * blink scores (0 open, 1 closed), `turn` the nose tip's place between the face's sides (0.5 straight; above: the
+ * person turns to their own left), as the face trial measures them. A straight-on start with open eyes comes first, so
+ * a head already turned or eyes already closed prove nothing. The numbers are the trial's (blink above 0.5 closed,
+ * below 0.2 open; a turn of 0.12). Used on one thread; [passed] may be read from another.
+ */
+class CueJudge(val cue: Cue) {
+    @Volatile
+    var passed = false
+        private set
+    private val start = mutableListOf<Double>()
+    private var turn0: Double? = null
+    private var closed = false
+    private var lost = 0
+
+    /** One frame with [faces] faces; true once the step was seen and the same face stayed in the picture. */
+    fun frame(faces: Int, blink: Double, turn: Double): Boolean {
+        if (faces > 1) return reset()
+        if (faces == 0) return if (++lost > LOST_MAX) reset() else passed
+        lost = 0
+        if (passed) return true
+        val straight = turn0
+        if (straight == null) {
+            if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) start += turn else start.clear()
+            if (start.size >= START_FRAMES) turn0 = start.sorted()[start.size / 2]
+            return false
+        }
+        passed = when (cue) {
+            Cue.BLINK -> {
+                if (blink > CLOSED) closed = true
+                closed && blink < OPEN
+            }
+            Cue.TURN_LEFT -> turn - straight >= TURN_GOAL
+            Cue.TURN_RIGHT -> straight - turn >= TURN_GOAL
+        }
+        return passed
+    }
+
+    /** A second face, or the face gone too long: the step starts again from a straight-on start. */
+    private fun reset(): Boolean {
+        passed = false
+        start.clear()
+        turn0 = null
+        closed = false
+        lost = 0
+        return false
+    }
+
+    companion object {
+        const val CLOSED = 0.5
+        const val OPEN = 0.2
+        const val TURN_GOAL = 0.12
+        const val START_FRAMES = 5
+        const val LOST_MAX = 5
+    }
+}
 
 /** O24, O27: what the place is needed for, in "Turn on location to ...". */
 enum class Doing(val words: String) { CHECK_IN("check in"), CHECK_OUT("check out"), MARK("mark") }
@@ -341,6 +445,8 @@ data class OwnFacts(
     /** Server clock minus phone clock, in seconds, from `bootstrap` `server_now`. */
     val clockOffsetS: Long = 0,
     val online: Boolean = true,
+    /** `bootstrap` `user`: the sign-in ID, signed with the check-in (O31). */
+    val user: String? = null,
 )
 
 /** What the server says about the person's team. [teams]: the answer of `team` per site, for that site's `shift_now`. */
@@ -701,6 +807,10 @@ object Attendance {
         "no_department", "same_team", "supervisor_needed", "request_pending", "other_site", "site_disabled", "already_assigned", "own_request", "approver_unknown",
         // 6fb435cb: a decision names the request's version; nobody adds themselves to a site; a worker who left.
         "version_needed", "self_added", "employee_inactive",
+        // P172 (O34): the key phone, the signature, the step, offline, and the own face at the server.
+        "phone_only", "signature_needed", "signature_invalid", "signature_mismatch", "key_check_unavailable",
+        "cue_invalid", "cue_expired", "cue_failed", "cue_needed", "offline_check_in_off",
+        "own_face_not_matched", "not_live", "no_clear_face",
     )
 
     /**
@@ -779,6 +889,19 @@ object Attendance {
         "self_added" -> AttendanceRefusal("You cannot add yourself to a site. Another admin does it.", After.BACK)
         // A worker set to Left: their team ended; a rehire is a new onboarding (6fb435cb).
         "employee_inactive" -> AttendanceRefusal("This worker is no longer active. A worker who comes back is set up again by HR.", After.REFRESH)
+        // P172 (O34): the key phone, its signature and the step. Nothing was recorded; a new tap asks a new step.
+        "phone_only" -> AttendanceRefusal("Check in only from the phone that holds your sign-in key. Nothing was recorded.", After.BACK)
+        "signature_needed", "signature_invalid" -> AttendanceRefusal("The server did not accept this phone's signature. Nothing was recorded. Try again; if it happens again, tell your admin.", After.BACK)
+        "signature_mismatch" -> AttendanceRefusal("What was signed is not what reached the server. Nothing was recorded. Check in again.", After.BACK)
+        "key_check_unavailable" -> AttendanceRefusal("The server could not check your sign-in key just now. Nothing was recorded. Try again in a moment.", After.BACK)
+        "cue_invalid" -> AttendanceRefusal("The step was not accepted. Nothing was recorded. Check in again: you get a new step.", After.BACK)
+        "cue_expired" -> AttendanceRefusal("The step took too long. Nothing was recorded. Check in again: you get a new step.", After.BACK)
+        "cue_failed", "cue_needed" -> AttendanceRefusal("The step was not done. Nothing was recorded. Check in again and do the step shown.", After.BACK)
+        "offline_check_in_off" -> AttendanceRefusal("Check-ins saved without signal are switched off. Check in where there is signal.", After.BACK)
+        // P172: the selfie against one's own registered face, at the server.
+        "own_face_not_matched" -> AttendanceRefusal("The selfie does not match your registered face. Nothing was recorded. Take it again in good light; if it happens again, tell HR.", After.BACK)
+        "not_live" -> AttendanceRefusal("The server could not see a live face in the selfie. Nothing was recorded. Take it again, facing the camera.", After.BACK)
+        "no_clear_face" -> AttendanceRefusal("The selfie shows no clear face. Nothing was recorded. Take it again in good light.", After.BACK)
         // "not_allowed" and every other code: the server's own sentence (G1's is "A project manager approves and does
         // not mark attendance or register faces, at any site.").
         else -> AttendanceRefusal(server, After.BACK)
@@ -796,9 +919,83 @@ object Attendance {
             if (place.mock) mapOf("mock_location" to true) else emptyMap()
     }
 
-    /** `self_check_in`: no shift (the server chooses it); a photo only when one was taken. */
-    fun checkInFields(site: String, place: PlaceRead, photo: String?, requestId: String, clockOffsetS: Long): Map<String, Any?> =
-        mapOf("site" to site, "request_id" to requestId) + placeFields(place, clockOffsetS) + (if (photo != null) mapOf("photo" to photo) else emptyMap())
+    /** `self_check_in`: no shift (the server chooses it); a photo only when one was taken; P172: the step seen. */
+    fun checkInFields(site: String, place: PlaceRead, photo: String?, requestId: String, clockOffsetS: Long, cue: CueSeen? = null): Map<String, Any?> =
+        mapOf("site" to site, "request_id" to requestId) + placeFields(place, clockOffsetS) + (if (photo != null) mapOf("photo" to photo) else emptyMap()) +
+            (cue?.let(::cueFields) ?: emptyMap())
+
+    /** O29, O33: the step as sent: online with the server's `cue_id`, offline without; only a seen step is sent. */
+    fun cueFields(cue: CueSeen): Map<String, Any?> = (if (cue.id != null) mapOf("cue_id" to cue.id) else emptyMap()) + mapOf("cue" to cue.cue.server, "cue_result" to PASSED)
+
+    /**
+     * O33: a check-in taken without signal (API.md "A time"): the place's time and the capture's on the phone's clock
+     * (the server adds [clockOffsetS], measured at the last connection), the app's own step without `cue_id`.
+     * ponytail: the fields only; the app keeps nothing to send later yet (cleanup 2.x), so nothing calls this.
+     */
+    fun offlineCheckInFields(site: String, place: PlaceRead, photo: String, requestId: String, clockOffsetS: Long, cue: Cue, capturedAt: LocalDateTime): Map<String, Any?> =
+        checkInFields(site, place, photo, requestId, 0, CueSeen(cue, null)) +
+            mapOf("offline" to true, "device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
+
+    // ---- P172 (O29-O32): the step and the signature.
+
+    const val CHECK_IN_CUE = API + "check_in_cue"
+    const val PASSED = "passed"
+
+    /** O31: what the phone's key signs before `signed` (AppKey's `Purpose.CHECK_IN` adds it; checked in AppKeyTest). */
+    const val CHECK_IN_PREFIX = "unformat-check-in-v1\n"
+
+    /** O31: the fields in `signed`, in this order, each as sent in `payload`. */
+    val SIGNED_KEYS = listOf(
+        "user", "site", "request_id", "latitude", "longitude", "accuracy_m", "no_location", "offline", "device_captured_at", "photo_sha256",
+        "cue_id", "cue", "cue_result",
+    )
+
+    const val NO_STEP = "The server did not give the check-in step. Nothing was sent. Try again."
+    const val STEP_NOT_SEEN = "The step was not seen. Nothing was sent. Check in again and do the step shown."
+    const val NOT_SIGNABLE = "This check-in could not be signed. Nothing was sent. Refresh, then check in again."
+
+    /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */
+    fun cueAnswer(reply: Reply): CueAnswer {
+        if (reply !is Reply.Answer) return CueAnswer(null, AttendanceRefusal(NO_STEP, After.BACK))
+        if (reply.status !in 200..299) return CueAnswer(null, refusal(reply.fields["code"], reply.message ?: NO_STEP))
+        val id = reply.fields["cue_id"]?.takeIf { it.isNotBlank() && it.length <= 200 && it.trim() == it }
+        val cue = Cue.of(reply.fields["cue"])
+        val seconds = reply.fields["expires_in_s"]?.takeIf { it.all(Char::isDigit) }?.toIntOrNull()?.takeIf { it > 0 }
+        return if (id == null || cue == null || seconds == null) CueAnswer(null, AttendanceRefusal(NO_STEP, After.BACK)) else CueAnswer(ServerCue(id, cue, seconds), null)
+    }
+
+    /** O32: SHA-256, hex, of the photo's bytes exactly as sent: the base64 of a `data:image/...;base64,` URL decoded. */
+    fun photoSha256(photo: String): String? {
+        val comma = photo.indexOf(',')
+        if (comma < 0 || !photo.startsWith("data:image/") || !photo.substring(0, comma).endsWith(";base64")) return null
+        val bytes = try {
+            java.util.Base64.getDecoder().decode(photo.substring(comma + 1))
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        return java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    }
+
+    /**
+     * O31: `signed`: base64url without padding of the UTF-8 JSON of [SIGNED_KEYS], each exactly as in [fields] (the
+     * payload about to be sent, written by the same [json]), the sign-in ID [user] and the photo's hash; a field the
+     * payload leaves out is left out here too. Null when there is no photo to hash: nothing is signed or sent.
+     */
+    fun signed(user: String, fields: Map<String, Any?>): String? {
+        val hash = (fields["photo"] as? String)?.let(::photoSha256) ?: return null
+        val all = fields + ("user" to user) + ("photo_sha256" to hash)
+        val json = json(SIGNED_KEYS.filter { all[it] != null }.associateWith { all[it] })
+        return B64URL.encodeToString(json.toByteArray(Charsets.UTF_8))
+    }
+
+    /** O31: the bytes the key signs: the prefix, then the ASCII of [signed]. */
+    fun signatureInput(signed: String): ByteArray = (CHECK_IN_PREFIX + signed).toByteArray(Charsets.US_ASCII)
+
+    /** O31: the payload as sent: [fields] with `signed` and the key's [signature] (DER, base64url without padding). */
+    fun signedFields(fields: Map<String, Any?>, signed: String, signature: ByteArray): Map<String, Any?> =
+        fields + mapOf("signed" to signed, "signature" to B64URL.encodeToString(signature))
+
+    private val B64URL = java.util.Base64.getUrlEncoder().withoutPadding()
 
     /** `self_check_out`. */
     fun checkOutFields(entry: String, place: PlaceRead, requestId: String, clockOffsetS: Long): Map<String, Any?> =

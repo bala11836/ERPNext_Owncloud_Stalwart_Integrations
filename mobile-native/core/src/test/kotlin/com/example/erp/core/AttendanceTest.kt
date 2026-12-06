@@ -140,8 +140,9 @@ class AttendanceTest {
         assertEquals(After.REFRESH, leads["rejected_final"])
         assertEquals(After.BACK, leads["supervisor_records"])
         // 29, and since P159 the four of teams by department and the nine of team requests, three of 6fb435cb, and five
-        // of P157 (every write once: request_id_mismatch, request_id_invalid, attempt_id_needed, in_progress, payload_invalid).
-        assertEquals(50, Attendance.CODES.toSet().size)
+        // of P157 (every write once: request_id_mismatch, request_id_invalid, attempt_id_needed, in_progress, payload_invalid),
+        // and the thirteen of P172 (O34: the key phone, the signature, the step, offline, the own face at the server).
+        assertEquals(63, Attendance.CODES.toSet().size)
     }
 
     @Test
@@ -740,5 +741,177 @@ class AttendanceTest {
         assertEquals(AttendanceRefusal(Attendance.PLACE_TOO_OLD, After.READ_PLACE), Attendance.refusal("location_old", "x"))
         assertEquals("The place is too old. Read the place again.", Attendance.PLACE_TOO_OLD)
         assertTrue(Attendance.refusal("closed_automatically", "x").sentence.contains("checked out automatically"))
+    }
+
+    // ---- The signed check-in (P172, P173; O29-O37).
+
+    private val photo = "data:image/jpeg;base64,AAAA"
+    private val zeros = "709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c" // SHA-256 of three zero bytes (Python's hashlib)
+
+    private fun cueReply(vararg fields: Pair<String, String?>) = Reply.Answer(200, fields = fields.toMap())
+
+    @Test
+    fun o29_theStepIsReadStrictly_andWithoutOneNothingIsSent() {
+        assertEquals(CueAnswer(ServerCue("cue-1", Cue.TURN_LEFT, 30), null), Attendance.cueAnswer(cueReply("cue_id" to "cue-1", "cue" to "turn_left", "expires_in_s" to "30")))
+        for (damaged in listOf(
+            cueReply("cue" to "blink", "expires_in_s" to "30"),
+            cueReply("cue_id" to " ", "cue" to "blink", "expires_in_s" to "30"),
+            cueReply("cue_id" to "cue-1", "cue" to "nod", "expires_in_s" to "30"),
+            cueReply("cue_id" to "cue-1", "cue" to "Blink", "expires_in_s" to "30"),
+            cueReply("cue_id" to "cue-1", "cue" to "blink", "expires_in_s" to "30.5"),
+            cueReply("cue_id" to "cue-1", "cue" to "blink", "expires_in_s" to "0"),
+            cueReply("cue_id" to "cue-1", "cue" to "blink"),
+            Reply.NoConnection("timeout"),
+        )) {
+            assertEquals(damaged.toString(), CueAnswer(null, AttendanceRefusal(Attendance.NO_STEP, After.BACK)), Attendance.cueAnswer(damaged))
+        }
+        val refused = Attendance.cueAnswer(Reply.Answer(417, "Only from the key phone.", mapOf("code" to "phone_only")))
+        assertNull(refused.cue)
+        assertEquals(Attendance.refusal("phone_only", "x"), refused.refusal)
+    }
+
+    @Test
+    fun o30_aStepCountsOnlyWhenSeenAfterAStraightStart() {
+        fun straight(judge: CueJudge, frames: Int = CueJudge.START_FRAMES) = repeat(frames) { assertFalse(judge.frame(1, 0.0, 0.5)) }
+        // A blink: eyes closed, then open again.
+        CueJudge(Cue.BLINK).let { j ->
+            straight(j)
+            assertFalse("closed is not yet a blink", j.frame(1, 0.9, 0.5))
+            assertTrue(j.frame(1, 0.1, 0.5))
+            assertTrue(j.passed)
+        }
+        // Eyes closed from the start prove nothing: no straight start, so no step.
+        CueJudge(Cue.BLINK).let { j ->
+            repeat(10) { j.frame(1, 0.9, 0.5) }
+            assertFalse(j.frame(1, 0.1, 0.5))
+            assertFalse(j.passed)
+        }
+        // A turn: the person's own left raises `turn` by the goal; the other way never counts.
+        CueJudge(Cue.TURN_LEFT).let { j ->
+            straight(j)
+            assertFalse("the other way", j.frame(1, 0.0, 0.3))
+            assertFalse("not far enough", j.frame(1, 0.0, 0.6))
+            assertTrue(j.frame(1, 0.0, 0.63))
+        }
+        CueJudge(Cue.TURN_RIGHT).let { j ->
+            straight(j)
+            assertFalse(j.frame(1, 0.0, 0.63))
+            assertTrue(j.frame(1, 0.0, 0.37))
+        }
+        // A head already turned at the start proves nothing.
+        CueJudge(Cue.TURN_LEFT).let { j ->
+            repeat(10) { j.frame(1, 0.0, 0.7) }
+            assertFalse(j.passed)
+        }
+        // A second face, or the face gone for more than 5 frames, starts the step again; a short loss does not.
+        CueJudge(Cue.BLINK).let { j ->
+            straight(j)
+            j.frame(1, 0.9, 0.5)
+            assertTrue(j.frame(1, 0.1, 0.5))
+            repeat(CueJudge.LOST_MAX) { assertTrue("a short loss keeps it", j.frame(0, 0.0, 0.5)) }
+            assertFalse("gone too long", j.frame(0, 0.0, 0.5))
+            straight(j)
+            j.frame(1, 0.9, 0.5)
+            assertTrue(j.frame(1, 0.1, 0.5))
+            assertFalse("a second face", j.frame(2, 0.0, 0.5))
+            assertFalse(j.passed)
+        }
+        // An unfinished step: never passed, so the camera gives no photo and nothing is sent.
+        CueJudge(Cue.TURN_RIGHT).let { j ->
+            straight(j)
+            repeat(50) { j.frame(1, 0.0, 0.45) }
+            assertFalse(j.passed)
+        }
+    }
+
+    @Test
+    fun o31_theSignedBytesAndTheSignatureInput_matchAKnownVector() {
+        val fields = Attendance.checkInFields("SITE-A", inside, photo, "req-0000000000000001", clockOffsetS = 120, cue = CueSeen(Cue.BLINK, "cue-1"))
+        val signed = Attendance.signed("a@example.com", fields)!!
+        // Written with Python's json and base64 (the server's language): the same fields, no padding.
+        assertEquals(
+            "eyJ1c2VyIjoiYUBleGFtcGxlLmNvbSIsInNpdGUiOiJTSVRFLUEiLCJyZXF1ZXN0X2lkIjoicmVxLTAwMDAwMDAwMDAwMDAwMDEiLCJsYXRpdHVkZSI6MTcuMCwibG9uZ2l0dWRlIjo3OC4wLCJhY2N1cmFjeV9tIjoxMi4wLCJwaG90b19zaGEyNTYiOiI3MDllODBjODg0ODdhMjQxMWUxZWU0ZGZiOWYyMmE4NjE0OTJkMjBjNDc2NTE1MGMwYzc5NGFiZDcwZjgxNDdjIiwiY3VlX2lkIjoiY3VlLTEiLCJjdWUiOiJibGluayIsImN1ZV9yZXN1bHQiOiJwYXNzZWQifQ",
+            signed,
+        )
+        val json = String(java.util.Base64.getUrlDecoder().decode(signed), Charsets.UTF_8)
+        assertEquals(
+            """{"user":"a@example.com","site":"SITE-A","request_id":"req-0000000000000001","latitude":17.0,"longitude":78.0,"accuracy_m":12.0,""" +
+                """"photo_sha256":"$zeros","cue_id":"cue-1","cue":"blink","cue_result":"passed"}""",
+            json,
+        )
+        // Each signed field is written exactly as in the payload sent.
+        val payload = Attendance.payload(fields).getValue("payload")!!
+        for (key in listOf("site", "request_id", "latitude", "longitude", "accuracy_m", "cue_id", "cue", "cue_result")) {
+            val part = Regex("\"" + key + "\":(\"[^\"]*\"|[^,}]*)")
+            assertEquals(key, part.find(payload)!!.value, part.find(json)!!.value)
+        }
+        assertFalse("not signed: the place's time, the photo itself", "gps_captured_at" in json || "data:image" in json)
+        assertEquals("unformat-check-in-v1\n$signed", String(Attendance.signatureInput(signed), Charsets.US_ASCII))
+        assertEquals(Attendance.CHECK_IN_PREFIX, "unformat-check-in-v1\n")
+        // The payload as sent: the fields, `signed` and the signature in base64url without padding.
+        val sent = Attendance.signedFields(fields, signed, byteArrayOf(0x30, 0x45, -1))
+        assertEquals(signed, sent["signed"])
+        assertEquals("MEX_", sent["signature"])
+        assertEquals(photo, sent["photo"])
+        // Without a location at a Poor GPS site: `no_location` true is signed too, and no coordinates.
+        val without = Attendance.checkInFields("SITE-A", PlaceRead.Missing(NoPlace.CHOSEN), photo, "req-0000000000000001", 0, CueSeen(Cue.BLINK, "cue-1"))
+        val noPlace = String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", without)!!), Charsets.UTF_8)
+        assertTrue(noPlace.contains("\"no_location\":true"))
+        assertFalse(noPlace.contains("latitude"))
+    }
+
+    @Test
+    fun o32_thePhotoHashIsOverTheBytesAsSent() {
+        assertEquals(zeros, Attendance.photoSha256(photo))
+        assertEquals("the same bytes as png", zeros, Attendance.photoSha256("data:image/png;base64,AAAA"))
+        assertNotEquals(zeros, Attendance.photoSha256("data:image/jpeg;base64,AAAB"))
+        assertNull("no data URL", Attendance.photoSha256("AAAA"))
+        assertNull("not base64", Attendance.photoSha256("data:image/jpeg,AAAA"))
+        assertNull("damaged base64", Attendance.photoSha256("data:image/jpeg;base64,A*AA"))
+        // No photo, or one that cannot be hashed: nothing is signed.
+        assertNull(Attendance.signed("a@example.com", Attendance.checkInFields("SITE-A", inside, null, "req-0000000000000001", 0, CueSeen(Cue.BLINK, "cue-1"))))
+        assertNull(Attendance.signed("a@example.com", Attendance.checkInFields("SITE-A", inside, "AAAA", "req-0000000000000001", 0, CueSeen(Cue.BLINK, "cue-1"))))
+    }
+
+    @Test
+    fun o33_offline_theAppsOwnStepWithoutCueId() {
+        val steps = (0 until 200).map { Cue.random(java.util.Random(it.toLong())) }.toSet()
+        assertEquals("every step can come", Cue.entries.toSet(), steps)
+        val phone = LocalDateTime.of(2026, 12, 6, 7, 30, 0)
+        val fields = Attendance.offlineCheckInFields("SITE-A", inside, photo, "req-0000000000000001", clockOffsetS = 120, cue = Cue.TURN_RIGHT, capturedAt = phone)
+        assertFalse("no cue_id offline", "cue_id" in fields)
+        assertEquals("turn_right", fields["cue"])
+        assertEquals(Attendance.PASSED, fields["cue_result"])
+        assertEquals(true, fields["offline"])
+        assertEquals("2026-12-06 07:30:00", fields["device_captured_at"])
+        assertEquals(120L, fields["clock_offset_s"])
+        assertEquals("the place's time on the phone's clock: the server adds the difference", "2026-11-30 08:57:03", fields["gps_captured_at"])
+        val json = String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", fields)!!), Charsets.UTF_8)
+        assertTrue(json.contains("\"offline\":true,\"device_captured_at\":\"2026-12-06 07:30:00\""))
+        assertFalse(json.contains("cue_id") || json.contains("clock_offset_s"))
+        // Online the step carries the server's cue_id.
+        assertEquals(mapOf("cue_id" to "cue-9", "cue" to "turn_left", "cue_result" to "passed"), Attendance.cueFields(CueSeen(Cue.TURN_LEFT, "cue-9")))
+    }
+
+    @Test
+    fun o34_everyCueKeyAndFaceRefusalHasItsOwnSentence() {
+        val codes = listOf(
+            "phone_only", "signature_needed", "signature_invalid", "signature_mismatch", "key_check_unavailable",
+            "cue_invalid", "cue_expired", "cue_failed", "cue_needed", "offline_check_in_off", "own_face_not_matched", "not_live", "no_clear_face",
+        )
+        for (code in codes) {
+            assertTrue(code, code in Attendance.CODES)
+            val said = Attendance.refusal(code, "the server's words")
+            assertNotEquals(code, "the server's words", said.sentence)
+            assertEquals(code, After.BACK, said.after)
+        }
+        assertTrue(Attendance.refusal("cue_expired", "x").sentence.contains("new step"))
+        assertTrue(Attendance.refusal("phone_only", "x").sentence.contains("sign-in key"))
+    }
+
+    @Test
+    fun o36_aCheckOutIsUnchanged_noPhotoNoSignatureNoStep() {
+        val out = Attendance.checkOutFields("FAE-1", inside, "req-0000000000000002", 0)
+        assertEquals(setOf("name", "request_id", "latitude", "longitude", "accuracy_m", "gps_captured_at"), out.keys)
     }
 }

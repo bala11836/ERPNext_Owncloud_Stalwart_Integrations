@@ -274,6 +274,10 @@ object SignIn {
         // alignment), 4fc7b8f3ddfa and 92d4d1534890 (S1-S6 joined with P82; the test site should report 92d4d1534890).
         // 5ce39daadfb9 (p82/erp-signup) and defb6bc1b5de (test/p82-signup, the build the test site should report now).
         "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890", "5ce39daadfb9", "defb6bc1b5de",
+        // 62148e689e35: sir's launch round 2 (the test site from 5 Dec 2026), with P172/P173: the signed check-in with
+        // its step (`check_in_cue`). f35a04c22c24: launch rounds 3 to 6 (test/launch-round-6, what the test site reports
+        // from 6 Dec 2026); the own check-in's part is unchanged from round 2.
+        "62148e689e35", "f35a04c22c24",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

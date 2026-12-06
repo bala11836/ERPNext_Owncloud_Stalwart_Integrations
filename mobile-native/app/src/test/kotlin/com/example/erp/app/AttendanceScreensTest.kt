@@ -27,6 +27,9 @@ import com.example.erp.core.After
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Attendance
 import com.example.erp.core.CheckInSite
+import com.example.erp.core.Cue
+import com.example.erp.core.CueAnswer
+import com.example.erp.core.ServerCue
 import com.example.erp.core.EntryPage
 import com.example.erp.core.Fence
 import com.example.erp.core.NoPlace
@@ -115,7 +118,13 @@ class AttendanceScreensTest {
         val payload: JSONObject get() = JSONObject(args.getValue("payload")!!)
     }
 
-    private inner class Script(vararg replies: Reply) {
+    private inner class Script(vararg replies: Reply, signing: Boolean = false) {
+        /** P172: the server's step, whether the camera saw it done, and what the key answers. */
+        var cueReply = CueAnswer(ServerCue("cue-1", Cue.BLINK, 30), null)
+        var cueDone = true
+        var cuesAsked = 0
+        var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
+        val keySigned = mutableListOf<ByteArray>()
         val answers = ArrayDeque(replies.toList())
         val sent = mutableListOf<Sent>()
         var place: PlaceRead = inside
@@ -161,11 +170,21 @@ class AttendanceScreensTest {
                     val shot = photo?.let { FaceShot(it, verdict) }
                     if (holdFace) lateFace = { done(shot) } else done(shot)
                 }
+
+                override fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) {
+                    photos++
+                    faceOf = who?.employee
+                    done(photo?.let { FaceShot(it, verdict.takeIf { who != null }, cue.takeIf { cueDone }) })
+                }
             },
             refresh = { refreshed++ },
             phoneSettings = { settingsOpened++ },
             identify = { _, _, _, _, _, done -> done(identified) },
             now = { now },
+            key = if (!signing) null else CheckInKey(
+                cue = { done -> cuesAsked++; done(cueReply) },
+                sign = { bytes, done -> keySigned += bytes; done(keyOutcome) },
+            ),
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
         val photoEntries = mutableSetOf<String>()
@@ -1687,5 +1706,112 @@ class AttendanceScreensTest {
         shown("This entry could not be loaded.")
         tap("Back")
         heading("My sent records")
+    }
+
+    // ---- The signed check-in (P172, P173; O29-O37 in core Attendance.kt).
+
+    /** P172: every site sends `own_face_required` true, so the selfie is checked against oneself. */
+    private val me = OwnFacts("EMP-ME", listOf(ownSite.copy(ownFaceRequired = true)), emptyList(), user = "a@example.com")
+    private fun signedJson(payload: JSONObject) = JSONObject(String(java.util.Base64.getUrlDecoder().decode(payload.getString("signed")), Charsets.UTF_8))
+
+    @Test
+    fun o31_aSignedCheckInCarriesTheStepThePhotoAndTheKeysSignature_afterOneFingerprintOnly() {
+        val script = Script(checkedIn, signing = true)
+        showOwn(script, me, settings = fingerprintOn)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        val sent = script.sent.single()
+        val payload = sent.payload
+        assertEquals(listOf("cue-1", "blink", "passed"), listOf(payload.get("cue_id"), payload.get("cue"), payload.get("cue_result")))
+        assertEquals("data:image/jpeg;base64,AAAA", payload.get("photo"))
+        assertEquals("AQID", payload.get("signature"))
+        val json = signedJson(payload)
+        assertEquals("a@example.com", json.get("user"))
+        assertEquals(sent.id, json.get("request_id"))
+        assertEquals(Attendance.photoSha256("data:image/jpeg;base64,AAAA"), json.get("photo_sha256"))
+        for (key in listOf("site", "latitude", "longitude", "accuracy_m", "cue_id", "cue", "cue_result")) assertEquals(key, payload.get(key), json.get(key))
+        assertEquals("the key signed the ASCII of `signed`", payload.getString("signed"), String(script.keySigned.single(), Charsets.US_ASCII))
+        assertEquals("O35: the key's fingerprint is the only one", 0, signed.size)
+        assertEquals("EMP-ME", script.faceOf)
+        assertEquals(1, script.cuesAsked)
+    }
+
+    @Test
+    fun o30_anUnfinishedStepSendsNothing() {
+        val script = Script(checkedIn, signing = true).apply { cueDone = false }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Attendance.STEP_NOT_SEEN)
+        assertTrue(script.sent.isEmpty())
+        assertTrue("nothing signed", script.keySigned.isEmpty())
+        // No selfie at all: nothing either.
+        script.photo = null
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(NO_SELFIE)
+        assertTrue(script.sent.isEmpty())
+    }
+
+    @Test
+    fun o29_withoutAStepNothingIsTakenOrSent() {
+        val script = Script(checkedIn, signing = true).apply { cueReply = Attendance.cueAnswer(Reply.Answer(417, "x", mapOf("code" to "phone_only"))) }
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Check in only from the phone that holds your sign-in key. Nothing was recorded.")
+        script.cueReply = Attendance.cueAnswer(Reply.NoConnection("timeout"))
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Attendance.NO_STEP)
+        assertEquals("no camera without a step", 0, script.photos)
+        assertTrue(script.sent.isEmpty())
+    }
+
+    @Test
+    fun o31_withoutTheSignInIdNothingIsAskedOrSigned() {
+        val unsigned = Script(checkedIn, signing = true)
+        showOwn(unsigned, me.copy(user = null))
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Attendance.NOT_SIGNABLE)
+        assertEquals(0, unsigned.cuesAsked)
+        assertTrue(unsigned.sent.isEmpty())
+    }
+
+    @Test
+    fun o35_noKeyACancelledFingerprintOrAChipFaultSendsNothing() {
+        val script = Script(checkedIn, signing = true)
+        showOwn(script, me)
+        for ((outcome, words) in listOf(KeyOutcome.Cancelled to NOT_SIGNED, KeyOutcome.Gone to NO_KEY, KeyOutcome.Trouble(AppKey.CHIP) to AppKey.CHIP + " Nothing was sent.")) {
+            script.keyOutcome = outcome
+            tap("Take a selfie and check in, with your fingerprint")
+            shown(words)
+        }
+        assertTrue(script.sent.isEmpty())
+        assertEquals(3, script.keySigned.size)
+    }
+
+    @Test
+    fun o37_aLostAnswerIsTriedAgainExactly_withNoNewStepOrFingerprint() {
+        val script = Script(Reply.NoConnection("lost", sent = true), checkedIn, signing = true)
+        showOwn(script, me, settings = fingerprintOn)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("No answer yet")
+        tap("Try again")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(2, script.sent.size)
+        assertEquals(script.sent[0].id, script.sent[1].id)
+        assertEquals(script.sent[0].args, script.sent[1].args)
+        assertEquals(1, script.cuesAsked)
+        assertEquals(1, script.keySigned.size)
+        assertEquals(0, signed.size)
+    }
+
+    @Test
+    fun o34_aStepOrSignatureRefusalSaysWhy() {
+        val script = Script(Reply.Answer(417, "Cue expired.", mapOf("code" to "cue_expired")), signing = true)
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
+        script.answers.addFirst(Reply.Answer(417, "Mismatch.", mapOf("code" to "signature_mismatch")))
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("What was signed is not what reached the server. Nothing was recorded. Check in again.")
+        assertEquals("each tap a new step", 2, script.cuesAsked)
     }
 }

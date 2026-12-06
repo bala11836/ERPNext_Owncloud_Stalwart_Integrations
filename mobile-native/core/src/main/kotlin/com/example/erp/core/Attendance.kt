@@ -82,8 +82,10 @@ import java.util.Locale
  * |     |                                          | sir 6 Dec), never the ASCII of `signed`                               |
  * | O32 | `photo_sha256`                           | SHA-256, hex, of the photo's bytes exactly as sent (the data URL's    |
  * |     |                                          | base64 decoded); a photo that is no base64 data URL: nothing signed   |
- * | O33 | offline (no signal at the photo)         | no `cue_id`, the app's own random step, `offline`, the phone's time;  |
- * |     |                                          | the fields only: the app keeps nothing to send later yet (cleanup)    |
+ * | O33 | offline (no signal at the photo)         | no `cue_id`, the app's own random step with `passed` or `failed`,     |
+ * |     |                                          | `offline`, the phone's times, `clock_offset_s` of the last answer;    |
+ * |     |                                          | signed, then kept in the outbox (core `Outbox`, b35); a check-out     |
+ * |     |                                          | without signal the same, without a photo, step or signature           |
  * | O34 | the cue, key and face refusals           | each code its sentence (`phone_only`, `signature_*`,                  |
  * |     |                                          | `key_check_unavailable`, `cue_*`, `offline_check_in_off`, the face's) |
  * | O35 | the key: none here, cancelled, a fault   | nothing sent: its sentence; the fingerprint of the signature is the   |
@@ -194,8 +196,11 @@ data class ServerCue(val id: String, val cue: Cue, val expiresInS: Int)
 /** O29: a step, or why there is none (nothing is sent then). */
 data class CueAnswer(val cue: ServerCue?, val refusal: AttendanceRefusal?)
 
-/** O30-O33: a step that was seen on the phone; [id] null offline (no `cue_id`). Only a seen step is ever sent. */
-data class CueSeen(val cue: Cue, val id: String?)
+/**
+ * O30-O33: a step on the phone; [id] null offline (no `cue_id`). Online only a seen step is ever sent; offline the
+ * step's result goes as it was ([passed] false: `failed`, recorded for the approver; API.md `self_check_in`).
+ */
+data class CueSeen(val cue: Cue, val id: String?, val passed: Boolean = true)
 
 /** O30: where the one face is in a frame, as fractions of the frame's width and height: its box's centre and width, and the eyes' gap. */
 data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, val eyeGap: Double)
@@ -1018,21 +1023,28 @@ object Attendance {
             (cue?.let(::cueFields) ?: emptyMap())
 
     /** O29, O33: the step as sent: online with the server's `cue_id`, offline without; only a seen step is sent. */
-    fun cueFields(cue: CueSeen): Map<String, Any?> = (if (cue.id != null) mapOf("cue_id" to cue.id) else emptyMap()) + mapOf("cue" to cue.cue.server, "cue_result" to PASSED)
+    fun cueFields(cue: CueSeen): Map<String, Any?> = (if (cue.id != null) mapOf("cue_id" to cue.id) else emptyMap()) + mapOf("cue" to cue.cue.server, "cue_result" to if (cue.passed) PASSED else FAILED)
 
     /**
      * O33: a check-in taken without signal (API.md "A time"): the place's time and the capture's on the phone's clock
-     * (the server adds [clockOffsetS], measured at the last connection), the app's own step without `cue_id`.
-     * ponytail: the fields only; the app keeps nothing to send later yet (cleanup 2.x), so nothing calls this.
+     * (the server adds [clockOffsetS], measured at the last connection), the app's own step without `cue_id` and its
+     * result. Kept in the outbox until sent (core `Outbox`).
      */
-    fun offlineCheckInFields(site: String, place: PlaceRead, photo: String, requestId: String, clockOffsetS: Long, cue: Cue, capturedAt: LocalDateTime): Map<String, Any?> =
-        checkInFields(site, place, photo, requestId, 0, CueSeen(cue, null)) +
-            mapOf("offline" to true, "device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
+    fun offlineCheckInFields(site: String, place: PlaceRead, photo: String, requestId: String, clockOffsetS: Long, cue: Cue, capturedAt: LocalDateTime, passed: Boolean = true): Map<String, Any?> =
+        checkInFields(site, place, photo, requestId, 0, CueSeen(cue, null, passed)) + offlineFields(capturedAt, clockOffsetS)
+
+    /** O33: a check-out taken without signal: as [checkOutFields], with the phone's times and the last offset. */
+    fun offlineCheckOutFields(entry: String, place: PlaceRead, requestId: String, clockOffsetS: Long, capturedAt: LocalDateTime): Map<String, Any?> =
+        checkOutFields(entry, place, requestId, 0) + offlineFields(capturedAt, clockOffsetS)
+
+    private fun offlineFields(capturedAt: LocalDateTime, clockOffsetS: Long) =
+        mapOf("offline" to true, "device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
 
     // ---- P172 (O29-O32): the step and the signature.
 
     const val CHECK_IN_CUE = API + "check_in_cue"
     const val PASSED = "passed"
+    const val FAILED = "failed"
 
     /** O31: what the phone's key signs before the bytes `signed` decodes to (AppKey's `Purpose.CHECK_IN`; checked in AppKeyTest). */
     const val CHECK_IN_PREFIX = "unformat-check-in-v1\n"

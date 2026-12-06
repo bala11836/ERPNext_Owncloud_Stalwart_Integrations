@@ -84,6 +84,8 @@ package com.example.erp.core
  * | B62 | trace_visible_to                 | admin              | all         | " all "         | everyone      | 1          |
  * | B63 | date_format                      | d MMM yyyy         | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
  * | B64 | time_format                      | 24h                | 12h         | " 12h "         | 12             | 24        |
+ * | B65 | check_in_offline_allowed         | yes                | no          | 0               | 2             | "nein"     |
+ * | B66 | late_save_max_days               | 7                  | 3           | 1, 30           | 0, 31         | "7"        |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
@@ -269,6 +271,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val traceVisibleTo: String get() = this[TRACE_VISIBLE_TO]
     val dateFormat: String get() = this[DATE_FORMAT]
     val timeFormat: String get() = this[TIME_FORMAT]
+    val checkInOfflineAllowed: Boolean get() = this[CHECK_IN_OFFLINE_ALLOWED]
+    val lateSaveMaxDays: Int get() = this[LATE_SAVE_MAX_DAYS]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -324,6 +328,11 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val DATE_FORMATS = listOf("d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
         val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "d MMM yyyy", DATE_FORMATS)
         val TIME_FORMAT = OneOf("time_format", "B64", "How times are written", "24h", listOf("24h", "12h"))
+        /** The owner's switch (round 8): an own check-in without signal is kept on the phone and sent later (core `Outbox`). */
+        val CHECK_IN_OFFLINE_ALLOWED = YesNo("check_in_offline_allowed", "B65", "Own check-in without signal, kept on the phone and sent later", true)
+
+        /** A late save (contract cc5065183fe5, API.md "A late save"): kept on the phone and sent within this many days of being made. */
+        val LATE_SAVE_MAX_DAYS = Whole("late_save_max_days", "B66", "A save without signal is sent within", 7, 1, 30, "days")
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
@@ -333,6 +342,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT,
             PICKS_BEFORE_BLOCK, DAYS_WITHOUT_SYNC_STOP, FAILED_CHECKS_MARK_BY_HAND, HAND_MARKS_BEFORE_REREGISTRATION, HAND_MARK_REVIEW_PERCENT,
             LOCATION_MAX_AGE_MINUTES, PHOTO_MAX_SIDE_PX, KEY_UNUSED_DAYS, AUTO_CHECK_OUT_HOURS, TRACE_VISIBLE_TO, DATE_FORMAT, TIME_FORMAT,
+            CHECK_IN_OFFLINE_ALLOWED,
+            LATE_SAVE_MAX_DAYS,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

@@ -139,7 +139,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first
   answer (`repeated: true`, said as "done only once"), and `request_id_mismatch`, `request_id_needed`,
   `request_id_used` and `attempt_id_needed` have plain sentences (`core` `Requests`, which also reads
-  `request_status` and asks `face_capture_states` for the outbox and the offline face work, not built yet). It reads ERPNext's answers: the record's
+  `request_status`, asked by the outbox before every resend, and `face_capture_states` for the offline face work, not built yet). It reads ERPNext's answers: the record's
   fields, the server's own refusal sentence, 401 as signed out, 403 as not allowed; a page where an answer should
   be (a hotspot's or a sign-in page) is never taken for "saved". Numbers are written out in full (never "1.25E7"),
   so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
@@ -202,10 +202,29 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (CI-7) also `mock_location`, `gps_captured_at` and `clock_offset_s` as sent; an absent one is left out). The selfie
   stays in memory only. A lost
   answer is tried again exactly, with no new step or fingerprint. Each new refusal code has its sentence. A check-out is
-  unchanged (no photo, no signature). **Not yet:** a check-in without signal (the app keeps nothing to send later;
-  `offlineCheckInFields` and the app's own step are ready, the `X-Unformat-Pending-Check-In` header waits for the
-  outbox), and `check_in_cue_seconds` / `check_in_offline_allowed` are not read (the server's `expires_in_s` and
-  refusals decide; it is not shown as a countdown). Cleanup row 2.76. Only a phone shows the camera's step and the
+  unchanged (no photo, no signature). **Not yet:** `check_in_cue_seconds` is not read (the server's `expires_in_s` and
+  refusals decide; it is not shown as a countdown). Cleanup row 2.76.
+
+- **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
+  table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,
+  registration and money never: "Needs a connection."). A QUEUE save without signal, or whose answer was lost, is kept
+  sealed in the safe with its request ID and exactly what it sends: the own check-in and check-out, and as late saves
+  (OUT-1, owner 6 Dec; contract cc5065183fe5) a new task and a step on one's own task, with `made_at` (the phone's clock
+  with its zone) and `clock_offset_s`, within `late_save_max_days` (B66, 7 by default); `confirm`, `reopen` and every
+  decision stay online only, and `too_old_to_save`, `time_invalid`, `time_future`, `clock_invalid` and `online_only`
+  have their sentences. It is sent by itself when the network returns, at start and at unlock, oldest first per
+  document, `request_status` first for anything that may have left already (`in_progress` waits), never past the
+  server's limit (an offline check-in: one day after its capture (OF-1); a late save: `late_save_max_days`; each shown
+  as "Send by ..."; the person is told what to do). The own check-in without signal
+  (round 8; owner's switch `check_in_offline_allowed`, B65) takes the app's own random step (passed or failed, no
+  `cue_id`), the selfie and the key's signature after one fingerprint, with `offline`, `device_captured_at` and
+  `clock_offset_s` from the last start answer; while it waits every call carries `X-Unformat-Pending-Check-In`. The
+  person sees "Saved on this phone, N waiting to send." over the app, "Waiting to send: ..." on the screen, and each
+  answer once with OK. Only the signed-in person's items are shown or sent; the sign-out question lists them before
+  they are erased; a key erase, another person and `no_access` erase them too. **Not yet:** team face marking without
+  signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
+  the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
+  manager's done on someone else's task) until the owner decides. Cleanup row 2.78; classes in the private plan `native-app-outbox-classes-2026-12-06.md`. Only a phone shows the camera's step and the
   fingerprint question.
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
@@ -758,7 +777,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (918, one of them skipped) and a
+runs the rules module's unit tests (790), Android lint with warnings as errors, the app's screen, connection and sign-in tests (940, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

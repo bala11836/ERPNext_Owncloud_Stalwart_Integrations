@@ -385,6 +385,12 @@ class AppSettingsTest {
     fun b63DateFormat() = fiveWays(AppSettings.DATE_FORMAT, "dd/MM/yyyy" to "dd/MM/yyyy", listOf("yyyy-MM-dd" to "yyyy-MM-dd"), listOf("MM/dd/yyyy", "d MMMM yyyy"), 1)
 
     @Test
+    fun b65CheckInOfflineAllowed() = yesNo(AppSettings.CHECK_IN_OFFLINE_ALLOWED)
+
+    @Test
+    fun b66LateSaveMaxDays() = whole(AppSettings.LATE_SAVE_MAX_DAYS, 3)
+
+    @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 
     /** S1: every key as API.md's table sends it (the defaults, by their types): read without a single problem. */
@@ -397,7 +403,7 @@ class AppSettingsTest {
             "chat_announcement_posters" to listOf("HR User"), "chat_pin_announcements" to "yes", "chat_pinned_rooms" to emptyList<String>(), "chat_own_site_first" to "yes",
             "chat_archive_hours" to 72, "chat_keep_days" to 7, "chat_make_task" to "managers", "mail_save_attachments" to "no", "auto_check_out_hours" to 12,
             "location_max_age_minutes" to 5, "photo_max_side_px" to 1280, "key_unused_days" to 7, "trace_visible_to" to "admin", "date_format" to "d MMM yyyy",
-            "time_format" to "24h", "match_line" to 0.45, "match_margin" to 0.05, "resembles_floor" to 0.3, "reregistration_attempts" to 3, "reregistration_days" to 7,
+            "time_format" to "24h", "check_in_offline_allowed" to "yes", "late_save_max_days" to 7, "match_line" to 0.45, "match_margin" to 0.05, "resembles_floor" to 0.3, "reregistration_attempts" to 3, "reregistration_days" to 7,
             "reregistration_min_hours" to 1, "attempt_window_minutes" to 10, "picks_before_block" to 5, "failed_checks_mark_by_hand" to 5,
             "hand_marks_before_reregistration" to 3, "hand_mark_review_percent" to 10, "days_without_sync_stop" to 2, "days_without_contact_wipe" to 7,
             "attestation_list_max_days" to 3, "adaptive_templates" to 3, "identify_per_hour" to 120, "capture_per_hour" to 120, "enrol_per_hour" to 40,

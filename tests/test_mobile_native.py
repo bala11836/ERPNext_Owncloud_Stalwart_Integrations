@@ -1408,6 +1408,41 @@ class MobileNativeTests(unittest.TestCase):
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
+    def test_the_outbox_keeps_only_through_the_safe_and_never_a_decision(self):
+        # b35 (MD, 6 Dec): one outbox, sealed in the Safe (no new crypto, no other file); decisions never enter it.
+        store = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('private val safe = Safe(app)', store)
+        self.assertIn('val done = safe.put(NAME, text(next))', store)
+        self.assertIn('safe.get(NAME)', store)
+        self.assertIn('if (!Outbox.keeps(item.method, item.args["action"])) return false', store)
+        for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
+            self.assertNotIn(banned, store)
+        # The status is asked before a resend of anything that may have left the phone.
+        self.assertLess(store.index('if (item.tried)'), store.index('Requests.STATUS'))
+        self.assertLess(store.index('Requests.STATUS'), store.index('Saver(tracer, codes).save('))
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        queued = re.findall(r'Route\("C\d+", ([\w.+" ]+?), ("?[\w-]*"?|null), SendClass\.QUEUE, true,', rules)
+        # OUT-1 (owner, 6 Dec; contract cc5065183fe5): the own check-in and check-out, and the person's own task writes
+        # (add; start, wait, done) as late saves. confirm and reopen stay online only (`online_only`).
+        self.assertEqual(queued, [
+            ('Attendance.CHECK_IN', 'null'), ('Attendance.CHECK_OUT', 'null'), ('Tasks.ADD', 'null'),
+            ('Tasks.ACT', '"start"'), ('Tasks.ACT', '"wait"'), ('Tasks.ACT', '"done"'),
+        ])
+        # A late save carries when it was made, and only from the outbox (never on a send made now).
+        tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
+        self.assertEqual(tasks.count('Outbox.lateFields('), 1)
+        self.assertLess(tasks.index('private fun later('), tasks.index('Outbox.lateFields('))
+        for decision in ('Approvals.REVIEW', 'Approvals.VERIFY', 'Approvals.HR_CONFIRM', 'OtherApprovals.DECIDE', 'Presence.DECIDE',
+                         'FaceRegistration.DECIDE', 'FaceRegistration.ENROL', 'Signup.REQUEST', 'SignupChecks.APPROVE', 'Sessions.END'):
+            self.assertRegex(rules, r'Route\("C\d+", ' + re.escape(decision) + r', null, SendClass\.NEVER, false,')
+        for step in ('confirm', 'reopen', 'cancel', 'assign', 'move_due'):
+            self.assertRegex(rules, r'Route\("C\d+", Tasks\.ACT, "' + step + r'", SendClass\.NEVER, false,')
+        # Nothing but the outbox's own wiring calls keep(): the approval and sign-up screens never do.
+        for name in ('InboxScreen.kt', 'ServerApprovals.kt', 'ServerInbox.kt', 'SignUpScreen.kt', 'PresenceScreen.kt', 'SessionsScreen.kt'):
+            path = KOTLIN / name
+            if path.exists():
+                self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

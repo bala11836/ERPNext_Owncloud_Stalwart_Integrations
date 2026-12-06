@@ -34,6 +34,7 @@ import com.example.erp.core.EntryPage
 import com.example.erp.core.Fence
 import com.example.erp.core.NoPlace
 import com.example.erp.core.OwnEntry
+import com.example.erp.core.Outbox
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
@@ -118,7 +119,7 @@ class AttendanceScreensTest {
         val payload: JSONObject get() = JSONObject(args.getValue("payload")!!)
     }
 
-    private inner class Script(vararg replies: Reply, signing: Boolean = false) {
+    private inner class Script(vararg replies: Reply, signing: Boolean = false, outbox: OutboxStore? = null) {
         /** P172: the server's step, whether the camera saw it done, and what the key answers. */
         var cueReply = CueAnswer(ServerCue("cue-1", Cue.BLINK, 30), null)
         var cueDone = true
@@ -185,6 +186,7 @@ class AttendanceScreensTest {
                 cue = { done -> cuesAsked++; done(cueReply) },
                 sign = { text, done -> keySigned += text; done(keyOutcome) },
             ),
+            outbox = outbox,
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
         val photoEntries = mutableSetOf<String>()
@@ -1734,6 +1736,55 @@ class AttendanceScreensTest {
         assertEquals("O35: the key's fingerprint is the only one", 0, signed.size)
         assertEquals("EMP-ME", script.faceOf)
         assertEquals(1, script.cuesAsked)
+    }
+
+    @Test
+    fun o33_withoutSignalTheCheckInIsKeptSealedAndNothingIsSentNow() {
+        Session.open(ByteArray(32) { 5 })
+        val box = OutboxStoreTest.newStore().let { OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()) }.apply { forget(); user = { "a@example.com" }; keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            shown(NO_CONNECTION_KEPT)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.KEPT)
+            tap("Back to my attendance")
+            shown("Waiting to send: Check in at Site A, without signal. Send by " + com.example.erp.core.Format.dateTime(now.plusDays(1), now) + ".")
+            assertTrue("nothing is sent now", script.sent.isEmpty())
+            assertEquals("no server step without signal", 0, script.cuesAsked)
+            assertEquals("one waits, so no second check-in is offered", 0, buttons("Take a selfie and check in without signal, with your fingerprint"))
+            val item = box.waiting.single()
+            val payload = JSONObject(item.args.getValue("payload")!!)
+            assertEquals(true, payload.get("offline"))
+            assertEquals(-3, payload.getInt("clock_offset_s"))
+            assertEquals("2026-11-30 09:00:00", payload.get("device_captured_at"))
+            assertFalse("no cue_id offline", payload.has("cue_id"))
+            assertTrue(payload.getString("cue") in listOf("blink", "turn_left", "turn_right"))
+            assertEquals(Attendance.PASSED, payload.get("cue_result"))
+            assertEquals(item.id, signedJson(payload).get("request_id"))
+            assertEquals("AQID", payload.get("signature"))
+            assertEquals(payload.getString("signed") + ".AQID", box.pendingCheckIn())
+            assertEquals(Outbox.ownDoc("SITE-A", today), item.doc)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun o33_withoutSignalAndSwitchedOffNothingIsOffered() {
+        Session.open(ByteArray(32) { 5 })
+        val box = OutboxStoreTest.newStore().let { OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()) }.apply { forget(); user = { "a@example.com" }; keepClock(0) }
+        try {
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn.with(AppSettings.CHECK_IN_OFFLINE_ALLOWED, false)!!)
+            shown(NO_CONNECTION_OUT_KEPT)
+            assertEquals(0, buttons("Take a selfie and check in without signal, with your fingerprint"))
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
     }
 
     @Test

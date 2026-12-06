@@ -10,6 +10,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -67,7 +69,7 @@ class MainActivity : FragmentActivity() {
     private val account by lazy { Account.of(this) }
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(account.reader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }) }
+    private val serverAttendance by lazy { ServerAttendance(account.reader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(account.reader, account.transport, account.tracer) }
@@ -81,7 +83,22 @@ class MainActivity : FragmentActivity() {
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
     private val serverCockpit by lazy { ServerCockpit(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
-    private val serverTasks by lazy { ServerTasks(account.reader, account.transport, account.tracer) }
+    private val serverTasks by lazy { ServerTasks(account.reader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
+
+    /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
+    private val outbox by lazy { OutboxStore.of(this) }
+
+    /** I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable). */
+    private fun sendWaiting() {
+        if (!Session.isOpen) return
+        val made = account.signInNumber
+        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer) }
+    }
+
+    /** A network came (also at once when one is there): what waits goes. Past the offline hours too (rule 7: sent, not shown). */
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = sendWaiting()
+    }
     private val tracer by lazy { account.tracer }
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
@@ -169,6 +186,7 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
+        getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         super.onDestroy()
     }
 
@@ -360,6 +378,7 @@ class MainActivity : FragmentActivity() {
                 Session.open(result.dataKey)
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
                 if (account.opened()) work { account.start() }
+                sendWaiting()
             }
             readSafeNote()
             readLock((result as? LockResult.Trouble)?.sentence)
@@ -396,8 +415,9 @@ class MainActivity : FragmentActivity() {
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
         // is kept often (B1).
         com.example.erp.face.PhoneFaces.checkAge(this)
-        // Back in front with the app still open: what waits may have changed meanwhile.
+        // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
+        if (Session.isOpen) sendWaiting()
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }
@@ -425,6 +445,7 @@ class MainActivity : FragmentActivity() {
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
         door = account.door
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         val settings = getSharedPreferences("display", Context.MODE_PRIVATE)
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)

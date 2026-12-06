@@ -1,0 +1,264 @@
+package com.example.erp.core
+
+/*
+ * The outbox: every save that is safe to send later is kept on the phone, sealed in the safe, with exactly what it
+ * sends, until the server has answered it (idempotency plan of 1 December 2026, section 3, rules I1 to I8; CLAUDE.md
+ * goal 3 and rules 7 and 12; MD, 6 December 2026: "when signal returns, send anything the app could send safely").
+ * Decisions are never kept: they need a connection now (handbook 5.7, "nothing decided offline"). This file holds the
+ * rules; the app's store and its sending are `OutboxStore` (app).
+ *
+ * Path table (one test per row in OutboxTest; the app's side in OutboxStoreTest and AttendanceScreensTest):
+ *
+ * | #    | Rule                                     | What the app does                                                     |
+ * |------|------------------------------------------|-----------------------------------------------------------------------|
+ * | I1   | one request ID per action, made when the | the item keeps the ID it was made with; keeping it twice keeps one    |
+ * |      | person confirms                          |                                                                       |
+ * | I2   | the item is kept until a final answer    | sealed in the safe with exactly what it sends (`args`); it survives   |
+ * |      |                                          | closing the app and a restart; wiped with the safe (sign-out after    |
+ * |      |                                          | the sign-out question listed it, key erase, another person, no_access)|
+ * | I3   | a retry is the same ID, the same content | `args` are never rebuilt: what is sent again is what was kept         |
+ * | I4   | ask before resending                     | an item that was sent once (`tried`) is first asked `request_status`: |
+ * |      |                                          | done: told, cleared; in progress: waits; not received: sent unchanged |
+ * | I5   | honest words                             | "Saved on this phone" is never "sent"; "sent" never "approved"        |
+ * | I6   | what the person sees                     | "Saved on this phone, N waiting to send." and "Waiting to send" in    |
+ * |      |                                          | the item's own screen; sent by itself when the signal returns         |
+ * | I7   | order per document                       | the items of one document go in the order they were made; a waiting   |
+ * |      |                                          | one holds the ones after it                                           |
+ * | I8   | too old                                  | past its limit (an offline own check-in or check-out: 1 day, OF-1,    |
+ * |      |                                          | shown as "Send by ..."; anything else: the server's `keep_days`) it   |
+ * |      |                                          | is not sent; the person is told what to do                            |
+ * | OB1  | another person's item                    | never sent and never shown                                            |
+ * | OB2  | the answer: saved (or a repeat)          | told "Sent", cleared                                                  |
+ * | OB3  | the answer: refused (a rule, 403)        | told the refusal's own sentence, cleared; nothing is sent again       |
+ * | OB4  | the answer: `in_progress`, a server      | kept (as tried); its document waits; asked again later                |
+ * |      | failure, no answer after it left         |                                                                       |
+ * | OB5  | no connection, or signed out / locked    | kept; the run stops; sent at the next chance                          |
+ * | OB6  | a decision, or a save that is not QUEUE  | never kept: "Needs a connection."                                     |
+ * | OB7  | a waiting own check-in                   | its `<signed>.<signature>` is the header `X-Unformat-Pending-Check-In`|
+ * |      |                                          | (only text the header can carry)                                      |
+ * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
+ * |      | (`add`, `act` but confirm and reopen),   | `clock_offset_s` (the last start answer's); limit `late_save_max_days`|
+ * |      | `self_correct`                           | (B66), shown as "Send by ..."; nothing kept without a server time     |
+ * | L2   | its refusals                             | `too_old_to_save`, `time_invalid`, `time_future`, `clock_invalid`,    |
+ * |      |                                          | `online_only`: each its own sentence, told and cleared                |
+ *
+ * Every save of the app, classified (C rows; the same table, with reasons, in HERP
+ * docs/plans/native-app-outbox-classes-2026-12-06.md). QUEUE: safe to send later and kept here; NEVER: needs a
+ * connection now; ASK: not kept until the MD says. OUT-1 (owner, 6 Dec; contract cc5065183fe5): `self_correct` and the
+ * team tasks' `add` and `act` (but `confirm` and `reopen`) are late saves; every decision stays online only.
+ */
+
+/** What may wait on the phone (C rows). */
+enum class SendClass { QUEUE, NEVER, ASK }
+
+/**
+ * One save of the app and its class. [action]: for `team_tasks.api.act`, the action's wire word (the class depends on
+ * it); null for every other call. [wired]: the app keeps it in the outbox today. [late]: what the server does with a
+ * late copy, or why it is not kept.
+ */
+data class Route(val row: String, val method: String, val action: String?, val sendClass: SendClass, val wired: Boolean, val late: String)
+
+/**
+ * One save kept on the phone until the server answered it (I2). [args] are exactly what is sent (I3), [key] the
+ * screen's own name for the action (an action made again on the same thing finds its ID), [doc] the document whose
+ * items go in order (I7), [madeAt] the phone's clock when it was confirmed, [limitMs] how long the server takes it
+ * (null: the server's `keep_days`), [tried] it left the phone at least once (I4), [header] a waiting own check-in's
+ * `<signed>.<signature>` (OB7).
+ */
+data class Pending(
+    val id: String,
+    val method: String,
+    val args: Map<String, String?>,
+    val what: String,
+    val doc: String,
+    val key: String,
+    val user: String,
+    val madeAt: Long,
+    val limitMs: Long? = null,
+    val tried: Boolean = false,
+    val header: String? = null,
+)
+
+/** What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. */
+data class Told(val id: String, val sentence: String, val ok: Boolean)
+
+/** What one send's answer means for the item kept (OB2 to OB5). */
+sealed interface Settled {
+    data class Done(val told: Told) : Settled
+
+    /** Kept; its document waits ([stop]: nothing more can be sent this run). */
+    data class Keep(val stop: Boolean) : Settled
+}
+
+object Outbox {
+    private const val HR = "erpnext_drive_integrations.custom_hr.api."
+    private const val FACE = "erpnext_drive_integrations.custom_hr.face_api."
+    private const val PHONE = "erpnext_drive_integrations.phone_app.api."
+
+    /** An offline own check-in or check-out: the server takes its corrected time only within the last day (API.md "A time"). */
+    const val ONE_DAY_MS = 86_400_000L
+
+    /** I6. */
+    const val WAITING = "Waiting to send"
+
+    /** I5, I6: said when an item is kept. */
+    const val KEPT = "Saved on this phone. It is sent by itself when there is signal, and done only once. It counts only when the server answers."
+
+    /** The safe could not take it: locked, or the phone's storage is full. */
+    const val NOT_KEPT = "This could not be saved on this phone, so nothing was kept or sent. Try again when you have signal."
+
+    /** OB6. */
+    const val NEEDS_CONNECTION = "Needs a connection."
+
+    /** A save the app classifies: every write call of the app today, and the ones the contract names for later. */
+    val ROUTES: List<Route> = listOf(
+        Route("C1", Attendance.CHECK_IN, null, SendClass.QUEUE, true, "offline: `offline`, `device_captured_at`, `clock_offset_s`, the app's own step with passed or failed, signed; taken within a day, never approved without an approver; a second for the day is refused (`already_checked_in`)"),
+        Route("C2", Attendance.CHECK_OUT, null, SendClass.QUEUE, true, "offline: the same time fields; a repeat answers the check-out already recorded; refused before the check-in or after the automatic check-out"),
+        Route("C3", HR + "self_correct", null, SendClass.QUEUE, false, "a late save (cc5065183fe5): `made_at`, `clock_offset_s`, its place judged against when it was made; no screen calls it (P155: nothing is returned since 1 Dec)"),
+        Route("C4", Tasks.ADD, null, SendClass.QUEUE, true, "a late save (OUT-1, owner 6 Dec; cc5065183fe5): once by its `request_id`, `made_at` and `clock_offset_s`, refused `too_old_to_save` past `late_save_max_days`"),
+        Route("C5", Tasks.ACT, "start", SendClass.QUEUE, true, "as C4; on the person's own task, with the `revision` seen (`changed` when the task moved on)"),
+        Route("C6", Tasks.ACT, "wait", SendClass.QUEUE, true, "as C5, with its reason"),
+        Route("C7", Tasks.ACT, "done", SendClass.QUEUE, true, "as C5, by the task's own person"),
+        Route("C8", SignIn.REGISTER_PHONE, null, SendClass.QUEUE, false, "sent again by itself at every start answer until taken (Account); never written to the phone: the alert address stays in memory"),
+        Route("C9", CrashReport.METHOD, null, SendClass.QUEUE, false, "kept by Crashes for the next start with a connection, its own report ID"),
+        Route("C10", Attendance.SAVE_CAPTURE, null, SendClass.QUEUE, false, "the team piece (`face_sync`, `Checking`), not this one: until then nobody is marked without a connection"),
+        Route("C11", Attendance.SUBMIT, null, SendClass.QUEUE, false, "the team piece, with C10"),
+        Route("C12", FACE + "face_sync", null, SendClass.QUEUE, false, "the team piece: offline captures, gated by `PhoneFaces.markable`"),
+        Route("C13", Approvals.REVIEW, null, SendClass.NEVER, false, "a decision (approve, reject)"),
+        Route("C14", Approvals.VERIFY, null, SendClass.NEVER, false, "a decision (verify)"),
+        Route("C15", HR + "review_many", null, SendClass.NEVER, false, "decisions"),
+        Route("C16", Approvals.HR_CONFIRM, null, SendClass.NEVER, false, "a decision (HR's confirmation)"),
+        Route("C17", HR + "attendance_exception_review", null, SendClass.NEVER, false, "a decision"),
+        Route("C18", HR + "team_request_decide", null, SendClass.NEVER, false, "a decision"),
+        Route("C19", OtherApprovals.DECIDE, null, SendClass.NEVER, false, "a decision, often money"),
+        Route("C20", FaceRegistration.DECIDE, null, SendClass.NEVER, false, "a decision"),
+        Route("C21", FACE + "face_queue_resolve", null, SendClass.NEVER, false, "a decision"),
+        Route("C22", FACE + "face_queue_reject", null, SendClass.NEVER, false, "a decision"),
+        Route("C23", FaceRegistration.ENROL, null, SendClass.NEVER, false, "registration needs a connection (MD, 30 Nov)"),
+        Route("C24", FaceRegistration.REREGISTRATION, null, SendClass.NEVER, false, "part of registration (MD, 30 Nov)"),
+        Route("C25", FacePhone.CHALLENGE, null, SendClass.NEVER, false, "the phone's own registration, a challenge used once"),
+        Route("C26", FacePhone.REGISTER, null, SendClass.NEVER, false, "the phone's own registration"),
+        Route("C27", FACE + "face_phone_revoke", null, SendClass.NEVER, false, "an admin's decision"),
+        Route("C28", FACE + "face_phone_lift", null, SendClass.NEVER, false, "an admin's decision"),
+        Route("C29", FACE + "face_unblock", null, SendClass.NEVER, false, "an admin's decision"),
+        Route("C30", FaceIdentify.METHOD, null, SendClass.NEVER, false, "the server's face check, now"),
+        Route("C31", Attendance.CHECK_IN_CUE, null, SendClass.NEVER, false, "the server's step, used within seconds; offline the app's own step"),
+        Route("C32", Presence.DECIDE, null, SendClass.NEVER, false, "a decision (suspend, clear, lift)"),
+        Route("C33", Sessions.END, null, SendClass.NEVER, false, "ends other sign-ins now"),
+        Route("C34", Sessions.TABLET_ALLOW, null, SendClass.NEVER, false, "an admin's decision"),
+        Route("C35", PHONE + "person_block", null, SendClass.NEVER, false, "an admin's decision"),
+        Route("C36", NumberCheck.START, null, SendClass.NEVER, false, "the text message is sent now, from the messaging app"),
+        Route("C37", NumberCheck.IN_PERSON, null, SendClass.NEVER, false, "a manager's decision"),
+        Route("C38", Signup.REQUEST, null, SendClass.NEVER, false, "sign-up needs a connection (MD, 30 Nov)"),
+        Route("C39", SignupChecks.CONFIRM, null, SendClass.NEVER, false, "a sign-up decision"),
+        Route("C40", SignupChecks.APPROVE, null, SendClass.NEVER, false, "a sign-up decision"),
+        Route("C41", SignupChecks.REFUSE, null, SendClass.NEVER, false, "a sign-up decision"),
+        Route("C42", Tasks.ACT, "confirm", SendClass.NEVER, false, "a decision on someone's work; refused `online_only` if sent late"),
+        Route("C43", Tasks.ACT, "reopen", SendClass.NEVER, false, "a decision on someone's work; refused `online_only` if sent late"),
+        Route("C44", Tasks.ACT, "cancel", SendClass.NEVER, false, "a decision on someone's work (the server would take it late: kept out as a decision)"),
+        Route("C45", Tasks.ACT, "assign", SendClass.NEVER, false, "gives work to someone"),
+        Route("C46", Tasks.ACT, "move_due", SendClass.NEVER, false, "moves someone's due date"),
+        Route("C47", "erpnext_drive_integrations.team_tasks.inbox.read", null, SendClass.NEVER, false, "a mark that something was read: read again online, nothing to keep"),
+        Route("C48", SignIn.FORGET_PHONE, null, SendClass.NEVER, false, "at sign-out, best effort; the phone is wiped"),
+        Route("C49", PHONE + "phone_heartbeat", null, SendClass.NEVER, false, "says the phone is here now"),
+        Route("C50", "delegation", null, SendClass.NEVER, false, "a decision (P110; no server call yet)"),
+        Route("C51", MyHr.APPLY, null, SendClass.ASK, false, "the person's own request, but the server keeps no request ID for leave yet (P145, S-I8): a resend after a lost answer could make a second; My HR is read only today"),
+        Route("C52", MyHr.CANCEL, null, SendClass.ASK, false, "as C51"),
+        Route("C53", "chat.send", null, SendClass.ASK, false, "the person's own message with its client ID, but chat is a stand-in today (Raven not connected)"),
+        Route("C54", "mail.send", null, SendClass.ASK, false, "a mail leaves the company; a stand-in today"),
+        Route("C55", Tasks.ACT, "done-for-another", SendClass.ASK, false, "a manager marking someone else's task done: their own act, but on another person's work"),
+    )
+
+    /**
+     * C rows, OB6: the class of one save. [action] for a task's `act` (with [ownTask]: the task's person is the one
+     * signed in); anything not in the table needs a connection.
+     */
+    fun classOf(method: String, action: String? = null, ownTask: Boolean = true): SendClass = route(method, action, ownTask)?.sendClass ?: SendClass.NEVER
+
+    /** True when the save is kept here today (QUEUE and wired). */
+    fun keeps(method: String, action: String? = null, ownTask: Boolean = true): Boolean = route(method, action, ownTask)?.let { it.sendClass == SendClass.QUEUE && it.wired } == true
+
+    private fun route(method: String, action: String?, ownTask: Boolean): Route? {
+        val wire = if (method != Tasks.ACT) null else if (action == "done" && !ownTask) "done-for-another" else action
+        return ROUTES.firstOrNull { it.method == method && it.action == wire }
+    }
+
+    /** I6. */
+    fun line(waiting: Int): String = "Saved on this phone, $waiting waiting to send."
+
+    /** I7, OB1: the person's own items in the order they were made (the sending holds a document's later items while one waits). */
+    fun order(items: List<Pending>, user: String?): List<Pending> = items.filter { it.user == user }.sortedBy { it.madeAt }
+
+    /** I8: past its limit at [nowMs] (a clock set back counts as not past: the server's own check decides). */
+    fun tooOld(item: Pending, nowMs: Long, keepDays: Int): Boolean {
+        val limit = minOf(item.limitMs ?: Long.MAX_VALUE, keepDays * ONE_DAY_MS)
+        return nowMs - item.madeAt >= limit
+    }
+
+    /**
+     * I6, OF-1 (sir, 6 Dec): the line on the item's own screen. An item with a limit (an offline own check-in or
+     * check-out: the server refuses `offline_too_old` past capture + 24 h) says by when it must reach the server.
+     */
+    fun waitingWords(item: Pending, zone: java.time.ZoneId, now: java.time.LocalDateTime): String {
+        val by = item.limitMs?.let { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(item.madeAt + it), zone) }
+        return "$WAITING: ${item.what}." + (by?.let { " Send by ${Format.dateTime(it, now)}." } ?: "")
+    }
+
+    /** I8: what the person is told about an item too old to send. */
+    fun tooOldWords(item: Pending): String =
+        if (item.method == Attendance.CHECK_IN || item.method == Attendance.CHECK_OUT) "${item.what}: saved on this phone too long ago, so it was not sent. Ask your approver to record the day."
+        else "${item.what}: saved on this phone too long ago, so it was not sent. Do it again."
+
+    /**
+     * L1 (contract cc5065183fe5, "A late save"): what a late save carries besides its own arguments: when the person made
+     * it, on the phone's clock with its zone, and the server's clock minus the phone's at the last start answer.
+     */
+    fun lateFields(madeAtMs: Long, zone: java.time.ZoneId, clockOffsetS: Long): Map<String, String> = mapOf(
+        "made_at" to java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+            java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(madeAtMs), zone).truncatedTo(java.time.temporal.ChronoUnit.SECONDS),
+        ),
+        "clock_offset_s" to clockOffsetS.toString(),
+    )
+
+    /** L2: a late save's refusals (API.md "A late save"); null for any other code. */
+    fun lateRefusal(code: String?): String? = when (code) {
+        "too_old_to_save" -> "It waited on this phone longer than the server takes late saves, so it was not done. Do it again."
+        "time_invalid" -> "The server could not read when it was made, so it was not done. Do it again."
+        "time_future", "clock_invalid" -> "The phone's clock is wrong, so it was not done. Set the phone to automatic time and do it again."
+        "online_only" -> "A decision is made only with a connection, so it was not done. Do it again with signal."
+        else -> null
+    }
+
+    /** I4: what `request_status` said `done` means. */
+    fun doneWords(item: Pending): String = "Sent: ${item.what}. The server already had it."
+
+    /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
+    fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
+        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, "Sent: ${item.what}.", ok = true))
+        Outcome.REFUSED -> if (code == "in_progress") Settled.Keep(stop = false) else Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
+        Outcome.NOT_ALLOWED -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + result.sentence, ok = false))
+        Outcome.SERVER_FAILED -> Settled.Keep(stop = false)
+        Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
+    }
+
+    /** OB3: the sentence its own screen gives a refusal (attendance's, tasks'); the Saver's otherwise. */
+    fun refusalWords(method: String, code: String?, sentence: String): String = when (method) {
+        Attendance.CHECK_IN -> Attendance.refusal(code, sentence).sentence
+        Attendance.CHECK_OUT -> Attendance.refusal(code, sentence, doing = Doing.CHECK_OUT).sentence
+        Tasks.ADD, Tasks.ACT -> lateRefusal(code) ?: Requests.sentence(code) ?: if (code == null) sentence else Tasks.refusal(code).sentence
+        else -> lateRefusal(code) ?: sentence
+    }
+
+    /** OB7: the header's value, only when [signed] and [signature] are base64url text (nothing else goes into a header). */
+    fun pendingHeader(signed: String?, signature: String?): String? {
+        if (signed.isNullOrEmpty() || signature.isNullOrEmpty()) return null
+        val plain = { s: String -> s.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' } }
+        return if (plain(signed) && plain(signature) && signed.length + signature.length < 8_000) "$signed.$signature" else null
+    }
+
+    /** I7: the document of an own check-in or check-out: the site and the day it counts for. */
+    fun ownDoc(site: String, day: java.time.LocalDate): String = "own|$site|$day"
+
+    /** I7: the document of a task. */
+    fun taskDoc(name: String): String = "task|$name"
+}

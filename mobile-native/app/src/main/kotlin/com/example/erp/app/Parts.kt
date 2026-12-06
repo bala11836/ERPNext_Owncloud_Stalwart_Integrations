@@ -143,14 +143,19 @@ const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION An administrator has t
 
 /**
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
- * dialog wherever sign-out is offered.
+ * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2), each by what
+ * it is; with [list] false (past the offline hours, rule 7: nothing kept is shown) only how many.
  */
 @Composable
-fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit) {
+fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = true) {
+    val unsent = unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list)
     AlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
-        text = { Text(if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+        text = {
+            val question = if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY
+            Text(if (unsent == null) question else "$unsent\n\n$question", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        },
         // The erasing choice looks different from Cancel, as the erase buttons do everywhere.
         confirmButton = { SmallAction("Sign out", onSignOut, danger = true) },
         dismissButton = { SmallAction("Cancel", onCancel) },

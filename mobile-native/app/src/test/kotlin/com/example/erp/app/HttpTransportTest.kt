@@ -83,6 +83,27 @@ class HttpTransportTest {
         }
     }
 
+    /** OB7: while an own check-in waits on the phone, every call of the sign-in says so (`no_check_in`, API.md). */
+    @Test
+    fun aWaitingCheckInGoesInItsHeaderOnlyWithASignInAndOnlyAsPlainText() {
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.apply { pendingCheckIn = { "eyJ1Ijoi.MEUCIQ" } }.callAs("token-abc", "frappe.ping", emptyMap(), id, read = true)
+            assertTrue(server.request, server.request.contains("X-Unformat-Pending-Check-In: eyJ1Ijoi.MEUCIQ"))
+        }
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base).apply { pendingCheckIn = { "eyJ1Ijoi.MEUCIQ" } }.call("frappe.ping", emptyMap(), id)
+            assertFalse("without a sign-in, never", server.request.contains("Pending-Check-In"))
+        }
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.apply { pendingCheckIn = { "eyJ1\r\nX-Evil: 1" } }.call("frappe.ping", emptyMap(), id)
+            assertFalse("a line break never goes into a header", server.request.contains("Pending-Check-In") || server.request.contains("X-Evil"))
+        }
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.call("frappe.ping", emptyMap(), id)
+            assertFalse("nothing waits: no header", server.request.contains("Pending-Check-In"))
+        }
+    }
+
     @Test
     fun amountsComeBackWrittenOutInFullNeverAsPowersOfTen() {
         Pretend(200, """{"message": {"grand_total": 12500000.50, "qty": 0.0005, "rate": 150000.0, "count": 12500000, "done": true}}""").use { server ->

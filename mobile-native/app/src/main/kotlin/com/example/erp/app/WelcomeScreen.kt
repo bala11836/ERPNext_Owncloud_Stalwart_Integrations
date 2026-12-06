@@ -233,7 +233,8 @@ private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions) {
         buttons = {
             if (stuck.retry) MainButton("Try again", actions.tryAgain)
             OutlineButton("Sign out", { confirm = true }, danger = true)
-            if (confirm) SignOutDialog(onSignOut = { confirm = false; actions.signOut() }, onCancel = { confirm = false })
+            // Outside the open app (past the offline hours too): how many wait, never what (rule 7).
+            if (confirm) SignOutDialog(onSignOut = { confirm = false; actions.signOut() }, onCancel = { confirm = false }, list = false)
         },
     )
 }
@@ -462,7 +463,7 @@ private fun Unlock(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> U
             }
             if (facts.trouble != null) Notice(StatusKind.WARN, facts.trouble)
             if (facts.offlineHours != null) {
-                Notice(StatusKind.NONE, "No connection. You can work; it is sent when you are back online. The app opens without a connection for ${facts.offlineHours} more hours.")
+                Notice(StatusKind.NONE, "No connection. A check-in, a check-out, a new task or a step on your own task is saved on this phone and sent by itself when you are back online. The app opens without a connection for ${facts.offlineHours} more hours.")
             }
         },
         buttons = {

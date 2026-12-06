@@ -280,6 +280,9 @@ object SignIn {
         "62148e689e35", "f35a04c22c24",
         // 9dcad2aef121: round 8 (test/launch-round-8, the test site from 6 Dec 2026): CI-2 decoded bytes, CI-7 signed place fields.
         "9dcad2aef121",
+        // cc5065183fe5: p157/late-saves (0870cc1, additive): `made_at` and `clock_offset_s` on `self_correct` and the team
+        // tasks' `add` and `act`, `late_save_max_days`, the refusals `too_old_to_save`, `time_invalid`, `online_only`.
+        "cc5065183fe5",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

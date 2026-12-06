@@ -45,6 +45,8 @@ import com.example.erp.core.OwnAction
 import com.example.erp.core.OwnEntry
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.Outcome
+import com.example.erp.core.Outbox
+import com.example.erp.core.Pending
 import com.example.erp.core.PlaceKind
 import com.example.erp.core.PlaceLine
 import com.example.erp.core.PlaceRead
@@ -156,6 +158,11 @@ class AttendanceActions(
     val now: () -> LocalDateTime = LocalDateTime::now,
     /** P172: the own check-in's step and the phone's key; null in a stand-in, which signs nothing. */
     val key: CheckInKey? = null,
+    /**
+     * The outbox (core `Outbox`, I1-I8): an own check-in or check-out without signal, or one whose answer was lost, is
+     * kept sealed and sent by itself later. Null where nothing is kept (a stand-in, My team).
+     */
+    val outbox: OutboxStore? = null,
 )
 
 /**
@@ -190,6 +197,10 @@ class Unsent(
     val noLocation: Boolean = false,
     /** O37: signed by the phone's key already: Try again sends it as it is, with no second fingerprint. */
     val signed: Boolean = false,
+    /** I7: the document of an own check-in or check-out (`Outbox.ownDoc`): kept in the outbox after a lost answer. */
+    val doc: String? = null,
+    /** OB7: a signed check-in's `<signed>.<signature>`, for the header while it waits. */
+    val header: String? = null,
 )
 
 /**
@@ -235,6 +246,22 @@ class AttendanceDraft(private val newId: () -> String = { UUID.randomUUID().toSt
 }
 
 internal const val NO_CONNECTION_NOW = "No connection: this cannot be recorded now. Nothing is kept on this phone to send later."
+
+/** Without signal, with the outbox: a check-in or check-out is kept on the phone (I6). */
+internal const val NO_CONNECTION_KEPT = "No connection. A check-in or check-out is saved on this phone and sent by itself when there is signal. It counts only when the server answers."
+
+/** Without signal, with the owner's switch for an own check-in without signal off (B65): only a check-out is kept. */
+internal const val NO_CONNECTION_OUT_KEPT = "No connection. A check-out is saved on this phone and sent by itself when there is signal. A check-in needs a connection."
+
+/** No start answer ever gave the server's time, so an offline time could not be corrected (API.md "A time"). */
+internal const val NO_SERVER_TIME = "The phone does not know the server's time yet, so nothing can be saved to send later. Check in once where there is signal."
+
+/** I1, I2: the outbox's item for [request], made now on the phone's clock [now]; null when it is not an own check-in or check-out. */
+internal fun pendingOf(request: Unsent, user: String, now: LocalDateTime, tried: Boolean, limitMs: Long?): Pending? {
+    val doc = request.doc ?: return null
+    if (!Outbox.keeps(request.method)) return null
+    return Pending(request.id, request.method, request.args, request.what, doc, request.key, user, now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), limitMs, tried, request.header)
+}
 internal const val ASKING_STEP = "Asking the server for your check-in step."
 internal const val SENDING = "Sending. It counts only when the server answers."
 private const val NO_ANSWER = "No answer came from the server."
@@ -278,25 +305,37 @@ internal fun sendOnce(
         onSending(true)
         actions.save(request.id, request.action, request.method, request.args) { answer, code ->
             onSending(false)
+            // I2, I4: an own check-in or check-out without its answer is kept in the outbox, asked `request_status` and
+            // sent again by itself; a final answer here takes it out again.
+            val lost = {
+                draft.noAnswer(request)
+                actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = true, limitMs = null)?.let(box::keep) } }
+            }
             when (answer.outcome) {
                 Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
+                    actions.outbox?.remove(request.id)
                     draft.answered(request.key, accepted = true)
                     onDone(answer)
                     actions.refresh()
                 }
                 Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
-                    draft.noAnswer(request)
+                    lost()
                     onTrouble(NO_ANSWER)
                 }
                 // P157: the first call with this ID still runs. "Try again" resends this request exactly as it was, since
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
                 Outcome.REFUSED -> if (code == "in_progress") {
-                    draft.noAnswer(request)
+                    lost()
                     onTrouble(com.example.erp.core.Requests.sentence(code))
                 } else {
+                    actions.outbox?.remove(request.id)
                     refused(draft, request, answer, code, onRefused)
                 }
-                Outcome.NOT_ALLOWED, Outcome.NOT_SIGNED_IN -> refused(draft, request, answer, code, onRefused)
+                Outcome.NOT_ALLOWED -> {
+                    actions.outbox?.remove(request.id)
+                    refused(draft, request, answer, code, onRefused)
+                }
+                Outcome.NOT_SIGNED_IN -> refused(draft, request, answer, code, onRefused)
             }
         }
     }
@@ -447,9 +486,12 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                                 return@sign
                             }
                             val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
+                            val sent = Attendance.signedFields(fields, signed, outcome.value)
                             val request = Unsent(
-                                keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(Attendance.signedFields(fields, signed, outcome.value)),
+                                keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent),
                                 "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing, signed = true,
+                                doc = Outbox.ownDoc(target.name, Attendance.attendanceDate(target.shifts, target.shiftNow) ?: actions.now().toLocalDate()),
+                                header = Outbox.pendingHeader(signed, sent["signature"] as? String),
                             )
                             send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at) {
                                 selfieAsked = false
@@ -462,8 +504,83 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         }
     }
 
+    /** I2, I6: [item] kept in the outbox and said so; the draft gives its ID up, as the outbox holds it now (I1). */
+    fun kept(box: OutboxStore, item: Pending) {
+        if (box.keep(item)) {
+            draft.forget(item.key)
+            result = Outbox.KEPT
+        } else {
+            trouble = Outbox.NOT_KEPT
+        }
+    }
+
+    /**
+     * O33 (b35): an own check-in without signal: the app's own random step (`passed` when the camera saw it, else
+     * `failed`, for the approver), the selfie, the key's signature after one fingerprint, then kept sealed in the outbox
+     * and sent by itself when the signal returns. Nothing is sent now.
+     */
+    fun offlineCheckIn(target: CheckInSite, at: PlaceRead, key: CheckInKey, box: OutboxStore) {
+        val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
+        val offset = box.clockOffsetS ?: run { trouble = NO_SERVER_TIME; return }
+        trouble = null
+        refusal = null
+        val step = Cue.random(java.security.SecureRandom())
+        val me = facts.employee?.takeIf { Attendance.ownFaceCheck(target, at is PlaceRead.Missing) }
+        actions.photo.cued(step, me?.let { FaceWho(it, null) }) { shot ->
+            when {
+                shot == null -> trouble = NO_SELFIE
+                shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."
+                tooOld(at) -> Unit
+                else -> {
+                    val taken = actions.now()
+                    val day = taken.toLocalDate()
+                    val keyName = "in|${target.name}|$day"
+                    val id = draft.id(keyName)
+                    val fields = Attendance.offlineCheckInFields(target.name, at, shot.photo, id, offset, step, taken, passed = shot.cue == step)
+                    val signed = Attendance.signed(user, fields)
+                    if (signed == null) trouble = Attendance.NOT_SIGNABLE
+                    else key.sign(signed) { outcome ->
+                        if (outcome !is KeyOutcome.Done) {
+                            trouble = keyTrouble(outcome)
+                            return@sign
+                        }
+                        val sent = Attendance.signedFields(fields, signed, outcome.value)
+                        val request = Unsent(
+                            keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent), "Check in at ${target.label}, without signal",
+                            noLocation = at is PlaceRead.Missing, signed = true, doc = Outbox.ownDoc(target.name, day), header = Outbox.pendingHeader(signed, sent["signature"] as? String),
+                        )
+                        pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS)?.let { kept(box, it) }
+                    }
+                }
+            }
+        }
+    }
+
+    /** O33 (b35): an own check-out without signal: the phone's times, kept in the outbox; the fingerprint as online (B33). */
+    fun offlineCheckOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead, box: OutboxStore) {
+        val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
+        val offset = box.clockOffsetS ?: run { trouble = NO_SERVER_TIME; return }
+        val taken = actions.now()
+        val key = "out|${entry.name}"
+        val id = draft.id(key)
+        val request = Unsent(
+            key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(Attendance.offlineCheckOutFields(entry.name, at, id, offset, taken)),
+            "Check out at ${target.label}, without signal", noLocation = at is PlaceRead.Missing, doc = Outbox.ownDoc(target.name, entry.attendanceDate),
+        )
+        val keep = { pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS)?.let { kept(box, it) } }
+        trouble = null
+        if (fingerprint) actions.sign(request.what) { ok, why -> if (ok && !tooOld(at)) keep() else if (!ok) trouble = why ?: NOT_SIGNED } else keep()
+    }
+
     fun checkIn(target: CheckInSite, at: PlaceRead) {
         if (tooOld(at)) return
+        // Without signal: kept on the phone, only signed and only with the outbox (a stand-in keeps nothing).
+        if (!facts.online) {
+            val key = actions.key
+            val box = actions.outbox
+            if (key != null && box != null && settings.checkInOfflineAllowed) offlineCheckIn(target, at, key, box)
+            return
+        }
         actions.key?.let { return signedCheckIn(target, at, it) }
         val begin = begin@{ photo: String? ->
             // O28: the selfie or the face check can take a while: the place's age is checked again just before the send.
@@ -499,10 +616,18 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
 
     fun checkOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead) {
         if (tooOld(at)) return
+        if (!facts.online) {
+            actions.outbox?.takeIf { actions.key != null }?.let { offlineCheckOut(target, entry, at, it) }
+            return
+        }
         val key = "out|${entry.name}"
         val id = draft.id(key)
         val fields = Attendance.checkOutFields(entry.name, at, id, facts.clockOffsetS)
-        send(Unsent(key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields), "Check out at ${target.label}", noLocation = at is PlaceRead.Missing), target.label to Attendance.placeLine(target.fence, target.label, at), at) {
+        val request = Unsent(
+            key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(fields), "Check out at ${target.label}", noLocation = at is PlaceRead.Missing,
+            doc = Outbox.ownDoc(target.name, entry.attendanceDate),
+        )
+        send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at) {
             result = Attendance.checkedOut(it.fields)
         }
     }
@@ -515,6 +640,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 unanswered, trouble, sending, facts.online, fingerprint && !unanswered.signed, "My days", onBack = onLeave,
                 onRetry = { send(unanswered, null to null) { result = if (unanswered.method == Attendance.CHECK_OUT) Attendance.checkedOut(it.fields) else Attendance.checkedIn(it.fields, waiting) } },
                 onDiscard = {
+                    actions.outbox?.remove(unanswered.id)
                     draft.discard()
                     trouble = null
                     result = "Discarded on this phone. The first request may already be recorded on the server: check My days before you try again."
@@ -527,7 +653,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             AttendancePage {
                 TopBar(onBack = ::home)
                 Text("My attendance", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                result?.let { Notice(if (it.startsWith("Discarded")) StatusKind.WARN else StatusKind.OK, it) }
+                result?.let { Notice(if (it.startsWith("Discarded")) StatusKind.WARN else if (it == Outbox.KEPT) StatusKind.WAIT else StatusKind.OK, it) }
                 OutlineButton("Back to my attendance", ::home)
             }
         }
@@ -535,6 +661,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             BackHandler(onBack = onLeave)
             OwnHome(
                 facts, site, place, waiting, fingerprint, selfieAsked, trouble, refusal, sending, actions, onLeave, askingStep,
+                keepsIn = actions.outbox != null && actions.key != null && settings.checkInOfflineAllowed, keepsOut = actions.outbox != null && actions.key != null,
                 onSite = { siteName = it; refusal = null; trouble = null },
                 onRead = ::readPlace,
                 onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null }.takeIf { site?.noLocationAllowed == true },
@@ -562,12 +689,15 @@ private fun AfterRefusal(refusal: AttendanceRefusal?, actions: AttendanceActions
 @Composable
 private fun OwnHome(
     facts: OwnFacts, site: CheckInSite?, place: PlaceRead?, waiting: Boolean, fingerprint: Boolean, selfieAsked: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
-    actions: AttendanceActions, onBack: () -> Unit, askingStep: Boolean, onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit,
+    actions: AttendanceActions, onBack: () -> Unit, askingStep: Boolean,
+    /** Without signal, a check-in (or a check-out) can be kept in the outbox. */
+    keepsIn: Boolean, keepsOut: Boolean,
+    onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit,
     onCheckIn: (CheckInSite, PlaceRead) -> Unit, onCheckOut: (CheckInSite, OwnEntry, PlaceRead) -> Unit,
 ) = AttendancePage {
     TopBar(onBack = onBack)
     Text("My attendance", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-    if (!facts.online) Notice(StatusKind.NONE, NO_CONNECTION_NOW)
+    if (!facts.online) Notice(StatusKind.NONE, if (keepsIn) NO_CONNECTION_KEPT else if (keepsOut) NO_CONNECTION_OUT_KEPT else NO_CONNECTION_NOW)
     val sites = facts.sites
     val days = facts.days
     when {
@@ -587,10 +717,26 @@ private fun OwnHome(
             }
             Panel {
                 Text(site.label, style = MaterialTheme.typography.titleMedium)
-                Attendance.shiftLine(site.shifts, site.shiftNow)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-                Attendance.attendanceDate(site.shifts, site.shiftNow)?.let { Text("Counts for ${Format.date(it)}.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+                // Without signal the kept start answer's shift and day are old: the server takes them from the time sent.
+                if (facts.online) {
+                    Attendance.shiftLine(site.shifts, site.shiftNow)?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                    Attendance.attendanceDate(site.shifts, site.shiftNow)?.let { Text("Counts for ${Format.date(it)}.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+                }
             }
-            if (days == null) {
+            // I6: what waits for this site on the phone, until the server answers it.
+            val waitingHere = actions.outbox?.waiting.orEmpty().filter { it.doc.startsWith("own|${site.name}|") }
+            for (each in waitingHere) Status(StatusKind.WAIT, Outbox.waitingWords(each, java.time.ZoneId.systemDefault(), actions.now()))
+            if (days == null && !facts.online && keepsIn) {
+                // Without signal and without the days: a check-in can still be kept, unless one waits already.
+                if (waitingHere.isEmpty()) {
+                    PlacePart(site.fence, site.label, place, actions, onRead)
+                    if (place is PlaceRead.Missing && !site.noLocationAllowed) Notice(StatusKind.WARN, Attendance.turnOnLocation(Doing.CHECK_IN))
+                    if (trouble != null) RefusalNotice(trouble)
+                    if (place != null && !(place is PlaceRead.Missing && !site.noLocationAllowed)) {
+                        MainButton("Take a selfie and check in without signal" + (if (place is PlaceRead.Missing) " without a location" else "") + ", with your fingerprint", { onCheckIn(site, place) })
+                    }
+                }
+            } else if (days == null) {
                 // Without the person's days the app cannot tell whether they are checked in: it offers nothing.
                 Status(StatusKind.BAD, "Your attendance could not be loaded, so nothing can be recorded from here just now.")
                 OutlineButton("Refresh", onRefresh)
@@ -618,8 +764,12 @@ private fun OwnHome(
                 when {
                     sending -> Status(StatusKind.WAIT, SENDING)
                     askingStep -> Status(StatusKind.WAIT, ASKING_STEP)
-                    // Nothing is offered that cannot be sent now.
-                    !facts.online -> Unit
+                    // Without signal only what the outbox keeps is offered, and nothing while one of this site waits.
+                    !facts.online -> when {
+                        waitingHere.isNotEmpty() || place == null || (place is PlaceRead.Missing && !site.noLocationAllowed) -> Unit
+                        now.action == OwnAction.CHECK_IN && keepsIn -> MainButton("Take a selfie and check in without signal$without, with your fingerprint", { onCheckIn(site, place) })
+                        now.action == OwnAction.CHECK_OUT && entry != null && keepsOut -> MainButton("Check out without signal$without$with", { onCheckOut(site, entry, place) })
+                    }
                     place == null -> Unit
                     place is PlaceRead.Missing && !site.noLocationAllowed -> Unit
                     now.action == OwnAction.CHECK_IN -> MainButton((if (selfie) "Take a selfie and check in" else "Check in") + without + with, { onCheckIn(site, place) })

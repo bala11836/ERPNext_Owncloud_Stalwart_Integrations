@@ -442,6 +442,33 @@ class ApprovalsTest {
             assertEquals(Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true), Approvals.said(Verdict.HR_APPROVE, result(Outcome.REFUSED), code))
     }
 
+    /**
+     * A12 (IN-2, sir 6 Dec): every code `hr_confirm` answers has the app's own sentence, never the server's text, on
+     * both decisions; `own_record` also as a 403.
+     */
+    @Test
+    fun a12_in2_everyHrConfirmRefusalHasItsOwnSentence() {
+        val expected = mapOf(
+            "not_allowed" to Said("You may not decide this one. Nothing was decided.", false),
+            "not_for_hr" to Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true),
+            "already_decided" to Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true),
+            "changed" to Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true),
+            "remarks_too_long" to Said("The remark is too long: at most 2,000 characters.", false),
+            "not_approver" to Said("You are not an approver of this site. Nothing was decided.", false),
+            "own_record" to Said("You cannot decide your own attendance, or an entry you recorded or verified. Nothing was decided.", false),
+            "not_ready" to Said("This is not ready for a decision yet. Nothing was decided.", false, reread = true),
+            "attendance_exists" to Said("HR attendance for this worker, day and shift already exists. Nothing was decided or overwritten. Ask HR.", false),
+            "not_found" to Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true),
+            "employee_inactive" to Said("This worker is no longer active. Nothing was decided.", false, reread = true),
+            "return_off" to Said("The server does not take this decision. Nothing was decided. Update the app.", false),
+            "decision_unknown" to Said("The server does not take this decision. Nothing was decided. Update the app.", false),
+        )
+        for ((code, said) in expected) for (v in listOf(Verdict.HR_APPROVE, Verdict.HR_REJECT)) {
+            assertEquals("$code $v", said, Approvals.said(v, result(Outcome.REFUSED, "server text"), code))
+        }
+        assertEquals(expected.getValue("own_record"), Approvals.said(Verdict.HR_APPROVE, result(Outcome.NOT_ALLOWED, "server text"), "own_record"))
+    }
+
     private fun pending(mark: String, vararg more: Pair<String, Any?>) = mapOf(
         "mark" to mark, "doctype" to "Payment Entry", "name" to "ACC-PAY-0001", "action" to "pay", "about" to "payment", "version" to "2026-12-05 10:00:00.000001",
         "pushed_at" to "2026-12-05 10:01:00", "from" to "qr",

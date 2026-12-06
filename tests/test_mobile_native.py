@@ -1314,6 +1314,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn(r'CHECK_IN("unformat-check-in-v1\n")', key)
         self.assertIn(r'BOUNDARY("unformat-boundary-v1\n")', key)
         self.assertNotIn('fun signBytes', key)
+        # CI-2 (sir, 6 Dec): every purpose signs its prefix and the JSON bytes `signed` decodes to, never its ASCII.
+        self.assertIn('val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))', key)
+        self.assertNotIn('US_ASCII', (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8'))
         # An enrolled key is given up only when it can never sign in again, and only after the person said yes.
         welcome = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
         self.assertIn('if (facts.canSignIn && facts.newKey && facts.busy == null) OutlineButton("Ask for a new key", { confirm = true }, danger = true)', welcome)

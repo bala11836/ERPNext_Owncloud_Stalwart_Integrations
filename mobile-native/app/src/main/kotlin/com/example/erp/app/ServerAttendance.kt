@@ -267,9 +267,9 @@ private fun rememberCheckInKey(server: ServerAttendance): CheckInKey {
         val appKey = AppKey(context)
         CheckInKey(
             cue = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.cue() }) } },
-            sign = { bytes, done ->
+            sign = { signed, done ->
                 if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
-                else appKey.sign(activity, AppKey.Purpose.CHECK_IN, bytes, SIGN_CHECK_IN, done)
+                else appKey.sign(activity, AppKey.Purpose.CHECK_IN, signed, SIGN_CHECK_IN, done)
             },
         )
     }

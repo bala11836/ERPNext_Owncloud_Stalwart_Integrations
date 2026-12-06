@@ -22,8 +22,9 @@ import java.util.Base64
  * | SU1  | the install ID                                            | 32 random bytes as 43 base64url letters; only 32-128 of         |
  * |      |                                                           | A-Z a-z 0-9 _ - is one                                          |
  * | SU2  | the form: mail, mobile (10-15 digits; + space - ( ) ok),   | each field checked as the server checks it; a problem is said   |
- * |      | first name (N20, round 7: an English letter A-Z first,    |
- * |      | then A-Z, spaces and . ' -, up to 60; as sent, trimmed),  | beside its field and nothing is sent                            |
+ * |      | first name (N20, sir 6 Dec: an English letter, a-z or A-Z,|                                                                 |
+ * |      | first, then letters, spaces and . ' -, up to 60; as sent: | beside its field and nothing is sent                            |
+ * |      | trimmed, each run of spaces made one),                    |                                                                 |
  * |      | optional surname, the photo                               |                                                                 |
  * | SU3  | the photo                                                 | a jpeg data URL under 3 MB, at least 100 px a side, else "take  |
  * |      |                                                           | it again"                                                       |
@@ -185,13 +186,18 @@ object Signup {
 
     private fun english(c: Char) = c in 'A'..'Z' || c in 'a'..'z'
 
+    /** N20 (sir, 6 Dec): a name as the server keeps it, and as it is sent: trimmed, each run of spaces made one. */
+    fun name(text: String): String = text.trim().replace(SPACES, " ")
+
+    private val SPACES = Regex(" {2,}")
+
     /**
-     * SU2, N20 (sir's round 7, 6 Dec: English letters only, again): the name as it is sent (trimmed) starts with a letter
-     * A to Z, then only A to Z, spaces and . ' -, up to 60. Accents and other scripts are refused (`name_invalid`).
-     * Empty: [required] says.
+     * SU2, N20 (sir, 6 Dec: English letters only; lower case taken): the name as it is sent ([name]) starts with an
+     * English letter, a-z or A-Z, then only those letters, spaces and . ' -, up to 60. Accents and other scripts are
+     * refused (`name_invalid`). Empty: [required] says.
      */
     fun nameOk(text: String, required: Boolean): Boolean {
-        val name = text.trim()
+        val name = name(text)
         if (name.isEmpty()) return !required
         return name.length <= 60 && english(name.first()) && name.all { english(it) || it in " .'-" }
     }
@@ -215,7 +221,7 @@ object Signup {
 
     /** SU4: `request`'s fields, exactly as API.md names them. The request ID is also the call's tracking number. */
     fun requestArgs(form: SignupForm, installId: String, requestId: String): Map<String, String?> = linkedMapOf(
-        "email" to form.email.trim(), "mobile" to form.mobile.trim(), "first_name" to form.firstName.trim(), "surname" to form.surname.trim(),
+        "email" to form.email.trim(), "mobile" to form.mobile.trim(), "first_name" to name(form.firstName), "surname" to name(form.surname),
         "photo" to form.photo, "install_id" to installId, "confirmation_version" to CONFIRMATION_VERSION, "request_id" to requestId,
     )
 

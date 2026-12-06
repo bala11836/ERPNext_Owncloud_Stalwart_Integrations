@@ -205,7 +205,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
                     ready = now.ready && stepSeen
                     if (stepSeen) missed = false
                     line = when {
-                        !stepSeen -> if (missed) Attendance.STEP_NOT_SEEN else cue!!.say
+                        !stepSeen -> if (missed) Attendance.STEP_NOT_SEEN + "\n" + cue!!.say else cue!!.say
                         problem != null -> problem
                         now.ready -> if (cue != null) "Step seen. Take the photo." else "Good. Take the photo."
                         else -> "Hold still."
@@ -243,7 +243,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
         val token = judge?.passedAt
         if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {
             missed = true
-            line = Attendance.STEP_NOT_SEEN
+            line = Attendance.STEP_NOT_SEEN + "\n" + cue!!.say
             return
         }
         taking = true
@@ -252,18 +252,21 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
             override fun onCaptureSuccess(image: ImageProxy) {
                 val picture = runCatching { upright(image) }.getOrNull()
                 image.close()
-                // SF1: the photo itself, read on the judge's own thread: exactly one face, the same as just before.
-                val stillSeen = judge == null || picture != null &&
-                    judge.still(runCatching { finder.look(picture.copy(Bitmap.Config.ARGB_8888, false)).box }.getOrNull())
+                // SF1: the photo itself, read on the judge's own thread: exactly one face, the same as just before. A
+                // copy at the analysis frames' width (boxes are fractions of the width), so a small phone has the room.
+                val stillSeen = judge == null || picture != null && judge.still(
+                    runCatching { picture.scale(STILL_SIDE, maxOf(1, STILL_SIDE * picture.height / picture.width)).let { if (it === picture) picture.copy(Bitmap.Config.ARGB_8888, false) else it } }
+                        .getOrNull()?.let { small -> runCatching { finder.look(small).box }.onFailure { small.recycle() }.getOrNull() },
+                )
                 val photo = picture?.let { runCatching { dataUrl(it) }.getOrNull() }
                 main.post {
                     if (!alive.get()) return@post // left meanwhile: the photo goes nowhere
                     taking = false
                     when {
                         // O30: another face, a swap, or the pass ended or was replaced while the photo was taken.
-                        judge != null && (!stillSeen || !judge.holds(SystemClock.elapsedRealtime(), token)) -> {
+                        judge != null && !judge.photoFits(stillSeen, token, SystemClock.elapsedRealtime()) -> {
                             missed = true
-                            line = Attendance.STEP_NOT_SEEN
+                            line = Attendance.STEP_NOT_SEEN + "\n" + cue!!.say
                         }
                         photo == null -> line = "The photo could not be used. Take it again."
                         else -> onDone(photo)
@@ -298,6 +301,9 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
 
 /** The longest side of a photo that is sent: the setting `photo_max_side_px` (S2; 1280 by default, 640 to 1920). */
 private val PHOTO_SIDE: Int get() = SettingsInUse.now.photoMaxSidePx
+
+/** The width the photo is judged at for the step (SF1): the analysis frames' 640. */
+private const val STILL_SIDE = 640
 
 /** A camera picture turned upright. */
 private fun upright(image: ImageProxy): Bitmap {

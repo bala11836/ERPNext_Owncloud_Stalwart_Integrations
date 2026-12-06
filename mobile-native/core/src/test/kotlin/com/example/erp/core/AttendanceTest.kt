@@ -955,6 +955,27 @@ class AttendanceTest {
         }
         // Without a pass, no photo is the same face.
         assertFalse(CueJudge(Cue.BLINK).still(f.box))
+        // Close to the last frame but, step by step, 25 % bigger than at the straight start: not the same face.
+        val k = Frames(CueJudge(Cue.BLINK)).blinked()
+        val grown = k.box.copy(width = k.box.width * 1.15)
+        assertTrue(k.next(box = grown))
+        assertFalse(k.judge.still(grown.copy(width = k.box.width * 1.25)))
+        assertFalse(k.held())
+    }
+
+    /** SF1 + SF2: the camera hands a photo on only when it showed the same face and that same pass still holds. */
+    @Test
+    fun o30_thePhotoIsHandedOnOnlyForTheSamePassAndFace() {
+        val f = Frames(CueJudge(Cue.BLINK)).blinked()
+        val token = f.judge.passedAt
+        assertTrue(f.judge.photoFits(true, token, f.ms))
+        assertFalse("the photo showed another face", f.judge.photoFits(false, token, f.ms))
+        assertFalse("no pass when the shot was asked", f.judge.photoFits(true, null, f.ms))
+        assertFalse("the pass ran out", f.judge.photoFits(true, token, f.ms + CueJudge.HOLD_MS + 1))
+        f.next(faces = 0)
+        f.blinked()
+        assertFalse("a later pass", f.judge.photoFits(true, token, f.ms))
+        assertTrue(f.judge.photoFits(true, f.judge.passedAt, f.ms))
     }
 
     @Test

@@ -281,15 +281,21 @@ class CueJudge(val cue: Cue) {
 
     /**
      * SF1: the photo itself, [box] its one face (null: none, two, or not measured). True when it is the same face as
-     * the last judged frame: within [CHANGE] in centre (in face widths), size and eye gap. Otherwise the pass ends
-     * and the step starts again.
+     * the last judged frame (within [CHANGE] in centre, in face widths, size and eye gap) and, as every frame, as
+     * the straight-on start's. Otherwise the pass ends and the step starts again.
      */
     fun still(box: FaceBox?): Boolean {
         val before = last
-        val same = passedAt != null && box != null && before != null && !jumped(before, box) &&
+        val same = passedAt != null && box != null && before != null && !jumped(before, box) && !changed(box) &&
             kotlin.math.abs(box.eyeGap / before.eyeGap - 1) <= CHANGE
         return same || reset()
     }
+
+    /**
+     * The camera's last word on a photo taken for the pass [token]: handed on only when the photo itself showed the
+     * same face ([stillSeen], from [still]) and that same pass still holds at [nowMs] (SF1, SF2).
+     */
+    fun photoFits(stillSeen: Boolean, token: Long?, nowMs: Long): Boolean = stillSeen && token != null && holds(nowMs, token)
 
     /** The face's width or eye gap more than [CHANGE] away from the straight-on start's. */
     private fun changed(box: FaceBox): Boolean {

@@ -344,6 +344,22 @@ class PhoneRequests(gates.Site):
         self.assertEqual(self.count('other@x'), 1)
         self.assertEqual(self.count('pm@x'), 2)
 
+    def test_the_alert_leaves_only_after_the_request_is_saved(self):
+        waiting = []
+        hook = types.SimpleNamespace(add=waiting.append)
+        with mock.patch.object(fake.db, 'after_commit', hook, create=True):
+            self.press_together(('Purchase Order', 'PO-1'))
+            self.assertEqual(self.sender.sent, [], 'nothing leaves before the commit')
+            self.assertEqual(len(self.waiting()), 2, 'the rows are there first')
+            for send in waiting:
+                send()
+        self.assertEqual([s['about'] for s in self.sender.sent], ['payment', 'approvals'])
+        rolled_back = []
+        with mock.patch.object(fake.db, 'after_commit', types.SimpleNamespace(add=rolled_back.append), create=True):
+            gates.NOW[0] += datetime.timedelta(minutes=5)
+            self.press('qr', 'Purchase Order', 'PO-9')
+        self.assertEqual(len(self.sender.sent), 2, 'a job that never commits sends nothing')
+
     def test_without_the_cache_each_document_is_alerted(self):
         self.cache_away = True
         self.press_together(('Purchase Order', 'PO-1'), ('Purchase Order', 'PO-2'))

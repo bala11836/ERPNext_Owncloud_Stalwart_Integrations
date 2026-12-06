@@ -471,16 +471,17 @@ class Rules(unittest.TestCase):
         self.assertEqual(rules.email(' Ravi@Example.com '), 'ravi@example.com')
         self.assertEqual(rules.mobile('+91 98765-43210'), '919876543210')
         self.assertEqual(rules.name('  Mary  Ann ', True), 'Mary Ann')
-        # N20: names in Indian scripts, with their vowel signs, viramas and joiners (written here as escapes).
+        # Owner, 6 December 2026: internal communication is English only, so a staff name is in English letters.
+        for written in ("D'Souza-Rao Jr.", 'Ravi Kumar', 'A'):
+            self.assertEqual(rules.name(written, True), written, ascii(written))
         for written in ('\u0930\u0935\u093f \u0915\u0941\u092e\u093e\u0930',      # Devanagari
                         '\u0c30\u0c35\u0c3f \u0c15\u0c41\u0c2e\u0c3e\u0c30\u0c4d',      # Telugu
-                        '\u0bb0\u0bb5\u0bbf \u0b95\u0bc1\u0bae\u0bbe\u0bb0\u0bcd',      # Tamil
-                        '\u0d28\u0d4d\u200d\u0d30\u0d35\u0d3f',      # Malayalam, a joiner between letters
-                        "D'Souza-Rao Jr.", 'Jos\u00e9'):
-            self.assertEqual(rules.name(written, True), written, ascii(written))
-        self.assertEqual(len(rules.name('\u0915\u093f' * 30, True)), 60)
+                        'Jos\u00e9', '\u0420\u0430\u0432\u0438'):                    # an accent, Cyrillic
+            with self.assertRaises(rules.SignupError, msg=ascii(written)):
+                rules.name(written, True)
+        self.assertEqual(len(rules.name('Ab' * 30, True)), 60)
         with self.assertRaises(rules.SignupError):
-            rules.name('\u0915\u093f' * 30 + '\u0915', True)
+            rules.name('Ab' * 30 + 'c', True)
         self.assertEqual(rules.name(None, False), '')
         self.assertTrue(rules.same_mobile('+919876543210', '98765 43210'))
         self.assertFalse(rules.same_mobile('9876543211', '9876543210'))

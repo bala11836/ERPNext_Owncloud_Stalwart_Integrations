@@ -1718,7 +1718,7 @@ and the admin's calls are ordinary signed-in calls with the Bearer token.
 |:--|:--|:--|
 | `email` | yes | the work mail address (it becomes the user name) |
 | `mobile` | yes | the mobile number, 10 to 15 digits; `+`, spaces and dashes allowed |
-| `first_name` | yes | as on the identity document, in any script (a name in Devanagari, Telugu, Tamil and so on is accepted with its vowel signs; N20, 5 December 2026): letters, spaces, `. ' -`, up to 60 characters; no digits |
+| `first_name` | yes | as on the identity document, typed in English letters (our internal communication is English only; owner, 6 December 2026, replacing "any script" of 5 December): letters, spaces, `. ' -`, up to 60 characters; no digits, no other script |
 | `surname` | no | the same; many people have one name |
 | `photo` | yes | a face photo, `data:image/jpeg;base64,...` (or png, webp), below 3 MB, at least 100 pixels a side |
 | `install_id` | yes | see above |

@@ -36,7 +36,20 @@ discussion that led to a decision is not repeated here.
 - **Why:** the developer's check before adding the library (CH1-CH4); the MD accepted the library on that condition.
 - **Where:** `docs/guides/chat.md` (guide; no manual step: the app's build). AI-assisted by Claude Code.
 
-## 2026-12-06
+### No wipe after days without contact: the phone hides and locks (P158, N31(b) on #225)
+
+- **Decision (owner, 6 December 2026: "go" to the recommendation; the MD's N31(b) of the same day):** a phone that
+  has had no contact with the server for `days_without_contact_wipe` days **hides and locks** its face numbers,
+  waiting photos and unsent work until it is in contact again; it does not wipe them for the days alone. A wipe
+  happens when the server answers `wipe` (the role ended, the phone was removed), at sign-out, deactivation or a key
+  erase.
+- **What it replaced:** "the phone wipes its face data after `days_without_contact_wipe`" (the setting's text and
+  API.md). The setting and the answer's `wipe_after_days` keep their names, so phones already in use still read
+  them; only their meaning changes. The server's own use (offline captures older than that are refused) is unchanged.
+- **Why:** a wipe for days alone loses unsent work of a team that is out of signal; hidden and locked keeps it safe.
+- **Where:** `docs/guides/field-attendance.md` (guide; no manual step: the app's behaviour);
+  `custom_hr/face_settings.py`, the record Field Face Settings, `custom_hr/API.md`, `custom_hr/README.md`.
+  AI-assisted by Claude Code.
 
 ### On a test copy the one-time code's mail goes out, to a short list only (P182)
 

@@ -169,11 +169,11 @@
     },
     {
       "fieldname": "days_without_contact_wipe",
-      "label": "Days without server contact before the phone wipes face data",
+      "label": "Days without server contact before the phone locks face data",
       "fieldtype": "Int",
       "reqd": 1,
       "default": "7",
-      "description": "Default 7; allowed 1 to 30. The phone deletes the face numbers and waiting photos.",
+      "description": "Default 7; allowed 1 to 30. The phone hides and locks the face numbers and waiting photos until it is in contact again; it does not wipe them.",
       "permlevel": 1
     },
     {

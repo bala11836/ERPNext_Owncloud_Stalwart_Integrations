@@ -62,8 +62,11 @@ SETTINGS = (
             'from here HR, the project manager and the admin are alerted, at most once in 7 days per supervisor'),
     Setting('days_without_sync_stop', 2, 1, 3, 'Days without a sync before the phone marks nobody', 'by face or by '
             'hand, until it syncs again; the server refuses what it marked later', owner_only=True),
-    Setting('days_without_contact_wipe', 7, 1, 30, 'Days without server contact before the phone wipes face data',
-            'the phone deletes the face numbers and waiting photos', owner_only=True),
+    # The key keeps its old name so phones already in use read it; its meaning is "lock", not "wipe" (owner,
+    # 6 December 2026, after the MD's N31(b)).
+    Setting('days_without_contact_wipe', 7, 1, 30, 'Days without server contact before the phone locks face data',
+            'the phone hides and locks the face numbers and waiting photos until it is in contact again (no wipe)',
+            owner_only=True),
     Setting('attestation_list_max_days', 3, 1, 14, 'Days the revocation list may be old', 'Google\'s list of revoked '
             'phone keys, fetched daily; older than this (or none), no phone is registered and the admin is alerted',
             owner_only=True),

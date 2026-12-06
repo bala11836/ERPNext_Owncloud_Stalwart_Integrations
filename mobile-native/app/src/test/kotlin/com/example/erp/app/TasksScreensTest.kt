@@ -102,7 +102,7 @@ class TasksScreensTest {
     private var holdAct = false
     private var heldAct: ((TaskResult) -> Unit)? = null
 
-    private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection) = compose.setContent {
+    private fun direct(draft: TaskDraft, lists: TaskLists = TaskLists(emptyList(), emptyList(), emptyList(), null), act: TaskResult = TaskResult.NoConnection, reload: (() -> Unit)? = null) = compose.setContent {
         ErpTheme(Palettes.LIGHT) {
             if (here) {
                 TasksScreen(
@@ -115,6 +115,7 @@ class TasksScreensTest {
                     ),
                     draft,
                     smallStepsSigned,
+                    onReload = reload,
                 )
             } else {
                 Text("Another place")
@@ -125,6 +126,48 @@ class TasksScreensTest {
     private fun sequenced(): TaskDraft {
         var next = 0
         return TaskDraft { "request-id-${next++}" }
+    }
+
+    private val oneTask = com.example.erp.core.TeamTask("TASK-A", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
+
+    /** The delta of 5 Dec: the filter chips go when they could not narrow anything (every task is in one bucket). */
+    @Test
+    fun theChipsHideWhenEveryTaskIsInOneBucket() {
+        direct(sequenced(), TaskLists(listOf(oneTask), emptyList(), emptyList(), null))
+        shown("Clear the drain")
+        assertEquals(0, buttons("Overdue") + buttons("To confirm") + buttons("All"))
+        // "New task" stays a button of 48 dp or more beside the title.
+        assertTrue(compose.onNode(hasText("New task") and hasClickAction()).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
+    }
+
+    /** A second task due another day: "Today" narrows the list, so the chips are there. */
+    @Test
+    fun theChipsStayWhenTheyNarrowTheList() {
+        direct(sequenced(), TaskLists(listOf(oneTask, oneTask.copy(name = "TASK-B", title = "Order helmets", dueDate = now.toLocalDate().plusDays(3))), emptyList(), emptyList(), null))
+        assertEquals(3, buttons("Overdue") + buttons("To confirm") + buttons("All"))
+        tap("Today")
+        shown("Clear the drain")
+        absent("Order helmets")
+        // A chip that keeps nothing says so, in words, and stays to lead back.
+        tap("Overdue")
+        shown("Nothing here is overdue.")
+        absent("Nothing is given to you now.")
+        tap("All")
+        shown("Order helmets")
+    }
+
+    /** Review of 5 Dec: the foot counts the tasks drawn above it, each once, and follows the chip; a finished task of mine is not drawn, so not counted. */
+    @Test
+    fun theFootCountsTheTasksShown() {
+        val finished = oneTask.copy(name = "TASK-D", title = "Old work", state = com.example.erp.core.TaskState.DONE)
+        val toConfirm = oneTask.copy(name = "TASK-C", title = "Check the pump", state = com.example.erp.core.TaskState.DONE, needsCheck = true, responsible = "worker-b")
+        direct(sequenced(), TaskLists(listOf(oneTask, finished), listOf(toConfirm), listOf(toConfirm), null), reload = {})
+        shown("Clear the drain")
+        shown("Check the pump")
+        absent("Old work")
+        shown("2 open tasks.")
+        compose.onAllNodes(hasText("To confirm") and hasClickAction())[0].performClick() // the chip (the card under it has the same words)
+        shown("1 open task.")
     }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
@@ -241,7 +284,7 @@ class TasksScreensTest {
         shown("Clear the drain at the Site A gate")
         absent("Today (1)")
         absent("Order safety helmets")
-        tap("To confirm")
+        compose.onAllNodes(hasText("To confirm") and hasClickAction())[0].performClick() // the chip (the card under it has the same words)
         heading("To confirm (1)")
         absent("Given by you (1)")
         shown("Fix the site office door")
@@ -259,11 +302,10 @@ class TasksScreensTest {
         absent("Send the cement stock count")
         tap("All")
         shown("Fix the site office door")
-        // Someone with nothing: the chip says so, in words.
+        // Someone with nothing: no chip could narrow anything, so there are none (the delta of 5 Dec); the page says it in words.
         for (person in listOf("Supervisor B", "Worker A", "Department head D")) tap("Person: $person (stand-in)")
-        tap("Overdue")
-        shown("Nothing here is overdue.")
-        absent("Nothing is given to you now.")
+        assertEquals(0, buttons("Overdue") + buttons("To confirm") + buttons("All"))
+        shown("Nothing is given to you now.")
         checkLayout("chips")
     }
 

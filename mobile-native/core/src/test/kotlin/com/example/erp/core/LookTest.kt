@@ -71,14 +71,35 @@ class PaletteTest {
             assertTrue("${look.name}: the muted place names on the bar", Contrast.ratio(look.muted, look.navSurface) >= strong)
             // Tasks: the open card's line (the accent) on the page.
             assertTrue("${look.name}: the open card's line on the page", Contrast.ratio(look.accent, look.ground) >= 3.0)
+            // The design delta of 5 Dec, the pairs it draws. A line on a highlight (a selected card, the own chat bubble).
+            assertTrue("${look.name}: lines on a highlight", Contrast.ratio(look.line, look.soft) >= 3.0)
+            // The vault stands off the page by its rim; and at each end of its gradient its edge is told either by the
+            // rim against the green (the night look) or by the green against the page (day and Outdoor).
+            assertTrue("${look.name}: the vault's rim on the page", Contrast.ratio(look.vaultLine, look.ground) >= 3.0)
+            for (vault in listOf(look.vaultTop, look.vaultBottom)) {
+                assertTrue("${look.name}: the vault's edge", Contrast.ratio(look.vaultLine, vault) >= 3.0 || Contrast.ratio(vault, look.ground) >= 3.0)
+            }
+            // The crew card's bar: the track is told from the card by its line, the filled part from the track by the accent.
+            assertTrue("${look.name}: the track's line on a card", Contrast.ratio(look.line, look.surface) >= 3.0)
+            assertTrue("${look.name}: the track's line on the track", Contrast.ratio(look.line, look.track) >= 3.0)
+            assertTrue("${look.name}: the filled part on the track", Contrast.ratio(look.accent, look.track) >= 3.0)
+            // The notice's card over the page behind its 64% black scrim: told by its fill (day, Outdoor) or its line (night).
+            val scrim = listOf(16, 8, 0).fold(0L) { mixed, shift -> mixed or (((look.ground shr shift and 0xFF) * 36 / 100) shl shift) }
+            assertTrue("${look.name}: the notice on the scrim", Contrast.ratio(look.surface, scrim) >= 3.0 || Contrast.ratio(look.line, scrim) >= 3.0)
+            // An Inbox row's tile in the warning colours (what came back): the glyph on the tile.
+            assertTrue("${look.name}: the warning glyph on its tile", Contrast.ratio(look.warn, look.warnSoft) >= strong)
         }
     }
 
-    /** The values the design's own colours failed with, replaced by ones that pass; a change back fails here by name. */
+    /**
+     * The values the design's own colours failed with, replaced by ones that pass; a change back fails here by name. The
+     * borders are the design delta's of 5 Dec (#7E7A6F light, #687385 dark), which pass 3:1 on the page, a card, the bar,
+     * a track and a highlight (the night highlight was darkened to #0B2A21 for that).
+     */
     @Test
     fun theReplacedDesignColoursStay() {
-        assertEquals(0x525A66, Palettes.LIGHT.line)
-        assertEquals(0x7B8596, Palettes.DARK.line)
+        assertEquals(0x7E7A6F, Palettes.LIGHT.line)
+        assertEquals(0x687385, Palettes.DARK.line)
         assertEquals(listOf<Long>(0x0D372B, 0x472400, 0x5A0E0E), listOf(Palettes.DARK.okSoft, Palettes.DARK.warnSoft, Palettes.DARK.badSoft))
         assertEquals(0xFCE0E0, Palettes.OUTDOOR.badSoft)
     }

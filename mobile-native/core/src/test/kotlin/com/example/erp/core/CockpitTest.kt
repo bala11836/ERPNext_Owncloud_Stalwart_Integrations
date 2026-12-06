@@ -107,4 +107,16 @@ class CockpitTest {
         for (type in listOf("Leave Application", "Field Face Capture", "Field Attendance Exception", "Payment Entry", "Employee")) assertNull(type, Cockpit.inApp(one(card("b", type))!!.cards.single()))
         assertNull(Cockpit.inApp(one(card("c", "Bad/Type"))!!.cards.single()))
     }
+
+    @Test
+    fun k7TheEngineersCardIsToldByTheServersFields() {
+        val engineer = card("Anything", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "=", "Pending Verification", false)))
+        assertTrue(Cockpit.withEngineer(one(engineer)!!.cards.single()))
+        // Not by the label, not by another field, operator, state or document type.
+        assertFalse(Cockpit.withEngineer(one(card("Attendance waiting for the engineer", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "=", "Submitted", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "status", "=", "Pending Verification", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Field Attendance Entry", listOf(listOf("Field Attendance Entry", "state", "!=", "Pending Verification", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Leave Application", listOf(listOf("Leave Application", "state", "=", "Pending Verification", false))))!!.cards.single()))
+        assertFalse(Cockpit.withEngineer(one(card("a", "Field Attendance Entry", emptyList()))!!.cards.single()))
+    }
 }

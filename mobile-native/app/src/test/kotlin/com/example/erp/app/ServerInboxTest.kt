@@ -281,6 +281,46 @@ class ServerInboxTest {
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
+    /** The delta of 5 Dec: what came back carries "Needs fix" with its mark; the calm foot says nothing else waits, and reads again. */
+    @Test
+    fun aReturnedRowSaysNeedsFixAndTheFootReadsAgain() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row("55555555555555555555555555555555", "returned", Approvals.ATTENDANCE, "FAE-5", "attendance") + "]"))
+        show()
+        waitFor(Approvals.RETURNED_HEADING)
+        shown("Needs fix")
+        shown("No other requests need you right now.")
+        val again = compose.onNode(hasText("Read it again") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$again", again.height >= 48 * compose.density.density - 1 && again.width >= 180 * compose.density.density - 1)
+    }
+
+    /** The foot's sentence is said only over a list read just now: not over an empty list, and not over one that could not be read again. */
+    @Test
+    fun theFootSaysNothingElseWaitsOnlyOverAListReadJustNow() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[]"))
+        show()
+        waitFor("Nothing is waiting for you.")
+        absent("No other requests")
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        tap("Read it again")
+        waitFor("No other requests need you right now.")
+        absent("Needs fix")
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("could not be read again")
+        absent("No other requests")
+    }
+
+    /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */
+    @Test
+    fun theFootDoesNotSayNothingElseWaitsOverAListTheServerMayHaveCut() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to (1..Approvals.WAITING_LIMIT).joinToString(",", "[", "]") { row("%032x".format(it), "verify", Approvals.ATTENDANCE, "FAE-$it", "attendance") }))
+        show()
+        waitFor("Attendance to verify")
+        assertEquals(Approvals.WAITING_LIMIT, compose.onAllNodesWithText("Attendance to verify", substring = true).fetchSemanticsNodes().size)
+        absent("No other requests")
+        reach(compose.onNode(hasText("Read it again") and hasClickAction())).assertIsDisplayed()
+    }
+
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
@@ -778,6 +818,9 @@ class ServerInboxTest {
         compose.waitForIdle()
         waitFor("Check-ins waiting for HR could not be read.")
         shown("Attendance to verify")
+        // HR's part is not known: the foot does not say that nothing else waits. A row that did not come back has no "Needs fix".
+        absent("No other requests")
+        absent("Needs fix")
         absent("No connection, or the server did not answer")
         // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
         // frame's reading and the screen's were made.
@@ -971,6 +1014,7 @@ class ServerInboxTest {
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
         waitFor("could not be read again")
+        absent("No other requests")
         assertEquals(emptyList<Set<String>>(), gone.toList())
     }
 

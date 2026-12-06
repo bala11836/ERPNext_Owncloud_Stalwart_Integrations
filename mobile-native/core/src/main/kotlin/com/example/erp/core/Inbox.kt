@@ -355,7 +355,10 @@ object Approvals {
     const val EXCEPTION = "Field Attendance Exception"
 
     /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
-    private const val RETURNED = "returned"
+    const val RETURNED = "returned"
+
+    /** A waiting list this long is not promised whole (the web's Inbox is cut at this many), so nothing is claimed about what else waits. */
+    const val WAITING_LIMIT = 50
 
     /** Sir, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
     const val RETURNED_HEADING = "Returned: correct it"

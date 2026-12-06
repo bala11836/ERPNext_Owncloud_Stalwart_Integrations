@@ -65,6 +65,26 @@ discussion that led to a decision is not repeated here.
 - **Where:** `docs/sop/first-admin-phone-key.md`; `erpnext_drive_integrations/phone_app/signup.py`
   (`bootstrap_founding`, `founding_open`); tests in `tests/test_phone_signup.py` (`FoundingRoles`).
 
+### The admin's phone: block a person now, and four read-only lists (P183)
+
+- **Decision (owner, 6 December 2026: "go"):** two things for the admin's phone screens (the developer's S-3 to S-6,
+  S-10 and AD-c). (A) One call, `person_block`, for one person with a reason: revokes their face phones, suspends
+  their phone key at the sign-in service and ends all their sessions; each step reports its own outcome. Admin
+  only, key phone only; never for oneself; another admin only while a second admin with an enrolled key is left.
+  (B) Read-only lists for the admin on the key phone: `admin_face_phones`, `admin_blocked_tablets`,
+  `admin_number_check_receivers`, and an additive `number_verified` on each sign-up `pending` item.
+- **Why:** the admin could only call `face_phone_revoke`, which removes the face part and nothing else; a lost phone
+  left the key and the sessions alive. The screens need the records' names to call revoke, lift and allow-tablet.
+- **Defaults chosen:** lists capped at 500 (as `pending`); a block's reason 5 to 1,000 characters (as incidents);
+  the block records an Activity Log entry `block-person` and alerts without names (critical when a step failed).
+  The tablet block is read from the sign-in service's person attribute `app_keys_tablet_blocked` (`since`, `reason`, `by`),
+  the name the sign-in service itself writes (`app_keys.py`, `TABLET_BLOCK`).
+- **Where:** `docs/guides/device-and-presence.md` (section "The admin's phone"), SOP `docs/sop/block-a-person-now.md`;
+  `custom_hr/admin_tools.py`, `custom_hr/api.py`, `custom_hr/signin_service.py`, `phone_app/number_check.py`,
+  `phone_app/api.py`, `phone_app/signup.py`, `custom_hr/API.md`, `tests/test_admin_phone_tools.py`,
+  `tests/test_number_check.py`. The contract fingerprint is renewed (additive: four calls and one field; older apps
+  keep working). AI-assisted by Claude Code.
+
 ### On a test copy the one-time code's mail goes out, to a short list only (P182)
 
 - **Why:** a test copy mutes all mail, so the one-time code of a sensitive file could never be tried there.

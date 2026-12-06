@@ -735,6 +735,57 @@ class TheFallback(Site):
         self.assertEqual(len(base.TABLES[rules.DOCTYPE]), 1)
 
 
+class TheAdminsPhone(Site):
+    """Owner, 6 December 2026: the admin's phone lists the receivers and sees whether a sign-up's number is verified."""
+
+    def listing(self, actor=ADMIN, device='phone'):
+        base.as_user(actor)
+        DEVICE[0] = device
+        return api.admin_number_check_receivers()
+
+    def test_the_admin_on_the_key_phone_sees_every_receiver_and_the_limit(self):
+        receiver('rcv2', 'second@example.com', '+91 90000 22222', state=rules.TESTING, enabled=0,
+                 battery_pct=40, charging=1, last_used_at=base.NOW[0])
+        base.ROLES[ADMIN] = ['System Manager']
+        answer = self.listing()
+        self.assertEqual((answer['count'], answer['limit']), (2, signup.settings()['number_check_receivers_max']))
+        first, second = answer['items']
+        self.assertEqual((first['name'], first['user'], first['enabled'], first['state']),
+                         ('rcv1', RECEIVER, True, rules.CONFIRMED))
+        self.assertEqual(sorted(first), sorted(['name', 'user', 'full_name', 'number', 'enabled', 'state', 'battery_pct',
+                                                'charging', 'last_heard', 'last_used_at']))
+        self.assertEqual((second['enabled'], second['battery_pct'], second['charging'], second['state']),
+                         (False, 40, True, rules.TESTING))
+        self.assertTrue(second['last_used_at'])
+        self.assertNotIn('test_seed', str(answer))
+        self.assertNotIn('test_digest', str(answer))
+
+    def test_not_for_anyone_but_the_admin_and_not_from_anything_but_the_key_phone(self):
+        base.ROLES[ADMIN] = ['System Manager']
+        for actor in (PM, RAVI, RECEIVER):
+            self.assertEqual(base.code_of(lambda: self.listing(actor))[0], 'not_allowed', actor)
+        for device in ('qr', 'tablet', 'apple', None):
+            self.assertEqual(base.code_of(lambda: self.listing(device=device))[0], 'phone_only', device)
+
+    def test_a_signup_request_says_whether_its_number_was_verified(self):
+        base.reset()
+        base.TABLES[rules.DOCTYPE] = {}
+        base.ask()
+        base.as_user(ADMIN)
+        base.ROLES[ADMIN] = ['System Manager']
+        items = signup.pending()['items']
+        self.assertEqual(len(items), 1)
+        self.assertIs(items[0]['number_verified'], False)
+        check = {'name': 'PNC-1', 'user': RAVI, 'state': rules.IN_PERSON, 'number': '9876543210',
+                 'requested_at': base.NOW[0], 'receiver': None}
+        base.TABLES[rules.DOCTYPE]['PNC-1'] = check
+        self.assertIs(signup.pending()['items'][0]['number_verified'], True)
+        check['number'] = '9123456789'   # a check for another number does not count
+        self.assertIs(signup.pending()['items'][0]['number_verified'], False)
+        check['number'], check['state'] = '9876543210', rules.EXPIRED
+        self.assertIs(signup.pending()['items'][0]['number_verified'], False)
+
+
 class TheSource(unittest.TestCase):
     APP = ROOT / 'erpnext_drive_integrations' / 'phone_app'
 

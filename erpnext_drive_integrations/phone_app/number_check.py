@@ -309,6 +309,28 @@ def receiver_test(receiver):
     return {'to': shown(row.get('number')), 'text': rules.message(rules.code(signup.secret(), row.get('test_seed')))}
 
 
+def receiver_listing():
+    """For the admin's phone (6 December 2026), read only: every Number Check Receiver record (on or off) with its
+    state and last signs of life, and the limit of receivers that may be on at once. Admin only, key phone only.
+    Refusals: not_available, not_signed_in, not_allowed, phone_only."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    crash.require_feature()
+    actor = crash.require_user()
+    if not signup.holds_role(actor, signup.ADMIN_ROLE):
+        refuse('Only the admin sees the receivers.', 'not_allowed', frappe.PermissionError)
+    admin_tools.require_phone()
+    rows = frappe.get_all(RECEIVER, fields=RECEIVER_FIELDS, order_by='creation asc', limit=admin_tools.LIST_CAP)
+    items = []
+    for row in rows:
+        items.append({'name': row['name'], 'user': row.get('user'), 'full_name': admin_tools.full_name(row.get('user')),
+                      'number': shown(row.get('number')), 'enabled': bool(row.get('enabled')),
+                      'state': row.get('state'), 'battery_pct': row.get('battery_pct'),
+                      'charging': None if row.get('charging') is None else bool(row.get('charging')),
+                      'last_heard': admin_tools.text(row.get('last_heard')),
+                      'last_used_at': admin_tools.text(row.get('last_used_at'))})
+    return {'items': items, 'count': len(items), 'limit': signup.settings()['number_check_receivers_max']}
+
+
 def _receiver():
     """The signed-in person's own receiver: the admin designated them (a receiver that is on), they hold the role
     the server gave with it, and the call comes from our app on their key phone (P172's device, from the checked

@@ -149,11 +149,43 @@ devices; the device is a label the sign-in service gives the session, not a sign
 carries "phone" with it; closing it needs the key to sign each verify, approve and pay, an owner's decision); the
 heartbeat proves only the phone's sign-in; one public address proves the same internet exit, not nearness.
 
+## The admin's phone: block a person now and the lists (owner, 6 December 2026)
+
+**Workflow.** The admin, on their key phone after the day's check-in, can block one person at once, with a reason
+([SOP](../sop/block-a-person-now.md)), and has four read-only lists to act from: face phones (revoke, lift), blocked
+tablets (allow again), the SMS receivers of the number check, and the sign-up requests (with whether the number was
+verified). Setup: nothing beyond the sign-in service's own setup; the lists need `cloud_signup_authentik` to be
+readable for tablets.
+
+**Logic.** *Block* does three things and reports each: the person's face phones are revoked (as `face_phone_revoke`),
+their phone key is suspended at the sign-in service (as an HR-confirmed incident does, but without an incident
+record), and every session of theirs ends (in this system at once, with their app tokens; at the sign-in service in
+every application, as the kill switch does, but the phone too). One failing step never hides the others; the answer
+says `done`, `nothing_to_do` or `failed` with a code for each, and a failure is alerted as critical. Never for
+oneself. Another admin is blocked only while a second admin with an enrolled phone key is left (`last_admin`), and a
+sign-in service that cannot be read refuses rather than guess. Lifting stays as before. The lists are for the admin
+only and from the key phone only (an Apple sign-in never counts), capped at 500, no names in any push. A tablet list
+that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do
+it and the three steps are the product's rule.
+
+**Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`),
+`custom_hr/signin_service.py` (`blocked_tablets`, reading `attributes.app_keys_tablet_blocked`: `since`, `reason`),
+`phone_app/number_check.py` (`receiver_listing`), `phone_app/signup.py` (`number_verified` on each `pending` item).
+Calls: `person_block` (POST), `admin_face_phones`, `admin_blocked_tablets`, `admin_number_check_receivers` (GET);
+what each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md). Refusal codes:
+`phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error`, and
+those of every approval (`no_check_in`, `away_today`, `key_suspended`). Tests: `tests/test_admin_phone_tools.py`,
+`tests/test_number_check.py` (`TheAdminsPhone`).
+
+**Setup checklist.** (1) The admin is enrolled on a phone key and checks in. (2) The sign-in service can be asked
+(`cloud_signup_authentik`). (3) At least two admins have enrolled keys, so one can be blocked if needed.
+
 ## 6. SOPs and related guides
 
 - **SOPs:** [second devices](../sop/second-devices.md), [enrolment and re-keying](../sop/app-key-enrolment-and-rekey.md),
   [promoters exempt from check-in](../sop/promoters-check-in-exemption.md), [work from home](../sop/work-from-home.md),
-  [face attendance agreement](../sop/face-attendance-agreement.md).
+  [face attendance agreement](../sop/face-attendance-agreement.md),
+  [block a person now](../sop/block-a-person-now.md).
 - **Guides:** [sign-in](sign-in.md), [field attendance](field-attendance.md), [the phone app](phone-app.md).
 - **Work items:** P172, P173, P174, P82.
 

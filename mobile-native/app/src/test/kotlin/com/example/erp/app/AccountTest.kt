@@ -856,6 +856,43 @@ class AccountTest {
         account to folder.exists()
     }
 
+    /** Contract round 6 (Access G1 to G5): `granted` from the server's own answers, in memory; read again on an alert. */
+    @Test
+    fun g5_whatTheAdminGaveIsKeptInMemoryFromTheServersAnswersOnly() = Pretend().use { server ->
+        fun boot(granted: String?) = serverBoot("sup@example.com", hr = false, sites = supervisorSite).dropLast(1) + (granted?.let { ", \"granted\": $it}" } ?: "}")
+        val receiver = """[{"module": "number_receiver", "state": "testing"}]"""
+        server.boot = boot(receiver)
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
+        assertEquals(listOf(com.example.erp.core.Grant.NumberReceiver("testing")), account.granted)
+        // An alert: read again. Gone from the list, gone from the app; a damaged list grants nothing.
+        server.boot = boot(null)
+        account.regrant()
+        assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+        server.boot = boot(receiver)
+        account.regrant()
+        assertEquals(1, account.granted.size)
+        server.boot = boot(""""oops"""")
+        account.regrant()
+        assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+        // Locked: nothing is asked and nothing changes.
+        server.boot = boot(receiver)
+        Session.lock()
+        val asked = server.asked.count { it == SignIn.BOOTSTRAP }
+        account.regrant()
+        assertEquals(asked, server.asked.count { it == SignIn.BOOTSTRAP })
+        assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+        // The answer kept on the phone grants nothing: only the server's next answer does.
+        val later = account(server)
+        assertTrue(open(later))
+        assertEquals(emptyList<com.example.erp.core.Grant>(), later.granted)
+        account.regrant()
+        assertEquals(1, account.granted.size)
+        // Sign-out: none.
+        account.signOut()()
+        assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+    }
+
     @Test
     fun r5_r15_theRealStartPath_hrAndMyAttendance_asTheServerSendsThem() {
         val (account, kept) = faceFolderAfter(serverBoot("hr@example.com", hr = true, sites = hrHeadSite, checkIn = ownSite))

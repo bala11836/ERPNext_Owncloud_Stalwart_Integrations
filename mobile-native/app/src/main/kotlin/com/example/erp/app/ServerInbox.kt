@@ -366,6 +366,8 @@ private fun ItemView(
     val busy = asking || sending
     var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
     var flagging by remember(item.mark) { mutableStateOf(false) }
+    // N26: the server asked a reason for this rejection: the field shows, and the rejection goes again with it.
+    var rejecting by remember(item.mark) { mutableStateOf<Verdict?>(null) }
     // In memory only, like everything a person types.
     var remark by remember(item.mark) { mutableStateOf("") }
     var said by remember(item.mark) { mutableStateOf<Pair<Verdict, Said>?>(null) }
@@ -389,10 +391,12 @@ private fun ItemView(
     fun decide(verdict: Verdict) {
         val entry = page ?: return
         if (busy || !Approvals.decidable(entry)) return
-        Approvals.remarkProblem(verdict, remark)?.let { trouble = it; return }
+        val reasonAsked = rejecting == verdict
+        Approvals.remarkProblem(verdict, remark, reasonAsked)?.let { trouble = it; return }
         trouble = null
         asking = true
-        val words = remark
+        // A remark goes only with a flag, or with a rejection the server asked a reason for.
+        val words = if (verdict == Verdict.FLAG || reasonAsked) remark else ""
         sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true)) { signed, why ->
             // The view went while the question was open: nothing is sent.
             if (!shown.get()) return@sign
@@ -410,7 +414,11 @@ private fun ItemView(
                     val (result, code) = withContext(Dispatchers.IO) { server.decide(id, verdict, args) }
                     val answer = Approvals.said(verdict, result, code)
                     if (!answer.keepId) InboxIds.forget(key)
-                    said = verdict to answer
+                    // N26: the reason is typed on this page, then the rejection goes again (a new request: it carries the reason).
+                    if (answer.reason) {
+                        rejecting = verdict
+                        trouble = answer.sentence
+                    } else said = verdict to answer
                     // H4: no longer waiting for this person: the list is read again, and only "Back to the list" stays.
                     if (answer.done || answer.reread) onDecided()
                 } finally {
@@ -457,6 +465,7 @@ private fun ItemView(
                 above()
                 val choices = Approvals.choices(item, entry)
                 val why = Approvals.notHere(item, entry)
+                val asked = rejecting
                 when {
                     // The decision is on its way: no button, and the line says why Back waits.
                     sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
@@ -475,6 +484,13 @@ private fun ItemView(
                         trouble?.let { Notice(StatusKind.WARN, it) }
                         MainButton("Flag with your fingerprint", { decide(Verdict.FLAG) })
                         OutlineButton("Do not flag", { flagging = false; trouble = null })
+                    }
+                    asked != null -> {
+                        Text("Why do you reject it? The reason is sent with the rejection.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                        ReasonField(remark, { remark = it.take(Attendance.MAX_REMARKS + 1) }, "Your reason (needed)")
+                        trouble?.let { Notice(StatusKind.WARN, it) }
+                        OutlineButton("Reject with your fingerprint", { decide(asked) }, danger = true)
+                        OutlineButton("Do not reject", { rejecting = null; trouble = null })
                     }
                     else -> {
                         trouble?.let { Notice(StatusKind.WARN, it) }

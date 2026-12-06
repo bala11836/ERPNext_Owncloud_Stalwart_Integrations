@@ -449,8 +449,12 @@ object AlertCenter {
      */
     @Synchronized // with receive(): no alert can arrive between the check and the removal
     fun noLongerWaiting(context: Context, known: KnownAlerts) {
+        val now = state(context)
         for (mark in known.marks) {
             if ((changedAt[mark] ?: 0L) > known.generation) continue
+            // N30 (sir, 5 Dec): the list holds only `decide` records, and a `work` alert may carry a decision's mark (N29):
+            // a mark whose decide alert is gone already must never take that work alert away.
+            if (mark !in now.deciding && mark !in now.rejected && mark != now.several) continue
             receive(context, listOfNotNull("kind" to "remove", "mark" to mark, known.seqs[mark]?.let { "seq" to it.toString() }).toMap(), tell = false)
         }
     }
@@ -603,7 +607,10 @@ class ErpApp : Application() {
 class AlertService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // A test is the phone's own: one that comes from outside is dropped.
-        if (message.data["kind"] != "test") AlertCenter.receive(this, message.data)
+        if (message.data["kind"] == "test") return
+        AlertCenter.receive(this, message.data)
+        // Contract round 6: `bootstrap` `granted` is read again on any alert (only while the app is open; Account).
+        Account.of(this).regrant()
     }
 
     /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */

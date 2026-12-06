@@ -297,6 +297,26 @@ class AlertCenterTest {
         assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app).marks)
     }
 
+    /** N30 (sir, 5 Dec): `waiting` holds only `decide` records; a work alert with a decision's mark (N29) stays. */
+    @Test
+    fun aFullReadingTakesAwayOnlyDecideAlerts_neverAWorkAlertWithTheSameMark() {
+        val mark = "000000000000000000000000000000e6"
+        AlertCenter.receive(app, approval(mark, "payment"))
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "given", "mark" to mark))
+        // The reading begins with the decision known; the decision's own removal arrives while it runs.
+        val known = AlertCenter.waitingMarks(app)
+        assertEquals(setOf(mark), known.marks)
+        AlertCenter.receive(app, decided + ("mark" to mark))
+        assertEquals(setOf(Slot.WORK.id), shown().keys)
+        // The list did not have the mark: only a decide alert could go, and none is left; the work alert stays.
+        AlertCenter.noLongerWaiting(app, known)
+        assertEquals(setOf(Slot.WORK.id), shown().keys)
+        // A decide alert missing from the list still goes.
+        AlertCenter.receive(app, payment)
+        notListed(STAND_IN_PAYMENT)
+        assertEquals(setOf(Slot.WORK.id), shown().keys)
+    }
+
     /** Second review (5 Dec): an alert that arrives again for a known mark during Inbox's reading is newer than the list. */
     @Test
     fun anAlertThatArrivesAgainForAKnownMarkDuringInboxsReadingIsKeptAndStillRingsAndReminds() {

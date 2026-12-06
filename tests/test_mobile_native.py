@@ -828,10 +828,14 @@ class MobileNativeTests(unittest.TestCase):
         # Nothing of the Inbox is written to the phone, and it reads no setting: approvals are always signed.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|settings')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
-        # No Return; a remark goes only with a flag; a rejection needs none (P155); 409 is resent with the same ID.
+        # No Return; a remark goes only with a flag, or with a rejection's reason the server asked for (N26, 5 Dec):
+        # a rejection asks none first (P155), and the page passes no remark unless one was asked; 409 is resent with the same ID.
         self.assertIn('enum class Verdict(val word: String, val server: String, val method: String) {', rules)
         self.assertNotRegex(rules.split('enum class Verdict')[1].split('}')[0], r'Return')
-        self.assertIn('remark.trim().takeIf { verdict == Verdict.FLAG && it.isNotEmpty() }?.let { "remarks" to it }', rules)
+        self.assertIn('private fun carries(verdict: Verdict) = verdict == Verdict.FLAG || verdict in REJECTS', rules)
+        self.assertIn('remark.trim().takeIf { carries(verdict) && it.isNotEmpty() }?.let { "remarks" to it }', rules)
+        self.assertIn('val words = if (verdict == Verdict.FLAG || reasonAsked) remark else ""', decide)
+        self.assertNotIn('on the web for now', rules.split('fun said(verdict: Verdict')[1])
         self.assertIn('code == "in_progress" -> Said(', rules)
         # Only an attendance entry opens on the phone; no amount is read anywhere.
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)

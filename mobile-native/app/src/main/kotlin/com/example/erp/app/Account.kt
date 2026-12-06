@@ -8,6 +8,7 @@ import com.example.erp.core.Access
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Door
 import com.example.erp.core.Earlier
+import com.example.erp.core.Grant
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.LockRules
 import com.example.erp.core.Outcome
@@ -127,6 +128,14 @@ class Account(
      */
     @Volatile
     private var generation = 0
+
+    /**
+     * `bootstrap` `granted` (Access G1 to G5): from the server's last start answer this run, in memory only; empty until
+     * one comes, and after sign-out. Read again whenever the app comes to the front ([start]) and on any alert ([regrant]).
+     */
+    @Volatile
+    var granted: List<Grant> = emptyList()
+        private set
 
     /** Which sign-in this is, for work that must not outlive it (the face part's contact and last sync, P135). */
     val signInNumber: Int get() = generation
@@ -383,6 +392,7 @@ class Account(
     private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, serverSaid: Boolean = true) {
         if (of != generation) return
         generation++
+        granted = emptyList()
         fresh = null
         freshStart = null
         freshOwner = null
@@ -538,6 +548,21 @@ class Account(
     private fun told(address: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest("alerts-told\n$address".toByteArray()).take(16).joinToString("") { "%02x".format(it) }
 
+    /**
+     * Contract round 6: `granted` read again on an alert. Only while the app is open (a locked app holds no token) and
+     * only `granted` changes; an answer of a sign-in that changed meanwhile, or none, changes nothing. Blocks.
+     */
+    fun regrant() {
+        val mine = generation
+        if (tokens() == null) return
+        val reply = reader.call(SignIn.BOOTSTRAP, emptyMap(), id())
+        if (reply !is Reply.Answer || reply.status !in 200..299) return
+        synchronized(this) {
+            val answer = startMap(startText(reply.fields))
+            if (generation == mine && SignIn.who(answer) != null) granted = Access.granted(answer["granted"])
+        }
+    }
+
     /** "Try again" on a sign-in that got stuck. */
     fun retry() {
         show(Door.Busy)
@@ -563,6 +588,8 @@ class Account(
             freshOwner = who
             freshStart = text
         }
+        // G5: only a start answer from the server counts; one kept on the phone grants nothing.
+        if (firstHand) granted = if (who != null) Access.granted(answer["granted"]) else emptyList()
         val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
         // B46: the offline hours count from every start answer that names the person.
         if (firstHand && who != null) prefs.edit(commit = true) {
@@ -721,6 +748,7 @@ class Account(
     @Synchronized
     private fun wipe() {
         generation++
+        granted = emptyList()
         attempt = null
         fresh = null
         freshStart = null
@@ -774,7 +802,7 @@ class Account(
         const val SIGNED_OUT = "Your sign-out is successful. Your private key and data are erased."
 
         /** The fields of `bootstrap` that are lists; every other field stays text (or yes/no, below). */
-        private val LISTS = setOf("roles", "sites", "check_in_sites", "role_words", "mailboxes")
+        private val LISTS = setOf("roles", "sites", "check_in_sites", "role_words", "mailboxes", "granted")
 
         // Holds only the application's context (Account, Safe and PhoneLock each take applicationContext), which
         // lives as long as the app itself: no screen is kept alive by it.

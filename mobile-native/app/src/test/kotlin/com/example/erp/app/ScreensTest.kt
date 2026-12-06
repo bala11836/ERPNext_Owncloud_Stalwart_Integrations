@@ -368,8 +368,8 @@ class ScreensTest {
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
 
-    /** One of Inbox's three view buttons (a Sent row can carry the same word as its pill). */
-    private fun inboxView(label: String) = reach(compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Button))).performClick()
+    /** One part of Inbox's segmented bar, read out as a tab (a Sent row can carry the same word as its pill). */
+    private fun inboxView(label: String) = reach(compose.onNode(hasText(label) and hasClickAction() and androidx.compose.ui.test.SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab))).performClick()
 
     private fun heading(text: String) = reach(compose.onNode(hasText(text) and !hasClickAction())).assertIsDisplayed()
 
@@ -703,7 +703,7 @@ class ScreensTest {
         assertEquals(listOf("Cockpit", "Tasks", "Inbox", "Chat", "More"), Place.entries.map { it.label })
         // More in three groups; Mail and HR are under Work, and More says how much mail is unread.
         place(Place.MORE).performClick()
-        for (group in Group.entries) shown(group.title.uppercase()) // headings are drawn in capitals (Eyebrow)
+        for (group in Group.entries) shown(group.title) // headings in words, never in capitals (the delta of 5 Dec)
         shown("2 unread. Your mail.")
         // A tap on More shows More's list, also from inside one of its screens.
         tool(Tool.DISPLAY)
@@ -1926,6 +1926,34 @@ class ScreensTest {
      * Walk R2, R3: signed in to a server, Cockpit's attendance cards are the server's (the numbers My team and My sent
      * records show), the Inbox number is the server's list, and every stand-in beside them says it is made up.
      */
+    /** Seen on the phone, 5 Dec: the Inbox item that came back is the team's one rejected record (the same document name): one, the pill to Inbox, no chip. */
+    @Test
+    fun signedInAnEntryInInboxAndInTheSentRecordsIsCountedOnce() {
+        val reader = com.example.erp.core.Transport { method, _, _ ->
+            when (method.substringAfterLast('.')) {
+                "bootstrap" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("user" to "sup@example.com", "employee" to "ME", "check_in_sites" to "[]", "sites" to """[{"name": "S1", "label": "Site One", "supervisor": true, "shifts": [], "assets": []}]"""))
+                "my_attendance" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to "[]"))
+                "my_records" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("value" to
+                    """[{"name": "R1", "employee": "W3", "employee_name": "fake-staff3", "site": "S1", "shift": "NIGHT", "attendance_date": "2026-11-28", "state": "Returned"}]"""))
+                "waiting" -> com.example.erp.core.Reply.Answer(200, fields = mapOf("items" to
+                    """[{"mark": "0123456789abcdef0123456789abcdef", "reason": "returned", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "R1", "waiting_since": "2026-11-28 21:20:00"}]"""))
+                else -> com.example.erp.core.Reply.NoConnection("test")
+            }
+        }
+        val none = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.NoConnection("test") }
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                AppFrame(FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, attendance = ServerAttendance(reader, none, Tracer()), inbox = ServerInbox(reader, none, Tracer())), { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 rejected to correct", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        heading("1 needs you")
+        absent("to decide")
+        reach(compose.onNode(hasText("Open Inbox") and hasClickAction())).assertIsDisplayed()
+        absent("Correct rejected")
+        assertEquals(0, compose.onAllNodes(hasText("1 rejected") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
     @Test
     fun signedInTheCockpitAndTheInboxNumberAreTheServersAndStandInsSaySo() {
         val shift = """[{"name": "NIGHT", "label": "Night", "start": "19:00", "end": "07:00", "attendance_date": "2026-12-01"}]"""
@@ -1963,15 +1991,15 @@ class ScreensTest {
         absent("Test build data")
         absent("Faces missing")
         // The vault card counts the server's Inbox list (the bar's number); the stand-in Tasks gives no tasks card.
-        // The server's one Inbox item and the team's one rejected entry, on the green card together, with a pill to each.
+        // The server's one Inbox item came back to be corrected, and the team's one rejected entry (R1) is another document: two, each once, none "to decide".
         heading("2 need you")
         shown("Needs you now")
         absent("Waiting for fingerprint")
-        // The one line: the server's item (with how long it has waited) and the rejected entry, joined.
-        shown("1 to decide, the oldest")
-        shown(" · 1 rejected to correct")
+        // The one line: both that came back, and nothing "to decide".
+        shown("2 rejected to correct")
+        absent("to decide")
         absent("1 entry was rejected.")
-        // One pill, to Inbox; the rejected as a small chip that leads to the sent records.
+        // One pill, to Inbox, where the item that came back is corrected; the entry only in the sent records as a small chip that leads there.
         reach(compose.onNode(hasText("Open Inbox") and hasClickAction())).assertIsDisplayed()
         absent("Correct rejected")
         reach(compose.onNode(hasText("1 rejected") and hasClickAction())).assertIsDisplayed()
@@ -2002,7 +2030,7 @@ class ScreensTest {
         absent("It is in Inbox.")
         // My sent records from the green card's chip for the rejected: the team's only, and Back returns to Cockpit (walk R8, R9).
         place(Place.COCKPIT).performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("1 rejected to correct", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("2 rejected to correct", substring = true).fetchSemanticsNodes().isNotEmpty() }
         tap("1 rejected")
         compose.waitUntil(5_000) { compose.onAllNodesWithText("My sent records").fetchSemanticsNodes().isNotEmpty() }
         compose.waitUntil(5_000) { compose.onAllNodesWithText("fake-staff3", substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -2111,9 +2139,10 @@ class ScreensTest {
     fun theFirstRowIsTheSiteAndDateOverTheTitleWithTheRoundButtons() {
         show(Palettes.LIGHT)
         heading("Cockpit")
-        shown("Site supervisor · Site A · ${com.example.erp.core.Format.date(java.time.LocalDate.now())}")
+        shown("Site supervisor · Site A")
+        shown(unbrokenDate(java.time.LocalDate.now()))
         absent("Good ")
-        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
         shown(com.example.erp.app.hybrid.HybridRoute.why(org.robolectric.RuntimeEnvironment.getApplication())!!)
         place(Place.COCKPIT).assertIsSelected()
         compose.onNodeWithContentDescription("Your account, $STAND_IN_PERSON").performClick()

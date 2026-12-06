@@ -55,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
@@ -178,10 +179,10 @@ enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"
 /** What "More" leads to. Each opens a finished screen and leads back. */
 enum class Tool(val title: String, val text: String, val icon: Int, val group: Group, val testOnly: Boolean = false, val module: String? = null, val needsServer: Boolean = false, val screen: Screen? = null) {
     /** The person's own check-in and check-out: the server's when someone is signed in, else the stand-in (test builds). */
-    ATTENDANCE("My attendance", "Check in and out at your site, with the place and, where the site asks, a selfie.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_ATTENDANCE),
+    ATTENDANCE("My attendance", "Check in and out at your site, with the place and, where the site asks, a selfie.", R.drawable.ic_schedule, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_ATTENDANCE),
 
     /** Marking the team that has no phones, and sending it for approval: the server's, or the stand-in (test builds). */
-    TEAM("My team", "Mark your team's attendance and send it for approval.", R.drawable.ic_person, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_TEAM),
+    TEAM("My team", "Mark your team's attendance and send it for approval.", R.drawable.ic_groups, Group.WORK, module = "hr", needsServer = true, screen = Screen.MY_TEAM),
 
     /**
      * Registering the team's faces through the server (rule 5). Listed under More for HR and the admin only, who have
@@ -193,27 +194,27 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
-    HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.MY_HR),
+    HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
     SESSIONS("Sign out other devices", "Your other sign-ins: computers, tablets, Apple. End them all; this phone stays.", R.drawable.ic_computer, Group.APP),
-    DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_display, Group.APP, screen = Screen.DISPLAY),
-    PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone, Group.APP, screen = Screen.PHONE),
+    DISPLAY("Display", "The look in use and Outdoor mode.", R.drawable.ic_contrast, Group.APP, screen = Screen.DISPLAY),
+    PHONE("This phone", "Fingerprint sensor, secure chip, app version.", R.drawable.ic_phone_lock, Group.APP, screen = Screen.PHONE),
     /** P184: listed only while someone is signed in (the server's part); the person's number is never typed or shown. */
     NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
-    TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_trace, Group.APP, screen = Screen.TRACE),
+    TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_timeline, Group.APP, screen = Screen.TRACE),
 
     /** The own QR route (P82): this phone signs the person in on a computer. Only where offered (`HybridRoute.why`). */
     COMPUTER("Sign in on a computer", "Scan the computer's code, then your fingerprint.", R.drawable.ic_key, Group.APP),
 
     /** The open-source licences and notices of everything in the app, word for word (Apache-2.0 4(d), BSD clause 2). */
-    LICENCES("Licences", "The open-source licences of everything in this app.", R.drawable.ic_shield, Group.APP),
+    LICENCES("Licences", "The open-source licences of everything in this app.", R.drawable.ic_doc, Group.APP),
 
     /** Against a stand-in until the server keeps delegations and checks them. Test builds only. */
-    DELEGATION("Delegation", "Your approvals to your deputy or a peer while you are on leave. Stand-in. Test builds.", R.drawable.ic_forward, Group.TEST, testOnly = true),
+    DELEGATION("Delegation", "Your approvals to your deputy or a peer while you are on leave. Stand-in. Test builds.", R.drawable.ic_swap, Group.TEST, testOnly = true),
 
     /** The Welcome screens against a stand-in: the access request has no server part yet, and the sign-in's screens are shown in every state. Test builds only. */
     WELCOME("Welcome preview", "The first-start screens against a stand-in. Test builds.", R.drawable.ic_key, Group.TEST, testOnly = true),
@@ -731,7 +732,7 @@ private fun MoreScreen(
     madeUp: Boolean = false,
     incident: String? = null,
 ) {
-    if (tool == null) {
+    if (tool == null) CockpitType {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("More", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -739,17 +740,20 @@ private fun MoreScreen(
                     // Faces of the team is listed for HR and the admin only; others reach it from My team (walk F1).
                     val items = shown.filter { it.group == group && (it != Tool.FACES || state.faceEverywhere) }
                     if (items.isEmpty()) continue
-                    Eyebrow(group.title)
-                    for (item in items) {
-                        // More shows the unread mail (owner, 29 Nov), as words, never as a bare number.
-                        val text = if (item == Tool.MAIL && unreadMail > 0) "$unreadMail unread. ${item.text}" else item.text
-                        RowCard(item.icon, item.title, text, onClick = { onTool(item) })
-                    }
+                    // The delta of 5 Dec: one card per group, its rows divided by a hairline; headings in words, never in capitals.
+                    Text(group.title, Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
+                    GroupCard(rows = items.map { item ->
+                        {
+                            // More shows the unread mail (owner, 29 Nov), as words, never as a bare number.
+                            val text = if (item == Tool.MAIL && unreadMail > 0) "$unreadMail unread. ${item.text}" else item.text
+                            GroupRow(item.icon, item.title, text) { onTool(item) }
+                        }
+                    })
                 }
             }
         }
-        return
     }
+    if (tool == null) return
     BackHandler { onTool(if (tool == Tool.FACES) facesFrom else null) }
     // Mail and HR bring their own way back on each of their views; the others get the one bar.
     if (tool == Tool.MAIL) {

@@ -32,6 +32,8 @@ import java.math.BigDecimal
  * | K6  | in the app       | a Field Attendance Entry card leads to Inbox, where | any other document type: the web only                |
  * |     |                  | its entries are decided; a Presence Incident card  |                                                      |
  * |     |                  | to the Away-day incidents tool ([Approvals.lead])  |                                                      |
+ * | K7  | its icon         | a Field Attendance Entry card with an "=" filter on | anything else: by where the card leads, never by the |
+ * |     |                  | `state` for the engineer's state: the hourglass    | words of its label                                   |
  */
 
 /** One Number Card the server lists for the person. [args] are sent as they came, each as JSON. */
@@ -146,4 +148,10 @@ object Cockpit {
 
     /** K6: the place in the app a card's entries are decided, by its document type; null when the app has none. */
     fun inApp(card: NumberCard): Lead? = Approvals.lead(card.doctype)
+
+    /** K7: the card counts the entries waiting for the engineer's check, by the server's fields only (never its label). */
+    fun withEngineer(card: NumberCard): Boolean = card.doctype == Approvals.ATTENDANCE && card.filters.any { item ->
+        val filter = item as? List<*>
+        filter?.getOrNull(1) == "state" && filter.getOrNull(2) == "=" && filter.getOrNull(3) == EntryState.WITH_ENGINEER.server
+    }
 }

@@ -116,6 +116,9 @@ object AlertCenter {
     const val TEST = "test"
     const val RING_MS = 30_000L
 
+    /** The alerts of a decision or of work, on which `bootstrap` `granted` is read again (contract round 6). */
+    val REGRANT_KINDS = setOf("approval", "verify", "approve_on_phone", "returned", "given", "overdue")
+
     /**
      * "Remind me later": the person cannot choose, and it rings at every hour of the day (the developer's decision of
      * 28 November 2026). How many hours is a setting (B47, 2 by default). Test builds wait that many minutes instead,
@@ -449,8 +452,12 @@ object AlertCenter {
      */
     @Synchronized // with receive(): no alert can arrive between the check and the removal
     fun noLongerWaiting(context: Context, known: KnownAlerts) {
+        val now = state(context)
         for (mark in known.marks) {
             if ((changedAt[mark] ?: 0L) > known.generation) continue
+            // N30 (sir, 5 Dec): the list holds only `decide` records, and a `work` alert may carry a decision's mark (N29):
+            // a mark whose decide alert is gone already must never take that work alert away.
+            if (mark !in now.deciding && mark !in now.rejected && mark != now.several) continue
             receive(context, listOfNotNull("kind" to "remove", "mark" to mark, known.seqs[mark]?.let { "seq" to it.toString() }).toMap(), tell = false)
         }
     }
@@ -603,7 +610,11 @@ class ErpApp : Application() {
 class AlertService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // A test is the phone's own: one that comes from outside is dropped.
-        if (message.data["kind"] != "test") AlertCenter.receive(this, message.data)
+        if (message.data["kind"] == "test") return
+        AlertCenter.receive(this, message.data)
+        // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
+        // open; Account), off this thread; never for chat, mail, `read` or `remove`.
+        if (message.data["kind"] in AlertCenter.REGRANT_KINDS) Account.of(this).regrantSoon()
     }
 
     /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */

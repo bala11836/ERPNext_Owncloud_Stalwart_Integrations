@@ -105,6 +105,21 @@ class AppKeyTest {
         assertEquals(KeyOutcome.Cancelled, signed(AppKey.Purpose.CHECK_IN, payload, cancel))
     }
 
+    /** P172 (core Attendance O31): the check-in's `signed` signed by the key verifies over the contract's input. */
+    @Test
+    fun pk35TheSignedCheckInVerifiesOverTheContractsInput() {
+        assertEquals(com.example.erp.core.Attendance.CHECK_IN_PREFIX, AppKey.Purpose.CHECK_IN.prefix)
+        val made = registered()
+        val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
+        val fields = com.example.erp.core.Attendance.checkInFields(
+            "SITE-A", com.example.erp.core.PlaceRead.Fix(17.0, 78.0, 12.0, java.time.LocalDateTime.of(2026, 12, 6, 9, 0)), "data:image/jpeg;base64,AAAA",
+            "req-0000000000000001", 0, com.example.erp.core.CueSeen(com.example.erp.core.Cue.BLINK, "cue-1"),
+        )
+        val signedText = com.example.erp.core.Attendance.signed("a@example.com", fields)!!
+        val signature = (signed(AppKey.Purpose.CHECK_IN, signedText.toByteArray(Charsets.US_ASCII)) as KeyOutcome.Done).value
+        assertTrue(verify(pair, com.example.erp.core.Attendance.signatureInput(signedText), signature))
+    }
+
     /** Second review, S3: the sign-in key never signs bytes the caller chose freely, so never a sign-in's bytes. */
     @Test
     fun pk35WhatIsSignedAlwaysStartsWithOneOfTheTwoPrefixes() {

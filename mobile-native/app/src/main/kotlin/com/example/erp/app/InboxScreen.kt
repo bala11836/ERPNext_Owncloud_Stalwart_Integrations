@@ -24,7 +24,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Alerts
 import com.example.erp.core.AppSettings
@@ -239,7 +238,7 @@ fun InboxScreen(
         else -> Page {
             Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             ViewSwitch(view) { view = it }
-            Text(view.title, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            SectionHeader(view.title, bucket = true)
             if (!online) Notice(StatusKind.NONE, "No connection. This is the last copy. Deciding needs a connection.")
             note?.let { Notice(StatusKind.INFO, it) }
             delegation.running?.let { Notice(StatusKind.WAIT, Delegations.runningLine(it, now) + " End it under More, Delegation.") }
@@ -299,25 +298,15 @@ private fun SentView(sent: Sent, now: LocalDateTime, onBack: () -> Unit) = Page 
 
 /** Every Inbox screen is one scrolling page in one readable column, so nothing is squeezed at any size. */
 @Composable
-private fun Page(content: @Composable ColumnScope.() -> Unit) {
+private fun Page(content: @Composable ColumnScope.() -> Unit) = CockpitType {
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
 }
 
-/** The three views. Side by side when there is room; one under the other with large text. */
+/** The three views as the design's segmented bar: Waiting | Done | Sent, 48 dp high. */
 @Composable
-private fun ViewSwitch(current: InboxView, onChoose: (InboxView) -> Unit) {
-    @Composable
-    fun button(view: InboxView, modifier: Modifier) {
-        if (view == current) MainButton(view.word, { onChoose(view) }, modifier) else OutlineButton(view.word, { onChoose(view) }, modifier)
-    }
-    if (LocalDensity.current.fontScale > 1.3f) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { for (view in InboxView.entries) button(view, Modifier) }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (view in InboxView.entries) button(view, Modifier.weight(1f)) }
-    }
-}
+private fun ViewSwitch(current: InboxView, onChoose: (InboxView) -> Unit) = Segmented(InboxView.entries.map { it.word }, current.ordinal, { onChoose(InboxView.entries[it]) })
 
 @Composable
 private fun WaitingRow(item: Item, now: LocalDateTime, onOpen: () -> Unit) {
@@ -335,6 +324,7 @@ private fun WaitingRow(item: Item, now: LocalDateTime, onOpen: () -> Unit) {
             deadline != null && deadline.first != Tone.PLAIN -> kind(deadline.first) to deadline.second
             else -> null
         },
+        chevron = true, minHeight = 84.dp,
         onClick = onOpen,
     )
 }

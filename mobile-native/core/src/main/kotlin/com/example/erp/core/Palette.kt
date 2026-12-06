@@ -44,6 +44,8 @@ data class Palette(
     val onVaultChip: Long,
     val vaultAction: Long,
     val onVaultAction: Long,
+    /** The vault's own rim on the page (the design of 5 Dec: a green rim in the night look, black outdoors). */
+    val vaultLine: Long,
 ) {
     /** The colours that carry text or a status mark. */
     val inks: Map<String, Long> get() = mapOf("text" to text, "muted" to muted, "accent" to accent, "ok" to ok, "warn" to warn, "bad" to bad)
@@ -53,19 +55,19 @@ object Palettes {
     /** Follows the phone in day mode: a warm paper page with white cards and a pine accent. Sunlight-first: text contrast of 7:1 or more. */
     val LIGHT = Palette(
         "light", ground = 0xF6F5F0, surface = 0xFFFFFF, text = 0x11161E, muted = 0x3E4652, accent = 0x0D3B2E, onAccent = 0xFFFFFF,
-        line = 0x525A66, soft = 0xE3F1EC, ok = 0x0D3B2E, warn = 0x683400, bad = 0x821313,
+        line = 0x7E7A6F, soft = 0xE3F1EC, ok = 0x0D3B2E, warn = 0x683400, bad = 0x821313,
         okSoft = 0xE8F3EE, warnSoft = 0xFAE6CF, badSoft = 0xFEE2E2, navSurface = 0xFFFFFF, track = 0xECEAE2,
         vaultTop = 0x0E4032, vaultBottom = 0x08291F, onVault = 0xFFFFFF, onVaultMuted = 0xB8DFD2,
-        vaultChip = 0x062018, onVaultChip = 0xFFE1B6, vaultAction = 0xFFFFFF, onVaultAction = 0x08291F,
+        vaultChip = 0x062018, onVaultChip = 0xFFE1B6, vaultAction = 0xFFFFFF, onVaultAction = 0x08291F, vaultLine = 0x0A2E23,
     )
 
     /** Follows the phone in night mode: a near-black ground and softened colours, so it does not glare. */
     val DARK = Palette(
-        "dark", ground = 0x0E1117, surface = 0x191F2B, text = 0xF4F6FA, muted = 0xBDC5D1, accent = 0x7EE2C3, onAccent = 0x04261C,
-        line = 0x7B8596, soft = 0x0F3A2E, ok = 0x7EE2C3, warn = 0xFFB978, bad = 0xFFB4AB,
-        okSoft = 0x0D372B, warnSoft = 0x472400, badSoft = 0x5A0E0E, navSurface = 0x141821, track = 0x232A38,
-        vaultTop = 0x124536, vaultBottom = 0x0C3126, onVault = 0xF4FBF8, onVaultMuted = 0xC2EDE0,
-        vaultChip = 0x08211A, onVaultChip = 0xFFD9A0, vaultAction = 0x7EE2C3, onVaultAction = 0x04261C,
+        "dark", ground = 0x0E1117, surface = 0x161B24, text = 0xF4F6FA, muted = 0xC3CCD9, accent = 0x7EE2C3, onAccent = 0x04261C,
+        line = 0x687385, soft = 0x0B2A21, ok = 0x7EE2C3, warn = 0xFFB978, bad = 0xFFB4AB,
+        okSoft = 0x0D372B, warnSoft = 0x472400, badSoft = 0x5A0E0E, navSurface = 0x141821, track = 0x202736,
+        vaultTop = 0x114536, vaultBottom = 0x0A2E23, onVault = 0xF4FBF8, onVaultMuted = 0xC8EFE3,
+        vaultChip = 0x072019, onVaultChip = 0xFFE2B8, vaultAction = 0x7EE2C3, onVaultAction = 0x04261C, vaultLine = 0x4EA88B,
     )
 
     /** Outdoor mode, for direct sun: always light, the strongest contrast (10:1 or more), heavy black lines, pale tints. */
@@ -74,7 +76,7 @@ object Palettes {
         line = 0x000000, soft = 0xD5F2E8, ok = 0x003B2B, warn = 0x4D2200, bad = 0x640606,
         okSoft = 0xD2F0E5, warnSoft = 0xFFE3C4, badSoft = 0xFCE0E0, navSurface = 0xF2F2EE, track = 0xE6E6E0,
         vaultTop = 0x003B2B, vaultBottom = 0x002B1F, onVault = 0xFFFFFF, onVaultMuted = 0xFFFFFF,
-        vaultChip = 0x000000, onVaultChip = 0xFFFFFF, vaultAction = 0xFFFFFF, onVaultAction = 0x000000,
+        vaultChip = 0x000000, onVaultChip = 0xFFFFFF, vaultAction = 0xFFFFFF, onVaultAction = 0x000000, vaultLine = 0x000000,
     )
 
     val all = listOf(LIGHT, DARK, OUTDOOR)

@@ -66,6 +66,10 @@ import androidx.core.graphics.scale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.erp.core.Attendance
+import com.example.erp.core.Cue
+import com.example.erp.core.CueJudge
+import com.example.erp.core.FaceBox
 import com.example.erp.core.FrameFacts
 import com.example.erp.core.PhotoCheck
 import com.google.mediapipe.framework.image.BitmapImageBuilder
@@ -85,9 +89,17 @@ import kotlin.math.hypot
  * the server checks again. In the dark the screen lights the face (selfie) or the torch goes on (worker).
  * The photo is taken in memory only (never a file, never the gallery), made at most [PHOTO_SIDE] px and handed on as
  * a data URL. [selfie]: the front camera. [onDone] gets the photo, or null when the person gave up.
+ * [cue] (P172, O30): the check-in's step. Here, without the face files, the photo can be taken only while `core`
+ * `CueJudge`'s pass holds: the step was seen, the same face has stayed in view without a break since (no frame
+ * without it or with a second face, no jump, the same size and eye gap as before the step), and at most
+ * `CueJudge.HOLD_MS` have passed; otherwise the step starts again. The photo is taken after the step, for that same
+ * pass only (its `passedAt` token, review SF2), and the photo itself is read once more: exactly one face, where and as
+ * big as in the last judged frame (SF1); otherwise "The step was not seen" and nothing is handed on. (With the face
+ * files `FaceCheck` and the trial's session run instead: there the photo comes from the reading before the step, and
+ * the last straight-on reading after it must be the same face.)
  */
 @Composable
-fun FaceCamera(selfie: Boolean, onDone: (String?) -> Unit) {
+fun FaceCamera(selfie: Boolean, cue: Cue? = null, onDone: (String?) -> Unit) {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var refused by remember { mutableStateOf(false) }
@@ -102,7 +114,7 @@ fun FaceCamera(selfie: Boolean, onDone: (String?) -> Unit) {
     }
     Box(Modifier.fillMaxSize().background(Look.Ground).systemBarsPadding()) {
         when {
-            allowed -> Viewfinder(selfie, onDone)
+            allowed -> Viewfinder(selfie, cue, onDone)
             refused -> Column(Modifier.padding(Look.Gap).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Notice(StatusKind.WARN, "The camera is not allowed for this app, so no photo can be taken. Allow the camera in the app's settings.")
                 MainButton("Open the app's settings", {
@@ -116,7 +128,7 @@ fun FaceCamera(selfie: Boolean, onDone: (String?) -> Unit) {
 }
 
 @Composable
-private fun Viewfinder(selfie: Boolean, onDone: (String?) -> Unit) {
+private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
     val context = LocalContext.current
     // The dialog's own window carries the screen light; the activity's only where there is no dialog.
     val window = (LocalView.current.parent as? DialogWindowProvider)?.window ?: LocalActivity.current?.window
@@ -125,6 +137,8 @@ private fun Viewfinder(selfie: Boolean, onDone: (String?) -> Unit) {
     var ready by remember { mutableStateOf(false) }
     var lit by remember { mutableStateOf(false) }
     var taking by remember { mutableStateOf(false) }
+    // O30: the photo was refused for the step; said until the step is seen again (not overwritten by the next frame).
+    var missed by remember { mutableStateOf(false) }
     // False once the screen is left: every late frame and photo then changes nothing and answers nothing.
     val alive = remember { AtomicBoolean(true) }
     // The rear camera's torch, where the phone has one; the screen is always there for a selfie.
@@ -133,6 +147,8 @@ private fun Viewfinder(selfie: Boolean, onDone: (String?) -> Unit) {
     // One thread for the face finder and the photo; it is closed with the camera.
     val worker = remember { Executors.newSingleThreadExecutor() }
     val finder = remember { FaceFinder(context) }
+    // O30: judged on the face finder's thread; read on the main thread.
+    val judge = remember(cue) { cue?.let(::CueJudge) }
     val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
     val shot = remember {
         ImageCapture.Builder()
@@ -172,19 +188,28 @@ private fun Viewfinder(selfie: Boolean, onDone: (String?) -> Unit) {
                 proxy.close()
                 val frame = picture?.let { runCatching { finder.look(it) }.onFailure { _ -> it.recycle() }.getOrNull() }
                 if (frame == null) {
+                    // O30: a frame that could not be read is a break after the step's pass (review nit).
+                    judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)
                     // The face finder could not start on this phone: said once, never a silent wait.
                     if (finder.failed) main.post { if (alive.get()) line = "The face check could not start on this phone. Go back and mark by hand." }
                     return@setAnalyzer
                 }
-                val (facts, overall) = frame
+                val (facts, overall) = frame.facts to frame.overall
+                val stepSeen = judge?.frame(facts.faces, frame.blink, frame.turn, SystemClock.elapsedRealtime(), frame.box) ?: true
                 // No light to put on (a rear camera without a torch): the darker limit never applies.
                 steady = steady.next(facts, overall, canLight)
                 val problem = PhotoCheck.problem(facts, steady.lit)
                 val now = steady
                 main.post {
                     if (!alive.get()) return@post
-                    ready = now.ready
-                    line = problem ?: if (now.ready) "Good. Take the photo." else "Hold still."
+                    ready = now.ready && stepSeen
+                    if (stepSeen) missed = false
+                    line = when {
+                        !stepSeen -> if (missed) Attendance.STEP_NOT_SEEN else cue!!.say
+                        problem != null -> problem
+                        now.ready -> if (cue != null) "Step seen. Take the photo." else "Good. Take the photo."
+                        else -> "Hold still."
+                    }
                     if (now.lit && !lit) lit = true
                 }
             }
@@ -214,16 +239,35 @@ private fun Viewfinder(selfie: Boolean, onDone: (String?) -> Unit) {
 
     fun take() {
         if (!ready || taking) return
+        // O30, SF2: the pass this photo belongs to; the photo is used only while that same pass still holds.
+        val token = judge?.passedAt
+        if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {
+            missed = true
+            line = Attendance.STEP_NOT_SEEN
+            return
+        }
         taking = true
         line = "Taking the photo."
         shot.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
-                val photo = runCatching { dataUrl(upright(image)) }.getOrNull()
+                val picture = runCatching { upright(image) }.getOrNull()
                 image.close()
+                // SF1: the photo itself, read on the judge's own thread: exactly one face, the same as just before.
+                val stillSeen = judge == null || picture != null &&
+                    judge.still(runCatching { finder.look(picture.copy(Bitmap.Config.ARGB_8888, false)).box }.getOrNull())
+                val photo = picture?.let { runCatching { dataUrl(it) }.getOrNull() }
                 main.post {
                     if (!alive.get()) return@post // left meanwhile: the photo goes nowhere
                     taking = false
-                    if (photo == null) line = "The photo could not be used. Take it again." else onDone(photo)
+                    when {
+                        // O30: another face, a swap, or the pass ended or was replaced while the photo was taken.
+                        judge != null && (!stillSeen || !judge.holds(SystemClock.elapsedRealtime(), token)) -> {
+                            missed = true
+                            line = Attendance.STEP_NOT_SEEN
+                        }
+                        photo == null -> line = "The photo could not be used. Take it again."
+                        else -> onDone(photo)
+                    }
                 }
             }
 
@@ -296,18 +340,22 @@ private class FaceFinder(context: Context) {
             .setBaseOptions(BaseOptions.builder().setModelAssetBuffer(pinnedModel(app, LANDMARKER, LANDMARKER_SHA256)).setDelegate(delegate).build())
             .setRunningMode(RunningMode.VIDEO)
             .setNumFaces(2)
+            .setOutputFaceBlendshapes(true) // the blink of the check-in's step (O30)
             .build(),
     )
 
+    /** One frame: its facts, its overall brightness, and for the step (O30) the blink score and the head's turn. */
+    class Seen(val facts: FrameFacts, val overall: Double, val blink: Double = 0.0, val turn: Double = 0.5, val box: FaceBox? = null)
+
     /** The frame's facts and its overall brightness (for the light). The frame is recycled. */
-    fun look(frame: Bitmap): Pair<FrameFacts, Double> {
+    fun look(frame: Bitmap): Seen {
         check(!shut && !failed) { "the face finder is closed or could not start" }
         val found = marker ?: (runCatching { make(Delegate.GPU) }.getOrNull() ?: runCatching { make(Delegate.CPU) }.getOrElse { failed = true; throw it }).also { marker = it }
         val stamp = maxOf(SystemClock.uptimeMillis(), last + 1).also { last = it }
         val result = found.detectForVideo(BitmapImageBuilder(frame).build(), stamp)
         val overall = PhotoCheck.brightness(grey(frame.scale(32, 24)))
         val faces = result.faceLandmarks()
-        if (faces.size != 1) return FrameFacts(faces.size).also { frame.recycle() } to overall
+        if (faces.size != 1) return Seen(FrameFacts(faces.size).also { frame.recycle() }, overall)
         val points = faces[0]
         val w = frame.width
         val h = frame.height
@@ -333,7 +381,15 @@ private class FaceFinder(context: Context) {
             sharpness = PhotoCheck.sharpness(values, smallWidth, smallHeight),
         )
         frame.recycle()
-        return facts to overall
+        // As the face trial measures them: the larger eye's blink score, and the nose tip (1) between the face's
+        // sides (234, 454), 0.5 straight on.
+        val shapes = result.faceBlendshapes().orElse(null)?.getOrNull(0)?.associate { it.categoryName() to it.score() }.orEmpty()
+        val blink = maxOf(shapes["eyeBlinkLeft"] ?: 0f, shapes["eyeBlinkRight"] ?: 0f).toDouble()
+        val sides = (xs[454] - xs[234]).toDouble()
+        val turn = if (kotlin.math.abs(sides) > 1) (xs[1] - xs[234]) / sides else 0.5
+        // O30: the face's box and eye gap, all in fractions of the frame's width, so a jump is measured alike both ways.
+        val box = FaceBox((left + right) / 2.0 / w, (top + bottom) / 2.0 / w, (right - left).toDouble() / w, facts.eyeGap)
+        return Seen(facts, overall, blink, turn, box)
     }
 
     fun close() {

@@ -51,7 +51,27 @@ class SignupTest {
         assertEquals(setOf("first_name"), Signup.problems(form.copy(firstName = ".Ravi"), 640, 480).keys)
         assertEquals(setOf("first_name"), Signup.problems(form.copy(firstName = "a".repeat(61)), 640, 480).keys)
         assertEquals(setOf("surname"), Signup.problems(form.copy(surname = "K9"), 640, 480).keys)
-        assertTrue("letters beyond English", Signup.nameOk("José Müller", required = true))
+    }
+
+    /** N20 (sir's round 7, 6 Dec): English letters only, as the server's `name_invalid` decides. */
+    @Test
+    fun su2_n20_namesAreEnglishLettersOnly() {
+        assertFalse("Telugu", Signup.nameOk("\u0C30\u0C35\u0C3F", required = true))
+        assertFalse("accented", Signup.nameOk("José", required = true))
+        assertFalse("accented later", Signup.nameOk("Mary Müller", required = false))
+        assertFalse("a leading digit", Signup.nameOk("1Ravi", required = true))
+        assertFalse("a leading mark", Signup.nameOk("-Ravi", required = true))
+        // A leading space is not sent: the name goes trimmed (SU4), and the trimmed name is what is checked.
+        assertTrue("a leading space, trimmed", Signup.nameOk(" Ravi", required = true))
+        assertEquals("Ravi", Signup.requestArgs(form.copy(firstName = " Ravi"), "i".repeat(43), "req-0123456789abcdef")["first_name"])
+        assertTrue("60", Signup.nameOk("A" + "b".repeat(59), required = true))
+        assertFalse("61", Signup.nameOk("A" + "b".repeat(60), required = true))
+        assertTrue(Signup.nameOk("O'Neil-Rao Jr.", required = true))
+        assertFalse("a tab", Signup.nameOk("Ravi\tKumar", required = true))
+        assertTrue("no surname", Signup.nameOk("", required = false))
+        assertEquals("Enter your first name as on your identity document, in English letters.", Signup.problems(form.copy(firstName = "José"), 640, 480)["first_name"])
+        assertEquals("The server could not use this name. Enter it as on your identity document, in English letters (A to Z).", Signup.refusal("name_invalid").sentence)
+        assertEquals("As on your identity document, in English letters.", Signup.NAME_HINT)
     }
 
     @Test

@@ -28,6 +28,9 @@ import com.example.erp.core.AttendanceRefusal
 import com.example.erp.core.Doing
 import com.example.erp.core.Capture
 import com.example.erp.core.CheckInSite
+import com.example.erp.core.Cue
+import com.example.erp.core.CueAnswer
+import com.example.erp.core.CueSeen
 import com.example.erp.core.FaceMark
 import com.example.erp.core.Agreement
 import com.example.erp.core.Enrolled
@@ -75,6 +78,18 @@ fun interface PhotoTaker {
      * [run]: the team's capture session (P155), which the face check counts its failed checks into; null for oneself.
      */
     fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun? = null, done: (FaceShot?) -> Unit) = take(selfie) { done(it?.let(::FaceShot)) }
+
+    /**
+     * P172 (O30): the own check-in's selfie and its [cue], of [who] (null: a live photo only). The shot names the cue
+     * only when the camera saw it done; by default no camera judges a step, so nothing is ever sent from here. How the
+     * photo and the step are bound differs (security review S2):
+     * - without the face files (`FaceCamera`): the photo is taken after the step, while the same face has stayed in
+     *   view without a break since it (`CueJudge`), within `CueJudge.HOLD_MS`;
+     * - with the face files (`FaceCheck`, the trial's session): the photo is taken from the straight-on reading
+     *   (LOOK) before the step; what binds it to the step is the last straight-on reading after the step (AGAIN),
+     *   which must be the same face as the readings the photo came from.
+     */
+    fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) = if (who == null) take(true) { done(it?.let(::FaceShot)) } else face(true, who, emptyList(), null, done)
 }
 
 /** Whose face a capture must be: the employee ID (the face record's label) and the name shown and spoken, if known. */
@@ -110,7 +125,7 @@ class CaptureRun {
 }
 
 /** A face capture's answer: the photo, and what the phone's face check said (null where there is no face check). */
-class FaceShot(val photo: String, val verdict: FaceVerdict? = null)
+class FaceShot(val photo: String, val verdict: FaceVerdict? = null, /** O30: the check-in's step, only when the camera saw it done. */ val cue: Cue? = null)
 
 /**
  * What the phone's face check said (the MD's rules for picks and one's own check-in, 30 Nov; `core` `FacePicks`).
@@ -139,13 +154,42 @@ class AttendanceActions(
     val identify: FaceIdentifier? = null,
     /** The phone's clock, for how old a place is (O28); a test holds it. */
     val now: () -> LocalDateTime = LocalDateTime::now,
+    /** P172: the own check-in's step and the phone's key; null in a stand-in, which signs nothing. */
+    val key: CheckInKey? = null,
 )
+
+/**
+ * P172 (O29-O35): what the signed own check-in needs from outside the screen: [cue] asks `check_in_cue`, answered on
+ * the main thread; [sign] has the app's own sign-in key sign `unformat-check-in-v1\n` + these bytes after one
+ * fingerprint (`AppKey.sign`, purpose CHECK_IN), answered on the main thread.
+ */
+class CheckInKey(
+    val cue: (done: (CueAnswer) -> Unit) -> Unit,
+    val sign: (bytes: ByteArray, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+)
+
+/** O35: what the key's answer says when nothing was signed. */
+internal fun keyTrouble(outcome: KeyOutcome<*>): String = when (outcome) {
+    KeyOutcome.Cancelled -> NOT_SIGNED
+    KeyOutcome.Gone -> NO_KEY
+    is KeyOutcome.Trouble -> outcome.sentence + " Nothing was sent."
+    else -> Attendance.NOT_SIGNABLE
+}
+
+internal const val NOT_SIGNED = "Not signed. Nothing was sent."
+internal const val NO_KEY = "This phone holds no sign-in key for you, so the check-in cannot be signed. Nothing was sent. Ask your admin for a new key."
+internal const val NO_SELFIE = "No selfie was taken. Nothing was sent."
+
+/** The fingerprint question of the signed check-in (O35). */
+internal const val SIGN_CHECK_IN = "Sign your check-in"
 
 /** One request as it was sent: a retry sends exactly this again, under the same ID. [what] says it in words. */
 class Unsent(
     val key: String, val id: String, val action: String, val method: String, val args: Map<String, String?>, val what: String,
     /** O27: sent with `no_location: true` (an own check-in or check-out without a place). */
     val noLocation: Boolean = false,
+    /** O37: signed by the phone's key already: Try again sends it as it is, with no second fingerprint. */
+    val signed: Boolean = false,
 )
 
 /**
@@ -191,6 +235,7 @@ class AttendanceDraft(private val newId: () -> String = { UUID.randomUUID().toSt
 }
 
 internal const val NO_CONNECTION_NOW = "No connection: this cannot be recorded now. Nothing is kept on this phone to send later."
+internal const val ASKING_STEP = "Asking the server for your check-in step."
 internal const val SENDING = "Sending. It counts only when the server answers."
 private const val NO_ANSWER = "No answer came from the server."
 
@@ -255,7 +300,7 @@ internal fun sendOnce(
             }
         }
     }
-    if (sign) actions.sign(request.what) { signed, why -> if (signed) go() else onTrouble(why ?: "Not signed. Nothing was sent.") } else go()
+    if (sign) actions.sign(request.what) { signed, why -> if (signed) go() else onTrouble(why ?: NOT_SIGNED) } else go()
 }
 
 /** Every attendance screen is one scrolling page in one readable column, so nothing is squeezed at any size. */
@@ -317,6 +362,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     var refusal by remember { mutableStateOf<AttendanceRefusal?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
+    var askingStep by remember { mutableStateOf(false) }
     var place by remember { mutableStateOf<PlaceRead?>(null) }
     // The server asked for a selfie the site's settings did not announce (`photo_needed`).
     var selfieAsked by remember { mutableStateOf(false) }
@@ -348,7 +394,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     fun send(request: Unsent, where: Pair<String?, PlaceLine?>, at: PlaceRead? = null, done: (SaveResult) -> Unit) {
         refusal = null
         sendOnce(
-            draft, actions, request, fingerprint, { sending = it }, { trouble = it },
+            draft, actions, request, fingerprint && !request.signed, { sending = it }, { trouble = it },
             // O28: the fingerprint question can take a while too (own_request_fingerprint): the place's age once more.
             // A retry of an unanswered request ([at] null) is sent exactly as it was.
             stillGood = { at == null || !tooOld(at) },
@@ -369,8 +415,56 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         )
     }
 
+    /**
+     * P172 (O29-O35): the server's step, the selfie with the step seen, then the key's signature after one
+     * fingerprint; nothing is sent without all three. The selfie stays in memory only, inside the request.
+     */
+    fun signedCheckIn(target: CheckInSite, at: PlaceRead, key: CheckInKey) {
+        val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
+        trouble = null
+        refusal = null
+        askingStep = true
+        key.cue { answer ->
+            askingStep = false
+            val step = answer.cue ?: run { refusal = answer.refusal; return@cue }
+            val me = facts.employee?.takeIf { Attendance.ownFaceCheck(target, at is PlaceRead.Missing) }
+            actions.photo.cued(step.cue, me?.let { FaceWho(it, null) }) { shot ->
+                when {
+                    shot == null -> trouble = NO_SELFIE
+                    shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."
+                    shot.cue != step.cue -> trouble = Attendance.STEP_NOT_SEEN
+                    // O28: the step and the selfie can take a while: the place's age is checked again before signing.
+                    tooOld(at) -> Unit
+                    else -> {
+                        val keyName = "in|${target.name}|${target.shiftNow}|${Attendance.attendanceDate(target.shifts, target.shiftNow)}"
+                        val id = draft.id(keyName)
+                        val fields = Attendance.checkInFields(target.name, at, shot.photo, id, facts.clockOffsetS, CueSeen(step.cue, step.id))
+                        val signed = Attendance.signed(user, fields)
+                        if (signed == null) trouble = Attendance.NOT_SIGNABLE
+                        else key.sign(signed.toByteArray(Charsets.US_ASCII)) { outcome ->
+                            if (outcome !is KeyOutcome.Done) {
+                                trouble = keyTrouble(outcome)
+                                return@sign
+                            }
+                            val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
+                            val request = Unsent(
+                                keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(Attendance.signedFields(fields, signed, outcome.value)),
+                                "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing, signed = true,
+                            )
+                            send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at) {
+                                selfieAsked = false
+                                result = Attendance.checkedIn(it.fields, waiting)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun checkIn(target: CheckInSite, at: PlaceRead) {
         if (tooOld(at)) return
+        actions.key?.let { return signedCheckIn(target, at, it) }
         val begin = begin@{ photo: String? ->
             // O28: the selfie or the face check can take a while: the place's age is checked again just before the send.
             if (tooOld(at)) return@begin
@@ -418,7 +512,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         unanswered != null -> {
             BackHandler(onBack = onLeave)
             UnansweredView(
-                unanswered, trouble, sending, facts.online, fingerprint, "My days", onBack = onLeave,
+                unanswered, trouble, sending, facts.online, fingerprint && !unanswered.signed, "My days", onBack = onLeave,
                 onRetry = { send(unanswered, null to null) { result = if (unanswered.method == Attendance.CHECK_OUT) Attendance.checkedOut(it.fields) else Attendance.checkedIn(it.fields, waiting) } },
                 onDiscard = {
                     draft.discard()
@@ -440,7 +534,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         else -> {
             BackHandler(onBack = onLeave)
             OwnHome(
-                facts, site, place, waiting, fingerprint, selfieAsked, trouble, refusal, sending, actions, onLeave,
+                facts, site, place, waiting, fingerprint, selfieAsked, trouble, refusal, sending, actions, onLeave, askingStep,
                 onSite = { siteName = it; refusal = null; trouble = null },
                 onRead = ::readPlace,
                 onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null }.takeIf { site?.noLocationAllowed == true },
@@ -468,7 +562,7 @@ private fun AfterRefusal(refusal: AttendanceRefusal?, actions: AttendanceActions
 @Composable
 private fun OwnHome(
     facts: OwnFacts, site: CheckInSite?, place: PlaceRead?, waiting: Boolean, fingerprint: Boolean, selfieAsked: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
-    actions: AttendanceActions, onBack: () -> Unit, onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit,
+    actions: AttendanceActions, onBack: () -> Unit, askingStep: Boolean, onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit,
     onCheckIn: (CheckInSite, PlaceRead) -> Unit, onCheckOut: (CheckInSite, OwnEntry, PlaceRead) -> Unit,
 ) = AttendancePage {
     TopBar(onBack = onBack)
@@ -512,15 +606,18 @@ private fun OwnHome(
                         else Notice(StatusKind.WARN, Attendance.turnOnLocation(if (now.action == OwnAction.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN))
                     }
                 }
-                val selfie = now.action == OwnAction.CHECK_IN && Attendance.needsSelfie(site, place is PlaceRead.Missing, selfieAsked)
+                // P172: a signed check-in always takes the selfie with its step, and always the fingerprint of the key.
+                val signing = actions.key != null && now.action == OwnAction.CHECK_IN
+                val selfie = now.action == OwnAction.CHECK_IN && (signing || Attendance.needsSelfie(site, place is PlaceRead.Missing, selfieAsked))
                 if (selfie) Status(StatusKind.INFO, "This site asks for a selfie with the check-in.")
                 if (trouble != null) RefusalNotice(trouble)
                 AfterRefusal(refusal, actions, onWithoutPlace?.takeIf { acts }, onRefresh)
                 val without = if (place is PlaceRead.Missing) " without a location" else ""
-                val with = if (fingerprint) ", with your fingerprint" else ""
+                val with = if (fingerprint || signing) ", with your fingerprint" else ""
                 val entry = now.entry
                 when {
                     sending -> Status(StatusKind.WAIT, SENDING)
+                    askingStep -> Status(StatusKind.WAIT, ASKING_STEP)
                     // Nothing is offered that cannot be sent now.
                     !facts.online -> Unit
                     place == null -> Unit

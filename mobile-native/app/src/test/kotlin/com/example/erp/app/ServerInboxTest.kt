@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import com.example.erp.core.About
 import com.example.erp.core.AlertAction
 import com.example.erp.core.AlertState
@@ -199,8 +200,8 @@ class ServerInboxTest {
     @Volatile
     private var paymentOpens = false
 
-    private fun pendingItems(version: String, mark: String = payment) = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "doctype": "Payment Entry", "name": "ACC-PAY-0001", "action": "pay", "about": "payment",
-        "version": "$version", "pushed_at": "2026-12-05 10:01:00", "from": "qr"}]""", "count" to "1"))
+    private fun pendingItems(version: String, mark: String = payment, pressed: String? = null) = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "doctype": "Payment Entry", "name": "ACC-PAY-0001", "action": "pay", "about": "payment",
+        "version": "$version", "pushed_at": "2026-12-05 10:01:00", "from": "qr"${pressed?.let { ", \"pressed_version\": \"$it\"" }.orEmpty()}}]""", "count" to "1"))
 
     /** The top of the text [text] on the page. */
     private fun y(text: String) = compose.onNodeWithText(text, substring = true).fetchSemanticsNode().positionInRoot.y
@@ -279,6 +280,46 @@ class ServerInboxTest {
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
+
+    /** The delta of 5 Dec: what came back carries "Needs fix" with its mark; the calm foot says nothing else waits, and reads again. */
+    @Test
+    fun aReturnedRowSaysNeedsFixAndTheFootReadsAgain() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row("55555555555555555555555555555555", "returned", Approvals.ATTENDANCE, "FAE-5", "attendance") + "]"))
+        show()
+        waitFor(Approvals.RETURNED_HEADING)
+        shown("Needs fix")
+        shown("No other requests need you right now.")
+        val again = compose.onNode(hasText("Read it again") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$again", again.height >= 48 * compose.density.density - 1 && again.width >= 180 * compose.density.density - 1)
+    }
+
+    /** The foot's sentence is said only over a list read just now: not over an empty list, and not over one that could not be read again. */
+    @Test
+    fun theFootSaysNothingElseWaitsOnlyOverAListReadJustNow() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[]"))
+        show()
+        waitFor("Nothing is waiting for you.")
+        absent("No other requests")
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        tap("Read it again")
+        waitFor("No other requests need you right now.")
+        absent("Needs fix")
+        listReply = Reply.NoConnection("no signal")
+        tap("Read it again")
+        waitFor("could not be read again")
+        absent("No other requests")
+    }
+
+    /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */
+    @Test
+    fun theFootDoesNotSayNothingElseWaitsOverAListTheServerMayHaveCut() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to (1..Approvals.WAITING_LIMIT).joinToString(",", "[", "]") { row("%032x".format(it), "verify", Approvals.ATTENDANCE, "FAE-$it", "attendance") }))
+        show()
+        waitFor("Attendance to verify")
+        assertEquals(Approvals.WAITING_LIMIT, compose.onAllNodesWithText("Attendance to verify", substring = true).fetchSemanticsNodes().size)
+        absent("No other requests")
+        reach(compose.onNode(hasText("Read it again") and hasClickAction())).assertIsDisplayed()
+    }
 
     private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
 
@@ -475,7 +516,7 @@ class ServerInboxTest {
     }
 
     @Test
-    fun a6_aServerThatAsksAReasonForARejectionSendsThePersonToTheItemOnTheWeb() {
+    fun a6_n26_aServerThatAsksAReasonForARejectionGetsItTypedHereAndSentInRemarks() {
         answers += Reply.Answer(417, "A reason is needed.", mapOf("code" to "reason_needed"))
         show()
         tapAlert(approve)
@@ -483,9 +524,112 @@ class ServerInboxTest {
         look()
         tap("Reject with your fingerprint")
         waitSent(1)
-        waitFor("The server asks for a reason. Decide this one on the web for now.")
-        tap("Open it on the web")
-        assertEquals(listOf("FAE-2"), opened.map { it.name })
+        assertNull(sent[0].args["remarks"])
+        waitFor(Approvals.REASON_ASKED)
+        absent("on the web")
+        // F4: fewer than five visible characters is not sent.
+        reach(compose.onNode(hasSetTextAction())).performTextInput(" a b ")
+        tap("Reject with your fingerprint")
+        waitFor(com.example.erp.core.Presence.REASON_SHORT)
+        assertEquals(1, sent.size)
+        reach(compose.onNode(hasSetTextAction())).performTextReplacement("Not on site today")
+        tap("Reject with your fingerprint")
+        waitSent(2)
+        waitFor("Rejected. The day is not counted")
+        assertEquals(listOf(Approvals.REVIEW, "Reject", "Not on site today", "3"), listOf(sent[1].method, sent[1].args["decision"], sent[1].args["remarks"], sent[1].args["revision"]))
+        assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
+        assertEquals("Reject attendance: Worker Two, Site A, 1 Dec 2026, Day shift. Reason: Not on site today", signed.last())
+    }
+
+    /** A11 (N26): `review` is guarded like every approval; each refusal says the approval pages' own sentence. */
+    @Test
+    fun a11_n26_theKeyPhoneAndCheckInRefusalsSayTheirSentences() {
+        answers += Reply.Answer(403, "Not this phone.", mapOf("code" to "phone_only"))
+        answers += Reply.Answer(417, "Check in first.", mapOf("code" to "no_check_in"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        waitSent(1)
+        waitFor(com.example.erp.core.OtherApprovals.PHONE_ONLY)
+        tap("Back to the list")
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Approve with your fingerprint")
+        waitSent(2)
+        waitFor(com.example.erp.core.OtherApprovals.CHECK_IN_FIRST)
+        // The way on, as the approval pages offer it: My attendance, or (without it here) where to ask.
+        compose.waitUntil(WAIT_MS) {
+            compose.onAllNodes(hasText("Check in") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText(com.example.erp.core.OtherApprovals.CHECK_IN_WHERE).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Each a new request: a refusal spends the ID.
+        assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    /** Review of 29b6238e: a reason page left open is not carried over a new look; "I have looked" is asked again. */
+    @Test
+    fun a6_n26_afterAChangedAnswerTheNewLookAsksIHaveLookedAgain() {
+        answers += Reply.Answer(417, "A reason is needed.", mapOf("code" to "reason_needed"))
+        answers += Reply.Answer(417, "Changed.", mapOf("code" to "changed"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.REASON_ASKED)
+        reach(compose.onNode(hasSetTextAction())).performTextInput("Not on site today")
+        tap("Reject with your fingerprint")
+        waitSent(2)
+        waitFor("Look at it again")
+        tap("Look at it again")
+        waitFor("I have looked at everything above")
+        absent("Your reason (needed)")
+        absent("with your fingerprint")
+        look()
+        // The ordinary decisions again; a rejection now asks no reason first.
+        tap("Reject with your fingerprint")
+        waitSent(3)
+        waitFor("Rejected. The day is not counted")
+        assertNull(sent[2].args["remarks"])
+    }
+
+    /** Review of 29b6238e: a reason typed and left ("Do not reject") does not go with the next rejection. */
+    @Test
+    fun a6_n26_aReasonLeftWithDoNotRejectIsNotSent() {
+        answers += Reply.Answer(417, "A reason is needed.", mapOf("code" to "reason_needed"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.REASON_ASKED)
+        reach(compose.onNode(hasSetTextAction())).performTextInput("Not on site today")
+        tap("Do not reject")
+        tap("Reject with your fingerprint")
+        waitSent(2)
+        waitFor("Rejected. The day is not counted")
+        assertNull(sent[1].args["remarks"])
+    }
+
+    /** Review of 29b6238e: a flag's remark typed and left ("Do not flag") does not go with Verify. */
+    @Test
+    fun b2_aFlagRemarkLeftWithDoNotFlagIsNotSent() {
+        show()
+        tapAlert(verify)
+        waitFor("Worker Three")
+        look()
+        tap("Flag")
+        reach(compose.onNode(hasSetTextAction())).performTextInput("Not on site at 09:00")
+        tap("Do not flag")
+        tap("Verify with your fingerprint")
+        waitSent(1)
+        assertEquals("Verify", sent[0].args["decision"])
+        assertNull(sent[0].args["remarks"])
     }
 
     @Test
@@ -674,6 +818,9 @@ class ServerInboxTest {
         compose.waitForIdle()
         waitFor("Check-ins waiting for HR could not be read.")
         shown("Attendance to verify")
+        // HR's part is not known: the foot does not say that nothing else waits. A row that did not come back has no "Needs fix".
+        absent("No other requests")
+        absent("Needs fix")
         absent("No connection, or the server did not answer")
         // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
         // frame's reading and the screen's were made.
@@ -867,6 +1014,7 @@ class ServerInboxTest {
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
         waitFor("could not be read again")
+        absent("No other requests")
         assertEquals(emptyList<Set<String>>(), gone.toList())
     }
 
@@ -1153,6 +1301,22 @@ class ServerInboxTest {
         assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
         absent("with your fingerprint")
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() && InboxIds.shownVersion(payment) == "v2" }
+    }
+
+    /** U1-a: the document changed after the press on the computer: said at the very first look, on the row and on the alert's page. */
+    @Test
+    fun pp3_u1a_aPressedVersionThatDiffersIsSaidAtTheFirstLook() {
+        paymentOpens = true
+        pendingReply = pendingItems("v2", pressed = "v1")
+        show()
+        waitFor("From your computer")
+        waitFor(Approvals.CHANGED_SINCE)
+        assertNull(InboxIds.shownVersion(payment))
+        tapAlert(payment, About.PAYMENT)
+        waitFor("Title of the payment")
+        shown(Approvals.CHANGED_SINCE)
+        assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
+        absent("with your fingerprint")
     }
 
     @Test

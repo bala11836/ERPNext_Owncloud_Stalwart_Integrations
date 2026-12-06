@@ -279,6 +279,7 @@ class SessionsScreenTest {
         answers += Reply.NoConnection("timeout", sent = true)
         answers += Reply.Answer(200, fields = mapOf("repeated" to "true", "ended" to """[{"id": "abcdefghijkl"}]""", "not_ended" to "[]", "tablet_blocked" to "false", "cancelled_requests" to "0"))
         show()
+        shown("A tablet") // the list is in: the tap never lands while the page is still moving (timed out once, 5 Dec)
         tap("End other sessions")
         shown("No answer came back")
         // Left and opened again: the earlier request is offered, never a new one beside it.
@@ -355,9 +356,13 @@ class SessionsScreenTest {
         // Not known: Try again is the same request.
         answers += Reply.Answer(200, fields = mapOf("code" to "done"))
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(3)) // past the retry gap
+        val asked = signed.size
         tap("Try again")
         shown(Sessions.TABLET_DONE)
         assertEquals(sent[2].id, sent[3].id)
+        assertEquals(sent[2].args, sent[3].args)
+        assertEquals("the fingerprint is asked again", asked + 1, signed.size)
+        assertEquals(signed[asked - 1], signed[asked])
     }
 
     @Test

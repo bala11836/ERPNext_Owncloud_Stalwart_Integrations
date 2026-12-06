@@ -893,7 +893,7 @@ class MobileNativeTests(unittest.TestCase):
         # A failed re-read keeps the list on screen.
         self.assertIn('val kept = items == null && list != null', inbox)
         # The reconciling of alerts is on the whole `waiting` reading only, its marks asked before the reading.
-        self.assertLess(inbox.index('val known = alertMarks()'), inbox.index('server.list().also'))
+        self.assertLess(inbox.index('val known = withContext(Dispatchers.IO) { alertMarks() }'), inbox.index('server.list().also'))
 
     def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
         # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).

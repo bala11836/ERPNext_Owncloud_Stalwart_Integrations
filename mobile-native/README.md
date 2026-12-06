@@ -473,8 +473,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   kind, a name or an amount), under the item's own mark, so it is removed like any approval. Several documents
   approved together send one more such alert with `about` = `approvals` and a mark of no item: it says "Several
   approvals wait on your phone" (never a number from the alert), its tap opens Inbox's list, and its mark is not
-  counted; it stays when the first document is decided, goes when Inbox reads all that waits, rings once when sent
-  twice, and its reminder says "Reminder: several approvals are still waiting". Every such alert that comes while the app is open has the list and `phone_pending` read again. The
+  counted; while it is shown another approval keeps its words, it stays when documents are decided, goes when
+  Inbox reads `phone_pending` empty or is told this is not the key phone (never on a bare 404 or another 403; one
+  that arrives during that reading stays; when its documents expire or are cancelled while Inbox is never opened,
+  it stays until Inbox is next opened), rings once when sent twice, and its reminder says "Reminder: several approvals are still waiting". Every such alert that comes while the app is open has the list and `phone_pending` read again. The
   refusal `sent_to_phone` may carry `phone_request`; the app ignores it. Inbox reads
   `phone_pending` (GET) after `waiting` (the list shows first and is never held by it): the rows it lists then come
   first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row
@@ -733,7 +735,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (721), Android lint with warnings as errors, the app's screen, connection and sign-in tests (875, one of them skipped) and a
+runs the rules module's unit tests (721), Android lint with warnings as errors, the app's screen, connection and sign-in tests (880, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

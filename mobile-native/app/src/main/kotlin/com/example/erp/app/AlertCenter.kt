@@ -288,6 +288,8 @@ object AlertCenter {
             if (mark !in after.deciding && mark !in after.rejected && mark !in after.work && mark != after.several) changedAt.remove(mark)
             else if (data["kind"] != "remove") changedAt[mark] = ++generation
         }
+        // P183: the Several alert arrived, also one without a usable mark: a reading under way must not take it away.
+        if (data["kind"] == "approve_on_phone" && data["about"] == "approvals") after.several?.let { changedAt[it] = ++generation }
         if (after != before) prefs.edit(commit = true) {
             putStringSet("deciding", after.deciding); putStringSet("rejected", after.rejected); putStringSet("chats", after.chats)
             putInt("mails", after.mails); putInt("notices", after.notices); putStringSet("work", after.work)
@@ -441,7 +443,7 @@ object AlertCenter {
      * with the count of arrivals and the kept `seq`s at this moment, for [noLongerWaiting].
      */
     @Synchronized
-    fun waitingMarks(context: Context): KnownAlerts = state(context).let { KnownAlerts(it.deciding + it.rejected + setOfNotNull(it.several), generation, it.seqs) } // P183: the Several alert's mark is in no list, so a full reading takes it away
+    fun waitingMarks(context: Context): KnownAlerts = state(context).let { KnownAlerts(it.deciding + it.rejected, generation, it.seqs, it.several) }
 
     /**
      * Inbox read "what waits for me" and these marks, which the phone had alerts for before that reading began, were

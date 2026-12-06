@@ -410,7 +410,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   approved together send one more such alert with `about` = `approvals` and a mark of no item: it says "Several
   approvals wait on your phone" (never a number from the alert), its tap opens Inbox's list, and its mark is not
   counted; while it is shown another approval keeps its words, it stays when documents are decided, goes when
-  Inbox reads `phone_pending` empty (one that arrives during that reading stays), rings once when sent twice, and its reminder says "Reminder: several approvals are still waiting". Every such alert that comes while the app is open has the list and `phone_pending` read again. The
+  Inbox reads `phone_pending` empty or is told this is not the key phone (never on a bare 404 or another 403; one
+  that arrives during that reading stays; when its documents expire or are cancelled while Inbox is never opened,
+  it stays until Inbox is next opened), rings once when sent twice, and its reminder says "Reminder: several approvals are still waiting". Every such alert that comes while the app is open has the list and `phone_pending` read again. The
   refusal `sent_to_phone` may carry `phone_request`; the app ignores it. Inbox reads
   `phone_pending` (GET) after `waiting` (the list shows first and is never held by it): the rows it lists then come
   first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row

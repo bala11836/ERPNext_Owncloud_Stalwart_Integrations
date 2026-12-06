@@ -99,12 +99,15 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
 
     /**
      * PP1 (P183): the approvals pressed on a computer and sent to this phone; null when the answer could not be read.
-     * A server without the call (404) or one that says this is not the key phone (403 `phone_only`): none.
+     * A server without the call (404) or a refusal (403): no rows, and nothing is said. The second value: the server
+     * itself said that none waits (a read answer with no rows, or 403 with the code `phone_only`). A bare 404 or
+     * another 403 may come from something in between (a proxy during a redeploy, a gateway): never "none waits".
      */
-    fun phonePending(): List<PhonePending>? {
+    fun phonePending(): Pair<List<PhonePending>?, Boolean> {
         val reply = reader.call(Approvals.PHONE_PENDING, emptyMap(), UUID.randomUUID().toString())
-        if (reply is Reply.Answer && (reply.status == 403 || reply.status == 404)) return emptyList()
-        return (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { Approvals.phonePending(mapOf("items" to ServerAttendance.nested(it["items"]))) }
+        if (reply is Reply.Answer && (reply.status == 403 || reply.status == 404)) return emptyList<PhonePending>() to (reply.status == 403 && reply.fields["code"] == "phone_only")
+        val rows = (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields?.let { Approvals.phonePending(mapOf("items" to ServerAttendance.nested(it["items"]))) }
+        return rows to (rows != null && rows.isEmpty())
     }
 
     fun entry(name: String): EntryPage? = read(Approvals.ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
@@ -243,13 +246,13 @@ fun ServerInboxScreen(
         // PP1, PP2 (review of a86903af): what the computer sent is read after the list shows, and reorders it; a slow
         // or hanging answer never holds Inbox.
         if (items != null) launch {
-            val sent = withContext(Dispatchers.IO) { server.phonePending() }
+            val (sent, noneWaits) = withContext(Dispatchers.IO) { server.phonePending() }
             pending = sent
             list = Approvals.fromComputer(items, sent.orEmpty())
             // P183: nothing sent from a computer waits: the "Several approvals" alert the phone had before this
-            // reading goes, as its removal would. Unreadable: it stays.
+            // reading goes, as its removal would. Unreadable, a bare 404 or a refusal without `phone_only`: it stays.
             val several = known.several
-            if (several != null && sent != null && sent.isEmpty()) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = setOf(several))) }
+            if (several != null && noneWaits) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = setOf(several))) }
         }
         // P118: the other approvals' details for their rows, read after the list shows.
         other = OtherList.PENDING
@@ -303,8 +306,8 @@ fun ServerInboxScreen(
             LaunchedEffect(item.mark, sent?.version) { if (sent != null) InboxIds.noteShown(item.mark, sent.version) }
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
-        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, changed = changed)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, changed = changed)
+        if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version)
         return
     }
     InboxPage {
@@ -356,8 +359,8 @@ private fun ItemView(
     sending: Boolean, onSending: (Boolean) -> Unit, onBack: () -> Unit, onDecided: () -> Unit,
     /** PP3: drawn above the decisions once the item has loaded. */
     above: @Composable () -> Unit = {},
-    /** PP3: whether that notice shows; when it comes late, "I have looked" must be switched on again. */
-    changed: Boolean = false,
+    /** PP3: the `phone_pending` version of this item; each new one (v2, then v3) switches "I have looked" off again. */
+    sentVersion: String? = null,
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above)
@@ -390,7 +393,7 @@ private fun ItemView(
         LaunchedEffect(item.mark) { sites = withContext(Dispatchers.IO) { server.sites() } }
     }
     // "I have looked" belongs to one version of one entry.
-    var seen by remember(item.mark, page?.revision, changed) { mutableStateOf(false) }
+    var seen by remember(item.mark, page?.revision, sentVersion) { mutableStateOf(false) }
 
     fun decide(verdict: Verdict) {
         val entry = page ?: return

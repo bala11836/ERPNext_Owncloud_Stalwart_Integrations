@@ -154,8 +154,8 @@ internal fun ApprovalPage(
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
     /** PP3 (P183): drawn above the decisions once the document has loaded. */
     above: @Composable () -> Unit = {},
-    /** PP3: whether that notice shows; when it comes late, "I have looked" must be switched on again. */
-    changed: Boolean = false,
+    /** PP3: the `phone_pending` version of this item; each new one (v2, then v3) switches "I have looked" off again. */
+    sentVersion: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     // P24, P25: the way on after the last refusal.
@@ -217,7 +217,7 @@ internal fun ApprovalPage(
     }
     val item = (open as? OtherOpen.Shown)?.item
     // "I have looked" belongs to one version of one document.
-    var seen by remember(row.mark, item?.version, changed) { mutableStateOf(false) }
+    var seen by remember(row.mark, item?.version, sentVersion) { mutableStateOf(false) }
 
     /**
      * [decision] as first sent; [again]: Try again after an answer that may have been done: `request_status` first,

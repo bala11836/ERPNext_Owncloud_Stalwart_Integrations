@@ -1267,18 +1267,40 @@ class ServerInboxTest {
         pendingReply = pendingItems("v1")
         show()
         waitFor("From your computer")
-        compose.waitForIdle()
-        assertTrue(gone.none { several in it })
+        stays(several)
         // Unreadable: it stays.
         pendingReply = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$payment"}]"""))
         tap("Read it again")
         waitFor("Which approvals were sent from your computer could not be read.")
-        compose.waitForIdle()
-        assertTrue(gone.none { several in it })
+        stays(several)
+        // A bare 404 (a proxy's page during a redeploy) and a 403 without `phone_only` (a gateway): nothing is said, and it stays.
+        for (reply in listOf(Reply.Answer(404), Reply.Answer(403), Reply.Answer(403, fields = mapOf("code" to "not_allowed")))) {
+            pendingReply = reply
+            val before = read.count { it.method == Approvals.PHONE_PENDING }
+            tap("Read it again")
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Read it again").fetchSemanticsNodes().isNotEmpty() && read.count { it.method == Approvals.PHONE_PENDING } > before }
+            stays(several)
+            absent("From your computer")
+        }
         // Read, and empty: it goes.
         pendingReply = Reply.Answer(200, fields = mapOf("items" to "[]", "count" to "0"))
         tap("Read it again")
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("could not be read", substring = true).fetchSemanticsNodes().isEmpty() && gone.any { it == setOf(several) } }
+        // The server says this is not the key phone (403 `phone_only`): nothing waits here, so it goes too.
+        gone.clear()
+        pendingReply = Reply.Answer(403, fields = mapOf("code" to "phone_only"))
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Read it again").fetchSemanticsNodes().isNotEmpty() && gone.any { it == setOf(several) } }
+    }
+
+    /** For half a second after `phone_pending` answered, nothing takes the Several alert away (the work is off the main thread). */
+    private fun stays(several: String) {
+        val end = System.currentTimeMillis() + 500
+        while (System.currentTimeMillis() < end) {
+            compose.waitForIdle()
+            assertTrue(gone.none { several in it })
+            Thread.sleep(25)
+        }
     }
 
     /** A changed-version notice that comes while an attendance entry is open switches "I have looked" off again. */
@@ -1297,5 +1319,11 @@ class ServerInboxTest {
         waitFor(Approvals.CHANGED_SINCE)
         absent("with your fingerprint")
         assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
+        // Looked again; it moves on once more (v3; the notice is not repeated, v2 was shown): looked must be said again.
+        look()
+        waitFor("Approve with your fingerprint")
+        pendingReply = pendingItems("v3", approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance")
+        changed++
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("with your fingerprint", substring = true).fetchSemanticsNodes().isEmpty() }
     }
 }

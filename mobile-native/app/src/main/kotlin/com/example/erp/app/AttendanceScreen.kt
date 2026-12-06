@@ -160,12 +160,12 @@ class AttendanceActions(
 
 /**
  * P172 (O29-O35): what the signed own check-in needs from outside the screen: [cue] asks `check_in_cue`, answered on
- * the main thread; [sign] has the app's own sign-in key sign `unformat-check-in-v1\n` + these bytes after one
- * fingerprint (`AppKey.sign`, purpose CHECK_IN), answered on the main thread.
+ * the main thread; [sign] has the app's own sign-in key sign `unformat-check-in-v1\n` + the JSON bytes this `signed`
+ * text decodes to (CI-2) after one fingerprint (`AppKey.sign`, purpose CHECK_IN), answered on the main thread.
  */
 class CheckInKey(
     val cue: (done: (CueAnswer) -> Unit) -> Unit,
-    val sign: (bytes: ByteArray, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
+    val sign: (signed: String, done: (KeyOutcome<ByteArray>) -> Unit) -> Unit,
 )
 
 /** O35: what the key's answer says when nothing was signed. */
@@ -441,7 +441,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                         val fields = Attendance.checkInFields(target.name, at, shot.photo, id, facts.clockOffsetS, CueSeen(step.cue, step.id))
                         val signed = Attendance.signed(user, fields)
                         if (signed == null) trouble = Attendance.NOT_SIGNABLE
-                        else key.sign(signed.toByteArray(Charsets.US_ASCII)) { outcome ->
+                        else key.sign(signed) { outcome ->
                             if (outcome !is KeyOutcome.Done) {
                                 trouble = keyTrouble(outcome)
                                 return@sign

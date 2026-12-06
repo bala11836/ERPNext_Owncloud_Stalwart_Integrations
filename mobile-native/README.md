@@ -183,7 +183,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
   ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
 
-- **The signed own check-in** (P172, P173; contracts 62148e689e35 and f35a04c22c24, launch rounds 2 to 6; `core`
+- **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
   or turn right), takes the selfie only after the camera saw the step done by the one face in the picture (MediaPipe's
   blink scores and the nose's place between the face's sides, the face trial's measures). Without the face files the
@@ -193,8 +193,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   exactly one face, where and as big as just before (an instant swap left to the server's live check). With the face
   files the trial's session asks the step and the photo comes from its straight-on look before the step; reading the
   face straight on again after it is what ties the step to that face. It is signed by the phone's own sign-in key after
-  one fingerprint (`AppKey.sign`, `unformat-check-in-v1\n` + `signed`; `signed` is base64url without padding of the JSON
-  of the contract's fields, `photo_sha256` over the photo's bytes as sent). The selfie stays in memory only. A lost
+  one fingerprint (`AppKey.sign`, `unformat-check-in-v1\n` + the JSON bytes that `signed` decodes to, never the ASCII of
+  `signed` (CI-2, sir 6 Dec; the same for every signed document, its prefix naming the kind); `signed` is base64url
+  without padding of the JSON of the contract's fields, `photo_sha256` over the photo's bytes as sent, and since round 8
+  (CI-7) also `mock_location`, `gps_captured_at` and `clock_offset_s` as sent; an absent one is left out). The selfie
+  stays in memory only. A lost
   answer is tried again exactly, with no new step or fingerprint. Each new refusal code has its sentence. A check-out is
   unchanged (no photo, no signature). **Not yet:** a check-in without signal (the app keeps nothing to send later;
   `offlineCheckInFields` and the app's own step are ready, the `X-Unformat-Pending-Check-In` header waits for the
@@ -752,7 +755,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (765), Android lint with warnings as errors, the app's screen, connection and sign-in tests (915, one of them skipped) and a
+runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (917, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

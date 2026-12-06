@@ -87,22 +87,37 @@ class AppKeyTest {
     /** The counter inside the signed authenticator data (bytes 33 to 36, big-endian). */
     private fun counterOf(signed: com.example.erp.core.Asserted): Long = signed.authenticatorData.copyOfRange(33, 37).fold(0L) { n, b -> (n shl 8) or (b.toLong() and 0xFF) }
 
-    private fun signed(purpose: AppKey.Purpose, payload: ByteArray, ask: AskFingerprint = touch): KeyOutcome<ByteArray> {
+    /** Signs [payload] as a document's `signed` part (base64url without padding), as every caller does (CI-2). */
+    private fun signed(purpose: AppKey.Purpose, payload: ByteArray, ask: AskFingerprint = touch): KeyOutcome<ByteArray> = signedText(purpose, WebAuthn.b64url(payload), ask)
+
+    private fun signedText(purpose: AppKey.Purpose, signed: String, ask: AskFingerprint = touch): KeyOutcome<ByteArray> {
         var result: KeyOutcome<ByteArray>? = null
-        key.sign(purpose, payload, ask, "Sign your check-in") { result = it }
+        key.sign(purpose, signed, ask, "Sign your check-in") { result = it }
         return result!!
     }
 
     @Test
     fun pk35APayloadIsSignedUnderItsPurposeByTheConfirmedKeyAfterTheFingerprint() {
-        val payload = "2026-12-02 09:00 SITE-A".toByteArray()
+        val payload = """{"site":"SITE-A"}""".toByteArray()
         assertEquals("no key yet", KeyOutcome.Gone, signed(AppKey.Purpose.CHECK_IN, payload))
         val made = registered()
         val signature = (signed(AppKey.Purpose.CHECK_IN, payload) as KeyOutcome.Done).value
         val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
-        assertTrue("ECDSA P-256 over the prefix, then the payload", verify(pair, "unformat-check-in-v1\n".toByteArray() + payload, signature))
+        assertTrue("ECDSA P-256 over the prefix, then the decoded payload", verify(pair, "unformat-check-in-v1\n".toByteArray() + payload, signature))
         assertEquals("Sign your check-in", titles.last())
         assertEquals(KeyOutcome.Cancelled, signed(AppKey.Purpose.CHECK_IN, payload, cancel))
+    }
+
+    /** CI-2: a `signed` part that is not base64url without padding is never signed, and no fingerprint is asked. */
+    @Test
+    fun pk35ASignedPartThatIsNotBase64UrlIsNotSigned() {
+        registered()
+        val asked = titles.size
+        for (bad in listOf("eyJhIjoxfQ==", "eyJhIjoxfQ+", "not base64!", "eyJhIjoxfR")) {
+            val outcome = signedText(AppKey.Purpose.CHECK_IN, bad)
+            assertEquals(bad, AppKey.NOT_A_DOCUMENT, (outcome as KeyOutcome.Trouble).sentence)
+        }
+        assertEquals("no fingerprint asked", asked, titles.size)
     }
 
     /** P172 (core Attendance O31): the check-in's `signed` signed by the key verifies over the contract's input. */
@@ -116,8 +131,11 @@ class AppKeyTest {
             "req-0000000000000001", 0, com.example.erp.core.CueSeen(com.example.erp.core.Cue.BLINK, "cue-1"),
         )
         val signedText = com.example.erp.core.Attendance.signed("a@example.com", fields)!!
-        val signature = (signed(AppKey.Purpose.CHECK_IN, signedText.toByteArray(Charsets.US_ASCII)) as KeyOutcome.Done).value
-        assertTrue(verify(pair, com.example.erp.core.Attendance.signatureInput(signedText), signature))
+        val signature = (signedText(AppKey.Purpose.CHECK_IN, signedText) as KeyOutcome.Done).value
+        val json = java.util.Base64.getUrlDecoder().decode(signedText)
+        assertTrue("CI-2: over the prefix and the decoded JSON bytes", verify(pair, "unformat-check-in-v1\n".toByteArray() + json, signature))
+        assertTrue(verify(pair, com.example.erp.core.Attendance.signatureInput(signedText)!!, signature))
+        assertFalse("never over the ASCII of `signed`", verify(pair, ("unformat-check-in-v1\n" + signedText).toByteArray(Charsets.US_ASCII), signature))
     }
 
     /** Second review, S3: the sign-in key never signs bytes the caller chose freely, so never a sign-in's bytes. */
@@ -132,6 +150,7 @@ class AppKeyTest {
             val signature = (signed(purpose, shaped) as KeyOutcome.Done).value
             assertTrue(purpose.name, verify(pair, purpose.prefix.toByteArray() + shaped, signature))
             assertFalse("never the payload alone", verify(pair, shaped, signature))
+            assertFalse("CI-2: never the ASCII of `signed`", verify(pair, (purpose.prefix + WebAuthn.b64url(shaped)).toByteArray(Charsets.US_ASCII), signature))
         }
     }
 

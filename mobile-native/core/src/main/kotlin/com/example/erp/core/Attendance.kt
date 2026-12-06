@@ -76,8 +76,10 @@ import java.util.Locale
  * |     |                                          | a second face, or the face gone for more than 5 frames, starts again; |
  * |     |                                          | an unfinished step gives no photo and no send                         |
  * | O31 | `signed` and the signature input         | base64url (no padding) of the UTF-8 JSON of the listed fields, each   |
- * |     |                                          | as in `payload` (an absent one left out); the key signs               |
- * |     |                                          | `unformat-check-in-v1\n` + the ASCII of `signed`                      |
+ * |     |                                          | as in `payload` (an absent one left out; CI-7, round 8: also          |
+ * |     |                                          | `mock_location`, `gps_captured_at`, `clock_offset_s`); the key signs  |
+ * |     |                                          | `unformat-check-in-v1\n` + the JSON bytes `signed` decodes to (CI-2,  |
+ * |     |                                          | sir 6 Dec), never the ASCII of `signed`                               |
  * | O32 | `photo_sha256`                           | SHA-256, hex, of the photo's bytes exactly as sent (the data URL's    |
  * |     |                                          | base64 decoded); a photo that is no base64 data URL: nothing signed   |
  * | O33 | offline (no signal at the photo)         | no `cue_id`, the app's own random step, `offline`, the phone's time;  |
@@ -980,7 +982,9 @@ object Attendance {
         "employee_inactive" -> AttendanceRefusal("This worker is no longer active. A worker who comes back is set up again by HR.", After.REFRESH)
         // P172 (O34): the key phone, its signature and the step. Nothing was recorded; a new tap asks a new step.
         "phone_only" -> AttendanceRefusal("Check in only from the phone that holds your sign-in key. Nothing was recorded.", After.BACK)
-        "signature_needed", "signature_invalid" -> AttendanceRefusal("The server did not accept this phone's signature. Nothing was recorded. Try again; if it happens again, tell your admin.", After.BACK)
+        // CI-2: also a check-in signed the old way (before the decoded bytes were signed) and tried again: the unanswered
+        // request is let go, so a new check-in (a new step, a new signature) is the next tap.
+        "signature_needed", "signature_invalid" -> AttendanceRefusal("The server did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.", After.BACK)
         "signature_mismatch" -> AttendanceRefusal("What was signed is not what reached the server. Nothing was recorded. Check in again.", After.BACK)
         "key_check_unavailable" -> AttendanceRefusal("The server could not check your sign-in key just now. Nothing was recorded. Try again in a moment.", After.BACK)
         "cue_invalid" -> AttendanceRefusal("The step was not accepted. Nothing was recorded. Check in again: you get a new step.", After.BACK)
@@ -1030,13 +1034,16 @@ object Attendance {
     const val CHECK_IN_CUE = API + "check_in_cue"
     const val PASSED = "passed"
 
-    /** O31: what the phone's key signs before `signed` (AppKey's `Purpose.CHECK_IN` adds it; checked in AppKeyTest). */
+    /** O31: what the phone's key signs before the bytes `signed` decodes to (AppKey's `Purpose.CHECK_IN`; checked in AppKeyTest). */
     const val CHECK_IN_PREFIX = "unformat-check-in-v1\n"
 
-    /** O31: the fields in `signed`, in this order, each as sent in `payload`. */
+    /**
+     * O31: the fields in `signed`, in this order, each as sent in `payload`. CI-7 (owner, 6 Dec; round 8): also
+     * `mock_location`, `gps_captured_at` and `clock_offset_s`; the server ignores them in `signed` until a later contract.
+     */
     val SIGNED_KEYS = listOf(
         "user", "site", "request_id", "latitude", "longitude", "accuracy_m", "no_location", "offline", "device_captured_at", "photo_sha256",
-        "cue_id", "cue", "cue_result",
+        "cue_id", "cue", "cue_result", "mock_location", "gps_captured_at", "clock_offset_s",
     )
 
     const val NO_STEP = "The server did not give the check-in step. Nothing was sent. Try again."
@@ -1080,8 +1087,21 @@ object Attendance {
         return B64URL.encodeToString(json.toByteArray(Charsets.UTF_8))
     }
 
-    /** O31: the bytes the key signs: the prefix, then the ASCII of [signed]. */
-    fun signatureInput(signed: String): ByteArray = (CHECK_IN_PREFIX + signed).toByteArray(Charsets.US_ASCII)
+    /**
+     * O31, CI-2 (sir, 6 Dec): the bytes the key signs for any signed document: [prefix] (it names the kind), then the
+     * exact UTF-8 JSON bytes that [signed] encodes, decoded back, never the ASCII of [signed] itself. Null when [signed]
+     * is not base64url without padding as [signed] writes it: nothing is signed.
+     */
+    fun signatureInput(signed: String, prefix: String = CHECK_IN_PREFIX): ByteArray? {
+        val json = try {
+            java.util.Base64.getUrlDecoder().decode(signed)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        // Only the one way of writing those bytes (no padding, no stray bits): anything else was not made here.
+        if (B64URL.encodeToString(json) != signed) return null
+        return prefix.toByteArray(Charsets.UTF_8) + json
+    }
 
     /** O31: the payload as sent: [fields] with `signed` and the key's [signature] (DER, base64url without padding). */
     fun signedFields(fields: Map<String, Any?>, signed: String, signature: ByteArray): Map<String, Any?> =

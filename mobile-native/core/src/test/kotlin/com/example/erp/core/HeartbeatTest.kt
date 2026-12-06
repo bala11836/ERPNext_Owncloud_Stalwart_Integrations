@@ -65,8 +65,11 @@ class HeartbeatTest {
 
     @Test
     fun h8OtherTroubleKeepsGoingQuietly() {
-        assertEquals(Beat(false, 15), Heartbeat.after(Reply.NoConnection("no signal"), 15))
-        assertEquals(Beat(false, 15), Heartbeat.after(Reply.Answer(500), 15))
+        // Never reached the server: not counted for the spacing.
+        assertEquals(Beat(false, 15, reached = false), Heartbeat.after(Reply.NoConnection("no signal"), 15))
+        assertEquals(Beat(false, 15, reached = false), Heartbeat.after(Reply.Answer(500), 15))
+        assertEquals(Beat(false, 15, reached = false), Heartbeat.after(Reply.Answer(503), 15))
+        // Reached it: counted.
         assertEquals(Beat(false, 15), Heartbeat.after(Reply.Answer(401), 15))
         assertEquals(Beat(false, 15), Heartbeat.after(Reply.Answer(417, "No.", mapOf("code" to "key_suspended")), 15))
     }

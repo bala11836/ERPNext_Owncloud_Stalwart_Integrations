@@ -71,6 +71,57 @@ class PhoneBeatTest {
         assertEquals(1, sent.size)
     }
 
+    /** Finding 1: on a slow network a second loop waits for the send on its way; never a second one beside it. */
+    @Test
+    fun aSendOnItsWayIsNeverDoubled() {
+        val answer = java.util.concurrent.CountDownLatch(1)
+        val slow = PhoneBeat(
+            { method, args, _ ->
+                sent += method to args
+                arrived.release()
+                answer.await(10, TimeUnit.SECONDS)
+                Reply.Answer(200, fields = mapOf("rule_on" to "true", "check_minutes" to "20", "ended" to "0"))
+            },
+            keyPhone = { true }, signedIn = { true }, settings = { settings },
+        )
+        try {
+            slow.run()
+            assertTrue(arrived.tryAcquire(10, TimeUnit.SECONDS))
+            assertEquals("a direct beat while one is on its way sends nothing", 0, slow.beat())
+            slow.run()
+            slow.run()
+            Thread.sleep(400)
+            answer.countDown()
+            Thread.sleep(600)
+            assertEquals(1, sent.size)
+        } finally {
+            answer.countDown()
+            slow.follow(Door.Out())
+        }
+    }
+
+    /** Finding 2: a send that never reached the server keeps its retry, but a resume may send at once. */
+    @Test
+    fun aSendThatNeverArrivedDoesNotCountForTheSpacing() {
+        answers += Reply.NoConnection("no signal")
+        assertEquals("tried again after the setting's minutes", 15, beat.beat())
+        arrived.drainPermits()
+        beat.run()
+        assertTrue(arrived.tryAcquire(10, TimeUnit.SECONDS))
+        assertEquals(2, sent.size)
+    }
+
+    /** Finding 4: another person signed in is never held back by the last person's heartbeat. */
+    @Test
+    fun anotherPersonSendsAtOnce() {
+        beat.follow(signedIn("someone@example.com"))
+        assertTrue(arrived.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(200) // the answer is read after the pretend server let the test go on
+        beat.follow(signedIn("another@example.com"))
+        assertTrue(arrived.tryAcquire(10, TimeUnit.SECONDS))
+        assertEquals(2, sent.size)
+    }
+
     @Test
     fun twoRunsSendOncePerInterval() {
         beat.run()

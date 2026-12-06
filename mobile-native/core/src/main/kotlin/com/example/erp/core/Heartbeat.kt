@@ -15,7 +15,9 @@ package com.example.erp.core
  * |    | phone, or nobody is signed in and unlocked                |                                                              |
  * | H2 | the rule on, the key phone, signed in and unlocked        | sent with no fields at all (no `network`, no `request_id`    |
  * |    |                                                           | argument; the connection's X-Request-ID tracking header is  |
- * |    |                                                           | still sent); at most one a minute from the app's loop        |
+ * |    |                                                           | still sent); at most one a minute from the app's loop, a    |
+ * |    |                                                           | send that reached the server counting; one at a time (a     |
+ * |    |                                                           | send still on its way is waited for, never doubled)         |
  * | H3 | answered, `check_minutes` 15 to 30                        | the next one after that many minutes                         |
  * | H4 | answered without `check_minutes`, or one that is not a    | the next one after the setting's minutes                     |
  * |    | whole number from 15 to 30                                |                                                              |
@@ -24,12 +26,17 @@ package com.example.erp.core
  * | H6 | answered `rule_on` false (the admin switched it off)      | none again until the next start answer                       |
  * | H7 | answered `ended` above 0                                  | one quiet line for the sessions screen; 0, missing or not a  |
  * |    |                                                           | number: no line                                              |
- * | H8 | no connection, another refusal, a server failure, signed | nothing said; tried again after the setting's minutes        |
- * |    | out                                                       |                                                              |
+ * | H8 | no connection or a server failure (5xx): it never reached | nothing said; tried again after the setting's minutes, and  |
+ * |    | the server                                                | not counted for the minute's spacing (a resume may send at  |
+ * |    |                                                           | once). Another refusal or signed out reached it: counted,   |
+ * |    |                                                           | tried again after the setting's minutes                     |
  */
 
-/** What one heartbeat leaves behind: [stop] none until the next start answer; else the next after [minutes]. */
-data class Beat(val stop: Boolean, val minutes: Int, val ended: Int = 0)
+/**
+ * What one heartbeat leaves behind: [stop] none until the next start answer; else the next after [minutes]. [reached]:
+ * the server answered it (H8: no connection or a 5xx did not).
+ */
+data class Beat(val stop: Boolean, val minutes: Int, val ended: Int = 0, val reached: Boolean = true)
 
 object Heartbeat {
     const val CALL = "erpnext_drive_integrations.custom_hr.api.phone_heartbeat"
@@ -50,7 +57,8 @@ object Heartbeat {
 
     /** H3 to H8: [reply] read; [settingMinutes] is `same_network_check_minutes`. */
     fun after(reply: Reply, settingMinutes: Int): Beat {
-        val answer = reply as? Reply.Answer ?: return Beat(false, settingMinutes)
+        val answer = reply as? Reply.Answer ?: return Beat(false, settingMinutes, reached = false)
+        if (answer.status >= 500) return Beat(false, settingMinutes, reached = false)
         if (answer.status !in 200..299) return Beat(answer.fields["code"] in STOP_CODES, settingMinutes)
         val minutes = whole(answer.fields["check_minutes"])?.takeIf { it in AppSettings.SAME_NETWORK_CHECK_MINUTES.min..AppSettings.SAME_NETWORK_CHECK_MINUTES.max } ?: settingMinutes
         val ruleOff = answer.fields["rule_on"]?.trim()?.lowercase() in setOf("false", "0")

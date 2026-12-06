@@ -6,6 +6,7 @@ import com.example.erp.core.Door
 import com.example.erp.core.Heartbeat
 import com.example.erp.core.Transport
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -54,19 +55,34 @@ class PhoneBeat(
     @Volatile
     private var nextAt = 0L
 
-    /** One heartbeat when one is due: the minutes until the next, or null: none until the next start answer or [run]. */
+    /** A heartbeat is on its way (the call blocks; cancelling a loop does not stop it): never a second beside it. */
+    private val inFlight = AtomicBoolean(false)
+
+    /**
+     * One heartbeat when one is due: the minutes until the next; 0 when another is still on its way (look again once
+     * it is answered); null: none until the next start answer or [run]. Not synchronized: [follow] runs on the main
+     * thread and must never wait for a slow network.
+     */
     fun beat(): Int? {
         val now = settings()
         if (stopped || !Heartbeat.sends(now.sameNetworkRule, keyPhone(), signedIn())) return null
-        val beat = Heartbeat.after(transport.call(Heartbeat.CALL, Heartbeat.ARGS, UUID.randomUUID().toString()), now.sameNetworkCheckMinutes)
+        if (!inFlight.compareAndSet(false, true)) return 0
+        val beat = try {
+            Heartbeat.after(transport.call(Heartbeat.CALL, Heartbeat.ARGS, UUID.randomUUID().toString()), now.sameNetworkCheckMinutes)
+        } finally {
+            inFlight.set(false)
+        }
         ended += beat.ended
         if (beat.stop) {
             stopped = true
             return null
         }
-        val at = clock()
-        lastSent = at
-        nextAt = at + beat.minutes * minuteMs
+        // H8: a send that never reached the server does not count for the spacing: a resume may send at once.
+        if (beat.reached) {
+            val at = clock()
+            lastSent = at
+            nextAt = at + beat.minutes * minuteMs
+        }
         return beat.minutes
     }
 
@@ -80,6 +96,7 @@ class PhoneBeat(
         loop?.cancel()
         loop = PROCESS.launch {
             while (true) {
+                while (inFlight.get()) delay(IN_FLIGHT_LOOK_MS)
                 val last = lastSent
                 val wait = if (last != null && !stopped && clock() - last < SPACING_MS) nextAt - clock() else (beat() ?: break) * minuteMs
                 delay(wait.coerceAtLeast(0))
@@ -102,7 +119,10 @@ class PhoneBeat(
             lastSent = null
             ended = 0
         } else if (door is Door.In && door !== seen) {
-            if (door.person.user != person) ended = 0
+            if (door.person.user != person) {
+                ended = 0
+                lastSent = null
+            }
             person = door.person.user
             seen = door
             stopped = false
@@ -115,6 +135,9 @@ class PhoneBeat(
 
         /** At most one heartbeat a minute from [run] (H2). */
         const val SPACING_MS = 60_000L
+
+        /** How often a loop looks whether a heartbeat on its way was answered. */
+        private const val IN_FLIGHT_LOOK_MS = 250L
 
         @Volatile
         private var one: PhoneBeat? = null

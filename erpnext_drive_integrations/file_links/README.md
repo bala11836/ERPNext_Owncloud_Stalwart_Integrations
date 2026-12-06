@@ -131,6 +131,11 @@ Fixed in code: the secret's length (256 bits), the code's length (6 digits), the
 characters), the memory a file may use on its way through (8 MB; above that a temporary file, deleted when the
 answer is sent).
 
+On a test copy (`cloud_test_copy`) all mail is muted. The one-time code's mail alone goes out there, through the
+test account of the onboarding forms (`cloud_test_form_smtp`), marked "[TEST]", and only to the addresses listed in
+the site setting `cloud_test_mail_to` (a list; empty by default, so nothing goes out). Another address answers
+`mail_failed`.
+
 ## What is kept, and what is not
 
 - Kept: the link, its proof, the download record. Nothing deletes them (no clean-up job yet: how long network

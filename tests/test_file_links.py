@@ -690,6 +690,34 @@ class Codes(Site):
         self.assertIsNone(base.TABLES[rules.DOCTYPE][answer['link']].get('code_digest'))
         self.assertEqual(MAILS, [])
 
+    def test_a_test_copy_mails_the_code_only_to_its_short_list_through_the_test_account(self):
+        import sys
+        import types
+        sent = []
+        respond = types.ModuleType('erpnext_drive_integrations.onboarding.respond')
+        respond.send_test_form_email = lambda smtp, to, subject, html: sent.append((smtp['host'], to, subject, html))
+        before = sys.modules.get(respond.__name__)
+        sys.modules[respond.__name__] = respond
+        fake.conf['cloud_test_copy'] = 1
+        try:
+            answer, token = self.link()
+            self.assertEqual(public.send_code(token)['code'], 'mail_failed', 'no test account: nothing goes out')
+            fake.conf['cloud_test_form_smtp'] = {'host': 'smtp.example.com'}
+            self.assertEqual(public.send_code(token)['code'], 'mail_failed', 'not on the short list')
+            fake.conf['cloud_test_mail_to'] = [' ' + RECIPIENT.upper() + ' ']
+            self.assertIs(public.send_code(token)['ok'], True)
+            self.assertEqual((len(sent), sent[0][0], sent[0][1]), (1, 'smtp.example.com', RECIPIENT))
+            self.assertTrue(sent[0][2].startswith('[TEST] ') and 'TEST SYSTEM' in sent[0][3])
+            self.assertTrue(rules.CODE.search(sent[0][3]))
+            self.assertEqual(MAILS, [], 'never through the muted queue')
+        finally:
+            for key in ('cloud_test_copy', 'cloud_test_form_smtp', 'cloud_test_mail_to'):
+                fake.conf.pop(key, None)
+            if before is None:
+                sys.modules.pop(respond.__name__, None)
+            else:
+                sys.modules[respond.__name__] = before
+
     def test_the_tries_setting_is_the_one_that_counts(self):
         set_settings(code_tries=3)
         answer, token = self.link()

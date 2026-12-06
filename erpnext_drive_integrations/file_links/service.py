@@ -335,6 +335,26 @@ def look(token=None):
             'always_latest': bool(doc.always_latest), 'notice': values['notice']}
 
 
+def _mail_code(to, value, minutes):
+    """The one-time code's mail. A test copy mutes all mail; there this one mail goes out through the dedicated
+    test account (`cloud_test_form_smtp`, as the onboarding forms do), marked TEST, and only to an address on the
+    site's short list `cloud_test_mail_to` (owner, 6 December 2026). Any other address fails as `mail_failed`."""
+    subject = 'Your one-time code for a file sent to you'
+    message = (f'<p>Your code is <b>{value}</b>. It is valid for {minutes} minutes and works once.</p>'
+               '<p>If you did not ask for it, ignore this mail: without the link nobody can use it.</p>')
+    if frappe.conf.get('cloud_test_copy') or frappe.conf.get('onboarding_test_copy'):
+        smtp = frappe.conf.get('cloud_test_form_smtp')
+        allowed = {str(address).strip().lower() for address in frappe.conf.get('cloud_test_mail_to') or []}
+        if not smtp or str(to).strip().lower() not in allowed:
+            raise frappe.ValidationError('A test copy mails a code only to an address on its short list.')
+        from erpnext_drive_integrations.onboarding import respond
+        respond.send_test_form_email(smtp, to, '[TEST] ' + subject,
+                                     '<p style="color:#b00020"><b>TEST SYSTEM</b>: this message comes from a test '
+                                     'copy.</p>' + message)
+        return
+    frappe.sendmail(recipients=[to], subject=subject, message=message, delayed=False)
+
+
 def send_code(token=None):
     """Mail a new one-time code to the recipient's address on the link. Only its keyed hash is kept; an earlier
     code stops working."""
@@ -354,10 +374,7 @@ def send_code(token=None):
     value = rules.new_code(secrets.randbelow(1000000))
     minutes = values['code_minutes']
     try:
-        frappe.sendmail(recipients=[doc.recipient_email], subject='Your one-time code for a file sent to you',
-                        message=f'<p>Your code is <b>{value}</b>. It is valid for {minutes} minutes and works '
-                                'once.</p><p>If you did not ask for it, ignore this mail: without the link nobody '
-                                'can use it.</p>', delayed=False)
+        _mail_code(doc.recipient_email, value, minutes)
     except Exception:  # noqa: BLE001 - whatever the mail server said, the visitor is told to try again
         frappe.log_error(title='File links: the one-time code could not be mailed')
         _event(name, rules.REFUSED, 'mail_failed')

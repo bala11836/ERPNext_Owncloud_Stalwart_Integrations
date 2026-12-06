@@ -340,11 +340,14 @@ def http_base(s):
     return f"http://{s['boot']['server']}{'' if port == 80 else ':' + str(port)}{s['boot']['http_path']}"
 
 
-def kernel_args(s, version, messages=False):
+def kernel_args(s, version, messages=False, stick=False):
     """The kernel command line. messages=True is the "show messages" entry: no quiet, systemd's status lines, and
     every log line (the kiosk's own errors too) on the screen; it never opens a login."""
-    args = ['boot=live', f"fetch={http_base(s)}/{version}/filesystem.squashfs", 'components', 'sysrq_always_enabled=0',
-            'nosplash']
+    if stick:   # the USB stick: the system file is on the stick's slot (grub adds live-media), then held in memory
+        args = ['boot=live', 'components', 'toram', 'live-media-path=/live', 'sysrq_always_enabled=0', 'nosplash']
+    else:
+        args = ['boot=live', f"fetch={http_base(s)}/{version}/filesystem.squashfs", 'components',
+                'sysrq_always_enabled=0', 'nosplash']
     if messages:
         args += ['loglevel=6', 'systemd.show_status=1', 'systemd.journald.forward_to_console=1']
     else:

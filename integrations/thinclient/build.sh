@@ -75,6 +75,7 @@ mkdir -p "$dest" "$out/tftp" "$out/server"
 cp "$root"/boot/vmlinuz-* "$dest/vmlinuz"
 cp "$root"/boot/initrd.img-* "$dest/initrd.img"
 cp "$work/packages.txt" "$dest/packages.txt"
+cp "$work/render/stick-cmdline.txt" "$dest/stick-cmdline.txt"
 cp "$work/ipxe/usr/lib/ipxe/undionly.kpxe" "$work/ipxe/usr/lib/ipxe/ipxe.efi" "$out/tftp/"
 cp "$work/render/server/http/$version/boot.ipxe" "$dest/boot.ipxe"
 # Every boot-server file the profile renders (dnsmasq, nginx, units and, with boot.firewall, the firewall script).

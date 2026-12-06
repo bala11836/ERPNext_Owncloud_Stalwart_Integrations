@@ -227,31 +227,16 @@ def settings_from(values):
 # ---------- what the app sends ----------
 EMAIL = re.compile(r'[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})+')
 NAME_MAX = 60
-NAME_SIGNS = " .'-"
-# Marks that belong to a letter in the Indian and other scripts (vowel signs, viramas, nuktas), and the two joiners
-# those scripts use between letters. Without them a name written in Devanagari, Telugu or Tamil was refused
-# (N20 on #225, 5 December 2026).
-NAME_MARKS = ('Mn', 'Mc')
-NAME_JOINERS = '\u200c\u200d'
+# Our internal communication is English only (owner, 6 December 2026): a staff name at sign-up is typed in English
+# letters. This replaces "any script" (N20, 5 December 2026). Names and texts in other scripts are still accepted
+# where they arrive from outside (incoming documents); this rule is only the staff sign-up form.
+NAME = re.compile(r"[A-Za-z][A-Za-z .'-]{0,%d}" % (NAME_MAX - 1))
 
 
 def name_ok(text):
-    """A name in any script: it starts with a letter; then letters, the marks that belong to letters, spaces, dots,
-    apostrophes and hyphens; up to 60 characters. No digits, no symbols, nothing invisible but a script's joiners."""
-    import unicodedata
-    if not text or len(text) > NAME_MAX or not text[0].isalpha():
-        return False
-    before = ''
-    for char in text:
-        if char.isalpha() or char in NAME_SIGNS:
-            pass
-        elif unicodedata.category(char) in NAME_MARKS or char in NAME_JOINERS:
-            if not (before.isalpha() or unicodedata.category(before) in NAME_MARKS or before in NAME_JOINERS):
-                return False   # a mark or a joiner stands on a letter, never on a space or a sign
-        else:
-            return False
-        before = char
-    return text[-1] not in NAME_JOINERS
+    """A staff name in English letters: it starts with a letter; then letters, spaces, dots, apostrophes and
+    hyphens; up to 60 characters. No digits, no symbols, no other script, nothing invisible."""
+    return bool(text) and NAME.fullmatch(text) is not None
 INSTALL_ID = re.compile(r'[A-Za-z0-9_-]{32,128}')
 VERSION = re.compile(r'[A-Za-z0-9._-]{1,20}')
 SIGNUP_ID = re.compile(r'[A-Za-z0-9_-]{48}')
@@ -285,7 +270,7 @@ def same_mobile(a, b):
 
 def name(value, required):
     """A first name (required) or surname (optional; many people use one name, owner 27 November 2026), as on the
-    identity document, in any script: letters with their marks, spaces, dots, apostrophes and hyphens, up to 60."""
+    identity document, in English letters: letters, spaces, dots, apostrophes and hyphens, up to 60."""
     text = ' '.join(value.split()) if isinstance(value, str) else ''
     if not text:
         if required:

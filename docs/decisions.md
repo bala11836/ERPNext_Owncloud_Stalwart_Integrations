@@ -16,7 +16,23 @@ discussion that led to a decision is not repeated here.
 - **Where:** `docs/guides/device-and-presence.md` (guide; no manual step: one more field in an answer);
   `custom_hr/phone_requests.py` (`open_job`, `pending`), the record Phone Approval Request, `custom_hr/API.md`,
   `tests/test_phone_requests.py`. AI-assisted by Claude Code.
-### A name at sign-up may be written in any script (P82, N20 on #225)
+
+### A staff name at sign-up is typed in English letters (P82; replaces "any script")
+
+- **Decision (owner, 6 December 2026):** "our internal communication is English only. yes we accept other scripts
+  from incoming documents". A staff name at sign-up starts with an English letter and may hold English letters,
+  spaces, dots, apostrophes and hyphens, up to 60 characters. Refused `name_invalid`: digits, symbols, accented
+  letters, every other script, every invisible character.
+- **What it replaced:** the entry below ("any script", 5 December 2026), which was a default built for the owner to
+  confirm; the owner did not confirm it.
+- **Not changed:** names and texts in other scripts that arrive from outside (incoming documents, mail, an
+  outsider's name) are accepted as before; this rule is only the staff sign-up form.
+- **Where:** `docs/guides/sign-in.md` (guide; no manual step: a check of what is typed); `phone_app/signup_rules.py`
+  (`name_ok`), `custom_hr/API.md`, `tests/test_phone_signup.py`. AI-assisted by Claude Code.
+
+### A name at sign-up may be written in any script (P82, N20 on #225): REPLACED on 6 December 2026
+
+- **Replaced** by the entry above (English letters only).
 
 - **The developer's point (5 December 2026):** a name typed in an Indian script was refused `name_invalid`, because
   vowel signs are marks, not letters. Many staff write their name that way.

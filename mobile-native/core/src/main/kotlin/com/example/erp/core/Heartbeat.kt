@@ -26,15 +26,15 @@ package com.example.erp.core
  * | H6 | answered `rule_on` false (the admin switched it off)      | none again until the next start answer                       |
  * | H7 | answered `ended` above 0                                  | one quiet line for the sessions screen; 0, missing or not a  |
  * |    |                                                           | number: no line                                              |
- * | H8 | no connection or a server failure (5xx): it never reached | nothing said; tried again after the setting's minutes, and  |
- * |    | the server                                                | not counted for the minute's spacing (a resume may send at  |
+ * | H8 | no connection, or a server failure (5xx: it may have      | nothing said; tried again after the setting's minutes, and  |
+ * |    | reached the server; harmless to repeat)                   | not counted for the minute's spacing (a resume may send at  |
  * |    |                                                           | once). Another refusal or signed out reached it: counted,   |
  * |    |                                                           | tried again after the setting's minutes                     |
  */
 
 /**
  * What one heartbeat leaves behind: [stop] none until the next start answer; else the next after [minutes]. [reached]:
- * the server answered it (H8: no connection or a 5xx did not).
+ * the server answered it (H8: not for no connection, nor for a 5xx, which may have reached it but is harmless to repeat).
  */
 data class Beat(val stop: Boolean, val minutes: Int, val ended: Int = 0, val reached: Boolean = true)
 
@@ -58,6 +58,7 @@ object Heartbeat {
     /** H3 to H8: [reply] read; [settingMinutes] is `same_network_check_minutes`. */
     fun after(reply: Reply, settingMinutes: Int): Beat {
         val answer = reply as? Reply.Answer ?: return Beat(false, settingMinutes, reached = false)
+        // A 5xx may have reached the server; a heartbeat changes nothing, so it is harmless to repeat.
         if (answer.status >= 500) return Beat(false, settingMinutes, reached = false)
         if (answer.status !in 200..299) return Beat(answer.fields["code"] in STOP_CODES, settingMinutes)
         val minutes = whole(answer.fields["check_minutes"])?.takeIf { it in AppSettings.SAME_NETWORK_CHECK_MINUTES.min..AppSettings.SAME_NETWORK_CHECK_MINUTES.max } ?: settingMinutes

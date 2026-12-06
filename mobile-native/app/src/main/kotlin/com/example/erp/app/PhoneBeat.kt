@@ -58,6 +58,10 @@ class PhoneBeat(
     /** A heartbeat is on its way (the call blocks; cancelling a loop does not stop it): never a second beside it. */
     private val inFlight = AtomicBoolean(false)
 
+    /** Changes at sign-out and when another person signs in: an answer for an earlier person is dropped. */
+    @Volatile
+    private var generation = 0
+
     /**
      * One heartbeat when one is due: the minutes until the next; 0 when another is still on its way (look again once
      * it is answered); null: none until the next start answer or [run]. Not synchronized: [follow] runs on the main
@@ -67,23 +71,27 @@ class PhoneBeat(
         val now = settings()
         if (stopped || !Heartbeat.sends(now.sameNetworkRule, keyPhone(), signedIn())) return null
         if (!inFlight.compareAndSet(false, true)) return 0
-        val beat = try {
-            Heartbeat.after(transport.call(Heartbeat.CALL, Heartbeat.ARGS, UUID.randomUUID().toString()), now.sameNetworkCheckMinutes)
+        // The answer is written before the mark is cleared: a loop that waited for it then sees this send, never the one before.
+        try {
+            val sentFor = generation
+            val beat = Heartbeat.after(transport.call(Heartbeat.CALL, Heartbeat.ARGS, UUID.randomUUID().toString()), now.sameNetworkCheckMinutes)
+            // Signed out or another person meanwhile: this answer is the earlier person's and changes nothing now.
+            if (sentFor != generation) return null
+            ended += beat.ended
+            if (beat.stop) {
+                stopped = true
+                return null
+            }
+            // H8: no connection or a 5xx does not count for the spacing: a resume may send at once.
+            if (beat.reached) {
+                val at = clock()
+                lastSent = at
+                nextAt = at + beat.minutes * minuteMs
+            }
+            return beat.minutes
         } finally {
             inFlight.set(false)
         }
-        ended += beat.ended
-        if (beat.stop) {
-            stopped = true
-            return null
-        }
-        // H8: a send that never reached the server does not count for the spacing: a resume may send at once.
-        if (beat.reached) {
-            val at = clock()
-            lastSent = at
-            nextAt = at + beat.minutes * minuteMs
-        }
-        return beat.minutes
     }
 
     /**
@@ -113,6 +121,7 @@ class PhoneBeat(
     fun follow(door: Door) {
         if (door is Door.Out) {
             loop?.cancel()
+            generation++
             seen = null
             person = null
             stopped = false
@@ -120,6 +129,7 @@ class PhoneBeat(
             ended = 0
         } else if (door is Door.In && door !== seen) {
             if (door.person.user != person) {
+                generation++
                 ended = 0
                 lastSent = null
             }

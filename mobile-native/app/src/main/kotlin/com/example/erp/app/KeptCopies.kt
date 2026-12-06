@@ -57,6 +57,8 @@ internal class KeptCopies(
         val made = signIn()
         val name = OfflineCopies.name(who, method, args)
         val live = reader.call(method, args, id)
+        // The server refuses it now (403) or it is no longer there (404): what was kept of it goes (second review of ff253f9a).
+        if (live is Reply.Answer && live.status in GONE) drop(name)
         OfflineCopies.keepable(live)?.let { fields ->
             val at = serverNow()
             batch.stage { keep(name, fields, at, made) }
@@ -67,32 +69,45 @@ internal class KeptCopies(
         shown
     }
 
-    /** OC1, OC9: one copy written, the oldest dropped past the total; a copy too large is not kept, nor its older one. */
-    @Synchronized
-    private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int) {
+    /**
+     * OC1, OC9: one copy written with its list in one write, the oldest dropped past the total; a copy too large is not
+     * kept, nor its older one. Under [LOCK], which every wipe of the copies takes too: a wipe never falls between the
+     * check of the sign-in and the write.
+     */
+    private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {
         // The sign-in changed while the read was on its way: nothing of the earlier one is written (OC7, OC8).
-        if (signIn() != made || !Session.isOpen) return
+        if (signIn() != made || !Session.isOpen) return@synchronized
         val text = JSONObject().put("at", at).put("fields", JSONObject().apply { for ((key, value) in fields) put(key, value ?: JSONObject.NULL) }).toString()
         // Without its list (none yet, or damaged) the copies cannot be counted for the cap: any there go, and the list
         // starts again (fails closed; on the first copy the file is empty anyway).
         val index = index() ?: emptyMap<String, Pair<Long, Int>>().also { wipe(app) }
+        // Once a start: anything in the file outside the list (left by an older write) goes with this write.
+        val strays = if (tidied) emptySet() else safe.names() - index.keys - INDEX - name
         if (!OfflineCopies.fits(text.length)) {
-            safe.remove(name)
-            writeIndex(index - name)
-            return
+            if (safe.put(mapOf(INDEX to indexText(index - name)), strays + name)) tidied = true
+            return@synchronized
         }
-        if (!safe.put(name, text)) return // locked, or the phone could not write it: nothing is believed kept
         val all = index + (name to (at to text.length))
         val gone = OfflineCopies.drop(all, name)
-        gone.forEach(safe::remove)
-        writeIndex(all - gone.toSet())
+        // Locked, or the phone could not write it: nothing is believed kept.
+        if (!safe.put(mapOf(name to text, INDEX to indexText(all - gone.toSet())), strays + gone)) return@synchronized
+        tidied = true
+        // The sign-in ended while it was written (the generation moves before the wipe waits for this lock): it goes.
+        if (signIn() != made) wipe(app)
+    }
+
+    /** A copy the server no longer gives this person goes, with its line in the list. */
+    private fun drop(name: String) {
+        synchronized(LOCK) {
+            val index = index()
+            safe.put(if (index != null && name in index) mapOf(INDEX to indexText(index - name)) else emptyMap(), listOf(name))
+        }
     }
 
     /** The kept copy named [name]; null when there is none, the app is locked, or it is damaged (then it goes). */
-    @Synchronized
-    fun copy(name: String): Copy? {
-        val text = safe.get(name) ?: return null
-        return read(text) ?: null.also { safe.remove(name) }
+    fun copy(name: String): Copy? = synchronized(LOCK) {
+        val text = safe.get(name) ?: return@synchronized null
+        read(text) ?: null.also { safe.remove(name) }
     }
 
     private fun index(): Map<String, Pair<Long, Int>>? {
@@ -105,12 +120,20 @@ internal class KeptCopies(
         }
     }
 
-    private fun writeIndex(index: Map<String, Pair<Long, Int>>) {
-        safe.put(INDEX, JSONObject().apply { for ((key, value) in index) put(key, JSONObject().put("at", value.first).put("size", value.second)) }.toString())
-    }
+    private fun indexText(index: Map<String, Pair<Long, Int>>): String =
+        JSONObject().apply { for ((key, value) in index) put(key, JSONObject().put("at", value.first).put("size", value.second)) }.toString()
+
+    /** Whether the strays outside the list were looked for since the app started. */
+    private var tidied = false
 
     companion object {
         private const val INDEX = "copies-index"
+
+        /** Not this person's any more, or no longer there: a kept copy of it goes. */
+        private val GONE = setOf(403, 404)
+
+        /** Every write and every wipe of the copies, one at a time ([Safe.wipe] takes it too). */
+        internal val LOCK = Any()
 
         /** A kept copy's text read strictly: its time and every field as text or null; anything else is no copy. */
         internal fun read(text: String): Copy? {
@@ -126,7 +149,7 @@ internal class KeptCopies(
         }
 
         /** OC7: every copy goes (also while locked: removing needs no key). [Safe.wipe] does it too. */
-        fun wipe(context: Context) = Safe.clear(context, Safe.COPIES)
+        fun wipe(context: Context) = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
 
         @SuppressLint("StaticFieldLeak") // holds only the application's context
         @Volatile

@@ -237,7 +237,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   team's lists; HR's balances, leave requests, holidays and month; Sessions. Never kept: payslips and pay, photos and
   faces, request states, sign-up and number checks, the other approvals' details, a field named like a token or
   secret. At most 256 KB a copy and 2 MB in all (the oldest go). Wiped at sign-out, another person, the server's
-  ending, a refused account and the key's erase (`Safe.wipe`).
+  ending, a refused account and the key's erase (`Safe.wipe`); every write and wipe of the copies takes one lock, a
+  copy and its list are one write, and a 403 or 404 takes that copy. Once the connection is back, a task page or an
+  Inbox row opened from a copy is read again (Inbox: the live list) before anything can be changed or decided, and
+  the Tasks day comes only from a live read.
 
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own
@@ -772,7 +775,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (778), Android lint with warnings as errors, the app's screen, connection and sign-in tests (938, one of them skipped) and a
+runs the rules module's unit tests (778), Android lint with warnings as errors, the app's screen, connection and sign-in tests (947, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -56,6 +56,26 @@ class OfflineCopiesScreensTest {
     @Volatile
     private var hidden = false
 
+    /** What a task's page offers, as the server says it now (review fix 1: the copy's offer is never used live). */
+    @Volatile
+    private var can = """["start", "wait", "done"]"""
+
+    private val taskReads = java.util.concurrent.atomic.AtomicInteger()
+
+    /** Review fix 4: a day waits for HR's confirmation, and whether this person may confirm it now. */
+    @Volatile
+    private var hrDay = false
+
+    @Volatile
+    private var canConfirm = true
+
+    /** The server's day in its task answers, and the task's due day (review fix 2). */
+    @Volatile
+    private var serverDay = LocalDate.now()
+
+    @Volatile
+    private var due = LocalDate.now()
+
     private val writes = CopyOnWriteArrayList<String>()
     private val today = LocalDate.now()
     private val shift = """[{"name": "DAY", "label": "Day", "start": "00:00", "end": "23:59", "attendance_date": "$today"}]"""
@@ -63,11 +83,11 @@ class OfflineCopiesScreensTest {
     private fun ok(vararg fields: Pair<String, String?>) = Reply.Answer(200, fields = fields.toMap())
 
     private fun task(name: String, title: String) = """
-        {"name": "$name", "title": "$title", "state": "Open", "due_date": "$today", "project": null, "department": "Civil",
+        {"name": "$name", "title": "$title", "state": "Open", "due_date": "$due", "project": null, "department": "Civil",
          "responsible": "$ME", "responsible_name": "Supervisor B", "assigned_by": "$ME", "assigned_by_name": "Supervisor B", "needs_proof": "", "needs_check": false,
          "completed_by": null, "completed_by_name": null, "checked_by": null, "checked_by_name": null, "revision": 3, "kind": "Request",
          "priority": "Medium", "waiting_reason": null, "completion_note": null, "description": null, "proof_file": null,
-         "days_late": 0, "due_soon": true, "waits_for_check": false, "can": ["start", "wait", "done"]"""
+         "days_late": 0, "due_soon": true, "waits_for_check": false, "can": $can"""
 
     private val card = """{"name": "Leave applications waiting", "label": "Leave applications waiting", "type": "Document Type", "function": "Count",
         "currency": "", "money": false, "color": "", "show_percentage_stats": false, "call": "${Cockpit.GET_RESULT}",
@@ -86,13 +106,18 @@ class OfflineCopiesScreensTest {
             "my_attendance" -> ok("value" to """[{"name": "FAE-1", "site": "S1", "shift": "DAY", "attendance_date": "${today.minusDays(1)}", "state": "Approved", "check_in_time": "${today.minusDays(1)} 08:55:00", "check_out_time": "${today.minusDays(1)} 18:02:00"}]""")
             "my_records" -> ok("value" to "[]")
             "team" -> ok("workers" to """[{"employee": "W1", "employee_name": "Kept Worker", "state": "Not recorded", "can_capture": true}]""", "total" to "1", "missing" to "1", "attendance_date" to "$today")
-            "mine" -> ok("ok" to "true", "level" to "supervisor", "today" to "$today", "counts" to "{}",
+            "mine" -> ok("ok" to "true", "level" to "supervisor", "today" to "$serverDay", "counts" to "{}",
                 "groups" to """{"overdue": [], "today": [${task("TASK-2", "Order safety helmets")}}], "this_week": [], "later": [], "to_confirm": []}""", "given_by_me" to "[]")
-            "board" -> ok("ok" to "true", "today" to "$today", "tasks" to "[${task("TASK-2", "Order safety helmets")}}]", "scope" to """{"projects": [], "departments": []}""")
+            "board" -> ok("ok" to "true", "today" to "$serverDay", "tasks" to "[${task("TASK-2", "Order safety helmets")}}]", "scope" to """{"projects": [], "departments": []}""")
             "people" -> ok("ok" to "true", "people" to """[{"user": "$ME", "label": "Supervisor B", "department": "Civil"}]""")
-            "task" -> ok("ok" to "true", "task" to task("TASK-2", "Order safety helmets") + """, "trail_hidden": true, "trail": []}""")
-            "waiting" -> ok("items" to """[{"mark": "${"2".repeat(32)}", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-2", "waiting_since": "2026-12-01 08:00:00", "deadline": null}]""", "count" to "1")
-            "entry" -> ok("name" to "FAE-2", "employee_name" to "Worker Two", "site" to "S1", "attendance_date" to "2026-12-01", "shift" to "DAY",
+            "task" -> taskReads.incrementAndGet().let { _ -> ok("ok" to "true", "task" to task("TASK-2", "Order safety helmets") + """, "trail_hidden": true, "trail": []}""") }
+            "waiting" -> ok("items" to """[{"mark": "${"2".repeat(32)}", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-2", "waiting_since": "2026-12-01 08:00:00", "deadline": null}""" +
+                (if (hrDay) """, {"mark": "${"9".repeat(32)}", "reason": "hr_confirm", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-9", "waiting_since": "2026-12-01 08:00:00", "deadline": null}""" else "") + "]", "count" to "1")
+            "hr_confirmations" -> ok("value" to """[{"name": "FAE-9", "employee": "E9", "employee_name": "PM Nine", "site": "S1", "state": "Submitted", "check_in_time": "2026-12-01 07:00:00",
+                "outside_fence": 1, "checkout_only": false, "can_confirm": $canConfirm, "revision": 2}]""")
+            "entry" -> if (args["name"] == "FAE-9") ok("name" to "FAE-9", "employee_name" to "PM Nine", "site" to "S1", "attendance_date" to "2026-12-01", "shift" to "DAY",
+                "attendance_status" to "Present", "state" to "Submitted", "revision" to "2", "can_review" to "false", "can_verify" to "false", "check_in_time" to "2026-12-01 07:00:00", "outside_fence" to "1")
+            else ok("name" to "FAE-2", "employee_name" to "Worker Two", "site" to "S1", "attendance_date" to "2026-12-01", "shift" to "DAY",
                 "attendance_status" to "Present", "state" to "Submitted", "revision" to "3", "can_review" to "true", "can_verify" to "false", "check_in_time" to "2026-12-01 08:52:00")
             "my_sessions" -> ok("sessions" to """[{"id": "abcdefghijkl", "device": "qr", "started": "2026-12-05T06:10:00Z", "last_used": null}]""", "count" to "1")
             "get_leave_balance_map" -> ok("Casual Leave" to """{"allocated_leaves": 12.0, "balance_leaves": 4.5}""")
@@ -179,6 +204,43 @@ class OfflineCopiesScreensTest {
         assertTrue(writes.isEmpty())
     }
 
+    /** Review fix 1: a task's page opened from the copy is read again before any button works once the list is live. */
+    @Test
+    fun aTaskPageFromTheCopyIsReadAgainWhenTheConnectionReturns() {
+        val tasks = ServerTasks(reader, writer, Tracer())
+        show { ServerTasksScreen(tasks, ME, { _, done -> done(true, null) }, AppSettings.DEFAULTS) {} }
+        tap("Order safety helmets")
+        shown("Start")
+        offline()
+        tap("Order safety helmets")
+        shown("Needs a connection. Nothing can be changed now.")
+        val before = taskReads.get()
+        // Back online, and the task can no longer be started: only the live page may say what is offered.
+        can = "[]"
+        connected = true
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { taskReads.get() > before }
+        compose.waitForIdle()
+        absent(AS_OF_LINE)
+        absent("Needs a connection. Nothing can be changed now.")
+        assertEquals(0, compose.onAllNodes(hasText("Start") and hasClickAction()).fetchSemanticsNodes().size)
+        assertTrue(writes.isEmpty())
+    }
+
+    /** Review fix 2: a copy kept late on day 1 and shown on day 2 never moves the phone's day back: day 1's task is late. */
+    @Test
+    fun aCopyFromYesterdayNeverSetsTheDay() {
+        serverDay = today.minusDays(1)
+        due = today.minusDays(1)
+        val tasks = ServerTasks(reader, writer, Tracer())
+        show { ServerTasksScreen(tasks, ME, { _, done -> done(true, null) }, AppSettings.DEFAULTS) {} }
+        shown("Order safety helmets")
+        offline()
+        shown(AS_OF_LINE)
+        shown("1 day late")
+        absent("Due today")
+    }
+
     @Test
     fun inboxAndAnItemPageAlreadyOpened() {
         val inbox = ServerInbox(reader, writer, Tracer())
@@ -193,6 +255,30 @@ class OfflineCopiesScreensTest {
         shown(NEEDS_CONNECTION_DECIDE)
         absent("I have looked at everything above")
         pastTheHours("Attendance to approve", "No connection, or the server did not answer. Nothing could be read.")
+        assertTrue(writes.isEmpty())
+    }
+
+    /** Review fix 4: a former HR Head with HR's day in the kept list is offered no HR decision until the live list says so. */
+    @Test
+    fun aRowFromTheCopyDecidesNothingUntilTheLiveListSaysSo() {
+        hrDay = true
+        val inbox = ServerInbox(reader, writer, Tracer())
+        show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
+        tap("Check-in to confirm")
+        shown("PM Nine")
+        offline()
+        shown(AS_OF_LINE)
+        tap("Check-in to confirm")
+        shown("PM Nine")
+        shown(NEEDS_CONNECTION_DECIDE)
+        // Back online, and no longer the one who confirms: the live list says so, and the page offers nothing.
+        canConfirm = false
+        connected = true
+        tap("Try again")
+        shown("You cannot decide this one here.")
+        absent(NEEDS_CONNECTION_DECIDE)
+        absent("with your fingerprint")
+        absent("I have looked at everything above")
         assertTrue(writes.isEmpty())
     }
 

@@ -220,7 +220,17 @@ fun TasksScreen(
     val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }
     val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }
 
-    val task = (detail as? Opened.Task)?.task?.takeIf { it.name == openName }
+    // b34 (second review of ff253f9a): a page read without a connection (a kept copy) offers what the copy said. Once
+    // the screen is live again it is not shown (from the first frame) and is read again: no button works before that answer.
+    var wasOnline by remember { mutableStateOf(online) }
+    LaunchedEffect(online) {
+        if (online && !wasOnline) {
+            detail = null
+            detailVersion++
+        }
+        wasOnline = online
+    }
+    val task = (detail as? Opened.Task)?.task?.takeIf { it.name == openName && online == wasOnline }
     LaunchedEffect(openName, detailVersion) {
         val name = openName ?: return@LaunchedEffect
         detail = null
@@ -337,7 +347,7 @@ fun TasksScreen(
         })
         (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> ({
             BackHandler(onBack = toList)
-            when (val opened = detail) {
+            when (val opened = detail.takeIf { online == wasOnline }) {
                 null -> TasksPage {
                     TopBar(onBack = toList)
                     Status(StatusKind.WAIT, "Reading the task.")

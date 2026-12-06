@@ -159,7 +159,8 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         why = failed
         if (read != null) {
             book = read
-            days = ChronoUnit.DAYS.between(LocalDate.now(), read.today)
+            // The server's day only from a live read: a copy's day is the day it was kept (b34, second review of ff253f9a).
+            if (kept.asOf == null) days = ChronoUnit.DAYS.between(LocalDate.now(), read.today)
             asOf = kept.asOf
         }
         online = read != null && kept.asOf == null

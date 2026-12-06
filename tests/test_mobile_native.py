@@ -547,12 +547,18 @@ class MobileNativeTests(unittest.TestCase):
         kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
         # b34: every copy goes through the safe (sealed with the data key), in its own file, never in plain storage.
         self.assertIn('Safe(context, Safe.COPIES)', kept)
-        self.assertIn('safe.put(name, text)', kept)
+        self.assertIn('safe.put(mapOf(name to text, INDEX to', kept)
+        # One lock for every write and every wipe of the copies (second review of ff253f9a), and a refused account
+        # moves the sign-in's number first, so a read still on its way writes nothing after the wipe.
+        self.assertIn('private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {', kept)
+        self.assertIn('fun wipe(context: Context) = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }', kept)
         self.assertNotRegex(kept, r'getSharedPreferences|putString|FileOutputStream|File\(')
         # Wiped with the safe (sign-out, another person, the key's erase) and at every ending of a sign-in.
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
-        self.assertIn('clear(context, COPIES)', safe.split('fun wipe(')[1].split('\n        }')[0])
+        self.assertIn('synchronized(KeptCopies.LOCK) { clear(context, COPIES) }', safe.split('fun wipe(')[1].split('\n        }')[0])
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        refused = account.split('Outcome.NOT_ALLOWED -> {')[1].split('\n            }')[0]
+        self.assertLess(refused.index('synchronized(this) { generation++ }'), refused.index('KeptCopies.wipe(app)'))
         self.assertIn('KeptCopies.wipe(app)', account.split('private fun ended(')[1].split('\n    }')[0])
         self.assertIn('KeptCopies.wipe(app)', account.split('private fun wipe()')[1].split('\n    }')[0])
         # Never payslips or pay, photos, faces, request states, sign-ups or number checks: a fixed list without them,
@@ -844,7 +850,7 @@ class MobileNativeTests(unittest.TestCase):
         # Nothing is sent before the fingerprint matched; the question says what is signed.
         # A PM's check-out confirmed by HR says "check-out" in the question (Q5, #218 c27242c1).
         ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true))'
-        self.assertLess(decide.index('if (busy || pageAsOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
+        self.assertLess(decide.index('if (busy || asOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))

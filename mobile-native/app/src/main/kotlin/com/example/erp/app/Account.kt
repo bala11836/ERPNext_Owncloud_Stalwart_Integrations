@@ -500,7 +500,10 @@ class Account(
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
-                KeptCopies.wipe(app) // b34: an account that may not use the app keeps no copies (OC7)
+                // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
+                // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
+                synchronized(this) { generation++ }
+                KeptCopies.wipe(app)
                 show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).

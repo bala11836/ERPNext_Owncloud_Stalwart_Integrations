@@ -206,6 +206,9 @@ fun ServerInboxScreen(
     // b34: the list on screen came from the copy kept on the phone (no connection): its time.
     var listAsOf by remember { mutableStateOf<Long?>(null) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
+    // b34 (second review of ff253f9a): the open row came from the kept copy: the list's time. Nothing is decided on it
+    // until a live reading of the list gives the row as the server says it now.
+    var openFrom by remember { mutableStateOf<Long?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
     var sending by remember { mutableStateOf(false) }
@@ -241,6 +244,13 @@ fun ServerInboxScreen(
             listAsOf = copied
             // PP2: the list shows at once, in the order last known; `phone_pending` is read beside it (below).
             list = items?.let { Approvals.fromComputer(it, pending.orEmpty()) }
+            // A row opened from the copy: now its live row (its decisions as the server says them now), or it closes.
+            val was = open
+            if (copied == null && openFrom != null && was != null) {
+                open = items?.firstOrNull { it.mark == was.mark }
+                if (open == null) note = "That ${was.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you."
+            }
+            if (copied == null) openFrom = null
         }
         // The bar says the list's number only when all of it was read now (review of e1bcfd5); otherwise none.
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null })
@@ -303,6 +313,7 @@ fun ServerInboxScreen(
             return@LaunchedEffect
         }
         open = found
+        openFrom = null
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
         onJumped()
     }
@@ -318,7 +329,7 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom)
         return
     }
     InboxPage {
@@ -351,7 +362,10 @@ fun ServerInboxScreen(
                             when {
                                 lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
                                 lead == Lead.NUMBER && onNumber != null -> onNumber()
-                                else -> open = row
+                                else -> {
+                                    open = row
+                                    openFrom = listAsOf
+                                }
                             }
                         },
                     )
@@ -381,6 +395,8 @@ private fun ItemView(
     sentVersion: String? = null,
     /** A11 (N26): after `no_check_in`, My attendance; after `away_today` or `key_suspended`, signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
+    /** b34: the row came from the kept copy of the list (its time): nothing is decided; "Try again" reads the list too. */
+    rowAsOf: Long? = null,
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above)
@@ -391,6 +407,9 @@ private fun ItemView(
     var pageLoaded by remember(item.mark) { mutableStateOf(false) }
     // b34: the entry came from the copy kept on the phone: its time, and nothing can be decided from it.
     var pageAsOf by remember(item.mark) { mutableStateOf<Long?>(null) }
+    // b34 (second review of ff253f9a): the sites' names from the copy decide nothing either.
+    var sitesAsOf by remember(item.mark) { mutableStateOf<Long?>(null) }
+    val asOf = listOfNotNull(pageAsOf, sitesAsOf, rowAsOf).minOrNull()
     // A fingerprint question is open ([asking]) or the decision is on its way ([sending], the screen's, so a new
     // alert waits for it): a second tap sends nothing, and Back waits.
     var asking by remember(item.mark) { mutableStateOf(false) }
@@ -419,14 +438,18 @@ private fun ItemView(
             pageAsOf = kept.asOf
             pageLoaded = true
         }
-        LaunchedEffect(item.mark) { sites = OfflineReads.read({ it.isNotEmpty() }) { server.sites() }.value }
+        LaunchedEffect(item.mark, pageVersion) {
+            val kept = OfflineReads.read({ it.isNotEmpty() }) { server.sites() }
+            sites = kept.value
+            sitesAsOf = kept.asOf
+        }
     }
     // "I have looked" belongs to one version of one entry.
     var seen by remember(item.mark, page?.revision, sentVersion) { mutableStateOf(false) }
 
     fun decide(verdict: Verdict) {
         val entry = page ?: return
-        if (busy || pageAsOf != null || !Approvals.decidable(entry)) return
+        if (busy || asOf != null || !Approvals.decidable(entry)) return
         val reasonAsked = rejecting == verdict
         Approvals.remarkProblem(verdict, remark, reasonAsked)?.let { trouble = it; return }
         trouble = null
@@ -501,7 +524,10 @@ private fun ItemView(
                 Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you.")
                 MainButton("Try again", { pageVersion++ })
             }
-            else -> KeptCopy(pageAsOf, { pageVersion++ }) {
+            else -> KeptCopy(asOf, {
+                pageVersion++
+                if (rowAsOf != null) onDecided() // the list read again: the row as the server says it now
+            }) {
                 Text(entry.employeeName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
                 Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 val state = EntryState.of(entry.state)
@@ -520,7 +546,7 @@ private fun ItemView(
                         web?.invoke()
                     }
                     // b34: shown from the kept copy: decisions need a connection; nothing is sent.
-                    pageAsOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_DECIDE)
+                    asOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_DECIDE)
                     // Without the version seen, a decision could land on a newer one: only reading again is offered.
                     !Approvals.decidable(entry) -> {
                         Notice(StatusKind.WARN, Approvals.NO_VERSION)

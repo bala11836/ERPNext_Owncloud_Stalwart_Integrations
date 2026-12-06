@@ -157,6 +157,56 @@ class KeptCopiesTest {
         assertNull(read().asOf)
     }
 
+    /** Second review of ff253f9a: a wipe that comes while a copy is being written waits for it, then takes it. */
+    @Test
+    fun oc7_aWipeDuringAWriteLeavesNothing() {
+        var asked = 0
+        var wiping: Thread? = null
+        // The second question (the write's own check of the sign-in) is where the wipe comes, on another thread.
+        val racing = KeptCopies(app, { who }, {
+            signIn.also { if (++asked == 2) wiping = kotlin.concurrent.thread { KeptCopies.wipe(app) }.also { it.join(1_000) } }
+        }, { hidden }, { clock })
+        runBlocking { OfflineReads.read({ _: Reply -> true }) { racing.around(server).call(Tasks.MINE, emptyMap(), "t") } }
+        wiping!!.join()
+        assertTrue(prefs().all.isEmpty())
+    }
+
+    /** Second review of ff253f9a: the sign-in ends between the write's check and its write: the copy goes after all. */
+    @Test
+    fun oc7_aSignInThatEndsDuringTheWriteLeavesNothing() {
+        var asked = 0
+        val ending = KeptCopies(app, { who }, { if (++asked <= 2) 1 else 2 }, { hidden }, { clock })
+        runBlocking { OfflineReads.read({ _: Reply -> true }) { ending.around(server).call(Tasks.MINE, emptyMap(), "t") } }
+        assertTrue(prefs().all.isEmpty())
+    }
+
+    /** Second review of ff253f9a: refused now (403) or no longer there (404): the kept copy goes, also from the list. */
+    @Test
+    fun oc4_aRefusalOrAMissingAnswerTakesTheKeptCopy() {
+        for (status in listOf(403, 404)) {
+            connected = true
+            mine = Reply.Answer(200, fields = mapOf("ok" to "true"))
+            read()
+            mine = Reply.Answer(status)
+            read()
+            connected = false
+            assertNull("$status", read().asOf)
+        }
+        assertEquals(setOf("copies-index"), prefs().all.keys)
+    }
+
+    /** Second review of ff253f9a: anything in the copies' file outside their list goes at the first write of a start. */
+    @Test
+    fun oc9_aCopyOutsideTheListGoesAtTheFirstWrite() {
+        read() // a copy and its list
+        assertTrue(Safe(app, Safe.COPIES).put("copy-stray", "{}")) // outside the list (an older write cut short)
+        // The app starts again: its first write takes the stray.
+        val again = KeptCopies(app, { who }, { signIn }, { hidden }, { clock })
+        runBlocking { OfflineReads.read({ _: Reply -> true }) { again.around(server).call(Tasks.MINE, mapOf("n" to "2"), "t") } }
+        assertEquals(3, prefs().all.size) // two copies and their list
+        assertFalse(prefs().contains("copy-stray"))
+    }
+
     @Test
     fun oc8_anotherUsersCopyIsNeverShown() {
         read()

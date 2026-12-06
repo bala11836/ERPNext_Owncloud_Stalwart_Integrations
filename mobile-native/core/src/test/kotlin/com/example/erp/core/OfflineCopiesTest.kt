@@ -89,8 +89,9 @@ class OfflineCopiesTest {
 
     @Test
     fun oc7_theCopiesAreWipedWithEverythingElse() {
-        // The rule is the app's: Safe.wipe (sign-out, another person, key erase) empties the copies' file, and every ending
-        // of a sign-in and a refused account do too (KeptCopiesTest, AccountTest). Here: a copy names nobody.
+        // The wipes are the app's and are tested there: Safe.wipe and KeptCopies.wipe, also during a write (KeptCopiesTest
+        // oc7_*); the server's ending during a write and a read answered after a refused account (AccountTest oc7_*).
+        // Here: a copy names nobody.
         assertFalse(OfflineCopies.name("ravi@example.com", Tasks.MINE, emptyMap()).contains("ravi"))
         assertFalse(OfflineCopies.name("ravi@example.com", Tasks.TASK, mapOf("name" to "TASK-1")).contains("TASK"))
     }
@@ -138,6 +139,8 @@ class OfflineCopiesTest {
         val (shown, _) = OfflineCopies.answer(Reply.NoConnection("x"), copy, hidden = false)
         val fields = (shown as Reply.Answer).fields
         for (clock in OfflineCopies.CLOCK_FIELDS) assertFalse(clock, clock in fields)
+        // The day it was kept stays in the copy, but never sets the phone's day: the Tasks screen takes its day only
+        // from a live read (OfflineCopiesScreensTest aCopyFromYesterdayNeverSetsTheDay).
         assertEquals("2026-12-05", fields["today"])
         // So a start answer from a copy gives no clock offset.
         assertNull(Attendance.clockOffset(fields, LocalDateTime.of(2026, 12, 6, 12, 0)))

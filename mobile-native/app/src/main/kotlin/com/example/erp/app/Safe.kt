@@ -15,13 +15,27 @@ import com.example.erp.core.Seal
 class Safe(context: Context, file: String = FILE) {
     private val prefs = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE)
 
-    /** False when the app is locked: nothing is written, and never in the clear. */
+    /**
+     * [values] written and [removed] gone in one write, all or none (b34: a kept copy with its list). False when the
+     * app is locked: nothing is written, and never in the clear.
+     */
     @SuppressLint("UseKtx") // the suggested form hides whether the write succeeded
-    fun put(name: String, value: String): Boolean {
-        val sealed = Session.withKey { Seal.seal(it, name, value.toByteArray()) } ?: return false
+    fun put(values: Map<String, String>, removed: Collection<String> = emptyList()): Boolean {
+        val edit = prefs.edit()
+        for ((name, value) in values) {
+            val sealed = Session.withKey { Seal.seal(it, name, value.toByteArray()) } ?: return false
+            edit.putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP))
+        }
+        removed.forEach { edit.remove(it) }
         // False too when the phone could not write it (storage full): the caller must not believe it is kept.
-        return prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).commit()
+        return edit.commit()
     }
+
+    /** One value; false when the app is locked or the phone could not write it. */
+    fun put(name: String, value: String): Boolean = put(mapOf(name to value))
+
+    /** The names stored (b34: to find a kept copy outside the copies' list); works while locked. */
+    fun names(): Set<String> = prefs.all.keys
 
     /** Null when the app is locked, when nothing is stored, or when what is stored was not locked with this key. */
     fun get(name: String): String? {
@@ -41,7 +55,7 @@ class Safe(context: Context, file: String = FILE) {
         /** Works while locked too: emptying needs no key. The kept copies go with it. */
         fun wipe(context: Context) {
             clear(context, FILE)
-            clear(context, COPIES)
+            synchronized(KeptCopies.LOCK) { clear(context, COPIES) } // never between a copy's check and its write
         }
 
         fun clear(context: Context, file: String) = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit(commit = true) { clear() }

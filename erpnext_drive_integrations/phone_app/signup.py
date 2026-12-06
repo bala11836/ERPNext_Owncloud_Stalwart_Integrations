@@ -1181,6 +1181,8 @@ def founding_open(role=FIRST_ADMIN, account=None):
     waiting = _waiting(role)
     if role == FIRST_ADMIN:
         return not _enrolled_accounts() and not waiting
+    if not _enrolled_holders(ADMIN_ROLE):
+        return False   # the order (owner, 6 December 2026): the first admin has a phone key before anyone else
     if role == HR_HEAD:
         return not _enrolled_holders(HR_HEAD_ROLE) and not waiting
     if role == SECOND_ADMIN:

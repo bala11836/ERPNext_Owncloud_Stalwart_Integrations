@@ -1163,6 +1163,16 @@ class FoundingRoles(unittest.TestCase):
         ROLES['ravi@example.com'] = []
         self.addCleanup(lambda: setattr(fake.local, 'request', None))
         fake.local.request = None
+        own_admins = ('test_nobody_before_the_first_admin', 'test_a_second_admin', 'test_no_third_admin',
+                      'test_the_first_admin_function')
+        if not self._testMethodName.startswith(own_admins):
+            self.enrol('admin@example.com')   # the order: the first admin has a phone key before anyone else
+
+    def test_nobody_before_the_first_admin_has_a_key(self):
+        for role, held in (('hr_head', 'HR Manager'), ('second_admin', 'System Manager')):
+            ROLES['ravi@example.com'] = [held]
+            self.assertEqual(code_of(lambda: self.go(role))[0], 'bootstrap_closed', role)
+        self.assertEqual(self.row()['state'], 'Pending identity')
 
     def enrol(self, account, key='k'):
         TABLES['Phone Sign-up Request']['PSU-' + account] = dict(
@@ -1196,7 +1206,7 @@ class FoundingRoles(unittest.TestCase):
         ROLES['ravi@example.com'] = ['HR Manager']
         self.go('hr_head')
         self.assertFalse(signup.founding_open('hr_head'))
-        self.assertTrue(signup.founding_open('second_admin') is False)
+        self.assertTrue(signup.founding_open('second_admin'), 'one admin has a key: a second may come')
         self.row()['state'] = 'Expired'
         self.assertTrue(signup.founding_open('hr_head'))
 

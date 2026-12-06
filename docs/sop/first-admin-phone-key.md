@@ -7,6 +7,7 @@ has nobody who may check their identity. The owner approves those few requests o
 and approved on a key phone.
 
 **The order, and the role each step is for** (`role` in the command):
+The server enforces the first step: no other founding role is approved before the first admin has a phone key.
 1. `first_admin`: the first admin. Open only while nobody has an enrolled phone key.
 2. `hr_head`: the first HR Head. Open only while no person holding the HR Head role has an enrolled key.
 3. `second_admin`: a second admin. Open only while exactly one admin has an enrolled key (so at most two admins come

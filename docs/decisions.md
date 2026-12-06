@@ -13,6 +13,8 @@ discussion that led to a decision is not repeated here.
   allowed only while its own condition holds (no HR Head has a key; exactly one admin has a key; that site has no
   project manager with a key), closes by itself, and is recorded with its role. Order: first admin, then HR Head, then
   second admin and project managers, then everyone else through their project managers.
+  The server enforces the first step: no other founding role before the first admin has a phone key (the HR
+  Head and project manager orders are the SOP's). The person must hold the role; `bootstrap_role` on the request.
 - **Why:** after the first admin nobody could check the second person's identity (a project manager checks, or the
   HR Head when there is none), so the chain could not start.
 - **Where:** `docs/sop/first-admin-phone-key.md`; `erpnext_drive_integrations/phone_app/signup.py`

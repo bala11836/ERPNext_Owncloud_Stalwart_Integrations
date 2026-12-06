@@ -763,6 +763,17 @@
       "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
     },
     {
+      "name": "ZXing core (QR code reader)",
+      "repo": "https://github.com/zxing/zxing",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "mobile-native (sign in on a computer, P82)"
+      ],
+      "status": "adopted",
+      "note": "com.google.zxing:core 3.5.4 (Maven Central, released 11 November 2025; jar SHA-256 71de5d89341b5fcf5dd89da7f44e84d825d0e084cdf3ec77c9abe26b0f0ceb13, SHA-1 as published; OSV and GitHub advisories: none, 5 December 2026): reads the computer's QR code for the own QR route (FIDO hybrid, P82) from the brightness of the app's own CameraX frames, QR codes only (QRCodeReader), no photo taken or saved; the core library only, pure Java, no dependencies (its POM names JUnit for its own tests only), no manifest parts and no permissions; not zxing-android-embedded, ML Kit or Play services' code scanner (MD, 5 December 2026); its tests in the app use ZXing's own encoder; adopted 5 December 2026",
+      "not_watched": "pinned by version and checksum in gradle/verification-metadata.xml; a new version only through a pull request"
+    },
+    {
       "name": "ONNX Runtime for Android",
       "repo": "https://github.com/microsoft/onnxruntime",
       "licence": "MIT",
@@ -1110,6 +1121,17 @@
       ],
       "status": "evaluating",
       "note": "considered for team tasks and set aside for now (owner, 28 November 2026): young (v0.1.38), mostly one developer, built around discussions. Not installed"
+    },
+    {
+      "name": "Chromium (device/fido/cable)",
+      "repo": "https://github.com/chromium/chromium",
+      "licence": "BSD-3-Clause",
+      "used_in": [
+        "P82"
+      ],
+      "status": "borrowed",
+      "not_watched": "test values and message layouts taken for tests; no program code: from its hybrid (caBLE v2) tests and source at commit 5b8c951c (2 Dec 2026), read back in mobile-native core ChromiumVectorsTest; re-read at a change of the FIDO hybrid transport",
+      "credit": "Chromium (FIDO hybrid test vectors)"
     }
   ]
 }

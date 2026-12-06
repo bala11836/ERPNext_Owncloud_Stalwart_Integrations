@@ -1,0 +1,97 @@
+package com.example.erp.app.hybrid
+
+import com.example.erp.core.hybrid.Hybrid
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.Reader
+import com.google.zxing.Result
+import com.google.zxing.qrcode.QRCodeWriter
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.SecureRandom
+import java.security.interfaces.ECPublicKey
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The QR reader's decoding ([readQr], [isSignInCode]) on frames made here with ZXing's own encoder: no camera. A
+ * computer's code reads back exactly and is taken; any other code is read but refused; a damaged or empty frame gives
+ * nothing; a reader that fails inside (a crafted code) gives nothing and takes nothing down. The camera itself
+ * (permission, preview, Back) is only seen on a phone. Robolectric only for the log line.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class QrReaderTest {
+    /** A computer's code as Chrome shows it: CBOR {0: its compressed key, 1: a 16-byte secret}, written as digits. */
+    private fun computersCode(): String {
+        val key = Hybrid.newKeyPair().public as ECPublicKey
+        val secret = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val x = Hybrid.uncompressed(key).copyOfRange(1, 33)
+        val data = byteArrayOf(0xa2.toByte(), 0, 0x58, 33, if (key.w.affineY.testBit(0)) 3 else 2) + x + byteArrayOf(1, 0x50) + secret
+        val tail = intArrayOf(0, 3, 5, 8, 10, 13, 15)
+        return "FIDO:/" + data.toList().chunked(7).joinToString("") { chunk ->
+            val n = ByteBuffer.wrap((chunk + List(8 - chunk.size) { 0.toByte() }).toByteArray()).order(ByteOrder.LITTLE_ENDIAN).long
+            n.toString().padStart(if (chunk.size == 7) 17 else tail[chunk.size], '0')
+        }
+    }
+
+    private val side = 480
+    private val stride = 512 // a camera's rows are often longer than the picture is wide
+
+    /** One frame's brightness plane with [text] as a QR code filling it (black 0, white 255). */
+    private fun frame(text: String): ByteArray {
+        val code = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, side, side)
+        return ByteArray(stride * side) { i -> if (i % stride < side && code[i % stride, i / stride]) 0 else 0xff.toByte() }
+    }
+
+    private fun read(frame: ByteArray) = readQr(frame, stride, side, side)
+
+    @Test
+    fun aComputersCodeReadsBackExactlyAndIsTaken() {
+        val code = computersCode()
+        val read = read(frame(code))
+        assertEquals(code, read)
+        assertTrue(isSignInCode(read!!))
+        Hybrid.parseQr(read) // the session's own parser takes it: a key on the curve and a 16-byte secret
+    }
+
+    @Test
+    fun anyOtherCodeIsReadButRefused() {
+        for (other in listOf("A web address to sign in", "WIFI:S:Site A;T:WPA;P:example;;", "FIDO:", "123456")) {
+            val read = read(frame(other))
+            assertEquals(other, read)
+            assertFalse(other, isSignInCode(read!!))
+        }
+        assertFalse(isSignInCode("A code: FIDO:/0123"))
+        assertFalse(isSignInCode("FIDO:0123"))
+    }
+
+    @Test
+    fun aDamagedOrEmptyFrameGivesNothing() {
+        // A band across the middle third wiped white: more than the code's error correction can mend.
+        val damaged = frame(computersCode()).also { for (y in side / 3 until 2 * side / 3) it.fill(0xff.toByte(), y * stride, y * stride + side) }
+        assertNull(read(damaged))
+        assertNull(read(ByteArray(stride * side) { 0xff.toByte() }))
+        val noise = SecureRandom()
+        assertNull(read(ByteArray(stride * side) { if (noise.nextBoolean()) 0 else 0xff.toByte() }))
+    }
+
+    @Test
+    fun aReaderThatFailsInsideGivesNothingAndNoCrash() {
+        for (fault in listOf(IllegalStateException("crafted"), ArrayIndexOutOfBoundsException(7), IllegalArgumentException("crafted"))) {
+            val failing = object : Reader {
+                override fun decode(image: BinaryBitmap): Result = throw fault
+                override fun decode(image: BinaryBitmap, hints: Map<DecodeHintType, *>?): Result = throw fault
+                override fun reset() = Unit
+            }
+            assertNull(fault.javaClass.simpleName, readQr(frame(computersCode()), stride, side, side, failing))
+        }
+    }
+}

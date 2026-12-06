@@ -27,7 +27,7 @@ object TestParts {
     fun sampleTraces(tracer: Tracer): Trace? = null
 
     @Composable
-    fun Today(open: Set<Lead>, onOpen: (Lead) -> Unit, onAccount: () -> Unit) = Unit
+    fun Today(open: Set<Lead>, onOpen: (Lead) -> Unit, onAccount: () -> Unit, onComputer: (() -> Unit)?, computerNote: String) = Unit
 
     @Composable
     fun Tasks(sign: (String, (Boolean, String?) -> Unit) -> Unit, onCount: (Int) -> Unit, settings: AppSettings) = Unit

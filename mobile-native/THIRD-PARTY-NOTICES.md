@@ -460,6 +460,7 @@ Every module in the release build's runtime classpath, with the licence its POM 
 | com.google.mediapipe:tasks-core | 1.2.3 | The Apache Software License, Version 2.0 |
 | com.google.mediapipe:tasks-vision | 1.2.3 | The Apache Software License, Version 2.0 |
 | com.google.protobuf:protobuf-javalite | 4.28.2 | BSD-3-Clause |
+| com.google.zxing:core | 3.5.4 | The Apache Software License, Version 2.0 |
 | com.microsoft.onnxruntime:onnxruntime-android | 1.32.0 | MIT License |
 | com.squareup.okio:okio-jvm | 3.4.0 | The Apache Software License, Version 2.0 |
 | com.squareup.okio:okio | 3.4.0 | The Apache Software License, Version 2.0 |

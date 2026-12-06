@@ -174,7 +174,7 @@ class CockpitFrameTest {
         }
     }
 
-    private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS) {
+    private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS, signInScope: com.example.erp.core.KeyScope? = AppKey.scope()) {
         forgetServerTasks()
         val attendance = ServerAttendance(reader, none, Tracer())
         val inbox = ServerInbox(reader, none, Tracer())
@@ -186,7 +186,7 @@ class CockpitFrameTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = settings,
                         attendance = attendance, inbox = if (other) otherInbox else inbox, tasks = if (other) otherTasks to "other@example.com" else tasks to ME, screens = screens,
-                        person = if (other) null else "Vasu Dev"),
+                        person = if (other) null else "Vasu Dev", signInScope = signInScope),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed, today = { phoneDay },
                 )
             }
@@ -338,8 +338,9 @@ class CockpitFrameTest {
 
     /**
      * The first row as the owner's picture has it: the site and the date in a small line over the title "Cockpit"; at
-     * the right the QR button (the owner wants it seen, 5 Dec: it says that computer sign-in comes in a later build, and
-     * nothing else happens) and the account button with the real person's letters, which opens More.
+     * the right the QR button (the owner wants it seen, 5 Dec: where the route cannot run, as on this test computer
+     * without Bluetooth advertising, it says why and nothing else happens) and the account button with the real
+     * person's letters, which opens More.
      */
     @Test
     fun theFirstRowIsThePicturesAndTheAccountButtonOpensMore() {
@@ -349,20 +350,77 @@ class CockpitFrameTest {
         shown("Pretend Site")
         shown(unbrokenDate(today))
         absent("Good ")
+        val why = com.example.erp.app.hybrid.HybridRoute.why(org.robolectric.RuntimeEnvironment.getApplication())
+        assertNotNull("the route cannot run on the test computer", why)
         compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
-        // The notice (the delta of 5 Dec): its heading, the owner's sentence, one Close of 48 dp or more.
-        shown(COMPUTER_LATER)
+        // The notice (the delta of 5 Dec): its heading, why the route cannot run here, one Close of 48 dp or more.
+        shown(why!!)
         compose.onNode(hasText(COMPUTER_TITLE) and !hasClickAction()).assertIsDisplayed()
         val close = compose.onNode(hasText("Close") and hasClickAction()).fetchSemanticsNode().boundsInRoot
         assertTrue("$close", close.height >= 48 * compose.density.density - 1)
         place(Place.COCKPIT).assertIsSelected()
         tap("Close")
-        absent(COMPUTER_LATER)
+        absent(why)
         // The letters are a picture of the name: the name itself is what is read out.
         absent("Not yet")
         absent("VD")
         compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
         place(Place.MORE).assertIsSelected()
+    }
+
+    /**
+     * The route offered in the frame (review of e51b107f): a build with a sign-in host, on a phone whose Bluetooth can
+     * send adverts (through the shadows): More lists "Sign in on a computer", and Cockpit's QR button opens that screen
+     * over Cockpit, with no notice. Nothing is scanned: the camera is never started here.
+     */
+    @Test
+    fun withBluetoothAdvertisingMoreListsTheRouteAndTheQrButtonOpensIt() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(app.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH_LE, true)
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter).setEnabled(true)
+        val scope = com.example.erp.core.KeyScope.of("login.example.org")
+        assertEquals(null, com.example.erp.app.hybrid.HybridRoute.why(app, scope))
+        show(signInScope = scope)
+        waitFor("Crew Attendance")
+        compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
+        place(Place.MORE).assertIsSelected()
+        reach(compose.onNode(hasText(Tool.COMPUTER.title) and hasClickAction())).assertIsDisplayed()
+        place(Place.COCKPIT).performClick()
+        waitFor("Crew Attendance")
+        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        // The route's own screen: its steps and its Scan button (the steps also name the button).
+        reach(compose.onNode(hasText(com.example.erp.app.hybrid.ComputerWords.SCAN) and hasClickAction())).assertIsDisplayed()
+        reach(compose.onNodeWithText(com.example.erp.app.hybrid.ComputerWords.STEPS)).assertIsDisplayed()
+        place(Place.COCKPIT).assertIsSelected()
+        absent(COMPUTER_LATER)
+        absent(com.example.erp.app.hybrid.ComputerWords.TABLET)
+    }
+
+    /**
+     * Cleanup 2.74: the QR button opens "Sign in on a computer" where the route is offered, and shows no notice; where it
+     * cannot run it shows only why not (here a tablet's sentence), with Close, and opens nothing.
+     */
+    @Test
+    fun theQrButtonOpensTheRouteWhereItIsOfferedAndSaysWhyNotElsewhere() {
+        var opened = 0
+        var offered by mutableStateOf(true)
+        val tablet = com.example.erp.app.hybrid.ComputerWords.TABLET
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                TodayScreen("Site A", TodayFacts(), LocalDateTime.now(), onOpen = {}, onRefresh = {}, onComputer = if (offered) ({ opened++ }) else null, computerNote = tablet)
+            }
+        }
+        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        assertEquals(1, opened)
+        absent(tablet)
+        absent(COMPUTER_LATER)
+        compose.runOnUiThread { offered = false }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        shown(tablet)
+        assertEquals("nothing opened", 1, opened)
+        tap("Close")
+        absent(tablet)
     }
 
     /** S5: at double font size on a 360 and a 320 dp phone the date is whole (never cut, on one line; on its own line when the site would be squeezed out) and the site is still there. */

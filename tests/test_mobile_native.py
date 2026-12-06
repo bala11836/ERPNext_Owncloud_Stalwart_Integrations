@@ -85,7 +85,7 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
-        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA'])
+        self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE'])
         # No file is shared with another app (photos stay in memory): the one provider named is a library's, removed.
         self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer'])
         self.assertEqual(manifest.count('<provider'), 1)
@@ -141,7 +141,7 @@ class MobileNativeTests(unittest.TestCase):
         tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
@@ -155,7 +155,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups; the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'LICENCES': 'APP',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -717,19 +717,20 @@ class MobileNativeTests(unittest.TestCase):
         # Both are the frame's own readings (one reading, one number), and only for a person who has the place.
         self.assertIn('state.attendance != null -> ServerCockpitScreen(\n                        state.attendance, onOpen = onLead, open = leads, figures = state.cockpit,\n'
                       '                        inbox = inboxRead.takeIf { state.inbox != null && inboxShown }, tasks = tasksRead.takeIf { state.tasks != null && tasksShown }?.let { it to settings.tasksCount },\n'
-                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n                    )', frame)
-        # The QR button is drawn in every build (the owner, 5 Dec) and, until its route exists, says one fixed sentence and
-        # nothing else (cleanup row 2.15): no navigation, no call, no made-up page.
-        self.assertNotIn('onComputer', frame)
-        self.assertNotIn('onComputer', screen)
+                      '                        onReload = { inboxRead = Reading(); tasksRead = Reading(); reload++ }, person = state.person, onAccount = toMore,\n'
+                      '                        onComputer = toComputer, computerNote = computerNote,\n                    )', frame)
+        # The QR button is drawn in every build (the owner, 5 Dec). It opens "Sign in on a computer" only where the route
+        # is offered (the tool is listed); elsewhere it says one fixed sentence, why not, and nothing else (cleanup 2.74).
+        self.assertIn('val toComputer = if (Tool.COMPUTER in tools) ({ open(Tool.COMPUTER) }) else null', frame)
+        self.assertIn('val computerNote = computerWhy ?: COMPUTER_LATER', frame)
         self.assertIn('const val COMPUTER_LATER = "Sign in on a computer comes in a later build."', screen)
         self.assertIn('const val COMPUTER_TITLE = "Computer sign-in"', screen)
-        self.assertIn('Surface({ computer = true }, round.semantics { contentDescription = COMPUTER_TITLE }', screen)
-        # The notice (the delta of 5 Dec): the heading, the sentence and one Close; it leads nowhere.
-        self.assertIn('if (computer) ComputerNotice { computer = false }', screen)
+        self.assertIn('Surface({ if (onComputer != null) onComputer() else computer = true }, round.semantics { contentDescription = COMPUTER_TITLE }', screen)
+        # The notice (the delta of 5 Dec): the heading, why not (the note) and one Close; it leads nowhere.
+        self.assertIn('if (computer) ComputerNotice(note) { computer = false }', screen)
         notice = screen.split('private fun ComputerNotice(')[1].split('\n}\n')[0]
         self.assertIn('Text(COMPUTER_TITLE, Modifier.semantics { heading() }', notice)
-        self.assertIn('Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)', notice)
+        self.assertIn('Text(note, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)', notice)
         self.assertIn('CapsuleButton("Close", onClose,', notice)
         self.assertNotRegex(notice, r'onOpen|goTo|openWeb|Lead\.')
         # The letters on the account button are the name the server gave at sign-in, never the user ID.
@@ -757,8 +758,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(screen.replace('"Sign in on a computer comes in a later build."', ''), r'"[^"]*\bSign\b[^"]*"')
         # Tasks on Cockpit: counts by kind, never a task's own words.
         self.assertNotRegex(rules.split('data class TasksDay(')[1].split(')')[0], r'String')
-        self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore)', frame)
-        self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount) }', preview)
+        self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore, onComputer = toComputer, computerNote = computerNote)', frame)
+        self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote) }', preview)
         # The green card (the owner, 5 Dec): the design's C1 shape, one summary line of at most two kinds, one pill, chips for the rest.
         # The two kinds are the first and what came back through Inbox, ahead of any other; without a connection then "as last read".
         self.assertIn('val ahead = listOfNotNull(kinds.first(), kinds.firstOrNull { it.rank == 2 && inboxBack > 0 }).distinct()', rules)
@@ -1286,7 +1287,9 @@ class MobileNativeTests(unittest.TestCase):
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
         self.assertIn('const val AAGUID = "3afe8bda-553a-4a9d-bf07-f7a98be90bd6"', core)
         sources = ''.join(p.read_text(encoding='utf-8') for p in NATIVE.rglob('src/main/**/*.kt'))
-        self.assertEqual(len(re.findall(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', sources)), 1)
+        # The own QR route's two standard numbers are not AAGUIDs: Bluetooth's FIDO service and RFC 6455's WebSocket GUID.
+        standard = {'0000fff9-0000-1000-8000-00805f9b34fb', '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'}
+        self.assertEqual(len([u for u in re.findall(r'[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}', sources) if u not in standard]), 1)
         self.assertNotRegex(key, r'\.private\.encoded|getEncoded\(\)|setIsStrongBoxBacked\(false\)')
         # The sign-in host (private erpSignInHost) is checked at build time by the same rule as the relying party.
         gradle = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
@@ -1317,6 +1320,69 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (store.enrolled && !newKey) return', (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8'))
         self.assertIn('const val FLAGS_MADE: Byte = 0x45', core)
         self.assertIn('const val FLAGS_SIGNED: Byte = 0x05', core)
+
+    def test_the_own_qr_route_is_a_separate_part_with_the_standards_relay_only(self):
+        # P82, owner 26 Nov 2026: a separate, removable part; Google's public relay number 0; Bluetooth nearness kept;
+        # no hand-written crypto where the platform has it; nothing logged that holds a key, a site or a name.
+        hybrid = KOTLIN / 'hybrid'
+        core = NATIVE / 'core/src/main/kotlin/com/example/erp/core/hybrid'
+        app = {p.name: p.read_text(encoding='utf-8') for p in hybrid.glob('*.kt')}
+        rules = {p.name: p.read_text(encoding='utf-8') for p in core.glob('*.kt')}
+        self.assertEqual(sorted(app), ['ComputerSignInScreen.kt', 'HybridRun.kt', 'QrReader.kt', 'RelaySocket.kt'])
+        self.assertEqual(sorted(rules), ['Hybrid.kt', 'Session.kt'])
+        # The network is opened in the relay's file only, and only to the standard's relay.
+        self.assertEqual(sorted(n for n, t in app.items() if re.search(r'openConnection|HttpURLConnection\(|java\.net\.Socket|Socket\(|OkHttp', t)), ['HybridRun.kt', 'RelaySocket.kt'])
+        # HybridRun only makes the unconnected socket it can close from outside (Back, the time limits); RelaySocket connects it.
+        self.assertNotRegex(app['HybridRun.kt'], r'InetSocketAddress|\.connect\(|openConnection')
+        self.assertIn('const val RELAY = 0', rules['Hybrid.kt'])
+        self.assertIn('const val RELAY_HOST = "cable.ua5v.com"', rules['Hybrid.kt'])
+        self.assertIn('InetSocketAddress(Hybrid.RELAY_HOST, 443)', app['RelaySocket.kt'])
+        self.assertIn('HttpsURLConnection.getDefaultHostnameVerifier().verify(Hybrid.RELAY_HOST, tls.session)', app['RelaySocket.kt'])
+        # The platform's crypto: no library, no own cipher.
+        for name, text in rules.items():
+            self.assertNotRegex(text, r'import (org\.bouncycastle|com\.google\.crypto|org\.conscrypt)', name)
+        self.assertIn('KeyAgreement.getInstance("ECDH")', rules['Hybrid.kt'])
+        self.assertIn('Cipher.getInstance("AES/GCM/NoPadding")', rules['Hybrid.kt'])
+        # The nearness check: the channel's psk comes from the advert; the browser's origin check: only its hash is used.
+        self.assertIn('Hybrid.psk(qr.secret, plaintext)', rules['Session.kt'])
+        self.assertIn('noise = Noise(qr.peerKey, Hybrid.psk(qr.secret, plaintext))', rules['Session.kt'])
+        self.assertEqual(rules['Session.kt'].count('Noise('), 1, 'the one handshake is keyed by the advert; no other way in')
+        # The route never sees the server's answer: it never confirms a key (key review, 2 Dec).
+        self.assertNotIn('confirmed(', app['HybridRun.kt'])
+        self.assertIn('CreateRequest.fromHybrid(scope', app['HybridRun.kt'])
+        self.assertIn('GetRequest.fromHybrid(scope', app['HybridRun.kt'])
+        self.assertIn('if (rpId != scope.rpId)', rules['Session.kt'])
+        # The log gets the session's notes (types and numbers) and exception class names only.
+        logged = re.findall(r'Log\.\w\(TAG, (.*)\)', app['HybridRun.kt'])
+        self.assertTrue(logged)
+        for line in logged:
+            self.assertNotRegex(line, r'rpId|userHandle|e\.message|\$e|qr|text', line)
+        # One switch; the reader is ZXing core on our own CameraX (MD, 5 Dec 2026): QR codes only, no photo taken or
+        # saved; no other barcode library (not the trial's Play services scanner, not ML Kit, not zxing-android-embedded).
+        self.assertIn('const val ON = true', app['HybridRun.kt'])
+        self.assertIn('val reader: QrReader? = { onRead -> QrScanner(onRead) }', app['HybridRun.kt'])
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('implementation("com.google.zxing:core:3.5.4")', build)
+        for other in ('code-scanner', 'mlkit', 'zxing-android-embedded', 'journeyapps', 'play-services-vision'):
+            self.assertNotIn(other, build)
+        reader = app['QrReader.kt']
+        self.assertIn('reader: Reader = QRCodeReader()', reader)
+        self.assertIn('} catch (e: RuntimeException) {', reader)
+        self.assertNotIn('unbindAll', reader)
+        self.assertNotIn('MultiFormatReader', reader)
+        for photo in ('ImageCapture', 'takePicture', 'MediaStore', 'FileOutputStream', 'compress('):
+            self.assertNotIn(photo, reader)
+        self.assertIn('alive.compareAndSet(true, false) -> onRead(text)', reader)
+        self.assertIn('!isSignInCode(text) -> if (alive.get()) refusedCode = true', reader)
+        # A computer's sign-in counts even (sir's P173, AppKey PK34); a tablet is refused (K15c, not answered by the owner).
+        self.assertIn('key.getAssertion(request, ask, AppKey.SIGN_ON_COMPUTER, AppKey.Route.COMPUTER, done)', app['HybridRun.kt'])
+        self.assertIn('context.resources.configuration.smallestScreenWidthDp >= 600 -> ComputerWords.TABLET', app['HybridRun.kt'])
+        frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
+        self.assertIn('(it != Tool.COMPUTER || computerWhy == null)', frame)
+        # Nothing else in the app uses the route's insides.
+        for path in KOTLIN.rglob('*.kt'):
+            if path.parent.name != 'hybrid' and path.name != 'AppFrame.kt':
+                self.assertNotIn('app.hybrid', path.read_text(encoding='utf-8'), path.name)
 
     def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
         camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')

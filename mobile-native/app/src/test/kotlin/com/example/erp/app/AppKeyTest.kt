@@ -648,8 +648,8 @@ private class FlakyPrefs(private val real: SharedPreferences) : SharedPreference
     }
 }
 
-/** A software chip for the computer: the same calls as Android's key store, nothing in hardware. */
-private class SoftChip : KeyChip {
+/** A software chip for the computer: the same calls as Android's key store, nothing in hardware (also the QR route's test). */
+internal class SoftChip : KeyChip {
     val keys = mutableMapOf<String, KeyPair>()
     val challenges = mutableMapOf<String, ByteArray>()
     val destroyed = mutableSetOf<String>()

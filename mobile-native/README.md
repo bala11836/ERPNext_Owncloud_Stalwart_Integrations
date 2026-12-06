@@ -341,9 +341,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   a small muted line (the site and the date) over the title "Cockpit"; at the right, 48 dp round buttons: the
   account button (dark green, the signed-in person's initials from the name the server gave at sign-in, a person
   glyph without one; it opens More, where signing out and This phone are) and, left of it, the QR button for signing
-  in on a computer (the owner wants it seen, 5 December; its route is not in any build yet, so a tap shows a notice
-  and nothing else: a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", the sentence "Sign in on a
-  computer comes in a later build." and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
+  in on a computer (the owner wants it seen, 5 December): where the route is offered it opens "Sign in on a computer";
+  where it cannot run a tap shows only a notice with why (a build without a sign-in host: "Sign in on a computer comes
+  in a later build."; a tablet; a phone without Bluetooth LE advertising): a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", that sentence and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
   size; cleanup row 2.74). The first line is one line: the site is cut with an ellipsis where it must be, the date
   ("5 Dec 2026") never breaks; "Cockpit" is 24 sp; the QR button is 48 dp with a line, the account circle 44 dp in a 48
   dp slot, 8 dp apart; from 1.3 times the phone's font size the line is over the title and the buttons, at the page's
@@ -649,6 +649,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   number on record to call; the page confirms with a reason (5 to 280 characters) and the fingerprint
   (`number_check_in_person`, through the Saver, Try again with the same request ID), each refusal in plain words.
   Everything kept (the start's ID, the live code, the in-person IDs) is in memory and goes at sign-out.
+- **Signing in on a computer, the own QR route (P82; ported from sir's trial `Hybrid.kt`, 2 Dec; switched on 5 Dec):**
+  the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core` `hybrid/` (the QR code, the advert, the
+  Noise KNpsk0 handshake, the encrypted channel, CTAP2 makeCredential and getAssertion, the time limits, one sign-in
+  at a time, each code once; path table H1-H21) and `app` `hybrid/` (the relay's WebSocket over the phone's own TLS,
+  the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The crypto is the
+  platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and tested. The
+  relay is the standard's number 0 (Google's; owner's decision). The code is read by `hybrid/QrReader.kt` (MD, 5 Dec
+  2026): ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no
+  photo taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is
+  left; only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
+  A computer's sign-in is signed with the app's key after the fingerprint, with an even counter (sir's P173, AppKey
+  PK34). One switch (`HybridRoute.ON`); offered (More, and Cockpit's QR button) where `erpSignInHost` is set, on a
+  phone (never a tablet: K15c, refused until the owner says otherwise) that can send Bluetooth LE adverts. Not yet
+  run against a real computer, and whether the test site's sign-in service accepts a computer signed in through the
+  app's key is not known here.
 
 ## Settings
 
@@ -735,7 +750,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (722), Android lint with warnings as errors, the app's screen, connection and sign-in tests (880, one of them skipped) and a
+runs the rules module's unit tests (765), Android lint with warnings as errors, the app's screen, connection and sign-in tests (914, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

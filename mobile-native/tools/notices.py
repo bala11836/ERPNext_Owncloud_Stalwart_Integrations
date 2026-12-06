@@ -240,7 +240,8 @@ def generate(modules, ort, cache=CACHE):
         out += [f'### {f}', '', fence((pathlib.Path(ort) / f).read_text(encoding='utf-8', errors='replace').replace('\r\n', '\n')), '']
     projects = json.loads((ROOT / 'docs' / 'open-source.json').read_text(encoding='utf-8'))['projects']
     models = [p for p in projects if p.get('status') == 'adopted' and any('mobile-native' in u for u in p.get('used_in', []))
-              and p['name'] not in ('OpenCV for Android', 'LiteRT (TensorFlow Lite runtime for Android)', 'ONNX Runtime for Android')]
+              and p['name'] not in ('OpenCV for Android', 'LiteRT (TensorFlow Lite runtime for Android)', 'ONNX Runtime for Android',
+                                     'ZXing core (QR code reader)')]
     out += ['## 5. The face add-on\'s files (field builds only, never in the regular release)', '',
             'From docs/open-source.json. Apache-2.0 texts: section 6. CC BY 4.0: '
             'https://creativecommons.org/licenses/by/4.0/. MIT (the ICT Face Model): its licence follows the list.', '',

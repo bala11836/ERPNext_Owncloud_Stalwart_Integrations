@@ -193,7 +193,8 @@ class ScreensTest {
         // Faces of the team is listed under More for HR and the admin only (walk F1); a test build has neither.
         // Away-day incidents is listed only with the server's answer for HR or a manager (P173); Verify my number and
         // Sign out other devices only signed in (P184, P183).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS) {
+        // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt).
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -708,7 +709,7 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         absent(Tool.FACES.title)
         // Sign out other devices (P183) is listed only while someone is signed in (state.sessions).
         absent(Tool.SESSIONS.title)
@@ -716,6 +717,7 @@ class ScreensTest {
         absent(Tool.PRESENCE.title)
         // Verify my number is not listed without the server's part (state.numberCheck).
         absent(Tool.NUMBER.title)
+        absent(Tool.COMPUTER.title)
     }
 
     @Test
@@ -2130,8 +2132,8 @@ class ScreensTest {
 
     /**
      * The first row as the owner's picture has it: the site and the date over the title "Cockpit", and the round
-     * buttons at the right. The account button opens More. The button for signing in on a computer is drawn in the
-     * stand-in only (no build offers that yet), where its tap says so.
+     * buttons at the right. The account button opens More. The button for signing in on a computer: where the route
+     * cannot run (this test computer has no Bluetooth advertising) its tap says why.
      */
     @Test
     fun theFirstRowIsTheSiteAndDateOverTheTitleWithTheRoundButtons() {
@@ -2141,7 +2143,7 @@ class ScreensTest {
         shown(unbrokenDate(java.time.LocalDate.now()))
         absent("Good ")
         compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
-        shown(COMPUTER_LATER)
+        shown(com.example.erp.app.hybrid.HybridRoute.why(org.robolectric.RuntimeEnvironment.getApplication())!!)
         place(Place.COCKPIT).assertIsSelected()
         compose.onNodeWithContentDescription("Your account, $STAND_IN_PERSON").performClick()
         place(Place.MORE).assertIsSelected()

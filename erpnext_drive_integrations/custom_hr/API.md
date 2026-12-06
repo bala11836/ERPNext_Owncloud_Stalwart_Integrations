@@ -1334,7 +1334,7 @@ worker **and** over the 3,336 synthetic strangers (`strangers.bin` on the phone;
 
 - `phone_state`: `face_part` (true: keep the face part), `wipe` (true: delete the face numbers, waiting photos and
   entries now; the role ended or the phone was removed), `stop_marking_after_days`, `wipe_after_days` (count from the
-  last answer the phone received), `server_now`, `last_contact`, and since P158 `server_now_utc`, `time_zone` and
+  last answer the phone received; despite its name the phone then **hides and locks**, it does not wipe: no wipe for days alone (owner, 6 December 2026, after the MD's N31(b)): the phone hides and locks the face numbers and waiting photos until it is in contact again; a wipe happens only when the server says `wipe` (the role ended, the phone removed), at sign-out, deactivation or a key erase), `server_now`, `last_contact`, and since P158 `server_now_utc`, `time_zone` and
   `data_epoch`, as `bootstrap` answers them, and since P141 `settings_version` (a different number than the one the
   app holds: read `bootstrap`'s `settings` again).
 - `limits`: `match_line`, `match_margin`, `resembles_floor`, `live_ok`, `live_floor`, `reregistration_attempts`,
@@ -1563,7 +1563,7 @@ open re-registration (`reregistration_by_hand_marks`, and `reregistration_open`)
 ### `face_phone_revoke` (POST)
 
 Takes `name` (the phone record) and `reason` (3 to 300 characters). Who: the HR Head (HR Manager) or the admin
-(System Manager, or Administrator); anyone else is refused (403, `not_allowed`). The phone wipes at its next contact (and after `days_without_contact_wipe` in any case).
+(System Manager, or Administrator); anyone else is refused (403, `not_allowed`). The phone wipes at its next contact. A phone that never makes contact again hides and locks its face data after `days_without_contact_wipe` (no wipe for days alone; owner, 6 December 2026).
 The removal applies to the person and to the phone's attested key: neither registers again until it is lifted.
 
 ### `face_phone_lift` (POST)

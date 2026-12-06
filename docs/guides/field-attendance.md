@@ -234,7 +234,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 | Field Face Settings | `hand_marks_before_reregistration` | 3 | 3 to 5 |
 | Field Face Settings | `hand_mark_review_percent` | 10 | 5 to 15 |
 | Field Face Settings | `days_without_sync_stop` (owner) | 2 | 1 to 3 |
-| Field Face Settings | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above |
+| Field Face Settings | `days_without_contact_wipe` (owner) | 7 | 1 to 30, not fewer than the above; after these days without contact the phone **hides and locks** its face data (no wipe for days alone; owner, 6 December 2026) |
 | Field Face Settings | `attestation_list_max_days` (owner) | 3 | 1 to 14 |
 | Field Face Settings | `identify_per_hour`, `capture_per_hour`, `enrol_per_hour` | 120, 120, 40 | 10 to 600, 10 to 600, 5 to 200 |
 

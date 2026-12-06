@@ -65,7 +65,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   always one line (it shrinks to 15 before it is cut), so the five places and a number fit a small phone at double font
   size (tested). A stated exception to "every text follows the phone's font size": the bar's labels and badge follow
   the phone's font size up to 1.15 only; the owner, 5 December 2026. More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
-  This phone and the app, and Test builds only. Since the delta of 5 December each group is one card of rows (60 dp or
+  This phone and the app, and Test builds only, and a fourth, Admin, for the admin and a project manager (AD0, below). Since the delta of 5 December each group is one card of rows (60 dp or
   more, an inset hairline between them, a 44 dp tile with the row's own icon, the title, our own line of what it is for, a chevron), with
   its heading in words, not capitals; rows grow and the page scrolls at a large font size. The design's "Handover" group
   is not shown: its one row, Delegation, is a stand-in and stays under Test builds only until the server keeps
@@ -109,7 +109,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `SignupCheck`, `app` `SignupChecks.kt`): a `Phone Sign-up Request` in the Inbox opens its own page (`detail`: the
   person's details and photo), with exactly the server's decisions: confirm the identity (the 6-digit code typed from
   the person's phone, the document's type, the phone's fingerprints and faces checked), approve, refuse with a reason,
-  each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID).
+  each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID). **Access
+  requests (AD0 to AD3, the designer's spec of 6 December 2026):** for the admin and a project manager (core
+  `Access.accessRequests`, R16; not the HR Head as such, whose few sign-ups wait in Inbox) More has a fourth group,
+  "Admin", with one row, Access requests, and its count in words from `pending` ("3 waiting"); the admin also sees one
+  recessed note of what is done on a computer. The list (`AccessRequestsScreen.kt`, `pending` read strictly: one
+  damaged item makes it unreadable) is in the design's sections (To approve; Approved, not on their phone yet;
+  Waiting for the identity check; Re-keys), each only when it has a request, each request with its kind, its state in
+  mark and words and "Runs out ..." or "Has run out"; from 840 dp the list is at the left (40%) and the request at the
+  right (60%). The request's page shows the header, who asked, the checks done (who checked the identity, by role, never
+  their user ID; when; the document; "You confirmed this person's identity, so another admin approves." when the
+  reader did; a Replacement; the number verified or not, round 8 `number_verified`; a re-key's reason, face check and
+  confirmer) and the history; a refusal goes through its own sheet with the reason counted as the server counts it
+  (0 / 280). The photo is kept only for the one who checks the identity: never for the admin, even when an answer
+  carries one. No screenshot of these pages in any build. Confirming a re-key (`confirm_rekey`) is not built yet: the
+  page says so.
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
   match. A key is made inside the phone's secure chip (StrongBox where the phone has one) that can be used only
@@ -753,7 +767,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (916, one of them skipped) and a
+runs the rules module's unit tests (773), Android lint with warnings as errors, the app's screen, connection and sign-in tests (931, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

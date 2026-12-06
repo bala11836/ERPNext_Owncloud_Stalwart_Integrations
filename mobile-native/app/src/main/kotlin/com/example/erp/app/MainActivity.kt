@@ -494,6 +494,8 @@ class MainActivity : FragmentActivity() {
                         sessions = if (now is Door.In) serverSessions else null,
                         // P183: `tablet_allow` is the admin's; the start answer has no flag of its own for it, so the admin fact decides (the server refuses anyone else).
                         sessionsAdmin = (now as? Door.In)?.facts?.manager == true,
+                        // AD0: the admin and a project manager decide sign-ups (R16); the server decides each item.
+                        accessRequests = if (Access.accessRequests((now as? Door.In)?.facts)) serverInbox.signups else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),

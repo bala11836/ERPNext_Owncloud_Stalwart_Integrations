@@ -6,19 +6,27 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,11 +36,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.erp.core.CheckLine
+import com.example.erp.core.HrRead
 import com.example.erp.core.Outcome
+import com.example.erp.core.Part
 import com.example.erp.core.Reply
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Saver
@@ -40,9 +57,12 @@ import com.example.erp.core.SignupChecks
 import com.example.erp.core.SignupDecision
 import com.example.erp.core.SignupItem
 import com.example.erp.core.SignupSaid
+import com.example.erp.core.Tone
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
+import com.example.erp.core.Why
+import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -50,12 +70,20 @@ import kotlinx.coroutines.withContext
 
 /**
  * The phone sign-up's requests in a real build, for the project manager and the admin (P82; core `SignupChecks`, path
- * table SC1-SC13): `detail` read as the person (GET), and `confirm_identity`, `approve` and `refuse` through the
- * Saver with one request ID kept in memory for Try again ([InboxIds]).
+ * table SC1-SC18): `pending` and `detail` read as the person (GET), and `confirm_identity`, `approve` and `refuse`
+ * through the Saver with one request ID kept in memory for Try again ([InboxIds]).
  */
 class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tracer) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
+
+    /** SC14 (AD1): the requests this person may decide now; why not, when they cannot be read. */
+    fun pending(): Part<List<SignupItem>> {
+        val reply = reader.call(SignupChecks.PENDING, emptyMap(), UUID.randomUUID().toString())
+        HrRead.why(reply)?.let { return Part.Missing(it) }
+        val items = SignupChecks.pending(ServerAttendance.nested((reply as Reply.Answer).fields["items"])) ?: return Part.Missing(Why.UNREADABLE)
+        return Part.Shown(items)
+    }
 
     /** SC2: null when it could not be read (no connection, refused, damaged), or when the answer is about another request than [name]. */
     fun detail(name: String): SignupItem? {
@@ -63,6 +91,13 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
         val fields = (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.fields ?: return null
         return SignupChecks.item(fields.mapValues { (key, value) -> if (key == "actions") ServerAttendance.nested(value) else value })?.takeIf { it.name == name }
     }
+
+    /**
+     * SC17: who reads (`bootstrap.user`), for the warning that they checked the identity themselves. Null when it could
+     * not be read: then nothing is claimed either way, and the server still refuses `second_approver_needed`.
+     */
+    fun me(): String? = (reader.call(ServerAttendance.BOOTSTRAP, emptyMap(), UUID.randomUUID().toString()) as? Reply.Answer)
+        ?.takeIf { it.status in 200..299 }?.fields?.get("user")?.trim()?.takeIf { it.isNotEmpty() }
 
     /** SC7 to SC12: one decision, and what it means. */
     fun decide(decision: SignupDecision, id: String, args: Map<String, String?>): SignupSaid {
@@ -72,55 +107,77 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
     }
 }
 
+/** A sign-up request's page from the Inbox row (SC1). */
+@Composable
+fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onDecided: () -> Unit, above: @Composable () -> Unit = {}) =
+    SignupRequestPage(server, row.name, SignupChecks.heading(row), row.mark, sign, onBack, onDecided, above)
+
 /**
- * A sign-up request's page from the Inbox: who asked (name, mail, mobile, the photo for the project manager), and
- * exactly the server's decisions, each signed with the fingerprint. The check code is typed from the person's phone,
- * never shown here (the server never sends it).
+ * One access request (AD2), from the Inbox or from Access requests: who asked, the checks done before a decision
+ * (SC17, with `number_verified`), the history, and exactly the server's decisions, each signed with the fingerprint;
+ * a refusal through its own sheet with a reason (AD3). The check code is typed from the person's phone, never shown
+ * here (the server never sends it); the photo only for the one who checks the identity (SC18). No screenshot in any build.
  */
 @Composable
-fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onDecided: () -> Unit, above: @Composable () -> Unit = {}) {
+fun SignupRequestPage(
+    server: ServerSignups, name: String, heading: String, key: String, sign: (String, (Boolean, String?) -> Unit) -> Unit,
+    onBack: () -> Unit, onDecided: () -> Unit, above: @Composable () -> Unit = {},
+) = CockpitType {
+    KeepOffScreenshots()
     val scope = rememberCoroutineScope()
-    var readAgain by remember(row.mark) { mutableIntStateOf(0) }
-    var loaded by remember(row.mark) { mutableStateOf(false) }
-    var item by remember(row.mark) { mutableStateOf<SignupItem?>(null) }
+    var readAgain by remember(key) { mutableIntStateOf(0) }
+    var loaded by remember(key) { mutableStateOf(false) }
+    var item by remember(key) { mutableStateOf<SignupItem?>(null) }
+    var me by remember(key) { mutableStateOf<String?>(null) }
+    var now by remember(key) { mutableStateOf(LocalDateTime.now()) }
     // In memory only, like everything a person types.
-    var code by remember(row.mark) { mutableStateOf("") }
-    var document by remember(row.mark) { mutableStateOf<String?>(null) }
-    var listSeen by remember(row.mark) { mutableStateOf(false) }
-    var reason by remember(row.mark) { mutableStateOf("") }
-    var busy by remember(row.mark) { mutableStateOf(false) }
-    var trouble by remember(row.mark) { mutableStateOf<String?>(null) }
-    var said by remember(row.mark) { mutableStateOf<Pair<SignupDecision, SignupSaid>?>(null) }
-    val shown = remember(row.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
-    DisposableEffect(row.mark) { onDispose { shown.set(false) } }
+    var code by remember(key) { mutableStateOf("") }
+    var document by remember(key) { mutableStateOf<String?>(null) }
+    var listSeen by remember(key) { mutableStateOf(false) }
+    var reason by remember(key) { mutableStateOf("") }
+    var refusing by remember(key) { mutableStateOf(false) }
+    var sheetTrouble by remember(key) { mutableStateOf<String?>(null) }
+    var busy by remember(key) { mutableStateOf(false) }
+    var trouble by remember(key) { mutableStateOf<String?>(null) }
+    var said by remember(key) { mutableStateOf<Pair<SignupDecision, SignupSaid>?>(null) }
+    val shown = remember(key) { java.util.concurrent.atomic.AtomicBoolean(true) }
+    DisposableEffect(key) { onDispose { shown.set(false) } }
     val back = { if (!busy) onBack() }
     BackHandler(onBack = back)
-    LaunchedEffect(row.mark, readAgain) {
+    LaunchedEffect(key, readAgain) {
         loaded = false
-        item = withContext(Dispatchers.IO) { server.detail(row.name) }
+        val (read, reader) = withContext(Dispatchers.IO) { server.detail(name) to server.me() }
+        item = read
+        me = reader
+        now = LocalDateTime.now()
         loaded = true
     }
 
     fun decide(decision: SignupDecision) {
-        val now = item ?: return
+        val current = item ?: return
         if (busy) return
-        SignupChecks.problem(decision, code, document, listSeen, reason)?.let { trouble = it; return }
+        SignupChecks.problem(decision, code, document, listSeen, reason)?.let {
+            if (refusing) sheetTrouble = it else trouble = it
+            return
+        }
         trouble = null
+        sheetTrouble = null
         busy = true
-        sign(SignupChecks.question(decision, now, document)) { signed, why ->
+        sign(SignupChecks.question(decision, current, document)) { signed, why ->
             if (!shown.get()) return@sign
             if (!signed) {
                 busy = false
-                trouble = why
+                if (refusing) sheetTrouble = why else trouble = why
                 return@sign
             }
-            val key = SignupChecks.idKey(decision, now, code, document, reason)
-            val id = InboxIds.of(key)
-            val args = SignupChecks.args(decision, now, code, document, reason, id)
+            refusing = false
+            val idKey = SignupChecks.idKey(decision, current, code, document, reason)
+            val id = InboxIds.of(idKey)
+            val args = SignupChecks.args(decision, current, code, document, reason, id)
             scope.launch {
                 try {
                     val answer = withContext(Dispatchers.IO) { server.decide(decision, id, args) }
-                    if (!answer.keepId) InboxIds.forget(key)
+                    if (!answer.keepId) InboxIds.forget(idKey)
                     said = decision to answer
                     if (answer.done) onDecided()
                 } finally {
@@ -133,8 +190,8 @@ fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boo
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TopBar(onBack = back)
-            Text(SignupChecks.heading(row), style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            val now = item
+            Text(heading, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
+            val current = item
             val answer = said
             when {
                 answer != null -> {
@@ -142,28 +199,40 @@ fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boo
                     if (words.done) Notice(StatusKind.OK, words.sentence) else RefusalNotice(words.sentence)
                     if (words.keepId) MainButton("Try again", { said = null; decide(decision) })
                     if (words.reread && !words.done) MainButton("Read it again", { said = null; readAgain++ })
-                    OutlineButton("Back to the list", back)
+                    if (words.done) MainButton("Back to the list", back) else OutlineButton("Back to the list", back)
                 }
                 !loaded -> Status(StatusKind.WAIT, "Reading the request.")
-                now == null -> {
+                current == null -> {
                     Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you.")
                     MainButton("Try again", { readAgain++ })
                     OutlineButton("Back to the list", back)
                 }
                 else -> {
-                    Text(now.personName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
-                    Panel {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            for (line in listOfNotNull(now.email, now.mobile?.let { "Mobile $it" }, now.kind, now.requestedAt?.let { "Asked $it" }, now.expiresAt?.let { "Runs out $it" }, "State: ${now.state}")) {
-                                Text(line, style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
+                    RequestHeader(current, now)
+                    Facts(
+                        listOfNotNull(
+                            current.email?.let { "Work mail" to it },
+                            current.mobile?.let { "Mobile" to it },
+                            (current.employeeName ?: current.employee)?.let { "Employee" to listOfNotNull(current.employeeName, current.employee?.let { e -> "($e)" }).joinToString(" ") },
+                        ),
+                    )
+                    val lines = SignupChecks.checklist(current, me, now)
+                    if (lines.isNotEmpty()) Panel { for (line in lines) CheckRow(line) }
+                    val history = SignupChecks.history(current, now)
+                    if (history.isNotEmpty()) {
+                        SectionHeader("History", bucket = true)
+                        Facts(history)
                     }
-                    now.photo?.let { Photo(it) }
+                    // SC18: only the one who checks the identity ever has the photo; the admin never.
+                    current.photo?.let { Photo(it) }
                     // PP3: a changed version is said above the decisions.
                     above()
-                    val choices = SignupChecks.choices(now)
+                    val choices = SignupChecks.choices(current)
                     if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
+                    if ("confirm_rekey" in current.actions) Notice(StatusKind.INFO, REKEY_NOT_HERE)
+                    // P5: a refusal is said right above the decisions; the item stays open.
+                    trouble?.let { RefusalNotice(it) }
+                    if (busy) Status(StatusKind.WAIT, "Sending. Wait for the answer.")
                     if (SignupDecision.CONFIRM in choices) {
                         Notice(StatusKind.INFO, "Meet the person. Compare them and their photo with an original ID. Check the phone's fingerprints and faces together: only theirs may be left.")
                         OutlinedTextField(
@@ -175,16 +244,151 @@ fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boo
                         SwitchRow("Fingerprints and faces checked", "Only the person's own are left on their phone.", listSeen, { listSeen = it })
                         MainButton("Confirm identity with fingerprint", { decide(SignupDecision.CONFIRM) }, enabled = !busy)
                     }
-                    if (SignupDecision.APPROVE in choices) MainButton("Approve with fingerprint", { decide(SignupDecision.APPROVE) }, enabled = !busy)
-                    if (SignupDecision.REFUSE in choices) {
-                        OutlinedTextField(
-                            reason, { reason = it.take(SignupChecks.REASON_MAX) }, Modifier.fillMaxWidth(), label = { Text("Why it is refused") }, minLines = 2, maxLines = 5,
-                            textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner),
-                        )
-                        OutlineButton("Refuse with fingerprint", { decide(SignupDecision.REFUSE) }, danger = true)
+                    if (SignupDecision.APPROVE in choices) {
+                        // Approving an approved request again replaces its lost link (API.md `approve`).
+                        MainButton(if (current.state == SignupChecks.APPROVED) "Approve again (new link)" else "Approve with fingerprint", { decide(SignupDecision.APPROVE) }, enabled = !busy)
                     }
-                    trouble?.let { RefusalNotice(it) }
+                    if (SignupDecision.REFUSE in choices) {
+                        OutlineButton("Refuse", {
+                            if (!busy) {
+                                sheetTrouble = null
+                                refusing = true
+                            }
+                        }, danger = true)
+                    }
                     OutlineButton("Back to the list", back)
+                    if (refusing) {
+                        RefuseSheet(
+                            reason, { reason = it.take(SignupChecks.REASON_MAX) }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY, trouble = sheetTrouble,
+                            onRefuse = { decide(SignupDecision.REFUSE) }, onCancel = { if (!busy) refusing = false },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A tone of the sign-up rules as the mark and colour of the screens. */
+private fun signupKind(tone: Tone) = when (tone) {
+    Tone.GOOD -> StatusKind.OK
+    Tone.CARE -> StatusKind.WARN
+    Tone.WRONG -> StatusKind.BAD
+    Tone.PLAIN -> StatusKind.NONE
+    Tone.WAITING -> StatusKind.WAIT
+}
+
+/** Where the server offers a re-key's confirmation, which this app does not make yet (cleanup list). */
+internal const val REKEY_NOT_HERE = "Confirming a re-key is not in this app yet."
+
+/** The design's header card: the name, the kind, the state in mark and words, and how long it stays open. */
+@Composable
+private fun RequestHeader(item: SignupItem, now: LocalDateTime) {
+    Panel {
+        val title = MaterialTheme.typography.titleMedium
+        Text(item.personName, style = title.copy(fontSize = (title.fontSize.value + 3).sp, lineHeight = (title.lineHeight.value + 3).sp), color = Look.Ink)
+        RequestMarks(item)
+        RequestTime(item, now)
+    }
+}
+
+/** The kind (a quiet tag) and the state (mark and words, never colour alone), side by side where they fit. */
+@Composable
+internal fun RequestMarks(item: SignupItem) {
+    val (tone, words) = SignupChecks.status(item)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        item.kind?.let { Tag(it) }
+        Pill(signupKind(tone), words)
+    }
+}
+
+/** SC16: "Runs out <when>", or "Has run out" with its mark. */
+@Composable
+internal fun RequestTime(item: SignupItem, now: LocalDateTime) {
+    val (ended, words) = SignupChecks.timeLeft(item, now) ?: return
+    if (ended) Status(StatusKind.BAD, words, style = MaterialTheme.typography.bodyMedium) else Text(words, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+}
+
+/**
+ * Labels and values on one card (the design's P2): side by side, the label taking about two fifths; from a font size
+ * of 1.5 the value stands under its label, so a long one is never squeezed.
+ */
+@Composable
+private fun Facts(rows: List<Pair<String, String>>) {
+    if (rows.isEmpty()) return
+    val stacked = LocalDensity.current.fontScale >= 1.5f
+    Panel {
+        for ((label, value) in rows) {
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Look.Muted)
+                    Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Look.Ink)
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(label, Modifier.weight(0.42f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = Look.Muted)
+                    Text(value, Modifier.weight(0.58f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = Look.Ink, textAlign = TextAlign.End)
+                }
+            }
+        }
+    }
+}
+
+/** One line of the checks (P1): the document's icon or the state's mark, then the words, never cut; a warning as its own block. */
+@Composable
+private fun CheckRow(line: CheckLine) {
+    if (line.warning) return Notice(StatusKind.WARN, line.words)
+    val kind = signupKind(line.tone)
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (line.document) {
+            Icon(painterResource(R.drawable.ic_id_document), contentDescription = null, modifier = Modifier.size(20.dp), tint = Look.Accent)
+        } else {
+            Text(kind.mark, color = kind.color(), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(line.words, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Look.Ink)
+    }
+}
+
+/**
+ * Refuse with a reason (AD3, the design's P3): the reason counted as the server counts it (SC13), what the person
+ * will see, and the refusal signed with the fingerprint. With large text the two buttons stand one above the other.
+ * The sheet's window keeps the page's no-screenshot flag (its secure policy inherits it).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck: Boolean, trouble: String?, onRefuse: () -> Unit, onCancel: () -> Unit) {
+    ModalBottomSheet(
+        onDismissRequest = onCancel, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = Look.Sheet, topEnd = Look.Sheet), containerColor = Look.Surface, contentColor = Look.Ink,
+    ) {
+        CockpitType {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().imePadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val title = MaterialTheme.typography.titleMedium
+                Text("Refuse this request", style = title.copy(fontSize = (title.fontSize.value + 3).sp, lineHeight = (title.lineHeight.value + 3).sp), color = Look.Ink)
+                OutlinedTextField(
+                    reason, onReason, Modifier.fillMaxWidth().heightIn(min = 96.dp, max = 168.dp), label = { Text("Why it is refused") },
+                    textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(14.dp),
+                )
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (trouble != null) Status(StatusKind.BAD, trouble, Modifier.padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text("${SignupChecks.reasonLength(reason)} / ${SignupChecks.REASON_MAX}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
+                }
+                // Before the identity check the person's phone shows "waiting" until the request ends (API.md `status`).
+                Text(
+                    if (beforeCheck) "They will see the request as waiting until it ends; tell them in person." else "The person is told.",
+                    style = MaterialTheme.typography.bodyMedium, color = Look.Muted,
+                )
+                if (LocalDensity.current.fontScale < 1.5f) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlineButton("Cancel", onCancel, Modifier.weight(0.38f))
+                        OutlineButton("Refuse with fingerprint", onRefuse, Modifier.weight(0.62f), danger = true)
+                    }
+                } else {
+                    OutlineButton("Refuse with fingerprint", onRefuse, danger = true)
+                    OutlineButton("Cancel", onCancel)
                 }
             }
         }

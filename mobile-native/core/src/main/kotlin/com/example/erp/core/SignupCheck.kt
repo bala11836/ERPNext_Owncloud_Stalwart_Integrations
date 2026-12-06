@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import java.time.LocalDateTime
+
 /*
  * The project manager's and the admin's side of the phone sign-up (P82, sir's API.md "Phone sign-up" at 91d5286,
  * contract 5ce39daadfb9): a request waits in their Inbox (`waiting`, doctype `Phone Sign-up Request`, reason
@@ -27,10 +29,30 @@ package com.example.erp.core
  * | SC10 | `busy` (409), `in_progress`, no answer                    | Try again with the same request ID                              |
  * | SC11 | `decided`, `changed`, `expired`                           | said; read it again                                             |
  * | SC12 | every other refusal code                                  | its own sentence                                                |
- * | SC13 | refuse without a reason, or one over 280 letters           | said; nothing sent                                              |
+ * | SC13 | refuse without a reason, or one over 280 letters           | said; nothing sent; counted as the server counts (spaces run    |
+ * |      |                                                           | together, signup_rules.reason): the sheet's counter, 0 / 280    |
+ * | SC14 | `pending` read (AD1)                                      | each item as SC2; one damaged item makes the list unreadable,   |
+ * |      |                                                           | never shorter; a time that is no server time, a yes/no that is  |
+ * |      |                                                           | neither: damaged                                                |
+ * | SC15 | the list's sections (AD1, sir S-9: `pending` holds all)   | To approve (Identity confirmed), Approved, not on their phone   |
+ * |      |                                                           | yet (Approved), Waiting for the identity check (Pending         |
+ * |      |                                                           | identity), Re-keys (kind Re-key), Other requests (a state this  |
+ * |      |                                                           | app does not know); by the server's fields, never by words;     |
+ * |      |                                                           | empty sections left out; the server's order kept inside        |
+ * | SC16 | a row's state and time                                    | mark and words by state and actions; "Runs out <when>", or "Has |
+ * |      |                                                           | run out" once `expires_at` passed                               |
+ * | SC17 | the checks before a decision (AD2)                        | who checked the identity (role), when, which document; the      |
+ * |      |                                                           | reader's own check warned (`identity_by`, sir: a user ID); a    |
+ * |      |                                                           | Replacement; `number_verified` yes or no (round 8; none when    |
+ * |      |                                                           | the server sends none); a re-key's reason, face and confirmer   |
+ * | SC18 | the photo                                                 | kept only with `confirm_identity` in actions (the checker):     |
+ * |      |                                                           | never for the admin, even when an answer carries one            |
  */
 
-/** One sign-up request as `detail` (or `pending`) gives it. [photo] only for the project manager while the check waits. */
+/**
+ * One sign-up request as `detail` (or `pending`) gives it. [photo] only for the project manager while the check waits
+ * (SC18). Times in the server's own time, as it sends them. [linkHanded], [numberVerified]: null when not sent.
+ */
 data class SignupItem(
     val name: String,
     val state: String,
@@ -40,10 +62,22 @@ data class SignupItem(
     val email: String?,
     val mobile: String?,
     val kind: String?,
-    val requestedAt: String?,
-    val expiresAt: String?,
+    val requestedAt: LocalDateTime?,
+    val expiresAt: LocalDateTime?,
     val checkerRole: String?,
     val photo: String?,
+    val employee: String? = null,
+    val employeeName: String? = null,
+    val identityBy: String? = null,
+    val identityAt: LocalDateTime? = null,
+    val idDocument: String? = null,
+    val approvedAt: LocalDateTime? = null,
+    val linkHanded: Boolean? = null,
+    val numberVerified: Boolean? = null,
+    val rekeyReason: String? = null,
+    val facePassedAt: LocalDateTime? = null,
+    val rekeyConfirmerRole: String? = null,
+    val rekeyConfirmedAt: LocalDateTime? = null,
 ) {
     override fun toString(): String = "SignupItem($name)" // a person's details: never printed
 }
@@ -54,6 +88,18 @@ enum class SignupDecision(val action: String, val method: String, val word: Stri
     APPROVE("approve", SignupChecks.APPROVE, "Approve"),
     REFUSE("refuse", SignupChecks.REFUSE, "Refuse"),
 }
+
+/** SC15: the sections of the Access requests list, in the design's order. */
+enum class RequestSection(val heading: String) {
+    TO_APPROVE("To approve"),
+    APPROVED("Approved, not on their phone yet"),
+    WAITING("Waiting for the identity check"),
+    REKEYS("Re-keys"),
+    OTHER("Other requests"),
+}
+
+/** SC17: one line of the checks: [warning] is drawn as the warning block; [document]: the identity document's icon. */
+data class CheckLine(val tone: Tone, val words: String, val warning: Boolean = false, val document: Boolean = false)
 
 /** What the page says after a decision; [keepId]: Try again is the same request; [reread]: read the request again. */
 data class SignupSaid(val sentence: String, val done: Boolean = false, val keepId: Boolean = false, val reread: Boolean = false)
@@ -67,6 +113,13 @@ object SignupChecks {
     const val APPROVE = API + "approve"
     const val REFUSE = API + "refuse"
 
+    /** The server's states (signup_rules: PENDING, CONFIRMED, APPROVED) and the re-key's kind. */
+    const val PENDING_IDENTITY = "Pending identity"
+    const val CONFIRMED = "Identity confirmed"
+    const val APPROVED = "Approved"
+    const val REKEY = "Re-key"
+    const val REPLACEMENT = "Replacement"
+
     /** The documents a project manager may check (API.md); the type only, never the number. */
     val DOCUMENTS = listOf("Aadhaar", "PAN card", "Driving licence", "Voter ID", "Passport", "Company ID card")
     const val REASON_MAX = 280
@@ -79,7 +132,11 @@ object SignupChecks {
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
-    /** SC2: one item as plain values (lists may come as a list or as JSON text already read by the app). */
+    /**
+     * SC2, SC14, SC18: one item as plain values (lists may come as a list or as JSON text already read by the app; a
+     * yes/no as `true`/`false` or as those words). A time that is not a server time, or a yes/no that is neither, makes
+     * the item unreadable. The photo is kept only for the one who checks the identity.
+     */
     fun item(row: Map<*, *>?): SignupItem? {
         row ?: return null
         val name = row.text("name") ?: return null
@@ -87,8 +144,115 @@ object SignupChecks {
         val version = row.text("version") ?: return null
         val actions = (row["actions"] as? List<*>)?.map { it as? String ?: return null }?.toSet() ?: return null
         val person = row.text("person_name") ?: listOfNotNull(row.text("first_name"), row.text("surname")).joinToString(" ").ifEmpty { return null }
-        val photo = row.text("photo")?.takeIf { p -> listOf("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,").any { p.startsWith(it) } }
-        return SignupItem(name, state, version, actions, person, row.text("email"), row.text("mobile"), row.text("kind"), row.text("requested_at"), row.text("expires_at"), row.text("checker_role"), photo)
+        val photo = row.text("photo")?.takeIf { p -> "confirm_identity" in actions && listOf("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,").any { p.startsWith(it) } }
+        val times = listOf("requested_at", "expires_at", "identity_at", "approved_at", "face_passed_at", "rekey_confirmed_at").associateWith { key ->
+            row.text(key)?.let { Attendance.time(it) ?: return null }
+        }
+        val flags = listOf("link_handed", "number_verified").associateWith { key ->
+            when (row[key]) {
+                null -> null
+                true, "true" -> true
+                false, "false" -> false
+                else -> return null
+            }
+        }
+        return SignupItem(
+            name, state, version, actions, person, row.text("email"), row.text("mobile"), row.text("kind"), times["requested_at"], times["expires_at"], row.text("checker_role"), photo,
+            employee = row.text("employee"), employeeName = row.text("employee_name"), identityBy = row.text("identity_by"), identityAt = times["identity_at"],
+            idDocument = row.text("id_document"), approvedAt = times["approved_at"], linkHanded = flags["link_handed"], numberVerified = flags["number_verified"],
+            rekeyReason = row.text("rekey_reason"), facePassedAt = times["face_passed_at"], rekeyConfirmerRole = row.text("rekey_confirmer_role"),
+            rekeyConfirmedAt = times["rekey_confirmed_at"],
+        )
+    }
+
+    /** SC14: `pending`'s `items`; null when the list or any one item cannot be read (never a shorter list). */
+    fun pending(value: Any?): List<SignupItem>? = (value as? List<*>)?.map { item(it as? Map<*, *>) ?: return null }
+
+    /** SC15: the item's section, by the server's fields. */
+    fun section(item: SignupItem): RequestSection = when {
+        item.kind == REKEY -> RequestSection.REKEYS
+        item.state == CONFIRMED -> RequestSection.TO_APPROVE
+        item.state == APPROVED -> RequestSection.APPROVED
+        item.state == PENDING_IDENTITY -> RequestSection.WAITING
+        else -> RequestSection.OTHER
+    }
+
+    /** SC15: the sections that have items, in order, each in the server's order. */
+    fun sections(items: List<SignupItem>): List<Pair<RequestSection, List<SignupItem>>> =
+        RequestSection.entries.mapNotNull { section -> items.filter { section(it) == section }.takeIf { it.isNotEmpty() }?.let { section to it } }
+
+    /** SC16: the item's state as a mark's tone and words. */
+    fun status(item: SignupItem): Pair<Tone, String> = when {
+        item.kind == REKEY -> Tone.CARE to "Re-key check"
+        item.state == CONFIRMED && "approve" in item.actions -> Tone.GOOD to "Identity checked, waiting for you"
+        item.state == CONFIRMED -> Tone.CARE to "Another admin approves"
+        item.state == APPROVED -> Tone.WAITING to "Approved"
+        item.state == PENDING_IDENTITY -> Tone.WAITING to "Waiting"
+        else -> Tone.PLAIN to item.state
+    }
+
+    /** SC16: how long it stays open; the first value: it has run out. Null when the server gave no end. */
+    fun timeLeft(item: SignupItem, now: LocalDateTime): Pair<Boolean, String>? = item.expiresAt?.let { end ->
+        if (end.isAfter(now)) false to "Runs out ${Format.inSentence(end, now)}" else true to "Has run out"
+    }
+
+    /** The list's count in words for More (never a bare number). */
+    fun waitingWords(count: Int): String = if (count == 0) "None" else "$count waiting"
+
+    /** Who checked or confirmed, by the role the server names; never their user ID. */
+    fun roleWords(role: String?): String = when (role) {
+        "project_manager" -> "the project manager"
+        "hr_head" -> "the HR Head"
+        "line_manager" -> "the line manager"
+        else -> "the checker"
+    }
+
+    /** The re-key's reason in the server's own words (signup_rules.REKEY_REASONS); one it does not list as sent. */
+    private fun rekeyWords(reason: String): String = when (reason) {
+        "fingerprint_added" -> "A fingerprint was added"
+        "new_phone" -> "A new phone"
+        "lost_key" -> "A lost key"
+        else -> reason
+    }
+
+    /** SC17: the checks done, as lines, for the one reading ([me], `bootstrap.user`; null: not known, nothing is claimed). */
+    fun checklist(item: SignupItem, me: String?, now: LocalDateTime): List<CheckLine> = buildList {
+        item.identityAt?.let { at ->
+            add(CheckLine(Tone.GOOD, "Identity checked by ${roleWords(item.checkerRole)} (${Format.inSentence(at, now)})." + (item.idDocument?.let { " Document seen: $it." } ?: ""), document = true))
+        }
+        if (item.kind != REKEY && me != null && item.identityBy == me) add(CheckLine(Tone.CARE, "You confirmed this person's identity, so another admin approves.", warning = true))
+        if (item.kind == REPLACEMENT) add(CheckLine(Tone.PLAIN, "Kind: Replacement. Their old app key stops when the new one is made."))
+        item.numberVerified?.let { add(if (it) CheckLine(Tone.GOOD, "Their number is verified.") else CheckLine(Tone.CARE, "Their number is not verified yet.")) }
+        if (item.kind != REKEY && item.employee != null) add(CheckLine(Tone.GOOD, "Mail and mobile matched one person on record."))
+        if (item.kind == REKEY) {
+            item.rekeyReason?.let { add(CheckLine(Tone.PLAIN, "Reason: ${rekeyWords(it)}.")) }
+            item.facePassedAt?.let { add(CheckLine(Tone.GOOD, "Face check passed (${Format.inSentence(it, now)}).")) }
+            item.rekeyConfirmedAt?.let { add(CheckLine(Tone.GOOD, "Confirmed by ${roleWords(item.rekeyConfirmerRole)} (${Format.inSentence(it, now)}).")) }
+        }
+    }
+
+    /** The request's history (label, value), what the server sent of it. */
+    fun history(item: SignupItem, now: LocalDateTime): List<Pair<String, String>> = buildList {
+        item.requestedAt?.let { add("Requested at" to Format.dateTime(it, now)) }
+        item.identityAt?.let { add("Identity checked at" to Format.dateTime(it, now)) }
+        item.approvedAt?.let { add("Approved at" to Format.dateTime(it, now)) }
+        if (item.state == APPROVED) item.linkHanded?.let { add("Link handed" to if (it) "Yes" else "No") }
+    }
+
+    /** SC13: the reason's length as the server counts it: the words with one space between them. */
+    fun reasonLength(reason: String): Int {
+        var count = 0
+        var gap = false
+        for (c in reason.trim()) {
+            if (c.isWhitespace()) {
+                gap = true
+            } else {
+                if (gap) count++
+                gap = false
+                count++
+            }
+        }
+        return count
     }
 
     /** SC3: the decisions this person may make on it, in the page's order. */
@@ -104,8 +268,8 @@ object SignupChecks {
         }
         SignupDecision.APPROVE -> null
         SignupDecision.REFUSE -> when {
-            reason.isBlank() -> "Say why the request is refused."
-            reason.trim().length > REASON_MAX -> "Say it in at most $REASON_MAX letters."
+            reasonLength(reason) == 0 -> "Say why the request is refused."
+            reasonLength(reason) > REASON_MAX -> "Say it in at most $REASON_MAX letters."
             else -> null
         }
     }

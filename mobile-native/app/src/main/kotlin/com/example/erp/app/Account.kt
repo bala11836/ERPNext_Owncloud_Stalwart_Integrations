@@ -495,7 +495,7 @@ class Account(
                 if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
             }
         }
-        // P135: a person with face work: the phone's own self-wipe (also without signal), its state or registration,
+        // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
         // the faces of their sites and the face files (com.example.erp.face.PhoneFaces). Its own thread.
         // A person without face work keeps no face files (they are public models, but take hundreds of MB).
         (door as? Door.In)?.facts?.let { if (Access.faceWork(it)) com.example.erp.face.PhoneFaces.contact(app, this) else com.example.erp.face.FaceFiles.deleteAll(app) }

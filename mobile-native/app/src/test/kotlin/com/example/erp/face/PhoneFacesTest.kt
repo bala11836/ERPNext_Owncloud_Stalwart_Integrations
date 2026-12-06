@@ -368,6 +368,28 @@ class PhoneFacesTest {
     }
 
     @Test
+    fun pastTheDaysAnAnswerThatDoesNotUnlockKeepsTheLock() {
+        registeredWithFaces()
+        clock.up += 8 * day
+        val s = Server()
+        s.on(FacePhone.STATUS, no(403, "not_allowed"), ok(mapOf("phone_state" to "{}", "limits" to "{}")))
+        PhoneFaces.contactNow(app, s.line) // a refusal: its own sentence, still locked
+        assertEquals(FacePhone.refusal("not_allowed"), PhoneFaces.now.value.words)
+        assertFalse(PhoneFaces.markable(app))
+        assertNull(PhoneFaces.faces(app))
+        PhoneFaces.contactNow(app, s.line) // P2: unreadable, still locked
+        assertEquals(FacePhone.UNREADABLE, PhoneFaces.now.value.words)
+        assertFalse(PhoneFaces.markable(app))
+        restart() // a new process after a restart, and no connection
+        PhoneFaces.contactNow(app, Server().line)
+        assertEquals(pastDays, PhoneFaces.now.value.words)
+        assertFalse(PhoneFaces.markable(app))
+        assertTrue(PhoneFaces.lockIfTooOld(app))
+        assertTrue("nothing deleted", heldFile.exists())
+        assertTrue(key.exists())
+    }
+
+    @Test
     fun pastTheDaysOnlyTheServersWipeOrASignOutDeletes() {
         registeredWithFaces()
         clock.up += 8 * day
@@ -806,20 +828,26 @@ class PhoneFacesTest {
     }
 
     @Test
-    fun anAnswerWhoseTimeCannotBeKeptDropsOnlyTheDownloadedFaces() {
+    fun anAnswerWhoseTimeCannotBeKeptDeletesNothingAndIsNoFreshContact() {
         registeredWithFaces()
         val people = File(Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
         var outbox = false
         PhoneFaces.onWipe += { outbox = true }
         val token = PhoneFaces.wipeToken()
+        clock.up += 3 * day
         PhoneFaces.committed = { false } // the storage is full
         val s = Server()
         s.on(FacePhone.STATUS, ok(phoneAnswer()))
         PhoneFaces.contactNow(app, s.line)
         assertEquals("This phone could not keep the faces (no space, or a wipe came meanwhile). It runs again at the next start.", PhoneFaces.now.value.words)
-        assertFalse("N-3: no faces without the self-wipe's clock", File(app.noBackupFilesDir, "face-phone").exists())
-        assertFalse(key.exists())
+        assertTrue("N-3 (owner, 6 Dec): nothing deleted", heldFile.exists())
+        assertNotNull(PhoneFaces.held(app))
+        assertTrue(key.exists())
+        // The older answer's clock still counts: four more days reach its limit, and the faces lock.
+        clock.up += 4 * day
+        assertTrue("N-3: the answer not kept never counts as a fresh contact", PhoneFaces.lockIfTooOld(app))
         assertFalse(PhoneFaces.markable(app))
+        assertTrue(heldFile.exists())
         assertFalse("SF-2, rule 7: the captures not yet sent stay", outbox)
         assertEquals("the wipe count stays: a writer of unsent work still writes", "written", PhoneFaces.unlessWiped(token) { "written" })
         assertEquals("the team's local store", people.readText())
@@ -863,20 +891,21 @@ class PhoneFacesTest {
     }
 
     @Test
-    fun aDropOfTheDownloadedFacesCutShortIsDoneAgainAtTheNextStart() {
+    fun anEarlierBuildsDropOfTheDownloadsCutShortIsNotFinished() {
         registeredWithFaces()
         val people = File(Store.folder(app), "people.json").apply { parentFile!!.mkdirs(); writeText("the team's local store") }
         var outbox = false
         PhoneFaces.onWipe += { outbox = true }
         val token = PhoneFaces.wipeToken()
-        // The drop of an answer whose time could not be kept was cut short (the app killed) after its mark.
+        // An earlier build's drop of the downloads (the time limit, storage full) was cut short after its mark.
         prefs.edit().putString("wipe_pending", "downloaded").commit()
         PhoneFaces.checkAgeNow(app)
-        assertFalse(File(app.noBackupFilesDir, "face-phone").exists())
-        assertFalse(key.exists())
-        assertFalse(prefs.contains("wipe_pending"))
-        assertFalse(prefs.contains("answered_at"))
-        assertFalse("only the downloaded faces: no wipe hook", outbox)
+        assertTrue("nothing deleted for the days or for storage (owner, 6 Dec)", heldFile.exists())
+        assertTrue(key.exists())
+        assertFalse("only the mark goes", prefs.contains("wipe_pending"))
+        assertTrue(prefs.contains("answered_at"))
+        assertTrue(PhoneFaces.markable(app))
+        assertFalse("no wipe hook", outbox)
         assertEquals("written", PhoneFaces.unlessWiped(token) { "written" })
         assertEquals("the team's local store", people.readText())
     }

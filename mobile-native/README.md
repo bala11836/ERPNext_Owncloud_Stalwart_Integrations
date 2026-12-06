@@ -165,8 +165,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   signed in or not, and only hides and locks (owner, 6 Dec 2026): past it no face is matched or shown ("No answer
   from the server for too long, so face matching is locked. Connect to the internet to open it again."), nothing is
   deleted (not the faces, the registration, the key, the phone's own face store, the hand-mark counts or work not
-  yet sent), and the server's next good answer unlocks the same faces. Only the server's `wipe`, a sign-out,
-  deactivation or a key erase delete. Within one start of the phone the running time since the answer decides. After a restart the phone's
+  yet sent), and the server's next good answer unlocks the same faces. Only these delete: the server's `wipe` or
+  `face_part: false`, `phone_revoked` or `face_part_not_granted`, registering again (`phone_not_registered` or a
+  lost key: the faces, the key and the registration only), a sign-out or another person, deactivation, and a key
+  erase (5 misses, a new fingerprint). An answer whose time cannot be saved (storage full) deletes nothing either. Within one start of the phone the running time since the answer decides. After a restart the phone's
   clock is never asked, behind or ahead: the faces are locked, not deleted ("Connect once after the restart to check
   the time for face matching. Marking by hand stays open."), until the network's own time (Android 13 and newer,
   measured against the server's `server_now_utc` of the last answer) or the server's next answer says how long it
@@ -175,7 +177,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   alone is never believed against a check that saw another start (it can be set back), and once a check saw the
   answer's start end the phone stays locked until the network's time or the next answer. While locked, past the
   limit, with no answer kept or while a wipe's last sync runs, the app hands out no faces at all. An answer whose
-  time cannot be saved (storage full) drops only the downloaded faces (the next contact gets them again). Known gap (cleanup 2.73):
+  time cannot be saved keeps the older answer's time (or none: no faces given) and deletes nothing. Known gap (cleanup 2.73):
   a holder with developer options who sets the phone's start count back before the app has checked after a restart,
   once the phone has run longer than at the last check before the restart, is counted by the running time seen and
   not by the time the phone was off. An ending of the sign-in that the phone's clock can decide (too long unused, `key_unused_days`)
@@ -755,7 +757,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (917, one of them skipped) and a
+runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (918, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

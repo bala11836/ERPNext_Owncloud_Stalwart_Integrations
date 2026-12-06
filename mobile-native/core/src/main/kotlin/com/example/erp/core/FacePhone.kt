@@ -25,8 +25,11 @@ import javax.crypto.spec.SecretKeySpec
  * | P4  | no answer for `wipe_after_days` days: by the time since start | hidden and locked, nothing deleted: no face matching       |
  * |     | within one start of the phone (never less than the time      | and nothing shown until the server's next good answer,     |
  * |     | already seen); after a restart by the time proven (seen      | which unlocks (owner, 6 Dec 2026); unsent work stays.      |
- * |     | before plus the running time since), or by the network's     | Only P3, P8, sign-out, deactivation or a key erase         |
- * |     | time against the server's time of the answer                 | delete                                                     |
+ * |     | before plus the running time since), or by the network's     | Only these delete: P3 (`wipe`, `face_part: false`), P8     |
+ * |     | time against the server's time of the answer                 | (`phone_revoked`, `face_part_not_granted`), registering    |
+ * |     |                                                               | again (`phone_not_registered`, a lost key: the faces,      |
+ * |     |                                                               | key and registration only), sign-out or another person,    |
+ * |     |                                                               | deactivation, a key erase (5 misses, a new fingerprint)    |
  * | P5  | after a restart with no network time (or no server time of   | locked, nothing deleted: no face matching until the        |
  * |     | the answer), with the start count unknown, or with a start   | network's time or the server's next answer (which always   |
  * |     | count that does not fit the time last seen (set back): the   | unlocks, while the app keeps running); the clock is never  |

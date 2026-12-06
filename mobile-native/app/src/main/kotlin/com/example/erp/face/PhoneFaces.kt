@@ -110,7 +110,8 @@ interface FaceClock {
  * [standing] (`face_standing`), [wipe] (sign-out, a withdrawal, the server's order: also deletes what the next piece
  * registers in [onWipe], its waiting photos and entries; the time limit never does, see [lockIfTooOld]), and
  * [beforeRoleWipe] (G4: when the server says wipe, the outbox may send its last sync first), [wipeToken] and
- * [unlessWiped] (every write the outbox makes, so none lands after a wipe).
+ * [unlessWiped] (every write the outbox makes, so none lands after a wipe). The outbox's waiting captures are shown
+ * only while [markable] says yes (P4: hidden past the days, as the faces), and are still sent at the next contact.
  */
 // Holds only the application's context, which lives as long as the process.
 @SuppressLint("StaticFieldLeak")
@@ -187,7 +188,8 @@ object PhoneFaces {
     /**
      * What else goes at [wipe] (a sign-out, another person, a withdrawal, the server's order): the offline marking's
      * outbox registers here. Captures not yet sent are never wiped by the time limit, and never for the clock: both
-     * only lock ([lockIfTooOld], [age]) and call no hook.
+     * only lock ([lockIfTooOld], [age]) and call no hook. Past the days they are not shown (gate: [markable]), and
+     * are still sent at the next contact.
      *
      * A hook runs while the locks of the Account (a sign-out, an ended sign-in), of FaceKit and of this object are
      * held. It must take no lock that one of its own threads holds while that thread calls [unlessWiped] (which waits
@@ -293,12 +295,10 @@ object PhoneFaces {
             .putInt(WIPE_DAYS, answer.state.wipeAfterDays).putLong(SEEN, 0).remove(SEEN_BOOT).remove(SEEN_UP)
             .commit()
         val timed = committed(written)
-        // N-3: faces are never held without the time limit's clock. SF-2: a storage failure is no reason for a full wipe
-        // (rule 7): only what was downloaded goes; unsent work, the local store and the wipe count stay.
-        if (!timed) {
-            dropDownloaded(context.applicationContext)
-            throw IOException("the answer's time could not be kept")
-        }
+        // N-3, SF-2 (rule 7; owner, 6 Dec 2026): a storage failure deletes nothing. The time kept is then none (the
+        // faces give nothing: [usableAge]) or an older answer's (its limit comes no later), so faces are never held
+        // without the time limit's clock, and this answer never counts as a fresh contact (no [upAtAnswer]).
+        if (!timed) throw IOException("the answer's time could not be kept")
         upAtAnswer = up
     }
 
@@ -469,36 +469,22 @@ object PhoneFaces {
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
     }
 
-    /**
-     * N-3, SF-2 (rule 7): an answer whose time could not be kept (storage full): only the downloads go: the sealed
-     * faces and registration (the no-backup folder `face-phone`) and the face key, which exists only to open those
-     * downloads; the next contact registers and downloads again. Nothing else: not the local store (`filesDir/face`:
-     * the people, the hand-mark counts), not the names' sounds or spellings, no [onWipe] hook (unsent work stays
-     * until signal returns), not the choice of RSA or the install's ID. The wipe count stays too, so a writer of
-     * unsent work holding a [wipeToken] still writes. Works while locked; a mark makes one cut short be done again.
-     */
-    @Synchronized
-    private fun dropDownloaded(app: Context) {
-        if (!prefs(app).edit().putString(WIPE_PENDING, DOWNLOADED).commit()) Log.e(TAG, "the mark could not be written; the faces are deleted all the same")
-        upAtAnswer = null
-        dir(app).deleteRecursively()
-        deleteKey()
-        // The answer's times and the mark go last, in one commit; the choice of RSA and the install's ID stay.
-        val done = prefs(app).edit().remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
-            .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
-        if (!done) Log.e(TAG, "the last step could not be written; it is done again at the next start")
-    }
-
     private const val ALL = "all"
     private const val FACES_ONLY = "faces"
+    /** An earlier build's drop of only the downloads (the time limit, storage full); no longer made. */
     private const val DOWNLOADED = "downloaded"
 
-    /** N-1, N5: a wipe that was cut short is done again, the face files too when it was a sign-out. */
+    /**
+     * N-1, N5: a wipe that was cut short is done again, the face files too when it was a sign-out. An earlier build's
+     * drop of the downloads cut short is not finished (nothing is deleted for the days or for storage: owner, 6 Dec
+     * 2026): only its mark goes; a face key or registration it already took is made again at the next contact.
+     */
     private fun redoWipe(app: Context) {
         when (prefs(app).getString(WIPE_PENDING, null)) {
             null -> Unit
             ALL -> wipe(app, files = true)
-            DOWNLOADED -> dropDownloaded(app)
+            // Not removed (storage full): only removed again at the next start, and still nothing deleted.
+            DOWNLOADED -> prefs(app).edit(commit = true) { remove(WIPE_PENDING) }
             else -> wipe(app)
         }
     }
@@ -945,14 +931,13 @@ fun FaceWorkCard() {
         }
         if (!remember { FaceFiles.inApp(context) }) Notice(StatusKind.INFO, FaceAddon.WIFI_NOTE)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            when (files.kind) {
-                FilesNow.Kind.ASK_DATA -> {
+            when {
+                files.kind == FilesNow.Kind.ASK_DATA -> {
                     MainButton("Download on mobile data", { FaceFiles.start(context, FaceLine.of(account), mobileData = true) })
                     OutlineButton("Wait for Wi-Fi", { FaceFiles.now.value = files.copy(kind = FilesNow.Kind.NONE, words = "Waiting for Wi-Fi: the face files download at the next start on Wi-Fi.") })
                 }
-                FilesNow.Kind.STOPPED -> MainButton("Try again", { PhoneFaces.contact(context, account) })
-                FilesNow.Kind.NONE -> if (phone.kind == FilesNow.Kind.STOPPED) MainButton("Try again", { PhoneFaces.contact(context, account) })
-                else -> Unit
+                // Every stopped line has its tap, the phone check's too ("Connect to the internet to open it again").
+                files.kind == FilesNow.Kind.STOPPED || phone.kind == FilesNow.Kind.STOPPED -> MainButton("Try again", { PhoneFaces.contact(context, account) })
             }
         }
     }

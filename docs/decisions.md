@@ -4,6 +4,18 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-06
+
+### The Telegram bot's address is open at the proxy (P178)
+
+- **Decision (owner, 6 December 2026: "go"):** the proxy passes POST to `outside_chat.api.telegram` without a
+  sign-in, so Telegram can deliver the bot's updates. Until now the route was left out as the owner's decision.
+- **What protects it:** the call refuses every request without the webhook secret, answers `not_available` while
+  the feature is off, and is rate limited. Limiting the route to Telegram's address ranges is not built.
+- **Where:** `docs/guides/outside-communication.md` (guide; no manual step: a proxy rule in the repository);
+  `deployment/config/proxy/cloud-native-clients.yaml` (`cloud-native-telegram-webhook`), `outside_chat/README.md`.
+  No test of the route itself yet. AI-assisted by Claude Code.
+
 ## 2026-12-05
 
 ### An approval sent to the phone carries the document's version at the press (P183, U1-a on #225)

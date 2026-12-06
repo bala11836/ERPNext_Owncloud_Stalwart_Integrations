@@ -1151,6 +1151,134 @@ class FirstAdminBootstrap(unittest.TestCase):
         self.assertFalse(self.row().get('bootstrap'))
 
 
+class FoundingRoles(unittest.TestCase):
+    """The same one-time server approval for the founding roles (owner, 6 December 2026): the first HR Head, a second
+    admin, the first project manager of a site. Each closes by itself; none works inside a request or without the
+    role."""
+
+    def setUp(self):
+        reset()
+        self.answer = ask()
+        self.name = only_request()['name']
+        ROLES['ravi@example.com'] = []
+        self.addCleanup(lambda: setattr(fake.local, 'request', None))
+        fake.local.request = None
+        own_admins = ('test_nobody_before_the_first_admin', 'test_a_second_admin', 'test_no_third_admin',
+                      'test_the_first_admin_function')
+        if not self._testMethodName.startswith(own_admins):
+            self.enrol('admin@example.com')   # the order: the first admin has a phone key before anyone else
+
+    def test_nobody_before_the_first_admin_has_a_key(self):
+        for role, held in (('hr_head', 'HR Manager'), ('second_admin', 'System Manager')):
+            ROLES['ravi@example.com'] = [held]
+            self.assertEqual(code_of(lambda: self.go(role))[0], 'bootstrap_closed', role)
+        self.assertEqual(self.row()['state'], 'Pending identity')
+
+    def enrol(self, account, key='k'):
+        TABLES['Phone Sign-up Request']['PSU-' + account] = dict(
+            self.row(), name='PSU-' + account, state='Enrolled', account=account, user=account)
+
+    def row(self):
+        return TABLES['Phone Sign-up Request'][self.name]
+
+    def go(self, role, user='Administrator', **more):
+        as_user(user)
+        args = dict(check_code=self.answer['check_code'], id_document='Aadhaar', issued_by='the owner', role=role)
+        args.update(more)
+        return signup.bootstrap_founding(self.name, **args)
+
+    def test_the_first_hr_head_while_no_hr_head_has_a_key(self):
+        ROLES['ravi@example.com'] = ['HR Manager']
+        answer = self.go('hr_head')
+        self.assertEqual((answer['code'], answer['state'], answer['bootstrap_role']), ('done', 'Approved', 'hr_head'))
+        self.assertEqual((self.row()['bootstrap'], self.row()['bootstrap_role']), (1, 'hr_head'))
+        notes = [c['content'] for c in TABLES.get('Comment', {}).values() if c.get('reference_name') == self.name]
+        self.assertTrue(any('hr_head' in n and 'the owner' in n for n in notes))
+
+    def test_the_hr_head_needs_the_role_and_closes_when_one_has_a_key(self):
+        self.assertEqual(code_of(lambda: self.go('hr_head'))[0], 'not_hr_head')
+        ROLES['ravi@example.com'] = ['HR Manager']
+        self.enrol('hrhead@example.com')
+        self.assertEqual(code_of(lambda: self.go('hr_head'))[0], 'bootstrap_closed')
+        self.assertEqual(self.row()['state'], 'Pending identity')
+
+    def test_one_hr_head_approval_waits_at_a_time(self):
+        ROLES['ravi@example.com'] = ['HR Manager']
+        self.go('hr_head')
+        self.assertFalse(signup.founding_open('hr_head'))
+        self.assertTrue(signup.founding_open('second_admin'), 'one admin has a key: a second may come')
+        self.row()['state'] = 'Expired'
+        self.assertTrue(signup.founding_open('hr_head'))
+
+    def test_a_second_admin_only_while_exactly_one_admin_has_a_key(self):
+        ROLES['ravi@example.com'] = ['System Manager']
+        self.assertEqual(code_of(lambda: self.go('second_admin'))[0], 'bootstrap_closed', 'no admin has a key yet')
+        self.enrol('admin@example.com')
+        answer = self.go('second_admin')
+        self.assertEqual((answer['state'], answer['bootstrap_role']), ('Approved', 'second_admin'))
+
+    def test_no_third_admin(self):
+        ROLES['ravi@example.com'] = ['System Manager']
+        self.enrol('admin@example.com')
+        self.enrol('admin2@example.com')
+        self.assertEqual(code_of(lambda: self.go('second_admin'))[0], 'bootstrap_closed')
+        self.assertEqual(code_of(lambda: self.go('first_admin'))[0], 'bootstrap_closed')
+
+    def test_a_second_admin_needs_the_admin_role(self):
+        self.enrol('admin@example.com')
+        self.assertEqual(code_of(lambda: self.go('second_admin'))[0], 'not_an_admin')
+
+    def test_the_first_project_manager_of_a_site(self):
+        ROLES['ravi@example.com'] = ['Field Attendance Approver']
+        TABLES['Field Site Member']['m9'] = {'name': 'm9', 'parent': 'SITE-1', 'parenttype': 'Field Site',
+                                             'user': 'ravi@example.com', 'team_role': 'Approver', 'enabled': 1}
+        answer = self.go('project_manager')
+        self.assertEqual((answer['state'], answer['bootstrap_role']), ('Approved', 'project_manager'))
+
+    def test_a_project_manager_needs_the_role_and_a_site(self):
+        self.assertEqual(code_of(lambda: self.go('project_manager'))[0], 'bootstrap_closed', 'no site as manager')
+        ROLES['ravi@example.com'] = ['Field Attendance Approver']
+        self.assertEqual(code_of(lambda: self.go('project_manager'))[0], 'bootstrap_closed')
+
+    def test_a_site_with_a_project_manager_who_has_a_key_is_closed_but_another_site_is_open(self):
+        ROLES['ravi@example.com'] = ['Field Attendance Approver']
+        ROLES['pm@example.com'] = ['Field Attendance Approver']
+        TABLES['Field Site']['SITE-2'] = {'name': 'SITE-2', 'enabled': 1}
+        TABLES['Field Site Member']['m9'] = {'name': 'm9', 'parent': 'SITE-1', 'parenttype': 'Field Site',
+                                             'user': 'ravi@example.com', 'team_role': 'Approver', 'enabled': 1}
+        self.enrol('pm@example.com')
+        self.assertEqual(code_of(lambda: self.go('project_manager'))[0], 'bootstrap_closed')
+        TABLES['Field Site Member']['m10'] = {'name': 'm10', 'parent': 'SITE-2', 'parenttype': 'Field Site',
+                                              'user': 'ravi@example.com', 'team_role': 'Approver', 'enabled': 1}
+        self.assertEqual(self.go('project_manager')['state'], 'Approved')
+
+    def test_never_in_a_request_never_by_a_person_never_an_unknown_role(self):
+        ROLES['ravi@example.com'] = ['HR Manager']
+        fake.local.request = types.SimpleNamespace(path='/api/method/x', method='POST')
+        self.assertEqual(code_of(lambda: self.go('hr_head'))[0], 'not_allowed')
+        fake.local.request = None
+        for user in ('admin@example.com', 'hrhead@example.com', 'Guest'):
+            self.assertEqual(code_of(lambda: self.go('hr_head', user=user))[0], 'not_allowed')
+        self.assertEqual(code_of(lambda: self.go('owner'))[0], 'bootstrap_role_unknown')
+        self.assertEqual(self.row()['state'], 'Pending identity')
+
+    def test_the_other_protections_hold_for_every_kind(self):
+        ROLES['ravi@example.com'] = ['HR Manager']
+        self.assertEqual(code_of(lambda: self.go('hr_head', check_code='000000'))[0], 'check_code_wrong')
+        self.assertEqual(code_of(lambda: self.go('hr_head', issued_by=' '))[0], 'issued_by_needed')
+        self.assertNotEqual(code_of(lambda: self.go('hr_head', id_document=''))[0], None)
+        SERVICE[0].keys.append({'pk': 'k-old', 'user': {'pk': 7}, 'aaguid': AAGUID, 'accepted': True})
+        self.assertEqual(code_of(lambda: self.go('hr_head'))[0], 'bootstrap_closed')
+        self.assertEqual(self.row()['state'], 'Pending identity')
+
+    def test_the_first_admin_function_is_the_same_step(self):
+        ROLES['ravi@example.com'] = ['System Manager']
+        as_user('Administrator')
+        answer = signup.bootstrap_first_admin(self.name, check_code=self.answer['check_code'],
+                                              id_document='Aadhaar', issued_by='the owner')
+        self.assertEqual(answer['bootstrap_role'], 'first_admin')
+
+
 class FakeEngine:
     model_id = 'fake-model-1'
 

@@ -1126,34 +1126,107 @@ def _grant(doc, user, account, first_only=False):
 
 
 BOOTSTRAP = 'first-admin-bootstrap'
+FIRST_ADMIN, HR_HEAD, SECOND_ADMIN, PROJECT_MANAGER = 'first_admin', 'hr_head', 'second_admin', 'project_manager'
+# The founding roles (owner, 6 December 2026): the role the account must hold, the refusal when it does not, and the
+# words for the alert and the timeline.
+FOUNDING = {
+    FIRST_ADMIN: (ADMIN_ROLE, 'not_an_admin', 'the first admin'),
+    HR_HEAD: (HR_HEAD_ROLE, 'not_hr_head', 'the first HR Head'),
+    SECOND_ADMIN: (ADMIN_ROLE, 'not_an_admin', 'the second admin'),
+    PROJECT_MANAGER: (APPROVER_ROLE, 'not_a_project_manager', 'the first project manager of a site'),
+}
+MAX_FOUNDING_ADMINS = 2
+
+
+def _enrolled_accounts():
+    return {a for a in frappe.get_all(DOCTYPE, filters={'state': rules.ENROLLED}, pluck='account') if a}
+
+
+def _enrolled_holders(role):
+    """Enabled people holding `role` who have an enrolled phone key."""
+    return {a for a in _enrolled_accounts() if _enabled_user(a) and holds_role(a, role)}
+
+
+def _waiting(role):
+    """The accounts of the founding approvals of this kind that wait for their phone."""
+    rows = frappe.get_all(DOCTYPE, filters={'bootstrap': 1, 'state': rules.APPROVED},
+                          fields=['name', 'account', 'bootstrap_role'])
+    return [r.get('account') for r in rows if (r.get('bootstrap_role') or FIRST_ADMIN) == role]
+
+
+def _manager_sites(account):
+    """The enabled sites where this account is an enabled project manager (an Approver row)."""
+    filters = {'parenttype': 'Field Site', 'team_role': 'Approver', 'enabled': 1}
+    if account:
+        filters['user'] = account
+    sites = set(frappe.get_all('Field Site Member', filters=filters, pluck='parent'))
+    if not sites:
+        return []
+    return frappe.get_all('Field Site', filters={'name': ['in', sorted(sites)], 'enabled': 1}, pluck='name')
+
+
+def _site_has(site, accounts):
+    return bool(set(frappe.get_all('Field Site Member', filters={
+        'parenttype': 'Field Site', 'parent': site, 'team_role': 'Approver', 'enabled': 1,
+        'user': ['in', sorted(a for a in accounts if a)]}, pluck='user'))) if accounts else False
+
+
+def founding_open(role=FIRST_ADMIN, account=None):
+    """Whether this founding approval may still be used on this site, by its own condition, and none of its kind
+    waits for its phone. `first_admin`: nobody has enrolled a phone key yet. `hr_head`: no HR Head has one.
+    `second_admin`: exactly one admin has one. `project_manager`: a site of the account (any site when no account is
+    given) has no project manager with one and none waiting."""
+    if role not in FOUNDING:
+        return False
+    waiting = _waiting(role)
+    if role == FIRST_ADMIN:
+        return not _enrolled_accounts() and not waiting
+    if not _enrolled_holders(ADMIN_ROLE):
+        return False   # the order (owner, 6 December 2026): the first admin has a phone key before anyone else
+    if role == HR_HEAD:
+        return not _enrolled_holders(HR_HEAD_ROLE) and not waiting
+    if role == SECOND_ADMIN:
+        return len(_enrolled_holders(ADMIN_ROLE)) == MAX_FOUNDING_ADMINS - 1 and not waiting
+    managers = _enrolled_holders(APPROVER_ROLE)
+    return any(not _site_has(site, managers) and not _site_has(site, waiting) for site in _manager_sites(account))
 
 
 def bootstrap_open():
-    """Whether the first admin's bootstrap may still be used on this site: nobody has enrolled a phone key through a
-    sign-up yet, and no bootstrap approval is waiting for its phone."""
-    return not frappe.db.exists(DOCTYPE, {'state': rules.ENROLLED}) and not frappe.db.exists(
-        DOCTYPE, {'bootstrap': 1, 'state': rules.APPROVED})
+    """Whether the first admin's bootstrap may still be used on this site (kept for the first admin)."""
+    return founding_open(FIRST_ADMIN)
 
 
 def bootstrap_first_admin(name, check_code, id_document, issued_by):
-    """The owner's one-time approval of the first admin's sign-up (owner, 5 December 2026).
+    """The first admin's one-time approval (owner, 5 December 2026); see `bootstrap_founding`."""
+    return bootstrap_founding(name, check_code, id_document, issued_by, FIRST_ADMIN)
 
-    Verify and approve happen only on a key phone (P172), and at the start nobody has one: the first sign-up could
-    never be decided. So the first admin's request, and only that one, is approved here in the owner's name. It
-    stands for both steps: the identity check (the owner, or the person the owner names in `issued_by`, met the
-    admin, saw the identity document and reads the check code from the admin's phone) and the approval.
+
+def bootstrap_founding(name, check_code, id_document, issued_by, role=FIRST_ADMIN):
+    """The owner's one-time approval of a founding role's sign-up (owner, 5 and 6 December 2026).
+
+    Verify and approve happen only on a key phone (P172), and at the start nobody has one: the first sign-ups could
+    never be decided. So the request of the first admin, of the first HR Head, of a second admin and of the first
+    project manager of a site is approved here in the owner's name. It stands for both steps: the identity check (the
+    owner, or the person the owner names in `issued_by`, met the person, saw the identity document and reads the check
+    code from their phone) and the approval. Everyone else is checked by their project manager or the HR Head.
 
     * Never a web or app call: it runs on the server only (`bench execute`, the SOP `first-admin-phone-key`), and is
       refused inside any request.
-    * Only while `bootstrap_open()`: once any person has enrolled a phone key, or while one bootstrap approval waits
-      for its phone, it is refused (`bootstrap_closed`). An approval whose invitation ran out unused frees it again.
-    * Only for a first phone of a person whose account holds the admin role (`not_an_admin` otherwise).
-    * Recorded on the request (`bootstrap`, `bootstrap_by`, a timeline line) and alerted to the admins.
+    * Only while `founding_open(role, account)`: each kind closes by itself when its condition no longer holds, or
+      while one approval of that kind waits for its phone (`bootstrap_closed`). An approval whose invitation ran out
+      unused frees it again.
+    * Only for a first phone of a person whose account holds the role (`not_an_admin`, `not_hr_head`,
+      `not_a_project_manager` otherwise).
+    * Recorded on the request (`bootstrap`, `bootstrap_role`, `bootstrap_by`, a timeline line) and alerted to the
+      admins.
 
     The app gets its invitation at its next `status`, as after any approval."""
     if getattr(getattr(frappe, 'local', None), 'request', None) is not None or frappe.session.user != 'Administrator':
         refuse('This is done on the server only, by the SOP for the first admin.', 'not_allowed',
                frappe.PermissionError)
+    if role not in FOUNDING:
+        refuse('This founding role is not known.', 'bootstrap_role_unknown')
+    held_role, not_code, words = FOUNDING[role]
     issued_by = ' '.join(str(issued_by or '').split())[:140]
     if len(issued_by) < 3:
         refuse('Say who issues it (the owner, or the person the owner named).', 'issued_by_needed')
@@ -1162,9 +1235,10 @@ def bootstrap_first_admin(name, check_code, id_document, issued_by):
     doc = lock(name)
     if doc.kind == rules.REKEY or doc.state not in (rules.PENDING, rules.CONFIRMED):
         refuse('This request is not waiting for a decision.', 'decided')
-    if not bootstrap_open():
-        refuse('The first admin\'s bootstrap is closed: someone already has a phone key, or one bootstrap approval '
-               'is waiting for its phone. Approvals happen on a key phone.', 'bootstrap_closed', frappe.PermissionError)
+    if not founding_open(role, erp_user(doc)):
+        refuse(f'The bootstrap for {words} is closed: its condition no longer holds, or one approval of this kind '
+               'is waiting for its phone. Approvals happen on a key phone.', 'bootstrap_closed',
+               frappe.PermissionError)
     if now_datetime() > get_datetime(doc.expires_at):
         refuse('This request has expired. The person asks again.', 'expired')
     if not person_active(doc):
@@ -1179,19 +1253,22 @@ def bootstrap_first_admin(name, check_code, id_document, issued_by):
     if not _enabled_user(account):
         refuse('This person has no account in the business system yet. Make one (the full mail address), then '
                'run this again.', 'no_erp_user')
-    if not holds_role(account, ADMIN_ROLE):
-        refuse('The bootstrap is for the first admin only. Everyone else is approved on a key phone.',
-               'not_an_admin', frappe.PermissionError)
+    if not holds_role(account, held_role):
+        refuse(f'The bootstrap for {words} needs an account that holds that role. Everyone else is approved on a '
+               'key phone.', not_code, frappe.PermissionError)
+    if role == PROJECT_MANAGER and not founding_open(role, account):
+        refuse('Every site of this project manager already has a project manager with a phone key, or one is '
+               'waiting for its phone.', 'bootstrap_closed', frappe.PermissionError)
     if doc.state == rules.PENDING:
         doc.id_document, doc.phone_list_seen = document, 1
         drop_photo(doc)
-    doc.bootstrap, doc.bootstrap_by = 1, issued_by
+    doc.bootstrap, doc.bootstrap_role, doc.bootstrap_by = 1, role, issued_by
     answer = _grant(doc, frappe.session.user, account, first_only=True)
-    note(doc, f'{BOOTSTRAP}: approved on the server for the first admin, issued by {issued_by}.')
-    alert(f'{BOOTSTRAP}-{doc.name}', 'The first admin\'s phone key was approved on the server',
-          'The one-time bootstrap approval was used. Who issued it is on the sign-up request. It is closed once '
-          'that phone has its key.')
-    return dict(answer, bootstrap=True)
+    note(doc, f'{BOOTSTRAP}: approved on the server for {words} ({role}), issued by {issued_by}.')
+    alert(f'{BOOTSTRAP}-{doc.name}', f'A founding phone key was approved on the server: {words}',
+          'The one-time bootstrap approval was used. Who issued it, and for which role, is on the sign-up request. '
+          'It is closed once that phone has its key.')
+    return dict(answer, bootstrap=True, bootstrap_role=role)
 
 
 def supersede(doc):

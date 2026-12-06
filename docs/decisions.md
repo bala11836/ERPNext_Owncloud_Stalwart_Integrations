@@ -51,6 +51,20 @@ discussion that led to a decision is not repeated here.
   `custom_hr/face_settings.py`, the record Field Face Settings, `custom_hr/API.md`, `custom_hr/README.md`.
   AI-assisted by Claude Code.
 
+### Founding roles get their phone keys by the same one-time server step (P82)
+
+- **Decision (owner, 6 December 2026: "go" to the recommendation):** the one-time server approval of the first admin
+  (5 December) is extended to the first HR Head, a second admin and the first project manager of each site. Each is
+  allowed only while its own condition holds (no HR Head has a key; exactly one admin has a key; that site has no
+  project manager with a key), closes by itself, and is recorded with its role. Order: first admin, then HR Head, then
+  second admin and project managers, then everyone else through their project managers.
+  The server enforces the first step: no other founding role before the first admin has a phone key (the HR
+  Head and project manager orders are the SOP's). The person must hold the role; `bootstrap_role` on the request.
+- **Why:** after the first admin nobody could check the second person's identity (a project manager checks, or the
+  HR Head when there is none), so the chain could not start.
+- **Where:** `docs/sop/first-admin-phone-key.md`; `erpnext_drive_integrations/phone_app/signup.py`
+  (`bootstrap_founding`, `founding_open`); tests in `tests/test_phone_signup.py` (`FoundingRoles`).
+
 ### On a test copy the one-time code's mail goes out, to a short list only (P182)
 
 - **Why:** a test copy mutes all mail, so the one-time code of a sensitive file could never be tried there.

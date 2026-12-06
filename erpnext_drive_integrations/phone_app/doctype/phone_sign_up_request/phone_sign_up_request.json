@@ -48,6 +48,7 @@
   "approved_at",
   "bootstrap",
   "bootstrap_by",
+  "bootstrap_role",
   "invitation_name",
   "invitation_expires_at",
   "invitation_expires_utc",
@@ -275,7 +276,7 @@
   {
    "fieldname": "bootstrap",
    "fieldtype": "Check",
-   "label": "First admin bootstrap",
+   "label": "Founding approval",
    "read_only": 1,
    "description": "Approved on the server in the owner's name, because nobody had a key phone yet (the SOP first-admin-phone-key)."
   },
@@ -284,6 +285,14 @@
    "fieldtype": "Data",
    "label": "Bootstrap issued by",
    "read_only": 1
+  },
+  {
+   "fieldname": "bootstrap_role",
+   "fieldtype": "Select",
+   "label": "Founding role",
+   "options": "\nfirst_admin\nhr_head\nsecond_admin\nproject_manager",
+   "read_only": 1,
+   "description": "Which founding role the server approval was for (empty on an approval made before roles were recorded: the first admin)."
   },
   {
    "fieldname": "invitation_name",

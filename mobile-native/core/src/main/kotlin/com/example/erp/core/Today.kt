@@ -67,6 +67,10 @@ data class TodayFacts(
     val waitingToSend: Int = 0,
     val toVerify: Waiting? = null,
     val toApprove: Waiting? = null,
+    /** The document names of the Inbox items that came back to be corrected ([Approvals.RETURNED]): never "to decide"; the green card counts them as rejected. */
+    val inboxReturned: Set<String> = emptySet(),
+    /** The document names behind [returned] (the team's sent records), so an entry that is also an Inbox item is counted once. */
+    val returnedIds: Set<String> = emptySet(),
     val sites: SitesDay? = null,
     val facesMissing: Int = 0,
     val myRequest: MyRequest? = null,
@@ -241,9 +245,10 @@ object Today {
         }
         val records = Attendance.sentRecords(team?.records, team?.employee)
         val failed = own == null || own.sites == null || own.days == null || team == null || team.records == null || (marks?.shiftNow != null && sheet == null)
+        val back = records.orEmpty().filter { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED }
         return TodayFacts(
             attendance = attendance, team = teamDay,
-            returned = records.orEmpty().count { EntryState.of(it.state) == EntryState.REJECTED || EntryState.of(it.state) == EntryState.RETURNED },
+            returned = back.size, returnedIds = back.map { it.name }.toSet(),
             failed = if (failed) listOf(Source.ATTENDANCE) else emptyList(),
             online = own?.online != false && team?.online != false,
         )
@@ -251,8 +256,8 @@ object Today {
 
     /**
      * [facts] with what waits in the server's Inbox ([items]; null: the list could not be read, which is named as
-     * failed and never shown as zero). To verify: the entries that wait for the person's check; to decide: everything
-     * else the list holds. Counts, the oldest wait and the nearest deadline only.
+     * failed and never shown as zero). To verify: the entries that wait for the person's check; attendance entries that came back to be
+     * corrected ([Approvals.RETURNED]): counted apart, never as a decision; to decide: everything else the list holds. Counts, the oldest wait and the nearest deadline only.
      */
     fun withInbox(facts: TodayFacts, items: List<WaitingItem>?, now: LocalDateTime): TodayFacts {
         if (items == null) return facts.copy(failed = facts.failed + Source.APPROVALS)
@@ -263,8 +268,9 @@ object Today {
                 signed = list.all(Approvals::signedHere),
             )
         }
-        val (verify, decide) = items.partition { it.reason == "verify" }
-        return facts.copy(toVerify = waiting(verify), toApprove = waiting(decide))
+        val (back, rest) = items.partition { it.reason == Approvals.RETURNED && it.doctype == Approvals.ATTENDANCE }
+        val (verify, decide) = rest.partition { it.reason == "verify" }
+        return facts.copy(toVerify = waiting(verify), toApprove = waiting(decide), inboxReturned = back.map { it.name }.toSet())
     }
 
     /** [facts] with the person's tasks ([lists]; null: they could not be read), counted as the bar counts them ([parts], B51). */
@@ -279,13 +285,14 @@ object Today {
      * which places they have ([open]; a kind never appears for a place the person lacks), never by a role's name:
      * - to decide: what waits for their decision in Inbox (approvals, HR's confirmations, away-day incidents);
      * - to verify: the entries that wait for their check;
-     * - rejected: the team entries that came back (the count of My sent records), to correct in My team.
+     * - rejected: the entries that came back: the Inbox items with that reason (corrected from Inbox) and the team
+     *   entries of My sent records that are not among them, joined by document name, each counted once.
      * Most pressing first: a kind due today or already, then to decide, to verify, rejected. The figure is the total:
      * "N waiting" for decisions alone, "N need you" once something is to correct. The one line holds the first two
      * kinds, short, joined with " · " ("8 to decide, the oldest 2 h · 1 rejected to correct"; a third is in the figure
      * only). The label says "fingerprint" only when everything counted is decided with one on the phone
      * (`Approvals.signedHere`); correcting an entry is not, so with it, or with an item that needs none, "Needs you
-     * now". The one pill leads to Inbox when anything is to decide or verify, else to the sent records ("Correct
+     * now". The one pill leads to Inbox when anything is to decide or verify or came back through Inbox, else to the sent records ("Correct
      * rejected"); a second kind with a place of its own is a small chip ("1 rejected", to the sent records), beside
      * the urgent chip. Nothing to act on: no card (null).
      *
@@ -299,7 +306,17 @@ object Today {
         val inbox = Lead.INBOX in open
         val waiting = if (inbox) listOfNotNull(facts.toVerify, facts.toApprove).filter { it.count > 0 } else emptyList()
         val count = waiting.sumOf { it.count }
-        val rejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0
+        // An entry that came back is counted once, by its document name: the Inbox items that came back (Inbox is
+        // where such an entry can still be corrected), and the sent records' entries that are not among them. The
+        // server does not promise that either list holds the other's entries, so the two are joined, never assumed equal.
+        val inboxBack = if (inbox) facts.inboxReturned.size else 0
+        val recordsOnly = when {
+            Lead.TEAM_RECORDS !in open -> 0
+            inbox && facts.returnedIds.isNotEmpty() -> (facts.returnedIds - facts.inboxReturned).size
+            else -> facts.returned
+        }
+        val rejected = inboxBack + recordsOnly
+        val rejectedLead = if (inboxBack > 0) Lead.INBOX else Lead.TEAM_RECORDS
         if (inbox && Source.APPROVALS in facts.failed && rejected == 0) {
             return if (!facts.online) Vault("Offline", "Not known", "No connection. The number shows when the phone is connected again.", 0)
             else Vault("Approvals", "Could not be read", "", 0)
@@ -317,16 +334,20 @@ object Today {
         val kinds = listOfNotNull(
             facts.toApprove?.takeIf { inbox && it.count > 0 }?.let { Kind("${it.count} to decide" + tail(it), Lead.INBOX, soon(it), 0) },
             facts.toVerify?.takeIf { inbox && it.count > 0 }?.let { Kind("${it.count} to verify" + tail(it), Lead.INBOX, soon(it), 1) },
-            rejected.takeIf { it > 0 }?.let { Kind("$it rejected to correct", Lead.TEAM_RECORDS, false, 2) },
+            rejected.takeIf { it > 0 }?.let { Kind("$it rejected to correct", rejectedLead, false, 2) },
         ).sortedWith(compareBy<Kind> { !it.urgent }.thenBy { it.rank })
         val total = count + rejected
         val figure = if (rejected == 0) "$total waiting" else if (total == 1) "1 needs you" else "$total need you"
         val label = if (rejected == 0 && waiting.all { it.signed }) "Waiting for fingerprint" else "Needs you now"
-        val pieces = if (!facts.online && count > 0) listOf(kinds.first().piece, "no connection, as last read") else kinds.map { it.piece }
+        // The line's two kinds: the first, then what came back through Inbox (it has no chip to say it) ahead of any
+        // other. Held without a connection: those, and that it is as last read.
+        val ahead = listOfNotNull(kinds.first(), kinds.firstOrNull { it.rank == 2 && inboxBack > 0 }).distinct()
+        val pieces = if (!facts.online && count + inboxBack > 0) ahead.map { it.piece } + "no connection, as last read" else (ahead + kinds).distinct().take(2).map { it.piece }
         fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)
-        val first = if (count > 0) Lead.INBOX else Lead.TEAM_RECORDS
-        val chips = if (count > 0 && rejected > 0) listOf(VaultAction("$rejected rejected", Lead.TEAM_RECORDS)) else emptyList()
-        return Vault(label, figure, pieces.take(2).joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)
+        // The pill leads to Inbox for anything that is there; the sent records get the pill only when all that waits is theirs alone, else a chip with their own count.
+        val first = if (count + inboxBack > 0) Lead.INBOX else Lead.TEAM_RECORDS
+        val chips = if (count + inboxBack > 0 && recordsOnly > 0) listOf(VaultAction("$recordsOnly rejected", Lead.TEAM_RECORDS)) else emptyList()
+        return Vault(label, figure, pieces.joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)
     }
 
     /** The lines of the tasks card, the most pressing first; none when no task needs the person today. */

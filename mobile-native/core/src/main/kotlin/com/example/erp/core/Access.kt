@@ -1,5 +1,7 @@
 package com.example.erp.core
 
+import java.time.LocalDateTime
+
 /**
  * What a person sees in the app, worked out from the server's facts about them only (production plan, piece 2;
  * MD, 1 December 2026: "each and every screen according to their roles"). Never from a job title the app guesses.
@@ -53,6 +55,27 @@ data class Facts(
     val hrHead: Boolean = false,
 )
 
+/**
+ * One item of `bootstrap` `granted` (contract round 6, "What the admin gave this app"): something the admin gave this
+ * person beyond their roles' modules. It is shown only while it is in the list, and it gives no permission: every
+ * call checks for itself. Nothing shows it yet (the receiver module and the site-boundary screen come later).
+ *
+ * | Row | `granted`                                                     | The app                                               |
+ * |:----|:--------------------------------------------------------------|:------------------------------------------------------|
+ * | G1  | `{module: number_receiver, state: testing or confirmed}`      | [Grant.NumberReceiver]                                |
+ * | G2  | `{module: site_boundary, site, site_label, expires_at, expires_in_s}` | [Grant.SiteBoundary]; `site_label` null: none |
+ * | G3  | a module this app does not know                               | left out, the rest stays                              |
+ * | G4  | not a list, an item or a field that cannot be read            | the whole list is empty: never treated as granted     |
+ * | G5  | from a start answer kept on the phone, or after sign-out      | none: only the server's last answer, in memory        |
+ */
+sealed interface Grant {
+    /** The admin has this person's phone on as a number-check receiver; [state] `testing` or `confirmed`. */
+    data class NumberReceiver(val state: String) : Grant
+
+    /** An open invitation to record [site]'s boundary once; [expiresAt] in the site's time, [expiresInS] from the answer. */
+    data class SiteBoundary(val site: String, val siteLabel: String?, val expiresAt: LocalDateTime, val expiresInS: Long) : Grant
+}
+
 /** The places on the bar and the screens under More that a person may be shown. */
 enum class Screen { COCKPIT, TASKS, INBOX, CHAT, MORE, MY_ATTENDANCE, MY_TEAM, FACES, MY_HR, MAIL, ALERTS, DISPLAY, PHONE, TRACE }
 
@@ -90,6 +113,31 @@ object Access {
         // 6fb435cb (owner's decision 11): face files only for supervisors, engineers, HR Execs (who register at their
         // project's sites), the HR Head and the admin; not for every HR user.
         !facts.approves && (facts.hrHead || facts.manager || facts.supervises || facts.verifies || facts.registers)
+
+    private val RECEIVER_STATES = setOf("testing", "confirmed")
+
+    /** G1 to G4: `bootstrap` `granted` (plain values), read strictly; anything damaged makes it empty. */
+    fun granted(value: Any?): List<Grant> {
+        val rows = value as? List<*> ?: return emptyList()
+        return rows.mapNotNull { row ->
+            val item = row as? Map<*, *> ?: return emptyList()
+            fun text(key: String): String? {
+                val v = item[key] ?: return null
+                if (v !is String) return null
+                return v.trim().takeIf { it.isNotEmpty() && it.none(Char::isISOControl) }
+            }
+            when (item["module"]) {
+                "number_receiver" -> Grant.NumberReceiver(text("state")?.takeIf { it in RECEIVER_STATES } ?: return emptyList())
+                "site_boundary" -> {
+                    if (item["site_label"].let { it != null && text("site_label") == null }) return emptyList()
+                    val seconds = (item["expires_in_s"] as? Number)?.takeIf { it is Int || it is Long }?.toLong()?.takeIf { it >= 0 } ?: return emptyList()
+                    Grant.SiteBoundary(text("site") ?: return emptyList(), text("site_label"), Attendance.time(text("expires_at")) ?: return emptyList(), seconds)
+                }
+                is String -> null // G3: a newer server's module: not shown, never guessed
+                else -> return emptyList()
+            }
+        }
+    }
 
     /** R15: the person is known and has no face work: any face records of workers on this phone go. */
     fun faceWithdrawn(facts: Facts?): Boolean = facts != null && !faceWork(facts)

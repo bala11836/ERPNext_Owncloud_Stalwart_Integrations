@@ -65,7 +65,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   always one line (it shrinks to 15 before it is cut), so the five places and a number fit a small phone at double font
   size (tested). A stated exception to "every text follows the phone's font size": the bar's labels and badge follow
   the phone's font size up to 1.15 only; the owner, 5 December 2026. More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
-  This phone and the app, and Test builds only. A mail alert opens More, Mail. Behind More three
+  This phone and the app, and Test builds only. Since the delta of 5 December each group is one card of rows (60 dp or
+  more, an inset hairline between them, a 44 dp tile with the row's own icon, the title, our own line of what it is for, a chevron), with
+  its heading in words, not capitals; rows grow and the page scrolls at a large font size. The design's "Handover" group
+  is not shown: its one row, Delegation, is a stand-in and stays under Test builds only until the server keeps
+  delegations. Display keeps its own sentence for the look in use ("Light: follows your phone's day mode"); there is no chooser of looks (the
+  design's four choices): the look follows the phone, and Outdoor has its two switches. A mail alert opens More, Mail. Behind More three
   finished screens: **Data trace** (list and detail; side by side on a tablet), **This phone** (fingerprint sensor,
   secure chip, Android version, checked for real) and **Display** (the look in use and the two Outdoor switches).
 - **Building blocks with rules built in** (`Parts.kt`): a plain status line cannot be tapped and must not name an
@@ -74,14 +79,26 @@ tap leads to a finished screen. This folder currently holds the foundation every
   colours failed our contrast rules, a passing value replaced it): a warm paper page with white **row cards** (an icon in a tinted square, a title, one line, and
   a status **pill** that moves under the text at large font sizes), tinted **notice cards**, and one wide main
   button. The tints behind a status are part of the tested palette; Outdoor mode uses heavy black lines and pale tints (10:1 or more).
-  Cards have 22 dp corners and, in the day look only, a soft shadow; buttons are round-ended.
+  Cards have 20 dp corners (the green card 22, a dialog card 28), a 1 dp line of the look (2 dp outdoors) and, in the
+  day look only, a soft shadow; buttons are round-ended. **The design delta of 5 December 2026** (the designer's review of
+  six Samsung screenshots, `09_SAMSUNG_6_SCREEN_REDESIGN_AND_PARITY.md`): the night look's cards are a neutral
+  near-black (`#161B24` on `#0E1117`) with a calm `#687385` line (3.6:1 on a card, 3.1:1 on a track, 3.2:1 on a
+  highlight, which was darkened to `#0B2A21` for that), the day look's line is `#7E7A6F` (4.3:1); the green card has its
+  own rim (`#4EA88B` at night, black outdoors); every drawn pair is held by `LookTest`. Cards have no inner divider
+  lines (the spacing separates the rows), 16 dp padding, and the crew card's progress is a solid 6 dp bar inside the
+  look's line (so an empty track is still seen: 3:1), with the accent filling it in proportion. The designer's sizes are
+  taken as written (corners, paddings, gaps, row heights, 44 dp tiles with 22 dp glyphs, type sizes); ours stay only
+  where a rule needs them: 48 dp tap targets (chips, filter chips), every text 15 sp or more and two more outdoors,
+  status as a mark and words, nothing cut that carries information, and our sentences.
   A refusal shown to the person (`RefusalNotice`, `RefusalBuzz`; also a failed face check, MD 1 Dec "2 b") gives
   one short "no" buzz when it first shows: the screen's own touch feedback, so **no VIBRATE permission**; nothing
   when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).
 - **The Welcome screens** (`core` `Welcome`, `Signup`, `app` `WelcomeScreen.kt`, `SignUp.kt`): the app's first screen is
   decided by a rule, never by the person (`signedOut`, path table W1-W6): an invitation in memory makes the key, an
   enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, sir's API.md 06100d2):** "Request
-  access" (work mail, mobile, first name and optional surname as on the ID, a face photo from the in-app camera,
+  access" (work mail, mobile, first name and optional surname as on the ID, in English letters only: A to Z first,
+  then A to Z, spaces and . ' -, up to 60, with the hint "As on your identity document, in English letters." under
+  each name field; N20, sir's round 7; the server's `name_invalid` says the same; a face photo from the in-app camera,
   the SOP's confirmation text confirmed with the fingerprint, `confirmation_version` "1"), sent once per request ID
   to `phone_app.mobile_signup.request` without a token; then the **check code** large ("Show this code to your
   project manager") and `status` asked every 20 s (60 s after no connection) only while that screen is open and in
@@ -273,9 +290,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (the design's "Cannot finish" and "Send back" are not server actions; its action sheet stays a page, since a sheet
   opens its own window outside FLAG_SECURE); the new task as one grouped card with "Today" and "Tomorrow" chips over
   the day-by-day buttons (no date-picker dialog: a second window with Material's own sizes and colours); the locked
-  unanswered task shows its request ID. Titles 17, headlines 26 ([CockpitType]); 16 dp margin on a phone, 24 from 600
+  unanswered task shows its request ID. Titles 17, headlines 24 ([CockpitType]); 16 dp margin on a phone, 24 from 600
   dp; from 840 dp the list stays at the left (40%) and the open page is at the right. The words on buttons and fields
-  stay ours ("Add", "Back to the list"), as the fingerprint question and the other screens use them.
+  stay ours ("Add", "Back to the list"), as the fingerprint question and the other screens use them. **The delta of 5
+  December:** "New task" is a filled 48 dp capsule beside the title; the filter chips are hidden only when they could
+  not narrow anything (every task in view is in one bucket: each chip would keep all or none); each task card has a 44
+  dp icon tile (not above a font size of 1.3); under the list one muted line that counts the tasks shown above it, each once, for the chosen chip ("3 open tasks.") and a centred tonal "Read it again" pill (48 dp high,
+  180 dp wide or more) in place of the full-width outline.
 
 - **HR** (`core` `MyHr`, `app` `HrScreen.kt`), under More: leave balances, "Ask for leave" with its rules and plain
   refusals (dates, half day, holidays, overlap with my own requests, balance, reason length), my requests and
@@ -318,11 +339,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   a small muted line (the site and the date) over the title "Cockpit"; at the right, 48 dp round buttons: the
   account button (dark green, the signed-in person's initials from the name the server gave at sign-in, a person
   glyph without one; it opens More, where signing out and This phone are) and, left of it, the QR button for signing
-  in on a computer (the owner wants it seen, 5 December; its route is not in any build yet, so a tap says "Sign in on a
-  computer comes in a later build." with a Close button and nothing else; cleanup row 2.15). Under it "Online" or
-  "Offline" and the status line. The page's clock moves on every minute: the date turns at midnight and what is due
+  in on a computer (the owner wants it seen, 5 December; its route is not in any build yet, so a tap shows a notice
+  and nothing else: a 28 dp rounded card with a 44 dp tile and the heading "Computer sign-in", the sentence "Sign in on a
+  computer comes in a later build." and one 48 dp "Close" capsule, as wide as the card from 1.5 times the phone's font
+  size; cleanup row 2.74). The first line is one line: the site is cut with an ellipsis where it must be, the date
+  ("5 Dec 2026") never breaks; "Cockpit" is 24 sp; the QR button is 48 dp with a line, the account circle 44 dp in a 48
+  dp slot, 8 dp apart; from 1.3 times the phone's font size the line is over the title and the buttons, at the page's
+  width, and when the site would still be left with less than 64 dp the date goes on its own line under it (tested at double font size on 360 and 320 dp). The notice is 340 dp wide at most on a
+  phone and 400 on a tablet, over a 64% scrim, and scrolls. Under it "Online" or "Offline" (a pill of 36 dp or more) and the
+  status line at 15 sp. The page's clock moves on every minute: the date turns at midnight and what is due
   that day becomes urgent without a new reading. Then
-  **the green card** (the owner, 5 December 2026: the design's C1 shape and size, nothing more), the one dark card,
+  **the green card** (the owner, 5 December 2026: the design's C1 shape and size, nothing more; compact since the delta
+  of 5 December: about 190 to 200 dp, 22 dp corners, 16 dp padding, the chips at the right of the label on the same
+  line, the figure 30 sp, the pill 48 dp), the one dark card,
   only when something needs the person: a short label, the total as the big figure ("20 waiting" for decisions alone,
   "11 need you" once something is to correct), one summary line of at most two kinds, the most pressing first (a kind
   due today or already, then to decide, to verify, rejected: "8 to decide, the oldest 2 h · 1 rejected to correct",
@@ -336,16 +365,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the phone opens); an entry to correct, a returned entry, an away-day incident or an HR row the person cannot
   confirm make it "Needs you now". Never an amount, a name or a title: those are inside the place it leads to, after the fingerprint. The pills
   sign nothing. Nothing needs the person: no card (the status line says "Up to date."). The small "Rejected" card is
-  gone from the page: the green card says it once. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
+  gone from the page: the green card says it once. An entry that came back is counted once and never as "to decide": the Inbox items with the reason `returned` and the team's sent records that are not among them are joined by document name (the server does not promise that either list holds the other's entries). The pill leads to Inbox for anything that is there, since Inbox is where such an entry can still be corrected; entries only in the sent records get "Correct rejected", or a chip with their own count beside the Inbox pill. Without a connection the card keeps the count the bar keeps and says "· no connection, as last read"; the
   bar and the card never differ. A list that could not be read: the card stays under a plain label ("Offline" without
   a connection, "Approvals" with one), without a number, with "Try again", and the unreadable list is said there once. When the
   rejected are known meanwhile, the card shows them and the page's own line names what could not be read. In the night look its line makes it stand off the dark page.
   Then **the attendance cards** ("Your attendance today"; "Crew Attendance" with marked / total once, as the figure,
   "Marked so far." with the state beside it, a bar and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
-  mark that looks like a box to tick; one tap to Tasks) and the other cards. Titles are 17 and headlines 26 on
+  mark that looks like a box to tick; one tap to Tasks) and the other cards. Titles are 17 and headlines 24 on
   Cockpit and Tasks, as the design has them (the other screens keep 19 and 30 until they are redrawn); a capsule that names
-  where a card leads is 48 dp high. Sections are 20 dp apart (the design: 20 to 24), the cards of one section 12. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns, 55 to 45. Signed in, the
+  where a card leads is 48 dp high. The cards are 12 dp apart (the delta of 5 December), the figures 20 under them. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns: the green card and the person's own day at the left (40%, the owner's split; the design has 45), the crew, the tasks and the figures at the right (60%). Signed in, the
   frame reads the server's Inbox list and the person's own tasks (`mine` alone, never the team's board) once for the
   bar's numbers and hands the same readings to Cockpit, so the vault card and "Tasks Today" always say the bar's
   numbers; Cockpit reads neither itself. They are read again when something arrives, when the app comes back, after
@@ -358,7 +387,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
   person (ERPNext's permissions count it), money with ₹ and the Indian grouping, nothing kept. Every card opens its
   list on the web ("Open this on the web for now."); a figure that cannot be read says so on its card only; a call
-  into `frappe.client` is never made. A real build has Cockpit only while someone is signed in. One rule
+  into `frappe.client` is never made. Each figure is a row of 64 dp or more (the delta of 5 December): a 44 dp tile
+  with the card's own icon (an hourglass for the entries waiting for the engineer, a ticked sheet for those waiting for
+  approval, a person for incidents, the Cockpit tiles for the rest), the bold count (20 sp), one line of words and a
+  chevron; a row that opens Inbox says "Opens Inbox." to the screen reader only (the chevron shows it), a row that
+  opens the web keeps the words. The hourglass is chosen from the server's fields only (`Cockpit.withEngineer`, K7: a
+  Field Attendance Entry card with an "=" filter on `state` for the engineer's state), never from the label's words. A
+  figure of zero stays in its place as one quiet 48 dp row in the muted ink, in the admin's own words ("<label>: 0";
+  money as money) with a chevron, opens what its card opens, and says so in words when that is the web. A real build has Cockpit only while someone is signed in. One rule
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
   a person without it gets the web line).
@@ -414,11 +450,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the same call again). A kind the app does not know opens on the web only. **Every other kind** (tasks, HR's
   attendance exceptions, unknown kinds) shows what is known and "Open it on the web", which opens the item's own page
   (the server's own path when it sends one, else `https://<the server>/desk/<doctype>/<name>` as the server's Inbox writes it; the app's own server only; a name it cannot write safely opens the
-  home page). A server that still
-  asks a reason for a rejection (before #218) is answered "Decide this one on the web for now", with the same button. Nothing of the Inbox is stored on the phone. A tapped
+  home page). A server that
+  asks a reason for a rejection (`reason_needed`, `review` or `hr_confirm`) gets it typed in the app (N26, 5 Dec): "The
+  server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in
+  `remarks` and named in the fingerprint question; never the web. `review` and `hr_confirm` are guarded like every
+  approval: `phone_only`, `sent_to_phone`, `no_check_in`, `away_today` and `key_suspended` say the approval pages'
+  own sentences, with their way on (Check in, or Sign out) as there. A reason page or a flag left open is closed by
+  "Look at it again", and "I have looked" is asked again. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
-  a mark no longer listed says so. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
+  a mark no longer listed says so. **The delta of 5 December:** a row that came back (the server's reason `returned`) has its own return icon in
+  a warning tile and the chip "! Needs fix"; under the list the muted line "No other requests need you right now."
+  (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "Needs fix" and "No other requests need you right now." are the designer's words, adopted by the MD, 5 Dec. The stand-in's
+  three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
+  are not built against the server), so it shows no bar. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
   **Approve on the phone, started on a computer** (owner's P183, 4 Dec; `core` `Approvals` rows PP1-PP4, `Alerts`):
   verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet) rings on the phone as
@@ -431,11 +476,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   refusal `sent_to_phone` may carry `phone_request`; the app ignores it. Inbox reads
   `phone_pending` (GET) after `waiting` (the list shows first and is never held by it): the rows it lists then come
   first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row
-  stays). When an item's `version` differs from the version it had when its page last loaded on this phone, "This
+  stays). When an item's `version` differs from the version it had when its page last loaded on this phone, or from
+  its `pressed_version` (the version when the button was pressed on the computer; U1-a, 5 Dec; then also at the first
+  look; null says nothing; anything but text, or a blank text, makes the answer unreadable), "This
   item changed; review it again." is said under the row and on the item's own page above its decisions, by a row's
   tap and by an alert's; a page that did not load is not a version shown (the item is read live; deciding happens
   only on the open item, with the usual calls). A server without the call, or one that says this is not the key
   phone, lists no such rows; an unreadable answer is said under the list, and every row still waits and opens.
+
+- **What the admin gave this app** (`bootstrap` `granted`, contract round 6; `core` `Access.granted`, rows G1-G5):
+  `{module: number_receiver, state}` and `{module: site_boundary, site, site_label, expires_at, expires_in_s}`, read
+  strictly (a damaged list is empty, never granted; a module the app does not know is left out), kept in memory from
+  the server's own answers only (`Account.granted`: every start answer when the app comes to the front, and read again
+  on the alert of a decision or of work while the app is open, off the alert's thread, one reading at a time, and
+  dropped when a start answer came meanwhile), and empty after sign-out. **Nothing shows it yet:** the receiver module and the
+  site-boundary screen come later. The app has no call to the site boundary's `start` yet.
 
 - **Sign out other devices** (the kill switch, owner's P183; `core` `Sessions.kt` with its path table KS1-KS7, `app`
   `SessionsScreen.kt`; under More, "This phone and the app", while someone is signed in): the person's other sign-ins
@@ -530,7 +585,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   normal sound, its own phone switch "Tasks") lead to Tasks; mail to More, Mail; chat to Chat; a real build without
   that place says "Open this on the web for now.". `remove` clears decisions, what came back and work; each reading of
   the Inbox list also takes away the alerts of marks it no longer lists (a lost removal; never one whose alert arrived
-  again while the list was being read), and a removal while the app
+  again while the list was being read, and only decision alerts: the list holds only `decide` records, so a `work`
+  alert that shares a decision's mark stays, N30), and a removal while the app
   is open makes the frame read Inbox's number (and, with Inbox on screen, its list) again, as an arrival and a return
   to the app do, after half a second so a burst is one reading. When such a later reading fails, the list on screen
   stays with a notice that it could not be read again and "Read it again" (the bar shows no number); only a first
@@ -675,7 +731,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (706), Android lint with warnings as errors, the app's screen, connection and sign-in tests (851, one of them skipped) and a
+runs the rules module's unit tests (718), Android lint with warnings as errors, the app's screen, connection and sign-in tests (875, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

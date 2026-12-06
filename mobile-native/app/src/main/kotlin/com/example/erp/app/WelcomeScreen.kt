@@ -326,8 +326,8 @@ private fun SignUpForm(facts: WelcomeFacts, actions: WelcomeActions) {
             Lead("Your project manager checks these against your ID when you meet.")
             Field("Work mail address", email, { email = it }, facts.problems["email"], KeyboardType.Email)
             Field("Mobile number", mobile, { mobile = it }, facts.problems["mobile"], KeyboardType.Phone)
-            Field("First name, as on your ID", first, { first = it }, facts.problems["first_name"])
-            Field("Surname, as on your ID (if you have one)", surname, { surname = it }, facts.problems["surname"])
+            Field("First name, as on your ID", first, { first = it }, facts.problems["first_name"], hint = Signup.NAME_HINT)
+            Field("Surname, as on your ID (if you have one)", surname, { surname = it }, facts.problems["surname"], hint = Signup.NAME_HINT)
             if (photo == null) RowCard(R.drawable.ic_person, "Photo of your face", "Only your project manager sees it, and it is deleted after the check.")
             else RowCard(R.drawable.ic_person, "Photo of your face", "Taken. Only your project manager sees it.", pill = StatusKind.OK to "Taken")
             facts.problems["photo"]?.let { Notice(StatusKind.WARN, it) }
@@ -343,10 +343,11 @@ private fun SignUpForm(facts: WelcomeFacts, actions: WelcomeActions) {
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, problem: String?, keyboard: KeyboardType = KeyboardType.Text) {
+private fun Field(label: String, value: String, onChange: (String) -> Unit, problem: String?, keyboard: KeyboardType = KeyboardType.Text, hint: String? = null) {
     OutlinedTextField(
         value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, isError = problem != null,
-        supportingText = if (problem != null) ({ Text(problem) }) else null, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        // N20: the field's hint shows until a problem takes its place.
+        supportingText = (problem ?: hint)?.let { { Text(it) } }, keyboardOptions = KeyboardOptions(keyboardType = keyboard),
         textStyle = MaterialTheme.typography.bodyLarge, shape = RoundedCornerShape(Look.Corner),
     )
 }

@@ -768,60 +768,150 @@ class AttendanceTest {
         val refused = Attendance.cueAnswer(Reply.Answer(417, "Only from the key phone.", mapOf("code" to "phone_only")))
         assertNull(refused.cue)
         assertEquals(Attendance.refusal("phone_only", "x"), refused.refusal)
+        // S3: a refusal without a known code shows the server's sentence only when a person can read it, else the fixed one.
+        val sentence = Attendance.cueAnswer(Reply.Answer(403, "<p>Your account is on hold.</p>", emptyMap()))
+        assertEquals(AttendanceRefusal("Your account is on hold.", After.BACK), sentence.refusal)
+        for (raw in listOf("Traceback (most recent call last): File \"api.py\"", "frappe.exceptions.ValidationError", "{\"exc\": \"x\"}", "", null)) {
+            assertEquals(raw.toString(), AttendanceRefusal(Attendance.NO_STEP, After.BACK), Attendance.cueAnswer(Reply.Answer(500, raw, emptyMap())).refusal)
+        }
+        // Signed out (401, or a redirect to the sign-in page): the app's own sign-in-again sentence, never the server's page.
+        for (status in listOf(401, 302, 303)) {
+            val out = Attendance.cueAnswer(Reply.Answer(status, "<html>Login</html>", emptyMap()))
+            assertNull(out.cue)
+            assertEquals(AttendanceRefusal(Why.SIGNED_OUT.sentence, After.BACK), out.refusal)
+        }
+    }
+
+    /** A frame every 33 ms (30 a second), on the frames' clock. */
+    private class Frames(val judge: CueJudge) {
+        var ms = 0L
+        val box = FaceBox(0.5, 0.6, 0.4, 0.15)
+        fun next(faces: Int = 1, blink: Double = 0.0, turn: Double = 0.5, box: FaceBox? = this.box): Boolean {
+            ms += 33
+            return judge.frame(faces, blink, turn, ms, box)
+        }
+        fun straight(frames: Int = CueJudge.START_FRAMES) = repeat(frames) { assertFalse(next()) }
+        fun held() = judge.holds(ms)
+
+        /** The straight start, then a blink: passed. */
+        fun blinked(): Frames = apply {
+            straight()
+            next(blink = 0.9)
+            assertTrue(next(blink = 0.1))
+            assertTrue(held())
+        }
     }
 
     @Test
     fun o30_aStepCountsOnlyWhenSeenAfterAStraightStart() {
-        fun straight(judge: CueJudge, frames: Int = CueJudge.START_FRAMES) = repeat(frames) { assertFalse(judge.frame(1, 0.0, 0.5)) }
         // A blink: eyes closed, then open again.
-        CueJudge(Cue.BLINK).let { j ->
-            straight(j)
-            assertFalse("closed is not yet a blink", j.frame(1, 0.9, 0.5))
-            assertTrue(j.frame(1, 0.1, 0.5))
-            assertTrue(j.passed)
+        Frames(CueJudge(Cue.BLINK)).let { f ->
+            f.straight()
+            assertFalse("closed is not yet a blink", f.next(blink = 0.9))
+            assertTrue(f.next(blink = 0.1))
+            assertTrue(f.held())
         }
         // Eyes closed from the start prove nothing: no straight start, so no step.
-        CueJudge(Cue.BLINK).let { j ->
-            repeat(10) { j.frame(1, 0.9, 0.5) }
-            assertFalse(j.frame(1, 0.1, 0.5))
-            assertFalse(j.passed)
+        Frames(CueJudge(Cue.BLINK)).let { f ->
+            repeat(10) { f.next(blink = 0.9) }
+            assertFalse(f.next(blink = 0.1))
+            assertFalse(f.held())
         }
         // A turn: the person's own left raises `turn` by the goal; the other way never counts.
-        CueJudge(Cue.TURN_LEFT).let { j ->
-            straight(j)
-            assertFalse("the other way", j.frame(1, 0.0, 0.3))
-            assertFalse("not far enough", j.frame(1, 0.0, 0.6))
-            assertTrue(j.frame(1, 0.0, 0.63))
+        Frames(CueJudge(Cue.TURN_LEFT)).let { f ->
+            f.straight()
+            assertFalse("the other way", f.next(turn = 0.3))
+            assertFalse("not far enough", f.next(turn = 0.6))
+            assertTrue(f.next(turn = 0.63))
         }
-        CueJudge(Cue.TURN_RIGHT).let { j ->
-            straight(j)
-            assertFalse(j.frame(1, 0.0, 0.63))
-            assertTrue(j.frame(1, 0.0, 0.37))
+        Frames(CueJudge(Cue.TURN_RIGHT)).let { f ->
+            f.straight()
+            assertFalse(f.next(turn = 0.63))
+            assertTrue(f.next(turn = 0.37))
         }
         // A head already turned at the start proves nothing.
-        CueJudge(Cue.TURN_LEFT).let { j ->
-            repeat(10) { j.frame(1, 0.0, 0.7) }
-            assertFalse(j.passed)
+        Frames(CueJudge(Cue.TURN_LEFT)).let { f ->
+            repeat(10) { f.next(turn = 0.7) }
+            assertFalse(f.held())
         }
-        // A second face, or the face gone for more than 5 frames, starts the step again; a short loss does not.
-        CueJudge(Cue.BLINK).let { j ->
-            straight(j)
-            j.frame(1, 0.9, 0.5)
-            assertTrue(j.frame(1, 0.1, 0.5))
-            repeat(CueJudge.LOST_MAX) { assertTrue("a short loss keeps it", j.frame(0, 0.0, 0.5)) }
-            assertFalse("gone too long", j.frame(0, 0.0, 0.5))
-            straight(j)
-            j.frame(1, 0.9, 0.5)
-            assertTrue(j.frame(1, 0.1, 0.5))
-            assertFalse("a second face", j.frame(2, 0.0, 0.5))
-            assertFalse(j.passed)
+        // Before the pass a short loss of the face is allowed (a turn can lose it); too long, or a second face, starts again.
+        Frames(CueJudge(Cue.BLINK)).let { f ->
+            f.straight()
+            repeat(CueJudge.LOST_MAX) { f.next(faces = 0) }
+            f.next(blink = 0.9)
+            assertTrue("a short loss before the pass", f.next(blink = 0.1))
+        }
+        Frames(CueJudge(Cue.BLINK)).let { f ->
+            f.straight()
+            f.next(faces = 2)
+            f.next(blink = 0.9)
+            assertFalse("a second face starts again from the straight start", f.next(blink = 0.1))
         }
         // An unfinished step: never passed, so the camera gives no photo and nothing is sent.
-        CueJudge(Cue.TURN_RIGHT).let { j ->
-            straight(j)
-            repeat(50) { j.frame(1, 0.0, 0.45) }
-            assertFalse(j.passed)
+        Frames(CueJudge(Cue.TURN_RIGHT)).let { f ->
+            f.straight()
+            repeat(50) { f.next(turn = 0.45) }
+            assertFalse(f.held())
         }
+    }
+
+    /** S1 (security review): the pass holds only while the same face stays in view without a break. */
+    @Test
+    fun o30_thePassEndsAtOneFrameWithoutTheFace() {
+        val f = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertFalse(f.next(faces = 0))
+        assertFalse(f.held())
+        assertFalse("and does not come back with the face", f.next())
+        // A second face after the pass ends it too.
+        val g = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertFalse(g.next(faces = 2))
+        assertFalse(g.held())
+    }
+
+    @Test
+    fun o30_thePassEndsAfterThreeSecondsWithoutAPhoto() {
+        val f = Frames(CueJudge(Cue.BLINK)).blinked()
+        val passed = f.ms
+        while (f.ms - passed < 3_000 - 33) assertTrue(f.next())
+        assertTrue(f.held())
+        f.ms = passed + 3_100 - 33
+        assertFalse("3.1 s after the pass", f.next())
+        assertFalse(f.held())
+        // Asked without a new frame, the time alone ends it too.
+        val g = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertFalse(g.judge.holds(g.ms + 3_100))
+    }
+
+    @Test
+    fun o30_thePassEndsWhenTheFacesSizeChanges() {
+        // A 25 % bigger face than at the straight start, reached in small steps (no single jump): cancelled.
+        val f = Frames(CueJudge(Cue.BLINK)).blinked()
+        var width = f.box.width
+        repeat(5) {
+            width *= 1.05
+            f.next(box = f.box.copy(width = width))
+        }
+        assertFalse(f.held())
+        // An eye gap 25 % smaller: cancelled.
+        val g = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertFalse(g.next(box = g.box.copy(eyeGap = g.box.eyeGap * 0.75)))
+        // One frame's jump of the box's centre by more than a fifth of the face's width: cancelled.
+        val h = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertFalse(h.next(box = h.box.copy(centreX = h.box.centreX + 0.25 * h.box.width)))
+        // One frame's jump in size of more than 20 %, even back within 20 % of the start: cancelled.
+        val k = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertTrue(k.next(box = k.box.copy(width = k.box.width * 1.15)))
+        assertFalse(k.next(box = k.box.copy(width = k.box.width * 0.9)))
+    }
+
+    @Test
+    fun o30_aSteadyFaceStillAllowsThePhoto() {
+        val f = Frames(CueJudge(Cue.TURN_LEFT))
+        f.straight()
+        assertTrue(f.next(turn = 0.63))
+        // Back to straight on, small natural moves: the pass holds until the photo.
+        repeat(30) { i -> assertTrue(f.next(box = f.box.copy(centreX = f.box.centreX + (i % 3) * 0.005, width = f.box.width * (1 + (i % 2) * 0.03)))) }
+        assertTrue(f.held())
     }
 
     @Test

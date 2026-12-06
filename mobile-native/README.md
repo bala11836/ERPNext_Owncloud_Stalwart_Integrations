@@ -167,15 +167,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The signed own check-in** (P172, P173; contracts 62148e689e35 and f35a04c22c24, launch rounds 2 to 6; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
   or turn right), takes the selfie only after the camera saw the step done by the one face in the picture (MediaPipe's
-  blink scores and the nose's place between the face's sides, the face trial's measures; with the face files the
-  trial's session asks the step and reads the face straight on again after it), and is signed by the phone's own
+  blink scores and the nose's place between the face's sides, the face trial's measures). Without the face files the
+  pass holds only while that same face stays in view: any frame with no face or two, 3 s without the photo, or a 20 %
+  change of the face's size or eye gap (or one frame's jump) cancels it (`CueJudge.HOLD_MS`, `CHANGE`, first guesses
+  for the MD's phone test). With the face files the trial's session asks the step and the photo comes from its
+  straight-on look before the step; reading the face straight on again after it is what ties the step to that face. It
+  is signed by the phone's own
   sign-in key after one fingerprint (`AppKey.sign`, `unformat-check-in-v1\n` + `signed`; `signed` is base64url without
   padding of the JSON of the contract's fields, `photo_sha256` over the photo's bytes as sent). The selfie stays in
   memory only. A lost answer is tried again exactly, with no new step or fingerprint. Each new refusal code has its
   sentence. A check-out is unchanged (no photo, no signature). **Not yet:** a check-in without signal (the app keeps
   nothing to send later; `offlineCheckInFields` and the app's own step are ready, the `X-Unformat-Pending-Check-In`
   header waits for the outbox), and `check_in_cue_seconds` / `check_in_offline_allowed` are not read (the server's
-  `expires_in_s` and refusals decide). Only a phone shows the camera's step and the fingerprint question.
+  `expires_in_s` and refusals decide; it is not shown as a countdown). Cleanup row 2.76. Only a phone shows the camera's step and the fingerprint question.
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn

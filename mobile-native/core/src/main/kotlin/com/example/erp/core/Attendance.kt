@@ -195,35 +195,68 @@ data class CueAnswer(val cue: ServerCue?, val refusal: AttendanceRefusal?)
 /** O30-O33: a step that was seen on the phone; [id] null offline (no `cue_id`). Only a seen step is ever sent. */
 data class CueSeen(val cue: Cue, val id: String?)
 
+/** O30: where the one face is in a frame, as fractions of the frame's width and height: its box's centre and width, and the eyes' gap. */
+data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, val eyeGap: Double)
+
 /**
  * O30: judges the check-in's step frame by frame from MediaPipe's numbers: `blink` is the larger of the two eyes'
  * blink scores (0 open, 1 closed), `turn` the nose tip's place between the face's sides (0.5 straight; above: the
  * person turns to their own left), as the face trial measures them. A straight-on start with open eyes comes first, so
  * a head already turned or eyes already closed prove nothing. The numbers are the trial's (blink above 0.5 closed,
- * below 0.2 open; a turn of 0.12). Used on one thread; [passed] may be read from another.
+ * below 0.2 open; a turn of 0.12).
+ *
+ * The pass holds only while the same face stays in view without a break (security review S1: no step done, then a
+ * printout raised): any frame after it with no face or with two, [HOLD_MS] without a photo, the face's width or eye
+ * gap more than [CHANGE] away from the straight-on start's, or one frame's jump of more than [CHANGE] in the box's
+ * centre (in face widths) or size cancels it, and the step starts again. Used on one thread; [holds] may be asked
+ * from another.
  */
 class CueJudge(val cue: Cue) {
     @Volatile
-    var passed = false
-        private set
+    private var passedAt: Long? = null
     private val start = mutableListOf<Double>()
+    private val startBoxes = mutableListOf<FaceBox>()
     private var turn0: Double? = null
+    private var width0: Double? = null
+    private var gap0: Double? = null
+    private var last: FaceBox? = null
     private var closed = false
     private var lost = 0
 
-    /** One frame with [faces] faces; true once the step was seen and the same face stayed in the picture. */
-    fun frame(faces: Int, blink: Double, turn: Double): Boolean {
+    /** The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock). */
+    fun holds(nowMs: Long): Boolean = passedAt?.let { nowMs - it <= HOLD_MS } == true
+
+    /** One frame at [nowMs] with [faces] faces and the one face's [box]; true while the step's pass holds. */
+    fun frame(faces: Int, blink: Double, turn: Double, nowMs: Long, box: FaceBox? = null): Boolean {
+        val at = passedAt
+        if (at != null) {
+            val previous = last
+            last = box
+            return if (faces != 1 || nowMs - at > HOLD_MS || changed(box) || jumped(previous, box)) reset() else true
+        }
         if (faces > 1) return reset()
-        if (faces == 0) return if (++lost > LOST_MAX) reset() else passed
+        if (faces == 0) return if (++lost > LOST_MAX) reset() else false
         lost = 0
-        if (passed) return true
+        last = box
         val straight = turn0
         if (straight == null) {
-            if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) start += turn else start.clear()
-            if (start.size >= START_FRAMES) turn0 = start.sorted()[start.size / 2]
+            if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) {
+                start += turn
+                box?.let { startBoxes += it }
+            } else {
+                start.clear()
+                startBoxes.clear()
+            }
+            if (start.size >= START_FRAMES) {
+                turn0 = start.sorted()[start.size / 2]
+                if (startBoxes.size == start.size) {
+                    width0 = startBoxes.map { it.width }.sorted()[startBoxes.size / 2]
+                    gap0 = startBoxes.map { it.eyeGap }.sorted()[startBoxes.size / 2]
+                }
+            }
             return false
         }
-        passed = when (cue) {
+        val seen = when (cue) {
             Cue.BLINK -> {
                 if (blink > CLOSED) closed = true
                 closed && blink < OPEN
@@ -231,14 +264,34 @@ class CueJudge(val cue: Cue) {
             Cue.TURN_LEFT -> turn - straight >= TURN_GOAL
             Cue.TURN_RIGHT -> straight - turn >= TURN_GOAL
         }
-        return passed
+        if (seen) passedAt = nowMs
+        return seen
     }
 
-    /** A second face, or the face gone too long: the step starts again from a straight-on start. */
+    /** The face's width or eye gap more than [CHANGE] away from the straight-on start's (no box: not judged). */
+    private fun changed(box: FaceBox?): Boolean {
+        if (box == null) return false
+        val w = width0
+        val g = gap0
+        return (w != null && kotlin.math.abs(box.width / w - 1) > CHANGE) || (g != null && kotlin.math.abs(box.eyeGap / g - 1) > CHANGE)
+    }
+
+    /** One frame's jump of the box: its centre by more than [CHANGE] of the face's width, or its size by more than [CHANGE]. */
+    private fun jumped(before: FaceBox?, now: FaceBox?): Boolean {
+        if (before == null || now == null) return false
+        val moved = kotlin.math.hypot(now.centreX - before.centreX, now.centreY - before.centreY)
+        return moved > CHANGE * before.width || kotlin.math.abs(now.width / before.width - 1) > CHANGE
+    }
+
+    /** The pass cancelled, a second face, or the face gone too long before the pass: the step starts again from a straight-on start. */
     private fun reset(): Boolean {
-        passed = false
+        passedAt = null
         start.clear()
+        startBoxes.clear()
         turn0 = null
+        width0 = null
+        gap0 = null
+        last = null
         closed = false
         lost = 0
         return false
@@ -249,7 +302,15 @@ class CueJudge(val cue: Cue) {
         const val OPEN = 0.2
         const val TURN_GOAL = 0.12
         const val START_FRAMES = 5
+        /** Frames without a face tolerated before the pass (a turn can lose the face for a moment); after it, none. */
         const val LOST_MAX = 5
+
+        // ponytail: the 3 s and 20 % below are first guesses from the security review (S1), not measured; they need the
+        // MD's phone test (cleanup row of the signed check-in, part c) and become settings if sites need other values.
+        /** After the pass, the photo must be taken within this time (the frames' clock, milliseconds). */
+        const val HOLD_MS = 3_000L
+        /** The largest change of the face's size, eye gap or place (in face widths) still taken as the same face. */
+        const val CHANGE = 0.2
     }
 }
 
@@ -957,7 +1018,10 @@ object Attendance {
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */
     fun cueAnswer(reply: Reply): CueAnswer {
         if (reply !is Reply.Answer) return CueAnswer(null, AttendanceRefusal(NO_STEP, After.BACK))
-        if (reply.status !in 200..299) return CueAnswer(null, refusal(reply.fields["code"], reply.message ?: NO_STEP))
+        // Signed out (401, or the sign-in service's redirect to its login page): sign in again, as everywhere.
+        if (reply.status == 401 || reply.status in 300..399) return CueAnswer(null, AttendanceRefusal(Why.SIGNED_OUT.sentence, After.BACK))
+        // Never the server's raw text: only a sentence a person can read (Saver's `readable`), else the app's own.
+        if (reply.status !in 200..299) return CueAnswer(null, refusal(reply.fields["code"], readable(reply.message) ?: NO_STEP))
         val id = reply.fields["cue_id"]?.takeIf { it.isNotBlank() && it.length <= 200 && it.trim() == it }
         val cue = Cue.of(reply.fields["cue"])
         val seconds = reply.fields["expires_in_s"]?.takeIf { it.all(Char::isDigit) }?.toIntOrNull()?.takeIf { it > 0 }

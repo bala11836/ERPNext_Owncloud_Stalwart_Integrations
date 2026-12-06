@@ -664,8 +664,9 @@ class Session(
     // The app's registration through the server (P155, `face_enrol`): the live face and its photo only; nothing is
     // decided or kept on this phone, the server registers and its project manager confirms.
     private val forServer: Boolean = false,
-    // P172 (O30): the own check-in's step (blink once, turn left, turn right), asked after the straight-on reading and
-    // followed by the last straight-on reading of the same face. Attendance only; null: nothing is asked (the trial).
+    // P172 (O30): the own check-in's step (blink once, turn left, turn right), asked after the straight-on reading (LOOK,
+    // which gives the photo) and followed by the last straight-on reading (AGAIN), which must be the same face: the
+    // photo comes from before the step, and AGAIN binds it. Attendance only; null: nothing is asked (the trial).
     private val cue: Step? = null,
 ) {
     /** The live step's moves as the server names them (`face_enrol` `live_step`). */

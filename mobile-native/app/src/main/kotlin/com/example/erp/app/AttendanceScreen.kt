@@ -80,9 +80,14 @@ fun interface PhotoTaker {
     fun face(selfie: Boolean, who: FaceWho?, candidates: List<FaceWho>, run: CaptureRun? = null, done: (FaceShot?) -> Unit) = take(selfie) { done(it?.let(::FaceShot)) }
 
     /**
-     * P172 (O30): the own check-in's selfie with its [cue] done in front of the camera, of [who] (null: a live photo
-     * only). The shot names the cue only when the camera saw it done; by default no camera judges a step, so nothing
-     * is ever sent from here.
+     * P172 (O30): the own check-in's selfie and its [cue], of [who] (null: a live photo only). The shot names the cue
+     * only when the camera saw it done; by default no camera judges a step, so nothing is ever sent from here. How the
+     * photo and the step are bound differs (security review S2):
+     * - without the face files (`FaceCamera`): the photo is taken after the step, while the same face has stayed in
+     *   view without a break since it (`CueJudge`), within `CueJudge.HOLD_MS`;
+     * - with the face files (`FaceCheck`, the trial's session): the photo is taken from the straight-on reading
+     *   (LOOK) before the step; what binds it to the step is the last straight-on reading after the step (AGAIN),
+     *   which must be the same face as the readings the photo came from.
      */
     fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) = if (who == null) take(true) { done(it?.let(::FaceShot)) } else face(true, who, emptyList(), null, done)
 }

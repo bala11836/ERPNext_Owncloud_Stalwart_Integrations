@@ -68,6 +68,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.erp.core.Cue
 import com.example.erp.core.CueJudge
+import com.example.erp.core.FaceBox
 import com.example.erp.core.FrameFacts
 import com.example.erp.core.PhotoCheck
 import com.google.mediapipe.framework.image.BitmapImageBuilder
@@ -87,8 +88,12 @@ import kotlin.math.hypot
  * the server checks again. In the dark the screen lights the face (selfie) or the torch goes on (worker).
  * The photo is taken in memory only (never a file, never the gallery), made at most [PHOTO_SIDE] px and handed on as
  * a data URL. [selfie]: the front camera. [onDone] gets the photo, or null when the person gave up.
- * [cue] (P172, O30): the check-in's step; the photo can be taken only after `core` `CueJudge` saw it done by the one
- * face in the picture (a second face, or the face gone, starts the step again).
+ * [cue] (P172, O30): the check-in's step. Here, without the face files, the photo can be taken only while `core`
+ * `CueJudge`'s pass holds: the step was seen, the same face has stayed in view without a break since (no frame
+ * without it or with a second face, no jump, the same size and eye gap as before the step), and at most
+ * `CueJudge.HOLD_MS` have passed; otherwise the step starts again. The photo is taken after the step. (With the face
+ * files `FaceCheck` and the trial's session run instead: there the photo comes from the reading before the step, and
+ * the last straight-on reading after it must be the same face.)
  */
 @Composable
 fun FaceCamera(selfie: Boolean, cue: Cue? = null, onDone: (String?) -> Unit) {
@@ -183,7 +188,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
                     return@setAnalyzer
                 }
                 val (facts, overall) = frame.facts to frame.overall
-                val stepSeen = judge?.frame(facts.faces, frame.blink, frame.turn) ?: true
+                val stepSeen = judge?.frame(facts.faces, frame.blink, frame.turn, SystemClock.elapsedRealtime(), frame.box) ?: true
                 // No light to put on (a rear camera without a torch): the darker limit never applies.
                 steady = steady.next(facts, overall, canLight)
                 val problem = PhotoCheck.problem(facts, steady.lit)
@@ -225,7 +230,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
     LaunchedEffect(lit, control) { light() }
 
     fun take() {
-        if (!ready || taking || judge?.passed == false) return
+        if (!ready || taking || judge?.holds(SystemClock.elapsedRealtime()) == false) return
         taking = true
         line = "Taking the photo."
         shot.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
@@ -238,7 +243,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, onDone: (String?) -> Unit) {
                     when {
                         photo == null -> line = "The photo could not be used. Take it again."
                         // O30: the face left or another came while the photo was taken: the step again, no photo.
-                        judge?.passed == false -> line = cue!!.say
+                        judge?.holds(SystemClock.elapsedRealtime()) == false -> line = cue!!.say
                         else -> onDone(photo)
                     }
                 }
@@ -318,7 +323,7 @@ private class FaceFinder(context: Context) {
     )
 
     /** One frame: its facts, its overall brightness, and for the step (O30) the blink score and the head's turn. */
-    class Seen(val facts: FrameFacts, val overall: Double, val blink: Double = 0.0, val turn: Double = 0.5)
+    class Seen(val facts: FrameFacts, val overall: Double, val blink: Double = 0.0, val turn: Double = 0.5, val box: FaceBox? = null)
 
     /** The frame's facts and its overall brightness (for the light). The frame is recycled. */
     fun look(frame: Bitmap): Seen {
@@ -360,7 +365,9 @@ private class FaceFinder(context: Context) {
         val blink = maxOf(shapes["eyeBlinkLeft"] ?: 0f, shapes["eyeBlinkRight"] ?: 0f).toDouble()
         val sides = (xs[454] - xs[234]).toDouble()
         val turn = if (kotlin.math.abs(sides) > 1) (xs[1] - xs[234]) / sides else 0.5
-        return Seen(facts, overall, blink, turn)
+        // O30: the face's box and eye gap, all in fractions of the frame's width, so a jump is measured alike both ways.
+        val box = FaceBox((left + right) / 2.0 / w, (top + bottom) / 2.0 / w, (right - left).toDouble() / w, facts.eyeGap)
+        return Seen(facts, overall, blink, turn, box)
     }
 
     fun close() {

@@ -320,8 +320,8 @@ Open: the pinned oCIS offers no call we know of that locks one version of a file
 
 Open: the legal reasons for a full copy wait for the lawyer; until the admin lists them no full copy is possible (P17).
 
-Open: whether a link in a mail to several recipients should be one each also for ordinary files (it would show
-every recipient's link to all of them, or need one mail per recipient) (P17).
+Open (P17): whether a link in a mail to several recipients should be one each also for ordinary files (it would
+show every recipient's link to all of them, or need one mail per recipient).
 
 Open: incoming mail attachments through Paperless, and Paperless reading ERP attachments (P17, P20).
 

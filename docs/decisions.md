@@ -1419,8 +1419,9 @@ written with P48 and P166.
   its outpost uses it for header sign-in. A change would not last, so none is made (owner asked, 1 December 2026;
   checked on the test sign-in service, 2026.8.7). For a proxy provider, the `password` grant needs an app password or
   a service account's token, and people cannot make app passwords (P18), so it gives no way in with a password.
+- **Where:** no manual step: the sign-in configuration and its test enforce it;
+  `integrations/authentik/configuration.json`, `tests/test_signin_clients.py`.
 
-### Production Drive moves to oCIS 9.0.0-rc.3 now, with the batch; the final 9.0.0 follows test first (P126, P127)
 ### Three field answers of the owner (P162, P24, P155)
 
 The owner, 1 December 2026, "all as recommended":
@@ -3586,7 +3587,7 @@ replaced by its default, so the service never stops over a setting.
 - **Consequence:** Nothing changes in the code today. The list of waiting items
   in the notification service (P108) carries no sender yet; it comes with the
   detailed list and with delegation (P110).
-- **Where:** `erpnext_drive_integrations/custom_hr/API.md` ("Who a person is, in
+- **Where:** no manual step: the calls answer it; `erpnext_drive_integrations/custom_hr/API.md` ("Who a person is, in
   these calls"), work item P110. AI-assisted by Claude Code.
 
 ### A chat screen for browsers: Element Web, under its own name, from the Desk menu (P73)
@@ -6180,7 +6181,8 @@ check themselves in keep their existing workflows.
   bar stays as it was. A small helper (`public/slash-search-20261202.js`) only lets **/** focus that bar, with the
   same guards (it does nothing while typing, with a modifier, with a dialog/menu open, or if a newer Frappe binds
   "/" itself). It changes nothing about what the search does, so it adds no way in.
-- **Where (after the reversal):** `erpnext_drive_integrations/public/slash-search-20261202.js`, the include line at
+- **Where (after the reversal):** no manual step: the Desk's script does it;
+  `erpnext_drive_integrations/public/slash-search-20261202.js`, the include line at
   the end of `portal/hooks.py`, `tests/test_slash_search.py`, the portal README, register FRAPPE-5. The removed
   files (`keyword-search-20261201.js`, `portal/keyword_search.py`, `tests/test_keyword_search.py`) are deleted.
   AI-assisted by Claude Code.
@@ -6196,7 +6198,7 @@ check themselves in keep their existing workflows.
 - **Why:** owner: "make it look clean without any logos if you had to show that 'signing in' card. its even better
   if you can make it disappear totally / or you can show some kind of animation like a circular ring that shows how
   much is loaded". The ring turns rather than counting up: the Desk cannot see how far another app has loaded.
-- **Where:** `erpnext_drive_integrations/www/place_holder.html` (the cover, its CSS for light and dark mode, the
+- **Where:** no manual step: the page does it; `erpnext_drive_integrations/www/place_holder.html` (the cover, its CSS for light and dark mode, the
   "ready" message the apps already send since P53), `tests/test_loading_cover.py`. AI-assisted by Claude Code.
 
 ### A keyword search field on every ERPNext and Frappe HR page (P31, first step)
@@ -6233,7 +6235,8 @@ check themselves in keep their existing workflows.
   bar stays as it was. A small helper (`public/slash-search-20261202.js`) only lets **/** focus that bar, with the
   same guards (it does nothing while typing, with a modifier, with a dialog/menu open, or if a newer Frappe binds
   "/" itself). It changes nothing about what the search does, so it adds no way in.
-- **Where (after the reversal):** `erpnext_drive_integrations/public/slash-search-20261202.js`, the include line at
+- **Where (after the reversal):** no manual step: the Desk's script does it;
+  `erpnext_drive_integrations/public/slash-search-20261202.js`, the include line at
   the end of `portal/hooks.py`, `tests/test_slash_search.py`, the portal README, register FRAPPE-5. The removed
   files (`keyword-search-20261201.js`, `portal/keyword_search.py`, `tests/test_keyword_search.py`) are deleted.
   AI-assisted by Claude Code.

@@ -10,10 +10,10 @@ import com.example.erp.core.Seal
  * The app's safe: the one place where anything secret is kept on the phone (the sign-in tokens first). Every value
  * is locked with the data key that only a fingerprint match releases ([Session]), so while the app is locked the
  * stored file is unreadable, also to the app itself. Nothing here is in a backup (the app has none). It is emptied
- * when the key is erased or made anew ([PhoneLock]) and on sign-out.
+ * when the key is erased or made anew ([PhoneLock]) and on sign-out. [file]: [FILE], or [COPIES] for the kept copies.
  */
-class Safe(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+class Safe(context: Context, file: String = FILE) {
+    private val prefs = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE)
 
     /** False when the app is locked: nothing is written, and never in the clear. */
     @SuppressLint("UseKtx") // the suggested form hides whether the write succeeded
@@ -35,7 +35,15 @@ class Safe(context: Context) {
     companion object {
         const val FILE = "safe"
 
-        /** Works while locked too: emptying needs no key. */
-        fun wipe(context: Context) = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit(commit = true) { clear() }
+        /** b34: the copies kept for reading offline ([KeptCopies]), sealed the same way in their own file, wiped with the safe. */
+        const val COPIES = "safe-copies"
+
+        /** Works while locked too: emptying needs no key. The kept copies go with it. */
+        fun wipe(context: Context) {
+            clear(context, FILE)
+            clear(context, COPIES)
+        }
+
+        fun clear(context: Context, file: String) = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 }

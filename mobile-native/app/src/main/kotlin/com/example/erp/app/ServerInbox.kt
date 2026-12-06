@@ -203,6 +203,8 @@ fun ServerInboxScreen(
     var hrFailed by remember { mutableStateOf(false) }
     // A reading after the first failed: the list on screen stays as it was read, and a notice says so (poor signal).
     var stale by remember { mutableStateOf(false) }
+    // b34: the list on screen came from the copy kept on the phone (no connection): its time.
+    var listAsOf by remember { mutableStateOf<Long?>(null) }
     var open by remember { mutableStateOf<WaitingItem?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     // A decision of the open item is on its way: a new alert's tap waits for its answer before it opens anything.
@@ -221,27 +223,35 @@ fun ServerInboxScreen(
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
         val ticket = count?.start()
         val known = withContext(Dispatchers.IO) { alertMarks() }
-        val (items, failed) = withContext(Dispatchers.IO) {
-            // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
-            // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept, also for
-            // a mark known before: it may be newer.
-            // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
-            // of things that still wait on another page.
-            server.list().also { (read, _) -> read?.let { listed -> noLongerWaiting(known.copy(marks = known.marks - listed.map { it.mark }.toSet())) } }
-        }
+        val read = OfflineReads.read({ (items, failed) -> items != null && !failed }) { server.list() }
+        val (items, failed) = read.value
+        // b34: from the copy kept on the phone (no connection): shown read-only, and nothing follows from it below.
+        val copied = read.asOf
+        // An alert the phone had before this reading began, for a mark the list no longer has, was decided and its
+        // removal lost: it goes (cleanup 2.33c). One that arrives during the reading is kept, also for
+        // a mark known before: it may be newer.
+        // Only on this whole `waiting` reading: a paged or partial list (b13's approvals) would take away alerts
+        // of things that still wait on another page; never on a kept copy.
+        if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(known.copy(marks = known.marks - items.map { it.mark }.toSet())) }
         // A list is on screen and this reading failed: it stays, with HR's part and the details as they were read.
         val kept = items == null && list != null
         stale = kept
         if (!kept) {
             hrFailed = failed
+            listAsOf = copied
             // PP2: the list shows at once, in the order last known; `phone_pending` is read beside it (below).
             list = items?.let { Approvals.fromComputer(it, pending.orEmpty()) }
         }
-        // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
-        if (ticket != null) count.answer(ticket, items?.takeIf { !failed })
+        // The bar says the list's number only when all of it was read now (review of e1bcfd5); otherwise none.
+        if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null })
         loaded = true
-        // Not read after the tap either: an alert's item opens after "Read it again", never from the older list.
-        if (kept) return@LaunchedEffect
+        // b34: what the computer sent and the other approvals' details are not read for a kept copy: not known now.
+        if (copied != null) {
+            pending = null
+            other = null
+        }
+        // Not read after the tap either: an alert's item opens after "Read it again", never from the older list (nor a copy).
+        if (kept || copied != null) return@LaunchedEffect
         readFor = after
         readings++
         // PP1, PP2 (review of a86903af): what the computer sent is read after the list shows, and reorders it; a slow
@@ -317,44 +327,47 @@ fun ServerInboxScreen(
         note?.let { Notice(StatusKind.INFO, it) }
         if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
         val items = list
-        when {
-            !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")
-            items == null -> {
-                Notice(StatusKind.NONE, "No connection, or the server did not answer. Nothing could be read.")
+        // b34: from the copy kept on the phone: its time on top; hidden past the offline hours.
+        KeptCopy(listAsOf.takeIf { loaded && items != null }, { loaded = false; version++ }) {
+            when {
+                !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")
+                items == null -> {
+                    Notice(StatusKind.NONE, "No connection, or the server did not answer. Nothing could be read.")
+                    MainButton("Try again", { loaded = false; version++ })
+                }
+                items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
+                else -> for (row in items) {
+                    // PP2: a row the computer sent carries its chip.
+                    val sent = pending?.firstOrNull { it.mark == row.mark }
+                    // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
+                    val back = row.reason == Approvals.RETURNED
+                    RowCard(
+                        if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
+                        pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.WARN to "Needs fix" else null,
+                        warn = back, chevron = true, minHeight = 84.dp,
+                        onClick = {
+                            note = null
+                            val lead = Approvals.lead(row.doctype)
+                            when {
+                                lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
+                                lead == Lead.NUMBER && onNumber != null -> onNumber()
+                                else -> open = row
+                            }
+                        },
+                    )
+                    // PP3: its version moved on since its page was last shown on this phone (said again on that page).
+                    if (sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(row.mark))) Status(StatusKind.WARN, Approvals.CHANGED_SINCE)
+                }
+            }
+            if (loaded && items != null && pending == null) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
+            if (loaded && hrFailed) {
+                Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
                 MainButton("Try again", { loaded = false; version++ })
             }
-            items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
-            else -> for (row in items) {
-                // PP2: a row the computer sent carries its chip.
-                val sent = pending?.firstOrNull { it.mark == row.mark }
-                // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
-                val back = row.reason == Approvals.RETURNED
-                RowCard(
-                    if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
-                    pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.WARN to "Needs fix" else null,
-                    warn = back, chevron = true, minHeight = 84.dp,
-                    onClick = {
-                        note = null
-                        val lead = Approvals.lead(row.doctype)
-                        when {
-                            lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
-                            lead == Lead.NUMBER && onNumber != null -> onNumber()
-                            else -> open = row
-                        }
-                    },
-                )
-                // PP3: its version moved on since its page was last shown on this phone (said again on that page).
-                if (sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(row.mark))) Status(StatusKind.WARN, Approvals.CHANGED_SINCE)
-            }
+            if (loaded && items != null) OtherListNote(items, other)
+            // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
+            if (loaded && items != null) ReadAgain("No other requests need you right now.".takeIf { items.isNotEmpty() && items.size < Approvals.WAITING_LIMIT && !stale && !hrFailed && listAsOf == null }, { version++ })
         }
-        if (loaded && items != null && pending == null) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
-        if (loaded && hrFailed) {
-            Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
-            MainButton("Try again", { loaded = false; version++ })
-        }
-        if (loaded && items != null) OtherListNote(items, other)
-        // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
-        if (loaded && items != null) ReadAgain("No other requests need you right now.".takeIf { items.isNotEmpty() && items.size < Approvals.WAITING_LIMIT && !stale && !hrFailed }, { version++ })
     }
 }
 
@@ -376,6 +389,8 @@ private fun ItemView(
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }
     var sites by remember(item.mark) { mutableStateOf(emptyList<TeamSite>()) }
     var pageLoaded by remember(item.mark) { mutableStateOf(false) }
+    // b34: the entry came from the copy kept on the phone: its time, and nothing can be decided from it.
+    var pageAsOf by remember(item.mark) { mutableStateOf<Long?>(null) }
     // A fingerprint question is open ([asking]) or the decision is on its way ([sending], the screen's, so a new
     // alert waits for it): a second tap sends nothing, and Back waits.
     var asking by remember(item.mark) { mutableStateOf(false) }
@@ -399,17 +414,19 @@ private fun ItemView(
     if (Approvals.opensHere(item)) {
         LaunchedEffect(item.mark, pageVersion) {
             pageLoaded = false
-            page = withContext(Dispatchers.IO) { server.entry(item.name) }
+            val kept = OfflineReads.read({ it != null }) { server.entry(item.name) }
+            page = kept.value
+            pageAsOf = kept.asOf
             pageLoaded = true
         }
-        LaunchedEffect(item.mark) { sites = withContext(Dispatchers.IO) { server.sites() } }
+        LaunchedEffect(item.mark) { sites = OfflineReads.read({ it.isNotEmpty() }) { server.sites() }.value }
     }
     // "I have looked" belongs to one version of one entry.
     var seen by remember(item.mark, page?.revision, sentVersion) { mutableStateOf(false) }
 
     fun decide(verdict: Verdict) {
         val entry = page ?: return
-        if (busy || !Approvals.decidable(entry)) return
+        if (busy || pageAsOf != null || !Approvals.decidable(entry)) return
         val reasonAsked = rejecting == verdict
         Approvals.remarkProblem(verdict, remark, reasonAsked)?.let { trouble = it; return }
         trouble = null
@@ -484,7 +501,7 @@ private fun ItemView(
                 Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you.")
                 MainButton("Try again", { pageVersion++ })
             }
-            else -> {
+            else -> KeptCopy(pageAsOf, { pageVersion++ }) {
                 Text(entry.employeeName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
                 Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 val state = EntryState.of(entry.state)
@@ -502,6 +519,8 @@ private fun ItemView(
                         Notice(StatusKind.INFO, why)
                         web?.invoke()
                     }
+                    // b34: shown from the kept copy: decisions need a connection; nothing is sent.
+                    pageAsOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_DECIDE)
                     // Without the version seen, a decision could land on a newer one: only reading again is offered.
                     !Approvals.decidable(entry) -> {
                         Notice(StatusKind.WARN, Approvals.NO_VERSION)

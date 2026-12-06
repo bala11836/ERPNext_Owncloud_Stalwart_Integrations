@@ -4,6 +4,18 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+## 2026-12-06
+
+### On a test copy the one-time code's mail goes out, to a short list only (P182)
+
+- **Why:** a test copy mutes all mail, so the one-time code of a sensitive file could never be tried there.
+- **Decision (owner, 6 December 2026: "go"):** on a test copy this one mail is sent through the dedicated test
+  account the onboarding forms already use (`cloud_test_form_smtp`), marked "[TEST]", and only to an address on the
+  site's short list `cloud_test_mail_to` (site settings, in the test profile). Any other address, or a test copy
+  without that account, answers `mail_failed`. Everything else stays muted. Production is not changed.
+- **Where:** `docs/guides/operations-test-site.md` (guide), `docs/sop/file-links.md`; `file_links/service.py`
+  (`_mail_code`), `file_links/README.md`, `tests/test_file_links.py`. AI-assisted by Claude Code.
+
 ## 2026-12-05
 
 ### An approval sent to the phone carries the document's version at the press (P183, U1-a on #225)

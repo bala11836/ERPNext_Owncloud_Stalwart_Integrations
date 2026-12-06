@@ -296,6 +296,11 @@ answer is sent), the chat folder's name (`Chat (rooms)`), the company chat space
 preview's size (256 pixels), a kept file name's length (120 characters), and that a chat link lives `link_days`.
 The company chat space's Drive id is written into File Link Settings at its first use (a hidden field).
 
+On a test copy (`cloud_test_copy`) all mail is muted. The one-time code's mail alone goes out there, through the
+test account of the onboarding forms (`cloud_test_form_smtp`), marked "[TEST]", and only to the addresses listed in
+the site setting `cloud_test_mail_to` (a list; empty by default, so nothing goes out). Another address answers
+`mail_failed`.
+
 ## What is kept, and what is not
 
 - Kept: the link, its proof, the download record. Nothing deletes them (no clean-up job yet: how long network

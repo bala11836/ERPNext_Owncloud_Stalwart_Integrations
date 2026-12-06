@@ -76,3 +76,11 @@ admin's incident notes, with the link's name.
 Names, mail addresses, host names and the list of people who hold a maker role are in the private companion.
 
 AI-assisted by Claude Code.
+
+## Trying the one-time code on the test site
+
+The test site sends no mail, except this code to addresses the admin listed for the test
+(`cloud_test_mail_to`; see the guide [the test site](../guides/operations-test-site.md)). The person who tests
+gives their own address to the admin, makes the link for that address, and tells the admin when the test is done so
+the address is taken off the list. A code asked for any other address answers "the mail could not be sent".
+

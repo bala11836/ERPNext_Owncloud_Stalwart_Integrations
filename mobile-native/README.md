@@ -225,6 +225,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   then if the phone's clock says too long; the server is told as at a sign-out). Without
   a start answer for `offline_lock_hours` nothing kept is shown ("Try again"; `LockRules.offlineDue`).
 
+- **Offline copies for reading** (`core` `OfflineCopies`, path table OC1-OC11; `app` `KeptCopies.kt`; b34, MD 6 Dec):
+  after a good, whole read of a covered screen, each answer is kept as received with the server's time of that answer,
+  sealed with the data key in the safe's own file (`Safe.COPIES`, `Seal`), named by a hash of the signed-in user and
+  the call with its arguments. Without a connection (never on a refusal, a failure or a sign-out) the screen shows the
+  copy read-only under "No connection. Shown as of today, 10:42." with Try again, and its change buttons say "Needs a
+  connection" and send nothing; the bar's numbers, alert removals, the team's last sync and the clock offset never come
+  from a copy. Past `offline_lock_hours` (`LockRules.offlineDue`, the lock's own clocks) no copy is shown anywhere, also
+  one already on screen, until the server answers again. Covered: Cockpit's attendance cards and figures; Tasks (Mine,
+  Team, a task page already opened); Inbox's waiting list and an attendance entry already opened; My attendance; My
+  team's lists; HR's balances, leave requests, holidays and month; Sessions. Never kept: payslips and pay, photos and
+  faces, request states, sign-up and number checks, the other approvals' details, a field named like a token or
+  secret. At most 256 KB a copy and 2 MB in all (the oldest go). Wiped at sign-out, another person, the server's
+  ending, a refused account and the key's erase (`Safe.wipe`); every write and wipe of the copies takes one lock, a
+  copy and its list are one write, and a 403 or 404 takes that copy. Once the connection is back, a task page or an
+  Inbox row opened from a copy is read again (Inbox: the live list) before anything can be changed or decided, and
+  the Tasks day comes only from a live read.
+
 - **Crash reports** (`core` `CrashReport`, `app` `Crashes.kt`; P150): an uncaught exception is written down as one
   report (the newest only) in the app's no-backup folder: the exception's class and its causes' and this app's own
   frames only, never a message; the app's version and build, the Android level, the maker and model. The next start
@@ -395,7 +412,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   of capsules under "Test build data", in test builds only; nothing is asked from a server.
 - **Cockpit's figures, real** (`core` `Cockpit`, `app` `CockpitCards.kt`; P150): signed in, Cockpit shows the
   person's Number Cards from `phone_app.api.cockpit_cards`, each figure read live through the card's own call as the
-  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, nothing kept. Every card opens its
+  person (ERPNext's permissions count it), money with ₹ and the Indian grouping, kept only as an offline copy for reading (b34). Every card opens its
   list on the web ("Open this on the web for now."); a figure that cannot be read says so on its card only; a call
   into `frappe.client` is never made. Each figure is a row of 64 dp or more (the delta of 5 December): a 44 dp tile
   with the card's own icon (an hourglass for the entries waiting for the engineer, a ticked sheet for those waiting for
@@ -520,7 +537,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `manager` fact) also gets "Allow a tablet again": the person's user ID and a reason of 5 to 1,000 characters, signed
   ("Allow the tablet of <user> again. Reason: ..."), sent to `tablet_allow` with one request ID and done only when the answer's `code` is `done`; `not_allowed`,
   `own_request`, `reason_needed`, `not_found`, `signin_service_error` and the approval refusals each have a sentence.
-  Nothing is kept on the phone; the request IDs in memory are wiped at sign-out.
+  The list is kept for reading offline (b34); nothing else is kept on the phone, and the request IDs in memory are wiped at sign-out.
 
 - **Attendance, worker by worker** (`core` `Review`, `app` `ReviewScreen.kt`): an attendance approval shows one card
   per worker (what was recorded, what is unusual, the photo on request). All are approved unless marked "Reject";
@@ -758,7 +775,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (918, one of them skipped) and a
+runs the rules module's unit tests (778), Android lint with warnings as errors, the app's screen, connection and sign-in tests (947, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

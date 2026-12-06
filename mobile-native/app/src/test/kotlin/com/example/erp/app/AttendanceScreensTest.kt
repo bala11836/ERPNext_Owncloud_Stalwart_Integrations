@@ -521,6 +521,63 @@ class AttendanceScreensTest {
         assertFalse("no invented numbers", payload.has("latitude") || payload.has("longitude") || payload.has("accuracy_m") || payload.has("gps_captured_at"))
     }
 
+    /**
+     * O38, O40, O42 (P174): an approved day of work from home: no fence warning far from the site, the place still sent,
+     * the selfie with the own face check, and the answer's `work_from_home` on the result line. O41: a supervisor's refusal.
+     */
+    @Test
+    fun o38_aWorkFromHomeDay_noFenceWarningAndTheLineShown() {
+        val home = ownSite.copy(workFromHomeToday = true)
+        val far = PlaceRead.Fix(17.05, 78.0, 8.0, now)
+        val refused = Reply.Answer(417, "Not for supervisors.", mapOf("code" to "wfh_not_for_supervisors"))
+        val script = Script(refused, Reply.Answer(200, fields = checkedIn.fields + ("work_from_home" to "true"))).apply { place = far }
+        showOwn(script, OwnFacts("EMP-ME", listOf(home), emptyList()))
+        shown("Work from home today (approved).")
+        absent("outside")
+        shown("Work from home: a selfie with your own face check is needed.")
+        absent("This site asks for a selfie")
+        tap("Take a selfie and check in")
+        shown("Work from home is not for supervisors. Check in at your site.")
+        tap("Take a selfie and check in")
+        assertEquals("O40: the face check of oneself each time", 2, script.faces)
+        assertEquals("EMP-ME", script.faceOf)
+        val payload = script.sent.last().payload
+        assertEquals(far.latitude, payload.getDouble("latitude"), 0.0)
+        assertTrue(payload.has("photo"))
+        shown("Checked in at 08:57. Work from home. Waiting for approval.")
+    }
+
+    /** O39 (P174): a Poor GPS site on a work-from-home day: no location means no check-in without one. */
+    @Test
+    fun o39_aWorkFromHomeDayAtAPoorGpsSite_offersNoCheckInWithoutALocation() {
+        val script = Script(checkedIn).apply { place = PlaceRead.Missing(NoPlace.NO_FIX) }
+        showOwn(script, OwnFacts("EMP-ME", listOf(poorGps.copy(workFromHomeToday = true)), emptyList()))
+        shown("Turn on location to check in.")
+        absent("without a location")
+        absent("You can go on without a location")
+        assertEquals(0, script.sent.size)
+    }
+
+    /** O38, O40 (P174) with the signed check-in (P172): the step, the selfie of oneself and the key's signature, no fence. */
+    @Test
+    fun o38_aWorkFromHomeDay_signed() {
+        val far = PlaceRead.Fix(17.05, 78.0, 8.0, now)
+        val script = Script(Reply.Answer(200, fields = checkedIn.fields + ("work_from_home" to "true")), signing = true).apply { place = far }
+        showOwn(script, me.copy(sites = listOf(ownSite.copy(ownFaceRequired = true, workFromHomeToday = true))))
+        shown("Work from home today (approved).")
+        absent("outside")
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Work from home. Waiting for approval.")
+        val payload = script.sent.single().payload
+        assertEquals(listOf("cue-1", "blink", "passed"), listOf(payload.get("cue_id"), payload.get("cue"), payload.get("cue_result")))
+        assertEquals("AQID", payload.get("signature"))
+        assertEquals(far.latitude, payload.getDouble("latitude"), 0.0)
+        assertEquals(far.latitude, signedJson(payload).getDouble("latitude"), 0.0)
+        assertEquals("EMP-ME", script.faceOf)
+        assertEquals(1, script.cuesAsked)
+        assertEquals(1, script.keySigned.size)
+    }
+
     /** O28 (S2): a place older than `location_max_age_minutes` is read again before a check-in; nothing is sent. */
     @Test
     fun o28_aPlaceTooOld_isReadAgainAndNothingIsSent() {

@@ -137,6 +137,12 @@ class Account(
     var granted: List<Grant> = emptyList()
         private set
 
+    /** Goes up with every start answer that set [granted]: a reading on an alert that began before one is dropped. */
+    private var grantedBy = 0L
+
+    /** One reading on an alert at a time; alerts that come while it runs ask for none. */
+    private val regranting = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** Which sign-in this is, for work that must not outlive it (the face part's contact and last sync, P135). */
     val signInNumber: Int get() = generation
 
@@ -553,14 +559,26 @@ class Account(
      * only `granted` changes; an answer of a sign-in that changed meanwhile, or none, changes nothing. Blocks.
      */
     fun regrant() {
-        val mine = generation
-        if (tokens() == null) return
-        val reply = reader.call(SignIn.BOOTSTRAP, emptyMap(), id())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return
-        synchronized(this) {
-            val answer = startMap(startText(reply.fields))
-            if (generation == mine && SignIn.who(answer) != null) granted = Access.granted(answer["granted"])
+        if (!regranting.compareAndSet(false, true)) return
+        try {
+            val mine = generation
+            val since = synchronized(this) { grantedBy }
+            if (tokens() == null) return
+            val reply = reader.call(SignIn.BOOTSTRAP, emptyMap(), id())
+            if (reply !is Reply.Answer || reply.status !in 200..299) return
+            synchronized(this) {
+                val answer = startMap(startText(reply.fields))
+                // A start answer that came meanwhile is as new or newer: this one is dropped.
+                if (generation == mine && grantedBy == since && SignIn.who(answer) != null) granted = Access.granted(answer["granted"])
+            }
+        } finally {
+            regranting.set(false)
         }
+    }
+
+    /** [regrant] off the caller's thread (an alert's), unless one is already running. */
+    fun regrantSoon() {
+        if (!regranting.get()) kotlin.concurrent.thread { regrant() }
     }
 
     /** "Try again" on a sign-in that got stuck. */
@@ -589,7 +607,10 @@ class Account(
             freshStart = text
         }
         // G5: only a start answer from the server counts; one kept on the phone grants nothing.
-        if (firstHand) granted = if (who != null) Access.granted(answer["granted"]) else emptyList()
+        if (firstHand) {
+            granted = if (who != null) Access.granted(answer["granted"]) else emptyList()
+            grantedBy++
+        }
         val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
         // B46: the offline hours count from every start answer that names the person.
         if (firstHand && who != null) prefs.edit(commit = true) {

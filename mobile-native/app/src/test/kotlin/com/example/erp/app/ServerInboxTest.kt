@@ -520,8 +520,76 @@ class ServerInboxTest {
         tap("Approve with your fingerprint")
         waitSent(2)
         waitFor(com.example.erp.core.OtherApprovals.CHECK_IN_FIRST)
+        // The way on, as the approval pages offer it: My attendance, or (without it here) where to ask.
+        compose.waitUntil(WAIT_MS) {
+            compose.onAllNodes(hasText("Check in") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() ||
+                compose.onAllNodesWithText(com.example.erp.core.OtherApprovals.CHECK_IN_WHERE).fetchSemanticsNodes().isNotEmpty()
+        }
         // Each a new request: a refusal spends the ID.
         assertTrue(sent[0].args["request_id"] != sent[1].args["request_id"])
+    }
+
+    /** Review of 29b6238e: a reason page left open is not carried over a new look; "I have looked" is asked again. */
+    @Test
+    fun a6_n26_afterAChangedAnswerTheNewLookAsksIHaveLookedAgain() {
+        answers += Reply.Answer(417, "A reason is needed.", mapOf("code" to "reason_needed"))
+        answers += Reply.Answer(417, "Changed.", mapOf("code" to "changed"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.REASON_ASKED)
+        reach(compose.onNode(hasSetTextAction())).performTextInput("Not on site today")
+        tap("Reject with your fingerprint")
+        waitSent(2)
+        waitFor("Look at it again")
+        tap("Look at it again")
+        waitFor("I have looked at everything above")
+        absent("Your reason (needed)")
+        absent("with your fingerprint")
+        look()
+        // The ordinary decisions again; a rejection now asks no reason first.
+        tap("Reject with your fingerprint")
+        waitSent(3)
+        waitFor("Rejected. The day is not counted")
+        assertNull(sent[2].args["remarks"])
+    }
+
+    /** Review of 29b6238e: a reason typed and left ("Do not reject") does not go with the next rejection. */
+    @Test
+    fun a6_n26_aReasonLeftWithDoNotRejectIsNotSent() {
+        answers += Reply.Answer(417, "A reason is needed.", mapOf("code" to "reason_needed"))
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        waitSent(1)
+        waitFor(Approvals.REASON_ASKED)
+        reach(compose.onNode(hasSetTextAction())).performTextInput("Not on site today")
+        tap("Do not reject")
+        tap("Reject with your fingerprint")
+        waitSent(2)
+        waitFor("Rejected. The day is not counted")
+        assertNull(sent[1].args["remarks"])
+    }
+
+    /** Review of 29b6238e: a flag's remark typed and left ("Do not flag") does not go with Verify. */
+    @Test
+    fun b2_aFlagRemarkLeftWithDoNotFlagIsNotSent() {
+        show()
+        tapAlert(verify)
+        waitFor("Worker Three")
+        look()
+        tap("Flag")
+        reach(compose.onNode(hasSetTextAction())).performTextInput("Not on site at 09:00")
+        tap("Do not flag")
+        tap("Verify with your fingerprint")
+        waitSent(1)
+        assertEquals("Verify", sent[0].args["decision"])
+        assertNull(sent[0].args["remarks"])
     }
 
     @Test

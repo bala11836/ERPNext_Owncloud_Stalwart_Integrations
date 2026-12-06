@@ -893,6 +893,25 @@ class AccountTest {
         assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
     }
 
+    /** Review of 29b6238e: one reading on an alert at a time; alerts while it runs ask for none, and none of chat or removals. */
+    @Test
+    fun g5_oneReadingOnAnAlertAtATime() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val held = java.util.concurrent.CountDownLatch(1)
+        server.gate = SignIn.BOOTSTRAP to held
+        val before = server.asked.count { it == SignIn.BOOTSTRAP }
+        account.regrantSoon()
+        until("the first reading is at the server") { server.asked.count { it == SignIn.BOOTSTRAP } == before + 1 }
+        account.regrant()
+        account.regrantSoon()
+        held.countDown()
+        Thread.sleep(300)
+        assertEquals(before + 1, server.asked.count { it == SignIn.BOOTSTRAP })
+        server.gate = null
+        assertEquals(setOf("approval", "verify", "approve_on_phone", "returned", "given", "overdue"), AlertCenter.REGRANT_KINDS)
+    }
+
     @Test
     fun r5_r15_theRealStartPath_hrAndMyAttendance_asTheServerSendsThem() {
         val (account, kept) = faceFolderAfter(serverBoot("hr@example.com", hr = true, sites = hrHeadSite, checkIn = ownSite))

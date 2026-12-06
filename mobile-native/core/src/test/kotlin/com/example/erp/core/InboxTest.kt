@@ -493,13 +493,13 @@ class ApprovalsTest {
         assertEquals("2026-12-05 09:00:00.000001", pressed.pressedVersion)
         assertTrue("first look", Approvals.changedSince(pressed, null))
         assertTrue(Approvals.changedSince(pressed, pressed.version))
-        // The same as `version`, null, absent or empty: nothing from this field; the app's own check stays.
-        for (same in listOf(one("pressed_version" to "2026-12-05 10:00:00.000001"), one("pressed_version" to null), one(), one("pressed_version" to " "))) {
+        // The same as `version`, null or absent: nothing from this field; the app's own check stays.
+        for (same in listOf(one("pressed_version" to "2026-12-05 10:00:00.000001"), one("pressed_version" to null), one())) {
             assertFalse(Approvals.changedSince(same, null))
             assertFalse(Approvals.changedSince(same, same.version))
             assertTrue(Approvals.changedSince(same, "2026-12-04 09:00:00.000001"))
         }
-        // Not text: the row is damaged and the list unreadable, never shorter.
-        for (bad in listOf(1, true, listOf("x"))) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), pending(mark1, "pressed_version" to bad)))))
+        // Not text, or blank: the row is damaged and the list unreadable, never shorter (fail closed).
+        for (bad in listOf(1, true, listOf("x"), " ", "")) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), pending(mark1, "pressed_version" to bad)))))
     }
 }

@@ -404,7 +404,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   server asks for a reason. Write it below, then reject again.", a reason of at least five visible characters, sent in
   `remarks` and named in the fingerprint question; never the web. `review` and `hr_confirm` are guarded like every
   approval: `phone_only`, `sent_to_phone`, `no_check_in`, `away_today` and `key_suspended` say the approval pages'
-  own sentences (no Check in or Sign out button on this page yet). Nothing of the Inbox is stored on the phone. A tapped
+  own sentences, with their way on (Check in, or Sign out) as there. A reason page or a flag left open is closed by
+  "Look at it again", and "I have looked" is asked again. Nothing of the Inbox is stored on the phone. A tapped
   alert (ring page, banner, list entry, the in-app line) opens Inbox on that item's detail after the fingerprint,
   looked up in a reading of the list that began after the tap (an approval that just rang is not in an older list);
   a mark no longer listed says so. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
@@ -422,7 +423,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row
   stays). When an item's `version` differs from the version it had when its page last loaded on this phone, or from
   its `pressed_version` (the version when the button was pressed on the computer; U1-a, 5 Dec; then also at the first
-  look; null says nothing; anything but text makes the answer unreadable), "This
+  look; null says nothing; anything but text, or a blank text, makes the answer unreadable), "This
   item changed; review it again." is said under the row and on the item's own page above its decisions, by a row's
   tap and by an alert's; a page that did not load is not a version shown (the item is read live; deciding happens
   only on the open item, with the usual calls). A server without the call, or one that says this is not the key
@@ -432,7 +433,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `{module: number_receiver, state}` and `{module: site_boundary, site, site_label, expires_at, expires_in_s}`, read
   strictly (a damaged list is empty, never granted; a module the app does not know is left out), kept in memory from
   the server's own answers only (`Account.granted`: every start answer when the app comes to the front, and read again
-  on any alert while the app is open), and empty after sign-out. **Nothing shows it yet:** the receiver module and the
+  on the alert of a decision or of work while the app is open, off the alert's thread, one reading at a time, and
+  dropped when a start answer came meanwhile), and empty after sign-out. **Nothing shows it yet:** the receiver module and the
   site-boundary screen come later. The app has no call to the site boundary's `start` yet.
 
 - **Sign out other devices** (the kill switch, owner's P183; `core` `Sessions.kt` with its path table KS1-KS7, `app`
@@ -674,7 +676,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (705), Android lint with warnings as errors, the app's screen, connection and sign-in tests (846, one of them skipped) and a
+runs the rules module's unit tests (705), Android lint with warnings as errors, the app's screen, connection and sign-in tests (850, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

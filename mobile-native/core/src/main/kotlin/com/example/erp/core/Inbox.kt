@@ -269,7 +269,7 @@ object Inbox {
  * | PP1 | `phone_pending` (P183): `items` with mark, doctype, name, action (verify, approve, pay), about, version, pushed_at, from (qr, tablet) | mark, version and action read strictly, in the server's order (oldest first); a damaged row or an unknown action: the list is unreadable, never shorter; `from` null or unknown: no source, the row stays |
  * | PP2 | a `waiting` row whose mark `phone_pending` lists         | shown first in Waiting, in `phone_pending`'s order, with the chip "From your computer"; the rest as before |
  * | PP3 | its `version` differs from the version last shown for it, or (U1-a, 5 Dec) from its `pressed_version` | "This item changed; review it again." under the row and on the item's own page, above its buttons, by a row's tap and by an alert's, also at the first look for `pressed_version`; the version counts as shown once that page has loaded (deciding happens only on the open item, which is read live) |
- * | PP4 | never shown yet (or the same version) and `pressed_version` null or the same | no notice; a `pressed_version` that is not text: the list is unreadable |
+ * | PP4 | never shown yet (or the same version) and `pressed_version` null or the same | no notice; a `pressed_version` that is not text, or blank: the list is unreadable |
  */
 data class WaitingItem(
     /** The mark the alert carried: how a tap finds its thing. */
@@ -394,8 +394,8 @@ object Approvals {
         val rows = answer["items"] as? List<*> ?: return null
         return rows.map { row ->
             row as? Map<*, *> ?: return null
-            // U1-a: text or null; anything else is a damaged row.
-            if (row["pressed_version"].let { it != null && it !is String }) return null
+            // U1-a: text or null; anything else, a blank text included, is a damaged row (fail closed).
+            if (row["pressed_version"].let { it != null && (it !is String || it.isBlank()) }) return null
             PhonePending(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("doctype") ?: return null, row.text("name") ?: return null,
                 row.text("action")?.takeIf { it in PHONE_ACTIONS } ?: return null, About.of(row.text("about")),

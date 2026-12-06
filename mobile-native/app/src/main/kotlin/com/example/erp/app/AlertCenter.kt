@@ -116,6 +116,9 @@ object AlertCenter {
     const val TEST = "test"
     const val RING_MS = 30_000L
 
+    /** The alerts of a decision or of work, on which `bootstrap` `granted` is read again (contract round 6). */
+    val REGRANT_KINDS = setOf("approval", "verify", "approve_on_phone", "returned", "given", "overdue")
+
     /**
      * "Remind me later": the person cannot choose, and it rings at every hour of the day (the developer's decision of
      * 28 November 2026). How many hours is a setting (B47, 2 by default). Test builds wait that many minutes instead,
@@ -609,8 +612,9 @@ class AlertService : FirebaseMessagingService() {
         // A test is the phone's own: one that comes from outside is dropped.
         if (message.data["kind"] == "test") return
         AlertCenter.receive(this, message.data)
-        // Contract round 6: `bootstrap` `granted` is read again on any alert (only while the app is open; Account).
-        Account.of(this).regrant()
+        // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
+        // open; Account), off this thread; never for chat, mail, `read` or `remove`.
+        if (message.data["kind"] in AlertCenter.REGRANT_KINDS) Account.of(this).regrantSoon()
     }
 
     /** Google replaced this phone's address: the server is told, for the person signed in (never logged). */

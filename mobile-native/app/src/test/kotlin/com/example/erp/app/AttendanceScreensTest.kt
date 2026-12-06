@@ -124,7 +124,7 @@ class AttendanceScreensTest {
         var cueDone = true
         var cuesAsked = 0
         var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
-        val keySigned = mutableListOf<ByteArray>()
+        val keySigned = mutableListOf<String>()
         val answers = ArrayDeque(replies.toList())
         val sent = mutableListOf<Sent>()
         var place: PlaceRead = inside
@@ -183,7 +183,7 @@ class AttendanceScreensTest {
             now = { now },
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
-                sign = { bytes, done -> keySigned += bytes; done(keyOutcome) },
+                sign = { text, done -> keySigned += text; done(keyOutcome) },
             ),
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
@@ -1730,7 +1730,7 @@ class AttendanceScreensTest {
         assertEquals(sent.id, json.get("request_id"))
         assertEquals(Attendance.photoSha256("data:image/jpeg;base64,AAAA"), json.get("photo_sha256"))
         for (key in listOf("site", "latitude", "longitude", "accuracy_m", "cue_id", "cue", "cue_result")) assertEquals(key, payload.get(key), json.get(key))
-        assertEquals("the key signed the ASCII of `signed`", payload.getString("signed"), String(script.keySigned.single(), Charsets.US_ASCII))
+        assertEquals("the key was given `signed` itself (AppKey signs the bytes it decodes to: CI-2)", payload.getString("signed"), script.keySigned.single())
         assertEquals("O35: the key's fingerprint is the only one", 0, signed.size)
         assertEquals("EMP-ME", script.faceOf)
         assertEquals(1, script.cuesAsked)
@@ -1801,6 +1801,27 @@ class AttendanceScreensTest {
         assertEquals(1, script.cuesAsked)
         assertEquals(1, script.keySigned.size)
         assertEquals(0, signed.size)
+    }
+
+    /**
+     * CI-2: an unanswered check-in signed the old way (over the ASCII of `signed`) is refused when tried again
+     * (`signature_invalid`): the person reads why, the request is let go (never kept, never dropped unsaid), and the next
+     * tap is a new check-in with a new step and a new signature.
+     */
+    @Test
+    fun o37_ci2_aTriedAgainCheckInWhoseSignatureIsRefusedSaysSoAndAllowsANewCheckIn() {
+        val script = Script(Reply.NoConnection("lost", sent = true), Reply.Answer(417, "Signature invalid.", mapOf("code" to "signature_invalid")), checkedIn, signing = true)
+        showOwn(script, me)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("No answer yet")
+        tap("Try again")
+        shown("The server did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.")
+        absent("No answer yet")
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57. Waiting for approval.")
+        assertEquals(3, script.sent.size)
+        assertEquals("a new step and a new signature", 2, script.cuesAsked)
+        assertEquals(2, script.keySigned.size)
     }
 
     @Test

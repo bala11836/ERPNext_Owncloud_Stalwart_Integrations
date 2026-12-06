@@ -994,23 +994,24 @@ class AttendanceTest {
         val signed = Attendance.signed("a@example.com", fields)!!
         // Written with Python's json and base64 (the server's language): the same fields, no padding.
         assertEquals(
-            "eyJ1c2VyIjoiYUBleGFtcGxlLmNvbSIsInNpdGUiOiJTSVRFLUEiLCJyZXF1ZXN0X2lkIjoicmVxLTAwMDAwMDAwMDAwMDAwMDEiLCJsYXRpdHVkZSI6MTcuMCwibG9uZ2l0dWRlIjo3OC4wLCJhY2N1cmFjeV9tIjoxMi4wLCJwaG90b19zaGEyNTYiOiI3MDllODBjODg0ODdhMjQxMWUxZWU0ZGZiOWYyMmE4NjE0OTJkMjBjNDc2NTE1MGMwYzc5NGFiZDcwZjgxNDdjIiwiY3VlX2lkIjoiY3VlLTEiLCJjdWUiOiJibGluayIsImN1ZV9yZXN1bHQiOiJwYXNzZWQifQ",
+            "eyJ1c2VyIjoiYUBleGFtcGxlLmNvbSIsInNpdGUiOiJTSVRFLUEiLCJyZXF1ZXN0X2lkIjoicmVxLTAwMDAwMDAwMDAwMDAwMDEiLCJsYXRpdHVkZSI6MTcuMCwibG9uZ2l0dWRlIjo3OC4wLCJhY2N1cmFjeV9tIjoxMi4wLCJwaG90b19zaGEyNTYiOiI3MDllODBjODg0ODdhMjQxMWUxZWU0ZGZiOWYyMmE4NjE0OTJkMjBjNDc2NTE1MGMwYzc5NGFiZDcwZjgxNDdjIiwiY3VlX2lkIjoiY3VlLTEiLCJjdWUiOiJibGluayIsImN1ZV9yZXN1bHQiOiJwYXNzZWQiLCJncHNfY2FwdHVyZWRfYXQiOiIyMDI2LTExLTMwIDA4OjU5OjAzIn0",
             signed,
         )
         val json = String(java.util.Base64.getUrlDecoder().decode(signed), Charsets.UTF_8)
         assertEquals(
             """{"user":"a@example.com","site":"SITE-A","request_id":"req-0000000000000001","latitude":17.0,"longitude":78.0,"accuracy_m":12.0,""" +
-                """"photo_sha256":"$zeros","cue_id":"cue-1","cue":"blink","cue_result":"passed"}""",
+                """"photo_sha256":"$zeros","cue_id":"cue-1","cue":"blink","cue_result":"passed","gps_captured_at":"2026-11-30 08:59:03"}""",
             json,
         )
         // Each signed field is written exactly as in the payload sent.
         val payload = Attendance.payload(fields).getValue("payload")!!
-        for (key in listOf("site", "request_id", "latitude", "longitude", "accuracy_m", "cue_id", "cue", "cue_result")) {
+        for (key in listOf("site", "request_id", "latitude", "longitude", "accuracy_m", "cue_id", "cue", "cue_result", "gps_captured_at")) {
             val part = Regex("\"" + key + "\":(\"[^\"]*\"|[^,}]*)")
             assertEquals(key, part.find(payload)!!.value, part.find(json)!!.value)
         }
-        assertFalse("not signed: the place's time, the photo itself", "gps_captured_at" in json || "data:image" in json)
-        assertEquals("unformat-check-in-v1\n$signed", String(Attendance.signatureInput(signed), Charsets.US_ASCII))
+        assertFalse("not signed: the photo itself; absent, not null or false: the mark and the offline fields", "data:image" in json || "mock_location" in json || "clock_offset_s" in json || "null" in json)
+        // CI-2 (sir, 6 Dec): the prefix, then the decoded JSON bytes (o31_ci2_*), never the ASCII of `signed`.
+        assertEquals("unformat-check-in-v1\n$json", String(Attendance.signatureInput(signed)!!, Charsets.UTF_8))
         assertEquals(Attendance.CHECK_IN_PREFIX, "unformat-check-in-v1\n")
         // The payload as sent: the fields, `signed` and the signature in base64url without padding.
         val sent = Attendance.signedFields(fields, signed, byteArrayOf(0x30, 0x45, -1))
@@ -1022,6 +1023,38 @@ class AttendanceTest {
         val noPlace = String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", without)!!), Charsets.UTF_8)
         assertTrue(noPlace.contains("\"no_location\":true"))
         assertFalse(noPlace.contains("latitude"))
+        assertFalse("no place, no place time", noPlace.contains("gps_captured_at"))
+        // CI-7 (owner, 6 Dec; round 8): a made-up place's mark and the offline clock offset are signed too, as sent.
+        val mocked = Attendance.checkInFields("SITE-A", PlaceRead.Fix(17.0, 78.0, 12.0, at, mock = true), photo, "req-0000000000000001", 0, CueSeen(Cue.BLINK, "cue-1"))
+        assertTrue(String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", mocked)!!), Charsets.UTF_8).endsWith(""""cue_result":"passed","mock_location":true,"gps_captured_at":"2026-11-30 08:57:03"}"""))
+        val offline = Attendance.offlineCheckInFields("SITE-A", inside, photo, "req-0000000000000001", -45, Cue.BLINK, at)
+        val offlineJson = String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", offline)!!), Charsets.UTF_8)
+        assertTrue(offlineJson, offlineJson.contains(""""offline":true,"device_captured_at":"2026-11-30 08:57:03","""))
+        assertTrue(offlineJson, offlineJson.endsWith(""""gps_captured_at":"2026-11-30 08:57:03","clock_offset_s":-45}"""))
+        assertEquals("the same as in the payload", "-45", Regex("\"clock_offset_s\":(-?[0-9]+)").find(Attendance.payload(offline).getValue("payload")!!)!!.groupValues[1])
+    }
+
+    /**
+     * CI-2 (sir, 6 Dec): the server decodes `signed` and verifies over the prefix and those JSON bytes, for every signed
+     * document (the prefix names the kind). A signature over the ASCII of `signed` (the old rule) must never verify.
+     */
+    @Test
+    fun o31_ci2_theKeySignsThePrefixAndTheDecodedJsonBytes_neverTheAsciiOfSigned() {
+        val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        fun sign(bytes: ByteArray) = java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private); update(bytes) }.sign()
+        fun verifies(bytes: ByteArray, signature: ByteArray) =
+            java.security.Signature.getInstance("SHA256withECDSA").apply { initVerify(pair.public); update(bytes) }.verify(signature)
+        val checkIn = Attendance.signed("a@example.com", Attendance.checkInFields("SITE-A", inside, photo, "req-0000000000000001", 0, CueSeen(Cue.BLINK, "cue-1")))!!
+        // The boundary document's own JSON, with a letter outside ASCII so its UTF-8 bytes matter.
+        val boundary = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString("""{"site":"Café-1"}""".toByteArray(Charsets.UTF_8))
+        for ((prefix, signed) in listOf(Attendance.CHECK_IN_PREFIX to checkIn, "unformat-boundary-v1\n" to boundary)) {
+            val signature = sign(Attendance.signatureInput(signed, prefix)!!)
+            assertTrue(prefix, verifies(prefix.toByteArray(Charsets.UTF_8) + java.util.Base64.getUrlDecoder().decode(signed), signature))
+            assertFalse("$prefix: never the ASCII of `signed`", verifies((prefix + signed).toByteArray(Charsets.US_ASCII), signature))
+        }
+        // Only `signed` as written here: no padding, nothing outside base64url, no stray bits.
+        for (bad in listOf("eyJhIjoxfQ==", "eyJhIjoxfQ+", "eyJhIjoxfR", "not base64!")) assertNull(bad, Attendance.signatureInput(bad))
+        assertNotNull(Attendance.signatureInput("eyJhIjoxfQ"))
     }
 
     @Test
@@ -1052,7 +1085,8 @@ class AttendanceTest {
         assertEquals("the place's time on the phone's clock: the server adds the difference", "2026-11-30 08:57:03", fields["gps_captured_at"])
         val json = String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", fields)!!), Charsets.UTF_8)
         assertTrue(json.contains("\"offline\":true,\"device_captured_at\":\"2026-12-06 07:30:00\""))
-        assertFalse(json.contains("cue_id") || json.contains("clock_offset_s"))
+        assertFalse(json.contains("cue_id"))
+        assertTrue("CI-7: signed since round 8", json.endsWith(",\"clock_offset_s\":120}"))
         // Online the step carries the server's cue_id.
         assertEquals(mapOf("cue_id" to "cue-9", "cue" to "turn_left", "cue_result" to "passed"), Attendance.cueFields(CueSeen(Cue.TURN_LEFT, "cue-9")))
     }

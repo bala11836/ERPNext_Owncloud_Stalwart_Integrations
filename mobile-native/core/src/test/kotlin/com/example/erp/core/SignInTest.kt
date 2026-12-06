@@ -184,6 +184,8 @@ class SignInTest {
         // cf8dc20 and ead47fb (the test site since 2 Dec 2026: Poor GPS sites, `captured_by_name`, HR once in `waiting`).
         // 3da0443 (S1-S6) and test/p82-signup (the P82 sign-up, and the joined test build the test site runs).
         for (known in listOf("812c91d84a95", "301c914b7eed", "3a83b2c49787", "27366772fbf6", "3fd8eddd9530", "4fc7b8f3ddfa", "92d4d1534890", "5ce39daadfb9", "defb6bc1b5de")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
+        // Launch rounds 2, 3 to 6, and 8 (test/launch-round-8, the test site from 6 Dec 2026).
+        for (known in listOf("62148e689e35", "f35a04c22c24", "9dcad2aef121")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

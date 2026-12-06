@@ -278,6 +278,8 @@ object SignIn {
         // its step (`check_in_cue`). f35a04c22c24: launch rounds 3 to 6 (test/launch-round-6, what the test site reports
         // from 6 Dec 2026); the own check-in's part is unchanged from round 2.
         "62148e689e35", "f35a04c22c24",
+        // 9dcad2aef121: round 8 (test/launch-round-8, the test site from 6 Dec 2026): CI-2 decoded bytes, CI-7 signed place fields.
+        "9dcad2aef121",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

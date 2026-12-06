@@ -11,6 +11,7 @@ import android.security.keystore.KeyProperties
 import android.util.Log
 import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.Asserted
+import com.example.erp.core.Attendance
 import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
 import com.example.erp.core.GetRequest
@@ -108,7 +109,7 @@ internal typealias AskFingerprint = (title: String, signature: Signature, done: 
  * | PK31 | the server refused a key (`APP_KEY_REFUSED`) | [discard] deletes it here, only while it is new; a confirmed key and other accounts' keys stay |
  * | PK32 | the app's own enrolment (`CreateRequest.enrolment`, contract 2) while the person's key is held here and the server's exclude list names it | the new key is made; the old one stays until [confirmed]; other routes, and a list that also names another person's key, still AlreadyRegistered. The server removes a person's old key for a new one only in a re-key (contract 5.7 and 9; not built in the app yet): a first enrolment for a person who has an enrolled key is refused there (`already-enrolled`) |
  * | PK34 | a sign-in's counter (sir's P173) | odd when the app signs itself in on this phone (3a, [Route.OWN]), even for a computer through the phone (3b, [Route.COMPUTER]); always above the last one sent with this key, kept before it is signed (a failed sign-in or a stop between signing and keeping never reuses one); wiped with the key. A count that is missing or damaged: Trouble NO_COUNT (the key never signs again); a count file that could not be read or written this time: Trouble NOT_KEPT, the key and its count stay |
- * | PK35 | sign a payload for one of two fixed purposes (the signed check-in of P172, a boundary) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the payload, never over the caller's bytes alone (so never over bytes shaped like a sign-in); no confirmed key: Gone; cancelled: nothing signed |
+ * | PK35 | sign a `signed` document for one of two fixed purposes (the signed check-in of P172, a boundary) | the confirmed key, after the fingerprint, ECDSA P-256/SHA-256 over the purpose's prefix and then the JSON bytes `signed` decodes to (CI-2, sir 6 Dec: never the ASCII of `signed`), never over the caller's bytes alone (so never over bytes shaped like a sign-in); `signed` not base64url without padding: Trouble, no fingerprint asked; no confirmed key: Gone; cancelled: nothing signed |
  * | PK33 | several new keys of one person named (or no names), no confirmed one | the newest new key signs (each record keeps a made-at number that only grows, whatever the clock does); keys of different people: Trouble MANY |
  *
  * Only a real phone shows: the attestation chain (Google's root, the TEE or StrongBox level, the challenge inside,
@@ -158,16 +159,17 @@ class AppKey internal constructor(
     }
 
     /**
-     * PK35: the app key signs the [purpose]'s prefix followed by [payload] (ECDSA P-256 with SHA-256), after one strong
-     * fingerprint match whose question says [title] (the signed check-in of P172 names what is signed). The confirmed
-     * key of this build's sign-in service; none: Gone, more than one person's: Trouble. No counter and no WebAuthn
-     * framing. Called by nothing yet.
+     * PK35: the app key signs the [purpose]'s prefix followed by the JSON bytes that [document] (a document's `signed`
+     * part, base64url without padding) decodes to (CI-2, sir 6 Dec; core `Attendance.signatureInput`), ECDSA P-256 with SHA-256, after
+     * one strong fingerprint match whose question says [title] (the signed check-in of P172 names what is signed). The
+     * confirmed key of this build's sign-in service; none: Gone, more than one person's: Trouble. No counter and no
+     * WebAuthn framing. Every signed document goes through here, so none can be signed over the ASCII of `signed`.
      */
-    internal fun sign(activity: FragmentActivity, purpose: Purpose, payload: ByteArray, title: String, done: (KeyOutcome<ByteArray>) -> Unit) =
-        sign(purpose, payload, asker(activity), title, done)
+    internal fun sign(activity: FragmentActivity, purpose: Purpose, document: String, title: String, done: (KeyOutcome<ByteArray>) -> Unit) =
+        sign(purpose, document, asker(activity), title, done)
 
-    internal fun sign(purpose: Purpose, payload: ByteArray, ask: AskFingerprint, title: String, done: (KeyOutcome<ByteArray>) -> Unit) {
-        val bytes = purpose.prefix.toByteArray(Charsets.US_ASCII) + payload
+    internal fun sign(purpose: Purpose, document: String, ask: AskFingerprint, title: String, done: (KeyOutcome<ByteArray>) -> Unit) {
+        val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))
         val rp = scope()?.rpId ?: return done(KeyOutcome.Trouble(WRONG_SERVICE))
         if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
         val held = stored().filter { !it.damaged && !it.fresh && it.rpId == rp }
@@ -467,6 +469,7 @@ class AppKey internal constructor(
         const val CHIP = "The phone's secure chip did not answer. Restart the phone and try again."
         const val MANY = "This phone holds sign-in keys of more than one person. Sign out, then sign in again."
         const val DAMAGED = "This phone's sign-in key record is damaged. Ask for a new key."
+        const val NOT_A_DOCUMENT = "What was to be signed could not be read, so nothing was signed. Update the app."
 
         /** PK25: this build's scope, the private sign-in host and sir's AAGUID; null (no key at all) when none is set. */
         fun scope(): KeyScope? = KeyScope.of(BuildConfig.SIGN_IN_HOST)

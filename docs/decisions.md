@@ -57,10 +57,11 @@ discussion that led to a decision is not repeated here.
   `tests/test_notification_service.py`. Unit tests only: the locking read on the real database is not tried.
 ### A vendor's mobile number is checked from a web page, without the app; the verified number can reach vendor onboarding (P184, vendors)
 
-- **Added on review (5 December 2026):** the public page shows a receiving number to anyone on the internet, and
-  since the same day the receivers are people's own phones. So a vendor's check is sent only to a receiver the
-  admin ticked "May be shown to outsiders" (off by default; meant for a company SIM). With none ticked the page says
-  the check is not available. Staff checks are not affected. For the owner to confirm or change.
+- **Owner (6 December 2026), replacing the review note of 5 December:** "we dont show numbers to outsiders. they
+  just verify and we can't help if they happen to see the number while sending sms". So there is no separate set of
+  receivers for outsiders: a vendor's check goes to any confirmed receiver, chosen as for staff. The tick "May be
+  shown to outsiders" (added on review on 5 December 2026 as a default for the owner to confirm, off by default)
+  is removed. The page names the receiving number only as the address of the text to send.
 - **Owner (4 December 2026):** vendors verify their number with Telegram contact sharing, "otherwise the same reverse
   SMS from a web page (a QR code takes a computer user to their phone)"; a landline or a foreign number is called by
   a staff member and recorded. **Owner's go of 5 December 2026: keep building the agreed plan** (the vendor half of

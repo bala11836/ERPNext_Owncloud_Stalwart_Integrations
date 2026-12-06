@@ -54,7 +54,7 @@ RECEIVER = rules.RECEIVER
 ALERT_KEY = 'number_check_receiver_alert'   # set while the admin's alert "no receiver is checking in" is open
 ALERT = 'number-check-receiver'
 WAKE_JOB = 'erpnext_drive_integrations.phone_app.number_check.wake'
-RECEIVER_FIELDS = ['name', 'user', 'number', 'enabled', 'for_outsiders', 'state', 'last_heard', 'battery_pct', 'charging',
+RECEIVER_FIELDS = ['name', 'user', 'number', 'enabled', 'state', 'last_heard', 'battery_pct', 'charging',
                    'last_used_at', 'alerted', 'test_seed', 'test_digest']
 SERVICE_FIELDS = ('state', 'confirmed_at', 'last_heard', 'battery_pct', 'charging', 'last_used_at', 'alerted',
                   'test_seed', 'test_digest')
@@ -83,12 +83,12 @@ def _heard_at(row):
     return get_datetime(row['last_heard']) if row.get('last_heard') else None
 
 
-def choose_receiver(user, outsiders=False):
+def choose_receiver(user):
     """The receiver a new check of this person is sent to, or a refusal when no number is confirmed yet. Not the
-    one their last check went to, when another is as good. For an outsider (a vendor on the public page) only a
-    receiver the admin marked "may be shown to outsiders": a person's own number is not handed to the internet
-    unless the admin said so."""
-    rows = receivers(state=rules.CONFIRMED, **({'for_outsiders': 1} if outsiders else {}))
+    one their last check went to, when another is as good. A vendor on the public page gets a receiver the same
+    way (owner, 6 December 2026: we do not show numbers to outsiders, they only verify; that they see the number
+    they send the text to cannot be helped), so there is no separate set of receivers for outsiders."""
+    rows = receivers(state=rules.CONFIRMED)
     if not rows:
         refuse('The number check is not set up on this site. Tell the admin.', 'number_check_not_configured')
     last = latest(user) if user else None   # a vendor's check has no person: nothing to avoid

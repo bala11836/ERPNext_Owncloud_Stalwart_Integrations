@@ -21,10 +21,10 @@ receiver's phone or SIM changes, or the person leaves.
   their phone.** Their bank, family and other messages are never read by the app's server side and never leave the
   phone. The number will be shown to colleagues who verify their own number.
 - A receiver gets no authority from it: they approve nothing and see no one's data.
-- **"May be shown to outsiders":** vendors verify their number on a public page, which shows a receiving number to
-  anyone who opens it. Tick this only on a receiver whose number may be public: a company SIM, not a person's
-  private number. Without a ticked receiver the vendors' page says the check is not available
-  ([vendors' number check](vendor-number-check.md)); staff checks work all the same.
+- **Vendors use the same receivers:** a vendor who verifies a number on the public page sends their text to one
+  of the confirmed receivers, chosen as for staff ([vendors' number check](vendor-number-check.md)). There is no
+  separate tick for outsiders (owner, 6 December 2026): the number is not published anywhere, a vendor sees it
+  only as the address of the text they send.
 
 ## Adding a receiver (admin, with the person)
 1. The person has the app on their own key phone and is signed in.

@@ -5,7 +5,7 @@ rate limited, and the only calls of this module that the proxy lets past the sig
 (`deployment/config/proxy/cloud-native-clients.yaml`):
 
 - `start`: the vendor types the mobile number to check. The server makes a one-time code, picks the best receiver
-  among those the admin marked "may be shown to outsiders" (`number_check.choose_receiver`, otherwise as for staff) and answers the receiving number, the text to send, an `sms:` link
+  as for staff (`number_check.choose_receiver`; any confirmed receiver, owner 6 December 2026) and answers the receiving number, the text to send, an `sms:` link
   that opens the phone's SMS app filled in, and a QR code of that link for a person on a computer. A vendor's number
   is not on any record yet, so the number typed is the number checked: the SMS must come from exactly it.
 - `status`: what became of it, by the opaque `check` token the start gave (random; the record keeps only a keyed
@@ -77,7 +77,7 @@ def start(mobile=None):
         refuse(str(error), error.code)
     if not signup.count('vendor-number', digits, DAY, values['vendor_check_tries_day']):
         refuse('Too many checks for this number today. Try again tomorrow.', 'rate_limited', signup._rate_error())
-    to = number_check.choose_receiver(None, outsiders=True)
+    to = number_check.choose_receiver(None)
     now = now_datetime()
     minutes = values['number_check_code_minutes']
     seed, token = secrets.token_urlsafe(18), secrets.token_urlsafe(24)

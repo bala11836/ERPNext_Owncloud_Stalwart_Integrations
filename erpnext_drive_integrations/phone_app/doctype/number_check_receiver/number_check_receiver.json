@@ -19,7 +19,6 @@
   "user",
   "number",
   "enabled",
-  "for_outsiders",
   "state",
   "column_now",
   "confirmed_at",
@@ -58,13 +57,6 @@
    "label": "On",
    "default": "1",
    "in_list_view": 1
-  },
-  {
-   "fieldname": "for_outsiders",
-   "fieldtype": "Check",
-   "label": "May be shown to outsiders",
-   "default": "0",
-   "description": "Vendors verify their number on a public page, which shows a receiving number to anyone. Only a receiver ticked here is shown there: use a company SIM, not a person's private number."
   },
   {
    "fieldname": "state",

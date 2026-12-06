@@ -308,10 +308,9 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   `number_check_receivers_max` are on. The service writes the rest (state, check-in, battery, last use). The role
   **SMS Receiver** (made at migrate; it gives nothing in the Desk) is given and taken by the service as the list
   changes (`sync_role`), never by hand.
-- **Shown to outsiders only when the admin says so:** a vendor's check from the public page
-  (`vendor_check.start`) is sent only to a receiver ticked "May be shown to outsiders" (`for_outsiders`, off by
-  default), so a person's own number is not handed to the internet; with none ticked the page answers
-  `number_check_not_configured`. Staff checks use every confirmed receiver.
+- **Vendors use the same receivers:** a vendor's check from the public page (`vendor_check.start`) goes to any
+  confirmed receiver, chosen as for staff; there is no separate tick for outsiders (owner, 6 December 2026). With
+  no confirmed receiver the page answers `number_check_not_configured`.
 - **Android only, and confirmed before use:** saving refuses a person with no phone registered for alerts
   (`receiver_no_phone`) or with an iPhone (`receiver_not_android`). A new receiver, or one whose person or number
   changed, waits for its test message: the Desk's button "Show the test message" (`number_check_receiver_test`)

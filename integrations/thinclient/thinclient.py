@@ -13,6 +13,8 @@ Every setting has a default (DEFAULTS) and a checked range (check_profile). Addr
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
 """
 import argparse
+import base64
+import binascii
 import copy
 import ipaddress
 import json
@@ -37,6 +39,9 @@ DEFAULTS = {
     'display_scale': 1.0,
     'silent_printing': False,
     'bluetooth': True,
+    'update_url': '',               # the stick's update address (https folder with latest.json); '' = no updates
+    'update_max_kbps': 512,         # how fast the stick fetches an update (0: no limit), so a branch line is not taken
+    'update_keyring_b64': '',       # the public key(s), base64 of a gpg keyring, that sign latest.json
     'wifi': False,                  # the USB stick (P166): Wi-Fi drivers, firmware and the start-up password page
     'printers': [],
     'default_printer': '',          # empty: the first printer
@@ -184,6 +189,23 @@ def check_profile(profile):
     if not desk or desk.scheme != 'https' or not desk.hostname or not _host_ok(desk.hostname) or desk.username \
             or desk.password or any(c in s['desk_url'] for c in ' "\'\\<>`$'):
         errors.append('desk_url must be a plain https:// address')
+    if s['update_url']:
+        upd = urlsplit(s['update_url']) if isinstance(s['update_url'], str) else None
+        if not upd or upd.scheme != 'https' or not upd.hostname or not _host_ok(upd.hostname) or upd.username \
+                or upd.password or upd.query or upd.fragment or any(c in s['update_url'] for c in ' "\'\\<>`$'):
+            errors.append('update_url must be a plain https:// folder address')
+        if not s['update_keyring_b64']:
+            errors.append('update_url needs update_keyring_b64 (the public key that signs the updates)')
+    if not isinstance(s['update_max_kbps'], int) or isinstance(s['update_max_kbps'], bool) \
+            or not 0 <= s['update_max_kbps'] <= 1000000:
+        errors.append('update_max_kbps must be a whole number from 0 to 1000000')
+    if s['update_keyring_b64']:
+        try:
+            ok = isinstance(s['update_keyring_b64'], str) and len(base64.b64decode(s['update_keyring_b64'], validate=True)) <= 65536
+        except (ValueError, binascii.Error):
+            ok = False
+        if not ok:
+            errors.append('update_keyring_b64 must be base64 of a keyring up to 64 KB')
     if _count(errors, 'allowed_hosts', s['allowed_hosts']):
         for h in s['allowed_hosts']:
             if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
@@ -539,6 +561,7 @@ def build_env(s, version):
         'TC_TIMEZONE': s['timezone'],
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_WIFI': 'yes' if s['wifi'] else 'no',
+        'TC_UPDATE_KEYRING_B64': s['update_keyring_b64'],
         'TC_LANGUAGE': s['language'],
         'TC_TIME_WAIT': s['time_wait_seconds'],
         # Wi-Fi drivers left out: their firmware is dead weight (the network comes over the cable).
@@ -570,6 +593,9 @@ def rootfs_files(s):
             f"XKB_DEFAULT_VARIANT={s['keyboard_layout'].split('(')[1].rstrip(')')}\n"
             if '(' in s['keyboard_layout'] else ''),
     }
+    if s['update_url']:
+        files['etc/thinclient/update.json'] = json.dumps(
+            {'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps']}, indent=2) + '\n'
     if s['ntp_servers']:
         files['etc/systemd/timesyncd.conf.d/thinclient.conf'] = '[Time]\nNTP=' + ' '.join(s['ntp_servers']) + '\n'
     return files

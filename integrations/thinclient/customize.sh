@@ -10,7 +10,7 @@ in_root() { chroot "$root" "$@"; }
 echo "== our files"
 cp -a "$work/render/rootfs/." "$root/"
 chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thinclient-printers" \
-  "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi"
+  "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi" "$root/usr/local/sbin/thinclient-stick"
 chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
@@ -41,6 +41,12 @@ if [ "$TC_BLUETOOTH" = yes ]; then
 fi
 if [ "$TC_WIFI" = yes ]; then
   in_root systemctl enable iwd.service thinclient-wifi.service
+fi
+in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer
+if [ -n "$TC_UPDATE_KEYRING_B64" ]; then
+  mkdir -p "$root/etc/thinclient"
+  printf %s "$TC_UPDATE_KEYRING_B64" | base64 -d > "$root/etc/thinclient/update-keyring.gpg"
+  chmod 644 "$root/etc/thinclient/update-keyring.gpg"
 fi
 in_root systemctl set-default graphical.target
 # No login prompt anywhere: no consoles, no serial login, no debug shell, no Ctrl+Alt+Del reboot.

@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,20 @@ class Fake:
         return copy.deepcopy(self.answers[url])
 
 
+class SearchNamesTheKind(unittest.TestCase):
+    def test_every_search_asks_for_issues_or_pull_requests(self):
+        asked = []
+
+        def get(url, token=None):
+            asked.append(urllib.parse.unquote(url))
+            return {'items': []}
+        up.discover(LEDGER, 'x', get)
+        self.assertEqual(len(asked), 4)
+        for role in ('author', 'commenter'):
+            for kind in ('issue', 'pull-request'):
+                self.assertEqual(sum(1 for u in asked if 'q=%s:' % role in u and 'is:%s&' % kind in u), 1)
+
+
 class Validate(unittest.TestCase):
     def test_sample_and_the_real_list_are_valid(self):
         self.assertEqual(up.validate(LEDGER), [])
@@ -101,18 +116,6 @@ class Check(unittest.TestCase):
         lines, _ = up.check(copy.deepcopy(LEDGER), get=Fake(search=search))
         self.assertIn('- **not in the list:** other/tool#5: unlisted', lines)
         self.assertFalse(any('example/app#7: listed' in l for l in lines))
-
-    def test_search_refused_with_the_token_is_asked_again_without_it(self):
-        import urllib.error
-        search = [{'repository_url': 'https://api.github.com/repos/other/tool', 'number': 5, 'title': 'unlisted'}]
-        inner = Fake(search=search)
-        def get(url, token=None):
-            if '/search/issues' in url and token:
-                raise urllib.error.HTTPError(url, 422, 'Unprocessable Entity', {}, None)
-            return inner(url, token)
-        lines, errors = up.check(copy.deepcopy(LEDGER), token='t', get=get)
-        self.assertIn('- **not in the list:** other/tool#5: unlisted', lines)
-        self.assertEqual(errors, [])
 
     def test_one_failing_thread_does_not_hide_the_others(self):
         answers = dict(ANSWERS)

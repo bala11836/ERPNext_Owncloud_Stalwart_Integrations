@@ -18,7 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.example.erp.face.FaceKit
 import com.example.erp.face.FaceRegister
+import androidx.activity.compose.LocalActivity
+import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.AppSettings
+import com.example.erp.core.CueAnswer
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
 import com.example.erp.core.Agreement
@@ -84,8 +87,14 @@ class ServerAttendance(
         val boot = read(BOOTSTRAP)
         val days = if (boot == null) null else read(MY_ATTENDANCE)?.get("value")
         // Without a start answer nothing is known, and the screen says there is no connection.
-        return OwnFacts(boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null)
+        return OwnFacts(
+            boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), boot?.let { Attendance.clockOffset(it, now()) } ?: 0,
+            online = boot != null, user = boot?.get("user") as? String,
+        )
     }
+
+    /** P172 (O29): `check_in_cue` (POST): the step of the next own check-in, or why there is none. */
+    fun cue(): CueAnswer = Attendance.cueAnswer(writer.call(Attendance.CHECK_IN_CUE, emptyMap(), UUID.randomUUID().toString()))
 
     fun team(): TeamFacts {
         val boot = read(BOOTSTRAP)
@@ -224,7 +233,7 @@ internal fun forgetAttendanceDrafts() {
 
 /** The screens' actions against the server: saves run off the main thread and answer on it. */
 @Composable
-private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit): AttendanceActions {
+private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null): AttendanceActions {
     val scope = rememberCoroutineScope()
     return AttendanceActions(
         sign = sign,
@@ -241,7 +250,29 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         refresh = refresh,
         phoneSettings = senses.settings,
         identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
+        key = key,
     )
+}
+
+/**
+ * P172: the signed own check-in in a real build: the step from the server, and the app's own sign-in key (the confirmed
+ * key of this phone, `AppKey.sign` with the CHECK_IN purpose, after one fingerprint). Nothing about the key changes here.
+ */
+@Composable
+private fun rememberCheckInKey(server: ServerAttendance): CheckInKey {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val activity = LocalActivity.current as? FragmentActivity
+    return remember(server, activity) {
+        val appKey = AppKey(context)
+        CheckInKey(
+            cue = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.cue() }) } },
+            sign = { bytes, done ->
+                if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
+                else appKey.sign(activity, AppKey.Purpose.CHECK_IN, bytes, SIGN_CHECK_IN, done)
+            },
+        )
+    }
 }
 
 /** What a screen shows while the server is first asked. */
@@ -255,7 +286,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
     LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.own() } }
     val senses = rememberPhoneSenses()
-    val actions = serverActions(server, sign, senses, refresh = { version++ })
+    val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server))
     Box {
         when (val shown = facts) {
             null -> Reading("your attendance")

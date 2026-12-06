@@ -165,6 +165,7 @@ class ApprovalsTest {
     @Test
     fun w5_theAppsOwnPlaceForADocumentType() {
         assertEquals(Lead.PRESENCE, Approvals.lead(Approvals.PRESENCE))
+        assertEquals(Lead.NUMBER, Approvals.lead(Approvals.NUMBER_CHECK))
         assertEquals(Lead.INBOX, Approvals.lead(Approvals.ATTENDANCE))
         for (type in listOf(Approvals.EXCEPTION, "Payment Entry", "Leave Application", "Team Task", "Presence incident", null)) assertNull(type, Approvals.lead(type))
     }
@@ -409,5 +410,49 @@ class ApprovalsTest {
         assertEquals("Rejected. The day is not counted. An exception is opened for it.", Approvals.said(Verdict.HR_REJECT, done("state" to "Rejected"), null).sentence)
         for (code in listOf("not_for_hr", "already_decided"))
             assertEquals(Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true), Approvals.said(Verdict.HR_APPROVE, result(Outcome.REFUSED), code))
+    }
+
+    private fun pending(mark: String, vararg more: Pair<String, Any?>) = mapOf(
+        "mark" to mark, "doctype" to "Payment Entry", "name" to "ACC-PAY-0001", "action" to "pay", "about" to "payment", "version" to "2026-12-05 10:00:00.000001",
+        "pushed_at" to "2026-12-05 10:01:00", "from" to "qr",
+    ) + more
+
+    @Test
+    fun pp1_phonePendingIsReadStrictlyInTheServersOrder() {
+        val list = Approvals.phonePending(mapOf("items" to listOf(pending(mark2), pending(mark1, "action" to "verify", "from" to "tablet", "about" to "attendance")), "count" to 2))!!
+        assertEquals(listOf(mark2, mark1), list.map { it.mark })
+        assertEquals(About.PAYMENT, list[0].about)
+        assertEquals(LocalDateTime.of(2026, 12, 5, 10, 1), list[0].pushedAt)
+        assertEquals("tablet", list[1].from)
+        assertEquals(emptyList<PhonePending>(), Approvals.phonePending(mapOf("items" to emptyList<Any>())))
+        // No source, or one this app does not know: no source, and the row stays.
+        val unnamed = Approvals.phonePending(mapOf("items" to listOf(pending(mark1, "from" to null), pending(mark2, "from" to "apple"), pending(mark1) - "from")))!!
+        assertEquals(listOf(mark1, mark2, mark1), unnamed.map { it.mark })
+        assertEquals(listOf<String?>(null, null, null), unnamed.map { it.from })
+        // Never shorter: a damaged row, an unknown action, a wrong mark, no items.
+        assertNull(Approvals.phonePending(mapOf("count" to 0)))
+        for (bad in listOf(pending(mark1) - "version", pending(mark1, "action" to "delete"), pending(mark1) - "action", pending(mark1) - "mark", pending("short"))) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), bad))))
+        // An unknown sort is no sort: never text from the server.
+        assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark1, "about" to "Pay A. Example"))))!![0].about)
+    }
+
+    @Test
+    fun pp2_theComputersRowsComeFirstInTheirOwnOrderWithTheChip() {
+        val a = item().copy(mark = "a".repeat(32), name = "A")
+        val b = item().copy(mark = "b".repeat(32), name = "B")
+        val c = item().copy(mark = "c".repeat(32), name = "C")
+        val sent = Approvals.phonePending(mapOf("items" to listOf(pending("c".repeat(32)), pending("b".repeat(32)), pending("9".repeat(32)))))!!
+        assertEquals(listOf("C", "B", "A"), Approvals.fromComputer(listOf(a, b, c), sent).map { it.name })
+        assertEquals(listOf("A", "B", "C"), Approvals.fromComputer(listOf(a, b, c), emptyList()).map { it.name })
+        assertEquals("From your computer", Approvals.FROM_COMPUTER)
+    }
+
+    @Test
+    fun pp3_pp4_aChangedVersionAsksForAnotherLookOnlyAfterItWasShown() {
+        val sent = Approvals.phonePending(mapOf("items" to listOf(pending(mark1))))!!.single()
+        assertTrue(Approvals.changedSince(sent, "2026-12-04 09:00:00.000001"))
+        assertFalse(Approvals.changedSince(sent, sent.version))
+        assertFalse(Approvals.changedSince(sent, null))
+        assertEquals("This item changed; review it again.", Approvals.CHANGED_SINCE)
     }
 }

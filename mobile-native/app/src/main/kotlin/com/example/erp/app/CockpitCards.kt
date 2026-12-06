@@ -165,6 +165,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
     val where = when {
         lead == Lead.INBOX -> "Opens Inbox."
         lead == Lead.PRESENCE -> "Opens Away-day incidents."
+        lead == Lead.NUMBER -> "Opens Verify my number."
         Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
         else -> WEB_FOR_NOW
     }

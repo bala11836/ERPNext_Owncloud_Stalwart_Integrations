@@ -441,6 +441,40 @@ tap leads to a finished screen. This folder currently holds the foundation every
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
   are not built against the server), so it shows no bar. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
+  **Approve on the phone, started on a computer** (owner's P183, 4 Dec; `core` `Approvals` rows PP1-PP4, `Alerts`):
+  verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet) rings on the phone as
+  the alert `approve_on_phone` with the fixed words "An approval was sent to your phone from a computer." (never the
+  kind, a name or an amount), under the item's own mark, so it is removed like any approval. Several documents
+  approved together send one more such alert with `about` = `approvals` and a mark of no item: it says "Several
+  approvals wait on your phone" (never a number from the alert), its tap opens Inbox's list, and its mark is not
+  counted; it stays when the first document is decided, goes when Inbox reads all that waits, rings once when sent
+  twice, and its reminder says "Reminder: several approvals are still waiting". Every such alert that comes while the app is open has the list and `phone_pending` read again. The
+  refusal `sent_to_phone` may carry `phone_request`; the app ignores it. Inbox reads
+  `phone_pending` (GET) after `waiting` (the list shows first and is never held by it): the rows it lists then come
+  first in Waiting, in its order, with the chip "From your computer" (`from` null or unknown: no source, the row
+  stays). When an item's `version` differs from the version it had when its page last loaded on this phone, "This
+  item changed; review it again." is said under the row and on the item's own page above its decisions, by a row's
+  tap and by an alert's; a page that did not load is not a version shown (the item is read live; deciding happens
+  only on the open item, with the usual calls). A server without the call, or one that says this is not the key
+  phone, lists no such rows; an unreadable answer is said under the list, and every row still waits and opens.
+
+- **Sign out other devices** (the kill switch, owner's P183; `core` `Sessions.kt` with its path table KS1-KS7, `app`
+  `SessionsScreen.kt`; under More, "This phone and the app", while someone is signed in): the person's other sign-ins
+  from `my_sessions` (GET), each by its device in fixed words ("A computer signed in by this phone's QR code", "A
+  tablet", "An Apple sign-in", "Another sign-in"; never the server's text, never the session's ID) with when it
+  started and was last used on the phone's clock (a time outside the years 2000 to 2200 is unreadable); one button
+  "End other sessions with your fingerprint" (`end_other_sessions`, POST, one request ID), offered also when the
+  list could not be read, but not to an account that may not or is signed out. "Try again (the earlier request)"
+  sends the same request after a lost answer or `in_progress`, also after leaving the screen and coming back; a
+  repeat is said ("This was your earlier request.") and a fresh end then gets a new ID; two taps within 2 seconds
+  are one. The answer in fixed sentences: how many sign-ins were ended
+  ("This phone stays signed in."), "N approvals sent to this phone were cancelled.", each `not_ended` code
+  (`signin_service`, `other_apps`, `tablet_block`) and "The tablet's key is blocked until the admin allows it again.";
+  `phone_only` and the request-ID codes have their sentences, any other refusal a fixed one. The admin (the server's
+  `manager` fact) also gets "Allow a tablet again": the person's user ID and a reason of 5 to 1,000 characters, signed
+  ("Allow the tablet of <user> again. Reason: ..."), sent to `tablet_allow` with one request ID and done only when the answer's `code` is `done`; `not_allowed`,
+  `own_request`, `reason_needed`, `not_found`, `signin_service_error` and the approval refusals each have a sentence.
+  Nothing is kept on the phone; the request IDs in memory are wiped at sign-out.
 
 - **Attendance, worker by worker** (`core` `Review`, `app` `ReviewScreen.kt`): an attendance approval shows one card
   per worker (what was recorded, what is unusual, the photo on request). All are approved unless marked "Reject";
@@ -552,6 +586,31 @@ tap leads to a finished screen. This folder currently holds the foundation every
   builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
   token for the app's own sign-in (see the handbook, P82 point Q1).
 
+- **Verify my number** (`core` `NumberCheck`, `app` `NumberCheckScreen.kt`; P184, owner 4 Dec 2026), under More, "This
+  phone and the app", while someone is signed in (never a stand-in): the person's own phone sends one text message with
+  a one-time code to the company's receiving number, and the server matches the code and the sender with the mobile
+  number on the person's record. "Verify my number" asks the server for a code (`number_check_start`, through the Saver
+  under one request ID: a lost answer is tried again with the same ID, so no second try is used) and opens the phone's
+  messaging app with the server's `to` and `text` filled in exactly as sent (`ACTION_SENDTO`, `smsto:`; the app has no
+  SMS permission and never sends a message itself): "Your messaging app opens with the text ready. Press Send there,
+  then come back." The time the code has left counts down on the phone's steady clock; while it has time left only
+  "Open the message again" and "Check again" are offered (a new start would spend a try and end the waiting code), and
+  the status is read again every 20 seconds, only while the app is in front and only until the time is over; a code the
+  server says ran out, matched or came from another number is forgotten on the phone. A `to` that is not `+` and 6 to 15
+  digits never reaches the messaging app ("The server gave a number this app cannot use. Ask your admin."). `number_check_status`
+  gives the state, each with its fixed sentence and a status pill: not verified yet; waiting; "Your number is
+  verified."; "The code ran out. Ask for a new one."; "The message came from a different number. Use the SIM of the
+  number on your record."; and, first whenever the server says so, "Your manager will call you to check your number.";
+  with "N tries left today". Refusals: "Number checks are not switched on yet.", "There is no mobile number on your
+  record. Ask HR.", "Today's tries are used up. Your manager will call you." The person's number is never typed and
+  never shown (no answer carries it); the code is never shown; `request_status` is not asked (it never returns the
+  code). **The project manager's fallback:** "Number checks waiting" (`number_checks_pending`) appears only when the
+  server lists someone (no role is guessed); an Inbox row or alert for a `Phone Number Check` opens this tool for who
+  has it (`Approvals.lead`), never the browser: the person by name (else Employee ID, never the mail address) and the
+  number on record to call; the page confirms with a reason (5 to 280 characters) and the fingerprint
+  (`number_check_in_person`, through the Saver, Try again with the same request ID), each refusal in plain words.
+  Everything kept (the start's ID, the live code, the in-person IDs) is in memory and goes at sign-out.
+
 ## Settings
 
 Every operational choice is a setting, not a fixed value in the app (settings register of 30 November 2026, Part
@@ -637,7 +696,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (677), Android lint with warnings as errors, the app's screen, connection and sign-in tests (811, one of them skipped) and a
+runs the rules module's unit tests (701), Android lint with warnings as errors, the app's screen, connection and sign-in tests (858, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

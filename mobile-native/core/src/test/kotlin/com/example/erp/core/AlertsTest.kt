@@ -318,4 +318,64 @@ class AlertsTest {
             for (seq in listOf("3000", "3001")) assertEquals("$between $seq", AlertState() to AlertAction.Remove(Slot.DECIDE), Alerts.handle(gone(seq), state))
         }
     }
+
+    /** P183: `approve_on_phone` rings with fixed words (never the kind, a name or an amount), under the item's mark. */
+    @Test
+    fun anApprovalSentFromAComputerRingsWithFixedWordsAndIsRemovedByItsMark() {
+        val fromComputer = signal("approve_on_phone", "v" to "2", "needs" to "decide", "sound" to "ring", "mark" to mark(7), "about" to "payment", "seq" to "5")
+        val (state, actions) = run(fromComputer)
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.FROM_COMPUTER_WORDS, Strength.RING, item = mark(7), about = About.PAYMENT), actions.single())
+        assertEquals("An approval was sent to your phone from a computer.", Alerts.FROM_COMPUTER_WORDS)
+        assertEquals(setOf(mark(7)), state.deciding)
+        // With another approval waiting it counts like any approval; a remove by the same mark takes it away.
+        val (_, more) = run(approval(1), fromComputer, remove(7))
+        assertEquals("2 approvals waiting", (more[1] as AlertAction.Show).words)
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.QUIET), more[2])
+        // Alone after the earlier one went: the fixed words, never "Payment waiting".
+        val (_, alone) = run(approval(1), remove(1), fromComputer)
+        assertEquals(Alerts.FROM_COMPUTER_WORDS, (alone[2] as AlertAction.Show).words)
+    }
+
+    /** P183 (5 Dec): several documents approved together: fixed words, no number, no item; the tap leads to Inbox's list. */
+    @Test
+    fun severalApprovalsSentTogetherRingOnceWithFixedWordsAndOpenTheList() {
+        val first = signal("approve_on_phone", "v" to "2", "needs" to "decide", "sound" to "ring", "mark" to mark(7), "about" to "payment", "seq" to "5")
+        val several = signal("approve_on_phone", "v" to "2", "needs" to "decide", "sound" to "ring", "mark" to mark(8), "about" to "approvals", "seq" to "6", "count" to "9")
+        val (state, actions) = run(first, several)
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Several approvals wait on your phone", Strength.RING), actions[1])
+        assertEquals(Lead.INBOX, Slot.DECIDE.lead)
+        // Its mark stands for no document: not counted, so a later alert's number is of real items only.
+        assertEquals(setOf(mark(7)), state.deciding)
+        val (_, later) = run(first, several, approval(1))
+        assertEquals("2 approvals waiting", (later[2] as AlertAction.Show).words)
+        // Alone, and with a count in the signal: the same words, never a number from the alert.
+        val (none, only) = run(several)
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), only.single())
+        assertEquals(emptySet<String>(), none.deciding)
+        assertEquals(mark(8), none.several)
+    }
+
+    /** Second review (5 Dec): the Several alert stays while the others wait, and goes with its own removal. */
+    @Test
+    fun theSeveralAlertStaysWhenTheFirstDocumentIsRemoved_andGoesWithItsOwnRemoval() {
+        val first = signal("approve_on_phone", "v" to "2", "mark" to mark(7), "about" to "payment")
+        val several = signal("approve_on_phone", "v" to "2", "mark" to mark(8), "about" to "approvals")
+        val (state, actions) = run(first, several, remove(7))
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.QUIET), actions[2])
+        assertEquals(mark(8), state.several)
+        // The reminder never says one approval, and never a number.
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Reminder: several approvals are still waiting", Strength.RING), Alerts.remind(state))
+        assertEquals(Alerts.SEVERAL_REMINDER, (Alerts.remind(run(first, several).first) as AlertAction.Show).words)
+        // Its own removal (Inbox's full reading of what waits gives it): the flag clears and the alert goes.
+        val (cleared, gone) = run(first, several, remove(7), remove(8))
+        assertEquals(AlertAction.Remove(Slot.DECIDE), gone[3])
+        assertEquals(null, cleared.several)
+        assertEquals(AlertAction.Ignore, Alerts.remind(cleared))
+        // With a document still counted, the count is said again.
+        val (_, counted) = run(first, several, remove(8))
+        assertEquals(AlertAction.Show(Slot.DECIDE, "Approval waiting", Strength.QUIET), counted[2])
+        // The same alert sent twice rings once; after it went, it rings again.
+        assertEquals(AlertAction.Ignore, run(several, several).second[1])
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), run(several, remove(8), several).second[2])
+    }
 }

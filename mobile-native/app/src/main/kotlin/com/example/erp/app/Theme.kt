@@ -60,6 +60,7 @@ object Look {
     val OnVaultChip: Color @Composable get() = LocalPalette.current.onVaultChip.color
     val VaultAction: Color @Composable get() = LocalPalette.current.vaultAction.color
     val OnVaultAction: Color @Composable get() = LocalPalette.current.onVaultAction.color
+    val VaultLine: Color @Composable get() = LocalPalette.current.vaultLine.color
 
     /** Thin lines; heavy ones in Outdoor mode. */
     val LineWidth: Dp @Composable get() = if (LocalPalette.current == Palettes.OUTDOOR) 2.dp else 1.dp
@@ -67,18 +68,20 @@ object Look {
     /** Cards lift off the page by a soft shadow in the day look only; night and Outdoor rely on the line. */
     val Shadow: Dp @Composable get() = if (LocalPalette.current == Palettes.LIGHT) 2.dp else 0.dp
 
-    /** The corner of a card. */
-    val Corner = 22.dp
+    /** The corner of a card (the design delta of 5 Dec: 20 for the cards of the page, 22 for the vault, 28 for a dialog). */
+    val Corner = 20.dp
+    val Sheet = 28.dp
 
     /** The corner of a small control inside a card (an icon tile), and of a status chip. */
     val Control = 12.dp
     val Chip = 8.dp
 
     /** The corner of the vault card. */
-    val Vault = 24.dp
+    val Vault = 22.dp
 
-    /** Touch targets are at least this tall (gloves, one hand). */
+    /** Touch targets are at least this tall (gloves, one hand); the design's capsules and chips take [Tap], the rule's 48. */
     val Touch = 56.dp
+    val Tap = 48.dp
     val Gap = 16.dp
 
     /** Between the sections of a page (the design: 20 to 24); cards of one section stay 12 apart. */
@@ -109,8 +112,8 @@ private fun type(outdoor: Boolean): Typography {
 }
 
 /**
- * Cockpit's own sizes, as its design has them: a title is 17 and a headline 26 (two more outdoors, as everywhere). Tasks
- * takes them too; the other screens keep the theme's 19 and 30 until they are redrawn to the design too.
+ * The design's own sizes: a title is 17 and a headline 24 (two more outdoors, as everywhere). Cockpit, Tasks, Inbox and
+ * More take them; the other screens keep the theme's 19 and 30 until they are redrawn to the design too.
  */
 @Composable
 fun CockpitType(content: @Composable () -> Unit) {
@@ -119,7 +122,7 @@ fun CockpitType(content: @Composable () -> Unit) {
     MaterialTheme(
         typography = type.copy(
             titleMedium = type.titleMedium.copy(fontSize = (17 + more).sp, lineHeight = (23 + more).sp),
-            headlineMedium = type.headlineMedium.copy(fontSize = (26 + more).sp, lineHeight = (31 + more).sp),
+            headlineMedium = type.headlineMedium.copy(fontSize = (24 + more).sp, lineHeight = (30 + more).sp, letterSpacing = (-0.02).em),
         ),
         content = content,
     )
@@ -130,8 +133,8 @@ private val shapes = Shapes(
     extraSmall = RoundedCornerShape(Look.Chip),
     small = RoundedCornerShape(Look.Control),
     medium = RoundedCornerShape(Look.Corner),
-    large = RoundedCornerShape(24.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    large = RoundedCornerShape(Look.Vault),
+    extraLarge = RoundedCornerShape(Look.Sheet),
 )
 
 /** Wallpaper colours are deliberately not used: a status colour must mean the same, with the same contrast, on every phone. */

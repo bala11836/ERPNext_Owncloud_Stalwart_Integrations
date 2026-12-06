@@ -110,9 +110,10 @@ class FacePhoneTest {
     private val min = 60_000L
 
     @Test
-    fun p4_noAnswerForTheDaysWipesWithoutAConnection() {
-        assertFalse(FacePhone.selfWipeDue(7 * day - 1, 7))
-        assertTrue(FacePhone.selfWipeDue(7 * day, 7))
+    fun p4_noAnswerForTheDaysLocksWithoutAConnection() {
+        // Too old: the app hides and locks the faces (PhoneFacesTest), it never deletes them for the days alone.
+        assertFalse(FacePhone.contactTooOld(7 * day - 1, 7))
+        assertTrue(FacePhone.contactTooOld(7 * day, 7))
         // Within one start the running time decides; the network's time is not even asked.
         val same = FacePhone.sinceAnswer(1_000, 5, 8 * day + 1_000, 5, 0, 5, 1_000, 10 * day) { error("not asked") }
         assertEquals(8 * day, same.ms)

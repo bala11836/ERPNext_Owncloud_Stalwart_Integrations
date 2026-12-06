@@ -22,11 +22,14 @@ import javax.crypto.spec.SecretKeySpec
  * | P1  | `phone_state` and `limits` with every field right             | kept; the limits are the server's, never the app's own     |
  * | P2  | either one missing a field or with a wrong type or range      | unreadable: nothing is kept, nothing is wiped              |
  * | P3  | `wipe: true`, or `face_part: false`                           | the faces, the key and the registration go now             |
- * | P4  | no answer for `wipe_after_days` days: by the time since start | the downloaded faces, the key and the registration go,     |
- * |     | within one start of the phone (never less than the time      | without a connection and without the key; nothing else     |
- * |     | already seen); after a restart by the time proven (seen      | (the local store and unsent work stay)                     |
- * |     | before plus the running time since), or by the network's     |                                                            |
- * |     | time against the server's time of the answer                 |                                                            |
+ * | P4  | no answer for `wipe_after_days` days: by the time since start | hidden and locked, nothing deleted: no face matching       |
+ * |     | within one start of the phone (never less than the time      | and nothing shown until the server's next good answer,     |
+ * |     | already seen); after a restart by the time proven (seen      | which unlocks (owner, 6 Dec 2026); unsent work stays.      |
+ * |     | before plus the running time since), or by the network's     | Only these delete: P3 (`wipe`, `face_part: false`), P8     |
+ * |     | time against the server's time of the answer                 | (`phone_revoked`, `face_part_not_granted`), registering    |
+ * |     |                                                               | again (`phone_not_registered`, a lost key: the faces,      |
+ * |     |                                                               | key and registration only), sign-out or another person,    |
+ * |     |                                                               | deactivation, a key erase (5 misses, a new fingerprint)    |
  * | P5  | after a restart with no network time (or no server time of   | locked, nothing deleted: no face matching until the        |
  * |     | the answer), with the start count unknown, or with a start   | network's time or the server's next answer (which always   |
  * |     | count that does not fit the time last seen (set back): the   | unlocks, while the app keeps running); the clock is never  |
@@ -228,8 +231,8 @@ object FacePhone {
         return PhoneAnswer(state, limits)
     }
 
-    /** P4: the last answer is as old as the limit. Only a time that is proven or trusted comes here ([sinceAnswer]). */
-    fun selfWipeDue(sinceMs: Long, days: Int): Boolean = sinceMs >= days * 86_400_000L
+    /** P4: the last answer is as old as the limit (locked, not deleted). Only a proven or trusted time comes here. */
+    fun contactTooOld(sinceMs: Long, days: Int): Boolean = sinceMs >= days * 86_400_000L
 
     /**
      * [ms]: the time since the last answer, proven or trusted. [locked]: only the proven part; no trusted "now" (P5).
@@ -248,7 +251,7 @@ object FacePhone {
      *   time since: `upNow - seenUp` in the same start, [upNow] after another restart. It only ever counts too little.
      * - A trusted "now" is the network's time ([netNow], asked only here) against the server's own time of the answer
      *   ([anchorMs]); with both, the larger of that and the time proven decides. Without either: [Since.locked], and
-     *   only the time proven counts towards the limit, so nothing is deleted early.
+     *   only the time proven counts towards the limit, so nothing is locked early by a clock.
      */
     fun sinceAnswer(upThen: Long, bootThen: Int, upNow: Long, bootNow: Int, seenMs: Long, seenBoot: Int, seenUp: Long, anchorMs: Long?, netNow: () -> Long?): Since {
         if (bootThen >= 0 && bootThen == bootNow && upNow >= upThen && seenBoot == bootNow && upNow >= seenUp) {

@@ -392,8 +392,9 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // P135 P4: the phone's faces go after `wipe_after_days` without an answer, whoever is signed in or not, locked
-        // or open (it needs no key and no signal); at every resume, so the time seen is kept often (B1).
+        // P135 P4: the phone's faces are hidden and locked (never deleted) after `wipe_after_days` without an answer,
+        // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
+        // is kept often (B1).
         com.example.erp.face.PhoneFaces.checkAge(this)
         // Back in front with the app still open: what waits may have changed meanwhile.
         if (Session.isOpen) inboxChanged++

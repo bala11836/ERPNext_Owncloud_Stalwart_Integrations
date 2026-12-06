@@ -148,7 +148,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **The face files and the phone's face registration from the server** (`core` `FaceAddon`, `FacePhone`; `app`
   `face/FaceFiles.kt`, `face/PhoneFaces.kt`; P135, P159): a regular build carries no face models. For a person whose
   role does face work (the server's facts: supervisors, engineers, who registers; never a project manager), every
-  start (1) deletes the downloaded faces by itself once `wipe_after_days` without an answer are proven (see below), (2) registers the phone once
+  start (1) hides and locks the downloaded faces once `wipe_after_days` without an answer are proven (see below), (2) registers the phone once
   (`face_phone_challenge`, a key in the secure chip with the challenge as its attestation: EC P-256 for key agreement
   on Android 12 and newer, RSA 2048 with OAEP before; `face_phone_register` with the certificate chain) or asks
   `face_phone_status`, (3) downloads the faces of the person's own sites (`face_download`, page by page; each page
@@ -162,9 +162,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `wipe` or `face_part: false` (read even when the rest of the answer is damaged), and the server ending the
   sign-in, delete the faces, the key and the registration (a sign-out, another person or a lost key also delete
   the downloaded face files: MD, 2 Dec). The time limit (`wipe_after_days`) is checked at every start of the screen,
-  signed in or not, and deletes only what was downloaded for matching (the sealed faces, the registration and the
-  face key; the next contact gets them again): never the phone's own face store, the hand-mark counts or work not
-  yet sent. Within one start of the phone the running time since the answer decides. After a restart the phone's
+  signed in or not, and only hides and locks (owner, 6 Dec 2026): past it no face is matched or shown ("No answer
+  from the server for too long, so face matching is locked. Connect to the internet to open it again."), nothing is
+  deleted (not the faces, the registration, the key, the phone's own face store, the hand-mark counts or work not
+  yet sent), and the server's next good answer unlocks the same faces. Only the server's `wipe`, a sign-out,
+  deactivation or a key erase delete. Within one start of the phone the running time since the answer decides. After a restart the phone's
   clock is never asked, behind or ahead: the faces are locked, not deleted ("Connect once after the restart to check
   the time for face matching. Marking by hand stays open."), until the network's own time (Android 13 and newer,
   measured against the server's `server_now_utc` of the last answer) or the server's next answer says how long it
@@ -173,7 +175,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   alone is never believed against a check that saw another start (it can be set back), and once a check saw the
   answer's start end the phone stays locked until the network's time or the next answer. While locked, past the
   limit, with no answer kept or while a wipe's last sync runs, the app hands out no faces at all. An answer whose
-  time cannot be saved (storage full) drops only the downloaded faces, like the time limit. Known gap (cleanup 2.73):
+  time cannot be saved (storage full) drops only the downloaded faces (the next contact gets them again). Known gap (cleanup 2.73):
   a holder with developer options who sets the phone's start count back before the app has checked after a restart,
   once the phone has run longer than at the last check before the restart, is counted by the running time seen and
   not by the time the phone was off. An ending of the sign-in that the phone's clock can decide (too long unused, `key_unused_days`)
@@ -750,7 +752,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (765), Android lint with warnings as errors, the app's screen, connection and sign-in tests (914, one of them skipped) and a
+runs the rules module's unit tests (765), Android lint with warnings as errors, the app's screen, connection and sign-in tests (915, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

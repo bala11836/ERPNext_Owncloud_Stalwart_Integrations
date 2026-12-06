@@ -76,7 +76,8 @@ import java.util.Locale
  * | T3  | a sync time after now (a broken or changed clock)             | not synced: marks nobody. The app measures with the phone's  |
  * |     |                                                               | time since start (`SystemClock.elapsedRealtime`)             |
  *
- * Wiping the face data is the server's word (`phone_state.wipe`, `wipe_after_days`), read with the face download.
+ * Wiping the face data is the server's word (`phone_state.wipe`); past `wipe_after_days` without an answer the phone
+ * only hides and locks it (FacePhone P4).
  */
 
 /** What becomes of one capture. [HAND_MARK] and [BLOCKED_BY_HAND] are hand marks: accepted, and they wait for the PM. */

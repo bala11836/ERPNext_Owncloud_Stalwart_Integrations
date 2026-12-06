@@ -200,7 +200,8 @@ class ServerInboxTest {
     @Volatile
     private var paymentOpens = false
 
-    private fun pendingItems(version: String, mark: String = payment, pressed: String? = null) = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "doctype": "Payment Entry", "name": "ACC-PAY-0001", "action": "pay", "about": "payment",
+    private fun pendingItems(version: String, mark: String = payment, doctype: String = "Payment Entry", name: String = "ACC-PAY-0001", action: String = "pay", about: String = "payment", pressed: String? = null) =
+        Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$mark", "doctype": "$doctype", "name": "$name", "action": "$action", "about": "$about",
         "version": "$version", "pushed_at": "2026-12-05 10:01:00", "from": "qr"${pressed?.let { ", \"pressed_version\": \"$it\"" }.orEmpty()}}]""", "count" to "1"))
 
     /** The top of the text [text] on the page. */
@@ -223,6 +224,10 @@ class ServerInboxTest {
     @Volatile
     private var alertMarks = emptySet<String>()
     private val gone = java.util.concurrent.CopyOnWriteArrayList<Set<String>>()
+
+    /** Set: the phone shows the "Several approvals" alert under this mark (P183). */
+    @Volatile
+    private var severalShown: String? = null
 
     /** Runs while the server reads `waiting`: something that happens during the reading. */
     @Volatile
@@ -269,7 +274,7 @@ class ServerInboxTest {
                         signed += what
                         if (holdFingerprint) held = done else done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.")
                     },
-                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
+                    AlertActions({}, {}, {}, {}, {}, {}, waitingMarks = { KnownAlerts(alertMarks.also { marksAsked?.invoke() }, several = severalShown) }, noLongerWaiting = { gone += it.marks }), {}, {}, {},
                     goTo = goTo, goTool = goTool, goItem = goItem, onWent = { goTo = null; goTool = null; goItem = null }, onOpenWeb = { webOpened++; true }, onOpenItem = { opened += it; browser },
                     line = line, onLine = { line = null }, inboxChanged = changed,
                 )
@@ -1384,8 +1389,8 @@ class ServerInboxTest {
     }
 
     /** Opens the row [heading] once on version v1, comes back, and opens it again on v2: the notice is on its page. */
-    private fun changedOnThePageOf(mark: String, heading: String, loaded: String) {
-        pendingReply = pendingItems("v1", mark)
+    private fun changedOnThePageOf(mark: String, heading: String, loaded: String, item: (String) -> Reply) {
+        pendingReply = item("v1")
         show()
         waitFor("From your computer")
         tap(heading)
@@ -1393,7 +1398,7 @@ class ServerInboxTest {
         absent(Approvals.CHANGED_SINCE)
         phoneBack()
         waitFor("Read it again")
-        pendingReply = pendingItems("v2", mark)
+        pendingReply = item("v2")
         tap("Read it again")
         waitFor(Approvals.CHANGED_SINCE)
         tap(heading)
@@ -1404,7 +1409,7 @@ class ServerInboxTest {
     /** Second review (5 Dec): the notice on an attendance entry's page, above "I have looked". */
     @Test
     fun pp3_theChangedNoticeIsAboveTheDecisionsOfAnAttendanceEntry() {
-        changedOnThePageOf(approve, "Attendance to approve", "Worker Two")
+        changedOnThePageOf(approve, "Attendance to approve", "Worker Two") { pendingItems(it, approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance") }
         assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
         absent("with your fingerprint")
     }
@@ -1413,7 +1418,105 @@ class ServerInboxTest {
     @Test
     fun pp3_theChangedNoticeIsAboveTheDecisionOfAPhoneSignUp() {
         signupWaits = true
-        changedOnThePageOf(signup, "Phone sign-up waiting", "New Person")
+        changedOnThePageOf(signup, "Phone sign-up waiting", "New Person") { pendingItems(it, signup, com.example.erp.core.SignupChecks.DOCTYPE, "PSR-1", "approve", "signup") }
         assertTrue(y(Approvals.CHANGED_SINCE) < y("Approve with fingerprint"))
+    }
+
+    /** P183: the Several alert goes only when `phone_pending` reads empty; with rows, or unreadable, it stays. */
+    @Test
+    fun pp1_theSeveralAlertGoesWhenPhonePendingReadsEmpty_andStaysOtherwise() {
+        val several = "c".repeat(32)
+        severalShown = several
+        // Rows still wait from the computer: it stays (the list's own reading never names it).
+        pendingReply = pendingItems("v1")
+        show()
+        waitFor("From your computer")
+        stays(several)
+        // Unreadable: it stays.
+        pendingReply = Reply.Answer(200, fields = mapOf("items" to """[{"mark": "$payment"}]"""))
+        tap("Read it again")
+        waitFor("Which approvals were sent from your computer could not be read.")
+        stays(several)
+        // A bare 404 (a proxy's page during a redeploy) and a 403 without `phone_only` (a gateway): nothing is said, and it stays.
+        for (reply in listOf(Reply.Answer(404), Reply.Answer(403), Reply.Answer(403, fields = mapOf("code" to "not_allowed")))) {
+            pendingReply = reply
+            val before = read.count { it.method == Approvals.PHONE_PENDING }
+            tap("Read it again")
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Read it again").fetchSemanticsNodes().isNotEmpty() && read.count { it.method == Approvals.PHONE_PENDING } > before }
+            stays(several)
+            absent("From your computer")
+        }
+        // Read, and empty: it goes.
+        pendingReply = Reply.Answer(200, fields = mapOf("items" to "[]", "count" to "0"))
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("could not be read", substring = true).fetchSemanticsNodes().isEmpty() && gone.any { it == setOf(several) } }
+        // The server says this is not the key phone (403 `phone_only`): nothing waits here, so it goes too.
+        gone.clear()
+        pendingReply = Reply.Answer(403, fields = mapOf("code" to "phone_only"))
+        tap("Read it again")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Read it again").fetchSemanticsNodes().isNotEmpty() && gone.any { it == setOf(several) } }
+    }
+
+    /** For half a second after `phone_pending` answered, nothing takes the Several alert away (the work is off the main thread). */
+    private fun stays(several: String) {
+        val end = System.currentTimeMillis() + 500
+        while (System.currentTimeMillis() < end) {
+            compose.waitForIdle()
+            assertTrue(gone.none { several in it })
+            Thread.sleep(25)
+        }
+    }
+
+    /** A changed-version notice that comes while an attendance entry is open switches "I have looked" off again. */
+    @Test
+    fun pp3_aLateChangedNoticeOnAnAttendanceEntryAsksToLookAgain() {
+        pendingReply = pendingItems("v1", approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance")
+        show()
+        waitFor("From your computer")
+        tap("Attendance to approve")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Worker Two").fetchSemanticsNodes().isNotEmpty() && InboxIds.shownVersion(approve) == "v1" }
+        look()
+        waitFor("Approve with your fingerprint")
+        // The document moved on while the page is open; Inbox reads again (an alert, a return to the app).
+        pendingReply = pendingItems("v2", approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance")
+        changed++
+        waitFor(Approvals.CHANGED_SINCE)
+        absent("with your fingerprint")
+        assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
+        // Looked again; it moves on once more (v3; the notice is not repeated, v2 was shown): looked must be said again.
+        look()
+        waitFor("Approve with your fingerprint")
+        pendingReply = pendingItems("v3", approve, Approvals.ATTENDANCE, "FAE-2", "approve", "attendance")
+        changed++
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("with your fingerprint", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
+    /** The same on a payment's page (the money path): each new version sent (v2, then v3) switches "I have looked" off again. */
+    @Test
+    fun pp3_aLateChangedNoticeOnAPaymentAsksToLookAgain_alsoOnTheNextVersion() {
+        fun lookAtIt() = reach(compose.onNode(hasText("I have looked at everything above", substring = true) and hasClickAction())).performClick()
+        fun noButtons() = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("with your fingerprint", substring = true).fetchSemanticsNodes().isEmpty() }
+        paymentOpens = true
+        pendingReply = pendingItems("v1")
+        show()
+        waitFor("From your computer")
+        tap("Payment to approve")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() && InboxIds.shownVersion(payment) == "v1" }
+        lookAtIt()
+        waitFor("with your fingerprint")
+        // The document moved on while the page is open: the notice, and looked must be said again.
+        pendingReply = pendingItems("v2")
+        changed++
+        waitFor(Approvals.CHANGED_SINCE)
+        noButtons()
+        assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
+        lookAtIt()
+        waitFor("with your fingerprint")
+        // And once more (v3; the notice is not repeated, v2 was shown): looked must be said again.
+        pendingReply = pendingItems("v3")
+        changed++
+        noButtons()
+        compose.waitUntil(WAIT_MS) { InboxIds.shownVersion(payment) == "v3" && compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() }
+        absent("with your fingerprint")
     }
 }

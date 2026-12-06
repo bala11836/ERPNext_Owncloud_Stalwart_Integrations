@@ -344,10 +344,13 @@ class AlertsTest {
         val (state, actions) = run(first, several)
         assertEquals(AlertAction.Show(Slot.DECIDE, "Several approvals wait on your phone", Strength.RING), actions[1])
         assertEquals(Lead.INBOX, Slot.DECIDE.lead)
-        // Its mark stands for no document: not counted, so a later alert's number is of real items only.
+        // Its mark stands for no document: not counted.
         assertEquals(setOf(mark(7)), state.deciding)
         val (_, later) = run(first, several, approval(1))
-        assertEquals("2 approvals waiting", (later[2] as AlertAction.Show).words)
+        // While it is shown, another approval keeps the Several words: never one item, never a number.
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), later[2])
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), run(several, approval(1)).second[1])
+        assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.QUIET), run(first, several, approval(1), remove(7)).second[3])
         // Alone, and with a count in the signal: the same words, never a number from the alert.
         val (none, only) = run(several)
         assertEquals(AlertAction.Show(Slot.DECIDE, Alerts.SEVERAL_WORDS, Strength.RING), only.single())

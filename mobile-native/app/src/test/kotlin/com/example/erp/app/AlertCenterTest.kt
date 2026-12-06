@@ -479,20 +479,58 @@ class AlertCenterTest {
         assertEquals(emptyMap<String, Any?>(), app.getSharedPreferences("alerts", Context.MODE_PRIVATE).all)
     }
 
-    /** Second review (5 Dec): the Several alert stays when the first document is removed; a full reading of what waits takes it away. */
+    /** The Several alert stays when the documents are removed; it goes when Inbox read `phone_pending` empty. */
     @Test
-    fun theSeveralAlertStaysAfterTheFirstRemoval_andGoesWithAFullReadingOfWhatWaits() {
+    fun theSeveralAlertStaysAfterTheFirstRemoval_andGoesWhenNothingFromAComputerWaits() {
         val first = "7".repeat(32)
         val several = "8".repeat(32)
         AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to first, "about" to "payment"))
         AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to several, "about" to "approvals"))
         AlertCenter.receive(app, mapOf("kind" to "remove", "mark" to first))
-        assertEquals(true, 1 in shown().keys)
-        // Inbox read all that waits: the Several mark is in no list, so it goes like a lost removal.
+        assertEquals(com.example.erp.core.Alerts.SEVERAL_WORDS, shown()[1])
+        // A full reading of what waits does not take it away by itself: its mark is not among the list's marks.
         val known = AlertCenter.waitingMarks(app)
-        assertEquals(setOf(several), known.marks)
+        assertEquals(emptySet<String>(), known.marks)
+        assertEquals(several, known.several)
         AlertCenter.noLongerWaiting(app, known)
+        assertEquals(com.example.erp.core.Alerts.SEVERAL_WORDS, shown()[1])
+        // `phone_pending` read empty: Inbox gives its removal.
+        AlertCenter.noLongerWaiting(app, known.copy(marks = setOf(several)))
         assertEquals(false, 1 in shown().keys)
         assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app).marks)
+    }
+
+    /** The reminder goes on while only the Several alert is left (nothing counted): its next one is set, never stopped. */
+    @Test
+    fun theReminderGoesOnWhileOnlyTheSeveralAlertIsLeft_andEndsWhenItGoes() {
+        val several = "8".repeat(32)
+        AlertCenter.receive(app, mapOf("kind" to "approve_on_phone", "v" to "2", "mark" to several, "about" to "approvals"))
+        assertEquals(emptySet<String>(), AlertCenter.waitingMarks(app).marks)
+        AlertCenter.remindLater(app, Slot.DECIDE, asked = true)
+        AlertCenter.remindDue(app)
+        assertEquals("Reminder: several approvals are still waiting", shown()[1])
+        assertEquals("the next one is set while the Several alert is shown", 1, reminders())
+        AlertCenter.remindDue(app)
+        assertEquals(1, reminders())
+        AlertCenter.receive(app, mapOf("kind" to "remove", "mark" to several))
+        assertEquals(0, reminders())
+        assertEquals(emptyMap<Int, String?>(), shown())
+    }
+
+    /** A Several alert without a usable mark that arrives during Inbox's reading is newer than that reading: it stays. */
+    @Test
+    fun aSeveralAlertWithoutAMarkThatArrivesDuringAReadingIsKept() {
+        val signal = mapOf("kind" to "approve_on_phone", "v" to "2", "about" to "approvals")
+        AlertCenter.receive(app, signal)
+        val before = AlertCenter.waitingMarks(app)
+        val mark = before.several!!
+        // It arrives again while the reading is under way; the reading then finds `phone_pending` empty.
+        AlertCenter.receive(app, signal)
+        AlertCenter.noLongerWaiting(app, before.copy(marks = setOf(mark)))
+        assertEquals(com.example.erp.core.Alerts.SEVERAL_WORDS, shown()[1])
+        // A reading that began after it takes it away.
+        AlertCenter.noLongerWaiting(app, AlertCenter.waitingMarks(app).copy(marks = setOf(mark)))
+        assertEquals(false, 1 in shown().keys)
+        assertEquals(null, AlertCenter.waitingMarks(app).several)
     }
 }

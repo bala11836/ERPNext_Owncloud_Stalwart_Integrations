@@ -894,7 +894,7 @@ class MobileNativeTests(unittest.TestCase):
         # A failed re-read keeps the list on screen.
         self.assertIn('val kept = items == null && list != null', inbox)
         # The reconciling of alerts is on the whole `waiting` reading only, its marks asked before the reading.
-        self.assertLess(inbox.index('val known = alertMarks()'), inbox.index('server.list().also'))
+        self.assertLess(inbox.index('val known = withContext(Dispatchers.IO) { alertMarks() }'), inbox.index('server.list().also'))
 
     def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
         # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).
@@ -1391,13 +1391,16 @@ class MobileNativeTests(unittest.TestCase):
         before, callback = take.split('shot.takePicture(')
         self.assertIn('val token = judge?.passedAt', before)
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
-        self.assertIn('line = Attendance.STEP_NOT_SEEN' + chr(10) + '            return' + chr(10), before)
-        # In the callback (SF1, SF2): the photo itself is read, and only the same pass with the same face hands it on.
-        self.assertIn('judge.still(runCatching { finder.look(picture.copy(Bitmap.Config.ARGB_8888, false)).box }.getOrNull())', callback)
-        refuse = 'judge != null && (!stillSeen || !judge.holds(SystemClock.elapsedRealtime(), token)) -> {'
+        said = 'line = Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say'
+        self.assertIn(said + chr(10) + '            return' + chr(10), before)
+        # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
+        # hands it on (`CueJudge.photoFits`, tested in core).
+        self.assertIn('judge.still(', callback)
+        self.assertIn('runCatching { finder.look(small).box }.onFailure { small.recycle() }', callback)
+        refuse = 'judge != null && !judge.photoFits(stillSeen, token, SystemClock.elapsedRealtime()) -> {'
         self.assertIn(refuse, callback)
-        self.assertLess(callback.index(refuse), callback.index('line = Attendance.STEP_NOT_SEEN'))
-        self.assertLess(callback.index('line = Attendance.STEP_NOT_SEEN'), callback.index('else -> onDone(photo)'))
+        self.assertLess(callback.index(refuse), callback.index(said))
+        self.assertLess(callback.index(said), callback.index('else -> onDone(photo)'))
         self.assertEqual(callback.count('onDone('), 1)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)

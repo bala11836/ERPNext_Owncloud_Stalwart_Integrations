@@ -21,7 +21,11 @@ import com.example.erp.core.AppSettings
  * What the phone had alerts for at one moment ([AlertCenter.waitingMarks]): the marks Inbox lists, the count of
  * arrivals up to then, and each mark's kept `seq`. Inbox takes it before a reading and hands back those not listed.
  */
-data class KnownAlerts(val marks: Set<String> = emptySet(), val generation: Long = 0L, val seqs: Map<String, Long> = emptyMap())
+data class KnownAlerts(
+    val marks: Set<String> = emptySet(), val generation: Long = 0L, val seqs: Map<String, Long> = emptyMap(),
+    /** P183: the mark of the Several alert, if it is shown; it goes when `phone_pending` reads empty. */
+    val several: String? = null,
+)
 
 /** Every tap on the Alerts screen. All are required. */
 class AlertActions(

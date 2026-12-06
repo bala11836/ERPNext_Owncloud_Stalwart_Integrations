@@ -93,8 +93,9 @@ data class AlertState(
     val seqs: Map<String, Long> = emptyMap(),
     /**
      * P183: the mark of the "Several approvals wait on your phone" alert while it is shown (it stands for no document).
-     * While set, the alert stays when the counted documents are all removed; it goes with its own removal, which
-     * Inbox's full reading of what waits also gives.
+     * While set, the alert says the Several words whatever else arrives or is removed, also when the counted documents
+     * are all removed (the phone cannot know how many were sent); it goes with its own removal, which Inbox gives
+     * when `phone_pending` reads empty.
      */
     val several: String? = null,
 )
@@ -266,8 +267,10 @@ object Alerts {
                 val deciding = if (mark == null || state.deciding.size >= MAX_MARKS) state.deciding else state.deciding + mark
                 // A signal without a usable mark still rings: a real approval is never dropped for a missing field.
                 // When this is the only thing waiting, the alert says its kind and can lead straight to it.
-                val only = mark != null && deciding == setOf(mark)
+                val only = mark != null && deciding == setOf(mark) && state.several == null
                 val words = when {
+                    // P183: several wait; one more alert never narrows that to one item or a number.
+                    state.several != null -> SEVERAL_WORDS
                     // P183: fixed words, whatever `about` says; with others waiting, the count as for any approval.
                     kind == "approve_on_phone" && (only || deciding.isEmpty()) -> FROM_COMPUTER_WORDS
                     only || deciding.isEmpty() -> about(data)?.words ?: waitingWords(1)
@@ -308,13 +311,14 @@ object Alerts {
                 val seqs = state.seqs - mark
                 return when (mark) {
                     // P183: the Several alert goes; what is counted stays as it is.
-                    state.several -> state.copy(several = null) to if (state.deciding.isEmpty()) AlertAction.Remove(Slot.DECIDE) else AlertAction.Show(Slot.DECIDE, waitingWords(state.deciding.size), Strength.QUIET)
+                    state.several -> state.copy(several = null, seqs = seqs) to if (state.deciding.isEmpty()) AlertAction.Remove(Slot.DECIDE) else AlertAction.Show(Slot.DECIDE, waitingWords(state.deciding.size), Strength.QUIET)
                     in state.deciding -> {
                         val left = state.deciding - mark
-                        // P183: the first of several was decided; the others still wait, so the Several alert stays.
+                        // P183: one of several was decided; others may still wait, so the Several alert stays until
+                        // Inbox reads `phone_pending` (empty: its removal).
                         state.copy(deciding = left, seqs = seqs) to when {
-                            left.isNotEmpty() -> AlertAction.Show(Slot.DECIDE, waitingWords(left.size), Strength.QUIET)
                             state.several != null -> AlertAction.Show(Slot.DECIDE, SEVERAL_WORDS, Strength.QUIET)
+                            left.isNotEmpty() -> AlertAction.Show(Slot.DECIDE, waitingWords(left.size), Strength.QUIET)
                             else -> AlertAction.Remove(Slot.DECIDE)
                         }
                     }

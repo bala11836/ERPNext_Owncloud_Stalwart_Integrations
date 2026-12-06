@@ -362,7 +362,6 @@ class MainActivity : FragmentActivity() {
                 Session.open(result.dataKey)
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
                 if (account.opened()) work { account.start() }
-                PhoneBeat.of(this).run()
             }
             readSafeNote()
             readLock((result as? LockResult.Trouble)?.sentence)

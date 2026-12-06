@@ -21,8 +21,8 @@ import kotlinx.coroutines.launch
  * the server ended other sign-ins. `phone_only`, `network_needed` or `rule_on` false: none again until the next start
  * answer.
  *
- * ponytail: a coroutine loop while the app's process lives and the app is unlocked, plus one at every start, unlock and
- * resume; no WorkManager (not a dependency). A closed or locked app sends none: the person's second devices are then
+ * ponytail: a coroutine loop while the app's process lives and the app is unlocked, plus one at every start (a new
+ * start answer) and resume, at most one a minute; no WorkManager (not a dependency). A closed or locked app sends none: the person's second devices are then
  * refused with `network_mismatch`, never this phone. Add WorkManager if second devices must stay signed in while the
  * phone's app is closed.
  */
@@ -31,8 +31,12 @@ class PhoneBeat(
     private val keyPhone: () -> Boolean,
     private val signedIn: () -> Boolean,
     private val settings: () -> AppSettings = { SettingsInUse.now },
+    /** A steady clock in milliseconds (never the wall clock). */
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** One minute, in milliseconds (shorter in tests). */
+    private val minuteMs: Long = 60_000L,
 ) {
-    /** Other sign-ins the server ended since this app started (H7). */
+    /** Other sign-ins the server ended since this person signed in (H7). */
     @Volatile
     var ended = 0
         private set
@@ -41,6 +45,14 @@ class PhoneBeat(
     private var stopped = false
     private var loop: Job? = null
     private var seen: Door? = null
+    private var person: String? = null
+
+    /** When the last heartbeat that did not stop was sent, and when the next is due (the steady clock). */
+    @Volatile
+    private var lastSent: Long? = null
+
+    @Volatile
+    private var nextAt = 0L
 
     /** One heartbeat when one is due: the minutes until the next, or null: none until the next start answer or [run]. */
     fun beat(): Int? {
@@ -48,28 +60,50 @@ class PhoneBeat(
         if (stopped || !Heartbeat.sends(now.sameNetworkRule, keyPhone(), signedIn())) return null
         val beat = Heartbeat.after(transport.call(Heartbeat.CALL, Heartbeat.ARGS, UUID.randomUUID().toString()), now.sameNetworkCheckMinutes)
         ended += beat.ended
-        if (beat.stop) stopped = true
-        return if (beat.stop) null else beat.minutes
+        if (beat.stop) {
+            stopped = true
+            return null
+        }
+        val at = clock()
+        lastSent = at
+        nextAt = at + beat.minutes * minuteMs
+        return beat.minutes
     }
 
-    /** Now, then every few minutes while one is due; an earlier loop ends. */
+    /**
+     * Now, then every few minutes while one is due; an earlier loop ends. A heartbeat sent less than a minute ago is
+     * not sent again (a resume after a permission question, the browser, a turn of the phone): the loop waits for the
+     * next one that is due.
+     */
     @Synchronized
     fun run() {
         loop?.cancel()
         loop = PROCESS.launch {
-            while (true) delay((beat() ?: break) * 60_000L)
+            while (true) {
+                val last = lastSent
+                val wait = if (last != null && !stopped && clock() - last < SPACING_MS) nextAt - clock() else (beat() ?: break) * minuteMs
+                delay(wait.coerceAtLeast(0))
+            }
         }
     }
 
-    /** The door moved: a new start answer lifts a stop and sends; signed out, everything stops and is forgotten. */
+    /**
+     * The door moved. A new start answer lifts a stop and sends; Door.Out (signed out) stops everything and forgets the
+     * count; another person forgets the count. Busy, Stuck and Update change nothing here (the loop sends only while
+     * signed in).
+     */
     @Synchronized
     fun follow(door: Door) {
-        if (door !is Door.In) {
+        if (door is Door.Out) {
             loop?.cancel()
             seen = null
+            person = null
             stopped = false
+            lastSent = null
             ended = 0
-        } else if (door !== seen) {
+        } else if (door is Door.In && door !== seen) {
+            if (door.person.user != person) ended = 0
+            person = door.person.user
             seen = door
             stopped = false
             run()
@@ -79,14 +113,20 @@ class PhoneBeat(
     companion object {
         private val PROCESS = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+        /** At most one heartbeat a minute from [run] (H2). */
+        const val SPACING_MS = 60_000L
+
         @Volatile
         private var one: PhoneBeat? = null
+
+        /** Signed in and unlocked: the only time the heartbeat goes (the safe holds the sign-in only while open). */
+        fun signedIn(open: Boolean, door: Door): Boolean = open && door is Door.In
 
         /** The app's one heartbeat, for the account's connection. */
         fun of(context: Context): PhoneBeat = one ?: synchronized(this) {
             one ?: context.applicationContext.let { app ->
                 val account = Account.of(app)
-                PhoneBeat(account.transport, keyPhone = { SignupStore(app).enrolled }, signedIn = { Session.isOpen && account.door is Door.In })
+                PhoneBeat(account.transport, keyPhone = { SignupStore(app).enrolled }, signedIn = { signedIn(Session.isOpen, account.door) })
             }.also { one = it }
         }
 

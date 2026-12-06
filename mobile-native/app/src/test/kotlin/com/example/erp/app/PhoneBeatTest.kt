@@ -32,12 +32,55 @@ class PhoneBeatTest {
     private val ruleOn = AppSettings.DEFAULTS.with(AppSettings.SAME_NETWORK_RULE, true)!!
     private var keyPhone = true
     private var settings = ruleOn
-    private val beat = PhoneBeat(server, keyPhone = { keyPhone }, signedIn = { true }, settings = { settings })
+    private var open = true
+    private var door: Door = signedIn()
+    private val beat = PhoneBeat(server, keyPhone = { keyPhone }, signedIn = { PhoneBeat.signedIn(open, door) }, settings = { settings })
 
-    private fun signedIn() = Door.In(SignedIn("someone@example.com", "Someone", false, emptyList(), emptyList()))
+    /** One minute is 10 ms here: the 20 minutes the pretend server answers are 200 ms. */
+    private val quick = PhoneBeat(server, keyPhone = { true }, signedIn = { true }, settings = { settings }, minuteMs = 10)
+
+    private fun signedIn(user: String = "someone@example.com") = Door.In(SignedIn(user, "Someone", false, emptyList(), emptyList()))
 
     @After
-    fun stop() = beat.follow(Door.Out())
+    fun stop() {
+        beat.follow(Door.Out())
+        quick.follow(Door.Out())
+    }
+
+    @Test
+    fun lockedOrNotSignedInSendsNothing() {
+        open = false
+        assertNull(beat.beat())
+        open = true
+        door = Door.Busy
+        assertNull(beat.beat())
+        door = Door.Out()
+        assertNull(beat.beat())
+        assertEquals(0, sent.size)
+        door = signedIn()
+        assertEquals(20, beat.beat())
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun signedOutCancelsTheLoopWithNoLaterSend() {
+        quick.follow(signedIn())
+        assertTrue(arrived.tryAcquire(10, TimeUnit.SECONDS))
+        quick.follow(Door.Out())
+        Thread.sleep(600)
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun twoRunsSendOncePerInterval() {
+        beat.run()
+        assertTrue(arrived.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(200) // the answer is read after the pretend server let the test go on
+        beat.run()
+        beat.run()
+        Thread.sleep(500)
+        assertEquals("the second and third run fall within a minute of the first", 1, sent.size)
+    }
 
     @Test
     fun sentWhenTheRuleIsOnWithNoFields() {
@@ -77,7 +120,22 @@ class PhoneBeatTest {
         answers += Reply.Answer(200, fields = mapOf("rule_on" to "true", "check_minutes" to "15", "ended" to "2"))
         assertEquals(15, beat.beat())
         assertEquals(2, beat.ended)
+        // Busy and Stuck keep it; signed out, or another person, forgets it.
+        beat.follow(Door.Busy)
+        beat.follow(Door.Stuck("x", retry = true))
+        assertEquals(2, beat.ended)
         beat.follow(Door.Out())
+        assertEquals(0, beat.ended)
+        // Signed in again: the start answer sends at once; a later start answer of the same person keeps the count.
+        answers += Reply.Answer(200, fields = mapOf("rule_on" to "true", "ended" to "1"))
+        arrived.drainPermits()
+        beat.follow(signedIn("someone@example.com"))
+        assertTrue(arrived.tryAcquire(10, TimeUnit.SECONDS))
+        Thread.sleep(200) // the answer is read after the pretend server let the test go on
+        assertEquals(1, beat.ended)
+        beat.follow(signedIn("someone@example.com"))
+        assertEquals(1, beat.ended)
+        beat.follow(signedIn("another@example.com"))
         assertEquals(0, beat.ended)
     }
 }

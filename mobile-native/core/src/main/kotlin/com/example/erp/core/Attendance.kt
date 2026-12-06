@@ -97,7 +97,8 @@ import java.util.Locale
  * |     |                                          | is still said as such (`mock_location`, `location_inaccurate`)        |
  * | O39 | no location on such a day                | never offered, a Poor GPS site too: "Turn on location to check in."   |
  * |     |                                          | (`location_needed`)                                                   |
- * | O40 | the selfie on such a day                 | always, checked against one's own face with the live check            |
+ * | O40 | the selfie on such a day                 | always, checked against one's own face with the live check; the page |
+ * |     |                                          | says "Work from home: a selfie with your own face check is needed."   |
  * | O41 | `wfh_not_for_supervisors`                | "Work from home is not for supervisors. Check in at your site."       |
  * | O42 | the answer's `work_from_home` true       | the result line says "Work from home."                                |
  *
@@ -181,7 +182,10 @@ data class CheckInSite(
     val noLocationFaceRequired: Boolean = false,
     /** O38-O40 (P174): today is an approved day of work from home: no fence, a location and the own-face selfie. */
     val workFromHomeToday: Boolean = false,
-)
+) {
+    /** O24, O39: whether a check-in or check-out may go without a location now: a Poor GPS site, not on a work-from-home day. */
+    val withoutLocation: Boolean get() = noLocationAllowed && !workFromHomeToday
+}
 
 data class SiteAsset(val name: String, val label: String)
 
@@ -698,8 +702,7 @@ object Attendance {
         val home = it.yes("work_from_home_today")
         CheckInSite(
             name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"),
-            // O39: a work-from-home day needs a real location, at a Poor GPS site too.
-            it.yes("no_location_allowed") && !home, it.yes("no_location_face_required"), home,
+            it.yes("no_location_allowed"), it.yes("no_location_face_required"), home,
         )
     }
 
@@ -1305,6 +1308,9 @@ object Attendance {
     /** O38 (P174): the place line on an approved day of work from home. */
     const val WORK_FROM_HOME_TODAY = "Work from home today (approved)."
 
+    /** O40 (P174): the selfie line on an approved day of work from home. */
+    const val WORK_FROM_HOME_SELFIE = "Work from home: a selfie with your own face check is needed."
+
     /**
      * O28: a place read more than [maxMinutes] before [now] (both on the phone's clock), or in the future, is too old
      * for a capture: it is read again before anything is sent. No place at all is not "old".
@@ -1319,7 +1325,7 @@ object Attendance {
      * O25: a Poor GPS check-in without a location: either flag is enough (API.md: the face check wherever no location
      * is allowed), so one flag the server leaves out never drops the face check (second review of 04187cb).
      */
-    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.noLocationAllowed || site.noLocationFaceRequired)
+    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.withoutLocation || site.noLocationFaceRequired)
 
     /** O25: a check-in takes a selfie: the site's settings, the server's ask, or no location at a Poor GPS site. */
     fun needsSelfie(site: CheckInSite, noLocation: Boolean, asked: Boolean): Boolean =

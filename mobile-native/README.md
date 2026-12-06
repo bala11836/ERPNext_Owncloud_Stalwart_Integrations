@@ -507,17 +507,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **Round 8, work from home on the own check-in** (P174; `core` `Attendance` rows O38-O42): on a day the server marks
   `check_in_sites[].work_from_home_today`, the place line says "Work from home today (approved)." instead of inside or
   outside, and the fence never warns or blocks; a real location is still needed (never "without a location", a Poor
-  GPS site too) and the selfie always goes with the own face check. `wfh_not_for_supervisors` says "Work from home is
+  GPS site too) and the selfie always goes with the own face check ("Work from home: a selfie with your own face check is
+  needed."). `wfh_not_for_supervisors` says "Work from home is
   not for supervisors. Check in at your site."; an answer with `work_from_home` says "Work from home." on the result
   line. No leave or work-from-home request screen (web only in Release 1).
 
 - **Round 8, the network rule's heartbeat** (`core` `Heartbeat.kt`, rows H1-H8; `app` `PhoneBeat.kt`): while the
   setting `same_network_rule` is "yes" (B65; default "no"), this phone holds the taken sign-in key and the app is signed
-  in and unlocked, `phone_heartbeat` (POST, no fields: no `network`, the app reads no network identity) goes at start,
-  unlock and resume and then every `same_network_check_minutes` (B66, 15 to 30, default 15; the server's
+  in and unlocked, `phone_heartbeat` (POST, no fields: no `network`, the app reads no network identity, only the
+  connection's X-Request-ID header) goes at each new start answer (so also after unlock) and at resume, at most one a
+  minute, and then every `same_network_check_minutes` (B66, 15 to 30, default 15; the server's
   `check_minutes` when it sends one). `phone_only`, `network_needed` or `rule_on` false stop it until the next start
-  answer, with nothing said; `ended` above 0 gives one quiet line on Sign out other devices ("N other sign-ins ended:
-  they were on another network."). **A closed or locked app sends none** (no WorkManager): the person's second devices
+  answer, with nothing said; `ended` above 0 gives one quiet line on Sign out other devices ("Signed out N other
+  devices: they were not on this phone's network."). **A closed or locked app sends none** (no WorkManager): the person's second devices
   may then be signed out with `network_mismatch`, never this phone. Cleanup row 2.79.
 
 - **Sign out other devices** (the kill switch, owner's P183; `core` `Sessions.kt` with its path table KS1-KS7, `app`
@@ -774,7 +776,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (782), Android lint with warnings as errors, the app's screen, connection and sign-in tests (924, one of them skipped) and a
+runs the rules module's unit tests (782), Android lint with warnings as errors, the app's screen, connection and sign-in tests (929, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

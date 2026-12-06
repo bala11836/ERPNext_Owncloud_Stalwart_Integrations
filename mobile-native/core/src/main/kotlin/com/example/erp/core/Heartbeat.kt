@@ -13,7 +13,9 @@ package com.example.erp.core
  * |----|-----------------------------------------------------------|--------------------------------------------------------------|
  * | H1 | the rule is off (the default), or this is not the key     | nothing is sent                                              |
  * |    | phone, or nobody is signed in and unlocked                |                                                              |
- * | H2 | the rule on, the key phone, signed in and unlocked        | sent with no fields at all (no `network`, no request ID)     |
+ * | H2 | the rule on, the key phone, signed in and unlocked        | sent with no fields at all (no `network`, no `request_id`    |
+ * |    |                                                           | argument; the connection's X-Request-ID tracking header is  |
+ * |    |                                                           | still sent); at most one a minute from the app's loop        |
  * | H3 | answered, `check_minutes` 15 to 30                        | the next one after that many minutes                         |
  * | H4 | answered without `check_minutes`, or one that is not a    | the next one after the setting's minutes                     |
  * |    | whole number from 15 to 30                                |                                                              |
@@ -35,7 +37,10 @@ object Heartbeat {
     /** H1, H2. */
     fun sends(ruleOn: Boolean, keyPhone: Boolean, signedIn: Boolean): Boolean = ruleOn && keyPhone && signedIn
 
-    /** H2: nothing at all: no `network` (privacy), no request ID (a heartbeat changes nothing the person made). */
+    /**
+     * H2: no arguments: no `network` (privacy), no `request_id` (a heartbeat changes nothing the person made). The
+     * connection still sends its X-Request-ID tracking header, as with every call.
+     */
     val ARGS: Map<String, String?> = emptyMap()
 
     private val STOP_CODES = setOf("phone_only", "network_needed")
@@ -55,7 +60,7 @@ object Heartbeat {
     /** H7: the sessions screen's quiet line, or null. */
     fun endedLine(ended: Int): String? = when {
         ended <= 0 -> null
-        ended == 1 -> "1 other sign-in ended: it was on another network."
-        else -> "$ended other sign-ins ended: they were on another network."
+        ended == 1 -> "Signed out 1 other device: it was not on this phone's network."
+        else -> "Signed out $ended other devices: they were not on this phone's network."
     }
 }

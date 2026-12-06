@@ -332,7 +332,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
 
         // Round 8: second devices only on the key phone's network; this phone's heartbeat (`Heartbeat`).
         val SAME_NETWORK_RULE = YesNo("same_network_rule", "B65", "Second devices only on the key phone's network", false)
-        val SAME_NETWORK_CHECK_MINUTES = Whole("same_network_check_minutes", "B66", "The key phone tells the server its network every", 15, 15, 30, "minutes")
+        val SAME_NETWORK_CHECK_MINUTES = Whole("same_network_check_minutes", "B66", "The key phone checks in with the server every", 15, 15, 30, "minutes")
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,

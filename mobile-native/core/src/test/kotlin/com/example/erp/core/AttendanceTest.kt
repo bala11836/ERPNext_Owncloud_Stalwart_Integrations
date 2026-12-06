@@ -1136,7 +1136,9 @@ class AttendanceTest {
     @Test
     fun o39_aWorkFromHomeDayNeverGoesWithoutALocation() {
         val home = homeSites("no_location_allowed" to true, "no_location_face_required" to true)
-        assertFalse(home.noLocationAllowed)
+        assertTrue("the server's flag as sent", home.noLocationAllowed)
+        assertFalse(home.withoutLocation)
+        assertTrue(home.copy(workFromHomeToday = false).withoutLocation)
         assertEquals(PlaceKind.MISSING, Attendance.placeLine(fence, "Site A", PlaceRead.Missing(NoPlace.LOCATION_OFF), workFromHome = true).kind)
         assertEquals(AttendanceRefusal("Turn on location to check in.", After.PHONE_SETTINGS), Attendance.refusal("location_needed", "x"))
     }

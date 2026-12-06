@@ -58,8 +58,8 @@ class HeartbeatTest {
         assertEquals(3, Heartbeat.after(ok("rule_on" to "true", "ended" to "3"), 15).ended)
         assertEquals(0, Heartbeat.after(ok("rule_on" to "true", "ended" to "x"), 15).ended)
         assertEquals(0, Heartbeat.after(ok("rule_on" to "true"), 15).ended)
-        assertEquals("3 other sign-ins ended: they were on another network.", Heartbeat.endedLine(3))
-        assertEquals("1 other sign-in ended: it was on another network.", Heartbeat.endedLine(1))
+        assertEquals("Signed out 3 other devices: they were not on this phone's network.", Heartbeat.endedLine(3))
+        assertEquals("Signed out 1 other device: it was not on this phone's network.", Heartbeat.endedLine(1))
         assertNull(Heartbeat.endedLine(0))
     }
 

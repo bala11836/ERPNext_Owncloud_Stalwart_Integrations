@@ -318,9 +318,12 @@ is kept on the message's row. Holidays are not known: only hours and days of the
   not sent again on Telegram when they start it.
 - **Holidays** in the working hours.
 
-Also not built, and needed before the bot can receive anything: **a public route for the bot's address.** The
-business system is behind the sign-in gateway; Telegram needs one unauthenticated POST path from the internet.
-That is a proxy rule (ideally limited to Telegram's published address ranges) and is the owner's decision.
+**The public route for the bot's address** (owner's go, 6 December 2026): Telegram needs one POST path that
+passes without a sign-in. It is the router `cloud-native-telegram-webhook` in
+`deployment/config/proxy/cloud-native-clients.yaml`: POST to `outside_chat.api.telegram` only. The call itself
+refuses everything without the webhook secret (`not_permitted`) and everything while the feature is off
+(`not_available`), and it is rate limited (`webhook_calls_per_minute`). Not built: limiting the route to
+Telegram's published address ranges.
 
 ## Licenses
 

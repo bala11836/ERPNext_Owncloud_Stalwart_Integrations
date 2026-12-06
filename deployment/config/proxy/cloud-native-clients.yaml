@@ -176,6 +176,16 @@ http:
       middlewares:
       - cloud-native-clean-headers
       tls: {}
+    cloud-native-telegram-webhook:
+      rule: Host(`erp.example.com`) && Path(`/api/method/erpnext_drive_integrations.outside_chat.api.telegram`)
+        && Method(`POST`)
+      entryPoints:
+      - https
+      priority: 335
+      service: public-erp@file
+      middlewares:
+      - cloud-native-clean-headers
+      tls: {}
     cloud-native-bearer:
       rule: Host(`erp.example.com`) && (PathPrefix(`/api/`) || PathPrefix(`/private/files/`)
         || PathPrefix(`/socket.io`)) && HeaderRegexp(`Authorization`, `(?i)^Bearer

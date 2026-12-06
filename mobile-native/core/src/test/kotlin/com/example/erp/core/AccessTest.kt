@@ -170,4 +170,34 @@ class AccessTest {
         val a = answer("employee" to "E1", "check_in_sites" to listOf(site()), "sites" to listOf(site("supervisor")), "has_mailbox" to true)
         assertEquals(setOf(MORE, ALERTS, DISPLAY, PHONE, COCKPIT), seen(a, faceFiles = true, modules = setOf("cockpit")))
     }
+
+    private val receiver = mapOf("module" to "number_receiver", "state" to "testing")
+    private val boundary = mapOf("module" to "site_boundary", "site" to "SITE-A", "site_label" to "Site A", "expires_at" to "2026-12-06 18:00:00", "expires_in_s" to 3600)
+
+    @Test
+    fun g1_g2_g3_whatTheAdminGaveIsReadStrictly() {
+        assertEquals(
+            listOf(Grant.NumberReceiver("testing"), Grant.SiteBoundary("SITE-A", "Site A", java.time.LocalDateTime.of(2026, 12, 6, 18, 0), 3600L)),
+            Access.granted(listOf(receiver, boundary)),
+        )
+        assertEquals(listOf(Grant.NumberReceiver("confirmed")), Access.granted(listOf(receiver + ("state" to "confirmed"))))
+        assertEquals(emptyList<Grant>(), Access.granted(emptyList<Any>()))
+        // A long count of seconds; no label: none, the rest stays.
+        assertEquals(Grant.SiteBoundary("SITE-A", null, java.time.LocalDateTime.of(2026, 12, 6, 18, 0), 0L), Access.granted(listOf(boundary + ("expires_in_s" to 0L) + ("site_label" to null))).single())
+        // G3: a module this app does not know yet is left out, never guessed.
+        assertEquals(listOf(Grant.NumberReceiver("testing")), Access.granted(listOf(mapOf("module" to "drive_space", "x" to 1), receiver)))
+    }
+
+    @Test
+    fun g4_aDamagedListIsEmptyAndNeverGranted() {
+        val bad = listOf(
+            receiver + ("state" to "on"), receiver - "state", receiver + ("state" to 1),
+            boundary - "site", boundary + ("site" to " "), boundary + ("site" to "A\nB"), boundary + ("site_label" to 5),
+            boundary - "expires_at", boundary + ("expires_at" to "tomorrow"), boundary - "expires_in_s",
+            boundary + ("expires_in_s" to -1), boundary + ("expires_in_s" to 1.5), boundary + ("expires_in_s" to "3600"),
+            mapOf("state" to "testing"), mapOf("module" to 7), "number_receiver",
+        )
+        for (one in bad) assertEquals(one.toString(), emptyList<Grant>(), Access.granted(listOf(receiver, one)))
+        for (value in listOf(null, "[]", mapOf("module" to "number_receiver", "state" to "testing"), 1)) assertEquals(emptyList<Grant>(), Access.granted(value))
+    }
 }

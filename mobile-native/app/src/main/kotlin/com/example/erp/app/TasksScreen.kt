@@ -2,7 +2,6 @@ package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,14 +35,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
@@ -140,6 +134,11 @@ private enum class TaskChip(val label: String, val empty: String, private val ke
     TODAY("Today", "Nothing here is due today.", { task, today -> task.state.pending && task.dueDate == today }),
     TO_CONFIRM("To confirm", "Nothing here waits for confirmation.", { task, _ -> Tasks.waitsForCheck(task) }),
     ;
+
+    companion object {
+        /** No chip could narrow [tasks] (the tasks the list draws): each one keeps all of them or none (also: no task at all). */
+        fun oneBucket(tasks: List<TeamTask>, today: LocalDate): Boolean = entries.all { chip -> tasks.count { chip.keeps(it, today) }.let { it == 0 || it == tasks.size } }
+    }
 
     fun cut(lists: TaskLists, today: LocalDate): TaskLists = if (this == ALL) lists else TaskLists(
         lists.mine.filter { keeps(it, today) }, lists.toConfirm.filter { keeps(it, today) }, lists.givenByMe.filter { keeps(it, today) }, lists.team?.filter { keeps(it, today) },
@@ -359,12 +358,18 @@ fun TasksScreen(
             // The design's first row: the title and, while there is a connection, the "New task" capsule at its right.
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text("Tasks", Modifier.padding(end = 12.dp).semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                if (online) CapsuleButton("New task", toAdd, icon = R.drawable.ic_add)
+                if (online) CapsuleButton("New task", toAdd, icon = R.drawable.ic_add, filled = true)
             }
             val team = lists.team
             if (team != null) ViewSwitch(view) { view = it }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (each in TaskChip.entries) ChoiceChip(each.label, each == chip, { chip = each })
+            // The delta of 5 Dec: the chips go only when they could not narrow anything (every task is in one bucket).
+            // What the list draws, each task once: the team's rows, or the sections' (my pending work, to confirm, given by me).
+            fun drawn(of: TaskLists) = (if (view == TasksView.TEAM && team != null) of.team.orEmpty() else Tasks.sections(of, today).flatMap { it.tasks }).distinctBy { it.name }
+            val inView = drawn(lists)
+            if (chip != TaskChip.ALL || !TaskChip.oneBucket(inView, today)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (each in TaskChip.entries) ChoiceChip(each.label, each == chip, { chip = each })
+                }
             }
             if (!online) Notice(StatusKind.NONE, NO_CONNECTION)
             val kept = chip.cut(lists, today)
@@ -379,12 +384,13 @@ fun TasksScreen(
                 // Sections 20 apart (the header's own top space makes up the difference), the cards of one section 12.
                 for (section in sections) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        SectionHeader(section.heading)
+                        SectionHeader(section.heading, bucket = true)
                         for (row in section.tasks) TaskCard(row, today, names, withPerson = row.responsible != me.user, selected = row.name == openName) { open(row.name) }
                     }
                 }
             }
-            onReload?.let { OutlineButton("Read it again", it) }
+            // The foot counts the tasks shown above it, so it follows the chosen chip and never differs from the headings.
+            onReload?.let { ReadAgain(drawn(kept).size.takeIf { n -> n > 0 }?.let { n -> if (n == 1) "1 open task." else "$n open tasks." }, it) }
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -423,23 +429,7 @@ private fun TasksPage(content: @Composable ColumnScope.() -> Unit) = BoxWithCons
  * carrying the mark (never colour alone), each half 48 dp high and read out as a tab.
  */
 @Composable
-private fun ViewSwitch(current: TasksView, onChoose: (TasksView) -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Row(Modifier.fillMaxWidth().clip(shape).border(Look.LineWidth, Look.Line, shape)) {
-        for (view in TasksView.entries) {
-            val on = view == current
-            Surface(
-                selected = on, onClick = { onChoose(view) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp).semantics { role = Role.Tab }, shape = RectangleShape,
-                color = if (on) Look.Accent else Look.Surface, contentColor = if (on) MaterialTheme.colorScheme.onPrimary else Look.Ink,
-            ) {
-                Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-                    if (on) Text(StatusKind.OK.mark, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                    Text(view.word, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
+private fun ViewSwitch(current: TasksView, onChoose: (TasksView) -> Unit) = Segmented(TasksView.entries.map { it.word }, current.ordinal, { onChoose(TasksView.entries[it]) })
 
 /**
  * One task in the list (the design's ledger row, 56 dp or more): the title on up to two lines with the status pill at
@@ -452,18 +442,22 @@ private fun TaskCard(task: TeamTask, today: LocalDate, names: Map<String, String
     val line = listOfNotNull(task.project, Tasks.rowLine(task, today, names, withPerson).ifEmpty { null }).joinToString(" · ")
     val pillBelow = LocalDensity.current.fontScale > 1.3f
     Surface(
-        onOpen, Modifier.fillMaxWidth().heightIn(min = Look.Touch), shape = RoundedCornerShape(Look.Corner),
+        onOpen, Modifier.fillMaxWidth().heightIn(min = 76.dp), shape = RoundedCornerShape(Look.Corner),
         border = BorderStroke(if (selected) 2.dp else Look.LineWidth, if (selected) Look.Accent else Look.Line),
         color = if (selected) Look.Soft else Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow,
     ) {
-        Column(Modifier.padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val title = @Composable { modifier: Modifier -> Text(task.title, modifier, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        Row(Modifier.padding(Look.Gap), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+          // With large text the tile goes, so the words keep the row's width.
+          if (!pillBelow) IconTile(R.drawable.ic_tasks, ground = if (selected) Look.Surface else Look.Soft)
+          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            val title = @Composable { modifier: Modifier -> Text(task.title, modifier, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis) }
             if (pillBelow) title(Modifier) else Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                 title(Modifier.weight(1f))
                 Pill(kind(tone), word)
             }
             if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             if (pillBelow) Pill(kind(tone), word)
+          }
         }
     }
 }

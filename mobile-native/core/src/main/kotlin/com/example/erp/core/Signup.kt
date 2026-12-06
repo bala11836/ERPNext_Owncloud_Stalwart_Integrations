@@ -22,7 +22,8 @@ import java.util.Base64
  * | SU1  | the install ID                                            | 32 random bytes as 43 base64url letters; only 32-128 of         |
  * |      |                                                           | A-Z a-z 0-9 _ - is one                                          |
  * | SU2  | the form: mail, mobile (10-15 digits; + space - ( ) ok),   | each field checked as the server checks it; a problem is said   |
- * |      | first name (letters and . ' - and spaces, up to 60),      | beside its field and nothing is sent                            |
+ * |      | first name (N20, round 7: an English letter A-Z first,    |
+ * |      | then A-Z, spaces and . ' -, up to 60; as sent, trimmed),  | beside its field and nothing is sent                            |
  * |      | optional surname, the photo                               |                                                                 |
  * | SU3  | the photo                                                 | a jpeg data URL under 3 MB, at least 100 px a side, else "take  |
  * |      |                                                           | it again"                                                       |
@@ -179,11 +180,20 @@ object Signup {
         return rest.length in 10..24 && rest.all { it in '0'..'9' || it in " ()-" } && digits in 10..15
     }
 
-    /** SU2: as `signup_rules.name`: a letter first, then letters, spaces, . ' -, up to 60. Empty: [required] says. */
+    /** N20 (sir's round 7, 6 Dec): the hint under every name field. */
+    const val NAME_HINT = "As on your identity document, in English letters."
+
+    private fun english(c: Char) = c in 'A'..'Z' || c in 'a'..'z'
+
+    /**
+     * SU2, N20 (sir's round 7, 6 Dec: English letters only, again): the name as it is sent (trimmed) starts with a letter
+     * A to Z, then only A to Z, spaces and . ' -, up to 60. Accents and other scripts are refused (`name_invalid`).
+     * Empty: [required] says.
+     */
     fun nameOk(text: String, required: Boolean): Boolean {
-        val name = text.trim().split(' ').filter { it.isNotEmpty() }.joinToString(" ")
+        val name = text.trim()
         if (name.isEmpty()) return !required
-        return name.length <= 60 && name.first().isLetter() && name.all { it.isLetter() || it in " .'-" }
+        return name.length <= 60 && english(name.first()) && name.all { english(it) || it in " .'-" }
     }
 
     /** SU3: the in-app camera's jpeg, measured by the app ([width], [height] of the picture itself). */
@@ -197,8 +207,8 @@ object Signup {
     fun problems(form: SignupForm, photoWidth: Int, photoHeight: Int): Map<String, String> = buildMap {
         if (!emailOk(form.email)) put("email", "Enter your work mail address, like name@example.com.")
         if (!mobileOk(form.mobile)) put("mobile", "Enter your mobile number: 10 to 15 digits.")
-        if (!nameOk(form.firstName, required = true)) put("first_name", "Enter your first name as on your identity document, in letters.")
-        if (!nameOk(form.surname, required = false)) put("surname", "Enter your surname as on your identity document, in letters, or leave it empty.")
+        if (!nameOk(form.firstName, required = true)) put("first_name", "Enter your first name as on your identity document, in English letters.")
+        if (!nameOk(form.surname, required = false)) put("surname", "Enter your surname as on your identity document, in English letters, or leave it empty.")
         if (form.photo == null) put("photo", "Take a photo of your face.")
         else if (!photoOk(form.photo, photoWidth, photoHeight)) put("photo", "Take the photo of your face again.")
     }
@@ -221,7 +231,7 @@ object Signup {
         "rate_limited" -> SignupAnswer.Refused("Too many requests from this phone or network just now. Wait a while, then try again.")
         "email_invalid" -> SignupAnswer.Refused("The server could not use this mail address. Enter your work mail address.", newId = true)
         "mobile_invalid" -> SignupAnswer.Refused("The server could not use this mobile number. Enter your mobile number.", newId = true)
-        "name_invalid" -> SignupAnswer.Refused("The server could not use this name. Enter it as on your identity document, in letters.", newId = true)
+        "name_invalid" -> SignupAnswer.Refused("The server could not use this name. Enter it as on your identity document, in English letters (A to Z).", newId = true)
         "confirmation_needed" -> SignupAnswer.Refused("Confirm with your fingerprint that only your own fingerprints and face are on this phone.", newId = true)
         "photo_invalid" -> SignupAnswer.Refused("The server could not use this photo. Take the photo of your face again.", newId = true)
         "not_found" -> SignupAnswer.Refused("The server no longer knows this request. Ask for access again.", forget = true)

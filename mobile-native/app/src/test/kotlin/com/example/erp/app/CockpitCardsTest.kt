@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -178,13 +179,51 @@ class CockpitCardsTest {
         figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "0"))
         val led = CopyOnWriteArrayList<Lead>()
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.INBOX), onLead = { led += it }) } }
-        shown("Attendance waiting for approval. Opens Inbox.")
-        shown("Attendance waiting for the engineer. Opens Inbox.")
+        // The delta of 5 Dec: the chevron shows the row leads somewhere; "Opens Inbox" is for the screen reader; a zero is one quiet line.
+        shown("Attendance waiting for approval.")
+        absent("Attendance waiting for approval. Opens Inbox.")
+        compose.onNode(hasContentDescription("2. Attendance waiting for approval. Opens Inbox.")).assertExists()
+        // B1: a zero is its own quiet row in the admin's words, and still leads where its card leads.
+        shown("Attendance waiting for the engineer: 0")
+        compose.onNode(hasText("Attendance waiting for the engineer: 0") and hasClickAction()).performClick()
+        assertEquals(listOf(Lead.INBOX), led.toList())
+        led.clear()
         absent("₹")
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("2") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.INBOX), led.toList())
         assertTrue(opened.isEmpty())
+    }
+
+    /** B1: zeros are never rewritten: two with the same tail, "Awaiting …", a label in another script, money; each is a 48 dp row that opens its own route. */
+    @Test
+    fun everyZeroIsItsOwnQuietRowInTheAdminsWordsWithItsRoute() {
+        val names = listOf("Attendance waiting for approval", "Leave waiting for approval", "Awaiting materials", "उपस्थिति लंबित")
+        list = Reply.Answer(200, fields = mapOf("cards" to "[" + (names.map { card(it, "Leave Application", "Open") } + card("Paid today", "Payment Entry", "Paid", "INR", function = "Sum")).joinToString(",") + "]", "skipped" to "[]"))
+        for (name in names + "Paid today") figures[name] = Reply.Answer(200, fields = mapOf("value" to "0"))
+        show()
+        for (name in names) shown("$name: 0")
+        shown("Paid today: ₹0.00")
+        absent("Nothing ")
+        absent("Reading…")
+        // S4: a zero that opens the web says so in words, as a full row does.
+        assertEquals(5, compose.onAllNodesWithText(WEB_FOR_NOW, substring = true).fetchSemanticsNodes().size)
+        val min = 48 * compose.density.density
+        for (row in compose.onAllNodes(hasClickAction()).fetchSemanticsNodes()) assertTrue("a zero row is too small", row.size.height >= min - 1)
+        reach(compose.onNode(hasText("Awaiting materials: 0", substring = true) and hasClickAction())).performClick()
+        reach(compose.onNode(hasText("Paid today: ₹0.00", substring = true) and hasClickAction())).performClick()
+        assertEquals(listOf("/desk/leave-application?status=Open", "/desk/payment-entry?status=Paid"), opened.toList())
+    }
+
+    /** A figure above zero keeps its full row, with "Opens Inbox." for the screen reader (the icon's rule is core K7, `CockpitTest`). */
+    @Test
+    fun aNonZeroFigureKeepsItsFullRow() {
+        list = Reply.Answer(200, fields = mapOf("cards" to "[${card("Attendance waiting for the engineer", "Field Attendance Entry", "Pending Verification", "INR")}]", "skipped" to "[]"))
+        figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "3"))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.INBOX)) } }
+        shown("Attendance waiting for the engineer.")
+        compose.onNode(hasContentDescription("3. Attendance waiting for the engineer. Opens Inbox.")).assertExists()
+        absent(": 3")
     }
 
     /** N19: a Presence Incident card leads to the Away-day incidents tool when the person has it; no browser opens. */
@@ -194,7 +233,8 @@ class CockpitCardsTest {
         figures["Incidents open"] = Reply.Answer(200, fields = mapOf("value" to "3"))
         val led = CopyOnWriteArrayList<Lead>()
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.PRESENCE), onLead = { led += it }) } }
-        shown("Incidents open. Opens Away-day incidents.")
+        shown("Incidents open.")
+        compose.onNode(hasContentDescription("3. Incidents open. Opens Away-day incidents.")).assertExists()
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("3") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.PRESENCE), led.toList())

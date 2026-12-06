@@ -221,7 +221,7 @@ class MobileNativeTests(unittest.TestCase):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         # Tasks is real with the server's part (MD 2 Dec); its stand-in stays in test builds only (TestParts).
         self.assertRegex(frame, r'TASKS\("Tasks", "Tasks", R\.drawable\.ic_tasks, module = "tasks"(, screen = Screen\.\w+)?\)')
-        self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_person, Group\.WORK, module = "hr"(, screen = Screen\.\w+)?\)')
+        self.assertRegex(frame, r'HR\("HR", "[^"]+", R\.drawable\.ic_receipt, Group\.WORK, module = "hr"(, screen = Screen\.\w+)?\)')
         self.assertRegex(frame, r'SETTINGS\("Settings preview", "[^"]+", R\.drawable\.ic_display, Group\.TEST, testOnly = true\)')
         # The stand-ins keep everything in memory: no storage, no network, no safe.
         for name in ('TasksPreview.kt', 'SettingsPreview.kt'):
@@ -723,8 +723,15 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('onComputer', frame)
         self.assertNotIn('onComputer', screen)
         self.assertIn('const val COMPUTER_LATER = "Sign in on a computer comes in a later build."', screen)
-        self.assertIn('Surface({ computer = true }, round.semantics { contentDescription = "Computer sign-in" }', screen)
-        self.assertIn('text = { Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },\n            confirmButton = { SmallAction("Close", { computer = false }) },', screen)
+        self.assertIn('const val COMPUTER_TITLE = "Computer sign-in"', screen)
+        self.assertIn('Surface({ computer = true }, round.semantics { contentDescription = COMPUTER_TITLE }', screen)
+        # The notice (the delta of 5 Dec): the heading, the sentence and one Close; it leads nowhere.
+        self.assertIn('if (computer) ComputerNotice { computer = false }', screen)
+        notice = screen.split('private fun ComputerNotice(')[1].split('\n}\n')[0]
+        self.assertIn('Text(COMPUTER_TITLE, Modifier.semantics { heading() }', notice)
+        self.assertIn('Text(COMPUTER_LATER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)', notice)
+        self.assertIn('CapsuleButton("Close", onClose,', notice)
+        self.assertNotRegex(notice, r'onOpen|goTo|openWeb|Lead\.')
         # The letters on the account button are the name the server gave at sign-in, never the user ID.
         self.assertIn('person = (now as? Door.In)?.person?.shownName,', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         self.assertIn("val shownName: String? get() = employeeName.takeIf { it != user && '@' !in it }", (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignIn.kt').read_text(encoding='utf-8'))
@@ -736,7 +743,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (count + rejected == 0) return null', vault_fn)
         self.assertEqual(rules.count('"Waiting for fingerprint"'), 1)
         # A line never appears for a place the person lacks; the small Rejected card is gone (the green card says it once).
-        self.assertIn('val rejected = if (Lead.TEAM_RECORDS in open) facts.returned else 0', vault_fn)
+        self.assertIn('val inboxBack = if (inbox) facts.inboxReturned.size else 0', vault_fn)
+        # An entry that came back is counted once, by its document name: Inbox's, and the sent records' that are not among them.
+        self.assertIn('inbox && facts.returnedIds.isNotEmpty() -> (facts.returnedIds - facts.inboxReturned).size', vault_fn)
         self.assertIn('val hero = Today.vault(facts, now, open)', screen)
         self.assertIn('it.kind != CardKind.TO_VERIFY && it.kind != CardKind.TO_APPROVE && it.kind != CardKind.RETURNED', screen)
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
@@ -751,7 +760,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('else -> TestParts.Today(open = leads, onOpen = onLead, onAccount = toMore)', frame)
         self.assertIn('TodayScreen(day.who, shown, now, onOpen, onRefresh = { retried = true }, open = open, person = STAND_IN_PERSON, onAccount = onAccount) }', preview)
         # The green card (the owner, 5 Dec): the design's C1 shape, one summary line of at most two kinds, one pill, chips for the rest.
-        self.assertIn('return Vault(label, figure, pieces.take(2).joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)', rules)
+        # The two kinds are the first and what came back through Inbox, ahead of any other; without a connection then "as last read".
+        self.assertIn('val ahead = listOfNotNull(kinds.first(), kinds.firstOrNull { it.rank == 2 && inboxBack > 0 }).distinct()', rules)
+        self.assertIn('ahead.map { it.piece } + "no connection, as last read" else (ahead + kinds).distinct().take(2).map { it.piece }', rules)
+        self.assertIn('return Vault(label, figure, pieces.joinToString(" · "), waiting.sumOf { it.urgent }, pill(first), chips)', rules)
         self.assertIn('chips = hero.chips.map { it.label to { onOpen(it.lead) } },', screen)
         self.assertNotIn('second =', screen.split('VaultCard(')[1].split(')\n')[0])
 
@@ -828,10 +840,14 @@ class MobileNativeTests(unittest.TestCase):
         # Nothing of the Inbox is written to the phone, and it reads no setting: approvals are always signed.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|settings')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Inbox.kt').read_text(encoding='utf-8')
-        # No Return; a remark goes only with a flag; a rejection needs none (P155); 409 is resent with the same ID.
+        # No Return; a remark goes only with a flag, or with a rejection's reason the server asked for (N26, 5 Dec):
+        # a rejection asks none first (P155), and the page passes no remark unless one was asked; 409 is resent with the same ID.
         self.assertIn('enum class Verdict(val word: String, val server: String, val method: String) {', rules)
         self.assertNotRegex(rules.split('enum class Verdict')[1].split('}')[0], r'Return')
-        self.assertIn('remark.trim().takeIf { verdict == Verdict.FLAG && it.isNotEmpty() }?.let { "remarks" to it }', rules)
+        self.assertIn('private fun carries(verdict: Verdict) = verdict == Verdict.FLAG || verdict in REJECTS', rules)
+        self.assertIn('remark.trim().takeIf { carries(verdict) && it.isNotEmpty() }?.let { "remarks" to it }', rules)
+        self.assertIn('val words = if (verdict == Verdict.FLAG || reasonAsked) remark else ""', decide)
+        self.assertNotIn('on the web for now', rules.split('fun said(verdict: Verdict')[1])
         self.assertIn('code == "in_progress" -> Said(', rules)
         # Only an attendance entry opens on the phone; no amount is read anywhere.
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)

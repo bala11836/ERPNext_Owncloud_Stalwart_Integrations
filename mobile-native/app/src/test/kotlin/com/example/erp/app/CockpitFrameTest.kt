@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import com.example.erp.core.About
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Approvals
@@ -344,10 +346,15 @@ class CockpitFrameTest {
         show()
         waitFor("Crew Attendance")
         reach(compose.onNode(hasText("Cockpit") and !isSelectable())).assertIsDisplayed()
-        shown("Pretend Site · ${Format.date(today)}")
+        shown("Pretend Site")
+        shown(unbrokenDate(today))
         absent("Good ")
-        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        compose.onNodeWithContentDescription(COMPUTER_TITLE).performClick()
+        // The notice (the delta of 5 Dec): its heading, the owner's sentence, one Close of 48 dp or more.
         shown(COMPUTER_LATER)
+        compose.onNode(hasText(COMPUTER_TITLE) and !hasClickAction()).assertIsDisplayed()
+        val close = compose.onNode(hasText("Close") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$close", close.height >= 48 * compose.density.density - 1)
         place(Place.COCKPIT).assertIsSelected()
         tap("Close")
         absent(COMPUTER_LATER)
@@ -357,6 +364,89 @@ class CockpitFrameTest {
         compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
         place(Place.MORE).assertIsSelected()
     }
+
+    /** S5: at double font size on a 360 and a 320 dp phone the date is whole (never cut, on one line; on its own line when the site would be squeezed out) and the site is still there. */
+    private fun theDateIsWholeAndTheSiteIsThere(scale: Float) {
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
+                    TodayScreen("A long site name, Another site", TodayFacts(), LocalDateTime.of(2026, 12, 25, 9, 0), onOpen = {}, onRefresh = {}, person = "Vasu Dev", onAccount = {})
+                }
+            }
+        }
+        val date = compose.onNodeWithText(unbrokenDate(java.time.LocalDate.of(2026, 12, 25)), useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        date.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        val laid = layouts.single()
+        // Drawn at least as wide as its one line needs, and not shortened.
+        assertTrue("the date is cut: ${laid.size} for a line of ${laid.getLineRight(0)}", laid.size.width >= laid.getLineRight(0) - 1 && !laid.isLineEllipsized(0))
+        assertEquals(1, layouts.single().lineCount)
+        val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
+        assertTrue("${date.boundsInRoot} $root", date.boundsInRoot.left >= 0 && date.boundsInRoot.right <= root.right)
+        val site = compose.onNodeWithText("A long site name", substring = true, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("$site", site.width >= 64 * compose.density.density - 1 && site.right <= root.right)
+    }
+
+    private fun layoutOf(text: String): androidx.compose.ui.text.TextLayoutResult {
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        return layouts.single()
+    }
+
+    /** Review of 5 Dec: at double font size on a 320 dp phone the segmented bar's parts stand one above the other, so no word is broken; a More row is 48 dp or more and its words wrap, never cut. */
+    @Test @Config(qualifiers = "w320dp-h640dp")
+    fun theSegmentedBarAndAMoreRowAtDoubleFontSizeOn320() {
+        val words = listOf("Waiting", "Done", "Sent")
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, 2f)) {
+                    androidx.compose.foundation.layout.Column {
+                        Segmented(words, 0, {})
+                        GroupCard(rows = listOf({ GroupRow(Tool.ATTENDANCE.icon, Tool.ATTENDANCE.title, Tool.ATTENDANCE.text) {} }))
+                    }
+                }
+            }
+        }
+        val px = 48 * compose.density.density
+        val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
+        for (word in words) {
+            val laid = layoutOf(word)
+            assertTrue("$word is broken or cut", laid.lineCount == 1 && !laid.isLineEllipsized(0) && laid.size.width >= laid.getLineRight(0) - 1)
+            assertTrue(word, compose.onNode(hasText(word) and hasClickAction()).fetchSemanticsNode().boundsInRoot.height >= px - 1)
+        }
+        val row = compose.onNode(hasText(Tool.ATTENDANCE.title) and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        assertTrue("$row $root", row.height >= px - 1 && row.right <= root.right)
+        val text = layoutOf(Tool.ATTENDANCE.text)
+        assertTrue("the row's words are cut", text.lineCount > 1 && (0 until text.lineCount).none { text.isLineEllipsized(it) } && text.size.height >= text.getLineBottom(text.lineCount - 1) - 1)
+    }
+
+    /** The segmented bar inside a page's 16 dp margins on a 320 dp phone, in Outdoor (its larger text): no word is broken or cut, with the mark beside the chosen one. */
+    private fun theSegmentedBarKeepsItsWordsWhole(scale: Float) {
+        val words = listOf("Waiting", "Done", "Sent")
+        compose.setContent {
+            ErpTheme(Palettes.OUTDOOR) {
+                androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(androidx.compose.ui.platform.LocalDensity.current.density, scale)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) { Segmented(words, 0, {}) }
+                }
+            }
+        }
+        for (word in words) {
+            val laid = layoutOf(word)
+            assertTrue("$word is broken or cut at $scale", laid.lineCount == 1 && !laid.isLineEllipsized(0) && laid.size.width >= laid.getLineRight(0) - 1)
+        }
+    }
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theSegmentedBarInOutdoorAtFontSize13On320() = theSegmentedBarKeepsItsWordsWhole(1.3f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theSegmentedBarInOutdoorAtNormalFontSizeOn320() = theSegmentedBarKeepsItsWordsWhole(1f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theSegmentedBarInOutdoorJustUnderFontSize13On320() = theSegmentedBarKeepsItsWordsWhole(1.29f)
+
+    @Test @Config(qualifiers = "w360dp-h800dp") fun theDateIsWholeAtDoubleFontSizeOn360() = theDateIsWholeAndTheSiteIsThere(2f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theDateIsWholeAtDoubleFontSizeOn320() = theDateIsWholeAndTheSiteIsThere(2f)
+
+    @Test @Config(qualifiers = "w320dp-h640dp") fun theDateIsWholeAtNormalFontSizeOn320() = theDateIsWholeAndTheSiteIsThere(1f)
 
     /** At double font size the round buttons stay 48 dp and nothing lies over anything; without a name: a person glyph, no letters. */
     @Test
@@ -372,10 +462,13 @@ class CockpitFrameTest {
         val px = 48 * compose.density.density
         val root = compose.onAllNodes(androidx.compose.ui.test.isRoot()).fetchSemanticsNodes().first().boundsInRoot
         val title = compose.onNode(hasText("Cockpit")).fetchSemanticsNode().boundsInRoot
-        val qr = compose.onNodeWithContentDescription("Computer sign-in").fetchSemanticsNode().boundsInRoot
+        val qr = compose.onNodeWithContentDescription(COMPUTER_TITLE).fetchSemanticsNode().boundsInRoot
         val account = compose.onNodeWithContentDescription("Your account, Vasu Dev").fetchSemanticsNode().boundsInRoot
         for (button in listOf(qr, account)) assertTrue("$button", button.width >= px - 1 && button.height >= px - 1 && button.width <= px + 1)
         assertTrue("$title $qr $account $root", title.width > 0 && title.right <= qr.left && qr.right <= account.left && account.right <= root.right)
+        // The date is whole on one line: at this font size the line is over the title and the buttons, at the page's full width (G-4).
+        val date = compose.onNodeWithText(unbrokenDate(java.time.LocalDate.now()), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue("$date $title", date.bottom <= title.top + 1 && date.right <= root.right)
         // Without a name (only the sign-in address, or a user ID such as "EMP-0042" that the frame never hands here): a glyph, no letters, "Your account" alone.
         compose.runOnUiThread { name = "person@example.com" }
         compose.waitForIdle()
@@ -529,13 +622,13 @@ class CockpitFrameTest {
         val attendance = ServerAttendance(reader, none, Tracer())
         compose.setContent { ErpTheme(Palettes.LIGHT) { ServerCockpitScreen(attendance, onOpen = {}, open = Lead.entries.toSet(), inbox = Reading(true, listOf(due)), clock = { clock }) } }
         waitFor("1 waiting")
-        shown("Pretend Site · ${Format.date(today)}")
+        shown(unbrokenDate(today))
         absent("urgent")
         val before = calls.size
         clock = today.plusDays(1).atTime(0, 0)
         compose.mainClock.advanceTimeBy(61_000)
         waitFor("1 urgent")
-        shown("Pretend Site · ${Format.date(today.plusDays(1))}")
+        shown(unbrokenDate(today.plusDays(1)))
         assertEquals(before, calls.size)
     }
 

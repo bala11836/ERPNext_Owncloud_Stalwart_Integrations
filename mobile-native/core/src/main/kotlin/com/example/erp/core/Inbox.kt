@@ -243,14 +243,16 @@ object Inbox {
  * | L1  | the entry's lines                                          | marked, machine, in, out, recorded, remarks; nothing else           |
  * | L2  | what is out of the ordinary                                | the engineer's flag and remark, no location, by hand or picked, the photo check, each with a warning |
  * | F1  | the fingerprint question                                   | the decision, the worker, the site's name, the day, the shift; a flag's remark, shortened; no hidden characters |
- * | F2  | the fields sent                                            | name, decision, revision, request_id; a remark only with Flag       |
+ * | F2  | the fields sent                                            | name, decision, revision, request_id; a remark only with Flag, or a reason with a Reject the server asked one for (A6) |
  * | F3  | Flag without a remark, or longer than 2,000 characters     | not sent; the rule says why                                         |
+ * | F4  | N26: a reason asked for a Reject, under 5 visible characters | not sent; Presence's rule sentence ([Presence.REASON_SHORT])       |
  * | A1  | accepted                                                   | the decision's own sentence; the ID is spent                        |
  * | A2  | no connection, a lost answer, signed out, a server failure | Saver's sentence; the ID is kept, so a retry is the same request    |
  * | A3  | 409 `in_progress`                                          | send again with the same ID                                         |
  * | A4  | `changed` (the entry changed since it was opened)          | look at it again; the ID is spent                                   |
  * | A5  | 403 / `not_allowed`                                        | not allowed; nothing decided                                        |
- * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject: decide it on the web for now |
+ * | A6  | `reason_needed`, `remarks_too_long`                        | the remark rule's sentence; on a Reject (N26, 5 Dec): a reason is typed here and the Reject goes again with it in `remarks` |
+ * | A11 | N26 (5 Dec): `phone_only`, `sent_to_phone`, `no_check_in`, `away_today`, `key_suspended` on `review` or `hr_confirm` | the approval pages' fixed sentences ([OtherApprovals]); nothing decided; the ID is spent |
  * | A7  | `return_off`, `decision_unknown`                           | update the app                                                      |
  * | A8  | `request_id_used`                                          | open it again; the ID is spent                                      |
  * | A9  | `request_id_mismatch`, `request_id_needed` (P157)          | Requests' plain sentence; the ID is spent: a new one next time      |
@@ -266,8 +268,8 @@ object Inbox {
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
  * | PP1 | `phone_pending` (P183): `items` with mark, doctype, name, action (verify, approve, pay), about, version, pushed_at, from (qr, tablet) | mark, version and action read strictly, in the server's order (oldest first); a damaged row or an unknown action: the list is unreadable, never shorter; `from` null or unknown: no source, the row stays |
  * | PP2 | a `waiting` row whose mark `phone_pending` lists         | shown first in Waiting, in `phone_pending`'s order, with the chip "From your computer"; the rest as before |
- * | PP3 | its `version` differs from the version last shown for it | "This item changed; review it again." under the row and on the item's own page, above its buttons, by a row's tap and by an alert's; the version counts as shown once that page has loaded (deciding happens only on the open item, which is read live) |
- * | PP4 | never shown yet, or the same version                     | no notice                                                           |
+ * | PP3 | its `version` differs from the version last shown for it, or (U1-a, 5 Dec) from its `pressed_version` | "This item changed; review it again." under the row and on the item's own page, above its buttons, by a row's tap and by an alert's, also at the first look for `pressed_version`; the version counts as shown once that page has loaded (deciding happens only on the open item, which is read live) |
+ * | PP4 | never shown yet (or the same version) and `pressed_version` null or the same | no notice; a `pressed_version` that is not text, or blank: the list is unreadable |
  */
 data class WaitingItem(
     /** The mark the alert carried: how a tap finds its thing. */
@@ -306,6 +308,8 @@ data class PhonePending(
     val pushedAt: LocalDateTime?,
     /** `qr` or `tablet`; null: the server named no source, or one this app does not know. */
     val from: String?,
+    /** U1-a: the version when the button was pressed on the computer; null for an item sent before the field existed. */
+    val pressedVersion: String? = null,
 )
 
 /** The decisions on an attendance entry, each with the call it goes to and the word the server takes. */
@@ -320,8 +324,11 @@ enum class Verdict(val word: String, val server: String, val method: String) {
     HR_REJECT("Reject", "Reject", Approvals.HR_CONFIRM),
 }
 
-/** What the person reads after a decision. [keepId]: a retry is the same request. [lookAgain]: read the entry anew. */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false)
+/**
+ * What the person reads after a decision. [keepId]: a retry is the same request. [lookAgain]: read the entry anew.
+ * [reason]: N26, the server asks a reason for this rejection: it is typed on the page and the rejection goes again.
+ */
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
@@ -348,7 +355,10 @@ object Approvals {
     const val EXCEPTION = "Field Attendance Exception"
 
     /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
-    private const val RETURNED = "returned"
+    const val RETURNED = "returned"
+
+    /** A waiting list this long is not promised whole (the web's Inbox is cut at this many), so nothing is claimed about what else waits. */
+    const val WAITING_LIMIT = 50
 
     /** Sir, 4.7 (2 Dec): an entry returned before 1 Dec (old test data) may still be corrected by its maker, on the web. */
     const val RETURNED_HEADING = "Returned: correct it"
@@ -387,10 +397,13 @@ object Approvals {
         val rows = answer["items"] as? List<*> ?: return null
         return rows.map { row ->
             row as? Map<*, *> ?: return null
+            // U1-a: text or null; anything else, a blank text included, is a damaged row (fail closed).
+            if (row["pressed_version"].let { it != null && (it !is String || it.isBlank()) }) return null
             PhonePending(
                 row.text("mark")?.takeIf { MARK.matches(it) } ?: return null, row.text("doctype") ?: return null, row.text("name") ?: return null,
                 row.text("action")?.takeIf { it in PHONE_ACTIONS } ?: return null, About.of(row.text("about")),
                 row.text("version") ?: return null, Attendance.time(row.text("pushed_at")), row.text("from")?.takeIf { it in PHONE_FROM },
+                row.text("pressed_version"),
             )
         }
     }
@@ -401,8 +414,12 @@ object Approvals {
         return first + items.filter { it !in first }
     }
 
-    /** PP3, PP4: the notice is due only when the item was shown here before, on another version. */
-    fun changedSince(pending: PhonePending, lastShown: String?): Boolean = lastShown != null && lastShown != pending.version
+    /**
+     * PP3, PP4: the notice is due when the item was shown here before on another version, or (U1-a) when it changed
+     * after the button was pressed on the computer: then also at the first look. A null `pressed_version` says nothing.
+     */
+    fun changedSince(pending: PhonePending, lastShown: String?): Boolean =
+        (pending.pressedVersion != null && pending.pressedVersion != pending.version) || (lastShown != null && lastShown != pending.version)
 
     /** H1: `hr_confirmations`' rows (plain values), oldest first; null when the answer or any row cannot be read. */
     fun hrRows(rows: Any?): List<WaitingItem>? = (rows as? List<*>)?.map { row ->
@@ -562,6 +579,8 @@ object Approvals {
         return "${verdict.word} ${if (checkoutOnly) "check-out" else "attendance"}: " + listOfNotNull(
             Inbox.short(page.employeeName), Inbox.short(siteLabel(page, sites)), Format.date(page.attendanceDate), shiftLabel(page, sites)?.let(Inbox::short),
         ).joinToString(", ") + (if (verdict == Verdict.FLAG && said.isNotEmpty()) ". Remark: $said" else "") +
+            // N26: the reason of a rejection the server asked one for (empty otherwise).
+            (if (verdict in REJECTS && said.isNotEmpty()) ". Reason: $said" else "") +
             // L3: what HR confirms is where the PM was.
             (if (verdict == Verdict.HR_APPROVE || verdict == Verdict.HR_REJECT) place(page).joinToString("") { ". " + it.removeSuffix(".") } else "")
     }
@@ -579,23 +598,36 @@ object Approvals {
         return server + DESK + item.doctype.lowercase().replace(' ', '-') + "/" + item.name
     }
 
-    /** F3: why a remark cannot go; null when it can. Only a flag needs one. */
-    fun remarkProblem(verdict: Verdict, remark: String): String? = when {
+    /** The two rejections (`review`, `hr_confirm`): a reason goes with one only when the server asked for it (N26). */
+    private val REJECTS = setOf(Verdict.REJECT, Verdict.HR_REJECT)
+
+    /** N26: the server asked a reason for a rejection (`reason_needed`): it is typed on the page, then sent. */
+    const val REASON_ASKED = "The server asks for a reason. Write it below, then reject again."
+
+    /**
+     * F3, F4: why a remark cannot go; null when it can. A flag needs one; a rejection only when the server asked for a
+     * reason ([reasonAsked]), and then with Presence's rule (5 visible characters).
+     */
+    fun remarkProblem(verdict: Verdict, remark: String, reasonAsked: Boolean = false): String? = when {
         verdict == Verdict.FLAG && remark.isBlank() -> "Write what is wrong. A flag needs a remark."
+        reasonAsked && verdict in REJECTS && Presence.visible(remark) < Presence.REASON_MIN -> Presence.REASON_SHORT
         remark.trim().length > Attendance.MAX_REMARKS -> "At most 2,000 characters."
         else -> null
     }
 
-    /** F2: the fields of one decision. A remark goes only with a flag; a rejection needs none (P155). */
+    /** Whether [remark] goes with [verdict]: a flag's, or a rejection's reason (N26); the caller passes "" when none was asked. */
+    private fun carries(verdict: Verdict) = verdict == Verdict.FLAG || verdict in REJECTS
+
+    /** F2: the fields of one decision. A remark goes with a flag, and with a rejection only when a reason was typed (N26). */
     fun args(verdict: Verdict, page: EntryPage, remark: String, requestId: String): Map<String, String?> = listOfNotNull(
         "name" to page.name, "decision" to verdict.server, "request_id" to requestId,
         page.revision?.let { "revision" to it.toString() },
-        remark.trim().takeIf { verdict == Verdict.FLAG && it.isNotEmpty() }?.let { "remarks" to it },
+        remark.trim().takeIf { carries(verdict) && it.isNotEmpty() }?.let { "remarks" to it },
     ).toMap()
 
     /** Which request ID a retry of the same decision uses: one per entry, version, decision and remark. */
     fun idKey(verdict: Verdict, page: EntryPage, remark: String): String =
-        listOf(page.name, page.revision?.toString().orEmpty(), verdict.name, if (verdict == Verdict.FLAG) remark.trim() else "").joinToString("\n")
+        listOf(page.name, page.revision?.toString().orEmpty(), verdict.name, if (carries(verdict)) remark.trim() else "").joinToString("\n")
 
     /** A1 to A8: the answer, for the person. */
     fun said(verdict: Verdict, result: SaveResult, code: String?): Said = when {
@@ -616,9 +648,14 @@ object Approvals {
         code == "not_for_hr" || code == "already_decided" -> Said("This no longer waits for your confirmation. Nothing was decided now.", false, reread = true)
         code == "in_progress" -> Said("This is still being carried out. Wait a moment and send it again; it is the same request, so it happens once.", false, keepId = true)
         code == "changed" -> Said("This changed after you opened it. Nothing was decided. Look at it again.", false, lookAgain = true)
+        // A11 (N26, 5 Dec): `review` and `hr_confirm` are guarded like every approval (P173, P183).
+        code == "phone_only" || code == "sent_to_phone" -> Said(OtherApprovals.PHONE_ONLY, false)
+        code == "no_check_in" -> Said(OtherApprovals.CHECK_IN_FIRST, false)
+        code == "away_today" -> Said(OtherApprovals.AWAY_TODAY, false)
+        code == "key_suspended" -> Said(OtherApprovals.KEY_SUSPENDED, false)
         result.outcome == Outcome.NOT_ALLOWED || code == "not_allowed" -> Said("You may not decide this one. Nothing was decided.", false)
-        // Before #218 the server asked a reason for every rejection; the app asks none (P155): the web has the field.
-        code == "reason_needed" && verdict == Verdict.REJECT -> Said("The server asks for a reason. Decide this one on the web for now.", false, web = true)
+        // A6 (N26): the app asks no reason first (P155); when the server asks one, it is typed here and sent in `remarks`.
+        code == "reason_needed" && verdict in REJECTS -> Said(REASON_ASKED, false, reason = true)
         code == "reason_needed" -> Said("Write what is wrong. A flag needs a remark.", false)
         code == "remarks_too_long" -> Said("The remark is too long: at most 2,000 characters.", false)
         code == "return_off" || code == "decision_unknown" -> Said("The server does not take this decision. Nothing was decided. Update the app.", false)

@@ -146,6 +146,8 @@ class TodayTest {
         fun record(name: String, employee: String, state: String) = SentRecord(name, employee, employee, "S1", "NIGHT", day.minusDays(3), state)
         val team = TeamFacts("ME", listOf(site), mapOf("S1" to sheet), listOf(record("A", "W3", "Rejected"), record("B", "ME", "Rejected"), record("C", "W1", "Approved")))
         val facts = Today.fromServer(own, team)
+        // The names behind the count are the team's rejected records: the green card joins them with Inbox by name.
+        assertEquals(1 to setOf("A"), facts.returned to facts.returnedIds)
         val cards = Today.cards(facts, now)
         assertEquals(listOf(CardKind.MY_ATTENDANCE, CardKind.MY_TEAM, CardKind.RETURNED), cards.map { it.kind })
         assertEquals("Not checked in yet.", cards[0].line)
@@ -229,7 +231,9 @@ class TodayTest {
             now,
         )
         assertEquals(Waiting(2, sites = 0, deadline = now.minusDays(1), urgent = 1, signed = false), facts.toVerify)
-        // "returned" is corrected on the web and the HR row has no "can confirm": not everything here waits for a fingerprint.
+        // Only an attendance entry that came back is counted apart; "returned" on another kind of document stays with the decisions.
+        // It is corrected on the web and the HR row has no "can confirm": not everything here waits for a fingerprint.
+        assertEquals(emptySet<String>(), facts.inboxReturned)
         assertEquals(Waiting(3, sites = 0, oldestSince = now.minusHours(5), deadline = now.withHour(23).withMinute(0), urgent = 1, signed = false), facts.toApprove)
         assertEquals("Needs you now", Today.vault(facts, now)!!.label)
         fun entry(reason: String, hr: HrRow? = null) = WaitingItem("m", reason, About.ATTENDANCE, Approvals.ATTENDANCE, "n", null, null, hr = hr)
@@ -253,6 +257,50 @@ class TodayTest {
         assertEquals(listOf(Source.APPROVALS), unread.failed)
         assertEquals("Could not be read", Today.vault(unread, now)?.figure)
         assertEquals(null, Today.emptyLine(unread))
+    }
+
+    /**
+     * Seen on the phone, 5 Dec: an entry that came back may be an Inbox item and in the sent records. The green card
+     * counts it once, by its document name, never as a decision, and leads to Inbox for what is there (Inbox is where
+     * such an entry can still be corrected); the sent records are the place only of entries that are only there.
+     */
+    @Test
+    fun anEntryThatCameBackIsCountedOnceByItsNameAndNeverAsADecision() {
+        fun item(reason: String, name: String = "E1") = WaitingItem("m", reason, About.ATTENDANCE, Approvals.ATTENDANCE, name, now.minusDays(6), null)
+        fun records(vararg names: String) = TodayFacts(returned = names.size, returnedIds = names.toSet())
+        val team = VaultAction("Correct rejected", Lead.TEAM_RECORDS)
+        val inbox = VaultAction("Open Inbox", Lead.INBOX)
+        val chip = listOf(VaultAction("1 rejected", Lead.TEAM_RECORDS))
+        // The same name in both: one, nothing "to decide", the pill to Inbox, no chip.
+        val both = Today.withInbox(records("E1"), listOf(item(Approvals.RETURNED)), now)
+        assertEquals(null, both.toApprove)
+        assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, inbox), Today.vault(both, now))
+        // Two different names: two, the pill to Inbox, the records' own one as a chip.
+        val apart = Today.withInbox(records("E2"), listOf(item(Approvals.RETURNED)), now)
+        assertEquals(Vault("Needs you now", "2 need you", "2 rejected to correct", 0, inbox, chip), Today.vault(apart, now))
+        // Only in the records: the records' pill.
+        assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, team), Today.vault(Today.withInbox(records("E2"), emptyList(), now), now))
+        // Three in the records, one of them also in Inbox: three; the chip counts the two that are only in the records.
+        val three = Today.vault(Today.withInbox(records("E1", "E2", "E3"), listOf(item(Approvals.RETURNED)), now), now)!!
+        assertEquals("3 need you" to listOf(VaultAction("2 rejected", Lead.TEAM_RECORDS)), three.figure to three.chips)
+        // No sent records (not read, or the person has no such place): still one to correct, from Inbox.
+        val alone = Today.withInbox(TodayFacts(), listOf(item(Approvals.RETURNED)), now)
+        for (open in listOf(Lead.entries.toSet(), setOf(Lead.INBOX))) assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, inbox), Today.vault(alone, now, open))
+        assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, inbox), Today.vault(both, now, setOf(Lead.INBOX)))
+        // Without Inbox the records count all of theirs; an Inbox item alone is then nowhere to open.
+        assertEquals(Vault("Needs you now", "1 needs you", "1 rejected to correct", 0, team), Today.vault(both, now, setOf(Lead.TEAM_RECORDS)))
+        assertEquals(null, Today.vault(alone, now, setOf(Lead.TEAM_RECORDS)))
+        // One real decision and the one that came back: two, each said once; a chip only for an entry the records alone hold.
+        val two = Today.withInbox(records("E1"), listOf(item("approval", "E9"), item(Approvals.RETURNED)), now)
+        assertEquals(Vault("Needs you now", "2 need you", "1 to decide, the oldest 6 days · 1 rejected to correct", 0, inbox), Today.vault(two, now))
+        val twoApart = Today.withInbox(records("E2"), listOf(item("approval", "E9"), item(Approvals.RETURNED)), now)
+        assertEquals(Vault("Needs you now", "3 need you", "1 to decide, the oldest 6 days · 2 rejected to correct", 0, inbox, chip), Today.vault(twoApart, now))
+        // To decide, to verify and one that came back through Inbox: the line names it ahead of "to verify" (it has no chip).
+        val threeKinds = Today.vault(Today.withInbox(records("E1"), listOf(item("approval", "E9"), item("verify", "E8"), item(Approvals.RETURNED)), now), now)!!
+        assertEquals(Vault("Needs you now", "3 need you", "1 to decide, the oldest 6 days · 1 rejected to correct", 0, inbox), threeKinds)
+        // Held without a connection: what came back through Inbox stays on the line (it has no chip), then "as last read".
+        assertEquals("1 rejected to correct · no connection, as last read", Today.vault(alone.copy(online = false), now)!!.line)
+        assertEquals("1 to decide, the oldest 6 days · 1 rejected to correct · no connection, as last read", Today.vault(two.copy(online = false), now)!!.line)
     }
 
     @Test

@@ -1350,7 +1350,9 @@ class MobileNativeTests(unittest.TestCase):
         for other in ('code-scanner', 'mlkit', 'zxing-android-embedded', 'journeyapps', 'play-services-vision'):
             self.assertNotIn(other, build)
         reader = app['QrReader.kt']
-        self.assertIn('QRCodeReader().decode(', reader)
+        self.assertIn('reader: Reader = QRCodeReader()', reader)
+        self.assertIn('} catch (e: RuntimeException) {', reader)
+        self.assertNotIn('unbindAll', reader)
         self.assertNotIn('MultiFormatReader', reader)
         for photo in ('ImageCapture', 'takePicture', 'MediaStore', 'FileOutputStream', 'compress('):
             self.assertNotIn(photo, reader)

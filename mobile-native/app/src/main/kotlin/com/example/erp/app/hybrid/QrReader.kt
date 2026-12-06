@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
+import androidx.camera.core.UseCase
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +51,7 @@ import com.example.erp.app.StatusKind
 import com.example.erp.core.hybrid.HybridWords
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.Reader
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
@@ -70,12 +72,17 @@ internal object QrWords {
 
 /**
  * The text of a QR code in one camera frame's brightness plane ([luminance], [rowStride] bytes a row), or null when
- * the frame holds none, or a damaged one. ZXing core's QR reader only: no other kind of code is read.
+ * the frame holds none, or a damaged one. ZXing core's QR reader only ([reader]: the tests hand in their own): no other
+ * kind of code is read. A fault inside the reader on a crafted code (a runtime exception) gives null too and is logged
+ * by its class name only: the analysis thread must never take the app down.
  */
-internal fun readQr(luminance: ByteArray, rowStride: Int, width: Int, height: Int): String? = try {
-    QRCodeReader().decode(BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)))).text
+internal fun readQr(luminance: ByteArray, rowStride: Int, width: Int, height: Int, reader: Reader = QRCodeReader()): String? = try {
+    reader.decode(BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)))).text
 } catch (e: ReaderException) {
     null // no code in this frame, or one that does not decode: the next frame is read
+} catch (e: RuntimeException) {
+    Log.w(TAG, "the QR reader failed on a frame: ${e.javaClass.simpleName}")
+    null
 }
 
 /** Only a computer's hybrid sign-in code (`FIDO:/`, as core `Hybrid.parseQr` takes it) leaves the reader. */
@@ -132,6 +139,7 @@ private fun Finder(onRead: (String?) -> Unit) {
     val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
     DisposableEffect(Unit) {
         val future = ProcessCameraProvider.getInstance(context)
+        var bound = emptyArray<UseCase>()
         future.addListener({
             if (!alive.get()) return@addListener
             val provider = try {
@@ -160,8 +168,8 @@ private fun Finder(onRead: (String?) -> Unit) {
                 }
             }
             try {
-                provider.unbindAll()
                 provider.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                bound = arrayOf(preview, analysis)
             } catch (e: IllegalArgumentException) {
                 line = QrWords.NO_REAR
             } catch (e: IllegalStateException) {
@@ -171,9 +179,9 @@ private fun Finder(onRead: (String?) -> Unit) {
         }, ContextCompat.getMainExecutor(context))
         onDispose {
             alive.set(false)
-            if (future.isDone) {
+            if (future.isDone && bound.isNotEmpty()) {
                 try {
-                    future.get().unbindAll()
+                    future.get().unbind(*bound) // only the reader's own: never another screen's camera
                 } catch (e: ExecutionException) {
                     Log.i(TAG, "no camera to stop: ${e.javaClass.simpleName}")
                 }

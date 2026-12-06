@@ -206,7 +206,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_trace, Group.APP, screen = Screen.TRACE),
 
-    /** The own QR route (P82): this phone signs the person in on a computer. Only where offered (`HybridRoute.shown`). */
+    /** The own QR route (P82): this phone signs the person in on a computer. Only where offered (`HybridRoute.why`). */
     COMPUTER("Sign in on a computer", "Scan the computer's code, then your fingerprint.", R.drawable.ic_key, Group.APP),
 
     /** The open-source licences and notices of everything in the app, word for word (Apache-2.0 4(d), BSD clause 2). */
@@ -304,6 +304,8 @@ class FrameState(
     val updateNotice: String? = null,
     /** The signed-in person's name as the server gave it at sign-in, for the letters on Cockpit's account button; null: none is held. */
     val person: String? = null,
+    /** This build's sign-in host and key scope (P82; [AppKey.scope]): where "Sign in on a computer" may run. Null: none. */
+    val signInScope: com.example.erp.core.KeyScope? = AppKey.scope(),
 )
 
 /**
@@ -375,7 +377,7 @@ fun AppFrame(
     val serverOnly = { place: Place -> !state.testBuild && ((place == Place.INBOX && state.inbox == null) || (place == Place.TASKS && state.tasks == null) || (place == Place.COCKPIT && (state.cockpit == null || state.attendance == null))) }
     val places = Place.entries.filter { (!it.testOnly || state.testBuild) && !serverOnly(it) && (it.module == null || it.module in settings.modules) && mine(it.screen) }
     // Signing in on a computer: offered only where the route can run here (a phone with Bluetooth advertising, P82).
-    val computerWhy = HybridRoute.why(LocalContext.current)
+    val computerWhy = HybridRoute.why(LocalContext.current, state.signInScope)
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.SESSIONS || state.sessions != null) &&
@@ -806,7 +808,7 @@ private fun MoreScreen(
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()
-                Tool.COMPUTER -> ComputerScreen()
+                Tool.COMPUTER -> ComputerScreen(state.signInScope)
                 Tool.WELCOME -> TestParts.Welcome()
                 // "It is in Inbox" only while Inbox is the stand-in that has it (walk R14).
                 Tool.DELEGATION -> MadeUp(madeUp) { TestParts.Delegation(testState, sign, realInbox = state.inbox != null) }

@@ -169,10 +169,9 @@ internal fun ComputerSignInScreen(scope: KeyScope, reader: QrReader, parts: Comp
 
 /** For the frame: the screen where the route is offered ([HybridRoute.why]), otherwise why not. */
 @Composable
-fun ComputerScreen() {
-    val scope = AppKey.scope()
+fun ComputerScreen(scope: KeyScope? = AppKey.scope()) {
     val reader = HybridRoute.reader
-    val why = HybridRoute.why(LocalContext.current)
+    val why = HybridRoute.why(LocalContext.current, scope)
     if (why == null && scope != null && reader != null) ComputerSignInScreen(scope, reader)
     else Notice(StatusKind.INFO, why ?: COMPUTER_LATER, Modifier.padding(Look.Gap))
 }

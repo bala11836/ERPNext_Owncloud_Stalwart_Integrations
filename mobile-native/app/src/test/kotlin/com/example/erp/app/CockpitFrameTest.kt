@@ -172,7 +172,7 @@ class CockpitFrameTest {
         }
     }
 
-    private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS) {
+    private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS, signInScope: com.example.erp.core.KeyScope? = AppKey.scope()) {
         forgetServerTasks()
         val attendance = ServerAttendance(reader, none, Tracer())
         val inbox = ServerInbox(reader, none, Tracer())
@@ -184,7 +184,7 @@ class CockpitFrameTest {
                 AppFrame(
                     FrameState(Palettes.LIGHT, testBuild = true, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f, settings = settings,
                         attendance = attendance, inbox = if (other) otherInbox else inbox, tasks = if (other) otherTasks to "other@example.com" else tasks to ME, screens = screens,
-                        person = if (other) null else "Vasu Dev"),
+                        person = if (other) null else "Vasu Dev", signInScope = signInScope),
                     { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {}, inboxChanged = changed, today = { phoneDay },
                 )
             }
@@ -359,6 +359,34 @@ class CockpitFrameTest {
         absent("VD")
         compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
         place(Place.MORE).assertIsSelected()
+    }
+
+    /**
+     * The route offered in the frame (review of e51b107f): a build with a sign-in host, on a phone whose Bluetooth can
+     * send adverts (through the shadows): More lists "Sign in on a computer", and Cockpit's QR button opens that screen
+     * over Cockpit, with no notice. Nothing is scanned: the camera is never started here.
+     */
+    @Test
+    fun withBluetoothAdvertisingMoreListsTheRouteAndTheQrButtonOpensIt() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(app.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH_LE, true)
+        org.robolectric.Shadows.shadowOf(app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter).setEnabled(true)
+        val scope = com.example.erp.core.KeyScope.of("login.example.org")
+        assertEquals(null, com.example.erp.app.hybrid.HybridRoute.why(app, scope))
+        show(signInScope = scope)
+        waitFor("Crew Attendance")
+        compose.onNodeWithContentDescription("Your account, Vasu Dev").performClick()
+        place(Place.MORE).assertIsSelected()
+        reach(compose.onNode(hasText(Tool.COMPUTER.title) and hasClickAction())).assertIsDisplayed()
+        place(Place.COCKPIT).performClick()
+        waitFor("Crew Attendance")
+        compose.onNodeWithContentDescription("Computer sign-in").performClick()
+        // The route's own screen: its steps and its Scan button (the steps also name the button).
+        reach(compose.onNode(hasText(com.example.erp.app.hybrid.ComputerWords.SCAN) and hasClickAction())).assertIsDisplayed()
+        reach(compose.onNodeWithText(com.example.erp.app.hybrid.ComputerWords.STEPS)).assertIsDisplayed()
+        place(Place.COCKPIT).assertIsSelected()
+        absent(COMPUTER_LATER)
+        absent(com.example.erp.app.hybrid.ComputerWords.TABLET)
     }
 
     /**

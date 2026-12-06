@@ -2,6 +2,10 @@ package com.example.erp.app.hybrid
 
 import com.example.erp.core.hybrid.Hybrid
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.BinaryBitmap
+import com.google.zxing.DecodeHintType
+import com.google.zxing.Reader
+import com.google.zxing.Result
 import com.google.zxing.qrcode.QRCodeWriter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -12,12 +16,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The QR reader's decoding ([readQr], [isSignInCode]) on frames made here with ZXing's own encoder: no camera. A
  * computer's code reads back exactly and is taken; any other code is read but refused; a damaged or empty frame gives
- * nothing. The camera itself (permission, preview, Back) is only seen on a phone.
+ * nothing; a reader that fails inside (a crafted code) gives nothing and takes nothing down. The camera itself
+ * (permission, preview, Back) is only seen on a phone. Robolectric only for the log line.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
 class QrReaderTest {
     /** A computer's code as Chrome shows it: CBOR {0: its compressed key, 1: a 16-byte secret}, written as digits. */
     private fun computersCode(): String {
@@ -71,5 +81,17 @@ class QrReaderTest {
         assertNull(read(ByteArray(stride * side) { 0xff.toByte() }))
         val noise = SecureRandom()
         assertNull(read(ByteArray(stride * side) { if (noise.nextBoolean()) 0 else 0xff.toByte() }))
+    }
+
+    @Test
+    fun aReaderThatFailsInsideGivesNothingAndNoCrash() {
+        for (fault in listOf(IllegalStateException("crafted"), ArrayIndexOutOfBoundsException(7), IllegalArgumentException("crafted"))) {
+            val failing = object : Reader {
+                override fun decode(image: BinaryBitmap): Result = throw fault
+                override fun decode(image: BinaryBitmap, hints: Map<DecodeHintType, *>?): Result = throw fault
+                override fun reset() = Unit
+            }
+            assertNull(fault.javaClass.simpleName, readQr(frame(computersCode()), stride, side, side, failing))
+        }
     }
 }

@@ -111,6 +111,18 @@ class Stick(unittest.TestCase):
         self.assertEqual(info['files']['vmlinuz'], {'size': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
 
 
+class StickDrivers(unittest.TestCase):
+    def profile(self, **extra):
+        base = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
+        return tc.check_profile(base | extra)
+
+    def test_a_stick_image_has_the_disk_drivers_and_a_network_image_does_not(self):
+        self.assertNotIn('etc/initramfs-tools/modules', tc.rootfs_files(self.profile()))
+        text = tc.rootfs_files(self.profile(stick=True))['etc/initramfs-tools/modules']
+        for name in ('usb_storage', 'sd_mod', 'ext4', 'xhci_pci'):
+            self.assertIn(name, text.split())
+
+
 class UpdateSettings(unittest.TestCase):
     def profile(self, **extra):
         base = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))

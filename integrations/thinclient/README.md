@@ -124,6 +124,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `display_scale` | `1.0` | 0.5 to 3.0, for small or very large screens. |
 | `silent_printing` | `false` | `true` prints straight to the default printer without the print dialog (`--kiosk-printing`). |
 | `bluetooth` | `true` | Installs and enables BlueZ for phone sign-in (QR code). |
+| `stick` | `false` | `true` when the image is made into a USB stick (`build_stick.sh`): the start-up image then also holds the drivers for USB disks, SATA, NVMe and the stick's file systems. Without it the start-up image has network drivers only and a stick is seen as a USB device but never as a disk. |
 | `wifi` | `false` | `true` (the USB stick, see below) keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds: the Wi-Fi password is typed there, kept in memory only and never written to the stick. A PC with a cable never sees it. |
 | `update_url` | `""` = no updates | The stick's update address: a plain `https://` folder holding `latest.json`, `latest.json.sig` and one folder per version (`stick_manifest.py` writes the list). Needs `update_keyring_b64`. A stick looks every six hours, fetches into the idle slot and starts the new system as a trial at the next restart. |
 | `update_max_kbps` | `512` | 0 to 1000000: how fast a stick fetches an update, in kilobytes a second (`0`: no limit), so a branch's internet line is not taken. |

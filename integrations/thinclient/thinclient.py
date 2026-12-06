@@ -42,6 +42,7 @@ DEFAULTS = {
     'update_url': '',               # the stick's update address (https folder with latest.json); '' = no updates
     'update_max_kbps': 512,         # how fast the stick fetches an update (0: no limit), so a branch line is not taken
     'update_keyring_b64': '',       # the public key(s), base64 of a gpg keyring, that sign latest.json
+    'stick': False,                 # the image starts from a USB stick (P166): disk drivers in the start-up image
     'wifi': False,                  # the USB stick (P166): Wi-Fi drivers, firmware and the start-up password page
     'printers': [],
     'default_printer': '',          # empty: the first printer
@@ -98,6 +99,11 @@ CORE_PACKAGES = [
 ]
 BLUETOOTH_PACKAGES = ['bluez']
 WIFI_PACKAGES = ['iwd', 'wireless-regdb']
+# The start-up image is built for the network (MODULES=netboot). A stick needs the drivers that make a USB disk
+# and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
+STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',
+                 'ohci_hcd', 'ohci_pci', 'uhci_hcd', 'ahci', 'nvme', 'ext4', 'vfat', 'nls_cp437', 'nls_ascii',
+                 'crc32c_generic']
 FIRMWARE_ALLOWED = {'firmware-realtek', 'bluez-firmware', 'intel-microcode', 'amd64-microcode', 'firmware-atheros', 'firmware-iwlwifi', 'firmware-misc-nonfree',
                     'firmware-intel-misc', 'firmware-mediatek', 'firmware-brcm80211', 'firmware-amd-graphics',
                     'firmware-intel-graphics', 'firmware-bnx2', 'firmware-netxen'}
@@ -224,7 +230,7 @@ def check_profile(profile):
     if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not \
             LIMITS['display_scale'][0] <= scale <= LIMITS['display_scale'][1]:
         errors.append('display_scale: 0.5 to 3.0')
-    for flag in ('silent_printing', 'bluetooth', 'wifi'):
+    for flag in ('silent_printing', 'bluetooth', 'wifi', 'stick'):
         if not isinstance(s[flag], bool):
             errors.append(flag + ' must be true or false')
 
@@ -593,6 +599,8 @@ def rootfs_files(s):
             f"XKB_DEFAULT_VARIANT={s['keyboard_layout'].split('(')[1].rstrip(')')}\n"
             if '(' in s['keyboard_layout'] else ''),
     }
+    if s['stick']:
+        files['etc/initramfs-tools/modules'] = '# The stick (P166): disks and their file systems.\n' + '\n'.join(STICK_MODULES) + '\n'
     if s['update_url']:
         files['etc/thinclient/update.json'] = json.dumps(
             {'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps']}, indent=2) + '\n'

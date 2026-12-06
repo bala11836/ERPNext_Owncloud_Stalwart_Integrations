@@ -786,7 +786,7 @@ class AttendanceTest {
     private class Frames(val judge: CueJudge) {
         var ms = 0L
         val box = FaceBox(0.5, 0.6, 0.4, 0.15)
-        fun next(faces: Int = 1, blink: Double = 0.0, turn: Double = 0.5, box: FaceBox? = this.box): Boolean {
+        fun next(faces: Int = 1, blink: Double = 0.0, turn: Double = 0.5, box: FaceBox? = if (faces == 1) this.box else null): Boolean {
             ms += 33
             return judge.frame(faces, blink, turn, ms, box)
         }
@@ -902,6 +902,59 @@ class AttendanceTest {
         val k = Frames(CueJudge(Cue.BLINK)).blinked()
         assertTrue(k.next(box = k.box.copy(width = k.box.width * 1.15)))
         assertFalse(k.next(box = k.box.copy(width = k.box.width * 0.9)))
+    }
+
+    /** SF3: without a box nothing counts. */
+    @Test
+    fun o30_withoutTheFacesBoxTheStepNeverArmsAndThePassEnds() {
+        // A straight start whose frames carry no box never arms the step.
+        val f = Frames(CueJudge(Cue.BLINK))
+        repeat(20) { assertFalse(f.next(box = null)) }
+        f.next(blink = 0.9, box = null)
+        assertFalse(f.next(blink = 0.1, box = null))
+        assertFalse(f.held())
+        // After the pass, one frame with one face but no box ends it.
+        val g = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertFalse(g.next(box = null))
+        assertFalse(g.held())
+        // A frame that could not be read at all (the camera's call): a break after the pass.
+        val h = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertFalse(h.judge.frame(0, 0.0, 0.5, h.ms + 33, null))
+        assertFalse(h.judge.holds(h.ms + 33))
+    }
+
+    /** SF2: the photo belongs to the pass it was taken for, never a later one. */
+    @Test
+    fun o30_thePhotoNeedsTheSamePass() {
+        val f = Frames(CueJudge(Cue.BLINK)).blinked()
+        val token = f.judge.passedAt
+        assertNotNull(token)
+        assertTrue(f.judge.holds(f.ms, token))
+        f.next(faces = 0)
+        f.blinked()
+        assertNotEquals(token, f.judge.passedAt)
+        assertTrue("a new pass holds", f.judge.holds(f.ms))
+        assertFalse("but not for the old token", f.judge.holds(f.ms, token))
+    }
+
+    /** SF1: the photo itself must show exactly one face, the same as the last judged frame. */
+    @Test
+    fun o30_thePhotoItselfMustShowTheSameFace() {
+        val f = Frames(CueJudge(Cue.BLINK)).blinked()
+        assertTrue(f.judge.still(f.box.copy(centreX = f.box.centreX + 0.1 * f.box.width, width = f.box.width * 1.1)))
+        assertTrue(f.held())
+        for (other in listOf(
+            null, // no face, two faces, or not measured
+            f.box.copy(centreX = f.box.centreX + 0.25 * f.box.width),
+            f.box.copy(width = f.box.width * 1.25),
+            f.box.copy(eyeGap = f.box.eyeGap * 0.75),
+        )) {
+            val g = Frames(CueJudge(Cue.BLINK)).blinked()
+            assertFalse(other.toString(), g.judge.still(other))
+            assertFalse("the pass ends", g.held())
+        }
+        // Without a pass, no photo is the same face.
+        assertFalse(CueJudge(Cue.BLINK).still(f.box))
     }
 
     @Test

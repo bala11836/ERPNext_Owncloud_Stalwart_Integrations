@@ -1318,6 +1318,24 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val FLAGS_MADE: Byte = 0x45', core)
         self.assertIn('const val FLAGS_SIGNED: Byte = 0x05', core)
 
+    def test_the_check_in_photo_is_taken_only_for_the_step_just_seen(self):
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        take = camera.split('    fun take() {')[1].split('\n' + '    Column(')[0]
+        # Before the shot (SF2): the pass's token is kept, and without a holding pass the app refuses and takes nothing.
+        before, callback = take.split('shot.takePicture(')
+        self.assertIn('val token = judge?.passedAt', before)
+        self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
+        self.assertIn('line = Attendance.STEP_NOT_SEEN' + chr(10) + '            return' + chr(10), before)
+        # In the callback (SF1, SF2): the photo itself is read, and only the same pass with the same face hands it on.
+        self.assertIn('judge.still(runCatching { finder.look(picture.copy(Bitmap.Config.ARGB_8888, false)).box }.getOrNull())', callback)
+        refuse = 'judge != null && (!stillSeen || !judge.holds(SystemClock.elapsedRealtime(), token)) -> {'
+        self.assertIn(refuse, callback)
+        self.assertLess(callback.index(refuse), callback.index('line = Attendance.STEP_NOT_SEEN'))
+        self.assertLess(callback.index('line = Attendance.STEP_NOT_SEEN'), callback.index('else -> onDone(photo)'))
+        self.assertEqual(callback.count('onDone('), 1)
+        # A frame that could not be read is a break after the pass.
+        self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

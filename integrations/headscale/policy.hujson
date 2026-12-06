@@ -1,0 +1,16 @@
+// Access policy for the trial network (P29, P191). Deny by default; Headscale allows only what is listed here.
+// Tags are given to a node by the single-use key that made it (see the README), never chosen by the node.
+{
+  "tagOwners": {
+    "tag:admin": ["autogroup:admin"],
+    "tag:phone": ["autogroup:admin"],
+    "tag:thinclient": ["autogroup:admin"],
+    "tag:server": ["autogroup:admin"]
+  },
+  "acls": [
+    // Administrators' devices reach every node (the admin desk's list of clients and its reach).
+    {"action": "accept", "src": ["tag:admin"], "dst": ["*:*"]},
+    // Phones and thin clients reach only the servers' web ports, never each other or the admin devices.
+    {"action": "accept", "src": ["tag:phone", "tag:thinclient"], "dst": ["tag:server:443"]}
+  ]
+}

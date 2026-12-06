@@ -1,0 +1,65 @@
+# Headscale (the private network's own control server, P29)
+
+Written with AI assistance (Claude). Chosen by the owner on 6 December 2026 over NetBird (comparison in
+`docs/decisions.md`). **Trial module: it runs on the test VM first; nothing here is deployed to production.**
+
+## Purpose
+
+Headscale is the open-source, self-hosted control server that Tailscale's clients can use instead of Tailscale's
+hosted service. It decides which devices join the private network, gives each an address, and applies the access
+policy. The phone app and the thin-client image will carry their own node (P191); until they do, this module only
+stands up the server and its policy.
+
+## Contents
+
+- `compose.yml`: one container, the image pinned by version and digest, bound to one host address only.
+- `config.yaml.template`: the server's settings; every `__NAME__` comes from the deployment profile. No secret.
+- `policy.hujson`: the access policy (deny by default; tags decide who reaches what).
+
+## Requirements
+
+Docker with Compose; one address to bind (the host's own private-network address on the test VM); a public HTTPS
+name for `server_url` once phones outside the private network must join (a proxy route, a separate decision);
+the sign-in service (authentik) client for the optional sign-in section.
+
+## Configuration
+
+| Setting | Where | Default | Allowed |
+|:--|:--|:--|:--|
+| `HEADSCALE_BIND` | environment, required | none | one local address; never `0.0.0.0` |
+| `HEADSCALE_PORT` | environment | 8085 | 1024 to 65535 |
+| `HEADSCALE_CONFIG`, `HEADSCALE_POLICY` | environment | `./config.yaml`, `./policy.hujson` | file paths |
+| `server_url`, `base_domain` | config | from the profile | an HTTPS address; a name different from the server's |
+| `prefixes.v4` | config | `100.100.0.0/16` | a range inside 100.64.0.0/10 that the company's existing private network does not use |
+| `ephemeral_node_inactivity_timeout` | config | 30m | a removed phone's node is deleted after this idle time |
+
+## Reuse
+
+1. Render `config.yaml` from the template with the profile's values; keep it out of Git.
+2. `HEADSCALE_BIND=<address> docker compose up -d`; `docker compose exec headscale headscale health`.
+3. Make a user, then a **single-use, short-lived, tagged key**:
+   `headscale users create <name>` and `headscale preauthkeys create --user <id> --expiration 10m --tags tag:phone`
+   (add `--ephemeral` for a phone's node). The key is handed to the app's own sign-in step, never typed by a person.
+4. Join a trial node with a Tailscale client and `--login-server <server_url> --auth-key <key>`; check that it gets
+   an address inside `prefixes.v4`, and that the policy allows only what `policy.hujson` lists.
+
+## Safety notes
+
+- The trial is a separate network. The test VM does not join it. The company's existing private network is not changed.
+- Tailscale's own diagnostics: nodes built on Tailscale's libraries send logs to Tailscale unless switched off
+  (`TS_NO_LOGS_NO_SUPPORT` or the library's equivalent); to settle when the app's node is built (P191).
+- Update with a new pinned version; read the release notes (a security release changes how clients must be updated).
+- The backup door stays: the private network's own administrator login must not depend on the sign-in service.
+
+## Tests
+
+`python3 -m unittest tests.test_headscale_module` checks, without a container, that the image is pinned by version and
+digest, that the one published port is bound to a required single address, that the template holds no secret, and that
+the policy denies by default and lets phones reach only the servers' web port. The behaviour of the running server
+(health, a node joining, the policy applied) is tried on the test VM, not by this test.
+
+## Licenses
+
+Headscale: BSD-3-Clause, https://github.com/juanfont/headscale, v0.29.8 (26 November 2026). Minimum Tailscale
+client: 1.80.0 (1.104.4 or newer for the SSH fixes of 0.29.7). This module's files are under the repository's
+licence (AGPL-3.0-or-later).

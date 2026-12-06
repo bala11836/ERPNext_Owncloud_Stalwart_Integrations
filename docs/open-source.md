@@ -40,6 +40,7 @@
 | [Node.js](https://github.com/nodejs/node) | MIT | erp image (build), mail overlay (build) | daily watch: `node`, `node-build` |  |
 | [CoreDNS](https://github.com/coredns/coredns) | Apache-2.0 | private DNS | daily watch: `coredns/coredns` |  |
 | [Tailscale](https://github.com/tailscale/tailscale) | BSD-3-Clause | hosts (mesh) | daily watch: `tailscale` |  |
+| [Headscale](https://github.com/juanfont/headscale) | BSD-3-Clause | P29, P82, P191, headscale | daily watch: `headscale/headscale` | own private-network control server (P29, P191): chosen by the owner on 6 December 2026 over NetBird (AGPL server, more parts; see docs/decisions.md); trial on the test VM first |
 | [Linux kernel](https://kernel.org) | GPL-2.0 | hosts | daily watch: `linux` |  |
 | [Ubuntu](https://ubuntu.com) | various free licences (Canonical) | hosts | daily watch: `ubuntu` |  |
 | [TrueNAS](https://www.truenas.com) | GPL-3.0 (to verify) | backup host, test host | daily watch: `truenas` |  |
@@ -93,7 +94,6 @@
 | eKYC India | to verify | P03 | — | official source staged, app not installed (P03); record its repository and licence when adopted |
 | [frappe_whatsapp](https://github.com/shridarpatil/frappe_whatsapp) | to verify (GitHub reports no standard licence) | P04 | — | planned under P04, not installed |
 | [OpenCloud](https://github.com/opencloud-eu/opencloud) | Apache-2.0 (server, reva); AGPL-3.0 (web, web-extensions); GPL-2.0 (desktop, Android); GPL-3.0 (iOS); no CLA | P126 | — | fork of ownCloud Infinite Scale (January 2025), considered for the Drive and set aside for now (owner, 30 November 2026): the Drive stays on oCIS and moves to 9.0 (P126). A short trial on the test VM (removed the same day) opened our oCIS data in place with versions, deleted items, tags and members kept; editor saving and browser sign-in were not tested. Not installed. OpenCloud logos need written consent for commercial use |
-| [Headscale](https://github.com/juanfont/headscale) | BSD-3-Clause | P29, P82 | — | planned own mesh server (P29); also the later complement for computer binding (P82) |
 | [Eigen (inside LiteRT and MediaPipe, phone app)](https://gitlab.com/libeigen/eigen) | MPL-2.0 | P50, mobile-app (#212): compiled into LiteRT 1.4.2 and MediaPipe 1.2.3, which run the face part on the phone | — | the phone app (#212, not merged) ships Eigen inside the LiteRT and MediaPipe libraries; no file of LiteRT 1.4.2 or MediaPipe 1.2.3 names the Eigen commit they were built with (MediaPipe's notice says only "Eigen 3.3.90"). The owner, 2 December 2026 (10.1 on #225, "go, all as recommended"): the app's notices name Eigen, its licence MPL-2.0 and point to the Eigen project, without naming a commit; enough for the notice. Status becomes adopted, watched through LiteRT and MediaPipe, when the app joins main |
 | [Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing) | Apache-2.0 | P95 | — | unmaintained since 2020; one liveness signal only |
 | [UniFace](https://github.com/yakhyo/uniface) | MIT (some weights under their own licence) | P95 | — | maintained packaging of the anti-spoofing weights |

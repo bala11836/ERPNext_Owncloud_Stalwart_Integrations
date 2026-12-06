@@ -454,10 +454,15 @@
       "licence": "BSD-3-Clause",
       "used_in": [
         "P29",
-        "P82"
+        "P82",
+        "P191",
+        "headscale"
       ],
-      "status": "evaluating",
-      "note": "planned own mesh server (P29); also the later complement for computer binding (P82)"
+      "status": "adopted",
+      "note": "own private-network control server (P29, P191): chosen by the owner on 6 December 2026 over NetBird (AGPL server, more parts; see docs/decisions.md); trial on the test VM first",
+      "watch": [
+        "headscale/headscale"
+      ]
     },
     {
       "name": "Linux kernel",

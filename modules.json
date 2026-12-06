@@ -1214,6 +1214,27 @@
           "url": "https://github.com/JetBrains/kotlin"
         }
       ]
+    },
+    {
+      "id": "headscale",
+      "title": "Headscale private-network control server",
+      "summary": "Self-hosted control server for the company's own private network (trial module, P29): pinned image, config template, deny-by-default access policy.",
+      "readme": "integrations/headscale/README.md",
+      "paths": [
+        "integrations/headscale/**",
+        "tests/test_headscale_module.py"
+      ],
+      "depends_on": [],
+      "tests": [
+        "tests/test_headscale_module.py"
+      ],
+      "upstream": [
+        {
+          "name": "Headscale",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/juanfont/headscale"
+        }
+      ]
     }
   ]
 }

@@ -1326,4 +1326,33 @@ class ServerInboxTest {
         changed++
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("with your fingerprint", substring = true).fetchSemanticsNodes().isEmpty() }
     }
+
+    /** The same on a payment's page (the money path): each new version sent (v2, then v3) switches "I have looked" off again. */
+    @Test
+    fun pp3_aLateChangedNoticeOnAPaymentAsksToLookAgain_alsoOnTheNextVersion() {
+        fun lookAtIt() = reach(compose.onNode(hasText("I have looked at everything above", substring = true) and hasClickAction())).performClick()
+        fun noButtons() = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("with your fingerprint", substring = true).fetchSemanticsNodes().isEmpty() }
+        paymentOpens = true
+        pendingReply = pendingItems("v1")
+        show()
+        waitFor("From your computer")
+        tap("Payment to approve")
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() && InboxIds.shownVersion(payment) == "v1" }
+        lookAtIt()
+        waitFor("with your fingerprint")
+        // The document moved on while the page is open: the notice, and looked must be said again.
+        pendingReply = pendingItems("v2")
+        changed++
+        waitFor(Approvals.CHANGED_SINCE)
+        noButtons()
+        assertTrue(y(Approvals.CHANGED_SINCE) < y("I have looked at everything above"))
+        lookAtIt()
+        waitFor("with your fingerprint")
+        // And once more (v3; the notice is not repeated, v2 was shown): looked must be said again.
+        pendingReply = pendingItems("v3")
+        changed++
+        noButtons()
+        compose.waitUntil(WAIT_MS) { InboxIds.shownVersion(payment) == "v3" && compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() }
+        absent("with your fingerprint")
+    }
 }

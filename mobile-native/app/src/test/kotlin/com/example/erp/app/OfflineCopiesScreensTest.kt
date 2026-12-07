@@ -328,14 +328,14 @@ class OfflineCopiesScreensTest {
         hrAnswers = false
         connected = true
         val before = hrReads.get()
-        tap("Try again")
-        compose.waitUntil(WAIT_MS) { hrReads.get() > before }
-        Thread.sleep(500)
         compose.waitForIdle()
-        absent("already decided")
-        shown("Worker Two")
+        tap("Try again")
+        // Waits for the end state itself (the live list read, without HR's part), not for a count and a pause.
         // The connection is there: the row's line says what could not be read, never "No connection".
         shown("Check-ins waiting for HR could not be read. Shown as of")
+        assertTrue(hrReads.get() > before)
+        absent("already decided")
+        shown("Worker Two")
         absent(AS_OF_LINE)
         shown(HR_NOT_READ_DECIDE)
         absent(NEEDS_CONNECTION_DECIDE)

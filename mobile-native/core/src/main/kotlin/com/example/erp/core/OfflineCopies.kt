@@ -65,16 +65,17 @@ object OfflineCopies {
     /** OC10: an answer with a field named like one of these is never kept (belt and braces: no listed call sends one). */
     private val SECRET_WORDS = listOf("token", "secret", "password", "otp")
 
-    /**
-     * OC3: the one line at the top of a screen shown from a copy; [at] the server's time of the kept answer. [why]: why
-     * it is a copy (no connection; or, for an Inbox row, HR's part of the list could not be read).
-     */
-    fun line(at: LocalDateTime, now: LocalDateTime, why: String = NO_CONNECTION): String = "$why Shown as of ${Format.inSentence(at, now)}."
+    /** OC3: why a screen shows a copy: no connection, or (an Inbox row) HR's part of the live list could not be read. */
+    enum class Why { NO_CONNECTION, HR_NOT_READ }
 
-    const val NO_CONNECTION = "No connection."
-
-    /** OC3: an Inbox row from the copy while the live list came without HR's part. */
-    const val HR_NOT_READ = "Check-ins waiting for HR could not be read."
+    /** OC3: the one line at the top of a screen shown from a copy; [at] the server's time of the kept answer. */
+    fun line(at: LocalDateTime, now: LocalDateTime, why: Why = Why.NO_CONNECTION): String {
+        val words = when (why) {
+            Why.NO_CONNECTION -> "No connection."
+            Why.HR_NOT_READ -> "Check-ins waiting for HR could not be read."
+        }
+        return "$words Shown as of ${Format.inSentence(at, now)}."
+    }
 
     /** OC5: past the offline hours, said where a copy was on screen. */
     const val HIDDEN = "No connection for too long. What this phone kept is hidden until the server answers again."

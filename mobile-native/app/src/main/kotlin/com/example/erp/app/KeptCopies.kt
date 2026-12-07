@@ -234,7 +234,7 @@ internal object OfflineReads {
  * [fill]: [content] takes the whole screen (a screen with its own scrolling); else it follows inside the caller's column.
  */
 @Composable
-internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, why: String = OfflineCopies.NO_CONNECTION, content: @Composable () -> Unit) {
+internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, why: OfflineCopies.Why = OfflineCopies.Why.NO_CONNECTION, content: @Composable () -> Unit) {
     // The same layout with or without a copy, so [content] keeps its state (and its readings) when a copy comes or goes.
     val hidden by produceState(asOf != null && OfflineReads.hidden(), asOf) {
         while (asOf != null) {

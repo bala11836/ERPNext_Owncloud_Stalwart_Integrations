@@ -53,7 +53,7 @@ class SessionsRead(val part: Part<List<OtherSession>>, val phoneOnly: Boolean = 
 /**
  * The kill switch against the server (P183; rules in core `Sessions`): [reader] for `my_sessions` (GET), [writer] for
  * `end_other_sessions` and the admin's `tablet_allow` through the one [Saver] with its trace and request ID. Blocks:
- * off the main thread. Nothing is kept.
+ * off the main thread. The list is kept for reading offline (b34, core OfflineCopies); nothing else is.
  */
 class ServerSessions(private val reader: Transport, writer: Transport, tracer: Tracer) {
     private val codes = RefusalCodes(writer)
@@ -100,9 +100,13 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<SessionsRead?>(null) }
+    // b34: the list from the copy kept on the phone (no connection): its time; nothing can be ended or allowed from it.
+    var asOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
         read = null
-        read = withContext(Dispatchers.IO) { server.sessions() }
+        val kept = OfflineReads.read({ it.part is Part.Shown }) { server.sessions() }
+        asOf = kept.asOf
+        read = kept.value
     }
     // A fingerprint question is open, or a request is on its way: a second tap does nothing and Back waits.
     var asking by remember { mutableStateOf(false) }
@@ -157,21 +161,25 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
             TopBar(onBack = back)
             Text("Sign out other devices", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Text("Every other sign-in of your account: computers signed in by this phone's QR code, tablets and Apple sign-ins. This phone stays signed in.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            // Round 8: the network rule's heartbeat ended some (core `Heartbeat` H7): one quiet line.
+            PhoneBeat.endedLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             val part = read?.part
-            when (part) {
-                null -> Status(StatusKind.WAIT, "Reading your other sign-ins.")
-                is Part.Missing -> if (read?.phoneOnly == true) MissingRead(part.why, { read = null; version++ }, Sessions.PHONE_ONLY, auto = false)
-                    else MissingRead(part.why, { read = null; version++ })
-
-                is Part.Shown -> {
-                    if (part.value.isEmpty()) Notice(StatusKind.OK, Sessions.NONE_OPEN)
-                    for (row in part.value) RowCard(R.drawable.ic_computer, row.device.words, Sessions.line(row, now(), zone))
+            KeptCopy(asOf.takeIf { part != null }, { version++ }) {
+                when (part) {
+                    null -> Status(StatusKind.WAIT, "Reading your other sign-ins.")
+                    is Part.Missing -> if (read?.phoneOnly == true) MissingRead(part.why, { read = null; version++ }, Sessions.PHONE_ONLY, auto = false)
+                        else MissingRead(part.why, { read = null; version++ })
+                    is Part.Shown -> {
+                        if (part.value.isEmpty()) Notice(StatusKind.OK, Sessions.NONE_OPEN)
+                        for (row in part.value) RowCard(R.drawable.ic_computer, row.device.words, Sessions.line(row, now(), zone))
+                    }
                 }
             }
             trouble?.let { Notice(StatusKind.WARN, it) }
             answer?.let { if (it.done) Notice(StatusKind.OK, it.sentence) else RefusalNotice(it.sentence) }
             when {
                 sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
+                asOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_END)
                 answer?.keepId == true -> MainButton("Try again (the earlier request)", { signed(Sessions.END_QUESTION, END_KEY, server::end, { trouble = it }) { answer = it } })
                 // The kill switch is offered also when the list could not be read (no connection, a failure, a damaged
                 // answer): only an account that may not, or a signed-out one, has no button.
@@ -185,6 +193,7 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
                 tabletAnswer?.let { if (it.done) Notice(StatusKind.OK, it.sentence) else RefusalNotice(it.sentence) }
                 when {
                     sending -> Unit
+                    asOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_SEND)
                     tabletAnswer?.keepId == true -> MainButton("Try again", {
                         val args = Sessions.tabletArgs(user, reason, "") ?: return@MainButton
                         signed(Sessions.tabletQuestion(user, reason), Sessions.tabletKey(user, reason), { id -> server.allowTablet(id, args + ("request_id" to id)) }, { tabletTrouble = it }) { tabletAnswer = it }

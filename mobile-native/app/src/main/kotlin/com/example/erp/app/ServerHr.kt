@@ -67,8 +67,8 @@ class HrHome(
 
 /**
  * My HR against the real server (Release 1, read only; rules and path table in core `HrRead`): every reading call is a
- * GET as the signed-in person through [reader]. Nothing is kept: each call's answer lives only in the screen that shows
- * it. Every function blocks: call it off the main thread.
+ * GET as the signed-in person through [reader]. The first page's reads are kept for reading offline (b34, core
+ * OfflineCopies); payslips and pay never are. Every function blocks: call it off the main thread.
  */
 class ServerHr(
     private val reader: Transport,
@@ -187,7 +187,13 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
     var page by rememberSaveable { mutableStateOf(HrPage.HOME) }
     var version by remember { mutableIntStateOf(0) }
     var home by remember { mutableStateOf<HrHome?>(null) }
-    LaunchedEffect(version) { home = withContext(Dispatchers.IO) { server.home() } }
+    // b34: the first page from the copy kept on the phone (no connection): its time. Payslips and pay are never kept.
+    var asOf by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(version) {
+        val kept = OfflineReads.read({ h: HrHome -> h.boot is Part.Shown && (h.parts + h.boot).none { it is Part.Missing && it.why == Why.UNREADABLE } }) { server.home() }
+        asOf = kept.asOf
+        home = kept.value
+    }
     val back = { page = HrPage.HOME }
     val shown = home
     val me = shown?.me
@@ -195,17 +201,19 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
         shown == null -> Page(onLeave, "HR") { Status(StatusKind.WAIT, "Reading your HR from the server.") }
         page == HrPage.SLIPS && settings.payslips && me != null -> SlipsPage(server, me, back)
         page == HrPage.PAY && me != null -> PayPage(server, back)
-        else -> HomePage(server, shown, settings, today, onLeave, onSlips = { page = HrPage.SLIPS }, onPay = { page = HrPage.PAY }, onAgain = { home = null; version++ })
+        else -> HomePage(server, shown, settings, today, onLeave, onSlips = { page = HrPage.SLIPS }, onPay = { page = HrPage.PAY }, onAgain = { home = null; version++ }, asOf = asOf)
     }
 }
 
 @Composable
-private fun HomePage(server: ServerHr, home: HrHome, settings: AppSettings, today: LocalDate, onLeave: () -> Unit, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit) = Page(onLeave, "HR") {
+private fun HomePage(server: ServerHr, home: HrHome, settings: AppSettings, today: LocalDate, onLeave: () -> Unit, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit, asOf: Long? = null) = Page(onLeave, "HR") {
     val boot = home.boot
-    when {
-        boot is Part.Missing -> MissingRead(boot.why, onAgain)
-        home.me == null -> Notice(StatusKind.INFO, "Your account has no employee record, so there is nothing of your own here. Ask HR if this is wrong.")
-        else -> HomeParts(server, home, settings, today, onSlips, onPay, onAgain)
+    KeptCopy(asOf, onAgain) {
+        when {
+            boot is Part.Missing -> MissingRead(boot.why, onAgain)
+            home.me == null -> Notice(StatusKind.INFO, "Your account has no employee record, so there is nothing of your own here. Ask HR if this is wrong.")
+            else -> HomeParts(server, home, settings, today, onSlips, onPay, onAgain)
+        }
     }
 }
 

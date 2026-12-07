@@ -130,6 +130,40 @@ class TasksScreensTest {
 
     private val oneTask = com.example.erp.core.TeamTask("TASK-A", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
 
+    /**
+     * b34 (re-check of 4e26dd2c): a page's answer that comes after a newer reading began is not taken, and says so to
+     * the caller ([TasksActions.open]'s done is false), so a slow answer from a kept copy cannot mark a live page.
+     */
+    @Test
+    fun anOlderPageAnswerThatComesLateIsNotTaken() {
+        var online by mutableStateOf(true)
+        val asked = mutableListOf<(Opened) -> Boolean>()
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                TasksScreen(
+                    TaskPerson("worker-a", Level.MEMBER), TaskLists(listOf(oneTask), emptyList(), emptyList(), null), mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online,
+                    TasksActions(sign = { _, done -> done(true, null) }, act = { _, _, _, _, _ -> }, add = { _, _ -> }, open = { _, done -> asked += done }),
+                    TaskDraft { "request-id" }, smallStepsSigned, onReload = null,
+                )
+            }
+        }
+        tap("Clear the drain")
+        compose.waitForIdle()
+        assertEquals("one reading of the page", 1, asked.size)
+        // Off and on again: the page is read anew while the first answer is still on its way.
+        compose.runOnIdle { online = false }
+        compose.runOnIdle { online = true }
+        compose.waitForIdle()
+        assertEquals("a second reading of the page", 2, asked.size)
+        var first = true
+        var second = false
+        compose.runOnIdle {
+            first = asked[0](Opened.Task(oneTask))
+            second = asked[1](Opened.Task(oneTask))
+        }
+        assertEquals(listOf(false, true), listOf(first, second))
+    }
+
     /** The delta of 5 Dec: the filter chips go when they could not narrow anything (every task is in one bucket). */
     @Test
     fun theChipsHideWhenEveryTaskIsInOneBucket() {

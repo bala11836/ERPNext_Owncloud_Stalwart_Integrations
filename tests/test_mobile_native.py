@@ -543,6 +543,40 @@ class MobileNativeTests(unittest.TestCase):
         # The settings in use start as the defaults and are only ever a value the rules built.
         self.assertIn('var now: AppSettings = AppSettings.DEFAULTS', (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8'))
 
+    def test_offline_copies_are_sealed_in_the_safe_and_never_hold_pay(self):
+        kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
+        # b34: every copy goes through the safe (sealed with the data key), in its own file, never in plain storage.
+        self.assertIn('Safe(context, Safe.COPIES)', kept)
+        self.assertIn('safe.put(mapOf(name to text, INDEX to', kept)
+        # One lock for every write and every wipe of the copies (second review of ff253f9a), and a refused account
+        # moves the sign-in's number first, so a read still on its way writes nothing after the wipe.
+        self.assertIn('private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {', kept)
+        self.assertIn('fun wipe(context: Context) = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }', kept)
+        self.assertNotRegex(kept, r'getSharedPreferences|putString|FileOutputStream|File\(')
+        # Wiped with the safe (sign-out, another person, the key's erase) and at every ending of a sign-in.
+        safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
+        self.assertIn('synchronized(KeptCopies.LOCK) { clear(context, COPIES) }', safe.split('fun wipe(')[1].split('\n        }')[0])
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        refused = account.split('Outcome.NOT_ALLOWED -> {')[1].split('\n            }')[0]
+        self.assertLess(refused.index('generation++'), refused.index('show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence'))
+        self.assertLess(refused.index('safe.remove(START)'), refused.index('KeptCopies.wipe(app)'))
+        self.assertLess(refused.index('show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence'), refused.index('KeptCopies.wipe(app)'))
+        self.assertIn('if (!allowed() || signIn() != made || !Session.isOpen) return@synchronized', kept)
+        self.assertIn('KeptCopies.wipe(app)', account.split('private fun ended(')[1].split('\n    }')[0])
+        self.assertIn('KeptCopies.wipe(app)', account.split('private fun wipe()')[1].split('\n    }')[0])
+        # Never payslips or pay, photos, faces, request states, sign-ups or number checks: a fixed list without them,
+        # and a Salary Slip refused by name whatever the call.
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OfflineCopies.kt').read_text(encoding='utf-8')
+        listed = rules.split('val KEPT: Set<String> = setOf(')[1].split('\n    )')[0]
+        for never in ('HrRead.LIST', 'HrRead.PAY', 'Requests.', 'Face', 'Signup', 'NumberCheck', 'OtherApprovals', 'Presence'):
+            self.assertNotIn(never, listed)
+        self.assertIn('"Salary Slip"', rules)
+        # Payslips and pay are read outside any offline read, so nothing of them is ever kept or shown from a copy.
+        hr = (KOTLIN / 'ServerHr.kt').read_text(encoding='utf-8')
+        self.assertIn('withContext(Dispatchers.IO) { server.slips(me) }', hr)
+        self.assertIn('withContext(Dispatchers.IO) { server.pay() }', hr)
+        self.assertEqual(hr.count('OfflineReads.read('), 1)
+
     def test_the_safe_stores_nothing_in_the_clear_and_goes_with_the_key(self):
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
         # Every write is sealed with the data key first, and a locked app writes nothing.
@@ -819,7 +853,7 @@ class MobileNativeTests(unittest.TestCase):
         # Nothing is sent before the fingerprint matched; the question says what is signed.
         # A PM's check-out confirmed by HR says "check-out" in the question (Q5, #218 c27242c1).
         ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true))'
-        self.assertLess(decide.index('if (busy || !Approvals.decidable(entry)) return'), decide.index(ask))
+        self.assertLess(decide.index('if (busy || asOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
@@ -894,7 +928,10 @@ class MobileNativeTests(unittest.TestCase):
         # A failed re-read keeps the list on screen.
         self.assertIn('val kept = items == null && list != null', inbox)
         # The reconciling of alerts is on the whole `waiting` reading only, its marks asked before the reading.
-        self.assertLess(inbox.index('val known = withContext(Dispatchers.IO) { alertMarks() }'), inbox.index('server.list().also'))
+        self.assertLess(inbox.index('val known = withContext(Dispatchers.IO) { alertMarks() }'), inbox.index('{ server.list() }'))
+        # Never on a kept copy (b34): its alerts and the bar's number come from a reading now only.
+        self.assertIn('if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(', inbox)
+        self.assertIn('count.answer(ticket, items?.takeIf { !failed && copied == null })', inbox)
 
     def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
         # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).

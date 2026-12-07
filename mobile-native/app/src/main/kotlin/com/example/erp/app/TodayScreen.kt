@@ -55,8 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.TeamFacts
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Card
@@ -399,14 +397,19 @@ fun ServerCockpitScreen(
     var quiet by remember { mutableStateOf(figures == null) }
     var version by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<Pair<OwnFacts, TeamFacts>?>(null) }
+    // b34: the attendance cards from the copies kept on the phone (no connection): their time; the page says Offline.
+    var asOf by remember { mutableStateOf<Long?>(null) }
+    var figuresAsOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
-        read = withContext(Dispatchers.IO) {
+        val kept = OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
             coroutineScope {
                 val own = async { server.own() }
                 val team = async { server.team() }
                 own.await() to team.await()
             }
         }
+        asOf = kept.asOf
+        read = kept.value.let { (own, team) -> if (kept.asOf != null) own.copy(online = false) to team.copy(online = false) else own to team }
     }
     // The clock moves on while the page is open: the date turns at midnight, and what is due today becomes urgent, without a new reading.
     var tick by remember { mutableIntStateOf(0) }
@@ -443,9 +446,12 @@ fun ServerCockpitScreen(
         .let { if (inbox != null) Today.withInbox(it, inbox.value, now) else it }
         // Counted on the server's day of that reading, as the bar's number is.
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
-    TodayScreen(
-        who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open, auto = true,
-        figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen) } }, figuresQuiet = quiet,
-        person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
-    )
+    val again = { read = null; quiet = figures == null; version++; onReload() }
+    KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true) {
+        TodayScreen(
+            who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
+            figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }) } }, figuresQuiet = quiet,
+            person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
+        )
+    }
 }

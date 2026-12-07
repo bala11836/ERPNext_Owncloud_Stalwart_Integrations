@@ -72,7 +72,7 @@ class TasksActions(
     /** `add`: the task carries its request ID; Try again sends the same task with the same ID. */
     val add: (NewTask, done: (TaskResult) -> Unit) -> Unit,
     /** `task`: the task's own page, with its history and the actions the server allows now. */
-    val open: (name: String, done: (Opened) -> Unit) -> Unit,
+    val open: (name: String, done: (Opened) -> Boolean) -> Unit,
 )
 
 /**
@@ -220,13 +220,24 @@ fun TasksScreen(
     val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }
     val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }
 
-    val task = (detail as? Opened.Task)?.task?.takeIf { it.name == openName }
+    // b34 (second review of ff253f9a): a page read without a connection (a kept copy) offers what the copy said. Once
+    // the screen is live again it is not shown (from the first frame) and is read again: no button works before that answer.
+    var wasOnline by remember { mutableStateOf(online) }
+    LaunchedEffect(online) {
+        if (online && !wasOnline) {
+            detail = null
+            detailVersion++
+        }
+        wasOnline = online
+    }
+    val task = (detail as? Opened.Task)?.task?.takeIf { it.name == openName && online == wasOnline }
     LaunchedEffect(openName, detailVersion) {
         val name = openName ?: return@LaunchedEffect
         detail = null
         // Opened twice quickly: only the answer to the last reading is shown, never an older one that came later.
         val asked = detailVersion
-        actions.open(name) { if (openName == name && detailVersion == asked) detail = it }
+        // [done] says whether the answer was taken: an older one changes nothing on the screen (b34: nor its as-of).
+        actions.open(name) { opened -> (openName == name && detailVersion == asked).also { if (it) detail = opened } }
     }
     // On a tablet the list stays beside the open page, so these are reachable while a request is on its way or the
     // fingerprint is asked: then they do nothing, so the answer always lands on the page it was sent from.
@@ -337,7 +348,7 @@ fun TasksScreen(
         })
         (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> ({
             BackHandler(onBack = toList)
-            when (val opened = detail) {
+            when (val opened = detail.takeIf { online == wasOnline }) {
                 null -> TasksPage {
                     TopBar(onBack = toList)
                     Status(StatusKind.WAIT, "Reading the task.")

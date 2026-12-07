@@ -24,8 +24,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,8 +57,11 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
     var read by remember { mutableStateOf<Part<List<SignupItem>>?>(null) }
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
-    // While the open request's decision is asked or on its way, no other request opens and the screen is not left: its answer is always shown on its own page.
+    // While the open request's decision is asked or on its way, no other request opens and the list's Back waits, so its
+    // answer is shown on its own page. The bar's places still lead away: the decision is still sent, and the list is read
+    // again on the way back.
     var sending by remember { mutableStateOf(false) }
+    val currentSign by rememberUpdatedState(sign)
     LaunchedEffect(version) {
         read = withContext(Dispatchers.IO) { server.pending() }
         now = LocalDateTime.now()
@@ -92,12 +97,16 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
             }
         }
         val name = open
-        val page = name?.let {
-            @Composable {
-                SignupRequestPage(
-                    server, it, null, it, sign, onBack = { open = null; again() }, onDecided = again,
-                    listed = (read as? Part.Shown)?.value?.firstOrNull { row -> row.name == it }, onSending = { busy -> sending = busy },
-                )
+        val listed = (read as? Part.Shown)?.value?.firstOrNull { row -> row.name == name }
+        // One page for both widths: a resize, a rotation or split screen during a send keeps it (its scope, its answer).
+        val page = remember(name) {
+            name?.let { n ->
+                movableContentOf { from: SignupItem? ->
+                    SignupRequestPage(
+                        server, n, null, n, { what, done -> currentSign(what, done) }, onBack = { open = null; again() }, onDecided = again,
+                        listed = from, onSending = { busy -> sending = busy },
+                    )
+                }
             }
         }
         if (wide) {
@@ -106,7 +115,7 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
                 VerticalDivider(color = Look.Line, thickness = Look.LineWidth)
                 Box(Modifier.weight(0.6f).fillMaxHeight(), contentAlignment = if (page == null) Alignment.Center else Alignment.TopStart) {
                     if (page != null) {
-                        page()
+                        page(listed)
                     } else {
                         Panel(Modifier.widthIn(max = 420.dp).padding(20.dp)) {
                             IconTile(R.drawable.ic_shield)
@@ -116,7 +125,7 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
                 }
             }
         } else if (page != null) {
-            page()
+            page(listed)
         } else {
             list()
         }

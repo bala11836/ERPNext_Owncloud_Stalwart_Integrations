@@ -270,11 +270,10 @@ fun SignupRequestPage(
                     OutlineButton("Back to the list", back)
                     if (refusing) {
                         RefuseSheet(
-                            reason, {
-                                // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent.
-                                reason = it
-                                sheetTrouble = SignupChecks.problem(SignupDecision.REFUSE, "", null, false, it).takeIf { _ -> SignupChecks.reasonLength(it) > SignupChecks.REASON_MAX }
-                            }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY, trouble = sheetTrouble,
+                            // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent;
+                            // typing never wipes another message (a fingerprint that failed).
+                            reason, { reason = it }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY,
+                            trouble = SignupChecks.problem(SignupDecision.REFUSE, "", null, false, reason).takeIf { SignupChecks.reasonLength(reason) > SignupChecks.REASON_MAX } ?: sheetTrouble,
                             onRefuse = { decide(SignupDecision.REFUSE) }, onCancel = { if (!busy) refusing = false },
                         )
                     }
@@ -367,7 +366,7 @@ private fun CheckRow(line: CheckLine) {
 /**
  * Refuse with a reason (AD3, the design's P3): the reason counted as the server counts it (SC13), what the person
  * will see, and the refusal signed with the fingerprint. With large text the two buttons stand one above the other.
- * The sheet's window keeps the page's no-screenshot flag (its secure policy inherits it).
+ * The sheet's own window is kept off screenshots in every build (secure policy on, not inherited from the page).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

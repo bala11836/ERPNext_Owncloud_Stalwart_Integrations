@@ -6,6 +6,17 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-06
 
+### India Compliance joins the December upgrade (P188)
+
+- **Decision (owner, 6 December 2026: "do it", on adding it to #269):** India Compliance moves from v16.11.1 to
+  v16.11.3 (`fe3a98e`) with the December ERP upgrade, so all five apps the Desk reports are tested and released
+  together.
+- **Why:** bug fixes only, no security advisory (checked 6 December 2026 on its releases and advisories page): 14-digit
+  e-Waybill numbers accepted, the GST portal code checks the GSTIN's company, GST details on new stock entries,
+  ERPNext declared as a dependency. One new database patch, run by `bench migrate`; no new Python package.
+- **Where (SOP):** `docs/sop/upgrade-checklist.md` (re-check INDIA-COMPLIANCE-1 and -2 on the test site);
+  `deployment/upstream-lock.json`, `docs/upstream-customizations.md`. AI-assisted by Claude Code.
+
 ### The check-in's location details are signed by the app now, compared by the server later (P172, CI-7 on #225)
 
 - **Decision (owner, 6 December 2026: "go" to the recommendation):** the app adds `mock_location`,

@@ -16,13 +16,19 @@ import com.example.erp.core.FlowRefusal
 import com.example.erp.core.GetRequest
 import com.example.erp.core.Invitation
 import com.example.erp.core.KeyScope
+import com.example.erp.core.RekeyCue
+import com.example.erp.core.RekeyForm
+import com.example.erp.core.RekeyNext
 import com.example.erp.core.Signup
 import com.example.erp.core.SignupAnswer
 import com.example.erp.core.SignupForm
 import com.example.erp.core.SignupRecord
 import com.example.erp.core.SignupState
 import com.example.erp.core.WebAuthn
+import com.example.erp.core.Welcome
 import java.security.SecureRandom
+import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 import kotlin.concurrent.thread
 
@@ -137,6 +143,8 @@ class SignupDesk internal constructor(
     private val main: (() -> Unit) -> Unit,
     /** Runs a block off the main thread (the network). */
     private val worker: (() -> Unit) -> Unit = { block -> thread { block() } },
+    /** The phone's date, for RK11's "not again today". */
+    private val today: () -> LocalDate = LocalDate::now,
 ) {
     private val app = context.applicationContext
     private val store = SignupStore(app)
@@ -149,8 +157,29 @@ class SignupDesk internal constructor(
     val ready: Boolean get() = http != null && scope != null && bases != null
 
     var form by mutableStateOf(false)
+
+    /** The re-key's form is open (P172), with the reason the phone knows; null: closed. */
+    var rekeyForm by mutableStateOf<Welcome.ReKey?>(null)
+
     var record by mutableStateOf(store.record)
         private set
+
+    /**
+     * The re-key's cue while its camera is open (RK5); null: closed. Memory only: the nonce is never written, shown
+     * or logged, and it goes with the camera, at its end, and with every wipe.
+     */
+    var cue by mutableStateOf<RekeyCue?>(null)
+        private set
+
+    /** RK8: the photos of a `rekey_face` whose answer was lost wait (in memory) to be sent again while their cue lives. */
+    var photosWaiting by mutableStateOf(false)
+        private set
+
+    /** RK11: the server said "too many face checks today" on this date of the phone. */
+    private var triesOverOn by mutableStateOf<LocalDate?>(null)
+
+    /** RK11: no face check is offered again today. */
+    val faceLocked: Boolean get() = triesOverOn == today()
 
     /** What the server's last answer means beyond the state's own words (SU13, SU14, a refused invitation). */
     var words by mutableStateOf<String?>(null)
@@ -203,6 +232,22 @@ class SignupDesk internal constructor(
     val name: String? get() = if (keyChanged >= 0) store.name else null
 
     @Volatile private var sent: Pair<SignupForm, String>? = null
+    @Volatile private var rekeySent: Pair<RekeyForm, String>? = null
+
+    /** The two photos of one face check, for the cue they answer, and their request ID (RK8). Memory only. */
+    private class Shot(val cue: RekeyCue, val photo: String, val cuePhoto: String, val id: String) {
+        override fun toString(): String = "Shot(…)"
+    }
+
+    @Volatile private var shot: Shot? = null
+
+    /** When the current cue ends, on the phone's clock since boot (RK5); the camera and the photos go then. */
+    private var cueEnds = 0L
+    private var faceMisses = 0
+
+    /** Counts the wipes: an answer that left before one changes nothing after it. */
+    @Volatile private var wipes = 0
+    private val timer = Handler(Looper.getMainLooper())
     private var invitation: Invitation? = null
     private var flow: KeyFlow? = null
     private var step: KeyFlow.Step? = null
@@ -234,32 +279,176 @@ class SignupDesk internal constructor(
             // The same request ID while the content is the same (Try again after a lost answer, SU6): it is done once.
             val id = sent?.takeIf { it.first == given }?.second ?: UUID.randomUUID().toString()
             sent = given to id
-            busy = SENDING
-            later {
-                val install = installId() ?: return@later main { busy = null }
-                val reply = http.callAs(null, Signup.REQUEST, Signup.requestArgs(given, install, id), id)
-                val answer = Signup.answer(reply, erpHost)
-                main {
-                    busy = null
-                    when (answer) {
-                        is SignupAnswer.Got -> {
-                            store.keep(answer.record)
-                            record = answer.record
-                            sent = null
-                            form = false
-                            words = null
-                            pollMs = Signup.nextPollMs(answer)
-                        }
-                        is SignupAnswer.Refused -> {
-                            if (answer.newId) sent = null
-                            trouble = answer.sentence
-                        }
-                        is SignupAnswer.Lost -> trouble = if (answer.sent) LOST else NO_CONNECTION
-                        SignupAnswer.Unreadable -> trouble = UNREADABLE
+            ask(Signup.REQUEST, id, rekey = false, { install -> Signup.requestArgs(given, install, id) }, spent = { sent = null })
+        }
+    }
+
+    /**
+     * RK1, RK2: the re-key's form, checked, confirmed with the fingerprint (the same SOP text as the sign-up), sent
+     * once per request ID. Its answer is a re-key's record (no check code) waiting for the face check.
+     */
+    fun rekey(given: RekeyForm, keys: KeyAsk) {
+        if (busy != null || http == null) return
+        problems = Signup.rekeyProblems(given)
+        if (problems.isNotEmpty()) return
+        trouble = null
+        keys.confirm(Signup.CONFIRMATION) { confirmed, why ->
+            if (!confirmed) {
+                trouble = why
+                return@confirm
+            }
+            val id = rekeySent?.takeIf { it.first == given }?.second ?: UUID.randomUUID().toString()
+            rekeySent = given to id
+            ask(Signup.REKEY_REQUEST, id, rekey = true, { install -> Signup.rekeyArgs(given, install, id) }, spent = { rekeySent = null })
+        }
+    }
+
+    /** `request` or `rekey_request` with [id]; [spent]: the form's request ID is not used again. */
+    private fun ask(method: String, id: String, rekey: Boolean, args: (String) -> Map<String, String?>, spent: () -> Unit) {
+        busy = SENDING
+        later {
+            val install = installId() ?: return@later main { busy = null }
+            val answer = Signup.answer(http!!.callAs(null, method, args(install), id), erpHost, rekey = rekey)
+            main {
+                busy = null
+                when (answer) {
+                    is SignupAnswer.Got -> {
+                        store.keep(answer.record)
+                        record = answer.record
+                        spent()
+                        form = false
+                        rekeyForm = null
+                        words = null
+                        faceMisses = 0
+                        pollMs = Signup.nextPollMs(answer)
                     }
+                    is SignupAnswer.Refused -> {
+                        if (answer.newId) spent()
+                        trouble = answer.sentence
+                    }
+                    is SignupAnswer.Lost -> trouble = if (answer.sent) LOST else NO_CONNECTION
+                    SignupAnswer.Unreadable -> trouble = UNREADABLE
                 }
             }
         }
+    }
+
+    /**
+     * RK4, RK5, RK11, RK12, RK22: "Take the face check": a new cue from the server (each replaces the last), and the
+     * camera opens for it ([cue]) until its end. Never for a request that is not waiting for its face check.
+     */
+    fun faceCheck() {
+        val asked = record ?: return
+        if (http == null || busy != null || polling || !asked.rekey || asked.state != SignupState.FACE_NEEDED || faceLocked) return
+        drop()
+        trouble = null
+        busy = ASKING_CUE
+        val at = wipes
+        later {
+            val install = installId() ?: return@later main { busy = null }
+            val got = Signup.cueAnswer(http.callAs(null, Signup.REKEY_CUE, Signup.cueArgs(asked, install), UUID.randomUUID().toString()))
+            main {
+                busy = null
+                if (at != wipes || record?.signupId != asked.signupId) return@main
+                val given = got.cue
+                if (given == null) return@main faceTrouble(got.failed ?: SignupAnswer.Unreadable)
+                val life = Signup.cueLifeMs(given.expiresAt, Instant.now())
+                cueEnds = android.os.SystemClock.elapsedRealtime() + life
+                cue = given
+                timer.postDelayed({ ranOut(given) }, life)
+            }
+        }
+    }
+
+    /** The camera's Back: the cue goes with it (a new one next time). */
+    fun closeCamera() {
+        cue = null
+    }
+
+    /** RK8: the camera's two photos for the open cue, sent at once; the camera closes. */
+    fun face(photo: String, cuePhoto: String) {
+        val given = cue ?: return // the cue ran out or was dropped meanwhile: nothing is sent
+        cue = null
+        shot = Shot(given, photo, cuePhoto, UUID.randomUUID().toString())
+        sendFace()
+    }
+
+    /** RK8: "Send the photos again" after a lost answer: the same photos and request ID, while their cue lives. */
+    fun sendFace() {
+        val asked = record ?: return
+        val now = shot ?: return
+        if (android.os.SystemClock.elapsedRealtime() > cueEnds) return ranOut(now.cue)
+        // Something else is on its way (a `status`): the photos wait for "Send the photos again" while their cue lives.
+        if (http == null || busy != null || polling) {
+            photosWaiting = true
+            return
+        }
+        photosWaiting = false
+        trouble = null
+        busy = SENDING_FACE
+        val at = wipes
+        later {
+            val install = installId() ?: return@later main { busy = null; photosWaiting = shot === now }
+            val answer = Signup.faceAnswer(http.callAs(null, Signup.REKEY_FACE, Signup.faceArgs(asked, install, now.cue, now.photo, now.cuePhoto, now.id), now.id), asked)
+            main {
+                busy = null
+                if (at != wipes || record?.signupId != asked.signupId) return@main
+                when (answer) {
+                    is SignupAnswer.Got -> {
+                        drop()
+                        faceMisses = 0
+                        got(answer, null)
+                        pollMs = Signup.nextPollMs(answer)
+                    }
+                    // RK8: kept for the same request ID while the cue lives (and while nothing dropped them meanwhile).
+                    is SignupAnswer.Lost -> if (shot === now && android.os.SystemClock.elapsedRealtime() <= cueEnds) {
+                        photosWaiting = true
+                        trouble = FACE_LOST
+                    } else {
+                        ranOut(now.cue)
+                    }
+                    else -> faceTrouble(answer)
+                }
+            }
+        }
+    }
+
+    /** A cue or face answer that is not a cue or a match: its sentence and its step; the photos and the cue go. */
+    private fun faceTrouble(answer: SignupAnswer) {
+        drop()
+        when (answer) {
+            is SignupAnswer.Refused -> {
+                if (answer.forget) {
+                    store.forgetRequest()
+                    record = null
+                }
+                // RK21: the face did not match a second time: where to turn when it never will.
+                if (answer.sentence == Signup.FACE_NOT_MATCHED) faceMisses++
+                trouble = if (faceMisses >= 2 && answer.sentence == Signup.FACE_NOT_MATCHED) "${answer.sentence} ${Signup.NEVER_MATCHES}" else answer.sentence
+                when (answer.next) {
+                    RekeyNext.TOMORROW -> triesOverOn = today()
+                    RekeyNext.POLL -> pollMs = Signup.POLL_MS
+                    null -> Unit
+                }
+            }
+            is SignupAnswer.Lost -> trouble = if (answer.sent) CUE_LOST else NO_CONNECTION
+            else -> trouble = UNREADABLE
+        }
+    }
+
+    /** RK5: [given]'s time is over: its camera closes and its photos go, unless a newer cue replaced it. */
+    private fun ranOut(given: RekeyCue) {
+        if (cue !== given && shot?.cue !== given) return
+        drop()
+        trouble = CUE_RAN_OUT
+    }
+
+    /** The cue and the photos go from memory. */
+    private fun drop() {
+        timer.removeCallbacksAndMessages(null)
+        cue = null
+        shot = null
+        photosWaiting = false
     }
 
     /** SU8 to SU15: one `status`, while the waiting screen is open. [keys] runs an invitation at once. */
@@ -270,7 +459,7 @@ class SignupDesk internal constructor(
         polling = true
         later {
             val install = installId() ?: return@later main { polling = false }
-            val answer = Signup.answer(http.callAs(null, Signup.STATUS, Signup.statusArgs(asked, install), UUID.randomUUID().toString()), erpHost, asked.signupId)
+            val answer = Signup.answer(http.callAs(null, Signup.STATUS, Signup.statusArgs(asked, install), UUID.randomUUID().toString()), erpHost, asked.signupId, asked.rekey)
             main {
                 polling = false
                 if (record?.signupId != asked.signupId || enrolling) return@main
@@ -291,7 +480,7 @@ class SignupDesk internal constructor(
         }
     }
 
-    private fun got(answer: SignupAnswer.Got, keys: KeyAsk) {
+    private fun got(answer: SignupAnswer.Got, keys: KeyAsk?) {
         trouble = null
         val now = answer.record
         store.keep(now)
@@ -304,6 +493,7 @@ class SignupDesk internal constructor(
             else -> null
         }
         // The last answer of the enrolment was lost, but the server took the key: it is confirmed now.
+        if (keys == null) return // a face check's answer: never an invitation
         if (now.state == SignupState.ENROLLED) store.keyId?.let { id -> if (store.name != null && keys.confirmed(id)) keyTaken() }
         answer.invitation?.let { enrol(it, keys) }
     }
@@ -380,11 +570,13 @@ class SignupDesk internal constructor(
     /**
      * "Ask again" after a closed request, "Start again" on a waiting one, "Request access", and "Ask for a new key"
      * (after the person confirmed it). An enrolled key is given up only when it can never sign in again ([newKey]):
-     * the sign-in service still holds it, and takes no new key from this person until an administrator removed it.
+     * the sign-in service still holds it until the re-key's new key replaces it. [rekey]: the re-key's form opens
+     * instead of the sign-up's; a re-key's own "Ask again" and "Start again" open it too (RK19).
      */
-    fun startOver() {
+    fun startOver(rekey: Welcome.ReKey? = null) {
         if (busy != null || enrolling) return
         if (store.enrolled && !newKey) return
+        val opens = rekey ?: if (record?.rekey == true) Welcome.ReKey() else null
         if (store.name != null) {
             store.forgetKey()
             keyChanged++
@@ -392,11 +584,15 @@ class SignupDesk internal constructor(
         newKey = false
         store.forgetRequest()
         sent = null // the form's copy, with the photo
+        rekeySent = null
+        drop()
+        faceMisses = 0
         record = null
         words = null
         trouble = null
         problems = emptyMap()
-        form = true
+        form = opens == null
+        rekeyForm = opens
     }
 
     /**
@@ -416,6 +612,7 @@ class SignupDesk internal constructor(
         erases = null
         busy = null
         trouble = null
+        drop() // RK24
     }
 
     private fun run(keys: KeyAsk, work: (KeyFlow) -> KeyFlow.Step) {
@@ -568,10 +765,16 @@ class SignupDesk internal constructor(
      * form's copy with the photo at once, the request as the wiped store now says.
      */
     private fun wiped() {
+        wipes++
         sent = null
+        rekeySent = null
+        shot = null // RK24: the photos at once
         main {
             record = store.record
             newKey = false
+            drop()
+            rekeyForm = null
+            faceMisses = 0
         }
     }
 
@@ -614,7 +817,12 @@ class SignupDesk internal constructor(
         const val NOT_SUPPORTED = "The sign-in service does not take the kind of key this phone makes. Ask your admin."
         const val NOT_SIGNED = "The phone's key could not sign this. Try again; if it stays, ask your admin."
         const val NOT_NAMED = "The sign-in service did not ask for this phone's key, so nothing was signed. Try again; if it stays, ask your admin."
-        const val KEY_GONE = "This phone has no sign-in key that the sign-in service accepts any more. Ask for access again. An administrator has to remove the old key from your account before this phone can get a new one."
+        const val KEY_GONE = "This phone has no sign-in key that the sign-in service accepts any more. To get a new one, tap I had the app before and prove it's you with your face."
+        const val ASKING_CUE = "Asking the server for the face check…"
+        const val SENDING_FACE = "Sending the photos…"
+        const val CUE_LOST = "No answer came back, so the face check did not start. Tap Take the face check again."
+        const val FACE_LOST = "No answer came back, so the app cannot tell whether your photos arrived. Tap Send the photos again: it is the same check, so it is counted once."
+        const val CUE_RAN_OUT = "The time for the face check ran out, so nothing was sent. Tap Take the face check for a new one."
 
         /** The picture's own size, read from the data URL without making a bitmap. (0, 0) when it is not a picture. */
         fun photoSize(photo: String?): Pair<Int, Int> {

@@ -7,6 +7,8 @@ import com.example.erp.core.Created
 import com.example.erp.core.Door
 import com.example.erp.core.GetRequest
 import com.example.erp.core.KeyScope
+import com.example.erp.core.RekeyForm
+import com.example.erp.core.RekeyReason
 import com.example.erp.core.Signup
 import com.example.erp.core.SignupForm
 import com.example.erp.core.SignupState
@@ -186,6 +188,13 @@ class SignUpTest {
 
     // ---- what the pretend server says (each test changes what it needs) ----
     private var statusState = "pending_identity"
+
+    // The re-key's pretend answers (round 8): a status without a check code, a cue and the face check.
+    private var rekeyStatus = false
+    private val nonce = "N0nce_AbCdEfGhIjKlMn-Qr1"
+    private var cueRoute: () -> Answer = { Answer(200, message("nonce" to nonce, "action" to "turn_left", "expires_at" to soon())) }
+    private var faceRoute: () -> Answer = { Answer(200, message("signup_id" to signupId, "state" to "face_matched")) }
+    private fun soon() = java.time.Instant.now().plusSeconds(100).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
     private var handLink = false
     private var enrolRefusal: String? = null
     private var signInRefusal: String? = null
@@ -204,11 +213,14 @@ class SignUpTest {
 
     private fun erp(request: Request): Answer = when (request.path.removePrefix("/api/method/")) {
         Signup.REQUEST -> Answer(200, message("signup_id" to signupId, "check_code" to "042517", "state" to "pending_identity", "expires_at" to "2026-12-05T10:00:00Z"))
+        Signup.REKEY_REQUEST -> Answer(200, message("signup_id" to signupId, "state" to "face_needed", "expires_at" to "2026-12-05T10:00:00Z"))
+        Signup.REKEY_CUE -> cueRoute()
+        Signup.REKEY_FACE -> faceRoute()
         Signup.STATUS -> Answer(
             200,
             message(
                 *listOfNotNull(
-                    "signup_id" to signupId, "state" to statusState, "check_code" to "042517", "expires_at" to "2026-12-05T10:00:00Z",
+                    "signup_id" to signupId, "state" to statusState, ("check_code" to "042517").takeUnless { rekeyStatus }, "expires_at" to "2026-12-05T10:00:00Z",
                     ("invitation_url" to "${WEB}erp.example.com/erp-mobile-invite#itoken=$token&flow=erp-mobile-enrollment").takeIf { handLink.also { handLink = false } },
                 ).toTypedArray(),
             ),
@@ -929,5 +941,252 @@ class SignUpTest {
         assertNull("no app version or token on a hop", post.headers["x-app-version"] ?: post.headers["authorization"])
         assertEquals(2, server.requests.size)
         assertNull("only the two hosts", http.hop(jar, "${WEB}evil.example.com/x"))
+    }
+
+    // ---- The re-key (P172): rows RK1-RK24 of core Signup.kt that are the app's ----
+
+    private val rekeyForm = RekeyForm("name@example.com", "+91 90000 00000", RekeyReason.NEW_PHONE)
+    private val straight = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(ByteArray(2000) { 2 })
+    private val turned = "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(ByteArray(2000) { 3 })
+    private fun later(seconds: Long) = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(seconds))
+
+    /** The re-key sent and waiting for its face check; its status answers have no check code. */
+    private fun rekeyed() {
+        rekeyStatus = true
+        statusState = "face_needed"
+        desk.rekey(rekeyForm, keys)
+        assertEquals(SignupState.FACE_NEEDED, desk.record?.state)
+    }
+
+    /** The whole path: form, face check, the project manager's confirmation, the invitation, the key, signed in. */
+    @Test
+    fun theWholeReKeyMakesTheKeyThroughTheSignUpsOwnPath() {
+        rekeyed()
+        val request = sent(Signup.REKEY_REQUEST).single()
+        assertEquals(setOf("email", "mobile", "install_id", "reason", "confirmation_version", "request_id"), request.json.keys().asSequence().toSet())
+        assertEquals("new_phone", request.json.getString("reason"))
+        assertNull(desk.record?.checkCode)
+        assertEquals("the re-key's record is kept without a code", desk.record, SignupStore(app).record)
+        assertNull("the face check waits for the person", desk.pollMs)
+        desk.faceCheck()
+        val asked = desk.cue!!
+        assertEquals(com.example.erp.core.Cue.TURN_LEFT, asked.cue)
+        desk.face(straight, turned)
+        assertNull("the camera closed", desk.cue)
+        val face = sent(Signup.REKEY_FACE).single().json
+        assertEquals(setOf("signup_id", "install_id", "nonce", "photo", "cue_photo", "request_id"), face.keys().asSequence().toSet())
+        assertEquals(nonce, face.getString("nonce"))
+        assertEquals(straight, face.getString("photo"))
+        assertEquals(turned, face.getString("cue_photo"))
+        assertEquals(SignupState.FACE_MATCHED, desk.record?.state)
+        assertEquals(Signup.POLL_MS, desk.pollMs)
+        for (method in listOf(Signup.REKEY_REQUEST, Signup.REKEY_CUE, Signup.REKEY_FACE)) assertNull("open: no token on $method", sent(method).single().headers["authorization"])
+        // Nothing of the cue or the photos was written.
+        val kept = app.getSharedPreferences(SignupStore.FILE, Context.MODE_PRIVATE).all.values.joinToString()
+        assertFalse(kept.contains(nonce) || kept.contains(straight.takeLast(20)))
+        statusState = "approved"
+        handLink = true
+        desk.poll(keys)
+        assertTrue(desk.hasKey)
+        assertTrue(account.door is Door.In)
+    }
+
+    @Test
+    fun rk1_aCancelledFingerprintSendsNoReKey() {
+        keys.confirmAnswer = false
+        desk.rekey(rekeyForm, keys)
+        assertTrue(sent(Signup.REKEY_REQUEST).isEmpty())
+        assertEquals("Cancelled.", desk.trouble)
+        desk.rekey(rekeyForm.copy(reason = null), keys)
+        assertEquals(Signup.REASON_NEEDED, desk.problems["reason"])
+    }
+
+    @Test
+    fun rk2_aLostReKeyAnswerIsSentAgainWithTheSameRequestId() {
+        server.route = { if (it.path == "/api/method/${Signup.REKEY_REQUEST}") Answer(503, "<html>") else erp(it) }
+        desk.rekey(rekeyForm, keys)
+        assertNull(desk.record)
+        assertEquals(SignupDesk.LOST, desk.trouble)
+        server.route = ::erp
+        desk.rekey(rekeyForm, keys)
+        val ids = sent(Signup.REKEY_REQUEST).map { it.json.getString("request_id") }
+        assertEquals(2, ids.size)
+        assertEquals(ids[0], ids[1])
+    }
+
+    @Test
+    fun rk4_aLostOrLimitedCueOpensNoCamera() {
+        rekeyed()
+        cueRoute = { Answer(503, "<html>") }
+        desk.faceCheck()
+        assertNull(desk.cue)
+        assertEquals(SignupDesk.CUE_LOST, desk.trouble)
+        cueRoute = { Answer(429, """{"code": "rate_limited"}""") }
+        desk.faceCheck()
+        assertNull(desk.cue)
+        assertEquals(Signup.refusal("rate_limited").sentence, desk.trouble)
+        assertTrue(sent(Signup.REKEY_FACE).isEmpty())
+    }
+
+    @Test
+    fun rk5_theCueRunsOutTheCameraClosesAndNothingIsSent() {
+        rekeyed()
+        desk.faceCheck()
+        assertNotNull(desk.cue)
+        later(101)
+        assertNull(desk.cue)
+        assertEquals(SignupDesk.CUE_RAN_OUT, desk.trouble)
+        desk.face(straight, turned)
+        assertTrue("photos for a cue that ran out go nowhere", sent(Signup.REKEY_FACE).isEmpty())
+    }
+
+    @Test
+    fun rk8_aLostFaceAnswerSendsTheSamePhotosAgainOnlyWhileTheCueLives() {
+        rekeyed()
+        faceRoute = { Answer(502, "<html>") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertTrue(desk.photosWaiting)
+        assertEquals(SignupDesk.FACE_LOST, desk.trouble)
+        faceRoute = { Answer(200, message("signup_id" to signupId, "state" to "face_matched", "repeated" to "true")) }
+        desk.sendFace()
+        val two = sent(Signup.REKEY_FACE).map { it.json }
+        assertEquals(2, two.size)
+        assertEquals("the same check: counted once", two[0].getString("request_id"), two[1].getString("request_id"))
+        assertEquals(two[0].getString("cue_photo"), two[1].getString("cue_photo"))
+        assertEquals(SignupState.FACE_MATCHED, desk.record?.state)
+        assertFalse(desk.photosWaiting)
+        // After the cue's end the waiting photos go.
+        statusState = "face_needed"
+        desk.startOver()
+        rekeyed()
+        faceRoute = { Answer(502, "<html>") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertTrue(desk.photosWaiting)
+        later(101)
+        assertFalse(desk.photosWaiting)
+        assertEquals(SignupDesk.CUE_RAN_OUT, desk.trouble)
+        val before = sent(Signup.REKEY_FACE).size
+        desk.sendFace()
+        assertEquals(before, sent(Signup.REKEY_FACE).size)
+    }
+
+    @Test
+    fun rk11_tooManyChecksTodayHidesTheFaceCheckUntilTheNextDay() {
+        var day = java.time.LocalDate.of(2026, 12, 6)
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() }, today = { day })
+        rekeyed()
+        faceRoute = { Answer(429, """{"code": "rekey_tries_exceeded"}""") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertEquals(Signup.rekeyRefusal("rekey_tries_exceeded").sentence, desk.trouble)
+        assertTrue(desk.faceLocked)
+        desk.faceCheck()
+        assertEquals("no new cue today", 1, sent(Signup.REKEY_CUE).size)
+        day = day.plusDays(1)
+        assertFalse(desk.faceLocked)
+        desk.faceCheck()
+        assertEquals(2, sent(Signup.REKEY_CUE).size)
+    }
+
+    @Test
+    fun rk12_theAppClosedWithTheCameraOpenKeepsTheRequestNotThePhotos() {
+        rekeyed()
+        desk.faceCheck()
+        assertNotNull(desk.cue)
+        // The app's process ends: a new desk reads only the kept record.
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        assertNull(desk.cue)
+        assertEquals(SignupState.FACE_NEEDED, desk.record?.state)
+        desk.poll(keys)
+        assertNull("asked once, then the person acts", desk.pollMs)
+        desk.faceCheck()
+        assertNotNull(desk.cue)
+        assertEquals(2, sent(Signup.REKEY_CUE).size)
+    }
+
+    @Test
+    fun rk13_theAppClosedAfterThePhotosWentLearnsTheMatchFromStatus() {
+        rekeyed()
+        desk.faceCheck()
+        desk = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { it() })
+        statusState = "face_matched"
+        desk.poll(keys)
+        assertEquals(SignupState.FACE_MATCHED, desk.record?.state)
+        assertEquals(Signup.POLL_MS, desk.pollMs)
+    }
+
+    @Test
+    fun rk18_aLostInvitationAnswerComesOnceMore() {
+        rekeyed()
+        statusState = "approved"
+        handLink = true
+        server.route = { if (it.path == "/api/method/${Signup.STATUS}") Answer(502, "<html>Bad gateway</html>") else erp(it) }
+        desk.poll(keys)
+        assertEquals(SignupDesk.CANNOT_CHECK, desk.trouble)
+        server.route = ::erp
+        desk.poll(keys)
+        assertTrue(desk.hasKey)
+    }
+
+    @Test
+    fun rk19_anExpiredReKeyAsksAgainOnTheReKeysForm() {
+        rekeyed()
+        statusState = "expired"
+        desk.poll(keys)
+        assertTrue(desk.record!!.state.closed)
+        desk.startOver()
+        assertNotNull(desk.rekeyForm)
+        assertFalse(desk.form)
+        assertNull(desk.record)
+    }
+
+    @Test
+    fun rk20_aCancelledKeyKeepsTheReKeysInvitation() {
+        rekeyed()
+        statusState = "approved"
+        handLink = true
+        keys.cancelMaking = true
+        desk.poll(keys)
+        assertTrue(desk.enrolling)
+        assertEquals(SignupDesk.NOT_MADE, desk.trouble)
+        keys.cancelMaking = false
+        desk.makeAgain(keys)
+        assertTrue(desk.hasKey)
+    }
+
+    @Test
+    fun rk21_aFaceThatNeverMatchesNamesHrAfterTheSecondTry() {
+        rekeyed()
+        faceRoute = { Answer(403, """{"code": "face_not_matched"}""") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertEquals(Signup.FACE_NOT_MATCHED, desk.trouble)
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertEquals("${Signup.FACE_NOT_MATCHED} ${Signup.NEVER_MATCHES}", desk.trouble)
+        assertEquals("a new cue each time", 2, sent(Signup.REKEY_CUE).size)
+    }
+
+    @Test
+    fun rk24_aWipeDropsTheFormTheCueAndThePhotosAtOnce() {
+        rekeyed()
+        desk.faceCheck()
+        assertNotNull(desk.cue)
+        account.onWipe!!.invoke() // sign-out, another person
+        assertNull("the camera closes", desk.cue)
+        faceRoute = { Answer(502, "<html>") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertTrue(desk.photosWaiting)
+        account.onWipe!!.invoke()
+        assertFalse(desk.photosWaiting)
+        val before = sent(Signup.REKEY_FACE).size
+        desk.sendFace()
+        assertEquals("nothing left to send", before, sent(Signup.REKEY_FACE).size)
+        desk.rekeyForm = com.example.erp.core.Welcome.ReKey(RekeyReason.LOST_KEY)
+        account.onWipe!!.invoke()
+        assertNull(desk.rekeyForm)
     }
 }

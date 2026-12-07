@@ -192,6 +192,12 @@ private companion.
 | L4 | Sending a file by link on our own page; a link sent to the wrong person; a recipient who cannot open it (P182; owner, 4 Dec) | sender, admin, owner | every file sent; on a wrong send or a complaint | partly (server built, not yet on test; no screens yet) | [file links](file-links.md) | yes |
 | L5 | ERP attachments in Drive and links in ERP mail: switching on, listing record types, a file that does not open (P17, P20; owner, 4 Dec) | admin | at switch-on; a new record type; a reported file or mail | partly (server built, not yet on test) | [ERP attachments and mail links](erp-attachments-and-mail-links.md) | yes |
 
+### M. Office phone system (P167)
+
+| # | Procedure | Who | When | Status | SOP | Private |
+|---|---|---|---|---|---|---|
+| M1 | Install the phone system on its own VM, sign-in, the backup-door password, adding and removing people (P167) | operator, owner, admin | install, joiner, leaver | partly (trial) | [office phone system](office-phone-system.md) | yes |
+
 ### Gaps to settle (no procedure yet, or only a draft)
 
 Lost or stolen phone (B4); attendance corrections and

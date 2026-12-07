@@ -134,6 +134,13 @@
 | [cups-filters](https://github.com/OpenPrinting/cups-filters) | GPL-2.0-or-later, some files GPL-2.0-only and others (Debian copyright file of 1.28.17-6+deb13u1, read 2 December 2026) | thinclient, P166 | — | thin clients (P166): turns the browser's PDF into what a driverless printer accepts |
 | [BlueZ](https://github.com/bluez/bluez) | GPL-2.0-or-later, some parts LGPL-2.1-or-later (Debian copyright file of 5.82-1.1, read 2 December 2026) | thinclient, P166 | — | thin clients (P166): Bluetooth for Chromium's phone sign-in (QR code and nearness); to be measured on the trial PC |
 | [QEMU](https://gitlab.com/qemu-project/qemu) | GPL-2.0-only (to verify) | thinclient, P166 | — | thin clients (P166): the virtual machine that tries each image on the test VM before a PC gets it (testing only, not shipped) |
+| [FusionPBX](https://github.com/fusionpbx/fusionpbx) | MPL-1.1 | pbx (P167 trial) | daily watch: `fusionpbx` | office phone system's admin screen, on trial on its own VM (P167): pinned 5.6 branch commit, sign-in through authentik being tried; installed by its official installer (fusionpbx/fusionpbx-install.sh, pinned commit, run not copied) |
+| [FreeSWITCH](https://github.com/signalwire/freeswitch) | MPL-1.1 | pbx (P167 trial) | daily watch: `freeswitch` | the office phone system's telephone engine under FusionPBX (P167 trial), 1.11.4 built from source |
+| [sofia-sip](https://github.com/freeswitch/sofia-sip) | LGPL-2.1 | pbx (P167 trial) | daily watch: `sofia-sip` | FreeSWITCH's SIP library (P167 trial), pinned commit after 1.13.19 |
+| [spandsp](https://github.com/freeswitch/spandsp) | LGPL-2.1 | pbx (P167 trial) | — | FreeSWITCH's fax and tone library (P167 trial), pinned commit |
+| [libks](https://github.com/signalwire/libks) | MIT | pbx (P167 trial) | — | FreeSWITCH's support library (P167 trial), pinned commit |
+| [Asterisk](https://github.com/asterisk/asterisk) | GPL-2.0 | P167 | — | alternative on record for the office phone system (P167, decision log 2 December 2026); not installed |
+| [FusionPBX OpenID Connect app](https://github.com/fusionpbx/fusionpbx-app-open_id) | MPL-1.1 | pbx (P167 trial) | — | sign-in to the phone system's admin page through authentik, with its generic plugin (P167 trial); pinned commit, no licence file (MPL 1.1 file headers) |
 
 ## Used before
 

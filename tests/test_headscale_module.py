@@ -144,7 +144,8 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(compose["ports"][0].startswith("${SETTINGS_BIND:?"))
         self.assertTrue(all(v.endswith(":ro") for v in compose["volumes"]))
         conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
-        self.assertIn(r"^/thinclient/settings/(settings\.json|settings\.json\.sig)$", conf)
+        # The signed file, its signature and the start-screen logo the file names (7 December 2026); nothing else.
+        self.assertIn(r"^/thinclient/settings/(settings\.json|settings\.json\.sig|logo\.svg|logo\.png)$", conf)
         self.assertIn("autoindex off;", conf)
         self.assertRegex(conf, r"location / \{\s*return 404;")
         self.assertIn("limit_except GET HEAD { deny all; }", conf)

@@ -14,6 +14,7 @@ exported as a keyring and base64-encoded, is the image's settings.keyring_b64. N
 never put a network key, a password or a token in a profile. Written with AI assistance (Claude).
 """
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -25,9 +26,32 @@ from pathlib import Path
 import thinclient
 
 
-def make(profile, serial):
+def make(profile, serial, logo=None):
+    """The settings to sign. logo: the logo's bytes and its published name (logo.svg or logo.png), or None."""
     s = thinclient.check_profile(profile)
-    return thinclient.settings_file(s, serial)
+    out = thinclient.settings_file(s, serial)
+    if logo is not None:
+        blob, name = logo
+        out['start_screen'] = dict(out.get('start_screen') or thinclient.tcsettings.DEFAULTS['start_screen'],
+                                   logo=name, logo_sha256=hashlib.sha256(blob).hexdigest())
+        out = thinclient.tcsettings.check(out)
+    return out
+
+
+def read_logo(profile, profile_path):
+    """The profile's start_screen.logo_file (relative to the profile), checked: an SVG or PNG of at most 2 MB."""
+    rel = (profile.get('start_screen') or {}).get('logo_file') or ''
+    if not rel:
+        return None
+    path = (Path(profile_path).parent / rel).resolve()
+    blob = path.read_bytes()
+    if len(blob) > thinclient.tcsettings.LOGO_MAX_BYTES:
+        raise ValueError('start_screen.logo_file: larger than 2 MB')
+    if path.suffix.lower() == '.png' and blob.startswith(b'\x89PNG\r\n\x1a\n'):
+        return blob, 'logo.png'
+    if path.suffix.lower() == '.svg' and b'<svg' in blob[:4096]:
+        return blob, 'logo.svg'
+    raise ValueError('start_screen.logo_file: an .svg or .png file')
 
 
 def sign(settings, key_id, out, gnupghome=None):
@@ -58,11 +82,23 @@ def main(argv=None):
     ap.add_argument('--serial', type=int, default=None)
     a = ap.parse_args(argv)
     try:
-        settings = make(json.loads(Path(a.profile).read_text(encoding='utf-8')),
-                        a.serial if a.serial is not None else int(time.time()))
-    except (thinclient.ProfileError, thinclient.tcsettings.SettingsError, ValueError) as exc:
+        profile = json.loads(Path(a.profile).read_text(encoding='utf-8'))
+        logo = read_logo(profile, a.profile)
+        settings = make(profile, a.serial if a.serial is not None else int(time.time()), logo)
+    except (thinclient.ProfileError, thinclient.tcsettings.SettingsError, ValueError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
+    out = Path(a.out)
+    out.mkdir(parents=True, exist_ok=True)
+    if logo is not None:
+        # The logo first: a thin client that reads the new settings finds the logo they name already there.
+        blob, name = logo
+        fd, tmp = tempfile.mkstemp(dir=out, prefix='.logo-')
+        with os.fdopen(fd, 'wb') as handle:
+            handle.write(blob)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, out / name)
+        print(f'logo published as {name}')
     path = sign(settings, a.key, a.out, a.gnupghome)
     # Never print the settings themselves (addresses are private): the serial and the file names only.
     print(f"signed settings serial {settings['serial']}: {path} and {path.name}.sig")

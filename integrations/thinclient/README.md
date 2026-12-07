@@ -75,6 +75,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
 | `profile.example.json` | Example profile, reserved names and addresses only. |
 | `templates/` | The browser launcher and the grub menus of the stick and the desktop option. |
+| `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -118,7 +119,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `silent_printing` | `false` | `true` prints straight to the default printer without the print dialog (`--kiosk-printing`). |
 | `bluetooth` | `true` | Installs and enables BlueZ for phone sign-in (QR code). |
 | `stick` | `false` | `true` when the image is made into a USB stick (`build_stick.sh`): the start-up image then also holds the drivers for USB disks, SATA, NVMe and the stick's file systems. Without it the start-up image has network drivers only and a stick is seen as a USB device but never as a disk. |
-| `wifi` | `false` | `true` (the USB stick, see below) keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds: the Wi-Fi password is typed there, kept in memory only and never written to the stick. A PC with a cable never sees it. |
+| `wifi` | `true` | Keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds: the Wi-Fi password is typed there, kept in memory only and never written to the stick. A PC with a cable never sees it. On by default since 7 December 2026 (owner): a stick built without it showed a blank screen on a PC without a cable. `false` leaves it out (a smaller image for cabled PCs only). |
 | `update_url` | `""` = no updates | The stick's update address: a plain `https://` folder holding `latest.json`, `latest.json.sig` and one folder per version (`stick_manifest.py` writes the list). Needs `update_keyring_b64`. A stick looks every six hours, fetches into the idle slot and starts the new system as a trial at the next restart. |
 | `update_max_kbps` | `512` | 0 to 1000000: how fast a stick fetches an update, in kilobytes a second (`0`: no limit), so a branch's internet line is not taken. |
 | `update_keyring_b64` | `""` | Base64 of the public gpg keyring that signs `latest.json` (a public key, not a secret). A stick installs an update only when the list of files carries a signature this keyring accepts and every file matches its listed SHA-256. |
@@ -142,6 +143,9 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `settings_interval_minutes` | `5` | 1 to 60: how often a running thin client fetches the settings file again (in the file). |
 | `support.consent_timeout_seconds` | `30` | 10 to 120: a support request the person has not answered by then is refused (in the file). |
 | `support.max_session_minutes` | `60` | 5 to 480: a support session ends by itself after this (in the file). |
+| `start_screen.logo_file` | `""` = the built-in logo | The first screen at every start shows a logo coming together from small square tiles, then the Desk (owner, 7 December 2026). The logo is **not in the image**: this is a path on the signing computer (relative to the profile) to an `.svg` or `.png` of at most 2 MB. `sign_settings.py` publishes it next to `settings.json` as `logo.svg` or `logo.png` and signs its SHA-256 into the file, so a new logo needs no new image. A logo that does not match is refused and the last good one (or the built-in Unformat logo) shows. Keep a client's logo in the private profile, never here. |
+| `start_screen.grid` | `12` | 4 to 24: tiles per side (in the file). |
+| `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 
 ## The USB stick (P166, decided 6 December 2026)
@@ -187,7 +191,14 @@ switch** (owner: "i decided against switchable"). They are off until the profile
 - **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
   system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
   FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
-  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
+  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. **A Linux PC**
+  (owner, 7 December 2026): the bundle also carries `linux/install-thinclient.sh` and `linux/uninstall-thinclient.sh`
+  (run as root from the bundle folder; `--dry-run` shows every step and changes nothing). They mirror the Windows
+  scripts (the SHA256SUMS check and `--sums-sha256`, the staged record `/var/lib/thinclient/install.json`, the undo on
+  failure, the entry first with `efibootmgr`, a boot-time service that keeps it first) with one difference: `TC_DATA`
+  (ext4) is made **only in unallocated space**; no partition is ever shrunk or moved, so the person frees space first
+  (GParted from a live stick). The menu's second entry starts the PC's own Linux. A PC running Debian itself is
+  refused (its `EFI/debian/grub.cfg` is where our menu goes). Steps: the SOP, "A Linux PC". A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
   retired or lost (the admin desk, P196, or by hand).
 - **The tag comes from the key**, never from the PC: the control server's policy decides what a `tag:thinclient`

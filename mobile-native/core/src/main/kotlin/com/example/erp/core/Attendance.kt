@@ -93,6 +93,17 @@ import java.util.Locale
  * | O36 | check-out                                | as before: no photo, no signature, no step (API.md `self_check_out`)  |
  * | O37 | a lost answer, then Try again            | exactly the signed request again: no new step, no new fingerprint     |
  *
+ * A day of approved work from home (P174; round 8, `check_in_sites[].work_from_home_today`, API.md `self_check_in`):
+ * | O38 | the place on such a day                  | "Work from home today (approved)." instead of inside or outside; no   |
+ * |     |                                          | fence warning, never blocked by the fence; a made-up or inexact place |
+ * |     |                                          | is still said as such (`mock_location`, `location_inaccurate`)        |
+ * | O39 | no location on such a day                | never offered, a Poor GPS site too: "Turn on location to check in."   |
+ * |     |                                          | (`location_needed`)                                                   |
+ * | O40 | the selfie on such a day                 | always, checked against one's own face with the live check; the page |
+ * |     |                                          | says "Work from home: a selfie with your own face check is needed."   |
+ * | O41 | `wfh_not_for_supervisors`                | "Work from home is not for supervisors. Check in at your site."       |
+ * | O42 | the answer's `work_from_home` true       | the result line says "Work from home."                                |
+ *
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
  * K1-K16), and a phone past `days_without_sync_stop` marks nobody. Absent stays as before (MD, 1 Dec). The site's
@@ -171,7 +182,12 @@ data class CheckInSite(
     val noLocationAllowed: Boolean = false,
     /** O25 (ead47fb): a check-in without a location here takes the selfie with the live face check of oneself. */
     val noLocationFaceRequired: Boolean = false,
-)
+    /** O38-O40 (P174): today is an approved day of work from home: no fence, a location and the own-face selfie. */
+    val workFromHomeToday: Boolean = false,
+) {
+    /** O24, O39: whether a check-in or check-out may go without a location now: a Poor GPS site, not on a work-from-home day. */
+    val withoutLocation: Boolean get() = noLocationAllowed && !workFromHomeToday
+}
 
 data class SiteAsset(val name: String, val label: String)
 
@@ -491,7 +507,7 @@ sealed interface PlaceRead {
     data class Missing(val why: NoPlace) : PlaceRead
 }
 
-enum class PlaceKind { INSIDE, OUTSIDE, INEXACT, NO_FENCE, MISSING, MADE_UP }
+enum class PlaceKind { INSIDE, OUTSIDE, INEXACT, NO_FENCE, MISSING, MADE_UP, WORK_FROM_HOME }
 
 /** The place in words, before sending. [metresOutside] only for [PlaceKind.OUTSIDE]. */
 data class PlaceLine(val kind: PlaceKind, val words: String, val metresOutside: Int? = null)
@@ -688,9 +704,10 @@ object Attendance {
     /** `bootstrap` `check_in_sites[]`. */
     fun checkInSites(bootstrap: Map<String, Any?>): List<CheckInSite>? = rows(bootstrap["check_in_sites"])?.map {
         val name = it.text("name") ?: return null
+        val home = it.yes("work_from_home_today")
         CheckInSite(
             name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"),
-            it.yes("no_location_allowed"), it.yes("no_location_face_required"),
+            it.yes("no_location_allowed"), it.yes("no_location_face_required"), home,
         )
     }
 
@@ -813,7 +830,7 @@ object Attendance {
      * The place as the person reads it before sending. "Inside" and "outside" are said only for a site that has a
      * fence, and "not exact enough" only when the site says its limit: the app keeps no limit of its own.
      */
-    fun placeLine(fence: Fence?, siteLabel: String, place: PlaceRead): PlaceLine = when (place) {
+    fun placeLine(fence: Fence?, siteLabel: String, place: PlaceRead, workFromHome: Boolean = false): PlaceLine = when (place) {
         is PlaceRead.Missing -> PlaceLine(PlaceKind.MISSING, place.why.line)
         is PlaceRead.Fix -> {
             val limit = fence?.maximumAccuracyM
@@ -821,6 +838,8 @@ object Attendance {
             when {
                 place.mock -> PlaceLine(PlaceKind.MADE_UP, "Your phone says this location is made up. It is sent with that mark, and the server refuses it.")
                 limit != null && limit > 0 && place.accuracyM > limit -> PlaceLine(PlaceKind.INEXACT, "Location not exact enough (about ${metres(place.accuracyM)} m).")
+                // O38: no fence on an approved day of work from home; the place is still sent and recorded.
+                workFromHome -> PlaceLine(PlaceKind.WORK_FROM_HOME, WORK_FROM_HOME_TODAY)
                 fence?.latitude == null || fence.longitude == null || radius <= 0 ->
                     PlaceLine(PlaceKind.NO_FENCE, "Location found, exact to about ${metres(place.accuracyM)} m.")
                 else -> {
@@ -907,6 +926,8 @@ object Attendance {
         "phone_only", "signature_needed", "signature_invalid", "signature_mismatch", "key_check_unavailable",
         "cue_invalid", "cue_expired", "cue_failed", "cue_needed", "offline_check_in_off",
         "own_face_not_matched", "not_live", "no_clear_face",
+        // P174 (O41): work from home.
+        "wfh_not_for_supervisors",
     )
 
     /**
@@ -1000,6 +1021,8 @@ object Attendance {
         "own_face_not_matched" -> AttendanceRefusal("The selfie does not match your registered face. Nothing was recorded. Take it again in good light; if it happens again, tell HR.", After.BACK)
         "not_live" -> AttendanceRefusal("The server could not see a live face in the selfie. Nothing was recorded. Take it again, facing the camera.", After.BACK)
         "no_clear_face" -> AttendanceRefusal("The selfie shows no clear face. Nothing was recorded. Take it again in good light.", After.BACK)
+        // O41 (P174): a supervisor has no work from home, also one who became a supervisor after it was approved.
+        "wfh_not_for_supervisors" -> AttendanceRefusal("Work from home is not for supervisors. Check in at your site.", After.BACK)
         // "not_allowed" and every other code: the server's own sentence (G1's is "A project manager approves and does
         // not mark attendance or register faces, at any site.").
         else -> AttendanceRefusal(server, After.BACK)
@@ -1193,7 +1216,9 @@ object Attendance {
     fun checkedIn(answer: Map<String, String?>, unapprovedWaiting: Boolean): String {
         val at = time(answer["check_in_time"])?.let { " at ${clock(it)}" }.orEmpty()
         val missing = answer["location_missing"]?.lowercase().let { it == "true" || it == "1" }
-        return "Checked in$at. " + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
+        // O42 (P174): the answer's `work_from_home`.
+        val home = if (answer["work_from_home"]?.lowercase().let { it == "true" || it == "1" }) "Work from home. " else ""
+        return "Checked in$at. $home" + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
     }
 
     /**
@@ -1292,6 +1317,12 @@ object Attendance {
     /** O28 (S1, S2): what a place too old for `location_max_age_minutes` says, here and for `location_old`. */
     const val PLACE_TOO_OLD = "The place is too old. Read the place again."
 
+    /** O38 (P174): the place line on an approved day of work from home. */
+    const val WORK_FROM_HOME_TODAY = "Work from home today (approved)."
+
+    /** O40 (P174): the selfie line on an approved day of work from home. */
+    const val WORK_FROM_HOME_SELFIE = "Work from home: a selfie with your own face check is needed."
+
     /**
      * O28: a place read more than [maxMinutes] before [now] (both on the phone's clock), or in the future, is too old
      * for a capture: it is read again before anything is sent. No place at all is not "old".
@@ -1306,14 +1337,14 @@ object Attendance {
      * O25: a Poor GPS check-in without a location: either flag is enough (API.md: the face check wherever no location
      * is allowed), so one flag the server leaves out never drops the face check (second review of 04187cb).
      */
-    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.noLocationAllowed || site.noLocationFaceRequired)
+    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.withoutLocation || site.noLocationFaceRequired)
 
     /** O25: a check-in takes a selfie: the site's settings, the server's ask, or no location at a Poor GPS site. */
     fun needsSelfie(site: CheckInSite, noLocation: Boolean, asked: Boolean): Boolean =
-        site.selfPhotoRequired || site.ownFaceRequired || asked || poorGpsWithout(site, noLocation)
+        site.selfPhotoRequired || site.ownFaceRequired || site.workFromHomeToday || asked || poorGpsWithout(site, noLocation)
 
-    /** O25: the selfie is checked against one's own registered face with the live check. */
-    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || poorGpsWithout(site, noLocation)
+    /** O25, O40: the selfie is checked against one's own registered face with the live check. */
+    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || site.workFromHomeToday || poorGpsWithout(site, noLocation)
 
 
     /** The same worker before the mark (second review). */

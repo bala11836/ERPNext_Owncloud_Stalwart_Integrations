@@ -92,6 +92,9 @@ class AccountTest {
         /** Holds the answer to one function until opened, to play a call that is still on its way. */
         @Volatile var gate: Pair<String, java.util.concurrent.CountDownLatch>? = null
 
+        /** How many calls waited at [gate]: a test proves its call was really held. */
+        val gateWaits = java.util.concurrent.atomic.AtomicInteger()
+
         /** False: the server hands out tokens and then accepts none of them (an account switched off). */
         @Volatile var acceptsWhatItIssues = true
 
@@ -146,7 +149,7 @@ class AccountTest {
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             // A held call was accepted when it arrived; it is answered when the gate opens.
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
-            gate?.let { (held, latch) -> if (method == held) latch.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+            gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
@@ -1293,6 +1296,130 @@ class AccountTest {
         account.signOut(null)()
         assertEquals(1, server.revoked)
         assertFalse(account.waiting)
+    }
+
+    private fun copiesRaw(): Map<String, *> = app.getSharedPreferences(Safe.COPIES, Context.MODE_PRIVATE).all
+
+    /** b34 (OC7, second review of ff253f9a): a screen's read answered after the server refused the account writes no copy. */
+    @Test
+    fun oc7_aReadAnsweredAfterTheServerRefusedTheAccountKeepsNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
+        // The refusal comes while the screen's read is on its way; the read's own answer comes after it.
+        val late = com.example.erp.core.Transport { _, _, _ ->
+            server.bootstrapStatus = 403
+            account.start()
+            Reply.Answer(200, fields = mapOf("ok" to "true"))
+        }
+        kotlinx.coroutines.runBlocking { OfflineReads.read({ _: Reply -> true }) { copies.around(late).call(com.example.erp.core.Tasks.MINE, emptyMap(), callId) } }
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyMap<String, Any>(), copiesRaw())
+    }
+
+    /**
+     * b34 (OC7, re-check of 4e26dd2c): one screen's read spans the refusal: a call before it and one after it (the
+     * sign-in's number moved between them). Neither is kept, and the next unlock does not show the kept start.
+     */
+    @Test
+    fun oc7_aReadSpanningTheRefusalKeepsNothingAndTheNextUnlockAsksTheServer() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
+        val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
+        kotlinx.coroutines.runBlocking {
+            OfflineReads.read({ _: Reply -> true }) {
+                val reader = copies.around(answer)
+                reader.call(com.example.erp.core.Tasks.MINE, emptyMap(), callId)
+                server.bootstrapStatus = 403
+                account.start()
+                reader.call(com.example.erp.core.Tasks.BOARD, emptyMap(), callId)
+            }
+        }
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyMap<String, Any>(), copiesRaw())
+        Session.lock()
+        open(account)
+        assertFalse("the kept start is not shown after the refusal", account.door is Door.In)
+    }
+
+    /** A's start answer that comes after A signed out and B signed in: held at the server until B is in. */
+    private fun lateStartOfA(server: Pretend, account: Account, then: () -> Unit) {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val before = server.gateWaits.get()
+        server.gate = SignIn.BOOTSTRAP to gate
+        val late = thread { account.start() }
+        val until = System.currentTimeMillis() + 5_000
+        while (server.gateWaits.get() == before && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertEquals("A's start waits at the server", before + 1, server.gateWaits.get())
+        account.signOut(null)
+        server.gate = null
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", person(account.door))
+        then()
+        gate.countDown()
+        late.join(5_000)
+        assertFalse("A's start has ended", late.isAlive)
+        assertEquals("only A's start was held", before + 1, server.gateWaits.get())
+    }
+
+    /** Re-check of 5faf1f44: a refusal that answers A's start late never changes B's door. */
+    @Test
+    fun aLateRefusalOfAnEarlierSignInChangesNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        lateStartOfA(server, account) { server.bootstrapStatus = 403 }
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("b@example.com", account.user)
+    }
+
+    /** Re-check of 5faf1f44: A's start answer that comes late is never used for B (no wipe of B, no door of A). */
+    @Test
+    fun aLateStartAnswerOfAnEarlierSignInIsNotUsed() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val faces = com.example.erp.face.FaceFiles.dir(app)
+        lateStartOfA(server, account) {
+            server.user = "a@example.com"
+            // Put after B's own start: only something done for A's late answer could take it.
+            faces.mkdirs()
+            java.io.File(faces, "kept").writeText("x")
+        }
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("b@example.com", account.user)
+        assertTrue("B's sign-in stays", account.signedIn)
+        // Nothing follows from the dropped answer (alerts, crash reports, the face files' decision).
+        assertTrue("the face files were not decided again", java.io.File(faces, "kept").exists())
+    }
+
+    /** Re-check of 5faf1f44 (rule 7): an account refusal takes what was granted and the workers' faces at once. */
+    @Test
+    fun aRefusedAccountKeepsNoGrantsAndNoFaces() = Pretend().use { server ->
+        server.boot = serverBoot("sup@example.com", hr = false, sites = "[]").dropLast(1) + """, "granted": [{"module": "number_receiver", "state": "testing"}]}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        java.io.File(held, "faces.sealed").writeText("x")
+        server.boot = null
+        server.bootstrapStatus = 403
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+        assertFalse("the downloaded faces are gone", held.exists())
+    }
+
+    /** b34 (OC7, second review of ff253f9a): the server ends the sign-in while a copy is being written: none is left. */
+    @Test
+    fun oc7_aCopyBeingWrittenWhenTheSignInEndsIsNotLeft() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var asked = 0
+        var ending: Thread? = null
+        // The second question (the write's own check of the sign-in) is where the ending comes, on another thread.
+        val copies = KeptCopies(app, { account.user }, {
+            account.signInNumber.also { if (++asked == 2) ending = thread { serverEndsIt(server, account) }.also { it.join(2_000) } }
+        }, { account.signedIn }, { false }, { wall })
+        val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
+        kotlinx.coroutines.runBlocking { OfflineReads.read({ _: Reply -> true }) { copies.around(answer).call(com.example.erp.core.Tasks.MINE, emptyMap(), callId) } }
+        ending!!.join()
+        assertTrue(account.door is Door.Out)
+        assertEquals(emptyMap<String, Any>(), copiesRaw())
     }
 
     @Test

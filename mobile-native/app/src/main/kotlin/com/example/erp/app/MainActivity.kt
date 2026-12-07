@@ -68,22 +68,26 @@ class MainActivity : FragmentActivity() {
     /** Who is signed in, for the whole app: a sign-in in the browser outlives this screen. */
     private val account by lazy { Account.of(this) }
 
+    /** b34: the screens' reads, with the copies kept for reading offline (core OfflineCopies; only inside OfflineReads.read). */
+    private val copies by lazy { KeptCopies.of(this, account) }
+    private val keptReader by lazy { copies.around(account.reader) }
+
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(account.reader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart) }
+    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
-    private val serverInbox by lazy { ServerInbox(account.reader, account.transport, account.tracer) }
+    private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }
 
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
-    private val serverHr by lazy { ServerHr(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
+    private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
     /** The kill switch (P183) through the signed-in connection; offered only while someone is signed in. */
-    private val serverSessions by lazy { ServerSessions(account.reader, account.transport, account.tracer) }
+    private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
-    private val serverCockpit by lazy { ServerCockpit(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
+    private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
-    private val serverTasks by lazy { ServerTasks(account.reader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
+    private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
 
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
@@ -174,6 +178,8 @@ class MainActivity : FragmentActivity() {
     private val onAccount: () -> Unit = {
         runOnUiThread {
             door = account.door
+            // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
+            PhoneBeat.of(this).follow(door)
             traces = tracer.all()
             if (!asking) readLock()
             alerts = alerts.copy(registered = registered())
@@ -418,6 +424,7 @@ class MainActivity : FragmentActivity() {
         // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
         if (Session.isOpen) sendWaiting()
+        PhoneBeat.of(this).run()
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }
@@ -516,6 +523,8 @@ class MainActivity : FragmentActivity() {
                         sessions = if (now is Door.In) serverSessions else null,
                         // P183: `tablet_allow` is the admin's; the start answer has no flag of its own for it, so the admin fact decides (the server refuses anyone else).
                         sessionsAdmin = (now as? Door.In)?.facts?.manager == true,
+                        // AD0: the admin and a project manager decide sign-ups (R16); the server decides each item.
+                        accessRequests = if (Access.accessRequests((now as? Door.In)?.facts)) serverInbox.signups else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),

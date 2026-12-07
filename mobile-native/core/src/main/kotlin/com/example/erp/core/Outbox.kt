@@ -46,7 +46,7 @@ package com.example.erp.core
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
  * |      | (`add`, `act` but confirm and reopen),   | `clock_offset_s` (the last start answer's); limit `late_save_max_days`|
- * |      | `self_correct`                           | (B66), shown as "Send by ..."; nothing kept without a server time     |
+ * |      | `self_correct`                           | (B68), shown as "Send by ..."; nothing kept without a server time     |
  * | L2   | its refusals                             | `too_old_to_save`, `time_invalid`, `time_future`, `clock_invalid`,    |
  * |      |                                          | `online_only`: each its own sentence, told and cleared                |
  *

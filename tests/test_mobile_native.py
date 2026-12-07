@@ -141,8 +141,10 @@ class MobileNativeTests(unittest.TestCase):
         tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
+        self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
@@ -152,10 +154,10 @@ class MobileNativeTests(unittest.TestCase):
         test_tools = re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', tool_block, re.M)
         self.assertEqual(test_tools, ['MAIL', 'DELEGATION', 'WELCOME', 'SETTINGS'])
         self.assertIn('(it != Tool.HR || state.testBuild || state.hr != null)', frame)
-        # More's three groups; the "Test builds only" group holds nothing a real build shows.
-        self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
+        # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
+        self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -175,11 +177,13 @@ class MobileNativeTests(unittest.TestCase):
         # Verify my number (P184): only with the server's part, never a stand-in; the app never sends the SMS itself.
         self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it != Tool.NUMBER || state.numberCheck != null)', frame)
+        # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
+        self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
         self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8'))
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -543,6 +547,40 @@ class MobileNativeTests(unittest.TestCase):
         # The settings in use start as the defaults and are only ever a value the rules built.
         self.assertIn('var now: AppSettings = AppSettings.DEFAULTS', (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8'))
 
+    def test_offline_copies_are_sealed_in_the_safe_and_never_hold_pay(self):
+        kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
+        # b34: every copy goes through the safe (sealed with the data key), in its own file, never in plain storage.
+        self.assertIn('Safe(context, Safe.COPIES)', kept)
+        self.assertIn('safe.put(mapOf(name to text, INDEX to', kept)
+        # One lock for every write and every wipe of the copies (second review of ff253f9a), and a refused account
+        # moves the sign-in's number first, so a read still on its way writes nothing after the wipe.
+        self.assertIn('private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {', kept)
+        self.assertIn('fun wipe(context: Context) = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }', kept)
+        self.assertNotRegex(kept, r'getSharedPreferences|putString|FileOutputStream|File\(')
+        # Wiped with the safe (sign-out, another person, the key's erase) and at every ending of a sign-in.
+        safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
+        self.assertIn('synchronized(KeptCopies.LOCK) { clear(context, COPIES) }', safe.split('fun wipe(')[1].split('\n        }')[0])
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        refused = account.split('Outcome.NOT_ALLOWED -> {')[1].split('\n            }')[0]
+        self.assertLess(refused.index('generation++'), refused.index('show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence'))
+        self.assertLess(refused.index('safe.remove(START)'), refused.index('KeptCopies.wipe(app)'))
+        self.assertLess(refused.index('show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence'), refused.index('KeptCopies.wipe(app)'))
+        self.assertIn('if (!allowed() || signIn() != made || !Session.isOpen) return@synchronized', kept)
+        self.assertIn('KeptCopies.wipe(app)', account.split('private fun ended(')[1].split('\n    }')[0])
+        self.assertIn('KeptCopies.wipe(app)', account.split('private fun wipe()')[1].split('\n    }')[0])
+        # Never payslips or pay, photos, faces, request states, sign-ups or number checks: a fixed list without them,
+        # and a Salary Slip refused by name whatever the call.
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/OfflineCopies.kt').read_text(encoding='utf-8')
+        listed = rules.split('val KEPT: Set<String> = setOf(')[1].split('\n    )')[0]
+        for never in ('HrRead.LIST', 'HrRead.PAY', 'Requests.', 'Face', 'Signup', 'NumberCheck', 'OtherApprovals', 'Presence'):
+            self.assertNotIn(never, listed)
+        self.assertIn('"Salary Slip"', rules)
+        # Payslips and pay are read outside any offline read, so nothing of them is ever kept or shown from a copy.
+        hr = (KOTLIN / 'ServerHr.kt').read_text(encoding='utf-8')
+        self.assertIn('withContext(Dispatchers.IO) { server.slips(me) }', hr)
+        self.assertIn('withContext(Dispatchers.IO) { server.pay() }', hr)
+        self.assertEqual(hr.count('OfflineReads.read('), 1)
+
     def test_the_safe_stores_nothing_in_the_clear_and_goes_with_the_key(self):
         safe = (KOTLIN / 'Safe.kt').read_text(encoding='utf-8')
         # Every write is sealed with the data key first, and a locked app writes nothing.
@@ -819,7 +857,7 @@ class MobileNativeTests(unittest.TestCase):
         # Nothing is sent before the fingerprint matched; the question says what is signed.
         # A PM's check-out confirmed by HR says "check-out" in the question (Q5, #218 c27242c1).
         ask = 'sign(Approvals.question(verdict, entry, sites, words, item.hr?.checkoutOnly == true))'
-        self.assertLess(decide.index('if (busy || !Approvals.decidable(entry)) return'), decide.index(ask))
+        self.assertLess(decide.index('if (busy || asOf != null || !Approvals.decidable(entry)) return'), decide.index(ask))
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
@@ -894,7 +932,10 @@ class MobileNativeTests(unittest.TestCase):
         # A failed re-read keeps the list on screen.
         self.assertIn('val kept = items == null && list != null', inbox)
         # The reconciling of alerts is on the whole `waiting` reading only, its marks asked before the reading.
-        self.assertLess(inbox.index('val known = withContext(Dispatchers.IO) { alertMarks() }'), inbox.index('server.list().also'))
+        self.assertLess(inbox.index('val known = withContext(Dispatchers.IO) { alertMarks() }'), inbox.index('{ server.list() }'))
+        # Never on a kept copy (b34): its alerts and the bar's number come from a reading now only.
+        self.assertIn('if (items != null && copied == null) withContext(Dispatchers.IO) { noLongerWaiting(', inbox)
+        self.assertIn('count.answer(ticket, items?.takeIf { !failed && copied == null })', inbox)
 
     def test_the_other_approvals_decide_only_after_the_fingerprint_once_per_request(self):
         # P118: payments, purchases, leave, petty cash, store (core OtherApprovals, app ServerApprovals).

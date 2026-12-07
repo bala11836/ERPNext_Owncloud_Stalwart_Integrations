@@ -73,7 +73,7 @@ enum class StatusKind(val mark: String, val word: String) {
 }
 
 @Composable
-private fun StatusKind.color(): Color = when (this) {
+internal fun StatusKind.color(): Color = when (this) {
     StatusKind.OK -> Look.Ok
     StatusKind.WARN, StatusKind.WAIT -> Look.Warn
     StatusKind.BAD -> Look.Bad
@@ -264,7 +264,7 @@ fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: ()
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
     }
 }
 
@@ -503,9 +503,14 @@ fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>)
     }
 }
 
-/** A row of a [GroupCard]: the icon tile, the title, one short line and a chevron; 60 dp or more, taller with large text. */
+/**
+ * A row of a [GroupCard]: the icon tile, the title, one short line and a chevron; 60 dp or more, taller with large text.
+ * [count]: how many wait there, in words (AD0: "3 waiting", never a bare number), before the chevron; from a font size
+ * of 1.5 under the line, so the title is never squeezed.
+ */
 @Composable
-fun GroupRow(icon: Int, title: String, text: String, onClick: () -> Unit) {
+fun GroupRow(icon: Int, title: String, text: String, count: String? = null, onClick: () -> Unit) {
+    val countBelow = LocalDensity.current.fontScale >= 1.5f
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -514,7 +519,9 @@ fun GroupRow(icon: Int, title: String, text: String, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (count != null && countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         }
+        if (count != null && !countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = Look.Muted)
     }
 }

@@ -111,7 +111,8 @@ class ServerAttendance(
             site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
-        if (boot != null) lastSync = android.os.SystemClock.elapsedRealtime()
+        // b34: a start answer from a kept copy is no sync with the server (T26 counts from a real one).
+        if (boot != null && !OfflineReads.fromCopy) lastSync = android.os.SystemClock.elapsedRealtime()
         return TeamFacts(
             boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync,
             // T30 (G1): a project manager at any site marks nobody.
@@ -294,13 +295,19 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
-    LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.own() } }
+    // b34: without a connection the kept copy, read-only (nothing can be recorded from it) with its time.
+    var asOf by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(version) {
+        val kept = OfflineReads.read({ it.online && it.days != null }) { server.own() }
+        asOf = kept.asOf
+        facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+    }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server))
     Box {
         when (val shown = facts) {
             null -> Reading("your attendance")
-            else -> AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings)
+            else -> KeptCopy(asOf, { version++ }, fill = true) { AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings) }
         }
         senses.Camera()
     }
@@ -311,7 +318,12 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, openFaces: (() -> Unit)? = null, records: Boolean = false) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
-    LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
+    var asOf by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(version) {
+        val kept = OfflineReads.read({ it.online }) { server.team() }
+        asOf = kept.asOf
+        facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+    }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ })
     val scope = rememberCoroutineScope()
@@ -337,10 +349,12 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         when (val shown = facts) {
             null -> Reading("your team")
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
-            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
-                val known = serverFaces
-                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
-            }, openFaces = openFaces, records = records)
+            else -> KeptCopy(asOf, { version++ }, fill = true) {
+                TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
+                    val known = serverFaces
+                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
+                }, openFaces = openFaces, records = records)
+            }
         }
         senses.Camera()
     }

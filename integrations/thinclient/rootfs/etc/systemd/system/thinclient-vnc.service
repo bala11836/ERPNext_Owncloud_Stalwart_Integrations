@@ -6,7 +6,6 @@ Wants=thinclient-tailnet.service
 
 [Service]
 User=kiosk
-Environment=XDG_RUNTIME_DIR=/run/user/%U
 ExecCondition=/usr/local/sbin/thinclient-tailnet enabled
 ExecStart=/usr/local/sbin/thinclient-vnc
 Restart=always

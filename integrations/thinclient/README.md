@@ -140,6 +140,9 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `extra_packages` | `[]` | 0 to 20 more Debian packages (for example `fonts-noto-core` for more scripts). Remote-access tools and terminals are refused. |
 | `compression` | `xz` | `xz` (smallest), `zstd` (faster to unpack) or `gzip`. |
 | `drop_module_dirs` | sound; TV, radio and camera drivers (`media/usb`, `media/pci`, `media/dvb-frontends`, `media/tuners`, `media/radio`, `media/test-drivers`); InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB, Bluetooth, ACPI, platform, I2C and video drivers cannot be dropped, nor `media/cec`, `media/rc` and `media/mc` (every real graphics driver needs `cec`). Before dropping, the build reads Debian's module dependency list and stops when a needed driver depends on a dropped module. |
+| `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
+| `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus the last six hex digits of the wired card's address, so each PC keeps its own name. |
+| `tailnet.vnc_port` | `5900` | 1024 to 65535, not 41641 (the node's own port): the support screen's port, on the private-network address only. |
 | `boot.server` | `192.0.2.10` | The boot server's address on the office network (IPv4 recommended: iPXE asks DNS otherwise). |
 | `boot.subnet` | `192.0.2.0/24` | The office network, /8 to /30: dnsmasq's proxy range and nginx's allow list. |
 | `boot.http_path` | `/thinclient` | Where nginx serves the images. |
@@ -169,6 +172,29 @@ in a virtual PC with Secure Boot on. Build the image with `wifi: true` for PCs w
 Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image, so someone with
 the stick in hand can change it; the protection is the passkey on the person's phone and the stick's custody.
 Nothing secret is on the stick: the Wi-Fi password is typed at each start (owner, 6 December 2026).
+
+## The private network and the support screen (P194, owner, 7 December 2026)
+
+Every image carries the private-network client (Tailscale's static build, pinned by version and SHA-256 in
+`thinclient.py`, `TAILSCALE`) and a VNC server (`wayvnc`, Debian's package), **built in for every route, with no
+switch** (owner: "i decided against switchable"). They are off until the profile sets `tailnet.login_server`.
+
+- **Joining:** `thinclient-tailscaled` runs the node; `thinclient-tailnet up` joins it to the control server. A
+  stick joins **once** with a single-use key tagged `tag:thinclient` that `build_stick.sh --authkey-file` puts on
+  the stick's data partition (root-only); the key is removed as soon as it has been used, and the node's state is kept
+  on the data partition, so later starts re-join without a key. So a stick's node is **not ephemeral**: it keeps its
+  name and address across restarts, and the administrator removes it from the control server when the stick is
+  retired or lost (the admin desk, P196, or by hand). Without a data partition (network boot) the state is in memory
+  and the PC does not join without a key: key delivery for network boot is not built yet.
+- **The tag comes from the key**, never from the PC: the control server's policy decides what a `tag:thinclient`
+  node may reach (only the servers' web ports) and who may reach it (only `tag:admin`).
+- **The support screen:** `thinclient-vnc` (as the kiosk user) shows the kiosk's screen with keyboard and mouse.
+  It listens only on the node's private-network address, and a firewall rule (`nft`, table `thinclient_vnc`) drops
+  the port on every interface but `tailscale0`, so the office network cannot reach it even by routing to that
+  address. **There is no VNC password:** the gate is the private network's policy (only administrators' devices reach
+  `tag:thinclient`) plus the address it listens on. A thin client holds no data and no saved sign-in.
+- The DNS of the private network is not taken (`--accept-dns=false`), nor its routes: the browser keeps using the
+  office network for the Desk.
 
 ## Build, try and roll out
 

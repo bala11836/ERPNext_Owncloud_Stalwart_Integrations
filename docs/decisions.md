@@ -4,6 +4,28 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients join the private network and carry a support screen, in every image (P194)
+
+- **Owner (6 and 7 December 2026):** the image joins the private network (Headscale, P29) as a tagged machine, and
+  an administrator can reach a thin client's screen for support; "i decided against switchable": the client and the
+  screen server are in every image, for every route (boot server, USB stick, UEFI), with no switch and no variants.
+- **Decision:**
+  - Tailscale's static build, pinned by version and the publisher's SHA-256, and `wayvnc` (Debian) are in every
+    image. They start only when the profile sets `tailnet.login_server`.
+  - A node joins once with a single-use key tagged `tag:thinclient`, which the stick carries until its first start.
+  - **A stick's node keeps its state** on the stick's data partition, so it is not ephemeral. Why: a stick restarts
+    every day; an ephemeral node would need a new key at every start, and the key would then have to stay on the stick
+    (a reusable key on a stick anyone can copy). With kept state, the key is spent once and removed. The cost: a lost
+    stick's node stays known until an administrator removes it (the leaver/lost-device steps).
+  - VNC listens only on the private-network address, and a firewall rule drops its port on every other interface.
+    **No VNC password:** the gate is the private network's policy (only `tag:admin` reaches `tag:thinclient`). A thin
+    client holds no data and no saved sign-in.
+- **Not built yet:** key delivery for network boot (no data partition; the node keeps its state in memory and needs
+  a key at every start), the admin desk's device list (P196).
+- **Where (SOP, guide):** `integrations/thinclient/README.md` ("The private network and the support screen"),
+  `docs/guides/thin-clients.md`, `docs/sop/thin-client-image.md` (making a stick with a key); tests
+  `tests/test_thinclient_tailnet.py`. AI-assisted by Claude Code.
+
 ### Thin clients: downloads helper, no browser login box (P190)
 
 - **Owner (5 December 2026), after a colleague's first day on a thin client:** "he can't download"; "panel should

@@ -15,7 +15,7 @@ chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thincl
 chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 
 echo "== the private-network client (P194; the publisher's static build, pinned and checked)"
-python3 - "$TC_TAILSCALE_URL" "$TC_TAILSCALE_SHA256" "$work/tailscale.tgz" <<'PY'
+python3 - "$TC_TAILSCALE_URL" "$TC_TAILSCALE_SHA256" "$work/tailscale.tgz" <<'FETCH'
 import hashlib, sys, urllib.request
 url, want, dest = sys.argv[1:]
 with urllib.request.urlopen(url, timeout=120) as response, open(dest, 'wb') as out:
@@ -24,7 +24,7 @@ got = hashlib.sha256(open(dest, 'rb').read()).hexdigest()
 if got != want:
     sys.exit(f'tailscale download: SHA-256 {got} is not the pinned {want}')
 print('tailscale download checked against the pinned SHA-256')
-PY
+FETCH
 mkdir -p "$work/tailscale"
 tar -xzf "$work/tailscale.tgz" -C "$work/tailscale" --strip-components=1
 install -m 755 "$work/tailscale/tailscale" "$root/usr/bin/tailscale"

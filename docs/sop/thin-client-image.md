@@ -63,6 +63,22 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
 4. The other PCs get the new version at their next start (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.
 
+### A USB stick that joins the private network (P194)
+
+1. The profile sets `tailnet.login_server` (the private network's control server). Build as above.
+2. On the control server, make **one single-use key per stick**, tagged `tag:thinclient`, valid for a short time
+   (an hour is enough): `headscale preauthkeys create --user <service user> --tags tag:thinclient --expiration 1h`.
+   Write it to a root-only file on the build host; never paste it into a chat, a ticket or a log.
+3. Make the stick image with it: `sudo integrations/thinclient/stick_in_container.sh --out OUT --version VERSION
+   --authkey-file KEYFILE`, then delete the key file. The image now holds the key until its first start: write it to
+   the stick, then delete the image file too (each key works once).
+4. Start the PC from the stick. Within a minute the node appears on the control server as
+   `<hostname_prefix>-<6 hex digits>` with the `tag:thinclient` tag, and the key is gone from the stick.
+5. Check from an administrator's device on the private network: a VNC viewer on `<node address>:5900` shows the
+   kiosk. From the office network, the same port does not answer.
+6. **A stick is lost or retired:** remove its node on the control server (`headscale nodes delete -i <id>`). Record
+   it with the device record.
+
 ### Roll back
 
 Switch the link back to the previous version (step 3.2 with the old version) and restart the PCs. Record it.

@@ -92,6 +92,12 @@ probes from the office network; no real PC has started from it yet.*
   (working agreements, client identity).
 - **No extra font pack** (owner, 2 December 2026): Indian, Chinese and Japanese scripts show as boxes. If they are
   needed later, `extra_packages` adds a font (for example `fonts-noto-core`, about 20 MB) without a code change.
+- **The private network and a support screen in every image** (owner, 6 and 7 December 2026, P194; "i decided
+  against switchable"): the image joins the private network as `tag:thinclient` with a single-use key, and an
+  administrator's device reaches its screen over VNC. **No VNC password:** only `tag:admin` devices reach a thin
+  client (the private network's policy), and VNC is answered on the private-network address only (a firewall rule
+  drops it everywhere else). A stick keeps its node's state, so the key is used once and removed; a lost or retired
+  stick's node is removed by an administrator.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
@@ -110,14 +116,17 @@ probes from the office network; no real PC has started from it yet.*
 | `templates/nginx-thinclient.conf.template` | The images over HTTP, for the office network only |
 | `templates/boot.ipxe.template` | iPXE: kernel, start-up image, `fetch=` of the system image; retries |
 | `qemu_netboot_test.sh` | The virtual office network and QEMU boot test |
+| `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state on the stick, join with the single-use key once, the VNC firewall rule (P194) |
+| `rootfs/usr/local/sbin/thinclient-vnc` (+ service) | wayvnc on the private-network address only, as the kiosk user (P194) |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
 `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
 `printers`, `default_printer`, `printer_retry_seconds` (60, 15 to 3600), `time_wait_seconds` (15, 0 to 120),
-`debian.*`, `firmware_packages`, `extra_packages`, `compression`, `drop_module_dirs`, `boot.*`. The operator
+`debian.*`, `firmware_packages`, `extra_packages`, `compression`, `drop_module_dirs`, `boot.*`, `tailnet.login_server`
+("" = never joins), `tailnet.hostname_prefix` (`thinclient`), `tailnet.vnc_port` (5900, 1024 to 65535). The operator
 changes them through the private profile and a new image; the owner decides on printers, hosts and packages.
 
-Tests: `tests/test_thinclient.py`.
+Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py` (P194).
 
 **Downloads and the way home (P190, 5 December 2026):** a person's downloads are saved into their Drive folder
 `Downloads` (see the Desk guide); the browser shows no login box; **Alt+Home** returns to the Desk from any page (the

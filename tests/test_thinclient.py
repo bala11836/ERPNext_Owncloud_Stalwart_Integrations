@@ -18,7 +18,7 @@ README = (MODULE / 'README.md').read_text(encoding='utf-8')
 # Names and addresses that may appear in the module: reserved for documentation (RFC 2606, RFC 5737, RFC 6761),
 # loopback, and the public projects the build downloads from.
 RESERVED_SUFFIXES = ('example.com', 'example.org', 'example.net', '.example', '.test', '.invalid', '.localhost')
-PUBLIC_HOSTS = {'snapshot.debian.org', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
+PUBLIC_HOSTS = {'snapshot.debian.org', 'pkgs.tailscale.com', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
                 'chromium.googlesource.com', 'example.com'}
 DOC_NETS = [ipaddress.IPv4Network(n) for n in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '127.0.0.0/8',
                                                 '0.0.0.0/32', '255.255.255.0/24', '1.1.1.1/32')]

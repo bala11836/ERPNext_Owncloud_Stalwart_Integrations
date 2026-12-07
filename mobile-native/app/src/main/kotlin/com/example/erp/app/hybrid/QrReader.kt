@@ -54,6 +54,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.Reader
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import com.google.zxing.qrcode.QRCodeReader
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -75,9 +76,19 @@ internal object QrWords {
  * the frame holds none, or a damaged one. ZXing core's QR reader only ([reader]: the tests hand in their own): no other
  * kind of code is read. A fault inside the reader on a crafted code (a runtime exception) gives null too and is logged
  * by its class name only: the analysis thread must never take the app down.
+ *
+ * For about one code in a hundred the reader's finder takes a wrong three of the corner marks (a look-alike in the
+ * code's own pattern, at any size: the same code fails in every frame), so a frame it cannot read is read once more by
+ * ZXing's multi-code QR reader, which tries every three it found ([QrReaderTest]: such codes, read back).
  */
 internal fun readQr(luminance: ByteArray, rowStride: Int, width: Int, height: Int, reader: Reader = QRCodeReader()): String? = try {
-    reader.decode(BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)))).text
+    val frame = BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)))
+    try {
+        reader.decode(frame).text
+    } catch (e: ReaderException) {
+        // ponytail: two passes on a frame without a code; one pass of the multi reader alone if the phone runs hot.
+        QRCodeMultiReader().decodeMultiple(frame).first().text
+    }
 } catch (e: ReaderException) {
     null // no code in this frame, or one that does not decode: the next frame is read
 } catch (e: RuntimeException) {

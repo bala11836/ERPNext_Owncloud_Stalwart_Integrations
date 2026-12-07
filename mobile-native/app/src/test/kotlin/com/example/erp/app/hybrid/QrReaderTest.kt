@@ -62,6 +62,24 @@ class QrReaderTest {
         Hybrid.parseQr(read) // the session's own parser takes it: a key on the curve and a 16-byte secret
     }
 
+    /**
+     * Codes the reader's own finder misses in every frame (it takes a wrong three of the corner marks; found among
+     * random computers' codes, about one in a hundred): read back by the second pass. Without it the first one failed.
+     */
+    @Test
+    fun aCodeTheFirstFinderMissesIsStillRead() {
+        for (code in listOf(
+            "FIDO:/36159648052019362517504260955290002947359204206924906679436391951748420183462729101113390517755152194814879776992034464160019135683026",
+            "FIDO:/47771590352961698155047201089829622894681821942572733944172591530208474738395282982091384798092689634112584054587181617138310585068454",
+            "FIDO:/18631237976981666479019694375712695618968657817783613758585579473897531477198446149280693045506036403342128917722207865102944711570440",
+            "FIDO:/52017908554399906442167659727653351224559397932823338648358147810830660239593874880736416451923197157816953029530969300254591113137206",
+            "FIDO:/44441173927395490251461754878208861598112921713195011969755259916237015958581689048402709364718289397759458072405644540063790402107429",
+        )) {
+            assertNull(code, runCatching { com.google.zxing.qrcode.QRCodeReader().decode(BinaryBitmap(com.google.zxing.common.HybridBinarizer(com.google.zxing.PlanarYUVLuminanceSource(frame(code), stride, side, 0, 0, side, side, false)))).text }.getOrNull())
+            assertEquals(code, read(frame(code)))
+        }
+    }
+
     @Test
     fun anyOtherCodeIsReadButRefused() {
         for (other in listOf("A web address to sign in", "WIFI:S:Site A;T:WPA;P:example;;", "FIDO:", "123456")) {

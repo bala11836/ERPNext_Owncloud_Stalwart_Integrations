@@ -6,6 +6,23 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-06
 
+### The private network's devices are managed from the Desk (P196)
+
+- **Decision (owner, 7 December 2026: "build me that admin panel soon"):** a **Devices** application in the Desk, for
+  administrators: the private network's devices, approve a waiting stick, remove a device, expire one now, make a
+  one-time key. A stick moved to another PC, or whose 30 days on the network ran out, waits for an administrator's
+  approval (owner, 7 December 2026); approving gives it `tag:thinclient` and a fresh expiry. Every action needs a
+  typed confirmation and goes to the admin alert inbox with who and when; a one-time key is shown once and never
+  stored.
+- **Why:** the approvals and keys were server commands only; administrators need them without a terminal, and every
+  administrator should see what another did.
+- **Settings:** `cloud_private_network` in the site config: role (System Manager), allowed tags, key hours 1 to 24
+  (default 1), thin-client expiry 1 to 365 days (default 30); the control server's address and API key are
+  deployment settings (the key is a secret).
+- **Where:** `erpnext_drive_integrations/private_network/` (README), `www/private-network.*`,
+  `public/private_network/`, `docs/guides/private-network.md` section 7, `docs/sop/private-network-devices.md`,
+  register HEADSCALE-1, `tests/test_private_network.py`. AI-assisted by Claude Code.
+
 ### India Compliance joins the December upgrade (P188)
 
 - **Decision (owner, 6 December 2026: "do it", on adding it to #269):** India Compliance moves from v16.11.1 to

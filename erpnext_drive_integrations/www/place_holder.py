@@ -66,6 +66,9 @@ def get_context(context):
     # Cameras (P87): only on sites with camera settings, only for people who may watch.
     from erpnext_drive_integrations.cameras import desk as cameras_desk
     apps.extend(cameras_desk.entries())
+    # Devices (P196): the private network's devices, only on sites with its settings, only for administrators.
+    from erpnext_drive_integrations.private_network import desk as devices_desk
+    apps.extend(devices_desk.entries())
     # P189: each application only for the roles the admin named in Desk App Access (no row: everyone).
     from erpnext_drive_integrations.portal import app_access
     context.portal_apps = app_access.visible(apps)

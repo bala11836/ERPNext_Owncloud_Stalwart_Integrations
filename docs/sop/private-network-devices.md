@@ -1,0 +1,60 @@
+# SOP: The private network's devices (approve, remove, keys)
+
+**Purpose:** let a thin-client stick back onto the private network when it waits for an administrator, take a lost
+device off it, and make a one-time key for a new device. The page is **Devices** in the Desk menu
+(`/private-network`, P196); the same steps can be done on the control server with `headscale` commands when the ERP
+is down. Owner, 7 December 2026: a moved stick, or one whose 30 days ran out, waits for an administrator's approval.
+
+**Who:** an administrator (the role in `cloud_private_network.role`, default System Manager). Private details (the
+control server's address, the service user) are in the private companion.
+
+## A stick waits for approval
+
+**When:** a PC shows "This stick needs an administrator's approval" and a code. It happens when:
+- the stick was moved to another PC, or the PC's main board, processor, disk or network card was changed (repair);
+- its time on the network (30 days by default) ran out.
+
+**Steps:**
+1. Ask the person at the PC which PC it is and why it waits (moved, repaired, or just the 30 days). Do not approve a
+   stick you cannot place: a stolen stick also shows a code.
+2. Open **Devices**, type the code under "Approve a waiting stick", type it again, and approve.
+3. In the list, find the stick's **old** device (same name prefix, now offline) and **Remove** it, typing its name.
+4. The PC joins within a minute; the new device is online with `tag:thinclient`.
+
+**On the control server instead:** `integrations/headscale/approve-thinclient.sh '<code>'`, then
+`headscale nodes delete -i <old id>`.
+
+**Record:** the inbox entry is made by the page. For a repair or a move, add the PC's new place to the device record.
+
+## A device is lost, stolen or retired
+
+1. Open **Devices**, find it, **Remove** (type its name). It is off the network at once; a stick can come back only
+   through an approval.
+2. If a one-time key was handed out for it and not used, it expires by itself within hours; nothing to do.
+
+## A new device needs a one-time key
+
+1. **Devices** → "Make a one-time key": pick the tag (`tag:thinclient` for a stick), the hours (1 to 24; 1 is
+   enough when you write the stick now), type the tag to confirm.
+2. Copy the key once into the stick build (`docs/sop/thin-client-image.md`) or the device; it is not shown again.
+3. Never paste it into a chat, a ticket or a mail.
+
+## A PC flagged "weak PC IDs"
+
+Its board reports blank or factory-default IDs, so the stick is bound to fewer hardware IDs. It still works; note the
+PC in the device record, and prefer a PC with a security chip (TPM) for places where sticks may be taken.
+
+## The page's API key expires or leaks
+
+1. On the control server: `headscale apikeys create --expiration 90d`; put the new key in the deployment profile and
+   the password manager; redeploy the ERP's site settings.
+2. `headscale apikeys expire --prefix <old prefix>`.
+
+## When it goes wrong
+
+- **"The control server could not be reached":** the ERP cannot reach the control server; use the server commands
+  above, and check the control server's health.
+- **"The control server answered 401":** the API key expired or was removed; replace it (above).
+- **"This is not the code a stick shows":** retype it from the screen (letters and digits; spaces do not matter).
+- **The approval worked but the PC does not join:** restart the PC; if it shows a new code, the first approval went
+  to an older request; approve the new one and remove the extra device.

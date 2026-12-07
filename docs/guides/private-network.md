@@ -74,6 +74,44 @@ outside the chosen address.
 - `tests/test_headscale_module.py`: the image is pinned, the port is bound to one address, the template holds no
   secret, the policy is deny-by-default.
 
+## 7. Devices on the Desk (P196)
+
+**Workflow.** An administrator opens **Devices** in the Desk menu (`/private-network`):
+- the list shows every device with its tag, owner, addresses, online, last seen and expiry; a PC with blank or
+  factory-default hardware IDs is flagged "weak PC IDs";
+- **a stick waits** (moved to another PC, repaired, or its 30 days ran out): it shows a code; the administrator
+  places the PC first, types the code twice, approves, then removes the stick's old device
+  ([SOP](../sop/private-network-devices.md));
+- **a lost device:** Remove (type its name);
+- **a new device:** make a one-time key (one tag, single-use, 1 to 24 hours, shown once).
+
+**Logic.**
+- Administrators only (owner, 7 December 2026); the role is a setting, default System Manager.
+- A moved or expired stick waits for an administrator's approval (owner, 7 December 2026); it does not need a new key.
+- An approved stick is always `tag:thinclient` with a fresh expiry of `thinclient_expiry_days` (default 30).
+- Every action needs a typed confirmation and is written to the admin alert inbox with who and when.
+- A one-time key is shown once and never stored; the control server's API key never reaches a browser or a log.
+
+**In the code.** `erpnext_drive_integrations/private_network/` (`rules.py` settings and checks, `headscale.py` the
+REST calls, register HEADSCALE-1, `api.py` the page's calls, `desk.py` the menu entry); the page in
+`www/private-network.*`. Settings (`cloud_private_network` in the site config):
+
+| Setting | Default | Range | Who |
+|---|---|---|---|
+| `role` | System Manager | a role | owner |
+| `tags` | tag:thinclient, tag:phone, tag:server, tag:admin | 1 to 12 tags | owner |
+| `key_hours` | 1 | 1 to 24 | admin, per key |
+| `thinclient_expiry_days` | 30 | 1 to 365 | owner |
+| `base_url`, `api_key`, `service_user` | none, none, admin | deployment settings | operator |
+
+Refusals: "Not permitted" (not an administrator), "This is not the code a stick shows", "Type the code again to
+confirm", "Type the device name to confirm", "Type the tag to confirm", "This tag is not offered here", "A key lasts
+1 to 24 hours", "Unknown device", and the control server's status ("could not be reached", "answered 401").
+
+**Setup checklist.** 1. On the control server, `headscale apikeys create --expiration 90d`. 2. Put
+`cloud_private_network` (address, key, service user) in the ERP's deployment profile and deploy. 3. Open Devices as
+an administrator and check the list. 4. Put the key's renewal date in the operator's calendar.
+
 ## 6. SOPs and related guides
 
 - **Work items:** P29 (the module), P191 (every client reaches the app over the private network).

@@ -789,6 +789,35 @@
       ]
     },
     {
+      "id": "private-network-devices",
+      "title": "Devices on the Desk",
+      "summary": "The private network's devices for administrators: list, approve a waiting thin-client stick, remove, expire, one-time keys, through Headscale's REST API; every action confirmed and written to the admin inbox (P196).",
+      "readme": "erpnext_drive_integrations/private_network/README.md",
+      "paths": [
+        "erpnext_drive_integrations/private_network/**",
+        "erpnext_drive_integrations/www/private-network.html",
+        "erpnext_drive_integrations/www/private-network.py",
+        "erpnext_drive_integrations/public/private_network/**",
+        "erpnext_drive_integrations/public/app-logos/external-devices.svg",
+        "tests/test_private_network.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "headscale"
+      ],
+      "tests": [
+        "tests/test_private_network.py"
+      ],
+      "upstream": [
+        {
+          "name": "Headscale",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/juanfont/headscale"
+        }
+      ]
+    },
+    {
       "id": "document-worker",
       "title": "Drive to DMS document worker",
       "summary": "Moves new Drive uploads into Paperless with owner-preserving permissions and generated links; enrollment and link retargeting tools.",

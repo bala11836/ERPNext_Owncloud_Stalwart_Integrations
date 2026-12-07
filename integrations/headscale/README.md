@@ -15,6 +15,10 @@ stands up the server and its policy.
 - `compose.yml`: one container, the image pinned by version and digest, bound to one host address only.
 - `config.yaml.template`: the server's settings; every `__NAME__` comes from the deployment profile. No secret.
 - `policy.hujson`: the access policy (deny by default; tags decide who reaches what).
+- `expire_thinclients.py` and `systemd/headscale-thinclient-expiry.*`: an hourly job that gives every `tag:thinclient`
+  node without an expiry one of now + `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (Headscale gives a node joined with a key
+  none). Install: copy the script to `/opt/headscale/`, the two units to `/etc/systemd/system/`, then
+  `systemctl enable --now headscale-thinclient-expiry.timer`.
 
 ## Requirements
 
@@ -32,6 +36,7 @@ the sign-in service (authentik) client for the optional sign-in section.
 | `server_url`, `base_domain` | config | from the profile | an HTTPS address; a name different from the server's |
 | `prefixes.v4` | config | `100.100.0.0/16` | a range inside 100.64.0.0/10 that the company's existing private network does not use |
 | `node.ephemeral.inactivity_timeout` | config | 30m | a removed phone's node is deleted after this idle time |
+| `HEADSCALE_THINCLIENT_EXPIRY_DAYS` | `/etc/headscale-thinclient.env`, read by `expire_thinclients.py` | 30 | 1 to 365 days; a thin-client node must join again with a fresh single-use key after this (owner, 7 December 2026) |
 
 ## Reuse
 

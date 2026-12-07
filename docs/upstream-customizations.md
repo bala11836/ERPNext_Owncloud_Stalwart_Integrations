@@ -2913,6 +2913,32 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **Upgrade:** **re-check** with `qemu_netboot_test.sh` after a dnsmasq upgrade on the boot server. **Loud** when
   the boot answer breaks (PCs do not start); the proxy-only rule is checked by the unit tests.
 
+### THINCLIENT-3 Chromium loads our consent extension from the command line and lets only it use native messaging
+
+- **What and why (P194, owner, 7 December 2026):** the support screen needs the person's consent, and the prompt is
+  drawn over the page by our own extension. It relies on Chromium's `--load-extension` for an unpacked extension (still
+  allowed in Debian's unbranded Chromium; the feature `DisableLoadExtensionCommandLineSwitch` is switched off in the
+  flags so a later default does not drop it), the manifest's `key` giving a fixed extension identity, the managed
+  policies `ExtensionInstallBlocklist ["*"]` with `ExtensionInstallAllowlist [that identity]`, and
+  `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
+- **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
+  `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
+  `tcsettings.chromium_flags` and `chromium_policy`.
+- **Upgrade:** **re-check** after every Chromium update in the image: the prompt still shows over the Desk, Accept and
+  Decline answer, the banner's End now ends the session. **Loud** when it breaks: no prompt means every support request
+  is refused (unanswered), never shown without consent. If Chromium drops `--load-extension` for unbranded builds too,
+  the extension moves to a forced install from a local update address (policy `ExtensionInstallForcelist`).
+  **Not tried on a real boot yet.**
+
+### THINCLIENT-4 wayvnc serves the screen on a private socket only, behind our consent gate
+
+- **What and why (P194, owner, 7 December 2026):** wayvnc has no accept prompt of its own, so it never listens on the
+  network: `thinclient-vnc-gate` holds the port and starts wayvnc (`--unix-socket`) as the kiosk user only after the
+  person accepts, then joins the two. It relies on wayvnc's Unix-socket mode.
+- **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc`, `thinclient-vnc-gate`.
+- **Upgrade:** **re-check** after a wayvnc update: an accepted session shows the screen. **Loud** when it breaks (the
+  gate logs "accepted, but the screen could not be shared").
+
 ## Retired
 
 - **Collabora** was retired with P42 (the upstream comment was posted on

@@ -4,6 +4,108 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The thin client on an office desktop without a stick: one partition taken from C: (P195)
+
+- **Owner (7 December 2026):** "give me uefi stub and a script and instructions to set it up on office desktops, i
+  want to do it right away".
+- **Decision:**
+  - A PowerShell script, run as administrator on the Windows desktop, takes 2 GB from the end of C: for one FAT32
+    partition `TC_DATA`, which holds the system and the node's vault file. It puts Debian's Microsoft-signed shim and
+    signed grub on the EFI partition, adds a firmware boot entry first, and offers Windows in the menu.
+  - A clean uninstall script removes it all.
+  - No key goes on a desktop: its first join is approved by an administrator with the code it shows.
+- **Why one partition:**
+  - The system file (about 470 MB) does not fit the EFI partition.
+  - A folder on C: cannot be read when C: is BitLocker-encrypted.
+  - Windows cannot name GPT partitions, so the vault is a file on `TC_DATA`, not a partition.
+  - When the TPM will not take a seal (Windows may own it), the vault binds to the hardware fingerprint.
+- **Risks handled:**
+  - BitLocker is suspended for one restart.
+  - Secure Boot stays on: the signed shim.
+  - A scheduled task restores the boot order after a Windows update.
+- **Where:** `integrations/thinclient/build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`,
+  `windows/`; the vault-file fallback in `thinclient-tailnet`; SOP `docs/sop/thin-client-image.md` ("Office desktop without
+  a stick"), guide `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_desktop.py`. **Not tried on a real desktop or in a virtual PC yet** (owner: "skip the test
+  image"). AI-assisted by Claude Code.
+
+### Thin clients: support only with the person's consent, and settings from a signed file (P194)
+
+- **Owner (7 December 2026):** "go for both", and "it seems one image is already built, pl change it with the changes
+  we agreed now".
+- **Decision 1, replacing "VNC with no password and the tag as the only gate" (6 December):** a support session starts
+  only after the person at the thin client accepts it on screen; a banner with "End now" shows while it runs; declined
+  or unanswered is refused; every request and answer is logged (who, device, time, answer). No VNC password. The tag and
+  the private network stay the outer gates. wayvnc has no prompt of its own, so a small gate holds the port, asks
+  through our own browser extension (the only one the policy allows, reached through native messaging only, buttons
+  counting only for a real click), then joins the connection to wayvnc on a private socket.
+- **Decision 2:** the image holds no operational values. It carries only the settings file's address and the public key
+  that signs it; the Desk, hosts, printers, control server, consent rules and update address come from a signed file
+  fetched at every start and every few minutes, applied only with a good signature, the last good copy kept, an older
+  serial never applied over a newer one. Every setting has a default and a range checked in code, in one module used
+  both in the image and when signing. The per-device network key is never in the file or the image.
+- **Why:** the person is the lock and it protects their privacy, and a password in an image is copied everywhere; a
+  wrong address in an image needs a rebuild and a redeploy, a wrong address in a file needs one signed file, and the
+  last good copy keeps a branch working when the file is wrong or missing.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc-gate`, `thinclient-vnc`,
+  `thinclient-consent-host`, `rootfs/usr/share/thinclient/consent-extension/`, `rootfs/usr/local/lib/thinclient/tcsettings.py`,
+  `rootfs/usr/local/sbin/thinclient-settings`, `sign_settings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`;
+  SOP `docs/sop/thin-client-image.md` ("The signed settings file", "Support with the person's consent"). Tests:
+  `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py`. AI-assisted by Claude Code.
+
+### A stick's node state is sealed to its PC; a moved or expired stick is released by an administrator (P194)
+
+- **Owner (7 December 2026):** "because the stick isn't encrypted = why not do it now?"; then: a stick moved to
+  another PC is not rejected and needs no fresh key: an administrator releases it with a command (an admin screen
+  later, P196); the same for a node whose time ran out.
+- **Decision:**
+  - The stick's partition `TC_VAULT` is a LUKS2 vault made at the first start and sealed to that PC's TPM 2.0 (PCR 7);
+    the random key it was made with is dropped. The node's state is kept only there. A stolen stick or a copy opens
+    nowhere else.
+  - In another PC (the vault does not open) the stick makes a new vault for that PC and joins without a key; the kiosk
+    shows the code, and `integrations/headscale/approve-thinclient.sh CODE` registers it as `tag:thinclient`.
+  - Thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30 by default, 1 to 365): Headscale gives a node
+    joined with a key no expiry, so an hourly job on the control server sets one. **Once the 30 days pass, the stick goes
+    to the administrator's approval (the code on screen, one command), with no new key on the stick: the same path as
+    a moved stick** (owner, 7 December 2026).
+  - **A PC without a TPM 2.0 binds the vault to its hardware fingerprint** (owner, 7 December 2026: some office PCs
+    have no TPM, and an approval at every start is not acceptable): SHA-256 over the labelled, normalised DMI product
+    UUID, board serial, CPU identifier, first internal disk serial and first wired card's permanent address, in that
+    order; **RAM is excluded** (an upgrade would lock the PC out); placeholder values are left out; the LUKS2 key is
+    derived with HKDF-SHA256 from it and a random salt on the stick. A TPM when present, otherwise the fingerprint.
+    Fewer than two strong IDs: the PC still binds and is flagged `-weak` for the administrator. A change (another PC,
+    a repaired board or disk) takes the same approval path.
+- **Replaces:** "a stick's node keeps its state on the stick's data partition" (the entry below), for sticks built
+  from this change on.
+- **Why:** a stick that keeps a working node identity in plain form gives anyone who takes it, or copies it, a place
+  on the private network until an administrator notices. Sealing it to the PC and expiring it closes both.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet`, `build_stick.sh`, the launcher
+  template; `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py`, `systemd/`;
+  `docs/sop/thin-client-image.md` (steps 6 to 10), `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_tailnet.py` (`Vault`), `tests/test_headscale_expiry.py`. AI-assisted by Claude Code.
+
+### Thin clients join the private network and carry a support screen, in every image (P194)
+
+- **Owner (6 and 7 December 2026):** the image joins the private network (Headscale, P29) as a tagged machine, and
+  an administrator can reach a thin client's screen for support; "i decided against switchable": the client and the
+  screen server are in every image, for every route (boot server, USB stick, UEFI), with no switch and no variants.
+- **Decision:**
+  - Tailscale's static build, pinned by version and the publisher's SHA-256, and `wayvnc` (Debian) are in every
+    image. They start only when the profile sets `tailnet.login_server`.
+  - A node joins once with a single-use key tagged `tag:thinclient`, which the stick carries until its first start.
+  - **A stick's node keeps its state** on the stick's data partition, so it is not ephemeral. Why: a stick restarts
+    every day; an ephemeral node would need a new key at every start, and the key would then have to stay on the stick
+    (a reusable key on a stick anyone can copy). With kept state, the key is spent once and removed. The cost: a lost
+    stick's node stays known until an administrator removes it (the leaver/lost-device steps).
+  - VNC listens only on the private-network address, and a firewall rule drops its port on every other interface.
+    **No VNC password:** the gate is the private network's policy (only `tag:admin` reaches `tag:thinclient`). A thin
+    client holds no data and no saved sign-in.
+- **Not built yet:** key delivery for network boot (no data partition; the node keeps its state in memory and needs
+  a key at every start), the admin desk's device list (P196).
+- **Where (SOP, guide):** `integrations/thinclient/README.md` ("The private network and the support screen"),
+  `docs/guides/thin-clients.md`, `docs/sop/thin-client-image.md` (making a stick with a key); tests
+  `tests/test_thinclient_tailnet.py`. AI-assisted by Claude Code.
+
 ## 2026-12-06
 
 ### Production's private-network server at its own name, rebuilt from the repository (P29)

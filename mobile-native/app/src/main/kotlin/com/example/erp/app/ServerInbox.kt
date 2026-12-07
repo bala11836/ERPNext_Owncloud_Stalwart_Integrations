@@ -529,7 +529,7 @@ private fun ItemView(
                 pageVersion++
                 if (rowAsOf != null) onDecided() // the list read again: the row as the server says it now
             }) {
-                Text(entry.employeeName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
+                Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 val state = EntryState.of(entry.state)
                 Status(attendanceKind(state.tone), state.word)

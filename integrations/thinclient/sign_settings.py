@@ -7,7 +7,7 @@ Takes the operational part of a thin-client profile (the Desk, hosts, printers, 
 address and the rest; see tcsettings.DEFAULTS), checks it with the same rules the thin client applies, gives it a
 serial (default: the current time in seconds, so a newer file always has a higher one; the thin client never applies
 a lower serial than the one it has), and writes DIR/settings.json and its detached signature DIR/settings.json.sig.
-Publish both at the address built into the image (settings.url), for example on the boot server's HTTP folder.
+Publish both at the address built into the image (settings.url), for example in a folder of the private network's server.
 
 The signing key stays with the administrator (gpg's own key store; --gnupghome for a separate one). Its public key,
 exported as a keyring and base64-encoded, is the image's settings.keyring_b64. Nothing secret is in the file:

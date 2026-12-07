@@ -1,6 +1,7 @@
 """P195 (owner, 7 December 2026): an office desktop without a stick. The bundle carries the signed boot files, the
 system and two PowerShell scripts; it holds no key; the install is undone by the uninstall script; the risks are
 handled (BitLocker suspended for one restart, the signed shim, the boot order restored after a Windows update)."""
+import re
 import subprocess
 import tempfile
 import unittest
@@ -86,3 +87,118 @@ class Windows(unittest.TestCase):
     def test_the_checksum_list_is_compared_with_the_published_one(self):
         self.assertIn('$SumsSha256', self.install)
         self.assertIn('the bundle was changed', self.install)
+
+
+LINUX = MODULE / 'linux'
+
+
+class Linux(unittest.TestCase):
+    """The Linux PC (owner, 7 December 2026: "in the uefi boot, pl add instructions for linux systems too")."""
+
+    def setUp(self):
+        self.install = (LINUX / 'install-thinclient.sh').read_text(encoding='utf-8')
+        self.uninstall = (LINUX / 'uninstall-thinclient.sh').read_text(encoding='utf-8')
+        self.readme = (LINUX / 'README.txt').read_text(encoding='utf-8')
+
+    @staticmethod
+    def code(text):
+        """The script without its comment lines, so a comment cannot satisfy or break a check."""
+        return '\n'.join(line for line in text.splitlines() if not line.lstrip().startswith('#'))
+
+    def test_both_scripts_parse(self):
+        for name in ('install-thinclient.sh', 'uninstall-thinclient.sh'):
+            done = subprocess.run(['bash', '-n', str(LINUX / name)], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, name + ': ' + done.stderr)
+
+    def test_the_bundle_carries_the_linux_scripts(self):
+        text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn('cp -r "$here/linux" "$dest/linux"', text)
+
+    def test_never_shrinks_resizes_or_moves_a_partition(self):
+        code = self.code(self.install) + self.code(self.uninstall)
+        for forbidden in ('resize2fs', 'resizepart', 'sgdisk -r', '--transpose', 'lvreduce', 'lvresize',
+                          'btrfs filesystem resize', 'ntfsresize', 'parted'):
+            self.assertNotIn(forbidden, code)
+        self.assertNotRegex(code, r'sgdisk\b[^\n]*\s-(?:e|m|G|Z|z|o)\b', 'no table rewrite, merge or zap')
+        self.assertIn('sgdisk -F', self.install, 'the free space is looked up, never made')
+        self.assertIn('sgdisk -E', self.install)
+        self.assertIn('never shrinks or moves a partition', self.install)
+        self.assertIn('GParted', self.install, 'the person is told how to free space')
+
+    def test_the_new_partition_is_tc_data_in_the_free_block(self):
+        self.assertIn('sgdisk -n "$partnum:$start:$end"', self.install)
+        self.assertIn('-c "$partnum:TC_DATA"', self.install)
+        self.assertIn('-A "$partnum:set:62" -A "$partnum:set:63"', self.install, 'hidden and no automount, as on Windows')
+        self.assertIn('mkfs.ext4 -F -q -L TC_DATA', self.install)
+        self.assertIn('if [ "$end" -gt "$last" ]', self.install)
+
+    def test_dry_run_changes_nothing(self):
+        self.assertIn('--dry-run) dry=1', self.install)
+        self.assertIn('--dry-run) dry=1', self.uninstall)
+        self.assertIn('if [ "$dry" = 1 ]; then printf \'[dry-run] would run:\'', self.install)
+        self.assertIn('[ "$dry" = 1 ] && return 0', self.install, 'no record in a dry run')
+        self.assertIn('[ "$dry" = 1 ] || changing=1', self.install, 'a dry run never runs the uninstall')
+        # Every change goes through run (printed, not done, in a dry run); none is called bare.
+        for text, changes in ((self.install, ('sgdisk -n', 'mkfs.ext4', 'efibootmgr -q -c', 'efibootmgr -q -o',
+                                              'systemctl enable', 'cp "$menu"')),
+                              (self.uninstall, ('sgdisk -d', 'efibootmgr -q -b', 'efibootmgr -q -o',
+                                                'rm -rf "$esp_mnt/EFI/thinclient"'))):
+            for change in changes:
+                self.assertRegex(text, r'(?m)\brun ' + re.escape(change), change)
+                self.assertNotRegex(text, r'(?m)^\s*' + re.escape(change), change + ' is called without run')
+
+    def test_refuses_without_root_uefi_or_a_complete_bundle(self):
+        self.assertIn('[ "$(id -u)" -eq 0 ] || fail', self.install)
+        self.assertIn('[ -d /sys/firmware/efi ] || fail', self.install)
+        self.assertIn('Missing from the bundle', self.install)
+        self.assertIn('[ "$(id -u)" -eq 0 ] || die', self.uninstall)
+        checks = self.install.index('# ---- 1. checks')
+        self.assertLess(checks, self.install.index('save_record\nrun cp'), 'the checks come before the first record')
+
+    def test_the_checksum_list_is_checked_and_compared_with_the_published_one(self):
+        self.assertIn('sha256sum --quiet --strict -c SHA256SUMS', self.install)
+        self.assertIn('--sums-sha256) sums_expected=', self.install)
+        self.assertIn('the bundle was changed. Not installed.', self.install)
+        self.assertIn('SHA-256 of SHA256SUMS: $sums', self.install, 'without the option the fingerprint is shown')
+
+    def test_stages_are_recorded_and_a_failure_is_undone(self):
+        self.assertIn('state=$state_dir/install.json', self.install)
+        for stage in ('started', 'partition', 'efi', 'entry'):
+            self.assertRegex(self.install, rf"stage={stage}\b")
+        self.assertIn("stage='done'; save_record", self.install)
+        self.assertLess(self.install.index('stage=partition; save_record'), self.install.index('run sgdisk -n'),
+                        'the partition is recorded before it is made')
+        self.assertLess(self.install.index('stage=efi; save_record'), self.install.index('run mkdir -p "$esp_mnt'))
+        self.assertLess(self.install.index('stage=entry; save_record'), self.install.index('run efibootmgr -q -c'))
+        self.assertIn("trap 'fail \"A command failed (line $LINENO).\"' ERR", self.install)
+        self.assertIn('bash "$here/uninstall-thinclient.sh"', self.install)
+        self.assertIn('exit 1', self.install)
+
+    def test_the_entry_is_the_signed_shim_and_comes_first(self):
+        self.assertIn("loader='\\EFI\\thinclient\\shimx64.efi'", self.install)
+        self.assertIn('-L "$entry_label" -l "$loader"', self.install)
+        self.assertIn('efibootmgr -q -o "$entry${boot_order_before:+,$boot_order_before}"', self.install,
+                      'first, then the old order')
+        self.assertIn('thinclient-bootorder.service', self.install, 'a system update reordering is undone')
+        self.assertIn('already has a Debian boot menu', self.install)
+        self.assertLess(self.install.index('already has a Debian boot menu'), self.install.index('run sgdisk -n'),
+                        'the EFI partition is checked before the disk changes')
+
+    def test_uninstall_is_stage_aware_and_removes_only_what_is_ours(self):
+        u = self.uninstall
+        self.assertIn("order='started partition efi entry done'", u)
+        self.assertIn('stage=${stage:-done}', u, 'a record without a stage is a finished setup')
+        self.assertIn('if reached efi; then', u)
+        self.assertIn('if reached partition && [ -n "$disk" ] && [ -n "$partnum" ] && [ -n "$start" ]', u)
+        self.assertIn('if [ -n "$entry" ]', u, 'the boot entry only if recorded')
+        self.assertIn('does not point at', u)
+        self.assertIn('not at the recorded $start: not removed', u, 'the partition by its recorded start sector')
+        self.assertIn('[ "$label" = TC_DATA ] || die', u, 'only our own partition is removed')
+        self.assertIn('efibootmgr -q -o "$new"', u, 'the old boot order comes back')
+        self.assertIn('head -n1 "$esp_mnt/EFI/debian/grub.cfg" | grep -q "^$marker"', u)
+        self.assertIn('rm -f "$state"', u)
+
+    def test_readme_explains_free_space_dry_run_and_undo(self):
+        for words in ('UNALLOCATED', 'GParted', '--dry-run', '--sums-sha256', 'approves the PC',
+                      'uninstall-thinclient.sh', 'AI assistance'):
+            self.assertIn(words, self.readme)

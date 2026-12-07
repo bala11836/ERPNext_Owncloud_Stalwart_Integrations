@@ -75,6 +75,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
 | `profile.example.json` | Example profile, reserved names and addresses only. |
 | `templates/` | The browser launcher and the grub menus of the stick and the desktop option. |
+| `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -187,7 +188,14 @@ switch** (owner: "i decided against switchable"). They are off until the profile
 - **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
   system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
   FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
-  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
+  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. **A Linux PC**
+  (owner, 7 December 2026): the bundle also carries `linux/install-thinclient.sh` and `linux/uninstall-thinclient.sh`
+  (run as root from the bundle folder; `--dry-run` shows every step and changes nothing). They mirror the Windows
+  scripts (the SHA256SUMS check and `--sums-sha256`, the staged record `/var/lib/thinclient/install.json`, the undo on
+  failure, the entry first with `efibootmgr`, a boot-time service that keeps it first) with one difference: `TC_DATA`
+  (ext4) is made **only in unallocated space**; no partition is ever shrunk or moved, so the person frees space first
+  (GParted from a live stick). The menu's second entry starts the PC's own Linux. A PC running Debian itself is
+  refused (its `EFI/debian/grub.cfg` is where our menu goes). Steps: the SOP, "A Linux PC". A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
   retired or lost (the admin desk, P196, or by hand).
 - **The tag comes from the key**, never from the PC: the control server's policy decides what a `tag:thinclient`

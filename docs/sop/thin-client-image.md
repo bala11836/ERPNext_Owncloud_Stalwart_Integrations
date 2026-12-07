@@ -179,6 +179,50 @@ default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to
 the entry, the task, the boot files and `TC_DATA`, and gives the space back to C:. Then delete the PC's node on the
 private network's server.
 
+#### A Linux PC
+
+The owner, 7 December 2026: "in the uefi boot, pl add instructions for linux systems too". The same bundle carries
+`linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh` and `linux/README.txt`. The steps mirror Windows, with
+one difference: **the script never shrinks, resizes or moves a partition.** It makes `TC_DATA` (ext4, 2 GB by
+default) only in space that is already unallocated, because shrinking a mounted Linux file system (ext4, LVM, LUKS,
+btrfs) from a running system is not safe. A PC that runs **Debian** itself is refused (its own `EFI/debian/grub.cfg`
+is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint and others are fine.
+
+**On each Linux PC** (IT, with `sudo`):
+1. Back up anything important. Check the PC starts in UEFI mode (`/sys/firmware/efi` exists) and has `sgdisk`,
+   `efibootmgr` and `mkfs.ext4` (Debian or Ubuntu: `apt install gdisk efibootmgr e2fsprogs`).
+2. Copy the bundle folder to the PC and open a terminal in it. Run
+   `sudo bash linux/install-thinclient.sh --dry-run --sums-sha256 <the value from the release record>`. It runs every
+   check and prints every step it would take, and changes nothing.
+3. **No free space:** the dry run says so and stops. Start the PC from a live USB stick with GParted (GParted Live,
+   or an Ubuntu or Debian live stick), shrink a partition by at least 2048 MB, leave the space **unallocated**, start
+   the PC normally and repeat step 2. An encrypted (LUKS) or LVM disk needs IT's care, or a stick instead. A second
+   disk with free space can be given with `--disk /dev/DISK`.
+4. Run it for real: `sudo bash linux/install-thinclient.sh --sums-sha256 <value>`. It:
+   - makes `TC_DATA` in the free space (GPT attributes 62 and 63 set, as on Windows: hidden, no automount) and copies
+     the system and an empty vault file to it;
+   - copies the boot files to `EFI/thinclient` and the menu to `EFI/debian/grub.cfg`; the menu's second entry starts
+     the PC's own Linux (the loader of the first boot entry before the setup), and Windows too when the PC has it;
+   - adds the "Thin client" boot entry first, the old boot order after it (`efibootmgr`);
+   - enables `thinclient-bootorder.service`, which puts the entry first again when Linux starts, if a system update
+     (`grub-install`) moved it.
+   It writes its record (`/var/lib/thinclient/install.json`, root only) before the disk changes and updates it at
+   every step (started, partition, efi, entry, done). **If a step fails**, it runs the uninstall at once and stops with
+   the error. It keeps a copy of the uninstall script in `/var/lib/thinclient/`.
+5. Restart, then as for Windows: the menu, the approval code, `approve-thinclient.sh 'CODE'`, the device record.
+
+**Undo:** start Linux from the menu ("This PC's system"), then `sudo bash /var/lib/thinclient/uninstall-thinclient.sh`
+(`--dry-run` first to see what it does). It reads the record and undoes only what the setup reached: the boot entry
+(only the recorded one, and only if it points at `EFI\thinclient\shimx64.efi`) and the old boot order, the service,
+the boot files, and `TC_DATA` (only the recorded partition number at the recorded start sector, and only if its label
+is `TC_DATA` or empty). The space stays unallocated; grow a partition back with GParted from a live stick if wanted.
+Then delete the PC's node on the private network's server.
+
+**Tried:** the dry run on the test VM (Ubuntu, UEFI): with no free space it stops with the message above; with free
+space simulated it prints every step and the menu, and nothing on the disk, the EFI partition or the boot entries
+changed. The uninstall's refusals (a partition at another start, a partition labelled otherwise, a boot entry that is
+not ours) were tried there in dry-run mode too. **Not yet tried for real** on a Linux PC or a virtual one.
+
 ### The signed settings file (P194)
 
 The image carries only the settings file's address (`settings.url`) and the public key that signs it. Everything else

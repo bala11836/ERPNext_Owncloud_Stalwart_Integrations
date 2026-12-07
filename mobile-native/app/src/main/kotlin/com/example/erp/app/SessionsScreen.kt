@@ -161,6 +161,8 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
             TopBar(onBack = back)
             Text("Sign out other devices", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Text("Every other sign-in of your account: computers signed in by this phone's QR code, tablets and Apple sign-ins. This phone stays signed in.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            // Round 8: the network rule's heartbeat ended some (core `Heartbeat` H7): one quiet line.
+            PhoneBeat.endedLine?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             val part = read?.part
             KeptCopy(asOf.takeIf { part != null }, { version++ }) {
                 when (part) {

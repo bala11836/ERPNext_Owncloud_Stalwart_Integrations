@@ -56,9 +56,9 @@ import kotlinx.coroutines.withContext
  * what waits and for one entry (GET), [writer] for a decision, through the one [Saver] with its trace. Every function
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
-class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer) {
-    /** The phone sign-up's requests (P82): their own page, not the web. */
-    val signups = ServerSignups(reader, writer, tracer)
+class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, user: () -> String? = { null }) {
+    /** The phone sign-up's requests (P82): their own page, not the web; [user] the signed-in user, for SC17. */
+    val signups = ServerSignups(reader, writer, tracer, user)
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
@@ -400,7 +400,7 @@ private fun ItemView(
     rowAsOf: Long? = null,
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
-    if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above)
+    if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above, onSending)
     val scope = rememberCoroutineScope()
     var pageVersion by remember(item.mark) { mutableIntStateOf(0) }
     var page by remember(item.mark) { mutableStateOf<EntryPage?>(null) }

@@ -37,6 +37,24 @@ For the trial (a production placement repeats the same steps after merge and tes
 Check at the end: no key is left that is not expired or used, and nothing about the stack is reachable from
 outside the chosen address.
 
+**Production at its own name** (owner, 7 December 2026; first done by hand at 09:07 IST, then brought into the
+repository so it can be rebuilt from it):
+1. A DNS record for the vpn host pointing to the production host (by hand, at the registrar).
+2. In the sign-in service, by hand (register AUTHENTIK-17): an OAuth2 provider, confidential, PKCE, scopes `openid
+   email profile`, strict redirect `https://<vpn host>/oidc/callback`, implicit-consent authorization flow, **grant
+   types `authorization_code` and `refresh_token` set**; an application for it; a group of the administrators
+   (for example `vpn-admins`).
+3. A profile (private records) with `server_url`, `base_domain`, `bind` (the host's private-network address),
+   `admins` (their sign-in names), and `oidc` (issuer, client id, the group). Nothing confidential in it.
+4. `python3 integrations/headscale/render.py --profile <profile> --output <host folder>`; copy `compose.yml` there.
+5. `HEADSCALE_BIND=<address> docker compose -p headscale-prod up -d`; copy the sign-in client's key file into the data
+   volume as `/var/lib/headscale/oidc-client-secret` (root-only) and restart the container.
+6. `headscale users create admin` (the user that owns tagged keys).
+7. Install `cloud-headscale.yaml` in the proxy's dynamic folder (register PROXY-8); check `https://<vpn host>/health`
+   answers 200, that an administrator signs in, and that a person outside the group is refused.
+
+Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, and the key file.
+
 ## 3. The workflow
 
 - **Enrolling a device:** the operator (later the app, P191) issues a one-time, expiring, tagged key. The device

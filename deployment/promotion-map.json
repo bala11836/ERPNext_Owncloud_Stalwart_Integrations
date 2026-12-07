@@ -183,7 +183,7 @@
       "name": "Private network control server (Headscale, P29; trial on the test VM, not on production)",
       "paths": ["integrations/headscale/**"],
       "stacks": ["host"],
-      "steps": ["render integrations/headscale/config.yaml.template from the deployment profile (server address and base domain; no secret) and copy it, the compose file and policy.hujson to the host folder", "start the stack with HEADSCALE_BIND set to the host's private-network address (it refuses to start without it), run the program's config test, and check that the health check passes and that the server answers only on that address"]
+      "steps": ["render config.yaml, policy.hujson and the proxy route with integrations/headscale/render.py from the private profile (no secret) and copy them and the compose file to the host folder; install cloud-headscale.yaml in the proxy's dynamic folder", "start the stack with HEADSCALE_BIND set to the host's private-network address (it refuses to start without it), run the program's config test, and check that the health check passes and that the server answers only on that address"]
     },
     {
       "name": "No running stack (documents, tests, checks, operator tools)",

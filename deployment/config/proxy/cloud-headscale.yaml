@@ -1,0 +1,20 @@
+# P29: the private network's control server (Headscale) at its own public name (owner, 7 December 2026). Headscale
+# listens only on the host's private-network address (compose.yml binds HEADSCALE_BIND); the proxy forwards the one
+# name to it. Rendered at deployment by integrations/headscale/render.py: vpn.example.com becomes the profile's
+# server address, 192.0.2.10:8085 the profile's bind address and port, letsencrypt the profile's certificate resolver.
+# Phones and thin clients reach it over the internet (their first join), so it is on the public https entry point;
+# what a node may reach is decided by Headscale's own policy, not here. Register entry PROXY-8.
+http:
+  routers:
+    cloud-headscale-https:
+      rule: Host(`vpn.example.com`)
+      entryPoints: [https]
+      service: cloud-headscale
+      tls:
+        certResolver: letsencrypt
+  services:
+    cloud-headscale:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: http://192.0.2.10:8085

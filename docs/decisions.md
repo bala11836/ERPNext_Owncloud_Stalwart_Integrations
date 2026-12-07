@@ -6,6 +6,21 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-06
 
+### Production's private-network server at its own name, rebuilt from the repository (P29)
+
+- **Decision (owner, 7 December 2026):** Headscale runs on production at its own public name, behind the proxy,
+  listening only on the host's private-network address; administrators sign in through the sign-in service, and the
+  group of administrators reaches every node. It was set up by hand at 09:07 IST on the owner's go; the owner then
+  ruled that production must stay reproducible from the repository ("that rule shouldn't break"), so the
+  configuration, the policy and the proxy route are now rendered from a private profile by
+  `integrations/headscale/render.py`. Replaces the trial-only note "nothing here is deployed to production".
+- **Why:** office desktops and phones must join from outside the office network, and every running setting must be
+  rebuildable from main.
+- **Where:** `integrations/headscale/render.py`, `config.yaml.template` (sign-in marker), `policy.hujson` (admins
+  rule), `deployment/config/proxy/cloud-headscale.yaml`, `docs/guides/private-network.md` (production steps),
+  register AUTHENTIK-17 and PROXY-8, `tests/test_headscale_module.py`. Made by hand: the DNS record, the sign-in
+  provider, application and group, and the key file. AI-assisted by Claude Code.
+
 ### India Compliance joins the December upgrade (P188)
 
 - **Decision (owner, 6 December 2026: "do it", on adding it to #269):** India Compliance moves from v16.11.1 to

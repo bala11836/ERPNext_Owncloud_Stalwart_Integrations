@@ -1,4 +1,4 @@
-# Headscale 0.29 configuration template (P29). Copy to config.yaml and replace every __NAME__ from the
+# Headscale 0.29 configuration template (P29). Rendered by integrations/headscale/render.py from the
 # deployment profile. No secret is in this file: the sign-in client secret is read from a file.
 server_url: __SERVER_URL__            # the address the apps and nodes use, for example https://headscale-test.example.com
 listen_addr: 0.0.0.0:8080             # inside the container; the host side is bound by compose.yml
@@ -48,11 +48,7 @@ policy:
   mode: file
   path: /etc/headscale/policy.hujson
 
-# Sign-in through authentik (the single sign-on service). Off until the issuer and client are made.
-# oidc:
-#   issuer: __OIDC_ISSUER__
-#   client_id: __OIDC_CLIENT_ID__
-#   client_secret_path: /var/lib/headscale/oidc-client-secret   # inside the data volume, root-only; compose mounts no other path
-#   pkce:
-#     enabled: true
-#   allowed_groups: [__ADMIN_GROUP__]
+# Sign-in through authentik (the single sign-on service). integrations/headscale/render.py replaces the next line
+# with the oidc block from the profile (issuer, client id, allowed groups; client_secret_path is a root-only file in the data
+# volume, /var/lib/headscale/oidc-client-secret), or with a note that sign-in is off.
+# __OIDC_BLOCK__

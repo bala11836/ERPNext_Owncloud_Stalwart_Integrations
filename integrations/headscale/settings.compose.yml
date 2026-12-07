@@ -1,0 +1,26 @@
+# The thin clients' signed settings file, served next to the private network's server (P194; owner, 7 December
+# 2026: production desktops fetch it from the server's own public name, under a path for that file only).
+# One pinned nginx, read-only, serving only /thinclient/settings/settings.json and its signature from a folder the
+# administrator fills with sign_settings.py. Bound to one host address only (the same as Headscale), never 0.0.0.0;
+# the proxy route in deployment/config/proxy/cloud-headscale.yaml sends that one path here.
+#   SETTINGS_BIND=<address> docker compose -p headscale-settings -f settings.compose.yml up -d
+services:
+  settings:
+    image: nginx@sha256:6437a63b5c529f0e06162b3f593c0154cff6fa2ea0f94fd7c27928cb399e022d   # nginx 1.30.8
+    restart: always
+    mem_limit: 64m
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    ports:
+      - "${SETTINGS_BIND:?set SETTINGS_BIND to the address to listen on}:${SETTINGS_PORT:-8086}:8080"
+    volumes:
+      - ${SETTINGS_NGINX:-./settings-nginx.conf}:/etc/nginx/conf.d/default.conf:ro
+      - ${SETTINGS_FOLDER:-./thinclient-settings}:/srv/thinclient-settings:ro
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS -o /dev/null http://127.0.0.1:8080/healthz || wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

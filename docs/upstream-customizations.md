@@ -3017,6 +3017,9 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   first join over the internet; what a node may reach is Headscale's policy.
   `deployment/config/proxy/cloud-headscale.yaml`, rendered by `integrations/headscale/render.py` (host, address,
   certificate resolver from the profile).
+- **Also (P194, 7 December 2026):** with the profile's `settings_port`, a second router on the same host for
+  `/thinclient/settings/` only (priority 1000, above the Headscale router), forwarding to the read-only nginx of
+  `integrations/headscale/settings.compose.yml` on port 8086.
 - **Relies on:** Traefik passing the Tailscale control protocol's upgrade requests (`/ts2021`) and long-lived
   connections through unchanged (checked on the test host through two proxies, 7 December 2026).
 - **Upgrade:** **re-check** on a Traefik or Coolify upgrade: `https://<vpn host>/health` answers 200 and a node can

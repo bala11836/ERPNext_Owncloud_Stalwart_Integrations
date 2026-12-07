@@ -172,6 +172,21 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
 4. Copy both files to the address (on the boot server: `boot.http_root/settings/`). Running thin clients take it within
    `settings_interval_minutes` (5); only the parts that changed restart (a new Desk address restarts the browser).
 5. **Check:** the journal line `thinclient-settings: applied serial N` on a thin client, or the new Desk on screen.
+**Production** (owner, 7 December 2026):
+- **The key** lives on the production host, in `/root/thinclient-settings-gnupg` (root-only, ed25519, uid "Thin client
+  settings (production)", **no passphrase**, so it can sign without a person typing one). It never leaves the host
+  except as the owner's copy.
+- **The owner's copy:** the owner runs, themselves, over their own ssh session,
+  `sudo GNUPGHOME=/root/thinclient-settings-gnupg gpg --export-secret-keys --armor "Thin client settings (production)"`
+  and pastes the output straight into their password manager. An agent never runs this command or sees its output.
+- **Signing:** on the production host, as root,
+  `GNUPGHOME=/root/thinclient-settings-gnupg python3 integrations/thinclient/sign_settings.py --profile <private
+  profile> --key "Thin client settings (production)" --out <Headscale folder>/thinclient-settings`.
+  Running thin clients take the new file within `settings_interval_minutes`.
+- **Where it is served:** `https://<vpn host>/thinclient/settings/settings.json` (guide `private-network.md`, step 8):
+  the image's `settings.url`. Only that file and its signature are served there.
+- **A lost or exposed key:** make a new key, put its public part in the profile, build and hand out a new image
+  (old images keep refusing files signed by the new key, and keep their last good copy), then sign with the new key.
 6. **When it goes wrong:** a file with a bad signature, a value out of range or an older serial is refused and the
    thin client keeps its last good copy (journal: "the last good copy stays"). A thin client with no copy and no file
    shows "This computer is waiting for its settings". Never put a network key, a password or a token in the profile.

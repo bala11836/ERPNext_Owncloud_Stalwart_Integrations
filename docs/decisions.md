@@ -4,6 +4,19 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Production thin clients fetch their signed settings from the private network's server (P194)
+
+- **Decision (owner, 7 December 2026: "go with your recommendations"):** the production settings-signing key is made
+  on the production host, root-only, with a copy in the owner's password manager. Production thin clients fetch the
+  signed settings file from the private network's server's own public name, under `/thinclient/settings/` only,
+  served by a small read-only nginx next to Headscale.
+- **Why:** the office boot server answers only inside the office, and desktops and sticks elsewhere need the same
+  file. The server's name is already public, with its own certificate. A path for the file only keeps everything
+  else on that name for Headscale. The key on the host signs without a person, and the owner's copy is the way back.
+- **Where:** `integrations/headscale/settings.compose.yml`, `settings-nginx.conf`, `render.py` (`settings_port`),
+  `deployment/config/proxy/cloud-headscale.yaml` (PROXY-8); SOP `docs/sop/thin-client-image.md` ("Production");
+  guide `docs/guides/private-network.md` step 8; tests in `tests/test_headscale_module.py`. AI-assisted by Claude Code.
+
 ### The thin client on an office desktop without a stick: one partition taken from C: (P195)
 
 - **Owner (7 December 2026):** "give me uefi stub and a script and instructions to set it up on office desktops, i

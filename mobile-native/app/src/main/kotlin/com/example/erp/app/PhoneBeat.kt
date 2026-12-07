@@ -58,7 +58,7 @@ class PhoneBeat(
     /** A heartbeat is on its way (the call blocks; cancelling a loop does not stop it): never a second beside it. */
     private val inFlight = AtomicBoolean(false)
 
-    /** Changes at sign-out and when another person signs in: an answer for an earlier person is dropped. */
+    /** Changes at sign-out and at every new start answer: an answer to a heartbeat sent before it is dropped. */
     @Volatile
     private var generation = 0
 
@@ -75,20 +75,23 @@ class PhoneBeat(
         try {
             val sentFor = generation
             val beat = Heartbeat.after(transport.call(Heartbeat.CALL, Heartbeat.ARGS, UUID.randomUUID().toString()), now.sameNetworkCheckMinutes)
-            // Signed out or another person meanwhile: this answer is the earlier person's and changes nothing now.
-            if (sentFor != generation) return null
-            ended += beat.ended
-            if (beat.stop) {
-                stopped = true
-                return null
+            // The answer is written under the lock that follow() and run() use; never held during the call itself.
+            synchronized(this) {
+                // A newer start answer, a sign-out or another person meanwhile: this answer is older and changes nothing.
+                if (sentFor != generation) return null
+                ended += beat.ended
+                if (beat.stop) {
+                    stopped = true
+                    return null
+                }
+                // H8: no connection or a 5xx does not count for the spacing: a resume may send at once.
+                if (beat.reached) {
+                    val at = clock()
+                    lastSent = at
+                    nextAt = at + beat.minutes * minuteMs
+                }
+                return beat.minutes
             }
-            // H8: no connection or a 5xx does not count for the spacing: a resume may send at once.
-            if (beat.reached) {
-                val at = clock()
-                lastSent = at
-                nextAt = at + beat.minutes * minuteMs
-            }
-            return beat.minutes
         } finally {
             inFlight.set(false)
         }
@@ -113,9 +116,10 @@ class PhoneBeat(
     }
 
     /**
-     * The door moved. A new start answer lifts a stop and sends; Door.Out (signed out) stops everything and forgets the
-     * count; another person forgets the count. Busy, Stuck and Update change nothing here (the loop sends only while
-     * signed in).
+     * The door moved. A new start answer always wins: it lifts a stop, drops the answer of any heartbeat sent before it
+     * (also the same person's, so an older stop never lands after it) and sends; another person also forgets the count
+     * and the last send. Door.Out (signed out) stops everything and forgets the count. Busy, Stuck and Update change
+     * nothing here (the loop sends only while signed in).
      */
     @Synchronized
     fun follow(door: Door) {
@@ -128,8 +132,8 @@ class PhoneBeat(
             lastSent = null
             ended = 0
         } else if (door is Door.In && door !== seen) {
+            generation++
             if (door.person.user != person) {
-                generation++
                 ended = 0
                 lastSent = null
             }

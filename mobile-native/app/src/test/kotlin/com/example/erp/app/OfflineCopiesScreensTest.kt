@@ -351,7 +351,8 @@ class OfflineCopiesScreensTest {
         offline()
         shown(AS_OF_LINE)
         waitFor("Pretend Site")
-        shown(NO_CONNECTION_NOW)
+        // b35: without signal the own check-in is kept on this phone and sent later (`check_in_offline_allowed`).
+        shown(NO_CONNECTION_KEPT)
         pastTheHours("Pretend Site", "Your check-in sites could not be loaded.")
     }
 

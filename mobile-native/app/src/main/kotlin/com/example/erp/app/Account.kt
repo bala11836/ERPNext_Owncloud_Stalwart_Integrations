@@ -6,12 +6,15 @@ import android.os.SystemClock
 import androidx.core.content.edit
 import com.example.erp.core.Access
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Attendance
 import com.example.erp.core.Door
 import com.example.erp.core.Earlier
 import com.example.erp.core.Grant
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.LockRules
+import com.example.erp.core.Outbox
 import com.example.erp.core.Outcome
+import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Returned
 import com.example.erp.core.Saver
@@ -25,6 +28,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.UseMark
 import com.example.erp.core.Transport
 import java.security.SecureRandom
+import java.time.LocalDateTime
 import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONException
@@ -74,6 +78,12 @@ class Account(
     private val safe = Safe(app)
     /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
     private val http: HttpTransport? = if (config.ready) HttpTransport(config.server, appVersion) else null
+
+    /** The outbox (core `Outbox`): this person's items only; a waiting own check-in goes with every write (OB7). */
+    private val outbox = OutboxStore.of(app).also { store ->
+        store.user = { user }
+        http?.pendingCheckIn = store::pendingCheckIn
+    }
 
     private class Attempt(val state: String, val verifier: String, val startedAt: Long)
 
@@ -291,6 +301,12 @@ class Account(
     fun transportFor(made: Int) = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = false, expect = made) }
     fun readerFor(made: Int) = Transport { method, args, trackingId -> signedCall(method, args, trackingId, read = true, expect = made) }
 
+    /**
+     * The last start answer kept in the safe, as plain values: what an own check-in without signal needs (the sites, the
+     * person). Null while locked or signed out. Past the offline hours no screen shows it (the door decides).
+     */
+    fun keptStart(): Map<String, Any?>? = if (tokens() == null) null else (freshStart ?: safe.get(START))?.let(::startMap)
+
     /** True while someone is signed in and the app shows their screens. */
     val signedIn: Boolean get() = door is Door.In
 
@@ -492,7 +508,9 @@ class Account(
         // The sign-in this start is for: a late answer of an earlier one (signed out, another person) changes nothing.
         val mine = generation
         if (tokens() == null) return
-        val result = Saver(tracer, reader).save(id(), "Start", SignIn.BOOTSTRAP, emptyMap())
+        val callId = id()
+        val codes = RefusalCodes(reader)
+        val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
         when (result.outcome) {
@@ -503,6 +521,7 @@ class Account(
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
+                val noAccess = codes.take(callId) == NO_ACCESS
                 // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
                 // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
                 // The door first: a copy's write checks it under the copies' lock, so none is written after the wipe.
@@ -510,12 +529,16 @@ class Account(
                 // An account refusal is a deactivation (rule 7): what it was granted and the workers' faces go at once.
                 synchronized(this) {
                     if (generation != mine || tokens() == null) return
+                    // `no_access` (P134) only: the account may not use the app (rule 7: deactivation), so its unsent work
+                    // goes, and the person is told how much. Any other refusal (a gateway, a rate limit) keeps it. After the
+                    // check above, so a late refusal of an earlier sign-in never erases the next person's outbox.
+                    val erased = if (noAccess) outbox.forget() else 0
                     generation++
                     granted = emptyList()
                     grantedBy++
                     freshStart = null
                     safe.remove(START)
-                    show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
+                    show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
                 com.example.erp.face.FaceKit.withdraw(app)
@@ -654,6 +677,8 @@ class Account(
             grantedBy++
         }
         val now = mark(SignIn.serverTimeMs(answer["server_now_utc"] as? String))
+        // API.md "A time": an offline check-in sends the server's clock minus the phone's at the last connection.
+        if (firstHand && who != null) Attendance.clockOffset(answer, LocalDateTime.now())?.let(outbox::keepClock)
         // B46: the offline hours count from every start answer that names the person.
         if (firstHand && who != null) prefs.edit(commit = true) {
             now.serverMs?.let { putLong(ANSWER_SERVER, it) } ?: remove(ANSWER_SERVER)
@@ -792,7 +817,8 @@ class Account(
      * 1. the attempt in the browser and a sign-in waiting in memory;
      * 2. the fingerprint key, its locked data key and the count of misses, and the app's own sign-in keys (P82)
      *    with their records (`PhoneLock.forget`, which calls `AppKey.forget`);
-     * 3. the safe, whole: the tokens, the server's last start answer (person, roles, sites, settings), the test note;
+     * 3. the safe, whole: the tokens, the server's last start answer (person, roles, sites, settings), the test note,
+     *    and the outbox (core `Outbox`: the saves waiting to send, after the sign-out question listed them);
      * 4. the open app (the data key in memory is overwritten);
      * 5. every alert on the phone, the reminder alarm and what the alerts remembered;
      * 6. who was signed in (the user ID and the name) and the kept lock numbers, with the last use and the last
@@ -826,6 +852,7 @@ class Account(
         com.example.erp.face.FaceKit.forget(app)
         prefs.edit(commit = true) { clear() }
         SignupStore.forget(app) // the sign-up's record, and the sign-in key's name and ID (P82)
+        outbox.forgetMemory() // the outbox went with the safe (lock.forget); nothing of it stays in memory
         onWipe?.invoke() // what the sign-up's desk holds in memory (the request, the form's copy with the photo)
         tracer.clear()
         TestParts.forgetDrafts()
@@ -839,6 +866,9 @@ class Account(
 
     companion object {
         const val FILE = "account"
+
+        /** `bootstrap`'s refusal when the account may not use the app (P134). */
+        private const val NO_ACCESS = "no_access"
         private const val USER = "user"
         private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"

@@ -46,6 +46,9 @@ class Safe(context: Context, file: String = FILE) {
     /** One value goes (the tokens when the server ended the sign-in). Works while locked: removing needs no key. */
     fun remove(name: String) = prefs.edit(commit = true) { remove(name) }
 
+    /** The sealed text kept under [name], never opened: only to tell whether it changed (the outbox's memory). */
+    fun sealed(name: String): String? = prefs.getString(name, null)
+
     companion object {
         const val FILE = "safe"
 

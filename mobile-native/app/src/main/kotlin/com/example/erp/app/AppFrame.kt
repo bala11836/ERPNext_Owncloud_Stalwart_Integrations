@@ -560,7 +560,9 @@ fun AppFrame(
         // The line's height, so the screen under it ends above it and it never covers a bottom button (second review).
         var lineHeight by remember { mutableStateOf(0.dp) }
         val density = LocalDensity.current
-        val lineShown = line != null || missing != null
+        // What waits on this phone to be sent, and what the server answered to it (core `Outbox`, I6).
+        val outbox = OutboxStore.of(LocalContext.current)
+        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty()
         Box(Modifier.statusBarsPadding()) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
@@ -631,6 +633,7 @@ fun AppFrame(
                     val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }
                     LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = if (open()) null else NO_BROWSER; missingTap++ } })
                 }
+                OutboxLines(outbox)
             }
             // The thin line along the top of the bottom bar.
             if (barType != NavigationSuiteType.None && barType != NavigationSuiteType.NavigationRail) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Look.LineWidth).background(Look.Line))

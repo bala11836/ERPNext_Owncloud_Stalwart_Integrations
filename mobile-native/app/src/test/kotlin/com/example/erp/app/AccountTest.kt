@@ -70,6 +70,9 @@ class AccountTest {
         @Volatile var settings: String? = null
         @Volatile var bootstrapStatus = 200
 
+        /** The refusal code of a `bootstrap` that is not 200 (`no_access`, P134); null: none. */
+        @Volatile var bootstrapCode: String? = null
+
         /** How `report_crash` answers (P150): its status and refusal code. */
         @Volatile var crashStatus = 200
         @Volatile var crashCode: String? = null
@@ -150,7 +153,7 @@ class AccountTest {
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
-                SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
+                SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
                     "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum"${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
                 SignIn.REVOKE -> {
@@ -1231,6 +1234,55 @@ class AccountTest {
         assertEquals(Door.Out(Account.SIGNED_OUT), nobody.door)
     }
 
+    /** One own check-in waiting in the outbox for the person signed in (core `Outbox`). */
+    private fun waitingCheckIn(user: String = "a@example.com") = com.example.erp.core.Pending(
+        "req-0000000000000001", com.example.erp.core.Attendance.CHECK_IN, mapOf("payload" to "{}"), "Check in at Site A, without signal",
+        "own|SITE-1|2026-12-06", "in|SITE-1|2026-12-06", user, System.currentTimeMillis(), com.example.erp.core.Outbox.ONE_DAY_MS,
+    )
+
+    @Test
+    fun s19bNoAccessErasesTheUnsentWorkAndSaysHowMuch() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val box = OutboxStore.of(app)
+        assertTrue(box.keep(waitingCheckIn()))
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
+        assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
+    }
+
+    @Test
+    fun s19cAnyOtherRefusalOfTheStartKeepsTheUnsentWork() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val box = OutboxStore.of(app)
+        assertTrue(box.keep(waitingCheckIn()))
+        server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertNotNull("kept", Safe(app).sealed(OutboxStore.NAME))
+    }
+
+    @Test
+    fun ob_signOutWipesTheOutboxAndTheStartAnswerKeepsTheClock() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        server.boot = serverBoot("a@example.com", hr = false, sites = "[]")
+        server.user = "a@example.com"
+        val account = signedInAndOpen(server)
+        account.start() // as the app does at unlock: the safe can be written now
+        until("the start answer is used") { account.door is Door.In }
+        val box = OutboxStore.of(app)
+        val expected = java.time.Duration.between(java.time.LocalDateTime.now(), java.time.LocalDateTime.of(2026, 12, 1, 9, 0)).seconds
+        assertTrue("the offset from `server_now`: ${box.clockOffsetS}", kotlin.math.abs(box.clockOffsetS!! - expected) <= 5)
+        assertTrue(box.keep(waitingCheckIn()))
+        assertEquals(1, box.waiting.size)
+        account.signOut(null)()
+        assertNull(Safe(app).sealed(OutboxStore.NAME))
+        assertTrue(box.waiting.isEmpty())
+    }
+
     @Test
     fun s19ASignedInPersonTheServerDoesNotAllowIsToldSoAndNothingIsKept() = Pretend().use { server ->
         val account = account(server)
@@ -1317,6 +1369,22 @@ class AccountTest {
         lateStartOfA(server, account) { server.bootstrapStatus = 403 }
         assertEquals("b@example.com", person(account.door))
         assertEquals("b@example.com", account.user)
+    }
+
+    /** Re-review 2 of ee9a48be: a late `no_access` of A's earlier sign-in never erases B's unsent work. */
+    @Test
+    fun aLateNoAccessOfAnEarlierSignInKeepsTheNextPersonsOutbox() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        lateStartOfA(server, account) {
+            open(account)
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn("b@example.com")))
+            server.bootstrapStatus = 403
+            server.bootstrapCode = "no_access"
+        }
+        assertEquals("b@example.com", person(account.door))
+        assertNotNull("B's outbox stays", Safe(app).sealed(OutboxStore.NAME))
+        assertEquals(1, OutboxStore.of(app).waiting.size)
     }
 
     /** Re-check of 5faf1f44: A's start answer that comes late is never used for B (no wipe of B, no door of A). */

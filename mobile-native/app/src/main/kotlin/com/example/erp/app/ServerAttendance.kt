@@ -62,6 +62,11 @@ class ServerAttendance(
     private val reader: Transport, private val writer: Transport, tracer: Tracer,
     /** R15: the server said this phone's face part is withdrawn (`face_part_not_granted`): the workers' faces go. */
     private val withdrawFace: () -> Unit = {},
+    /**
+     * The last start answer kept in the safe (`Account.keptStart`): without signal, the sites an own check-in can be
+     * saved for on the phone (core `Outbox`); null: none. Nothing else is shown from it.
+     */
+    private val kept: () -> Map<String, Any?>? = { null },
     // Last, as before, so a trailing lambda is still the clock.
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
@@ -84,12 +89,14 @@ class ServerAttendance(
     private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
 
     fun own(): OwnFacts {
-        val boot = read(BOOTSTRAP)
-        val days = if (boot == null) null else read(MY_ATTENDANCE)?.get("value")
-        // Without a start answer nothing is known, and the screen says there is no connection.
+        val live = read(BOOTSTRAP)
+        // Without a connection the kept start answer names the sites, so a check-in can be saved on the phone (Outbox).
+        val boot = live ?: kept()
+        val days = if (live == null) null else read(MY_ATTENDANCE)?.get("value")
+        // Without a start answer nothing more is known, and the screen says there is no connection.
         return OwnFacts(
-            boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), boot?.let { Attendance.clockOffset(it, now()) } ?: 0,
-            online = boot != null, user = boot?.get("user") as? String,
+            boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), live?.let { Attendance.clockOffset(it, now()) } ?: 0,
+            online = live != null, user = boot?.get("user") as? String,
         )
     }
 
@@ -218,7 +225,7 @@ class ServerAttendance(
     }
 }
 
-/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only. */
+/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only (an own one without its answer is also sealed in the outbox, OB8). */
 internal val ServerOwnDraft = AttendanceDraft()
 internal val ServerTeamDraft = AttendanceDraft()
 
@@ -236,6 +243,8 @@ internal fun forgetAttendanceDrafts() {
 @Composable
 private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null): AttendanceActions {
     val scope = rememberCoroutineScope()
+    // The outbox for one's own attendance only (the signed check-in); My team keeps nothing yet (the team piece).
+    val outbox = if (key != null) OutboxStore.of(LocalContext.current) else null
     return AttendanceActions(
         sign = sign,
         save = { id, action, method, args, done ->
@@ -252,6 +261,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         phoneSettings = senses.settings,
         identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
         key = key,
+        outbox = outbox,
     )
 }
 
@@ -285,7 +295,8 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
-    // b34: without a connection the kept copy, read-only (nothing can be recorded from it) with its time.
+    // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
+    // kept in the outbox (b35) and is sent when the signal returns.
     var asOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
         val kept = OfflineReads.read({ it.online && it.days != null }) { server.own() }

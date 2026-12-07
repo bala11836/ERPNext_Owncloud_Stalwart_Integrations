@@ -292,7 +292,8 @@ sealed interface TaskResult {
     data object NoConnection : TaskResult
 
     /** It may have been done (the answer was lost, the server failed, or it is still being done): Try again sends the same request with the same ID. */
-    data class Lost(val sentence: String) : TaskResult
+    /** [kept]: kept in the outbox (a late save, b35) and sent by itself; nothing to try again here. */
+    data class Lost(val sentence: String, val kept: Boolean = false) : TaskResult
 }
 
 /** A task's own page as `task` answered it. */

@@ -10,7 +10,9 @@
 
 Settings: /etc/thinclient/tailnet.json (login_server, hostname_prefix, vnc_port), rendered from the profile.
 The key is never printed or logged. Without a login server, or without state and key, the node does not join and
-the VNC server never starts.
+the VNC server never starts. A network-booted PC (no stick, no TC_VAULT, no TC_DATA) has nowhere to keep the node's
+state, so it would need an approval at every start: there the node and the support screen do not start at all, until
+key delivery for network boot is designed (acts-76's review of 7 December 2026).
 
 The vault (owner, 7 December 2026: "because the stick isn't encrypted = why not do it now?"): the stick's partition
 TC_VAULT holds the node's state, encrypted with LUKS2. At the first start on a PC it is made with a random key that
@@ -38,13 +40,15 @@ import time
 CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
-DATA_LABEL = '/dev/disk/by-label/TC_DATA'
+DATA_LABEL = os.environ.get('THINCLIENT_DATA_LABEL', '/dev/disk/by-label/TC_DATA')
 VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
 VAULT_FILE = 'vault.img'   # P195: an office desktop without a stick keeps its vault as a file on its TC_DATA partition
 VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
 VAULT_NAME = 'tcvault'
 TPM_DEVICE = os.environ.get('THINCLIENT_TPM', '/dev/tpmrm0')
 TPM_PCRS = '7'
+UNLOCK_TRIES = 3   # a busy TPM or a passing error must not cost a new approval
+UNLOCK_WAIT = 5    # seconds between tries
 CRYPTSETUP = '/usr/sbin/cryptsetup'
 CRYPTENROLL = '/usr/bin/systemd-cryptenroll'
 SOCKET = '/run/tailscale/tailscaled.sock'
@@ -277,8 +281,10 @@ def make_vault(mapper, use_tpm=True):
         with open(salt_file() + '.new', 'wb') as handle:
             handle.write(salt)
         keyfile = write_secret(key)
-        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
-                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, target()],
+        # argon2id, LUKS2's default: the IDs behind the key can be guessed, so each guess must be slow. This binds
+        # the stick to the PC; it is not a secret (anyone holding the PC can read its IDs).
+        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'argon2id',
+                  '--key-file', keyfile, target()],
                  [CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]]
     steps.append(['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
     try:
@@ -320,6 +326,17 @@ def unlock(mapper):
         forget(keyfile)
 
 
+def unlock_with_retries(mapper):
+    """A few tries with a short wait before the vault is given up as another PC's: wiping it costs an approval."""
+    for attempt in range(UNLOCK_TRIES):
+        if unlock(mapper):
+            return True
+        if attempt + 1 < UNLOCK_TRIES:
+            log(f'the stick vault did not open (try {attempt + 1} of {UNLOCK_TRIES}); trying again')
+            time.sleep(UNLOCK_WAIT)
+    return False
+
+
 def weak_pc():
     """Fewer than two strong IDs: the binding still works, but the PC is flagged for the administrator."""
     if not os.path.exists(salt_file()):
@@ -347,7 +364,7 @@ def open_vault():
     if run([CRYPTSETUP, 'isLuks', target()]).returncode != 0:
         if make_vault(mapper) != 'made':
             return 'locked'
-    elif not unlock(mapper):
+    elif not unlock_with_retries(mapper):
         log('the stick vault does not open in this PC (another PC, a changed Secure Boot state, or repaired hardware): '
             'a new vault is made for this PC, and joining waits for an administrator\'s approval')
         run(['wipefs', '-a', target()])
@@ -511,7 +528,12 @@ def wait_for_approval(base):
             if st.get('BackendState') == 'Running':
                 break
             time.sleep(3)
-        proc.wait(timeout=60)
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            log('the join did not finish in time; it is stopped and tried again later')
+            proc.kill()
+            proc.wait()
     finally:
         server.shutdown()
         if shown['code']:
@@ -519,8 +541,21 @@ def wait_for_approval(base):
     return status().get('BackendState') == 'Running'
 
 
+def has_state_place():
+    """A stick's vault or data partition, or a desktop's TC_DATA partition: somewhere the node's state survives a
+    restart. A network-booted PC has none."""
+    return os.path.exists(VAULT_PART) or os.path.exists(DATA_LABEL) or data_mounted()
+
+
 def cmd_enabled():
-    return 0 if conf().get('login_server') else 1
+    """The services' condition: a login server is set, and the node's state can be kept. Without a place for the
+    state the node would ask for an approval at every start, so on a network-booted PC it does not start."""
+    if not conf().get('login_server'):
+        return 1
+    if not has_state_place():
+        log('network boot: no stick and no data partition to keep the node in, so no node and no support screen')
+        return 1
+    return 0
 
 
 def cmd_prepare():

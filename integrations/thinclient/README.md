@@ -201,13 +201,21 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   serial, CPU identifier, the first internal disk's serial, the first wired card's permanent address; never RAM),
   placeholder values left out, and a key derived with HKDF-SHA256 from it and a random salt kept on the data partition
   (`vault-salt`, not secret). A PC with fewer than two strong IDs still binds and is flagged `-weak` in its node name.
+  The fingerprint vault uses LUKS2's default key stretching (argon2id), so each guess at the IDs is slow. It **binds the
+  stick to a PC; it is not a secret**: anyone holding the PC can read its IDs, so a stick stolen together with its PC
+  opens. A vault that does not open is tried three times, five seconds apart, before it is wiped, so a busy TPM or a
+  passing error does not cost an approval.
 - **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
   system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
   FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
   `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
-  retired or lost (the admin desk, P196, or by hand). Without a data partition (network boot) the state is in memory
-  and the PC does not join without a key: key delivery for network boot is not built yet.
+  retired or lost (the admin desk, P196, or by hand).
+- **Network boot has no node and no support screen** (acts-76's review, 7 December 2026). A network-booted PC has no
+  `TC_VAULT`, no vault file and no `TC_DATA`, so the node's state could not survive a restart and the PC would ask for
+  an approval at every start. `thinclient-tailnet enabled` (the condition of the node, join and support services) is
+  false there even with a login server set: the PC opens the Desk as before, without joining the private network, and
+  support cannot see its screen. This stays so until key delivery for network boot is designed.
 - **The tag comes from the key**, never from the PC: the control server's policy decides what a `tag:thinclient`
   node may reach (only the servers' web ports) and who may reach it (only `tag:admin`).
 - **The support screen needs the person's consent** (owner, 7 December 2026, replacing "the tag as the only gate").

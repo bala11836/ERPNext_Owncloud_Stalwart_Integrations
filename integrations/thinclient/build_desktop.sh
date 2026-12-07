@@ -37,6 +37,7 @@ cmdline=$(cat "$src/stick-cmdline.txt")
 sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" "$here/templates/desktop-grub.cfg" > "$dest/efi/grub.cfg"
 cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
 cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
+cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)
 printf '%s\n' "$version" > "$dest/version"
 ( cd "$dest" && find efi live version -type f | sort | xargs sha256sum > SHA256SUMS )
 echo "== desktop bundle $(du -sh "$dest" | cut -f1) at $dest (version $version, menu $seconds s)"

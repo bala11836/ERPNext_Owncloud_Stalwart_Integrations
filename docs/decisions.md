@@ -4,6 +4,34 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The thin client on a Linux office PC: the same bundle, a partition only in free space (P195)
+
+- **Owner (7 December 2026):** "in the uefi boot, pl add instructions for linux systems too".
+- **Decision:**
+  - The desktop bundle also carries `linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh` and
+    `linux/README.txt`. They mirror the Windows scripts: the bundle checked against `SHA256SUMS` (and `SHA256SUMS`
+    against the published fingerprint with `--sums-sha256`), UEFI only, the staged record
+    (`/var/lib/thinclient/install.json`: started, partition, efi, entry, done) written before the disk changes, the
+    uninstall run at once when a step fails, the "Thin client" entry first with the old order after it, and a
+    boot-time service in place of the Windows task. `--dry-run` shows every step and changes nothing.
+  - `TC_DATA` is ext4 and made **only in unallocated space**; the script never shrinks, resizes or moves a partition.
+    With no free space it stops and says how to make some (GParted from a live stick).
+  - The menu's second entry starts the PC's own Linux (the loader of the first boot entry before the setup); Windows
+    stays in the menu when the PC also has it.
+  - A PC running Debian itself is refused: its `EFI/debian/grub.cfg` is where the signed grub reads our menu.
+- **Why:**
+  - Shrinking a mounted Linux file system from the running system is unsafe, and with LVM, LUKS or btrfs it is
+    many different jobs. Free space made from a live stick is one plain step the person controls.
+  - ext4 because every Linux PC can make it, the signed grub reads it and the thin client mounts it as it finds it.
+  - The uninstall removes only what the record names: the recorded entry if it points at our loader, the recorded
+    partition number at the recorded start sector if its label is `TC_DATA` or empty.
+- **Where:** `integrations/thinclient/linux/`, one copy line in `build_desktop.sh`; SOP `docs/sop/thin-client-image.md`
+  ("Office desktop without a stick", part "A Linux PC"), guide `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_desktop.py`.
+- **Tried:** the dry run on the test VM (Ubuntu, UEFI), with no free space and with free space simulated; nothing
+  changed there. **Not tried for real** on a Linux PC or a virtual one. AI-assisted by Claude Code.
+- **Not checked:** advisories (no new dependency: `sgdisk`, `efibootmgr` and `e2fsprogs` are the PC's own tools).
+
 ### An Admin board (a gear) as the administrator's first page, read only (P196)
 
 - **Decision (owner, 7 December 2026: "go for both", and "all" of the Devices actions kept on the Devices page):** an

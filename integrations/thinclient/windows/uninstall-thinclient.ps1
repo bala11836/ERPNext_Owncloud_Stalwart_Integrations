@@ -63,8 +63,10 @@ if ($s.partition_offset) {
     Remove-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -Confirm:$false
   }
 }
-# Also at stage "started": a stop right after the shrink, before the record caught up, still gets C: back.
+# Also at stage "started": a stop right after the shrink, before the record caught up, still gets C: back. Only to
+# its size before the setup: free space the PC had before stays free.
 $max = (Get-PartitionSupportedSize -DriveLetter C).SizeMax
+if ($s.c_size_before) { $max = [math]::Min([int64]$max, [int64]$s.c_size_before) }
 if ($max -gt (Get-Partition -DriveLetter C).Size) {
   Say 'Growing C: back'
   Resize-Partition -DriveLetter C -Size $max

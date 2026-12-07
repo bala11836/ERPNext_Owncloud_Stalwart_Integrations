@@ -158,6 +158,7 @@ try {
   & bcdedit /set $guid path '\EFI\thinclient\shimx64.efi' | Out-Null
   if ($LASTEXITCODE) { throw 'bcdedit could not point the new entry at the boot files.' }
   & bcdedit /set '{fwbootmgr}' displayorder $guid /addfirst | Out-Null
+  if ($LASTEXITCODE) { throw 'bcdedit could not put the thin client first in the boot order.' }
   $action = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\bcdedit.exe" -Argument "/set {fwbootmgr} displayorder $guid /addfirst"
   $trigger = New-ScheduledTaskTrigger -AtStartup
   Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -User 'SYSTEM' -RunLevel Highest -Force | Out-Null

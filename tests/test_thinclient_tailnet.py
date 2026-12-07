@@ -315,6 +315,7 @@ class Vault(unittest.TestCase):
         fmt = [c for c in calls if 'luksFormat' in c][0]
         self.assertEqual(fmt[fmt.index('--pbkdf') + 1], 'argon2id')
         self.assertNotIn('--pbkdf-force-iterations', fmt)
+        self.assertEqual(fmt[fmt.index('--pbkdf-memory') + 1], '262144', 'opens in a PC with little memory')
 
     def test_another_pc_without_a_tpm_gets_a_new_vault(self):
         self.tpm.unlink()

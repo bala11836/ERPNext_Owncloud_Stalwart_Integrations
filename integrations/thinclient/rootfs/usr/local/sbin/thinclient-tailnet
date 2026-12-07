@@ -49,6 +49,7 @@ TPM_DEVICE = os.environ.get('THINCLIENT_TPM', '/dev/tpmrm0')
 TPM_PCRS = '7'
 UNLOCK_TRIES = 3   # a busy TPM or a passing error must not cost a new approval
 UNLOCK_WAIT = 5    # seconds between tries
+ARGON2_MEMORY_KIB = 262144   # 256 MiB for the fingerprint vault's argon2id
 CRYPTSETUP = '/usr/sbin/cryptsetup'
 CRYPTENROLL = '/usr/bin/systemd-cryptenroll'
 SOCKET = '/run/tailscale/tailscaled.sock'
@@ -283,8 +284,9 @@ def make_vault(mapper, use_tpm=True):
         keyfile = write_secret(key)
         # argon2id, LUKS2's default: the IDs behind the key can be guessed, so each guess must be slow. This binds
         # the stick to the PC; it is not a secret (anyone holding the PC can read its IDs).
+        # The memory cost is fixed in the header: 256 MiB, so the vault still opens in a PC with little memory.
         steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'argon2id',
-                  '--key-file', keyfile, target()],
+                  '--pbkdf-memory', str(ARGON2_MEMORY_KIB), '--key-file', keyfile, target()],
                  [CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]]
     steps.append(['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
     try:

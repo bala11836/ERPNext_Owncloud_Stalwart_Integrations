@@ -12,6 +12,12 @@ http:
       service: cloud-headscale
       tls:
         certResolver: letsencrypt
+    # P11: the name's own certificate through the HTTP challenge; the priority is above every port-80 route for it.
+    cloud-headscale-acme-validation:
+      rule: Host(`vpn.example.com`) && PathPrefix(`/.well-known/acme-challenge/`)
+      entryPoints: [http]
+      priority: 99000
+      service: acme-http@internal
   services:
     cloud-headscale:
       loadBalancer:

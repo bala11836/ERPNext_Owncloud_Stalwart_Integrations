@@ -542,7 +542,7 @@ considered" go alternatives that are on record, planned replacements and retired
 | Deployment | Coolify on Docker Engine | — |
 | Proxy and certificates | Traefik (Let's Encrypt); nginx for static sites | — |
 | Databases and caches | MariaDB, PostgreSQL, Redis | — |
-| Private network and DNS | Tailscale; CoreDNS | Headscale (planned own coordination server) |
+| Private network and DNS | Tailscale (hosted control server today); Headscale (chosen 6 December 2026 as our own control server; a trial runs on the test VM, nothing on production yet); CoreDNS | NetBird (considered 6 December 2026 and set aside: server parts under AGPL and more parts to run; its browser client is not a substitute for a gateway) |
 | Monitoring and logs | Grafana, Prometheus, Loki, Alloy, node_exporter, cAdvisor | — |
 | Backups | restic, writing to RustFS (S3-compatible storage) on TrueNAS; TrueNAS ZFS snapshots | — |
 | Storage and home server | TrueNAS (also hosts the test VM) | — |

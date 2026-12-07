@@ -33,6 +33,7 @@ import com.example.erp.core.Format
 import com.example.erp.core.Lead
 import com.example.erp.core.OtherApprovals
 import com.example.erp.core.PhonePending
+import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Said
@@ -195,6 +196,8 @@ fun ServerInboxScreen(
 ) {
     var version by remember { mutableIntStateOf(0) }
     var loaded by remember { mutableStateOf(false) }
+    // b42: a reading is on its way, so a recovery pass does not start a second one beside it.
+    var reading by remember { mutableStateOf(false) }
     var list by remember { mutableStateOf<List<WaitingItem>?>(null) }
     var other by remember { mutableStateOf<OtherList?>(OtherList.PENDING) }
     // PP1 (P183): what the person's computer sent to this phone; null: could not be read with this list.
@@ -216,6 +219,7 @@ fun ServerInboxScreen(
     // Goes up with every reading: the list read for an equal tap is equal to the last one, so it is no key by itself.
     var readings by remember { mutableIntStateOf(0) }
     LaunchedEffect(version) {
+        reading = true
         val after = tap
         startedFor = after
         // H1, H5: the waiting rows and HR's; HR's missing part is said, never left out silently (W1).
@@ -240,6 +244,7 @@ fun ServerInboxScreen(
         // The bar says the list's number only when all of it was read (review of e1bcfd5); otherwise none.
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed })
         loaded = true
+        reading = false
         // Not read after the tap either: an alert's item opens after "Read it again", never from the older list.
         if (kept) return@LaunchedEffect
         readFor = after
@@ -317,11 +322,13 @@ fun ServerInboxScreen(
         note?.let { Notice(StatusKind.INFO, it) }
         if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
         val items = list
+        // b42: nothing read, the list as last read, or HR's part missing: read again by itself.
+        AutoRecover(loaded && !reading && (items == null || stale || hrFailed)) { version++ }
         when {
             !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")
             items == null -> {
-                Notice(StatusKind.NONE, "No connection, or the server did not answer. Nothing could be read.")
-                MainButton("Try again", { loaded = false; version++ })
+                Notice(StatusKind.NONE, "No connection, or the server did not answer. Nothing could be read. ${Recovery.BY_ITSELF}")
+                QuietRetry { loaded = false; version++ }
             }
             items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")
             else -> for (row in items) {
@@ -349,8 +356,8 @@ fun ServerInboxScreen(
         }
         if (loaded && items != null && pending == null) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
         if (loaded && hrFailed) {
-            Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read.")
-            MainButton("Try again", { loaded = false; version++ })
+            Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read. ${Recovery.BY_ITSELF}")
+            QuietRetry { loaded = false; version++ }
         }
         if (loaded && items != null) OtherListNote(items, other)
         // "No other requests" only when the whole list is known to be as shown: read now, with HR's part, and shorter than a list that is not promised whole.
@@ -481,9 +488,11 @@ private fun ItemView(
             }
             !pageLoaded -> Status(StatusKind.WAIT, "Reading the entry.")
             entry == null -> {
-                Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you.")
-                MainButton("Try again", { pageVersion++ })
+                AutoRecover(true) { pageVersion++ }
+                Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you. ${Recovery.BY_ITSELF}")
+                QuietRetry { pageVersion++ }
             }
+
             else -> {
                 Text(entry.employeeName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
                 Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)

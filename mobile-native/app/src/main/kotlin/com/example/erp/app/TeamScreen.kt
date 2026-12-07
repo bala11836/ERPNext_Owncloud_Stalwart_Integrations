@@ -43,6 +43,7 @@ import com.example.erp.core.Format
 import com.example.erp.core.MarkForm
 import com.example.erp.core.Outcome
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Recovery
 import com.example.erp.core.SentRecord
 import com.example.erp.core.TeamFacts
 import com.example.erp.core.TeamSheet
@@ -280,10 +281,26 @@ fun TeamScreen(
     }
 
     val unanswered = draft.unanswered
+    // b42: the place kept fresh by itself while a worker's mark is open.
+    KeepFindingPlace(place, site?.fence, site?.label.orEmpty(), actions.place, active = unanswered == null && view == TeamView.MARK && site != null) { place = Recovery.better(place, it) }
     if (unanswered != null) {
         BackHandler(onBack = onLeave)
+        // b42: `request_status` asked by itself (a capture by its capture ID); once it arrived, it is settled, never sent twice.
+        val lost = resolveLost(if (unanswered.method == Attendance.SAVE_CAPTURE) draft.id("capture|${unanswered.key}") else unanswered.id, sending, actions.status) {
+            if (draft.unanswered === unanswered) {
+                draft.forget("capture|${unanswered.key}")
+                draft.answered(unanswered.key, accepted = true)
+                // T31: a hand mark that arrived counts once, as through "Try again".
+                Attendance.handMarkedEmployee(unanswered.args)?.let { siteFaces?.handMarked?.invoke(it) }
+                trouble = null
+                note = Recovery.arrived("the team list")
+                actions.refresh()
+                list()
+            }
+        }
         UnansweredView(
-            unanswered, trouble, sending, facts.online, signed = false, checkWhere = "the team list", onBack = onLeave,
+            unanswered, trouble, sending, facts.online, signed = false, checkWhere = "the team list", onBack = onLeave, lost = lost,
+
             onRetry = { send(unanswered) { note = "Saved as a draft. Not sent yet."; list() } },
             onDiscard = {
                 draft.forget("capture|${unanswered.key}")

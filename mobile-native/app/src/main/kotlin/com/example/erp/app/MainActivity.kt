@@ -153,10 +153,15 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
+    private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
+    private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) work { account.retry() } }
+
     /** The sign-in moved on, on whichever thread: the screen follows. */
     private val onAccount: () -> Unit = {
         runOnUiThread {
             door = account.door
+            Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             traces = tracer.all()
             if (!asking) readLock()
             alerts = alerts.copy(registered = registered())
@@ -358,6 +363,7 @@ class MainActivity : FragmentActivity() {
             asking = false
             if (result is LockResult.Opened) {
                 Session.open(result.dataKey)
+                Recover.arrived()
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
                 if (account.opened()) work { account.start() }
             }
@@ -383,6 +389,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
+        Recover.listen(onPass)
+        watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
@@ -398,6 +406,7 @@ class MainActivity : FragmentActivity() {
         com.example.erp.face.PhoneFaces.checkAge(this)
         // Back in front with the app still open: what waits may have changed meanwhile.
         if (Session.isOpen) inboxChanged++
+        Recover.arrived()
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }
@@ -408,6 +417,8 @@ class MainActivity : FragmentActivity() {
         if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
         if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
         line = null
+        watch.stop()
+        Recover.unlisten(onPass)
         Session.left()
     }
 

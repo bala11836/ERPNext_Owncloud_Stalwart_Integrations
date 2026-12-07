@@ -833,7 +833,7 @@ class ServerInboxTest {
         compose.waitForIdle()
         assertEquals(emptyList<String>(), badges())
         hrReply = null
-        tap("Try again")
+        passNow()
         waitFor("Check-out to confirm")
         absent("could not be read")
         // Three waiting rows and HR's two that this person may confirm (their own day is not counted).
@@ -925,7 +925,7 @@ class ServerInboxTest {
         tapAlert(approve)
         waitFor("Nothing could be read")
         listReply = null
-        tap("Try again")
+        passNow()
         waitFor("Worker Two")
     }
 

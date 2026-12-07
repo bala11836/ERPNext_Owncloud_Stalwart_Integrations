@@ -422,7 +422,7 @@ class NumberCheckScreenTest {
         show()
         shown(Why.NO_CONNECTION.sentence)
         statusReply = Reply.Answer(200, fields = mapOf("number_verified" to "true"))
-        tap("Try again")
+        passNow()
         shown(Why.UNREADABLE.sentence)
         absent("Your number is verified.")
     }

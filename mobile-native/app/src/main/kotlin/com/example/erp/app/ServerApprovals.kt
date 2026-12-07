@@ -288,8 +288,11 @@ internal fun ApprovalPage(
             when (val got = open) {
                 null -> Status(StatusKind.WAIT, "Reading it.")
                 is OtherOpen.Unreadable -> {
+                    // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                    AutoRecover(true) { readCount++ }
                     Notice(StatusKind.NONE, got.sentence)
-                    MainButton("Try again", { readCount++ })
+                    QuietRetry { readCount++ }
+
                     web()
                 }
                 is OtherOpen.Refused -> {

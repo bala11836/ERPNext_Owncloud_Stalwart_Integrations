@@ -346,9 +346,12 @@ internal fun ServerFaceRegister(
         if (broken != null) Text(if (com.example.erp.app.BuildConfig.DEBUG) "⚠ $broken" else "Sign out and sign in again; this deletes the face data on this phone.", fontSize = 16.sp, color = RED)
         else if (status != null) Text(status, fontSize = 16.sp, color = RED)
         if (!online) Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
+        // b42: the agreement and the workers are read again by itself; "Try again" once the automatic tries slowed down.
+        com.example.erp.app.AutoRecover(agreementFailed) { loadAgreement() }
+        com.example.erp.app.AutoRecover(peopleFailed) { loadPeople() }
         if (agreementFailed) {
             Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = RED)
-            OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
+            if (com.example.erp.app.Recover.slow) OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
         }
         val list = people
         when {
@@ -356,7 +359,8 @@ internal fun ServerFaceRegister(
             faceOff -> Text(FaceRegistration.FACE_OFF, fontSize = 16.sp, color = RED)
             peopleFailed -> {
                 Text("The workers could not be loaded. " + FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
-                OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
+                if (com.example.erp.app.Recover.slow) OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
+
             }
             list == null -> Text("Reading the workers from the server.", fontSize = 16.sp, color = Color.Black)
             list.isEmpty() -> Text("Nobody is on the list to register.", fontSize = 16.sp, color = Color.Black)

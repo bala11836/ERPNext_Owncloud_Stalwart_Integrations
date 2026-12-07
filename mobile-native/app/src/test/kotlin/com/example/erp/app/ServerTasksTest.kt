@@ -280,7 +280,7 @@ class ServerTasksTest {
         shown(Tasks.UNREADABLE)
         absent("Nothing is given to you now")
         mineReply = null
-        tap("Try again")
+        passNow()
         shown("Order safety helmets")
     }
 
@@ -292,7 +292,7 @@ class ServerTasksTest {
         shown("Tasks are not open to you. Ask your admin.")
         absent("No connection")
         mineReply = Reply.NoConnection("UnknownHostException")
-        tap("Try again")
+        passNow()
         shown("No connection. Nothing could be read.")
     }
 

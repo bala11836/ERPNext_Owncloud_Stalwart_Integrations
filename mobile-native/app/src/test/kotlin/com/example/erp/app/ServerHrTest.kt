@@ -394,7 +394,7 @@ class ServerHrTest {
         shown(Why.NO_CONNECTION.sentence)
         replies.remove(ServerAttendance.BOOTSTRAP)
         replies[HrRead.LIST] = Reply.NoConnection("timeout")
-        tap("Try again")
+        passNow()
         tap("Payslips")
         shown(Why.NO_CONNECTION.sentence)
         absent("Net pay")

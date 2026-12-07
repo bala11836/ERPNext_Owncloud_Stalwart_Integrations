@@ -345,7 +345,10 @@ fun TasksScreen(
                 is Opened.Failed -> TasksPage {
                     TopBar(onBack = toList)
                     Notice(StatusKind.NONE, opened.sentence)
-                    if (opened.retry) MainButton("Try again", { detailVersion++ })
+                    // b42: a task lost to the connection is read again by itself; the quiet "Try again" once the tries slowed down.
+                    AutoRecover(opened.retry) { detailVersion++ }
+                    if (opened.retry) QuietRetry { detailVersion++ }
+
                     OutlineButton("Back to the list", toList)
                 }
                 is Opened.Task -> TaskPage(opened.task, names + opened.task.names, now, online, onBack = toList) { trouble = null; action = it; step = TasksStep.ACTION }

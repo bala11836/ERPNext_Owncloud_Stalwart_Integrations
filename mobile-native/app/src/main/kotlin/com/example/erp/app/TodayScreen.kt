@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import com.example.erp.core.Recovery
 import com.example.erp.core.Source
 import com.example.erp.core.TaskBook
 import com.example.erp.core.TaskRow
@@ -114,7 +115,10 @@ fun TodayScreen(
     who: String, facts: TodayFacts, now: LocalDateTime, onOpen: (Lead) -> Unit, onRefresh: () -> Unit, open: Set<Lead> = Lead.entries.toSet(),
     figures: (@Composable () -> Unit)? = null, figuresQuiet: Boolean = true,
     person: String? = null, onAccount: (() -> Unit)? = null, onComputer: (() -> Unit)? = null, computerNote: String = COMPUTER_LATER,
+    /** b42: what failed is read again by itself (the server's Cockpit): "Try again" only once the tries slowed down. */
+    auto: Boolean = false,
 ) = CockpitType {
+    val retry = !auto || Recover.slow
     // Walk F5, R4: a card whose place is not shown here (roles, modules) is not shown at all.
     val all = Today.cards(facts, now).filter { it.lead == null || it.lead in open }
     // What needs the person (decisions, checks, entries that came back) is the green card's, said once: the person's
@@ -132,7 +136,7 @@ fun TodayScreen(
             VaultCard(
                 hero.label, hero.figure, hero.line, chip = hero.urgent.takeIf { it > 0 }?.let { "$it urgent" },
                 // The main pill leads to the most pressing kind's place; nothing known (the list could not be read): it reads again.
-                action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),
+                action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh).takeIf { retry },
                 actionIcon = hero.action?.let { if (it.lead == Lead.INBOX) R.drawable.ic_inbox else R.drawable.ic_tasks },
                 chips = hero.chips.map { it.label to { onOpen(it.lead) } },
             )
@@ -159,7 +163,10 @@ fun TodayScreen(
                 }
                 for (warning in Today.warnings(facts)) Notice(StatusKind.WARN, warning)
                 // An Inbox list that is not known is said once, by the vault card, which has "Try again" itself.
-                Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let { ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) }
+                Today.failedLine(facts, said = if (hero != null && !hero.open) setOf(Source.APPROVALS) else emptySet())?.let {
+                    if (retry) ActionMessage(StatusKind.BAD, it, "Try again", onRefresh) else Notice(StatusKind.BAD, "$it ${Recovery.BY_ITSELF}")
+                }
+
                 // "Nothing is waiting" also counts the vault's cards and the tasks: never over something that waits.
                 if (hero == null && all.isEmpty() && taskRows.isNullOrEmpty() && figuresQuiet) Today.emptyLine(facts)?.let { Notice(StatusKind.OK, it) }
             }
@@ -424,6 +431,11 @@ fun ServerCockpitScreen(
         return
     }
     val (own, team) = shown
+    // b42: what could not be read is read again by itself (the frame's Inbox and tasks too).
+    val lost = { reading: Reading<*>? -> reading != null && reading.done && reading.value == null }
+    AutoRecover(!own.online || !team.online || lost(inbox) || lost(tasks?.first)) { read = null; quiet = figures == null; version++; onReload() }
+
+
     // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for.
     val who = (own.sites.orEmpty().map { it.label } + team.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.label }).distinct().joinToString(", ").ifEmpty { "No site yet" }
     val book = tasks?.first?.value
@@ -432,7 +444,7 @@ fun ServerCockpitScreen(
         // Counted on the server's day of that reading, as the bar's number is.
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
     TodayScreen(
-        who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open,
+        who, facts, now, onOpen, onRefresh = { read = null; quiet = figures == null; version++; onReload() }, open = open, auto = true,
         figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen) } }, figuresQuiet = quiet,
         person = person, onAccount = onAccount, onComputer = onComputer, computerNote = computerNote,
     )

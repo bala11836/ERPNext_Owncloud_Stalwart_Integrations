@@ -209,11 +209,23 @@ class ServerFaceRegisterTest {
     }
 
     @Test
-    fun aListThatCannotBeRead_offersTryAgain() {
-        people = People(null)
-        show()
-        shown("The workers could not be loaded.")
-        assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+    fun aListThatCannotBeRead_isReadAgainByItself() {
+        val clock = com.example.erp.app.Recover.clock
+        com.example.erp.app.Recover.reset()
+        try {
+            people = People(null)
+            show()
+            shown("The workers could not be loaded.")
+            // b42: no tap; the quiet "Try again" shows only after the automatic tries gave up.
+            assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+            people = People(listOf(FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true)))
+            com.example.erp.app.passNow()
+            compose.waitForIdle()
+            shown("Register Worker One")
+        } finally {
+            com.example.erp.app.Recover.reset()
+            com.example.erp.app.Recover.clock = clock
+        }
     }
 
     /** Second review, blocking 2: `face_people`'s removed[] arrives as JSON text through the real connection's reading. */

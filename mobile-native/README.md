@@ -47,6 +47,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
     app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
+  - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
+    (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
+    "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
+    5 s, 15 s, 60 s and then every 5 minutes while something on screen still fails; at most one every 2 s, nothing
+    while locked. A pass reads again what could not be read for the connection (Cockpit and its figures, the bar's
+    numbers, Inbox, Tasks, HR, attendance and team, away-day incidents, number checks, other sign-ins, sign-up
+    checks, faces of the team), asks `request_status` for a check-in or mark whose answer was lost (settled once it
+    arrived, never sent twice), and looks for the place again (a rough fix or outside the site: every 3 s for 20 s;
+    location off: every 3 s; no fix: at the pass). "Try again" shows only after the fast tries, as a quiet text
+    button; refusals keep their card. Nothing that decides, approves, pays, signs or sends a write is automatic.
+
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
   font size (all sizes in sp, none below 15) and its own sans-serif font (nothing bundled), and **Outdoor mode** in bright light from the
   light sensor (strongest contrast, larger and heavier type), automatic by default and switchable by the person.
@@ -758,7 +769,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (767), Android lint with warnings as errors, the app's screen, connection and sign-in tests (918, one of them skipped) and a
+runs the rules module's unit tests (790), Android lint with warnings as errors, the app's screen, connection and sign-in tests (928, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

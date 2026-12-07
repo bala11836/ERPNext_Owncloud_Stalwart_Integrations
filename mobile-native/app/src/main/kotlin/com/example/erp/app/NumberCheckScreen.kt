@@ -246,7 +246,8 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
         Muted("Your phone sends one text message with a one-time code to the company's number. That proves the mobile number on your record is yours. The app never sends a message by itself; your messaging app does, when you press Send.")
         when (val read = status) {
             null -> Status(StatusKind.WAIT, "Reading from the server.")
-            is Part.Missing -> ActionMessage(if (read.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, read.why.sentence, "Try again", onAct = again)
+            is Part.Missing -> MissingRead(read.why, { status = null; again() })
+
             is Part.Shown -> {
                 val state = read.value
                 val (tone, sentence) = NumberCheck.sentence(state)

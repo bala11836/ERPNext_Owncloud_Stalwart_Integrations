@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.NewTask
 import com.example.erp.core.Opened
+import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Saver
@@ -151,8 +152,11 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     var why by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
+    var reading by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
+        reading = true
         val (read, failed) = withContext(Dispatchers.IO) { server.book() }
+        reading = false
         why = failed
         if (read != null) {
             book = read
@@ -180,8 +184,11 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         shown == null -> CockpitType {
             Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Tasks", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                Notice(StatusKind.NONE, why)
-                MainButton("Try again", { loaded = false; version++ })
+                // b42: read again by itself (a reading only), with the quiet "Try again" once the tries slowed down.
+                AutoRecover(true) { loaded = false; version++ }
+                Notice(StatusKind.NONE, "$why ${Recovery.BY_ITSELF}")
+                QuietRetry { loaded = false; version++ }
+
             }
         }
         else -> {
@@ -213,6 +220,9 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 TaskPerson(user, shown.level, shown.projects, shown.departments), shown.lists, names, shown.people, now, online, actions,
                 ServerTaskDraft, settings, onReload = { version++ },
             )
+            // b42: the lists on screen are from an earlier reading (the last one failed): read again by itself.
+            AutoRecover(!online && !reading) { version++ }
+
         }
     }
 }

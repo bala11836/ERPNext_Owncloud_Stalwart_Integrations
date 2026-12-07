@@ -146,8 +146,11 @@ fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boo
                 }
                 !loaded -> Status(StatusKind.WAIT, "Reading the request.")
                 now == null -> {
+                    // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                    AutoRecover(true) { readAgain++ }
                     Notice(StatusKind.NONE, "This could not be read: no connection, or it no longer waits for you.")
-                    MainButton("Try again", { readAgain++ })
+                    QuietRetry { readAgain++ }
+
                     OutlineButton("Back to the list", back)
                 }
                 else -> {

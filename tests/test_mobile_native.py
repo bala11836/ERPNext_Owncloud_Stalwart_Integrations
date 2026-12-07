@@ -752,7 +752,7 @@ class MobileNativeTests(unittest.TestCase):
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
         vault = rules.split('fun vault(')[1].split('\n    }')[0]
         self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
-        self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),', screen)
+        self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh).takeIf { retry },', screen)
         self.assertIn('fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)', rules)
         # The QR notice is the owner's fixed sentence (5 Dec, cleanup row 2.15); no other text of the page says "Sign".
         self.assertNotRegex(screen.replace('"Sign in on a computer comes in a later build."', ''), r'"[^"]*\bSign\b[^"]*"')
@@ -1408,6 +1408,23 @@ class MobileNativeTests(unittest.TestCase):
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
+
+    def test_automatic_recovery_reads_and_asks_only(self):
+        # b42: one watcher (the platform's callback, validated networks), passes only while the app is unlocked, and a
+        # pass never sends a write, a decision or a signature: it reads, asks `request_status` and looks for the place.
+        auto = (KOTLIN / 'AutoRecover.kt').read_text(encoding='utf-8')
+        self.assertIn('registerDefaultNetworkCallback(callback)', auto)
+        self.assertIn('NetworkCapabilities.NET_CAPABILITY_VALIDATED', auto)
+        self.assertIn('ConnectionWatch(this) { Session.isOpen }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        for word in ('save(', '.sign(', 'decide(', 'confirm(', 'Saver(', 'writer'):
+            self.assertNotIn(word, auto)
+        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Recovery.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!open || now < at) return false', rule)
+        self.assertIn('RequestProgress.NOT_RECEIVED -> LostNext.PERSON', rule)
+        self.assertIn('fun auto(why: Why): Boolean = why == Why.NO_CONNECTION || why == Why.SERVER_FAILED', rule)
+        build = (NATIVE / 'gradle/libs.versions.toml')
+        if build.exists():
+            self.assertNotIn('connectivity', build.read_text(encoding='utf-8').lower())
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

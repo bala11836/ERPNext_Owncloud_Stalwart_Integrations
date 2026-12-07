@@ -501,13 +501,13 @@ class AttendanceScreensTest {
         assertEquals(1, script.settingsOpened)
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
         tap("Read the place again")
-        // Walk R7: allowed and on, just no fix in time: "Try again", and no blame on the phone's settings.
+        // Walk R7: allowed and on, just no fix in time: no blame on the phone's settings; b42: looked for again by itself.
         shown("No location yet. Go outside or near a window, then try again.")
         absent("Phone settings for location")
-        tap("Try again")
+        tap("Read the place again")
         shown("No location yet.")
         script.place = PlaceRead.Missing(NoPlace.LOCATION_OFF)
-        tap("Try again")
+        tap("Read the place again")
         shown("No location: the phone's location is switched off.")
         canBeTapped("Phone settings for location")
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)

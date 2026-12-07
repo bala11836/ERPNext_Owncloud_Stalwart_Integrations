@@ -251,6 +251,8 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         phoneSettings = senses.settings,
         identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
         key = key,
+        status = server::requestStatus,
+
     )
 }
 
@@ -284,7 +286,10 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
-    LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.own() } }
+    var reading by remember { mutableStateOf(false) }
+    LaunchedEffect(version) { reading = true; facts = withContext(Dispatchers.IO) { server.own() }; reading = false }
+    // b42: no connection, or the sites or days not read: read again by itself, never beside a reading on its way.
+    AutoRecover(!reading && facts?.let { !it.online || it.sites == null || it.days == null } == true) { version++ }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server))
     Box {
@@ -301,7 +306,11 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, openFaces: (() -> Unit)? = null, records: Boolean = false) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
-    LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
+    var reading by remember { mutableStateOf(false) }
+    LaunchedEffect(version) { reading = true; facts = withContext(Dispatchers.IO) { server.team() }; reading = false }
+    // b42: no connection, or a site's team not read: read again by itself, never beside a reading on its way.
+    AutoRecover(!reading && facts?.let { team -> !team.online || team.sites == null || team.sites.orEmpty().any {
+ it.shiftNow != null && team.teams[it.name] == null } } == true) { version++ }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ })
     val scope = rememberCoroutineScope()

@@ -248,10 +248,10 @@ class CockpitFrameTest {
         absent("Waiting for fingerprint")
         absent("Could not check")
         absent("What waits for you")
-        assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
-        // "Try again" on the card reads again.
+        // b42: read again by itself: no "Try again" until the automatic tries slowed down; a pass reads again.
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
         waitingReply = null
-        tap("Try again")
+        passNow()
         waitFor("3 waiting")
         compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" }
     }
@@ -291,7 +291,7 @@ class CockpitFrameTest {
         assertEquals(null, badge(Place.TASKS))
         shown("Could not check: tasks. What is shown may be incomplete.")
         mineReply = null
-        tap("Try again")
+        passNow()
         waitFor("1 late")
         compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 2" }
     }
@@ -736,8 +736,9 @@ class CockpitFrameTest {
         val failed = card("Tasks Today")
         assertTrue(failed, StatusKind.BAD.mark in failed && "No task needs you today." !in failed)
         shown("Could not check: tasks. What is shown may be incomplete.")
-        // "Try again" asks the frame to read again.
-        tap("Try again")
+        // b42: a pass asks the frame to read again, without a tap.
+        passNow()
+        compose.waitForIdle()
         assertEquals(1, reloads)
     }
 

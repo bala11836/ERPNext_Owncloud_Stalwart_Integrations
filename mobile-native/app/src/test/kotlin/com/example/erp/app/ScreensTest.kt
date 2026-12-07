@@ -218,7 +218,7 @@ class ScreensTest {
             compose.onNodeWithText("Situation: ${situation.label}").assertIsDisplayed()
             checkLayout("$name / welcome, ${situation.label}")
             // The sign-in's own screens carry no help: "How it works" describes the access request, which is not live.
-            val signInScreen = situation in setOf(Situation.SIGN_IN, Situation.SIGN_IN_STARTED, Situation.SIGN_IN_ENDED, Situation.SIGN_IN_NO_COUNT, Situation.WORKING, Situation.STUCK, Situation.UPDATE, Situation.FORM, Situation.FORM_PROBLEMS)
+            val signInScreen = situation in setOf(Situation.SIGN_IN, Situation.SIGN_IN_STARTED, Situation.SIGN_IN_ENDED, Situation.SIGN_IN_NO_COUNT, Situation.WORKING, Situation.STUCK, Situation.UPDATE, Situation.FORM, Situation.FORM_PROBLEMS, Situation.REKEY_FORM)
             assertEquals("help on ${situation.label}", if (signInScreen) 0 else 1, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Help")).fetchSemanticsNodes().size)
             if (!signInScreen) {
                 compose.onNodeWithContentDescription("Help").performClick()
@@ -561,12 +561,27 @@ class ScreensTest {
         shown("Sign in with fingerprint")
         tap("Ask for a new key")
         inDialog("Give up this key").performClick()
-        shown("Who you are")
+        // P172: a key the person had leads to the re-key, its reason known.
+        shown("Prove it's you")
+        shown("Why you need a new key")
         go(Situation.GONE)
         shown("not recognised too many times in a row")
-        shown("An administrator has to remove the old key from your account before this phone can get a new one.")
+        shown(KEY_GONE_OLD_KEY)
         tap("Ask for a new key")
         shown("Your phone becomes your key.")
+        shown(HAD_THE_APP)
+        tap("I had the app before")
+        shown("Prove it's you")
+        go(Situation.GONE)
+        tap("Prove it's you with your face")
+        shown("Prove it's you")
+        tap("Confirm with fingerprint and send")
+        // The re-key waits for its face check: no check code, the face check offered.
+        shown(com.example.erp.core.SignupState.FACE_NEEDED.words)
+        absent("Show this code to your project manager")
+        tap("Take the face check")
+        shown(com.example.erp.core.SignupState.FACE_MATCHED.words)
+        tap("Check now")
     }
 
     /** The erase warning on the sign-in screen compares user IDs only, never the shown name; the dialog needs [WelcomeFacts.newKey]. */
@@ -575,7 +590,7 @@ class ScreensTest {
         val same = WelcomeFacts(account = "Person A", user = "a@example.com", keyFor = "a@example.com", now = java.time.LocalDateTime.of(2026, 12, 5, 9, 0), newKey = true)
         var facts by mutableStateOf(same)
         val nothing = {}
-        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing)
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
         compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(com.example.erp.core.Welcome.NeedsSignIn(), facts, actions) } }
         // The same person, shown by a name that differs from the address: nothing of theirs would be erased.
         shown("This phone's key signs in as a@example.com.")
@@ -596,8 +611,9 @@ class ScreensTest {
         compose.waitForIdle()
         absent(NEW_KEY_QUESTION)
         shown("Ask for a new key")
-        // Shown beside the service's "no key" refusal too: it does not say the account still holds the old key.
-        assertTrue(NEW_KEY_QUESTION.contains("If your account still has the old key, an administrator must remove it before a new one can be made."))
+        // Shown beside the service's "no key" refusal too: it does not say the account still holds the old key; it names the re-key.
+        assertFalse(NEW_KEY_QUESTION.contains("still has the old key"))
+        assertTrue(NEW_KEY_QUESTION.contains("You then prove it's you with your face, and your project manager confirms."))
     }
 
     /** SF2: the administrator's sentence only when an enrolled sign-in key went with the lock's key. */
@@ -605,13 +621,15 @@ class ScreensTest {
     fun theKeyGoneScreenNamesTheAdministratorOnlyWhenAnEnrolledKeyWasLost() {
         var facts by mutableStateOf(WelcomeFacts(account = "", now = java.time.LocalDateTime.of(2026, 12, 5, 9, 0)))
         val nothing = {}
-        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing)
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
         compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(com.example.erp.core.Welcome.KeyGone(com.example.erp.core.KeyLoss.MISSES), facts, actions) } }
         shown(KEY_GONE_LEAD)
         absent("administrator")
+        absent("Prove it's you with your face")
         facts = facts.copy(oldKey = true)
         compose.waitForIdle()
-        shown("An administrator has to remove the old key from your account before this phone can get a new one.")
+        shown(KEY_GONE_OLD_KEY)
+        shown("Prove it's you with your face")
     }
 
     @Test fun everyLinkLight() = walk(Palettes.LIGHT, wide = false)

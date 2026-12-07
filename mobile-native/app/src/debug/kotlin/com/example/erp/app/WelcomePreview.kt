@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.KeyLoss
+import com.example.erp.core.RekeyReason
 import com.example.erp.core.SignInFailure
 import com.example.erp.core.Signup
 import com.example.erp.core.SignupRecord
@@ -54,6 +55,9 @@ enum class Situation(val label: String) {
     MISS("after a miss"),
     UNLOCK_OFFLINE("key, offline"),
     GONE("key gone"),
+    REKEY_FORM("re-key, the form"),
+    FACE_NEEDED("re-key, face check"),
+    FACE_MATCHED("re-key, face matched"),
 }
 
 @Composable
@@ -61,7 +65,10 @@ fun WelcomePreviewScreen(now: LocalDateTime = LocalDateTime.now()) {
     var situation by rememberSaveable { mutableStateOf(Situation.NEW) }
     val ends = now.plusDays(3).toInstant(ZoneOffset.UTC)
     fun asked(state: SignupState) = SignupRecord("x".repeat(48), "042517", state, ends)
+    fun rekeyed(state: SignupState) = SignupRecord("x".repeat(48), null, state, ends)
     val record = when (situation) {
+        Situation.FACE_NEEDED -> rekeyed(SignupState.FACE_NEEDED)
+        Situation.FACE_MATCHED -> rekeyed(SignupState.FACE_MATCHED)
         Situation.WAITING, Situation.OFFLINE -> asked(SignupState.PENDING_IDENTITY)
         Situation.HALF -> asked(SignupState.IDENTITY_CONFIRMED)
         Situation.APPROVED, Situation.LINK_LOST -> asked(SignupState.APPROVED)
@@ -111,6 +118,11 @@ fun WelcomePreviewScreen(now: LocalDateTime = LocalDateTime.now()) {
         signInBrowser = null,
         tryAgain = { situation = Situation.WORKING },
         signOut = { situation = Situation.SIGN_IN },
+        rekey = { situation = Situation.REKEY_FORM },
+        sendRekey = { situation = Situation.FACE_NEEDED },
+        // Never the camera here: the stand-in's face check matches at once.
+        faceCheck = { situation = Situation.FACE_MATCHED },
+        sendPhotosAgain = { situation = Situation.FACE_MATCHED },
     )
     val signIn = Welcome.NeedsSignIn()
     val welcome = when (situation) {
@@ -127,6 +139,7 @@ fun WelcomePreviewScreen(now: LocalDateTime = LocalDateTime.now()) {
             signIn, hasKey = false, signup = record, enrolling = situation == Situation.MAKE_KEY,
             form = situation == Situation.FORM || situation == Situation.FORM_PROBLEMS,
             words = if (situation == Situation.LINK_LOST) record?.let { Signup.words(it, linkLost = true) } else null,
+            rekey = if (situation == Situation.REKEY_FORM) Welcome.ReKey(RekeyReason.LOST_KEY) else null,
         )
     }
     Column(Modifier.fillMaxSize()) {

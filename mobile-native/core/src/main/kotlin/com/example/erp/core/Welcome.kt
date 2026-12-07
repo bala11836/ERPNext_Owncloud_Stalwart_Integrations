@@ -22,6 +22,9 @@ sealed interface Welcome {
     /** "Request access" was tapped: the form (mail, mobile, name, photo, the confirmation). */
     data object SignUp : Welcome
 
+    /** The re-key's form (P172): mail, mobile, why, the confirmation; [preset] the reason the phone already knows. */
+    data class ReKey(val preset: RekeyReason? = null) : Welcome
+
     /**
      * Nobody is signed in: the person signs in with the app's own key and their fingerprint (P82, 3a; test builds
      * also in the phone's browser). [why] the last sign-in ended or failed; [started] one is under way.
@@ -68,14 +71,21 @@ sealed interface Welcome {
  * | W4 | no key, no request                             | Request access                                             |
  * | W5 | a request in any state                         | its state and words; the check code while it waits         |
  * | W6 | `enrolled`, but this phone holds no key        | closed: "ask again" ([NOT_HERE])                           |
+ * | W7 | the re-key's form opened ([rekey])             | the re-key's form, its reason preset                       |
+ * | W8 | a re-key waiting for its face check            | its words; the face check is offered (the screen)          |
+ * | W9 | a re-key whose face matched, or refused        | the re-key's own words (`Signup.words`)                    |
  */
-fun signedOut(signIn: Welcome.NeedsSignIn, hasKey: Boolean, signup: SignupRecord?, enrolling: Boolean, form: Boolean, words: String? = null): Welcome = when {
+fun signedOut(
+    signIn: Welcome.NeedsSignIn, hasKey: Boolean, signup: SignupRecord?, enrolling: Boolean, form: Boolean, words: String? = null,
+    rekey: Welcome.ReKey? = null,
+): Welcome = when {
     enrolling -> Welcome.MakeAppKey
     hasKey -> signIn
     form -> Welcome.SignUp
+    rekey != null -> rekey
     signup == null -> Welcome.RequestAccess
     signup.state == SignupState.ENROLLED -> Welcome.Asked(signup, NOT_HERE)
-    else -> Welcome.Asked(signup, words ?: signup.state.words)
+    else -> Welcome.Asked(signup, words ?: Signup.words(signup))
 }
 
 /** W6. */

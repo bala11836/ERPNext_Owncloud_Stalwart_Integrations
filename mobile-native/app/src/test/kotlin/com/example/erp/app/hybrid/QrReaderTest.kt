@@ -80,6 +80,33 @@ class QrReaderTest {
         }
     }
 
+    /** Two codes side by side in one frame (the left one [left], the right one [right]), each as large as [frame] draws it. */
+    private fun twoCodes(left: String, right: String): String? {
+        val a = QRCodeWriter().encode(left, BarcodeFormat.QR_CODE, side, side)
+        val b = QRCodeWriter().encode(right, BarcodeFormat.QR_CODE, side, side)
+        val wide = 2 * side
+        val bytes = ByteArray(wide * side) { i ->
+            val x = i % wide
+            val y = i / wide
+            if (if (x < side) a[x, y] else b[x - side, y]) 0 else 0xff.toByte()
+        }
+        return readQr(bytes, wide, wide, side)
+    }
+
+    /** Two different sign-in codes in one frame: refused, never guessed between. */
+    @Test
+    fun twoSignInCodesInOneFrameAreRefused() {
+        assertNull(twoCodes(computersCode(), computersCode()))
+    }
+
+    /** A sign-in code beside another code (a poster, a Wi-Fi code): the sign-in code is read, on either side. */
+    @Test
+    fun aSignInCodeBesideAnotherCodeIsRead() {
+        val code = computersCode()
+        assertEquals(code, twoCodes(code, "A web address to sign in"))
+        assertEquals(code, twoCodes("WIFI:S:Site A;T:WPA;P:example;;", code))
+    }
+
     @Test
     fun anyOtherCodeIsReadButRefused() {
         for (other in listOf("A web address to sign in", "WIFI:S:Site A;T:WPA;P:example;;", "FIDO:", "123456")) {

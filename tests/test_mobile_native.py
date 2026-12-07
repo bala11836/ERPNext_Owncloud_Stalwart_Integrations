@@ -1153,6 +1153,8 @@ class MobileNativeTests(unittest.TestCase):
         # A size written by hand (`14.sp`) below 15, anywhere in the app or the rules; letter spacing and the step of
         # an auto-size are not text sizes.
         small = re.compile(r'(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.sp\b')
+        # The same sizes written another way: `TextUnit(14f, ...)` or `14.dp.toSp()`.
+        other = re.compile(r'TextUnit\(\s*(1[0-4]|[0-9])(\.\d+)?f?\s*,|(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.dp\.toSp\(\)')
         for root in (APP, NATIVE / 'core/src/main'):
             for path in root.rglob('*.kt'):
                 for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
@@ -1160,6 +1162,8 @@ class MobileNativeTests(unittest.TestCase):
                         before = line[:found.start()].rstrip()
                         if before.endswith(('letterSpacing =', 'stepSize =')):
                             continue
+                        self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
+                    for found in other.finditer(line):
                         self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
 
     def test_the_robot_walks_every_link_in_every_look_and_size(self):
@@ -1466,9 +1470,10 @@ class MobileNativeTests(unittest.TestCase):
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
-    def test_the_three_former_22_sp_titles_stay_card_titles(self):
-        # Look pass S2: a worker's name on an Inbox entry, an approval's title (still one line: the sender's text must not
-        # pose as the amount) and the person on a sign-up check are card titles (17 sp), never Material's 22 sp title.
+    def test_the_three_former_22_sp_titles_follow_the_card_title(self):
+        # Look pass S2: a worker's name on an Inbox entry and an approval's title (still one line: the sender's text must
+        # not pose as the amount) are card titles (17 sp); the person on a sign-up check is the card title a step larger
+        # (b33's request card); none is Material's 22 sp title.
         app = APP / 'kotlin/com/example/erp/app'
         for name, line in (
             ('ServerInbox.kt', 'Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)'),

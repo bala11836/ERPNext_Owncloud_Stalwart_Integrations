@@ -332,7 +332,7 @@ fun ServerInboxScreen(
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
         else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
-            rowWhy = if (openFrom != null && listAsOf == null && hrFailed) OfflineCopies.HR_NOT_READ else OfflineCopies.NO_CONNECTION)
+            hrNotRead = openFrom != null && listAsOf == null && hrFailed)
         return
     }
     InboxPage {
@@ -400,8 +400,8 @@ private fun ItemView(
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
     /** b34: the row came from the kept copy of the list (its time): nothing is decided; "Try again" reads the list too. */
     rowAsOf: Long? = null,
-    /** Why the row is still the copy's: no connection, or (the list read live) HR's part could not be read. */
-    rowWhy: String = OfflineCopies.NO_CONNECTION,
+    /** The row is still the copy's because HR's part of the live list could not be read (not for want of a connection). */
+    hrNotRead: Boolean = false,
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above, onSending)
@@ -415,6 +415,8 @@ private fun ItemView(
     // b34 (second review of ff253f9a): the sites' names from the copy decide nothing either.
     var sitesAsOf by remember(item.mark) { mutableStateOf<Long?>(null) }
     val asOf = listOfNotNull(pageAsOf, sitesAsOf, rowAsOf).minOrNull()
+    // HR's part is the reason only while the page's own reads are live; any copy among them: no connection.
+    val hrReason = hrNotRead && rowAsOf != null && pageAsOf == null && sitesAsOf == null
     // A fingerprint question is open ([asking]) or the decision is on its way ([sending], the screen's, so a new
     // alert waits for it): a second tap sends nothing, and Back waits.
     var asking by remember(item.mark) { mutableStateOf(false) }
@@ -532,7 +534,7 @@ private fun ItemView(
             else -> KeptCopy(asOf, {
                 pageVersion++
                 if (rowAsOf != null) onDecided() // the list read again: the row as the server says it now
-            }, why = if (rowAsOf != null && rowAsOf == asOf) rowWhy else OfflineCopies.NO_CONNECTION) {
+            }, why = if (hrReason) OfflineCopies.Why.HR_NOT_READ else OfflineCopies.Why.NO_CONNECTION) {
                 Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 val state = EntryState.of(entry.state)
@@ -551,7 +553,7 @@ private fun ItemView(
                         web?.invoke()
                     }
                     // b34: shown from the kept copy: decisions need a connection; nothing is sent.
-                    asOf != null -> Notice(StatusKind.NONE, if (rowAsOf == asOf && rowWhy == OfflineCopies.HR_NOT_READ) HR_NOT_READ_DECIDE else NEEDS_CONNECTION_DECIDE)
+                    asOf != null -> Notice(StatusKind.NONE, if (hrReason) HR_NOT_READ_DECIDE else NEEDS_CONNECTION_DECIDE)
                     // Without the version seen, a decision could land on a newer one: only reading again is offered.
                     !Approvals.decidable(entry) -> {
                         Notice(StatusKind.WARN, Approvals.NO_VERSION)

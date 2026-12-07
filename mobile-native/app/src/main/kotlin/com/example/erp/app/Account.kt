@@ -497,7 +497,8 @@ class Account(
         if (tokens() == null) return
         when (result.outcome) {
             Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
-                use(startText(result.fields), firstHand = true, mine = mine)
+                // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
+                if (!use(startText(result.fields), firstHand = true, mine = mine)) return
                 tellAlerts()
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
@@ -625,11 +626,12 @@ class Account(
 
     /**
      * One start answer, fresh from the server ([firstHand]) or the one kept in the safe. [mine]: the sign-in a fresh one
-     * was asked for; an answer of an earlier one (signed out, another person since) changes nothing.
+     * was asked for; an answer of an earlier one (signed out, another person since) changes nothing. False when it was
+     * dropped or ended the sign-in (too long unused): nothing more follows from it.
      */
     @Synchronized
-    private fun use(text: String, firstHand: Boolean, mine: Int? = null) {
-        if (firstHand && (generation != mine || tokens() == null)) return
+    private fun use(text: String, firstHand: Boolean, mine: Int? = null): Boolean {
+        if (firstHand && (generation != mine || tokens() == null)) return false
         val answer = startMap(text)
         val who = SignIn.who(answer)
         if (firstHand && who != null) {
@@ -670,7 +672,7 @@ class Account(
                 }
                 // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
                 // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
-                if (firstHand && !stillUsed(now, start.settings.settings.keyUnusedDays)) return
+                if (firstHand && !stillUsed(now, start.settings.settings.keyUnusedDays)) return false
                 SettingsInUse.now = start.settings.settings
                 val facts = Access.facts(answer)
                 // R15: a person without face work (a PM anywhere, or a role that no longer uses it) keeps no workers' faces.
@@ -679,6 +681,7 @@ class Account(
             }
         }
         settle()
+        return true
     }
 
     /** What waits in memory goes into the safe as soon as the safe is open; a locked safe takes nothing. */

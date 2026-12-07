@@ -255,7 +255,7 @@ class OfflineCopiesScreensTest {
 
     @Test
     fun inboxAndAnItemPageAlreadyOpened() {
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         tap("Attendance to approve")
         shown("Worker Two")
@@ -274,7 +274,7 @@ class OfflineCopiesScreensTest {
     @Test
     fun aRowFromTheCopyDecidesNothingUntilTheLiveListSaysSo() {
         hrDay = true
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         tap("Check-in to confirm")
         shown("PM Nine")
@@ -297,7 +297,7 @@ class OfflineCopiesScreensTest {
     /** Re-check of 4e26dd2c: a row from the kept list decides nothing, also when its entry and sites are read live. */
     @Test
     fun aRowFromTheCopyAloneBlocksTheDecision() {
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         shown("Attendance to approve")
         offline()
@@ -317,7 +317,7 @@ class OfflineCopiesScreensTest {
     @Test
     fun aListWithoutHrsPartKeepsTheRowFromTheCopyOpenAndBlocked() {
         hrDay = true
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         tap("Attendance to approve")
         shown("Worker Two")

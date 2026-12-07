@@ -138,7 +138,7 @@ object SignupChecks {
     fun heading(item: SignupItem): String = when {
         item.kind == REKEY -> "Re-key request"
         "confirm_identity" in item.actions -> "Phone sign-up to check"
-        item.state == CONFIRMED -> "Phone sign-up to approve"
+        item.state == CONFIRMED -> if ("approve" in item.actions) "Phone sign-up to approve" else "Phone sign-up waiting for the admin"
         item.state == APPROVED -> "Phone sign-up approved"
         item.state == PENDING_IDENTITY -> "Phone sign-up waiting for the identity check"
         else -> "Phone sign-up waiting"

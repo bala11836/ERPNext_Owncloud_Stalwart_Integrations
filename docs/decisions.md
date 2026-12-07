@@ -1812,7 +1812,7 @@ written with P48 and P166.
   The fix makes the relay source trusted for the forwarded header (via `proxy_protocol_trusted_ips` →
   `coolify_proxy_hosts.py`) and removes it from the admin range, so admin is allowed for real tailnet devices
   and refused for the internet, and a request with no forwarded header can never pass on the relay's address.
-- **Where:** `tools/prepare_ingress.py`, `tools/coolify_proxy_hosts.py` (the forwarded-header trust flag),
+- **Where:** no manual step: the relay source comes from the test profile and is rendered by the tools; `tools/prepare_ingress.py`, `tools/coolify_proxy_hosts.py` (the forwarded-header trust flag),
   `tests/test_rebuild_templates.py`. The test profile sets `proxy_protocol_trusted_ips` to the relay's source
   address. Production is not relayed (clients reach it directly), so it is unaffected.
 

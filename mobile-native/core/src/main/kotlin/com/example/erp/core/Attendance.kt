@@ -240,6 +240,9 @@ class CueJudge(val cue: Cue) {
     private val start = mutableListOf<Double>()
     private val startBoxes = mutableListOf<FaceBox>()
     private var turn0: Double? = null
+
+    /** The person's own straight-on turn, once measured: the reference every turn is judged from (read-only). */
+    val straightTurn: Double? get() = turn0
     private var width0: Double? = null
     private var gap0: Double? = null
     private var last: FaceBox? = null

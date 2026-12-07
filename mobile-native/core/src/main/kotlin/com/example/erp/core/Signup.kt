@@ -207,12 +207,14 @@ class PairShot {
         fun straight(faces: Int, turn: Double): Boolean = faces == 1 && kotlin.math.abs(turn - 0.5) < CueJudge.TURN_GOAL / 2
 
         /**
-         * The turned photo itself (review of 4216f569): one face, turned at least the judge's goal from straight on, to
-         * the side [cue] asks (`turn` above 0.5 is the person's own left). A turn that came back straight is not sent.
+         * The turned photo itself (review of 4216f569): one face, turned at least the judge's goal from [straight] (the
+         * judge's own straight-on turn, `CueJudge.straightTurn`, so a phone held a little to one side passes as the
+         * frames did), to the side [cue] asks (`turn` rising is the person's own left). A turn that came back straight
+         * is not sent.
          */
-        fun turned(cue: Cue, faces: Int, turn: Double): Boolean = faces == 1 && when (cue) {
-            Cue.TURN_LEFT -> turn - 0.5 >= CueJudge.TURN_GOAL
-            Cue.TURN_RIGHT -> 0.5 - turn >= CueJudge.TURN_GOAL
+        fun turned(cue: Cue, faces: Int, turn: Double, straight: Double): Boolean = faces == 1 && when (cue) {
+            Cue.TURN_LEFT -> turn - straight >= CueJudge.TURN_GOAL
+            Cue.TURN_RIGHT -> straight - turn >= CueJudge.TURN_GOAL
             Cue.BLINK -> false
         }
     }

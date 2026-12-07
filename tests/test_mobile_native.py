@@ -1469,6 +1469,7 @@ class MobileNativeTests(unittest.TestCase):
         # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
         self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
         self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
+        self.assertIn('desk.left()', main.split('override fun onStop()')[1].split('\n    }\n')[0])
 
 
 if __name__ == '__main__':

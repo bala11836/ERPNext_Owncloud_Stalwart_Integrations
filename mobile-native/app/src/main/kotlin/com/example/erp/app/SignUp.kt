@@ -247,6 +247,9 @@ class SignupDesk internal constructor(
 
     /** Counts the wipes: an answer that left before one changes nothing after it. */
     @Volatile private var wipes = 0
+
+    /** Counts the face check's stops (a lost lock key, the app in the background): a cue answer after one opens nothing. */
+    private var faceStops = 0
     private val timer = Handler(Looper.getMainLooper())
     private var invitation: Invitation? = null
     private var flow: KeyFlow? = null
@@ -350,12 +353,13 @@ class SignupDesk internal constructor(
         trouble = null
         busy = ASKING_CUE
         val at = wipes
+        val stops = faceStops
         later {
             val install = installId() ?: return@later main { busy = null }
             val got = Signup.cueAnswer(http.callAs(null, Signup.REKEY_CUE, Signup.cueArgs(asked, install), UUID.randomUUID().toString()))
             main {
                 busy = null
-                if (at != wipes || record?.signupId != asked.signupId) return@main
+                if (at != wipes || stops != faceStops || record?.signupId != asked.signupId) return@main
                 val given = got.cue
                 if (given == null) return@main faceTrouble(got.failed ?: SignupAnswer.Unreadable)
                 val life = Signup.cueLifeMs(given.expiresAt, Instant.now())
@@ -394,12 +398,13 @@ class SignupDesk internal constructor(
         trouble = null
         busy = SENDING_FACE
         val at = wipes
+        val stops = faceStops
         later {
             val install = installId() ?: return@later main { busy = null; photosWaiting = shot === now }
             val answer = Signup.faceAnswer(http.callAs(null, Signup.REKEY_FACE, Signup.faceArgs(asked, install, now.cue, now.photo, now.cuePhoto, now.id), now.id), asked)
             main {
                 busy = null
-                if (at != wipes || record?.signupId != asked.signupId) return@main
+                if (at != wipes || stops != faceStops || record?.signupId != asked.signupId) return@main
                 when (answer) {
                     is SignupAnswer.Got -> {
                         drop()
@@ -421,7 +426,8 @@ class SignupDesk internal constructor(
     }
 
     /** A cue or face answer that is not a cue or a match: its sentence and its step; the photos and the cue go. */
-    private fun faceTrouble(answer: SignupAnswer) {
+    @androidx.annotation.VisibleForTesting
+    internal fun faceTrouble(answer: SignupAnswer) {
         drop()
         when (answer) {
             is SignupAnswer.Refused -> {
@@ -461,7 +467,15 @@ class SignupDesk internal constructor(
     }
 
     /** RK24: the phone erased its lock key itself (a new fingerprint, too many misses): the cue and photos go at once. */
-    fun lockLost() = drop()
+    fun lockLost() = stopFace()
+
+    /** The app went to the background: the camera's cue and any photos waiting go (a new face check when back). */
+    fun left() = stopFace()
+
+    private fun stopFace() {
+        faceStops++
+        drop()
+    }
 
     /** The cue and the photos go from memory. */
     private fun drop() {

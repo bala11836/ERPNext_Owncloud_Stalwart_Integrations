@@ -301,12 +301,22 @@ class SignupTest {
         assertFalse("two faces", PairShot.straight(2, 0.5))
         assertFalse("none", PairShot.straight(0, 0.5))
         // The turned photo itself: past the goal, to the side asked, one face.
-        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, 0.51 + CueJudge.TURN_GOAL))
-        assertFalse("came back straight", PairShot.turned(Cue.TURN_LEFT, 1, 0.55))
-        assertFalse("the other way", PairShot.turned(Cue.TURN_LEFT, 1, 0.3))
-        assertTrue(PairShot.turned(Cue.TURN_RIGHT, 1, 0.49 - CueJudge.TURN_GOAL))
-        assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, 0.7))
-        assertFalse("two faces", PairShot.turned(Cue.TURN_LEFT, 2, 0.7))
+        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, 0.51 + CueJudge.TURN_GOAL, 0.5))
+        assertFalse("came back straight", PairShot.turned(Cue.TURN_LEFT, 1, 0.55, 0.5))
+        assertFalse("the other way", PairShot.turned(Cue.TURN_LEFT, 1, 0.3, 0.5))
+        assertTrue(PairShot.turned(Cue.TURN_RIGHT, 1, 0.49 - CueJudge.TURN_GOAL, 0.5))
+        assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, 0.7, 0.5))
+        assertFalse("two faces", PairShot.turned(Cue.TURN_LEFT, 2, 0.7, 0.5))
+        // From the person's own straight position, as the judge measured it: a phone held a little to one side.
+        assertTrue("0.40 straight, turned right to 0.27", PairShot.turned(Cue.TURN_RIGHT, 1, 0.27, 0.40))
+        assertFalse("0.40 straight, 0.45 is no left turn", PairShot.turned(Cue.TURN_LEFT, 1, 0.45, 0.40))
+        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, 0.53, 0.40))
+        // The judge gives its own reference once it is measured, and the photo is judged from it.
+        val measured = CueJudge(Cue.TURN_RIGHT)
+        assertNull(measured.straightTurn)
+        var tick = 0L
+        while (measured.straightTurn == null) measured.frame(1, 0.0, 0.40, tick++, box)
+        assertEquals(0.40, measured.straightTurn!!, 1e-9)
     }
 
     @Test

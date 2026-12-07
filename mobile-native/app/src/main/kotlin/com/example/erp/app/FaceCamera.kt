@@ -288,7 +288,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                 // turned to the side asked (a turn that came back straight is never sent and costs no daily try).
                 val again = if (pair && picture != null) stillCopy(picture)?.let { small -> runCatching { finder.look(small) }.onFailure { small.recycle() }.getOrNull() } else null
                 val straightSeen = !straightShot || again != null && PairShot.straight(again.facts.faces, again.turn)
-                val turnedSeen = !pair || straightShot || again != null && PairShot.turned(cue!!, again.facts.faces, again.turn)
+                val turnedSeen = !pair || straightShot || again != null && PairShot.turned(cue!!, again.facts.faces, again.turn, judge?.straightTurn ?: 0.5)
                 val photo = picture?.let { runCatching { dataUrl(it) }.getOrNull() }
                 main.post {
                     if (!alive.get()) return@post // left meanwhile: the photo goes nowhere

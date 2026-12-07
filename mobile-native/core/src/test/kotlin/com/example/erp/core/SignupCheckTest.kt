@@ -87,6 +87,39 @@ class SignupCheckTest {
     }
 
     @Test
+    fun sc20_aReKeyIsConfirmedWithItsThreeFieldsAndSaysWhoConfirms() {
+        val rekey = item.copy(kind = SignupChecks.REKEY, actions = setOf("confirm_rekey", "refuse"))
+        assertEquals(listOf(SignupDecision.CONFIRM_REKEY, SignupDecision.REFUSE), SignupChecks.choices(rekey))
+        assertEquals("erpnext_drive_integrations.phone_app.mobile_signup.confirm_rekey", SignupDecision.CONFIRM_REKEY.method)
+        assertEquals(linkedMapOf("name" to "PSR-0001", "version" to item.version, "request_id" to "r-1"), SignupChecks.args(SignupDecision.CONFIRM_REKEY, rekey, "", null, "", "r-1"))
+        assertNull(SignupChecks.problem(SignupDecision.CONFIRM_REKEY, "", null, false, ""))
+        assertTrue(SignupChecks.question(SignupDecision.CONFIRM_REKEY, rekey, null).contains("Ravi Kumar"))
+        assertTrue(SignupChecks.WHO_CONFIRMS in SignupChecks.checklist(rekey, null, now).map { it.words })
+        val confirmed = rekey.copy(rekeyConfirmedAt = now, rekeyConfirmerRole = "line_manager")
+        assertFalse(SignupChecks.WHO_CONFIRMS in SignupChecks.checklist(confirmed, null, now).map { it.words })
+        // The straight photo is kept for the confirmer, never for the admin who can only refuse.
+        val row = mapOf("name" to "PSR-9", "state" to "Face matched", "version" to "v", "person_name" to "P", "photo" to "data:image/jpeg;base64,AAAA")
+        assertEquals("data:image/jpeg;base64,AAAA", SignupChecks.item(row + ("actions" to listOf("confirm_rekey", "refuse")))!!.photo)
+        assertNull(SignupChecks.item(row + ("actions" to listOf("refuse")))!!.photo)
+    }
+
+    @Test
+    fun sc21_aConfirmedReKeySaysTheRoleTheServerRecorded() {
+        assertEquals("Re-key confirmed by you as the line manager. The person's phone makes its new key the next time the app is open.",
+            SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x", "line_manager").sentence)
+        assertEquals("Re-key confirmed. The person's phone makes its new key the next time the app is open.", SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x").sentence)
+        assertTrue(SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "not_allowed", "x").sentence.contains(SignupChecks.WHO_CONFIRMS))
+        assertTrue(SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "changed", "x").reread)
+    }
+
+    @Test
+    fun sc22_aSuspendedKeyIsSaidAndNothingIsDecided() {
+        val said = SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "key_suspended", "x")
+        assertEquals(OtherApprovals.KEY_SUSPENDED, said.sentence)
+        assertFalse(said.done || said.keepId)
+    }
+
+    @Test
     fun sc8_aWrongCodeIsTypedAgain() {
         val said = SignupChecks.said(SignupDecision.CONFIRM, Outcome.REFUSED, "check_code_wrong", "x")
         assertFalse(said.done || said.keepId)
@@ -119,7 +152,7 @@ class SignupCheckTest {
         val generic = SignupChecks.said(SignupDecision.APPROVE, Outcome.REFUSED, "something_new", "x").sentence
         for (code in listOf("person_inactive", "own_request", "not_allowed", "not_found", "id_document_needed", "phone_list_needed", "reason_needed", "version_needed",
             "second_approver_needed", "no_erp_user", "account_changed", "no_signin_account", "signin_admin_account", "signin_service_not_configured", "signin_service_error",
-            "not_available", "request_id_needed", "request_id_mismatch")) {
+            "not_available", "request_id_needed", "request_id_mismatch", "key_suspended")) {
             val sentence = SignupChecks.said(SignupDecision.APPROVE, Outcome.REFUSED, code, "x").sentence
             assertTrue(code, sentence != generic && !sentence.contains(code))
         }

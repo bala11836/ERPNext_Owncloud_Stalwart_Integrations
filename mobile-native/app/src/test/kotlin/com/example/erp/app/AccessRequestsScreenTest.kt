@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Access
+import com.example.erp.core.OtherApprovals
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
@@ -317,12 +318,41 @@ class AccessRequestsScreenTest {
     }
 
     @Test
-    fun aReKeyConfirmationThisAppCannotMakeIsSaid() {
+    fun aReKeyIsConfirmedWithTheFingerprintAndSentOnce() {
         items = listOf(workerC + ("actions" to listOf("confirm_rekey", "refuse")))
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "name" to "PSR-C", "state" to "Approved", "kind" to "Re-key", "confirmer_role" to "project_manager", "version" to "v2"))
         show()
         tap("Worker C")
         shown("Reason: A new phone.")
-        shown(REKEY_NOT_HERE)
+        shown(SignupChecks.WHO_CONFIRMS)
+        shown(SignupChecks.SPEAK_FIRST)
+        tap("Confirm re-key with fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        val one = sent.single()
+        assertEquals(SignupChecks.CONFIRM_REKEY, one.method)
+        assertEquals(mapOf("name" to "PSR-C", "version" to "v1", "request_id" to one.id), one.args)
+        assertTrue(signed.single().startsWith("Confirm the new key for Worker C"))
+        shown("Re-key confirmed by you as the project manager. The person's phone makes its new key the next time the app is open.")
+    }
+
+    @Test
+    fun aSuspendedKeyConfirmsNothing() {
+        items = listOf(workerC + ("actions" to listOf("confirm_rekey", "refuse")))
+        answers += Reply.Answer(403, fields = mapOf("code" to "key_suspended"))
+        show()
+        tap("Worker C")
+        tap("Confirm re-key with fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown(OtherApprovals.KEY_SUSPENDED)
+    }
+
+    @Test
+    fun theAdminCanOnlyRefuseAReKey() {
+        items = listOf(workerC)
+        show()
+        tap("Worker C")
+        shown("Reason: A new phone.")
+        assertTrue(compose.onAllNodesWithText("Confirm re-key with fingerprint").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

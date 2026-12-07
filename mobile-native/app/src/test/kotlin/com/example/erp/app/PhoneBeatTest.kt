@@ -120,6 +120,7 @@ class PhoneBeatTest {
     fun aLateAnswerOfAnEarlierPersonIsDropped() {
         lateinit var changing: PhoneBeat
         var first = true
+        val second = Semaphore(0)
         changing = PhoneBeat(
             { method, args, _ ->
                 sent += method to args
@@ -129,6 +130,7 @@ class PhoneBeatTest {
                     changing.follow(signedIn("another@example.com"))
                     Reply.Answer(200, fields = mapOf("rule_on" to "false", "ended" to "2"))
                 } else {
+                    second.release()
                     Reply.Answer(200, fields = mapOf("rule_on" to "true", "check_minutes" to "20", "ended" to "0"))
                 }
             },
@@ -136,12 +138,68 @@ class PhoneBeatTest {
         )
         try {
             changing.follow(signedIn("someone@example.com"))
-            Thread.sleep(1500)
+            // The new person's loop sends only after the earlier answer was handled, and only if it did not stop it.
+            assertTrue("the earlier rule_on false did not stop the new person's heartbeat", second.tryAcquire(10, TimeUnit.SECONDS))
             assertEquals("the earlier person's ended is not counted", 0, changing.ended)
-            assertEquals("and its rule_on false did not stop the new person's heartbeat", 20, changing.beat())
         } finally {
             changing.follow(Door.Out())
         }
+    }
+
+    /** Follow-up 2 (2): a newer start answer of the same person wins over an older heartbeat's stop. */
+    @Test
+    fun aNewerStartAnswerOfTheSamePersonWinsOverAnOlderStop() {
+        lateinit var renewed: PhoneBeat
+        var first = true
+        val second = Semaphore(0)
+        var rules = AppSettings.DEFAULTS
+        val offRead = Semaphore(0)
+        renewed = PhoneBeat(
+            { method, args, _ ->
+                sent += method to args
+                if (first) {
+                    first = false
+                    // A newer start answer of the same person arrives while the older heartbeat is on its way.
+                    renewed.follow(signedIn("someone@example.com"))
+                    Reply.Answer(403, "Only your phone sends this.", mapOf("code" to "phone_only"))
+                } else {
+                    second.release()
+                    Reply.Answer(200, fields = mapOf("rule_on" to "true", "check_minutes" to "20", "ended" to "0"))
+                }
+            },
+            keyPhone = { true }, signedIn = { true }, settings = { rules.also { if (!it.sameNetworkRule) offRead.release() } },
+        )
+        try {
+            // Signed in with the rule off (nothing sent), then the rule is on and a heartbeat goes.
+            renewed.follow(signedIn("someone@example.com"))
+            assertTrue(offRead.tryAcquire(10, TimeUnit.SECONDS))
+            rules = settings
+            assertNull("the older answer is dropped", renewed.beat())
+            assertTrue("not stopped: the newer start answer's loop sends", second.tryAcquire(10, TimeUnit.SECONDS))
+        } finally {
+            renewed.follow(Door.Out())
+        }
+    }
+
+    /** Follow-up 2 (1): the lock is never held during the call: a sign-out on another thread is never held up by it. */
+    @Test
+    fun theLockIsNotHeldDuringTheCall() {
+        lateinit var held: PhoneBeat
+        var signedOut = false
+        held = PhoneBeat(
+            { method, args, _ ->
+                sent += method to args
+                val other = Thread { held.follow(Door.Out()) }
+                other.start()
+                other.join(10_000)
+                signedOut = !other.isAlive
+                Reply.Answer(200, fields = mapOf("rule_on" to "true", "check_minutes" to "20", "ended" to "3"))
+            },
+            keyPhone = { true }, signedIn = { true }, settings = { settings },
+        )
+        assertNull("signed out meanwhile: the answer is dropped", held.beat())
+        assertTrue(signedOut)
+        assertEquals(0, held.ended)
     }
 
     /** Finding 2: a send that never reached the server keeps its retry, but a resume may send at once. */

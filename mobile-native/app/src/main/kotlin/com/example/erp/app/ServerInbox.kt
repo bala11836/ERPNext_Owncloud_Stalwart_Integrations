@@ -245,12 +245,13 @@ fun ServerInboxScreen(
             // PP2: the list shows at once, in the order last known; `phone_pending` is read beside it (below).
             list = items?.let { Approvals.fromComputer(it, pending.orEmpty()) }
             // A row opened from the copy: now its live row (its decisions as the server says them now), or it closes.
+            // Only from a whole list: with HR's part missing the row stays open and decides nothing (it says why).
             val was = open
-            if (copied == null && openFrom != null && was != null) {
+            if (copied == null && !failed && openFrom != null && was != null) {
                 open = items?.firstOrNull { it.mark == was.mark }
                 if (open == null) note = "That ${was.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you."
             }
-            if (copied == null) openFrom = null
+            if (copied == null && !failed) openFrom = null
         }
         // The bar says the list's number only when all of it was read now (review of e1bcfd5); otherwise none.
         if (ticket != null) count.answer(ticket, items?.takeIf { !failed && copied == null })
@@ -528,7 +529,7 @@ private fun ItemView(
                 pageVersion++
                 if (rowAsOf != null) onDecided() // the list read again: the row as the server says it now
             }) {
-                Text(entry.employeeName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
+                Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 val state = EntryState.of(entry.state)
                 Status(attendanceKind(state.tone), state.word)

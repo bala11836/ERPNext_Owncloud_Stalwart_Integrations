@@ -36,6 +36,7 @@ import org.json.JSONObject
  *
  * @param user whose data the phone holds ([Account.user]); null: nobody's, nothing kept or shown.
  * @param signIn which sign-in this is ([Account.signInNumber]): an answer of an earlier one is never written.
+ * @param allowed the account may use the app now ([Account.signedIn]): otherwise nothing is written.
  * @param hidden past the offline hours (B46, [Account.copiesHidden]): no copy is shown.
  * @param serverNow the server's time now ([Account.serverNow]): the time a kept answer is of.
  */
@@ -43,6 +44,7 @@ internal class KeptCopies(
     context: Context,
     private val user: () -> String?,
     private val signIn: () -> Int,
+    private val allowed: () -> Boolean,
     val hidden: () -> Boolean,
     private val serverNow: () -> Long,
 ) {
@@ -76,7 +78,8 @@ internal class KeptCopies(
      */
     private fun keep(name: String, fields: Map<String, String?>, at: Long, made: Int): Unit = synchronized(LOCK) {
         // The sign-in changed while the read was on its way: nothing of the earlier one is written (OC7, OC8).
-        if (signIn() != made || !Session.isOpen) return@synchronized
+        // Nor once the account may not use the app (refused, ended): a read that began before is answered, never kept.
+        if (!allowed() || signIn() != made || !Session.isOpen) return@synchronized
         val text = JSONObject().put("at", at).put("fields", JSONObject().apply { for ((key, value) in fields) put(key, value ?: JSONObject.NULL) }).toString()
         // Without its list (none yet, or damaged) the copies cannot be counted for the cap: any there go, and the list
         // starts again (fails closed; on the first copy the file is empty anyway).
@@ -157,7 +160,7 @@ internal class KeptCopies(
 
         /** The app's one store, bound to [account]: whose data, which sign-in, the offline hours, the server's time. */
         fun of(context: Context, account: Account): KeptCopies = one ?: synchronized(this) {
-            one ?: KeptCopies(context.applicationContext, { account.user }, { account.signInNumber }, account::copiesHidden, account::serverNow)
+            one ?: KeptCopies(context.applicationContext, { account.user }, { account.signInNumber }, { account.signedIn }, account::copiesHidden, account::serverNow)
                 .also { one = it; OfflineReads.hiddenRule = it.hidden }
         }
     }

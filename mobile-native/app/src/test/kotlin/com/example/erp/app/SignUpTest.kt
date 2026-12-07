@@ -906,7 +906,7 @@ class SignUpTest {
         }
         val http = HttpTransport(server.base, "0.1.0") { "token-1" }
         val reader = Transport { method, args, id -> http.callAs("token-1", method, args, id, read = true) }
-        val signups = ServerSignups(reader, http, Tracer())
+        val signups = ServerSignups(reader, http, Tracer()) { null }
         val item = signups.detail("PSR-0001")!!
         assertEquals(setOf("confirm_identity", "refuse"), item.actions)
         assertEquals(photo, item.photo)

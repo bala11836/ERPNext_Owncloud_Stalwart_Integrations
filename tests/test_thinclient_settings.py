@@ -115,7 +115,7 @@ class Signed(unittest.TestCase):
         return (self.served['data'], self.served['sig']) if self.served else None
 
     def step(self, current):
-        with mock.patch.object(self.svc, 'fetch', self.fetch), mock.patch.object(self.svc.subprocess, 'run') as run:
+        with mock.patch.object(self.svc, 'fetch', self.fetch), mock.patch.object(self.svc, 'run_command') as run:
             result = self.svc.step({'url': 'x'}, self.svc.keep_dir(), current)
         return result, [c.args[0] for c in run.call_args_list]
 
@@ -164,7 +164,7 @@ class Signed(unittest.TestCase):
             if len(sleeps) > 1:
                 raise KeyboardInterrupt
 
-        with mock.patch.object(self.svc, 'fetch', self.fetch), mock.patch.object(self.svc.subprocess, 'run') as run, \
+        with mock.patch.object(self.svc, 'fetch', self.fetch), mock.patch.object(self.svc, 'run_command') as run, \
                 mock.patch.object(self.svc.time, 'sleep', sleep), \
                 mock.patch.object(self.svc, 'last_good', lambda _f: current):
             with self.assertRaises(KeyboardInterrupt):

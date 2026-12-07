@@ -70,6 +70,10 @@ def keep_dir():
     return folder
 
 
+def run_command(command):
+    subprocess.run(command, capture_output=True)
+
+
 def fetch(url):
     """The file and its detached signature (url + '.sig'), or None when either cannot be fetched."""
     try:
@@ -123,7 +127,7 @@ def step(source, folder, current, restart=True):
         if restart:
             for group in sorted(changed):
                 for command in RESTART.get(group, []):
-                    subprocess.run(command, capture_output=True)
+                    run_command(command)
     return candidate
 
 

@@ -111,6 +111,10 @@ class Consent(unittest.TestCase):
         worker.join(5)
         self.assertEqual(result['answer'], 'session over (ended)')
         self.assertTrue(self.shares[0].terminated, 'the share stops when the session ends')
+        for _ in range(40):   # the person's side reads the last message on its own thread
+            if 'ended' in [m['type'] for m in person.seen]:
+                break
+            time.sleep(0.05)
         types = [m['type'] for m in person.seen]
         self.assertEqual(types[:2], ['request', 'active'])
         self.assertIn('ended', types)

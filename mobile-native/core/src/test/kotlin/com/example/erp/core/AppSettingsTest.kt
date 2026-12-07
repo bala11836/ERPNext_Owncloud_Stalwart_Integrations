@@ -385,6 +385,12 @@ class AppSettingsTest {
     fun b63DateFormat() = fiveWays(AppSettings.DATE_FORMAT, "dd/MM/yyyy" to "dd/MM/yyyy", listOf("yyyy-MM-dd" to "yyyy-MM-dd"), listOf("MM/dd/yyyy", "d MMMM yyyy"), 1)
 
     @Test
+    fun b65SameNetworkRule() = yesNo(AppSettings.SAME_NETWORK_RULE)
+
+    @Test
+    fun b66SameNetworkCheckMinutes() = whole(AppSettings.SAME_NETWORK_CHECK_MINUTES, 20)
+
+    @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 
     /** S1: every key as API.md's table sends it (the defaults, by their types): read without a single problem. */
@@ -401,7 +407,7 @@ class AppSettingsTest {
             "reregistration_min_hours" to 1, "attempt_window_minutes" to 10, "picks_before_block" to 5, "failed_checks_mark_by_hand" to 5,
             "hand_marks_before_reregistration" to 3, "hand_mark_review_percent" to 10, "days_without_sync_stop" to 2, "days_without_contact_wipe" to 7,
             "attestation_list_max_days" to 3, "adaptive_templates" to 3, "identify_per_hour" to 120, "capture_per_hour" to 120, "enrol_per_hour" to 40,
-            "request_keep_days" to 90, "recheck_tries" to 3, "recheck_stale_minutes" to 5,
+            "request_keep_days" to 90, "recheck_tries" to 3, "recheck_stale_minutes" to 5, "same_network_rule" to "no", "same_network_check_minutes" to 15,
         ))
         assertEquals(emptyList<String>(), parsed.problems)
         assertEquals(5, parsed.settings.locationMaxAgeMinutes)

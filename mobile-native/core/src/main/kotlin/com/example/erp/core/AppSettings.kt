@@ -84,6 +84,8 @@ package com.example.erp.core
  * | B62 | trace_visible_to                 | admin              | all         | " all "         | everyone      | 1          |
  * | B63 | date_format                      | d MMM yyyy         | dd/MM/yyyy  | yyyy-MM-dd      | MM/dd/yyyy    | 1          |
  * | B64 | time_format                      | 24h                | 12h         | " 12h "         | 12             | 24        |
+ * | B65 | same_network_rule                | no                 | yes         | 1               | 2             | "nein"     |
+ * | B66 | same_network_check_minutes       | 15                 | 20          | 15, 30          | 14, 31        | "15"       |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
@@ -91,7 +93,8 @@ package com.example.erp.core
  * and the server-only numbers are not read here (P4). `location_max_age_minutes`: a fresh place before every capture;
  * `photo_max_side_px`: every photo's long side; `key_unused_days`: sign in again after that long unused (owner-only;
  * a number outside 1 to 90 is the nearest limit); `date_format`, `time_format`: `Format`; `auto_check_out_hours` and
- * `trace_visible_to` are the server's, shown only.
+ * `trace_visible_to` are the server's, shown only. `same_network_rule` and `same_network_check_minutes` (round 8): while
+ * the rule is on, the key phone sends `phone_heartbeat` that often (`Heartbeat`).
  *
  * The face rows are the server's own names (P155; sir, #225, 1 December 2026; API.md "What every answer to a phone
  * carries"): they come in the face download's `limits`, not in `bootstrap.settings`, and are read with this same
@@ -269,6 +272,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val traceVisibleTo: String get() = this[TRACE_VISIBLE_TO]
     val dateFormat: String get() = this[DATE_FORMAT]
     val timeFormat: String get() = this[TIME_FORMAT]
+    val sameNetworkRule: Boolean get() = this[SAME_NETWORK_RULE]
+    val sameNetworkCheckMinutes: Int get() = this[SAME_NETWORK_CHECK_MINUTES]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -325,6 +330,10 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "d MMM yyyy", DATE_FORMATS)
         val TIME_FORMAT = OneOf("time_format", "B64", "How times are written", "24h", listOf("24h", "12h"))
 
+        // Round 8: second devices only on the key phone's network; this phone's heartbeat (`Heartbeat`).
+        val SAME_NETWORK_RULE = YesNo("same_network_rule", "B65", "Second devices only on the key phone's network", false)
+        val SAME_NETWORK_CHECK_MINUTES = Whole("same_network_check_minutes", "B66", "The key phone checks in with the server every", 15, 15, 30, "minutes")
+
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
             CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
@@ -333,6 +342,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             TASKS_SMALL_STEP_FINGERPRINT, TASKS_COUNT,
             PICKS_BEFORE_BLOCK, DAYS_WITHOUT_SYNC_STOP, FAILED_CHECKS_MARK_BY_HAND, HAND_MARKS_BEFORE_REREGISTRATION, HAND_MARK_REVIEW_PERCENT,
             LOCATION_MAX_AGE_MINUTES, PHOTO_MAX_SIDE_PX, KEY_UNUSED_DAYS, AUTO_CHECK_OUT_HOURS, TRACE_VISIBLE_TO, DATE_FORMAT, TIME_FORMAT,
+            SAME_NETWORK_RULE, SAME_NETWORK_CHECK_MINUTES,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

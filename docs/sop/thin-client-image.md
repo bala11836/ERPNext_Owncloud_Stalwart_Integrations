@@ -259,10 +259,12 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
    thin client keeps its last good copy (journal: "the last good copy stays"). A thin client with no copy and no file
    shows "This computer is waiting for its settings". Never put a network key, a password or a token in the profile.
 7. **The start screen's logo** (owner, 7 December 2026: "build it with an option to add logo later as we supply other
-   parameters"). Every start shows the logo coming together from small square tiles, then the Desk. The logo is not in
+   parameters"). Every start shows the logo coming together from 60 thin vertical lines flipping in from left to right (owner,
+   8 December 2026), then the Desk. The logo is not in
    the image, so changing it needs no new image:
    - put the logo file (`.svg` or `.png`, at most 2 MB) beside the private profile and set
-     `start_screen.logo_file` to its name; `start_screen.grid` (tiles per side, 4 to 24, default 12) and
+     `start_screen.logo_file` to its name; `start_screen.style` (`flip` or `tiles`), `start_screen.grid` (lines,
+     4 to 120, default 60; or tiles per side, 4 to 24) and
      `start_screen.seconds` (1 to 10, default 4) set the look;
    - sign as in step 3: `sign_settings.py` writes `logo.svg` or `logo.png` next to `settings.json` (the logo first) and
      signs its SHA-256 into the file; copy all three files to the address, the logo first;

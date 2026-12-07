@@ -106,7 +106,8 @@ DEFAULTS = {
     # copies it next to settings.json and signs its SHA-256 into the file, so a new logo needs no new image.
     'start_screen': {
         'logo_file': '',
-        'grid': 12,                  # tiles per side, 4 to 24
+        'style': 'flip',             # 'flip' (lines flip in from left to right) or 'tiles'
+        'grid': 60,                  # flip: lines, 4 to 120; tiles: tiles per side, 4 to 24
         'seconds': 4,                # how long the logo takes to come together, 1 to 10
     },
     'boot': {
@@ -431,8 +432,8 @@ def operational(s):
         'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps'], 'boot_server': '',
         'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
         'settings_interval_minutes': s['settings_interval_minutes'],
-        'start_screen': {'logo': '', 'logo_sha256': '', 'grid': s['start_screen']['grid'],
-                         'seconds': s['start_screen']['seconds']},
+        'start_screen': {'logo': '', 'logo_sha256': '', 'style': s['start_screen']['style'],
+                         'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds']},
     }
 
 

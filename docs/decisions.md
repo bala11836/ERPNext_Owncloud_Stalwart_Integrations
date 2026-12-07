@@ -7276,3 +7276,28 @@ check themselves in keep their existing workflows.
   extension, `integrations/headscale/settings-nginx.conf`, the module README, and
   `tests/test_thinclient_start_screen.py`. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/thin-client-image.md`, "The signed settings file", steps 7 to 9.
+
+### Thin client: the Wi-Fi page on Debian 13, and a faster start (P194, 7 December 2026)
+
+- **Found (owner's trial on an office PC, 7 December 2026):** "didn't get wifi selection page" (the screen said
+  "127.0.0.1 refused to connect"), "booting took very long time. feels much slower than pxe boot", and "splash screen is
+  loading much later ... almost at the finish stage".
+- **Causes:**
+  - The Wi-Fi page's service started only if `/usr/sbin/iwd` existed. Debian 13 keeps iwd in `/usr/libexec`, so the
+    page never started; a virtual PC has no Wi-Fi card, so the test did not show it.
+  - The stick copied its whole system (about 590 MB) into memory before starting, and unpacked xz.
+  - The kiosk waited for the network, the clock (up to 15 seconds) and a settings fetch, and on a PC without a cable
+    for 20 more seconds of the Wi-Fi check, before it showed anything.
+- **Decision (owner: "go"):**
+  - the page's service looks for `/usr/libexec/iwd`; the Wi-Fi program decides after it listens and then sends the
+    kiosk to its page, so the page is never opened before it answers;
+  - the kiosk starts at once with the start page; the settings at start apply only the last good copy, and the first
+    fetch is the watcher's first round, which restarts what changed;
+  - the stick reads its system as it runs (no `toram`); the desktop keeps `toram`, because its system sits on TC_DATA;
+  - zstd instead of xz; the clock wait is 5 seconds.
+- **Trade-off:** pulling the stick out while the thin client runs stops it (the stick holds TC_DATA, so it stays in
+  anyway). The image is about 15 percent larger.
+- **Where:** `thinclient-wifi`, `thinclient-wifi.service`, `thinclient-kiosk.service`, `thinclient-settings` and its
+  two services, `thinclient.py`, `templates/desktop-grub.cfg`, the module README, `tests/test_thinclient_wifi.py`.
+  AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/thin-client-image.md`, "The signed settings file", step 9; no other manual step.

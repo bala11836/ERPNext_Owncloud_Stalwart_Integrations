@@ -3,7 +3,8 @@
 Description=Thin client Wi-Fi page (127.0.0.1 only)
 After=iwd.service
 Wants=iwd.service
-ConditionPathExists=/usr/sbin/iwd
+# Debian 13 keeps iwd's daemon in /usr/libexec (the old /usr/sbin path left the page off: owner's PC, 7 December 2026).
+ConditionPathExists=/usr/libexec/iwd
 
 [Service]
 ExecStart=/usr/local/sbin/thinclient-wifi serve

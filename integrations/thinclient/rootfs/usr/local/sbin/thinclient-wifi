@@ -6,7 +6,9 @@ machine's memory, and is gone when the PC is switched off. Nothing is written to
 
   thinclient-wifi needed   exit 0 when there is no network after waiting a little and a Wi-Fi adapter exists
                            (the kiosk launcher then opens this page instead of the Desk), else 1
-  thinclient-wifi serve    the page, on 127.0.0.1 only
+  thinclient-wifi serve    the page, on 127.0.0.1 only; when there is still no network after the wait and a
+                           Wi-Fi adapter exists, it marks /run/thinclient/wifi-needed and restarts the kiosk
+                           (the kiosk starts at once and never waits for this; 7 December 2026)
 
 - Listens on 127.0.0.1 only; accepts a request only from the page it serves (Host and Origin checked).
 - The password is never logged or put on a command line: it is written to iwd's file for that network (mode 600, in
@@ -154,6 +156,23 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, '{"ok":true}')
 
 
+FLAG = os.environ.get('THINCLIENT_WIFI_FLAG', '/run/thinclient/wifi-needed')
+
+
+def watch():
+    """After the wait: no network and a Wi-Fi adapter: show the page (flag, kiosk restart). Online again: clear it."""
+    if needed() == 0:
+        os.makedirs(os.path.dirname(FLAG), exist_ok=True)
+        open(FLAG, 'w').close()
+        subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
+        while not default_route():
+            time.sleep(2)
+    try:
+        os.remove(FLAG)
+    except FileNotFoundError:
+        pass
+
+
 def needed():
     deadline = time.time() + WAIT_SECONDS
     while time.time() < deadline:
@@ -167,7 +186,10 @@ def main(argv):
     if len(argv) == 2 and argv[1] == 'needed':
         return needed()
     if len(argv) == 2 and argv[1] == 'serve':
-        ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+        import threading
+        server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)   # listening before the kiosk is sent here
+        threading.Thread(target=watch, daemon=True).start()
+        server.serve_forever()
         return 0
     print(__doc__.split('\n\n')[0], file=sys.stderr)
     return 2

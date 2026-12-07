@@ -1,1 +1,1 @@
-window.TC = {"desk": "", "grid": 12, "seconds": 4};
+window.TC = {"desk": "", "style": "flip", "grid": 60, "seconds": 4};

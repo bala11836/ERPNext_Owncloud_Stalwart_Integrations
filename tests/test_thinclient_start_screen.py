@@ -46,9 +46,11 @@ def load_service(env):
 class Settings(unittest.TestCase):
     def test_defaults_and_ranges(self):
         ss = tcsettings.check({})['start_screen']
-        self.assertEqual((ss['logo'], ss['grid'], ss['seconds']), ('', 12, 4))
+        # owner, 8 December 2026: "60 lines, flip left to right"
+        self.assertEqual((ss['logo'], ss['style'], ss['grid'], ss['seconds']), ('', 'flip', 60, 4))
+        self.assertEqual(tcsettings.check({'start_screen': {'grid': 120}})['start_screen']['grid'], 120)
         sha = 'a' * 64
-        for bad in ({'grid': 3}, {'grid': 25}, {'seconds': 0}, {'seconds': 11}, {'logo': 'evil.html', 'logo_sha256': sha},
+        for bad in ({'grid': 3}, {'grid': 121}, {'style': 'tiles', 'grid': 25}, {'style': 'spin'}, {'seconds': 0}, {'seconds': 11}, {'logo': 'evil.html', 'logo_sha256': sha},
                     {'logo': 'logo.svg'}, {'logo': 'logo.svg', 'logo_sha256': 'XYZ'}, {'logo_sha256': sha},
                     {'logo': '../logo.svg', 'logo_sha256': sha}, {'other': 1}):
             with self.assertRaises(tcsettings.SettingsError, msg=bad):
@@ -135,7 +137,7 @@ class Image(unittest.TestCase):
     def test_wifi_is_on_by_default(self):
         s = tc.check_profile(example())
         self.assertTrue(s['wifi'])
-        self.assertIn('thinclient-wifi needed', tc.kiosk_launcher(s))
+        self.assertIn('/run/thinclient/wifi-needed', tc.kiosk_launcher(s))
 
     def test_every_start_opens_the_start_page_which_never_leaves_the_screen_blank(self):
         launcher = tc.kiosk_launcher(tc.check_profile(example()))

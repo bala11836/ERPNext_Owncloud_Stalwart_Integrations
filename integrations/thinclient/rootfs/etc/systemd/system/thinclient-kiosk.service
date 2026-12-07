@@ -3,8 +3,10 @@
 # browser ends, cage ends and this service starts a fresh one.
 [Unit]
 Description=Thin client kiosk (one full-screen browser)
-After=systemd-user-sessions.service systemd-logind.service dbus.socket network-online.target time-sync.target cups.service
-Wants=network-online.target time-sync.target dbus.socket systemd-logind.service
+# Not after the network or the clock (7 December 2026): the start page shows at once and waits for the Desk itself,
+# so the logo is on screen while the network, the clock and the settings come up.
+After=systemd-user-sessions.service systemd-logind.service dbus.socket
+Wants=dbus.socket systemd-logind.service
 Conflicts=getty@tty1.service
 
 [Service]

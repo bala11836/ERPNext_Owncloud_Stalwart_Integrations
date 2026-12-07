@@ -1463,6 +1463,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('drop()', wiped)
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }', main)
+        # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
+        self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
+        self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
 
 
 if __name__ == '__main__':

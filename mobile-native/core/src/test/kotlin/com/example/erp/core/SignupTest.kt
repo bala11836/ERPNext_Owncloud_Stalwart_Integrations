@@ -300,6 +300,13 @@ class SignupTest {
         assertFalse("turned a little is not straight", PairShot.straight(1, 0.5 + CueJudge.TURN_GOAL / 2))
         assertFalse("two faces", PairShot.straight(2, 0.5))
         assertFalse("none", PairShot.straight(0, 0.5))
+        // The turned photo itself: past the goal, to the side asked, one face.
+        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, 0.51 + CueJudge.TURN_GOAL))
+        assertFalse("came back straight", PairShot.turned(Cue.TURN_LEFT, 1, 0.55))
+        assertFalse("the other way", PairShot.turned(Cue.TURN_LEFT, 1, 0.3))
+        assertTrue(PairShot.turned(Cue.TURN_RIGHT, 1, 0.49 - CueJudge.TURN_GOAL))
+        assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, 0.7))
+        assertFalse("two faces", PairShot.turned(Cue.TURN_LEFT, 2, 0.7))
     }
 
     @Test
@@ -326,8 +333,10 @@ class SignupTest {
         val said = codes.map { Signup.rekeyRefusal(it).sentence }
         assertEquals("each its own words (two codes share one: engine_off, rekey_not_available)", codes.size - 1, said.toSet().size)
         for (s in said) assertFalse(s, s == Signup.refusal(null).sentence)
-        assertEquals(Signup.refusal("rate_limited"), Signup.rekeyRefusal("rate_limited"))
-        assertEquals(Signup.refusal("request_id_mismatch"), Signup.rekeyRefusal("request_id_mismatch"))
+        assertEquals(Signup.refusal("rate_limited").sentence, Signup.rekeyRefusal("rate_limited").sentence)
+        assertTrue(Signup.rekeyRefusal("request_id_mismatch").newId)
+        // The code travels with the refusal: behaviour follows the code, never the words.
+        for (code in codes) assertEquals(code, Signup.rekeyRefusal(code).code)
         assertTrue(Signup.rekeyRefusal("rekey_reason_needed").newId)
         assertTrue(Signup.rekeyRefusal("not_found").forget)
         assertEquals(RekeyNext.POLL, Signup.rekeyRefusal("decided").next)
@@ -384,7 +393,8 @@ class SignupTest {
         val at = Instant.parse(end)
         assertEquals(90_000L, Signup.cueLifeMs(at, at.minusSeconds(90)))
         assertEquals(Signup.CUE_DEFAULT_MS, Signup.cueLifeMs(at, at.plusSeconds(5)))
-        assertEquals(Signup.CUE_DEFAULT_MS, Signup.cueLifeMs(at, at.minusSeconds(3600)))
+        assertEquals("never past the contract's 120 s", Signup.CUE_DEFAULT_MS, Signup.cueLifeMs(at, at.minusSeconds(3600)))
+        assertEquals(Signup.CUE_DEFAULT_MS, Signup.cueLifeMs(at, at.minusSeconds(200)))
     }
 
     @Test

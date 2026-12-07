@@ -284,10 +284,11 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                     runCatching { picture.scale(STILL_SIDE, maxOf(1, STILL_SIDE * picture.height / picture.width)).let { if (it === picture) picture.copy(Bitmap.Config.ARGB_8888, false) else it } }
                         .getOrNull()?.let { small -> runCatching { finder.look(small).box }.onFailure { small.recycle() }.getOrNull() },
                 )
-                // The re-key's straight photo: the photo itself shows one face, straight on.
-                val straightSeen = !straightShot || picture != null && stillCopy(picture)?.let { small ->
-                    runCatching { finder.look(small) }.onFailure { small.recycle() }.getOrNull()
-                }?.let { PairShot.straight(it.facts.faces, it.turn) } == true
+                // The re-key's photos read once more on the photo itself: the straight one straight on, the turned one
+                // turned to the side asked (a turn that came back straight is never sent and costs no daily try).
+                val again = if (pair && picture != null) stillCopy(picture)?.let { small -> runCatching { finder.look(small) }.onFailure { small.recycle() }.getOrNull() } else null
+                val straightSeen = !straightShot || again != null && PairShot.straight(again.facts.faces, again.turn)
+                val turnedSeen = !pair || straightShot || again != null && PairShot.turned(cue!!, again.facts.faces, again.turn)
                 val photo = picture?.let { runCatching { dataUrl(it) }.getOrNull() }
                 main.post {
                     if (!alive.get()) return@post // left meanwhile: the photo goes nowhere
@@ -300,6 +301,12 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                         }
                         photo == null -> line = "The photo could not be used. Take it again."
                         straightShot && !straightSeen -> line = NOT_STRAIGHT
+                        // Not turned on the photo itself: the step starts again and waits for a new pass.
+                        !turnedSeen -> {
+                            missed = true
+                            judges.set(CueJudge(cue!!))
+                            line = Attendance.STEP_NOT_SEEN + "\n" + cue.say
+                        }
                         straightShot -> {
                             first = photo
                             ready = false

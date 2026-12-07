@@ -1189,4 +1189,102 @@ class SignUpTest {
         account.onWipe!!.invoke()
         assertNull(desk.rekeyForm)
     }
+
+    // ---- Review of 4216f569 ----
+
+    /** A desk whose network steps wait until the test runs them: answers that come after a wipe or an end. */
+    private val jobs = mutableListOf<() -> Unit>()
+    private fun deferredDesk() = SignupDesk(app, account, HttpTransport(server.base, "0.1.0", sso.base), scope, server.base to sso.base, "erp.example.com", main = { it() }, worker = { jobs += it })
+    private fun runJobs() {
+        val now = jobs.toList()
+        jobs.clear()
+        now.forEach { it() }
+    }
+
+    @Test
+    fun aCueThatArrivesAfterAWipeOpensNoCamera() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        account.onWipe!!.invoke()
+        runJobs()
+        assertNull("the answer left before the wipe", desk.cue)
+    }
+
+    @Test
+    fun aFaceAnswerAfterAWipeChangesNothing() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        desk.face(straight, turned)
+        account.onWipe!!.invoke()
+        runJobs()
+        assertEquals("the wipe's state, not the late answer's", SignupState.FACE_NEEDED, desk.record?.state)
+    }
+
+    @Test
+    fun aReKeyAnswerAfterAWipeKeepsNoRecordInTheDesk() {
+        desk = deferredDesk()
+        rekeyStatus = true
+        desk.rekey(rekeyForm, keys)
+        account.onWipe!!.invoke()
+        runJobs()
+        assertNull(desk.record)
+    }
+
+    @Test
+    fun photosAreNotSentAgainAfterTheCuesEndEvenBeforeTheTimer() {
+        rekeyed()
+        faceRoute = { Answer(502, "<html>") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertTrue(desk.photosWaiting)
+        // The clock passes the end without the timer running (deep sleep).
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(121))
+        desk.sendFace()
+        assertEquals("only the first, lost one", 1, sent(Signup.REKEY_FACE).size)
+        assertFalse(desk.photosWaiting)
+        assertEquals(SignupDesk.CUE_RAN_OUT, desk.trouble)
+    }
+
+    @Test
+    fun theCuesEndIsCheckedOnReturnToTheFront() {
+        rekeyed()
+        desk.faceCheck()
+        assertNotNull(desk.cue)
+        desk.checkCue()
+        assertNotNull("still inside its time", desk.cue)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(121))
+        desk.checkCue()
+        assertNull(desk.cue)
+        assertEquals(SignupDesk.CUE_RAN_OUT, desk.trouble)
+    }
+
+    @Test
+    fun aLockKeyThePhoneErasedTakesTheCueAndThePhotosAtOnce() {
+        rekeyed()
+        faceRoute = { Answer(502, "<html>") }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertTrue(desk.photosWaiting)
+        desk.lockLost()
+        assertFalse(desk.photosWaiting)
+        desk.sendFace()
+        assertEquals(1, sent(Signup.REKEY_FACE).size)
+        desk.faceCheck()
+        desk.lockLost()
+        assertNull(desk.cue)
+    }
+
+    @Test
+    fun whileAStatusRunsTheFaceCheckSaysWhyNothingHappens() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.poll(keys)
+        desk.faceCheck()
+        assertEquals(SignupDesk.CHECKING_NOW, desk.trouble)
+        assertTrue("no cue asked", sent(Signup.REKEY_CUE).isEmpty())
+        runJobs()
+    }
 }

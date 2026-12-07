@@ -354,6 +354,8 @@ class MainActivity : FragmentActivity() {
 
     private fun readLock(trouble: String? = null) {
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
+        // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
+        if (lockView?.key == KeyState.LOST) desk.lockLost()
     }
 
     private fun touch(ask: (FragmentActivity, (LockResult) -> Unit) -> Unit) {
@@ -405,6 +407,8 @@ class MainActivity : FragmentActivity() {
         // Back in front with the app still open: what waits may have changed meanwhile.
         if (Session.isOpen) inboxChanged++
         PhoneBeat.of(this).run()
+        // RK5: a re-key's cue that ended while the phone slept closes now.
+        desk.checkCue()
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }

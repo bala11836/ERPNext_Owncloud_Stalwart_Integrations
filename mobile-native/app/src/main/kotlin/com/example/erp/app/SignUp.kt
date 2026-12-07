@@ -306,11 +306,13 @@ class SignupDesk internal constructor(
     /** `request` or `rekey_request` with [id]; [spent]: the form's request ID is not used again. */
     private fun ask(method: String, id: String, rekey: Boolean, args: (String) -> Map<String, String?>, spent: () -> Unit) {
         busy = SENDING
+        val at = wipes
         later {
             val install = installId() ?: return@later main { busy = null }
             val answer = Signup.answer(http!!.callAs(null, method, args(install), id), erpHost, rekey = rekey)
             main {
                 busy = null
+                if (at != wipes) return@main // a wipe came meanwhile: the answer is for nobody on this phone now
                 when (answer) {
                     is SignupAnswer.Got -> {
                         store.keep(answer.record)
@@ -339,7 +341,11 @@ class SignupDesk internal constructor(
      */
     fun faceCheck() {
         val asked = record ?: return
-        if (http == null || busy != null || polling || !asked.rekey || asked.state != SignupState.FACE_NEEDED || faceLocked) return
+        if (http == null || busy != null || !asked.rekey || asked.state != SignupState.FACE_NEEDED || faceLocked) return
+        if (polling) {
+            trouble = CHECKING_NOW
+            return
+        }
         drop()
         trouble = null
         busy = ASKING_CUE
@@ -381,6 +387,7 @@ class SignupDesk internal constructor(
         // Something else is on its way (a `status`): the photos wait for "Send the photos again" while their cue lives.
         if (http == null || busy != null || polling) {
             photosWaiting = true
+            if (polling) trouble = CHECKING_NOW
             return
         }
         photosWaiting = false
@@ -422,9 +429,10 @@ class SignupDesk internal constructor(
                     store.forgetRequest()
                     record = null
                 }
-                // RK21: the face did not match a second time: where to turn when it never will.
-                if (answer.sentence == Signup.FACE_NOT_MATCHED) faceMisses++
-                trouble = if (faceMisses >= 2 && answer.sentence == Signup.FACE_NOT_MATCHED) "${answer.sentence} ${Signup.NEVER_MATCHES}" else answer.sentence
+                // RK21: the face did not match a second time: where to turn when it never will (by the code, never the words).
+                val miss = answer.code == "face_not_matched"
+                if (miss) faceMisses++
+                trouble = if (miss && faceMisses >= 2) "${answer.sentence} ${Signup.NEVER_MATCHES}" else answer.sentence
                 when (answer.next) {
                     RekeyNext.TOMORROW -> triesOverOn = today()
                     RekeyNext.POLL -> pollMs = Signup.POLL_MS
@@ -442,6 +450,18 @@ class SignupDesk internal constructor(
         drop()
         trouble = CUE_RAN_OUT
     }
+
+    /**
+     * RK5: the cue's end checked on the phone's clock since boot, also when the app comes back to the front (a timer
+     * may not run in deep sleep).
+     */
+    fun checkCue() {
+        val open = cue ?: shot?.cue ?: return
+        if (android.os.SystemClock.elapsedRealtime() > cueEnds) ranOut(open)
+    }
+
+    /** RK24: the phone erased its lock key itself (a new fingerprint, too many misses): the cue and photos go at once. */
+    fun lockLost() = drop()
 
     /** The cue and the photos go from memory. */
     private fun drop() {
@@ -819,6 +839,7 @@ class SignupDesk internal constructor(
         const val NOT_NAMED = "The sign-in service did not ask for this phone's key, so nothing was signed. Try again; if it stays, ask your admin."
         const val KEY_GONE = "This phone has no sign-in key that the sign-in service accepts any more. To get a new one, tap I had the app before and prove it's you with your face."
         const val ASKING_CUE = "Asking the server for the face check…"
+        const val CHECKING_NOW = "The app is checking your request with the server. Try again in a moment."
         const val SENDING_FACE = "Sending the photos…"
         const val CUE_LOST = "No answer came back, so the face check did not start. Tap Take the face check again."
         const val FACE_LOST = "No answer came back, so the app cannot tell whether your photos arrived. Tap Send the photos again: it is the same check, so it is counted once."

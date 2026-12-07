@@ -205,6 +205,16 @@ class PairShot {
          * front photo as straight when the nose is within half of its own turn line.
          */
         fun straight(faces: Int, turn: Double): Boolean = faces == 1 && kotlin.math.abs(turn - 0.5) < CueJudge.TURN_GOAL / 2
+
+        /**
+         * The turned photo itself (review of 4216f569): one face, turned at least the judge's goal from straight on, to
+         * the side [cue] asks (`turn` above 0.5 is the person's own left). A turn that came back straight is not sent.
+         */
+        fun turned(cue: Cue, faces: Int, turn: Double): Boolean = faces == 1 && when (cue) {
+            Cue.TURN_LEFT -> turn - 0.5 >= CueJudge.TURN_GOAL
+            Cue.TURN_RIGHT -> 0.5 - turn >= CueJudge.TURN_GOAL
+            Cue.BLINK -> false
+        }
     }
 }
 
@@ -218,8 +228,11 @@ sealed interface SignupAnswer {
     /** [linkLost]: `approved` carried a link that could not be read (SU14); it is spent. */
     data class Got(val record: SignupRecord, val invitation: Invitation?, val repeated: Boolean = false, val linkLost: Boolean = false) : SignupAnswer
 
-    /** [newId]: the next try is a new request (SU7); [forget]: the sign-up is gone, ask again; [next]: the re-key's step. */
-    data class Refused(val sentence: String, val newId: Boolean = false, val forget: Boolean = false, val next: RekeyNext? = null) : SignupAnswer
+    /**
+     * [newId]: the next try is a new request (SU7); [forget]: the sign-up is gone, ask again; [next]: the re-key's step;
+     * [code]: the server's code of a re-key's refusal, for behaviour (never the sentence's words).
+     */
+    data class Refused(val sentence: String, val newId: Boolean = false, val forget: Boolean = false, val next: RekeyNext? = null, val code: String? = null) : SignupAnswer
 
     /** SU6: nothing came back; [sent] the request had left the phone whole, so it may have been taken. */
     data class Lost(val sent: Boolean) : SignupAnswer
@@ -396,13 +409,13 @@ object Signup {
     const val CUE_DEFAULT_MS = 120_000L
 
     /**
-     * RK5: how long the camera may stay open for a cue, from its UTC [expiresAt] by the phone's clock [now]. A phone
-     * clock so wrong that the cue looks gone or more than 10 minutes away takes the contract's 120 s; the server
-     * decides anyway (`cue_expired`).
+     * RK5: how long the camera may stay open for a cue, from its UTC [expiresAt] by the phone's clock [now]: never
+     * past that end and never past the contract's 120 s. A phone clock so wrong that the cue looks gone already takes
+     * the 120 s; the server decides anyway (`cue_expired`).
      */
     fun cueLifeMs(expiresAt: Instant, now: Instant): Long {
         val left = java.time.Duration.between(now, expiresAt).toMillis()
-        return if (left <= 0 || left > 600_000) CUE_DEFAULT_MS else left
+        return if (left <= 0) CUE_DEFAULT_MS else minOf(left, CUE_DEFAULT_MS)
     }
 
     /** SU8. */
@@ -425,7 +438,9 @@ object Signup {
     }
 
     /** RK2-RK11: every refusal code of `rekey_request`, `rekey_cue` and `rekey_face` (round 8) to its sentence. */
-    fun rekeyRefusal(code: String?): SignupAnswer.Refused = when (code) {
+    fun rekeyRefusal(code: String?): SignupAnswer.Refused = rekeyWords(code).copy(code = code)
+
+    private fun rekeyWords(code: String?): SignupAnswer.Refused = when (code) {
         "rekey_reason_needed" -> SignupAnswer.Refused(REASON_NEEDED, newId = true)
         "not_found" -> SignupAnswer.Refused("The server no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
         "decided" -> SignupAnswer.Refused("Your face check is already done. Waiting for your project manager.", next = RekeyNext.POLL)

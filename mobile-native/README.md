@@ -118,10 +118,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   identity states, is unreadable). "Take the face check" asks `rekey_cue` (only `turn_left` / `turn_right`, the
   person's own side, mapped in one function `Signup.rekeyCue`) and opens `FaceCamera`'s pair mode (default off; the
   check-in's camera is unchanged) in a secure dialog: the straight photo by tap while one face looks straight on,
-  the turned one by itself once per `CueJudge` pass; both go at once to `rekey_face`, unmirrored. Cue and photos are
-  in memory only, dropped at the answer, at the cue's end and with every wipe; a lost answer sends the same photos
+  the turned one by itself once per `CueJudge` pass and only if the photo itself is turned past the goal to the side
+  asked; both go at once to `rekey_face`, unmirrored. Cue and photos are in memory only, dropped at the answer, at
+  the cue's end (at most 120 s, checked again on every resume), when the phone erases its lock key and with every
+  wipe (a late answer after a wipe changes nothing); a lost answer sends the same photos
   with the same request ID while the cue lives. Every refusal code has its sentence; "too many today" hides the face
-  check until the phone's next date; after two non-matches "Ask HR to register your face again in person." is added.
+  check until the phone's next date; after two non-matches (by the code `face_not_matched`) "Ask HR to register your face again in person." is added;
+  while a `status` runs, the face buttons say "The app is checking your request with the server. Try again in a moment."
   Then `status` every 20 s until the project manager confirms, and the invitation runs the sign-up's own key path.
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint

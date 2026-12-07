@@ -155,8 +155,8 @@ class SignupTest {
     @Test
     fun su10_eachStateHasItsWords() {
         assertEquals(SignupState.entries.size, SignupState.entries.map { it.words }.toSet().size)
-        assertEquals(listOf("pending_identity", "identity_confirmed", "approved", "enrolled", "refused", "expired"), SignupState.entries.map { it.wire })
-        assertEquals(listOf(false, false, false, true, true, true), SignupState.entries.map { it.closed })
+        assertEquals(listOf("pending_identity", "identity_confirmed", "face_needed", "face_matched", "approved", "enrolled", "refused", "expired"), SignupState.entries.map { it.wire })
+        assertEquals(listOf(false, false, false, false, false, true, true, true), SignupState.entries.map { it.closed })
     }
 
     @Test
@@ -231,5 +231,185 @@ class SignupTest {
         val again = Signup.nextPollMs(lost)!!
         assertTrue("inside the shortest link_refetch_minutes (1)", again <= 60_000L)
         assertEquals(SignupAnswer.Lost(sent = true), Signup.answer(Reply.NoConnection("SocketTimeoutException", sent = true), erp, asked = id))
+    }
+
+    // ---- The re-key (P172, round 8): rows RK3-RK23 of Signup.kt that are core's ----
+
+    private val end = "2026-12-05T10:00:00Z"
+    private val nonce = "n0nce_AbCdEfGhIjKlMn-123"
+    private fun rekeyed(vararg fields: Pair<String, String?>) = Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "face_needed", "expires_at" to end) + fields)
+    private fun rekeyRecord(state: SignupState) = SignupRecord(id, null, state, Instant.parse(end))
+    private fun cue(vararg fields: Pair<String, String?>) = Reply.Answer(200, null, mapOf("nonce" to nonce, "action" to "turn_left", "expires_at" to end) + fields)
+
+    @Test
+    fun rekeyArgsAreTheContractsAndTheKeptLineHasNoCode() {
+        val form = RekeyForm(" name@example.com ", "+91 90000 00000", RekeyReason.NEW_PHONE)
+        assertEquals(listOf("email", "mobile", "install_id", "reason", "confirmation_version", "request_id"), Signup.rekeyArgs(form, "i".repeat(43), "r1").keys.toList())
+        assertEquals("new_phone", Signup.rekeyArgs(form, "i".repeat(43), "r1")["reason"])
+        assertEquals("name@example.com", Signup.rekeyArgs(form, "i".repeat(43), "r1")["email"])
+        assertEquals(mapOf("reason" to Signup.REASON_NEEDED), Signup.rekeyProblems(form.copy(reason = null)))
+        assertEquals(setOf("email", "mobile"), Signup.rekeyProblems(form.copy(email = "x", mobile = "1")).keys)
+        val record = rekeyRecord(SignupState.FACE_MATCHED)
+        assertEquals("$id - face_matched $end", record.kept())
+        assertEquals(record, SignupRecord.parse(record.kept()))
+        // An old sign-up line still parses as before.
+        assertEquals("042517", SignupRecord.parse("$id 042517 pending_identity $end")?.checkCode)
+        val c = RekeyCue(nonce, Cue.TURN_LEFT, Instant.parse(end))
+        assertEquals(listOf("signup_id", "install_id", "nonce", "photo", "cue_photo", "request_id"), Signup.faceArgs(record, "i".repeat(43), c, photo, photo, "r2").keys.toList())
+        assertFalse("the nonce is never in a log line", c.toString().contains(nonce))
+        assertFalse(form.toString().contains("name@"))
+        assertEquals(RekeyReason.FINGERPRINT_ADDED, RekeyReason.of(KeyLoss.NEW_FINGERPRINT))
+        assertEquals("RK-S6 (sir): wrong fingerprints", RekeyReason.LOST_KEY, RekeyReason.of(KeyLoss.MISSES))
+        assertEquals(RekeyReason.LOST_KEY, RekeyReason.of(KeyLoss.REMOVED))
+        assertNull(RekeyReason.of(null))
+    }
+
+    /** RK-S1 (sir, 6 Dec): turn_left is the person's own left, the nose toward the unmirrored picture's right (a higher turn). */
+    @Test
+    fun theTurnIsThePersonsOwnSide() {
+        assertEquals(Cue.TURN_LEFT, Signup.rekeyCue("turn_left"))
+        assertEquals(Cue.TURN_RIGHT, Signup.rekeyCue("turn_right"))
+        assertEquals("the server's words for the cue", "turn_left", Signup.cueAnswer(cue()).cue!!.cue.server)
+    }
+
+    @Test
+    fun rk3_anyoneGetsTheSameAnswerAndAWrongFaceSaysOnlyThatItDidNotMatch() {
+        val got = Signup.answer(rekeyed(), erp, rekey = true) as SignupAnswer.Got
+        assertEquals(rekeyRecord(SignupState.FACE_NEEDED), got.record)
+        assertTrue(got.record.rekey)
+        val refused = Signup.faceAnswer(Reply.Answer(403, null, mapOf("code" to "face_not_matched")), got.record) as SignupAnswer.Refused
+        assertEquals(Signup.FACE_NOT_MATCHED, refused.sentence)
+        assertFalse("nothing about the account", refused.sentence.contains("account"))
+        assertNull(refused.next)
+    }
+
+    @Test
+    fun rk6_onlyTheTurnAskedIsSeenAndTheFirstPhotoMustBeStraight() {
+        val judge = CueJudge(Signup.rekeyCue("turn_left")!!)
+        var ms = 0L
+        val box = FaceBox(0.5, 0.6, 0.4, 0.15)
+        fun next(turn: Double): Boolean {
+            ms += 33
+            return judge.frame(1, 0.0, turn, ms, box)
+        }
+        repeat(CueJudge.START_FRAMES) { assertFalse(next(0.5)) }
+        assertFalse("the other way", next(0.3))
+        assertFalse("not far enough", next(0.6))
+        assertTrue(next(0.63))
+        assertTrue(PairShot.straight(1, 0.5))
+        assertFalse("turned a little is not straight", PairShot.straight(1, 0.5 + CueJudge.TURN_GOAL / 2))
+        assertFalse("two faces", PairShot.straight(2, 0.5))
+        assertFalse("none", PairShot.straight(0, 0.5))
+        // The turned photo itself: past the goal, to the side asked, one face.
+        assertTrue(PairShot.turned(Cue.TURN_LEFT, 1, 0.51 + CueJudge.TURN_GOAL))
+        assertFalse("came back straight", PairShot.turned(Cue.TURN_LEFT, 1, 0.55))
+        assertFalse("the other way", PairShot.turned(Cue.TURN_LEFT, 1, 0.3))
+        assertTrue(PairShot.turned(Cue.TURN_RIGHT, 1, 0.49 - CueJudge.TURN_GOAL))
+        assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, 0.7))
+        assertFalse("two faces", PairShot.turned(Cue.TURN_LEFT, 2, 0.7))
+    }
+
+    @Test
+    fun rk7_noAutomaticPhotoWithoutAPassAndOnlyOnePerPass() {
+        val shots = PairShot()
+        assertFalse("no pass", shots.shoot(null))
+        assertTrue(shots.shoot(1000L))
+        assertFalse("the same pass is never taken twice", shots.shoot(1000L))
+        assertFalse(shots.shoot(null))
+        assertTrue("a new pass after the judge started again", shots.shoot(5000L))
+    }
+
+    @Test
+    fun rk9_aWrongFaceMayTryAgainWithANewCue() {
+        val r = Signup.rekeyRefusal("face_not_matched")
+        assertEquals(Signup.FACE_NOT_MATCHED, r.sentence)
+        assertFalse(r.forget || r.newId)
+        assertNull(r.next)
+    }
+
+    @Test
+    fun rk10_everyFaceRefusalHasItsOwnSentence() {
+        val codes = listOf("cue_expired", "cue_invalid", "photo_invalid", "no_clear_face", "not_live", "cue_not_followed", "face_not_matched", "rekey_tries_exceeded", "engine_off", "rekey_not_available", "decided", "not_found", "rekey_reason_needed")
+        val said = codes.map { Signup.rekeyRefusal(it).sentence }
+        assertEquals("each its own words (two codes share one: engine_off, rekey_not_available)", codes.size - 1, said.toSet().size)
+        for (s in said) assertFalse(s, s == Signup.refusal(null).sentence)
+        assertEquals(Signup.refusal("rate_limited").sentence, Signup.rekeyRefusal("rate_limited").sentence)
+        assertTrue(Signup.rekeyRefusal("request_id_mismatch").newId)
+        // The code travels with the refusal: behaviour follows the code, never the words.
+        for (code in codes) assertEquals(code, Signup.rekeyRefusal(code).code)
+        assertTrue(Signup.rekeyRefusal("rekey_reason_needed").newId)
+        assertTrue(Signup.rekeyRefusal("not_found").forget)
+        assertEquals(RekeyNext.POLL, Signup.rekeyRefusal("decided").next)
+        // Through the answer: a 4xx with the code; a gateway's 502 without one is no answer.
+        assertEquals(Signup.rekeyRefusal("not_live"), Signup.faceAnswer(Reply.Answer(417, null, mapOf("code" to "not_live")), rekeyRecord(SignupState.FACE_NEEDED)))
+        assertEquals(SignupAnswer.Lost(sent = true), Signup.faceAnswer(Reply.Answer(502), rekeyRecord(SignupState.FACE_NEEDED)))
+        // The match: face_matched for the same request, the request's end kept; anything else is unreadable.
+        val asked = rekeyRecord(SignupState.FACE_NEEDED)
+        assertEquals(SignupAnswer.Got(rekeyRecord(SignupState.FACE_MATCHED), null), Signup.faceAnswer(Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "face_matched")), asked))
+        assertEquals(SignupAnswer.Got(rekeyRecord(SignupState.FACE_MATCHED), null, repeated = true), Signup.faceAnswer(Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "face_matched", "repeated" to "true")), asked))
+        for (bad in listOf(mapOf("signup_id" to id, "state" to "approved"), mapOf("signup_id" to "x", "state" to "face_matched"), mapOf("signup_id" to id, "state" to "face_matched", "check_code" to "042517"))) {
+            assertEquals(bad.toString(), SignupAnswer.Unreadable, Signup.faceAnswer(Reply.Answer(200, null, bad), asked))
+        }
+    }
+
+    @Test
+    fun rk14_aMatchedFaceIsAskedAboutAndAFaceNeededWaitsForThePerson() {
+        assertEquals(Signup.POLL_MS, Signup.nextPollMs(Signup.answer(rekeyed("state" to "face_matched"), erp, asked = id, rekey = true)))
+        assertNull(Signup.nextPollMs(Signup.answer(rekeyed(), erp, asked = id, rekey = true)))
+        assertEquals(Signup.POLL_SLOW_MS, Signup.nextPollMs(Signup.answer(Reply.Answer(503), erp, asked = id, rekey = true)))
+    }
+
+    @Test
+    fun rk15_aRefusedReKeySaysToSpeakToTheProjectManager() {
+        assertEquals(Signup.REKEY_REFUSED, Signup.words(rekeyRecord(SignupState.REFUSED)))
+        assertEquals("a sign-up's own words stay", SignupState.REFUSED.words, Signup.words(SignupRecord(id, "042517", SignupState.REFUSED, Instant.parse(end))))
+    }
+
+    @Test
+    fun rk16_theWaitingWordsNameHrToo() {
+        assertTrue(Signup.words(rekeyRecord(SignupState.FACE_MATCHED)).contains("Your project manager, or HR, confirms next."))
+    }
+
+    @Test
+    fun rk17_anotherPhonesConfirmedReKeyClosesThisOne() {
+        val got = Signup.answer(rekeyed("state" to "expired"), erp, asked = id, rekey = true) as SignupAnswer.Got
+        assertTrue(got.record.state.closed)
+        assertNull(Signup.nextPollMs(got))
+    }
+
+    @Test
+    fun rk22_aBlinkAnUnknownCueOrADamagedNonceIsNoCue() {
+        val good = Signup.cueAnswer(cue())
+        assertEquals(nonce, good.cue!!.nonce)
+        assertEquals(Instant.parse(end), good.cue!!.expiresAt)
+        assertEquals(Cue.TURN_RIGHT, Signup.cueAnswer(cue("action" to "turn_right")).cue!!.cue)
+        for (bad in listOf("action" to "blink", "action" to "nod", "action" to null, "nonce" to "short", "nonce" to "a b".repeat(8), "nonce" to null, "nonce" to "n".repeat(23), "nonce" to "n".repeat(25), "nonce" to "n".repeat(23) + "=",
+            "expires_at" to "2026-12-05 10:00", "expires_at" to null, "expires_at" to "2026-12-05T10:00:00.5Z", "expires_at" to "2026-12-05T10:00:00+00:00")) {
+            assertEquals(bad.toString(), RekeyCueAnswer(null, SignupAnswer.Unreadable), Signup.cueAnswer(cue(bad)))
+        }
+        assertEquals(RekeyCueAnswer(null, Signup.rekeyRefusal("decided")), Signup.cueAnswer(Reply.Answer(409, null, mapOf("code" to "decided"))))
+        assertEquals(RekeyCueAnswer(null, SignupAnswer.Lost(sent = false)), Signup.cueAnswer(Reply.NoConnection("UnknownHostException")))
+        // RK5: the camera's time from the cue's end; a phone clock far off takes the contract's 120 s.
+        val at = Instant.parse(end)
+        assertEquals(90_000L, Signup.cueLifeMs(at, at.minusSeconds(90)))
+        assertEquals(Signup.CUE_DEFAULT_MS, Signup.cueLifeMs(at, at.plusSeconds(5)))
+        assertEquals("never past the contract's 120 s", Signup.CUE_DEFAULT_MS, Signup.cueLifeMs(at, at.minusSeconds(3600)))
+        assertEquals(Signup.CUE_DEFAULT_MS, Signup.cueLifeMs(at, at.minusSeconds(200)))
+    }
+
+    @Test
+    fun rk23_aCodeGoesWithTheSignUpsStatesOnly() {
+        // A re-key's status with a code, or a sign-up's without one: unreadable.
+        assertEquals(SignupAnswer.Unreadable, Signup.answer(rekeyed("state" to "face_matched", "check_code" to "042517"), erp, asked = id, rekey = true))
+        assertEquals(SignupAnswer.Unreadable, Signup.answer(ok("check_code" to null, "state" to "approved"), erp, asked = id))
+        // A re-key never answers the identity check's states, nor a sign-up the face check's.
+        assertEquals(SignupAnswer.Unreadable, Signup.answer(rekeyed("state" to "pending_identity"), erp, asked = id, rekey = true))
+        assertEquals(SignupAnswer.Unreadable, Signup.answer(ok("state" to "face_needed"), erp, asked = id))
+        // rekey_request answers face_needed only.
+        assertEquals(SignupAnswer.Unreadable, Signup.answer(rekeyed("state" to "face_matched"), erp, rekey = true))
+        // A kept line of either with the other's states is no record.
+        for (bad in listOf("$id - pending_identity $end", "$id - identity_confirmed $end", "$id 042517 face_needed $end", "$id 042517 face_matched $end", "$id -- face_needed $end")) assertNull(bad, SignupRecord.parse(bad))
+        // The closing states and approved are both's.
+        assertEquals(rekeyRecord(SignupState.APPROVED), SignupRecord.parse("$id - approved $end"))
     }
 }

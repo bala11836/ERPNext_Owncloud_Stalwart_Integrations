@@ -1597,8 +1597,9 @@ class ScreensTest {
         day(Day.SUPERVISOR)
         // The engineer: what has a deadline today is first and says its time; it leads to Inbox.
         day(Day.ENGINEER)
-        // The deadline's words depend on the clock (after 23:30 it is past): checked with a fixed time below.
-        shown("12 to verify, due 23:30")
+        // The deadline's words depend on the clock (after 23:30 it is past): only the count here; the words are
+        // checked at a fixed time (theEngineersDeadlineSaysItsTimeToday).
+        shown("12 to verify, ")
         absent("Crew Attendance")
         // The vault card's one button opens Inbox; nothing is signed by it.
         tap("Open Inbox")

@@ -80,6 +80,8 @@ class Windows(unittest.TestCase):
         self.assertIn("$stage = if ($s.stage) { $s.stage } else { 'done' }", self.uninstall, 'old records are finished setups')
         self.assertIn('if ($s.partition_offset)', self.uninstall)
         self.assertIn('if ($s.entry)', self.uninstall)
+        self.assertIn('[int64]$s.c_size_before', self.uninstall, 'C: grows back only to its old size')
+        self.assertIn('could not put the thin client first', self.install)
 
     def test_the_checksum_list_is_compared_with_the_published_one(self):
         self.assertIn('$SumsSha256', self.install)

@@ -327,6 +327,18 @@
     "kind": "setting",
     "default": "120"
   },
+  "CI_ERP_FRONTEND_UPSTREAM_REAL_IP_ADDRESS": {
+    "kind": "setting",
+    "default": "10.44.0.0/24"
+  },
+  "CI_ERP_FRONTEND_UPSTREAM_REAL_IP_HEADER": {
+    "kind": "setting",
+    "default": "X-Forwarded-For"
+  },
+  "CI_ERP_FRONTEND_UPSTREAM_REAL_IP_RECURSIVE": {
+    "kind": "setting",
+    "default": "off"
+  },
   "CI_ERP_FRONTEND_PYTHONPATH": {
     "kind": "setting",
     "default": "/home/frappe/frappe-bench/apps/erpnext_drive_integrations:/home/frappe/frappe-bench/apps/payment_integration_utils:/home/frappe/frappe-bench/apps/razorpayx_integration"
@@ -710,5 +722,37 @@
   "CI_CHAT_CONFIGURE_APP_REDIRECT": {
     "kind": "setting",
     "default": "in.unformat.erp:/chat"
+  },
+  "CI_CHAT_CONFIGURE_CALLS": {
+    "kind": "setting",
+    "default": "off"
+  },
+  "CI_CHAT_CONFIGURE_CALL_URL": {
+    "kind": "setting",
+    "default": "https://chat-call.example.com/"
+  },
+  "CI_CHAT_CONFIGURE_CALL_TURN_HOST": {
+    "kind": "setting",
+    "default": "chat-turn.example.com"
+  },
+  "CI_CHAT_CONFIGURE_CALL_KEY": {
+    "kind": "secret",
+    "generate": true
+  },
+  "CI_CHAT_CONFIGURE_CALL_SECRET": {
+    "kind": "secret",
+    "generate": true
+  },
+  "CI_CHAT_CONFIGURE_CALL_INTERFACES": {
+    "kind": "setting",
+    "default": "eth0,tailscale0"
+  },
+  "CI_CHAT_CONFIGURE_CALL_SIGNAL_ADDRESS": {
+    "kind": "setting",
+    "default": "172.17.0.1"
+  },
+  "CI_CHAT_CALL_AUTH_LIVEKIT_URL": {
+    "kind": "setting",
+    "default": "wss://chat-call.example.com/livekit/sfu"
   }
 }

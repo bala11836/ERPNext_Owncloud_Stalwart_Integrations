@@ -1,0 +1,646 @@
+#!/usr/bin/python3
+"""The thin client's private-network node (P194; owner, 7 December 2026).
+
+  thinclient-tailnet enabled   exit 0 when a login server is set (the services' condition), 1 otherwise
+  thinclient-tailnet prepare   mount the stick's data partition, and open its vault (TC_VAULT) for the node's state
+  thinclient-tailnet daemon    run tailscaled: its state in the stick's vault, or in memory without one
+  thinclient-tailnet up        close the VNC port to everything but the private network, then join: with the
+                               state kept from an earlier start, or with the single-use key on the stick (removed
+                               once it has been used); write the node's address for the VNC service
+
+Settings: /etc/thinclient/tailnet.json (login_server, hostname_prefix, vnc_port), rendered from the profile.
+The key is never printed or logged. Without a login server, or without state and key, the node does not join and
+the VNC server never starts. A network-booted PC (no stick, no TC_VAULT, no TC_DATA) has nowhere to keep the node's
+state, so it would need an approval at every start: there the node and the support screen do not start at all, until
+key delivery for network boot is designed (acts-76's review of 7 December 2026).
+
+The vault (owner, 7 December 2026: "because the stick isn't encrypted = why not do it now?"): the stick's partition
+TC_VAULT holds the node's state, encrypted with LUKS2. At the first start on a PC it is made with a random key that
+exists only in memory, the key is sealed to that PC's TPM 2.0 (PCR 7, the Secure Boot state) and the random key is
+then removed, so only that PC's TPM opens it. A stolen stick, or a copy, opens nowhere else: no node, no join.
+A stick moved to another PC (its TPM cannot open the vault) gets a new, empty vault sealed to that PC: the old node
+state is useless there anyway. It then asks to join without a key; the kiosk shows "This stick needs an
+administrator's approval" and a code, and an administrator approves it with one command on the control server
+(integrations/headscale/approve-thinclient.sh CODE; owner, 7 December 2026). A node whose expiry came takes the same
+path. the first join of a new stick still uses its single-use key. A PC without a TPM 2.0 binds the vault to its hardware
+fingerprint instead (owner, 7 December 2026): SHA-256 over its labelled, stable IDs (DMI product UUID, board serial,
+CPU identifier, the serial of its first internal disk, the permanent address of its first wired card; never RAM),
+weak placeholder values left out, and a key derived from it with HKDF and a random salt kept on the data partition.
+A PC with fewer than two strong IDs still binds, flagged "-weak" in its node name.
+"""
+import hashlib
+import hmac
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
+RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
+DATA_LABEL = os.environ.get('THINCLIENT_DATA_LABEL', '/dev/disk/by-label/TC_DATA')
+VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
+VAULT_FILE = 'vault.img'   # P195: an office desktop without a stick keeps its vault as a file on its TC_DATA partition
+VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
+VAULT_NAME = 'tcvault'
+TPM_DEVICE = os.environ.get('THINCLIENT_TPM', '/dev/tpmrm0')
+TPM_PCRS = '7'
+UNLOCK_TRIES = 3   # a busy TPM or a passing error must not cost a new approval
+UNLOCK_WAIT = 5    # seconds between tries
+ARGON2_MEMORY_KIB = 262144   # 256 MiB for the fingerprint vault's argon2id
+CRYPTSETUP = '/usr/sbin/cryptsetup'
+CRYPTENROLL = '/usr/bin/systemd-cryptenroll'
+SOCKET = '/run/tailscale/tailscaled.sock'
+KEY_NAMES = ('tailnet-authkey',)
+TAILSCALE = '/usr/bin/tailscale'
+TAILSCALED = '/usr/sbin/tailscaled'
+
+
+def conf():
+    try:
+        with open(CONF, encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def log(text):
+    print(text, flush=True)
+
+
+def data_mounted():
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            return any(line.split()[1] == DATA for line in handle if len(line.split()) > 1)
+    except OSError:
+        return False
+
+
+def mounted(folder):
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            return any(line.split()[1] == folder for line in handle if len(line.split()) > 1)
+    except OSError:
+        return False
+
+
+def vault_status():
+    """open, locked or none (a stick made before the vault, or no stick), as `prepare` left it."""
+    try:
+        with open(os.path.join(RUN, 'vault-status'), encoding='utf-8') as handle:
+            return handle.read().strip() or 'none'
+    except OSError:
+        return 'none'
+
+
+def set_vault_status(value):
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    with open(os.path.join(RUN, 'vault-status'), 'w', encoding='utf-8') as handle:
+        handle.write(value + '\n')
+
+
+def state_dir():
+    """The node's state folder: in the vault when it is open; on the data partition for a stick made before the vault
+    (no TC_VAULT partition); else None (memory)."""
+    status = vault_status()
+    if status == 'open' and mounted(VAULT):
+        return os.path.join(VAULT, 'tailscale')
+    if status == 'none' and data_mounted():
+        return os.path.join(DATA, 'tailscale')
+    return None
+
+
+def run(args, **kw):
+    return subprocess.run(args, capture_output=True, **kw)
+
+
+# ---- binding the vault to the PC: its TPM 2.0, or without one its hardware fingerprint (owner, 7 December 2026) ----
+SYSROOT = os.environ.get('THINCLIENT_SYSROOT', '')   # tests point this at a fake /sys and /proc
+SALT_NAME = 'vault-salt'          # on the data partition: random, not secret; the key needs the PC's own IDs too
+HKDF_INFO = b'thinclient-vault-v1'
+FINGERPRINT_ORDER = ('product_uuid', 'board_serial', 'cpu', 'disk_serial', 'nic_mac')   # fixed; RAM is never used
+WEAK_TEXTS = {'to be filled by o.e.m.', 'default string', 'not specified', 'not applicable', 'none', 'n/a',
+              'system serial number', 'system product name', 'base board serial number', '0123456789', 'unknown',
+              'chassis serial number', 'oem', 'o.e.m.', 'invalid'}
+PLACEHOLDER_UUID = re.compile(r'^03000200-0400-0500-0006-000700080009$')
+
+
+def sysfile(path):
+    try:
+        with open(SYSROOT + path, encoding='utf-8', errors='replace') as handle:
+            return handle.read()
+    except OSError:
+        return ''
+
+
+def normalise(value):
+    return ' '.join(str(value or '').split()).lower()
+
+
+def weak(value):
+    """An ID a maker left empty or as a placeholder cannot tell one PC from another."""
+    v = normalise(value)
+    bare = re.sub(r'[^0-9a-z]', '', v)
+    return (not bare or set(bare) <= {'0'} or set(bare) <= {'f'} or v in WEAK_TEXTS or bool(PLACEHOLDER_UUID.match(v))
+            or len(bare) < 4)
+
+
+def cpu_id():
+    info = {}
+    for line in sysfile('/proc/cpuinfo').splitlines():
+        if not line.strip():
+            break   # the first processor is enough
+        key, _, value = line.partition(':')
+        info[key.strip()] = value.strip()
+    parts = [info.get(k, '') for k in ('vendor_id', 'cpu family', 'model', 'stepping')]
+    return '/'.join(parts) if all(parts) else ''
+
+
+def stick_disk():
+    """The disk the stick is (its vault partition's parent), so it is never taken as the PC's own disk."""
+    try:
+        part = os.path.basename(os.path.realpath(VAULT_PART))
+        parent = os.path.realpath(f'{SYSROOT}/sys/class/block/{part}/..')
+        return os.path.basename(parent)
+    except OSError:
+        return ''
+
+
+def disk_serial():
+    skip = stick_disk()
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/block'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == skip or name.startswith(('loop', 'ram', 'zram', 'dm-', 'sr', 'md', 'fd')):
+            continue
+        if normalise(sysfile(f'/sys/block/{name}/removable')) != '0':
+            continue
+        if not os.path.exists(f'{SYSROOT}/sys/block/{name}/device'):
+            continue
+        serial = sysfile(f'/sys/block/{name}/device/serial') or sysfile(f'/sys/block/{name}/serial')
+        if not serial and not SYSROOT:
+            done = run(['udevadm', 'info', '--query=property', '--name=/dev/' + name])
+            for line in done.stdout.decode(errors='replace').splitlines():
+                if line.startswith('ID_SERIAL_SHORT='):
+                    serial = line.split('=', 1)[1]
+        if serial.strip():
+            return serial
+    return ''
+
+
+def nic_mac():
+    """The permanent address of the first wired card that sits on the PC's own bus (never a USB adapter)."""
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == 'lo' or name.startswith(('wl', 'tailscale', 'docker', 'veth', 'br')):
+            continue
+        device = os.path.realpath(f'{SYSROOT}/sys/class/net/{name}/device')
+        if '/pci' not in device or '/usb' in device:
+            continue
+        mac = ''
+        if not SYSROOT:
+            done = run(['ethtool', '-P', name])
+            m = re.search(r'([0-9a-f]{2}(:[0-9a-f]{2}){5})', done.stdout.decode(errors='replace').lower())
+            mac = m.group(1) if m else ''
+        if not mac or weak(mac):
+            mac = sysfile(f'/sys/class/net/{name}/address')
+        if mac.strip():
+            return mac
+    return ''
+
+
+def fingerprint():
+    """The PC's stable IDs, labelled and in a fixed order; weak ones are left out. Returns (digest, strong labels)."""
+    values = {'product_uuid': sysfile('/sys/class/dmi/id/product_uuid'),
+              'board_serial': sysfile('/sys/class/dmi/id/board_serial'),
+              'cpu': cpu_id(), 'disk_serial': disk_serial(), 'nic_mac': nic_mac()}
+    strong = [(k, normalise(values[k])) for k in FINGERPRINT_ORDER if not weak(values[k])]
+    text = ''.join(f'{k}={v}\n' for k, v in strong)
+    return hashlib.sha256(text.encode()).digest(), [k for k, _ in strong]
+
+
+def hkdf(ikm, salt, info, length=32):
+    """HKDF-SHA256 (RFC 5869)."""
+    prk = hmac.new(salt, ikm, hashlib.sha256).digest()
+    out, block, counter = b'', b'', 1
+    while len(out) < length:
+        block = hmac.new(prk, block + info + bytes([counter]), hashlib.sha256).digest()
+        out += block
+        counter += 1
+    return out[:length]
+
+
+def fingerprint_key(salt):
+    digest, strong = fingerprint()
+    return hkdf(digest, salt, HKDF_INFO), strong
+
+
+def salt_file():
+    return os.path.join(DATA, SALT_NAME)
+
+
+def write_secret(material):
+    keyfile = os.path.join(RUN, '.vault-key')
+    fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, material)
+    finally:
+        os.close(fd)
+    return keyfile
+
+
+def target():
+    return vault_target()
+
+
+def make_vault(mapper, use_tpm=True):
+    """A new vault for this PC: sealed to its TPM 2.0, or bound to its hardware fingerprint without one. A TPM that
+    will not take the seal (an office desktop whose TPM Windows owns, P195) falls back to the fingerprint."""
+    tpm = use_tpm and os.path.exists(TPM_DEVICE)
+    if tpm:
+        log('making the stick vault for this PC and sealing it to its TPM')
+        keyfile = write_secret(os.urandom(48))
+        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
+                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, target()],
+                 [CRYPTENROLL, '--unlock-key-file=' + keyfile, '--tpm2-device=auto', '--tpm2-pcrs=' + TPM_PCRS,
+                  '--wipe-slot=password', target()],
+                 [CRYPTSETUP, 'open', '--token-only', target(), VAULT_NAME]]
+    else:
+        if not data_mounted():
+            log('no TPM 2.0 and no data partition for the salt: the vault cannot be bound to this PC')
+            return 'locked'
+        salt = os.urandom(32)
+        key, strong = fingerprint_key(salt)
+        log('no TPM 2.0: binding the stick vault to this PC\'s hardware fingerprint (' + ', '.join(strong) + ')')
+        with open(salt_file() + '.new', 'wb') as handle:
+            handle.write(salt)
+        keyfile = write_secret(key)
+        # argon2id, LUKS2's default: the IDs behind the key can be guessed, so each guess must be slow. This binds
+        # the stick to the PC; it is not a secret (anyone holding the PC can read its IDs).
+        # The memory cost is fixed in the header: 256 MiB, so the vault still opens in a PC with little memory.
+        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'argon2id',
+                  '--pbkdf-memory', str(ARGON2_MEMORY_KIB), '--key-file', keyfile, target()],
+                 [CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]]
+    steps.append(['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
+    try:
+        for step in steps:
+            done = run(step)
+            if done.returncode:
+                log('making the vault failed at ' + os.path.basename(step[0]) + ': '
+                    + done.stderr.decode(errors='replace')[-200:].replace('\n', ' '))
+                run([CRYPTSETUP, 'close', VAULT_NAME])
+                if tpm and os.path.basename(step[0]) == os.path.basename(CRYPTENROLL):
+                    log('the TPM did not take the seal: binding to the hardware fingerprint instead')
+                    forget(keyfile)
+                    run(['wipefs', '-a', target()])
+                    return make_vault(mapper, use_tpm=False)
+                return 'locked'
+    finally:
+        forget(keyfile)
+    if not tpm:
+        os.replace(salt_file() + '.new', salt_file())
+    return 'made'
+
+
+def unlock(mapper):
+    """Open the vault with this PC's TPM, or else with its hardware fingerprint. True when it opened."""
+    if os.path.exists(mapper):
+        return True
+    if os.path.exists(TPM_DEVICE) and run([CRYPTSETUP, 'open', '--token-only', target(), VAULT_NAME]).returncode == 0:
+        return True
+    try:
+        with open(salt_file(), 'rb') as handle:
+            salt = handle.read()
+    except OSError:
+        return False
+    key, _ = fingerprint_key(salt)
+    keyfile = write_secret(key)
+    try:
+        return run([CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]).returncode == 0
+    finally:
+        forget(keyfile)
+
+
+def unlock_with_retries(mapper):
+    """A few tries with a short wait before the vault is given up as another PC's: wiping it costs an approval."""
+    for attempt in range(UNLOCK_TRIES):
+        if unlock(mapper):
+            return True
+        if attempt + 1 < UNLOCK_TRIES:
+            log(f'the stick vault did not open (try {attempt + 1} of {UNLOCK_TRIES}); trying again')
+            time.sleep(UNLOCK_WAIT)
+    return False
+
+
+def weak_pc():
+    """Fewer than two strong IDs: the binding still works, but the PC is flagged for the administrator."""
+    if not os.path.exists(salt_file()):
+        return False   # sealed to a TPM: the fingerprint is not used
+    return len(fingerprint()[1]) < 2
+
+
+def vault_target():
+    """The stick's vault partition; or, on an office desktop set up without a stick (P195), the vault file the
+    installer put on the TC_DATA partition. '' when there is neither."""
+    if os.path.exists(VAULT_PART):
+        return VAULT_PART
+    path = os.path.join(DATA, VAULT_FILE)
+    if data_mounted() and os.path.isfile(path) and os.path.getsize(path) >= 32 * 1024 * 1024:
+        return path
+    return ''
+
+
+def open_vault():
+    """Open the stick's vault for this PC, making it at the first start; another PC gets a new one and then waits for
+    an administrator's approval. Returns the status it sets: open, locked or none."""
+    if not target():
+        return 'none'
+    mapper = '/dev/mapper/' + VAULT_NAME
+    if run([CRYPTSETUP, 'isLuks', target()]).returncode != 0:
+        if make_vault(mapper) != 'made':
+            return 'locked'
+    elif not unlock_with_retries(mapper):
+        log('the stick vault does not open in this PC (another PC, a changed Secure Boot state, or repaired hardware): '
+            'a new vault is made for this PC, and joining waits for an administrator\'s approval')
+        run(['wipefs', '-a', target()])
+        try:
+            os.remove(salt_file())
+        except OSError:
+            pass
+        return open_vault()
+    os.makedirs(VAULT, mode=0o700, exist_ok=True)
+    if not mounted(VAULT) and run(['mount', '-o', 'rw,nosuid,nodev,noexec', mapper, VAULT]).returncode:
+        log('the stick vault opened but could not be mounted')
+        return 'locked'
+    if weak_pc():
+        log('WEAK PC: fewer than two of its hardware IDs tell it apart; the administrator sees "-weak" in its name')
+        open(os.path.join(RUN, 'weak-pc'), 'w').close()
+    return 'open'
+
+
+def hostname(prefix):
+    """prefix-<last six hex digits of the first wired card's address>, so each PC has its own stable name."""
+    try:
+        for name in sorted(os.listdir('/sys/class/net')):
+            if name == 'lo' or name.startswith(('tailscale', 'wl')):
+                continue
+            with open(f'/sys/class/net/{name}/address', encoding='utf-8') as handle:
+                mac = handle.read().strip().replace(':', '')
+            if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
+                return f'{prefix}-{mac[-6:]}' + weak_suffix()
+    except OSError:
+        pass
+    return prefix + weak_suffix()
+
+
+def weak_suffix():
+    return '-weak' if os.path.exists(os.path.join(RUN, 'weak-pc')) else ''
+
+
+def firewall(port):
+    """VNC is answered only from the private network: a packet to the VNC port from any other interface is dropped,
+    even one sent to the private-network address over the office network."""
+    rules = (f'table inet thinclient_vnc\n'
+             f'delete table inet thinclient_vnc\n'
+             f'table inet thinclient_vnc {{\n'
+             f'  chain input {{ type filter hook input priority -10; policy accept;\n'
+             f'    tcp dport {int(port)} iifname != "tailscale0" drop\n'
+             f'  }}\n'
+             f'}}\n')
+    subprocess.run(['nft', '-f', '-'], input=rules.encode(), check=True)
+
+
+def status():
+    result = subprocess.run([TAILSCALE, '--socket', SOCKET, 'status', '--json'], capture_output=True, timeout=20)
+    try:
+        return json.loads(result.stdout or b'{}')
+    except ValueError:
+        return {}
+
+
+def wait_backend(seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        state = status().get('BackendState')
+        if state and state not in ('NoState', 'Starting'):
+            return state
+        time.sleep(1)
+    return status().get('BackendState') or ''
+
+
+def key_file():
+    for folder in (DATA, RUN):
+        for name in KEY_NAMES:
+            path = os.path.join(folder, name)
+            if os.path.isfile(path) and os.path.getsize(path) > 0:
+                return path
+    return ''
+
+
+def forget(path):
+    """The single-use key is spent: overwrite it, then remove it."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, 'r+b') as handle:
+            handle.write(b'\0' * size)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.remove(path)
+    except OSError:
+        pass
+
+
+APPROVAL_PORT = 8767
+APPROVAL_PREFIX = 'hskey-authreq-'
+
+
+def approval_code(url):
+    """The part of the control server's /register/<auth id> an administrator types, in groups of four."""
+    m = re.search(r'/register/([A-Za-z0-9_-]+)$', url or '')
+    if not m:
+        return ''
+    code = m.group(1)
+    if code.startswith(APPROVAL_PREFIX):
+        code = code[len(APPROVAL_PREFIX):]
+    return ' '.join(code[i:i + 4] for i in range(0, len(code), 4))
+
+
+def approval_page(code):
+    return ('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="5">'
+            '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
+            '<h1>This stick needs an administrator\'s approval</h1>'
+            '<p>It was started in a PC it does not know, or its time on the private network ran out.</p>'
+            '<p>Give this code to an administrator:</p>'
+            f'<p style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>'
+            '<p>This page goes on by itself once it is approved.</p></body>')
+
+
+def serve_approval(get_code):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            body = approval_page(get_code()).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+    server = ThreadingHTTPServer(('127.0.0.1', APPROVAL_PORT), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def kiosk(show_approval):
+    flag = os.path.join(RUN, 'approval-needed')
+    if show_approval:
+        open(flag, 'w').close()
+    elif os.path.exists(flag):
+        os.remove(flag)
+    subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
+
+
+def wait_for_approval(base):
+    """Join without a key: the control server gives a code, the kiosk shows it, an administrator approves it."""
+    args = [a for a in base if not a.startswith('--timeout')] + ['--timeout=0s']
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shown = {'code': ''}
+    server = serve_approval(lambda: shown['code'])
+    try:
+        while proc.poll() is None:
+            st = status()
+            code = approval_code(st.get('AuthURL') or '')
+            if code and code != shown['code']:
+                first = not shown['code']
+                shown['code'] = code
+                log('waiting for an administrator\'s approval; code ' + code)
+                if first:
+                    kiosk(True)
+            if st.get('BackendState') == 'Running':
+                break
+            time.sleep(3)
+        try:
+            proc.wait(timeout=60)
+        except subprocess.TimeoutExpired:
+            log('the join did not finish in time; it is stopped and tried again later')
+            proc.kill()
+            proc.wait()
+    finally:
+        server.shutdown()
+        if shown['code']:
+            kiosk(False)
+    return status().get('BackendState') == 'Running'
+
+
+def has_state_place():
+    """A stick's vault or data partition, or a desktop's TC_DATA partition: somewhere the node's state survives a
+    restart. A network-booted PC has none."""
+    return os.path.exists(VAULT_PART) or os.path.exists(DATA_LABEL) or data_mounted()
+
+
+def cmd_enabled():
+    """The services' condition: a login server is set, and the node's state can be kept. Without a place for the
+    state the node would ask for an approval at every start, so on a network-booted PC it does not start."""
+    if not conf().get('login_server'):
+        return 1
+    if not has_state_place():
+        log('network boot: no stick and no data partition to keep the node in, so no node and no support screen')
+        return 1
+    return 0
+
+
+def cmd_prepare():
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    if os.path.exists(DATA_LABEL) and not data_mounted():
+        os.makedirs(DATA, mode=0o700, exist_ok=True)
+        done = subprocess.run(['mount', '-o', 'rw,nosuid,nodev,noexec', DATA_LABEL, DATA], capture_output=True)
+        if done.returncode:
+            log('the stick data partition could not be mounted; the node keeps its state in memory')
+    set_vault_status(open_vault())
+    folder = state_dir()
+    if folder:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        os.chmod(folder, 0o700)
+    return 0
+
+
+def cmd_daemon():
+    folder = state_dir()
+    state = os.path.join(folder, 'tailscaled.state') if folder else 'mem:'
+    args = [TAILSCALED, f'--state={state}', f'--socket={SOCKET}', '--port=41641']
+    if folder:
+        args.append(f'--statedir={folder}')
+    log('node state: ' + ('kept in the stick vault' if vault_status() == 'open' else
+                          'kept on the stick (made before the vault)' if folder else 'in memory'))
+    os.execv(TAILSCALED, args)
+
+
+def cmd_up():
+    c = conf()
+    server = c.get('login_server') or ''
+    if not server:
+        log('no login server set: the node does not join')
+        return 0
+    firewall(c.get('vnc_port', 5900))
+    status = vault_status()
+    if status == 'locked':
+        log('not joined: the stick vault could not be made or opened (see the SOP)')
+        return 0
+    base = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', f"--hostname={hostname(c.get('hostname_prefix') or 'thinclient')}",
+            '--accept-dns=false', '--accept-routes=false', '--timeout=90s']
+    state = wait_backend()
+    if state == 'NeedsLogin':
+        key = key_file()
+        if not key:
+            if not wait_for_approval(base):
+                log('not joined: the approval did not come')
+                return 1
+            log('joined after an administrator\'s approval')
+            key = ''
+        if key:
+            done = subprocess.run(base + [f'--auth-key=file:{key}'], capture_output=True, timeout=120)
+            if done.returncode:
+                log('joining with the key failed: ' + done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
+                return 1
+            forget(key)
+            log('joined with the single-use key; the key is removed')
+    else:
+        done = subprocess.run(base, capture_output=True, timeout=120)
+        if done.returncode:
+            log('starting the node failed: ' + done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
+            return 1
+        log('joined with the saved state')
+    ip = subprocess.run([TAILSCALE, '--socket', SOCKET, 'ip', '-4'], capture_output=True, timeout=20).stdout.decode().strip()
+    if not re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', ip):
+        log('the node has no private-network address yet')
+        return 1
+    path = os.path.join(RUN, 'tailnet-ip')
+    with open(path + '.new', 'w', encoding='utf-8') as handle:
+        handle.write(ip + '\n')
+    os.chmod(path + '.new', 0o644)
+    os.replace(path + '.new', path)
+    log('private-network address written for the VNC service')
+    return 0
+
+
+def main(argv):
+    commands = {'enabled': cmd_enabled, 'prepare': cmd_prepare, 'daemon': cmd_daemon, 'up': cmd_up}
+    if len(argv) != 2 or argv[1] not in commands:
+        print(__doc__, file=sys.stderr)
+        return 2
+    return commands[argv[1]]()
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

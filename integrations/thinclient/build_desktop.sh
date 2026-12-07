@@ -1,0 +1,42 @@
+#!/bin/bash
+# Make the office-desktop bundle (P195, owner 7 December 2026): a built thin-client system (build.sh's VERSION folder)
+# set up on a Windows desktop without a stick. The bundle is a folder to copy onto any USB stick or share:
+#
+#   sudo ./build_desktop.sh --out DIR --version VERSION [--menu-seconds 5]
+#
+# Writes DIR/VERSION/desktop/: efi/ (Debian's Microsoft-signed shim, signed grub, the boot menu), live/ (kernel, start-up
+# image, system image), install-thinclient.ps1, uninstall-thinclient.ps1, README.txt and SHA256SUMS. No key and no
+# secret: the first join of each desktop is approved by an administrator with the code it shows (approve-thinclient.sh).
+# --menu-seconds: how long the menu waits before the thin client starts (default 5, 1 to 30); Windows is the second entry.
+# Runs as root on a Debian host with shim-signed and grub-efi-amd64-signed (desktop_in_container.sh runs it in a
+# pinned Debian container).
+set -euo pipefail
+die() { echo "build_desktop.sh: $*" >&2; exit 1; }
+out='' version='' seconds=5
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --out) out=$2; shift 2 ;;
+    --version) version=$2; shift 2 ;;
+    --menu-seconds) seconds=$2; shift 2 ;;
+    *) die "unknown argument $1" ;;
+  esac
+done
+[ -n "$out" ] && [ -n "$version" ] || die "usage: build_desktop.sh --out DIR --version VERSION [--menu-seconds N]"
+case "$seconds" in ''|*[!0-9]*) die "--menu-seconds: a whole number from 1 to 30" ;; esac
+[ "$seconds" -ge 1 ] && [ "$seconds" -le 30 ] || die "--menu-seconds: 1 to 30"
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+src="$out/$version"
+for f in vmlinuz initrd.img filesystem.squashfs stick-cmdline.txt; do [ -f "$src/$f" ] || die "$src/$f is missing (build.sh writes it)"; done
+shim=/usr/lib/shim/shimx64.efi.signed; mm=/usr/lib/shim/mmx64.efi.signed; grub=/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed
+for f in "$shim" "$mm" "$grub"; do [ -e "$f" ] || die "$f is missing (apt install shim-signed grub-efi-amd64-signed)"; done
+
+dest="$src/desktop"
+rm -rf "$dest"; mkdir -p "$dest/efi" "$dest/live"
+cp "$shim" "$dest/efi/shimx64.efi"; cp "$mm" "$dest/efi/mmx64.efi"; cp "$grub" "$dest/efi/grubx64.efi"
+cmdline=$(cat "$src/stick-cmdline.txt")
+sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" "$here/templates/desktop-grub.cfg" > "$dest/efi/grub.cfg"
+cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
+cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
+printf '%s\n' "$version" > "$dest/version"
+( cd "$dest" && find efi live version -type f | sort | xargs sha256sum > SHA256SUMS )
+echo "== desktop bundle $(du -sh "$dest" | cut -f1) at $dest (version $version, menu $seconds s)"

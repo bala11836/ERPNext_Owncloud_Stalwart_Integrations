@@ -37,6 +37,44 @@ For the trial (a production placement repeats the same steps after merge and tes
 Check at the end: no key is left that is not expired or used, and nothing about the stack is reachable from
 outside the chosen address.
 
+**Production at its own name** (owner, 7 December 2026; first done by hand at 09:07 IST, then brought into the
+repository so it can be rebuilt from it):
+1. A DNS record for the vpn host pointing to the production host (by hand, at the registrar).
+2. In the sign-in service, by hand (register AUTHENTIK-17): an OAuth2 provider, confidential, PKCE, scopes `openid
+   email profile`, strict redirect `https://<vpn host>/oidc/callback`, implicit-consent authorization flow, **grant
+   types `authorization_code` and `refresh_token` set**; an application for it; a group of the administrators
+   (for example `vpn-admins`).
+3. A profile (private records) with `server_url`, `base_domain`, `bind` (the host's private-network address),
+   `admins` (their sign-in names), and `oidc` (issuer, client id, the group). Nothing confidential in it.
+4. `python3 integrations/headscale/render.py --profile <profile> --output <host folder>`; copy `compose.yml` there.
+5. `HEADSCALE_BIND=<address> docker compose -p headscale-prod up -d`; copy the sign-in client's key file into the data
+   volume as `/var/lib/headscale/oidc-client-secret` (root-only) and restart the container.
+6. `headscale users create admin` (the user that owns tagged keys).
+7. Install `cloud-headscale.yaml` in the proxy's dynamic folder (register PROXY-8); check `https://<vpn host>/health`
+   answers 200, that an administrator signs in, and that a person outside the group is refused.
+
+8. **The thin clients' settings file on the same name** (P194; owner, 7 December 2026): set `settings_port` (8086)
+   in the profile and render again, so the route also sends `/thinclient/settings/` to the settings server. Put the
+   signed `settings.json` and `settings.json.sig` (SOP `thin-client-image.md`, "The signed settings file") in
+   `<host folder>/thinclient-settings/`, then
+   `SETTINGS_BIND=<address> docker compose -p headscale-settings -f settings.compose.yml up -d`. Check:
+   `https://<vpn host>/thinclient/settings/settings.json` answers 200, and any other path under it answers 404.
+
+Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, the key file,
+and the settings-signing key (it stays on the production host, root-only).
+
+**Protected like every other stack** (owner, 7 December 2026; P201):
+8. `render.py` also writes `rendered-from.json` (the repository commit); copy it to the host folder with the other
+   files. The drift check reads it (stack `headscale` in its settings, `deployment/drift-check.example.json`), and
+   reports the stack behind when `integrations/headscale/` changed on main since.
+9. Add the stack to the nightly backup's settings: a stop-and-copy group `headscale` for the data volume (the
+   container stops for a few seconds; devices keep their connections) and the host folder in the paths
+   (`integrations/backup/backup-production.example.json`). Add the database to the restore drill's `sqlite_files`
+   (`restore-drill.example.json`): the drill checks it is present and intact.
+10. Add the server's health address to the outside probe's targets (health and certificate expiry), so a failure
+    reaches the admin through the alert path like the other public names.
+11. If the volume is lost or damaged: [control server recovery](../sop/private-network-server-recovery.md).
+
 ## 3. The workflow
 
 - **Enrolling a device:** the operator (later the app, P191) issues a one-time, expiring, tagged key. The device
@@ -124,4 +162,5 @@ an administrator and check the list. 4. Put the key's renewal date in the operat
   `allowed_groups` filter works by group name. Headscale maps users, not groups, so the administrators' list in the
   policy stays by hand. The email-verified claim is false by default and did not block sign-in; check before using
   `allowed_users` or `allowed_domains`.
+- SOP: [control server recovery](../sop/private-network-server-recovery.md) (P201).
 - Related: [The backup door](backup-door.md), [Leavers](leavers.md), [Roles and access](roles-and-access.md).

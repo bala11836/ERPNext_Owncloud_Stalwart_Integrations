@@ -39,7 +39,7 @@
 | [Python](https://github.com/python/cpython) | PSF-2.0 | erp image, tools | daily watch: `python` |  |
 | [Node.js](https://github.com/nodejs/node) | MIT | erp image (build), mail overlay (build) | daily watch: `node`, `node-build` |  |
 | [CoreDNS](https://github.com/coredns/coredns) | Apache-2.0 | private DNS | daily watch: `coredns/coredns` |  |
-| [Tailscale](https://github.com/tailscale/tailscale) | BSD-3-Clause | hosts (mesh) | daily watch: `tailscale` |  |
+| [Tailscale](https://github.com/tailscale/tailscale) | BSD-3-Clause | hosts (mesh), P194, thinclient | daily watch: `tailscale` | Thin clients (P194): the publisher's static build 1.104.4, pinned by version and the SHA-256 the publisher lists, built into the image. |
 | [Headscale](https://github.com/juanfont/headscale) | BSD-3-Clause | P29, P82, P191, headscale | daily watch: `headscale/headscale` | own private-network control server (P29, P191): chosen by the owner on 6 December 2026 over NetBird (AGPL server, more parts; see docs/decisions.md); trial on the test VM first |
 | [Linux kernel](https://kernel.org) | GPL-2.0 | hosts | daily watch: `linux` |  |
 | [Ubuntu](https://ubuntu.com) | various free licences (Canonical) | hosts | daily watch: `ubuntu` |  |
@@ -122,6 +122,7 @@
 | [Debian](https://www.debian.org) | free software (Debian Free Software Guidelines), per package | P166, thinclient | — | thin clients (P166): chosen by the owner, 2 December 2026, as the thin-client system: Debian 13, minimal, built by a script in this repository, run in memory. Not built yet |
 | [Chromium](https://chromium.googlesource.com/chromium/src) | BSD-3-Clause (and bundled third-party licences; Debian copyright file of 156.0.8078.114-1~deb13u1, read 2 December 2026) | P166, thinclient | — | thin clients (P166): the kiosk browser, from Debian's packages; chosen over Firefox, which cannot use a phone as the passkey on Linux (Mozilla bug 1543674) |
 | [cage](https://github.com/cage-kiosk/cage) | MIT (Expat; Debian copyright file of 0.2.0-2, read 2 December 2026) | P166, thinclient | — | thin clients (P166): the Wayland kiosk compositor that shows one full-screen browser |
+| [wayvnc](https://github.com/any1/wayvnc) | ISC (Debian copyright file; to be read from the built image) | P194, thinclient | — | thin clients (P194): VNC server for wlroots compositors (cage), the administrator's support screen, on the private network only; the Debian 13 package from the image's snapshot |
 | [iPXE](https://github.com/ipxe/ipxe) | GPL-2.0-or-later, parts UBDL (to verify) | P166, P48, thinclient | — | thin clients (P166): the network boot loader served over TFTP by the branch router; also a candidate to carry in coreboot firmware |
 | [Alpine Linux](https://alpinelinux.org) | free software, per package | P166 | — | thin clients (P166): the alternative on record (lighter, about 200 MB), set aside 2 December 2026: Chromium sits in its community repository with fixes for about six months per release |
 | [LTSP](https://github.com/ltsp/ltsp) | GPL-3.0-or-later (to verify) | P166 | — | thin clients (P166): considered and set aside 2 December 2026: last release 23.02, and it needs a Linux server at each branch |

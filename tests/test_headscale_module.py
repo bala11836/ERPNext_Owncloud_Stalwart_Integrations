@@ -39,5 +39,159 @@ class HeadscaleModuleTest(unittest.TestCase):
             self.assertIn(tag, policy["tagOwners"])
 
 
+import sys
+import tempfile
+
+import yaml
+
+sys.path.insert(0, str(MODULE))
+import render  # noqa: E402  (integrations/headscale/render.py, imported for real)
+
+PROFILE = {
+    "server_url": "https://vpn.example.com",
+    "base_domain": "nodes.example.internal",
+    "bind": "192.0.2.20",
+    "admins": ["admin-person@example.com"],
+    "oidc": {"issuer": "https://sso.example.com/application/o/headscale/", "client_id": "abc123",
+             "allowed_groups": ["vpn-admins"]},
+}
+
+
+def _policy(text):
+    return json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+
+
+class RenderTest(unittest.TestCase):
+    """Production must be reproducible from the repository (owner, 7 December 2026): config, policy and route are
+    rendered from a profile that holds no secret."""
+
+    def test_config_from_the_profile_with_sign_in(self):
+        text = render.render_config(PROFILE)
+        self.assertIn("server_url: https://vpn.example.com", text)
+        self.assertIn("base_domain: nodes.example.internal", text)
+        self.assertIn("issuer: https://sso.example.com/application/o/headscale/", text)
+        self.assertIn("client_secret_path: /var/lib/headscale/oidc-client-secret", text)
+        self.assertIn("method: S256", text)
+        self.assertIn("allowed_groups: [vpn-admins]", text)
+        self.assertNotIn("client_secret:", text)
+        for line in text.splitlines():
+            if not line.lstrip().startswith("#"):
+                self.assertNotRegex(line, r"__[A-Z][A-Z0-9_]*__")
+
+    def test_config_without_sign_in_leaves_the_block_out(self):
+        profile = {k: v for k, v in PROFILE.items() if k not in ("oidc",)}
+        text = render.render_config(profile)
+        self.assertNotRegex(text, r"(?m)^oidc:")
+        self.assertIn("no sign-in", text)
+
+    def test_policy_names_the_admins_from_the_profile_and_lets_them_reach_every_node(self):
+        policy = _policy(render.render_policy(PROFILE))
+        self.assertEqual(policy["groups"]["group:admins"], ["admin@", "admin-person@example.com"])
+        self.assertIn({"action": "accept", "src": ["group:admins"], "dst": ["*:*"]}, policy["acls"])
+        self.assertEqual([r for r in policy["acls"] if "tag:phone" in r["src"]][0]["dst"], ["tag:server:443"])
+
+    def test_the_repository_policy_names_nobody(self):
+        policy = _policy((MODULE / "policy.hujson").read_text(encoding="utf-8"))
+        self.assertEqual(policy["groups"]["group:admins"], ["admin@"])
+
+    def test_route_from_the_profile(self):
+        text = render.render_route(PROFILE)
+        self.assertIn("Host(`vpn.example.com`)", text)
+        self.assertIn("url: http://192.0.2.20:8085", text)
+        self.assertIn("certResolver: letsencrypt", text)
+        repo = (render.ROUTE).read_text(encoding="utf-8")
+        self.assertIn("http://192.0.2.10:8085", repo)
+        self.assertNotRegex(repo, r"100\.\d+\.\d+\.\d+")
+
+    def test_refusals(self):
+        bad = [
+            dict(PROFILE, server_url="http://vpn.example.com"),
+            dict(PROFILE, base_domain="vpn.example.com"),
+            dict(PROFILE, admins=[]),
+            dict(PROFILE, prefix_v4="10.0.0.0/16"),
+            dict(PROFILE, oidc={"issuer": "https://sso.example.com/x/", "client_id": "a", "allowed_groups": []}),
+        ]
+        for profile in bad:
+            with self.assertRaises(render.ProfileError, msg=str(profile)):
+                render.render_config(profile)
+                render.render_policy(profile)
+        with self.assertRaises(render.ProfileError):
+            render.render(dict(PROFILE, oidc=dict(PROFILE["oidc"], client_secret="x")), tempfile.mkdtemp())
+
+    def test_settings_route_only_with_settings_port(self):
+        # P194: the thin clients' settings file on the same name, under /thinclient/settings/ only
+        without = render.render_route(PROFILE)
+        self.assertNotIn("cloud-headscale-thinclient-settings", yaml.safe_load(without)["http"]["routers"])
+        self.assertNotIn("cloud-headscale-thinclient-settings", yaml.safe_load(without)["http"]["services"])
+        self.assertNotIn("__SETTINGS", without)
+        with_settings = render.render_route(dict(PROFILE, settings_port=8086))
+        self.assertIn("Host(`vpn.example.com`) && PathPrefix(`/thinclient/settings/`)", with_settings)
+        self.assertIn("url: http://192.0.2.20:8086", with_settings)
+        self.assertIn("url: http://192.0.2.20:8085", with_settings)
+        self.assertNotIn("__SETTINGS", with_settings)
+        routers = yaml.safe_load(with_settings)["http"]["routers"]
+        self.assertGreater(routers["cloud-headscale-thinclient-settings"]["priority"], len(routers["cloud-headscale-https"]["rule"]))
+        self.assertGreater(routers["cloud-headscale-acme-validation"]["priority"], routers["cloud-headscale-thinclient-settings"]["priority"])
+        for bad in (8085, 80, 70000):
+            with self.assertRaises(render.ProfileError):
+                render.render_route(dict(PROFILE, settings_port=bad))
+
+    def test_settings_server_serves_only_the_signed_file(self):
+        compose = yaml.safe_load((MODULE / "settings.compose.yml").read_text(encoding="utf-8"))["services"]["settings"]
+        self.assertRegex(compose["image"], r"^nginx@sha256:[0-9a-f]{64}$")
+        self.assertTrue(compose["read_only"])
+        self.assertEqual(len(compose["ports"]), 1)
+        self.assertTrue(compose["ports"][0].startswith("${SETTINGS_BIND:?"))
+        self.assertTrue(all(v.endswith(":ro") for v in compose["volumes"]))
+        conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
+        self.assertIn(r"^/thinclient/settings/(settings\.json|settings\.json\.sig)$", conf)
+        self.assertIn("autoindex off;", conf)
+        self.assertRegex(conf, r"location / \{\s*return 404;")
+        self.assertIn("limit_except GET HEAD { deny all; }", conf)
+
+    def test_render_writes_the_files_and_the_commit_record(self):
+        out = Path(tempfile.mkdtemp())
+        render.render(PROFILE, out, commit="a" * 40)
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ["cloud-headscale.yaml", "config.yaml", "policy.hujson", "rendered-from.json"])
+        # P201: the drift check reads the commit the files came from (deployment/drift-check.example.json).
+        self.assertEqual(json.loads((out / "rendered-from.json").read_text()), {"stack": "headscale", "commit": "a" * 40})
+
+    def test_commit_must_be_a_full_commit(self):
+        for bad in ("abc1234", "main", "A" * 40):
+            with self.assertRaises(render.ProfileError, msg=bad):
+                render.render(PROFILE, tempfile.mkdtemp(), commit=bad)
+
+    def test_rendering_outside_a_checkout_is_refused(self):
+        with self.assertRaises(render.ProfileError):
+            render.repository_commit(tempfile.mkdtemp())
+
+
+class DriftAndBackupTest(unittest.TestCase):
+    """P201: the stack is in the drift check, its volume in the nightly backup and its database in the restore drill."""
+
+    ROOT = MODULE.parents[1]
+
+    def test_the_promotion_map_names_the_headscale_stack(self):
+        rules = json.loads((self.ROOT / "deployment/promotion-map.json").read_text(encoding="utf-8"))
+        rules = rules["rules"] if isinstance(rules, dict) else rules
+        rule = [r for r in rules if "integrations/headscale/**" in r["paths"]][0]
+        self.assertEqual(rule["stacks"], ["headscale"])
+
+    def test_the_drift_example_reads_the_commit_record(self):
+        config = json.loads((self.ROOT / "deployment/drift-check.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["stacks"]["headscale"]["commit_from"],
+                         {"profile": "/opt/headscale/rendered-from.json", "key": "commit"})
+
+    def test_the_backup_example_stops_and_copies_the_volume_and_the_drill_checks_the_database(self):
+        backup = json.loads((self.ROOT / "integrations/backup/backup-production.example.json").read_text(encoding="utf-8"))
+        group = [g for g in backup["stop_and_copy"] if g["name"] == "headscale"][0]
+        self.assertEqual(group["containers"], ["headscale-prod-headscale-1"])
+        self.assertIn("/var/lib/docker/volumes/headscale-prod_headscale-data/_data", group["paths"])
+        self.assertIn("/opt/headscale", backup["paths"])
+        drill = json.loads((self.ROOT / "integrations/backup/restore-drill.example.json").read_text(encoding="utf-8"))
+        self.assertTrue(drill["sqlite_files"]["headscale"].endswith("headscale-prod_headscale-data/_data/db.sqlite"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,7 +11,34 @@ echo "== our files"
 cp -a "$work/render/rootfs/." "$root/"
 chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thinclient-printers" \
   "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi" "$root/usr/local/sbin/thinclient-stick"
-chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
+chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"
+if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then
+  chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
+fi
+# P194: the support-screen consent prompt is our own browser extension; Chromium reaches its helper through native
+# messaging only (a web page cannot), and the helper talks to the VNC gate over a socket only the kiosk user opens.
+mkdir -p "$root/etc/chromium/native-messaging-hosts"
+cp "$root/usr/share/thinclient/in.unformat.thinclient_consent.json" "$root/etc/chromium/native-messaging-hosts/"
+
+echo "== the private-network client (P194; the publisher's static build, pinned and checked)"
+python3 - "$TC_TAILSCALE_URL" "$TC_TAILSCALE_SHA256" "$work/tailscale.tgz" <<'FETCH'
+import hashlib, sys, urllib.request
+url, want, dest = sys.argv[1:]
+with urllib.request.urlopen(url, timeout=120) as response, open(dest, 'wb') as out:
+    out.write(response.read())
+got = hashlib.sha256(open(dest, 'rb').read()).hexdigest()
+if got != want:
+    sys.exit(f'tailscale download: SHA-256 {got} is not the pinned {want}')
+print('tailscale download checked against the pinned SHA-256')
+FETCH
+mkdir -p "$work/tailscale"
+tar -xzf "$work/tailscale.tgz" -C "$work/tailscale" --strip-components=1
+install -m 755 "$work/tailscale/tailscale" "$root/usr/bin/tailscale"
+install -m 755 "$work/tailscale/tailscaled" "$root/usr/sbin/tailscaled"
+mkdir -p "$root/usr/share/doc/tailscale"
+printf 'Tailscale %s, BSD-3-Clause, https://github.com/tailscale/tailscale (static build from the publisher)\n' \
+  "$(basename "$TC_TAILSCALE_URL")" > "$root/usr/share/doc/tailscale/copyright"
+rm -rf "$work/tailscale" "$work/tailscale.tgz"
 
 # live-boot's network step writes the start-up network settings into these two folders (9990-netbase.sh,
 # 9990-main.sh: resolv.conf is a link to systemd-resolved, so it assumes resolvconf). Neither file is used here
@@ -43,6 +70,15 @@ if [ "$TC_WIFI" = yes ]; then
   in_root systemctl enable iwd.service thinclient-wifi.service
 fi
 in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer
+# P194: the node and the support screen, in every image (each starts only when a login server is set).
+in_root systemctl enable thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
+# P194: the signed settings file (at start and every few minutes).
+in_root systemctl enable thinclient-settings.service thinclient-settings-watch.service
+if [ -n "$TC_SETTINGS_KEYRING_B64" ]; then
+  mkdir -p "$root/etc/thinclient"
+  printf %s "$TC_SETTINGS_KEYRING_B64" | base64 -d > "$root/etc/thinclient/settings-keyring.gpg"
+  chmod 644 "$root/etc/thinclient/settings-keyring.gpg"
+fi
 if [ -n "$TC_UPDATE_KEYRING_B64" ]; then
   mkdir -p "$root/etc/thinclient"
   printf %s "$TC_UPDATE_KEYRING_B64" | base64 -d > "$root/etc/thinclient/update-keyring.gpg"

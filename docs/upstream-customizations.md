@@ -1897,6 +1897,20 @@ every authentik upgrade.**
   finish), never open.
 - **Tests:** `tests/test_phone_signup.py` (the API faked).
 
+### AUTHENTIK-17 The private network's sign-in client, made by hand (P29)
+
+- **What and why:** Headscale's administrators sign in through the sign-in service. One confidential OAuth2 provider
+  with PKCE (S256), scopes `openid email profile`, a strict redirect to `https://<vpn host>/oidc/callback`, the
+  implicit-consent authorization flow and the brand's own sign-in flow (the passkey rule applies); an application
+  (slug `headscale`) and a group (`vpn-admins`) holding the administrators. Made by hand (production, 7 December
+  2026), not by a blueprint. The client's key is copied to a root-only file in Headscale's data volume.
+- **Relies on:** authentik sending group *names* in the `groups` claim (Headscale's `allowed_groups`); the grant
+  types being set (`authorization_code`, `refresh_token`): a provider made through the API or a script leaves them
+  empty and every sign-in ends in "Invalid grant_type" and a 403 at Headscale's callback.
+- **Upgrade:** **re-check** on an authentik upgrade: an administrator signs in at the vpn host and a person outside
+  the group is refused ("not in any allowed group"). Object names and ids are in the private companion.
+- **Files:** `integrations/headscale/render.py`, `docs/guides/private-network.md` (setup steps).
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -2900,6 +2914,32 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **Upgrade:** **re-check** with `qemu_netboot_test.sh` after a dnsmasq upgrade on the boot server. **Loud** when
   the boot answer breaks (PCs do not start); the proxy-only rule is checked by the unit tests.
 
+### THINCLIENT-3 Chromium loads our consent extension from the command line and lets only it use native messaging
+
+- **What and why (P194, owner, 7 December 2026):** the support screen needs the person's consent, and the prompt is
+  drawn over the page by our own extension. It relies on Chromium's `--load-extension` for an unpacked extension (still
+  allowed in Debian's unbranded Chromium; the feature `DisableLoadExtensionCommandLineSwitch` is switched off in the
+  flags so a later default does not drop it), the manifest's `key` giving a fixed extension identity, the managed
+  policies `ExtensionInstallBlocklist ["*"]` with `ExtensionInstallAllowlist [that identity]`, and
+  `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
+- **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
+  `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
+  `tcsettings.chromium_flags` and `chromium_policy`.
+- **Upgrade:** **re-check** after every Chromium update in the image: the prompt still shows over the Desk, Accept and
+  Decline answer, the banner's End now ends the session. **Loud** when it breaks: no prompt means every support request
+  is refused (unanswered), never shown without consent. If Chromium drops `--load-extension` for unbranded builds too,
+  the extension moves to a forced install from a local update address (policy `ExtensionInstallForcelist`).
+  **Not tried on a real boot yet.**
+
+### THINCLIENT-4 wayvnc serves the screen on a private socket only, behind our consent gate
+
+- **What and why (P194, owner, 7 December 2026):** wayvnc has no accept prompt of its own, so it never listens on the
+  network: `thinclient-vnc-gate` holds the port and starts wayvnc (`--unix-socket`) as the kiosk user only after the
+  person accepts, then joins the two. It relies on wayvnc's Unix-socket mode.
+- **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc`, `thinclient-vnc-gate`.
+- **Upgrade:** **re-check** after a wayvnc update: an accepted session shows the screen. **Loud** when it breaks (the
+  gate logs "accepted, but the screen could not be shared").
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
@@ -2990,6 +3030,21 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   (comment), shridarpatil/frappe_whatsapp#257 (comment on the open signature-check
   fix), goauthentik/authentik#16049 and #14304 (comments), #28187 and #28188 (new
   requests), and a private report to frappe_docker (Origin overwrite).
+
+### PROXY-8 The private network's control server at its own name (P29)
+
+- **What and why:** one router for the vpn host on the public https entry point, forwarding to Headscale on the
+  host's private-network address (`HEADSCALE_BIND`, port 8085). Public because phones and thin clients make their
+  first join over the internet; what a node may reach is Headscale's policy.
+  `deployment/config/proxy/cloud-headscale.yaml`, rendered by `integrations/headscale/render.py` (host, address,
+  certificate resolver from the profile).
+- **Also (P194, 7 December 2026):** with the profile's `settings_port`, a second router on the same host for
+  `/thinclient/settings/` only (priority 1000, above the Headscale router), forwarding to the read-only nginx of
+  `integrations/headscale/settings.compose.yml` on port 8086.
+- **Relies on:** Traefik passing the Tailscale control protocol's upgrade requests (`/ts2021`) and long-lived
+  connections through unchanged (checked on the test host through two proxies, 7 December 2026).
+- **Upgrade:** **re-check** on a Traefik or Coolify upgrade: `https://<vpn host>/health` answers 200 and a node can
+  join. **Re-apply** (reinstall the file) if Coolify resets the proxy's dynamic configuration.
 
 ### PROXY-7 A person's page visit to an application's own address goes to the Desk (P112)
 

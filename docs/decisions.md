@@ -4,7 +4,152 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Production thin clients fetch their signed settings from the private network's server (P194)
+
+- **Decision (owner, 7 December 2026: "go with your recommendations"):** the production settings-signing key is made
+  on the production host, root-only, with a copy in the owner's password manager. Production thin clients fetch the
+  signed settings file from the private network's server's own public name, under `/thinclient/settings/` only,
+  served by a small read-only nginx next to Headscale.
+- **Why:** the office boot server answers only inside the office, and desktops and sticks elsewhere need the same
+  file. The server's name is already public, with its own certificate. A path for the file only keeps everything
+  else on that name for Headscale. The key on the host signs without a person, and the owner's copy is the way back.
+- **Where:** `integrations/headscale/settings.compose.yml`, `settings-nginx.conf`, `render.py` (`settings_port`),
+  `deployment/config/proxy/cloud-headscale.yaml` (PROXY-8); SOP `docs/sop/thin-client-image.md` ("Production");
+  guide `docs/guides/private-network.md` step 8; tests in `tests/test_headscale_module.py`. AI-assisted by Claude Code.
+
+### The thin client on an office desktop without a stick: one partition taken from C: (P195)
+
+- **Owner (7 December 2026):** "give me uefi stub and a script and instructions to set it up on office desktops, i
+  want to do it right away".
+- **Decision:**
+  - A PowerShell script, run as administrator on the Windows desktop, takes 2 GB from the end of C: for one FAT32
+    partition `TC_DATA`, which holds the system and the node's vault file. It puts Debian's Microsoft-signed shim and
+    signed grub on the EFI partition, adds a firmware boot entry first, and offers Windows in the menu.
+  - A clean uninstall script removes it all.
+  - No key goes on a desktop: its first join is approved by an administrator with the code it shows.
+- **Why one partition:**
+  - The system file (about 470 MB) does not fit the EFI partition.
+  - A folder on C: cannot be read when C: is BitLocker-encrypted.
+  - Windows cannot name GPT partitions, so the vault is a file on `TC_DATA`, not a partition.
+  - When the TPM will not take a seal (Windows may own it), the vault binds to the hardware fingerprint.
+- **Risks handled:**
+  - BitLocker is suspended for one restart.
+  - Secure Boot stays on: the signed shim.
+  - A scheduled task restores the boot order after a Windows update.
+- **Where:** `integrations/thinclient/build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`,
+  `windows/`; the vault-file fallback in `thinclient-tailnet`; SOP `docs/sop/thin-client-image.md` ("Office desktop without
+  a stick"), guide `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_desktop.py`. **Not tried on a real desktop or in a virtual PC yet** (owner: "skip the test
+  image"). AI-assisted by Claude Code.
+
+### Thin clients: support only with the person's consent, and settings from a signed file (P194)
+
+- **Owner (7 December 2026):** "go for both", and "it seems one image is already built, pl change it with the changes
+  we agreed now".
+- **Decision 1, replacing "VNC with no password and the tag as the only gate" (6 December):** a support session starts
+  only after the person at the thin client accepts it on screen; a banner with "End now" shows while it runs; declined
+  or unanswered is refused; every request and answer is logged (who, device, time, answer). No VNC password. The tag and
+  the private network stay the outer gates. wayvnc has no prompt of its own, so a small gate holds the port, asks
+  through our own browser extension (the only one the policy allows, reached through native messaging only, buttons
+  counting only for a real click), then joins the connection to wayvnc on a private socket.
+- **Decision 2:** the image holds no operational values. It carries only the settings file's address and the public key
+  that signs it; the Desk, hosts, printers, control server, consent rules and update address come from a signed file
+  fetched at every start and every few minutes, applied only with a good signature, the last good copy kept, an older
+  serial never applied over a newer one. Every setting has a default and a range checked in code, in one module used
+  both in the image and when signing. The per-device network key is never in the file or the image.
+- **Why:** the person is the lock and it protects their privacy, and a password in an image is copied everywhere; a
+  wrong address in an image needs a rebuild and a redeploy, a wrong address in a file needs one signed file, and the
+  last good copy keeps a branch working when the file is wrong or missing.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc-gate`, `thinclient-vnc`,
+  `thinclient-consent-host`, `rootfs/usr/share/thinclient/consent-extension/`, `rootfs/usr/local/lib/thinclient/tcsettings.py`,
+  `rootfs/usr/local/sbin/thinclient-settings`, `sign_settings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`;
+  SOP `docs/sop/thin-client-image.md` ("The signed settings file", "Support with the person's consent"). Tests:
+  `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py`. AI-assisted by Claude Code.
+
+### A stick's node state is sealed to its PC; a moved or expired stick is released by an administrator (P194)
+
+- **Owner (7 December 2026):** "because the stick isn't encrypted = why not do it now?"; then: a stick moved to
+  another PC is not rejected and needs no fresh key: an administrator releases it with a command (an admin screen
+  later, P196); the same for a node whose time ran out.
+- **Decision:**
+  - The stick's partition `TC_VAULT` is a LUKS2 vault made at the first start and sealed to that PC's TPM 2.0 (PCR 7);
+    the random key it was made with is dropped. The node's state is kept only there. A stolen stick or a copy opens
+    nowhere else.
+  - In another PC (the vault does not open) the stick makes a new vault for that PC and joins without a key; the kiosk
+    shows the code, and `integrations/headscale/approve-thinclient.sh CODE` registers it as `tag:thinclient`.
+  - Thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30 by default, 1 to 365): Headscale gives a node
+    joined with a key no expiry, so an hourly job on the control server sets one. **Once the 30 days pass, the stick goes
+    to the administrator's approval (the code on screen, one command), with no new key on the stick: the same path as
+    a moved stick** (owner, 7 December 2026).
+  - **A PC without a TPM 2.0 binds the vault to its hardware fingerprint** (owner, 7 December 2026: some office PCs
+    have no TPM, and an approval at every start is not acceptable): SHA-256 over the labelled, normalised DMI product
+    UUID, board serial, CPU identifier, first internal disk serial and first wired card's permanent address, in that
+    order; **RAM is excluded** (an upgrade would lock the PC out); placeholder values are left out; the LUKS2 key is
+    derived with HKDF-SHA256 from it and a random salt on the stick. A TPM when present, otherwise the fingerprint.
+    Fewer than two strong IDs: the PC still binds and is flagged `-weak` for the administrator. A change (another PC,
+    a repaired board or disk) takes the same approval path.
+- **Replaces:** "a stick's node keeps its state on the stick's data partition" (the entry below), for sticks built
+  from this change on.
+- **Why:** a stick that keeps a working node identity in plain form gives anyone who takes it, or copies it, a place
+  on the private network until an administrator notices. Sealing it to the PC and expiring it closes both.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet`, `build_stick.sh`, the launcher
+  template; `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py`, `systemd/`;
+  `docs/sop/thin-client-image.md` (steps 6 to 10), `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_tailnet.py` (`Vault`), `tests/test_headscale_expiry.py`. AI-assisted by Claude Code.
+
+### Thin clients join the private network and carry a support screen, in every image (P194)
+
+- **Owner (6 and 7 December 2026):** the image joins the private network (Headscale, P29) as a tagged machine, and
+  an administrator can reach a thin client's screen for support; "i decided against switchable": the client and the
+  screen server are in every image, for every route (boot server, USB stick, UEFI), with no switch and no variants.
+- **Decision:**
+  - Tailscale's static build, pinned by version and the publisher's SHA-256, and `wayvnc` (Debian) are in every
+    image. They start only when the profile sets `tailnet.login_server`.
+  - A node joins once with a single-use key tagged `tag:thinclient`, which the stick carries until its first start.
+  - **A stick's node keeps its state** on the stick's data partition, so it is not ephemeral. Why: a stick restarts
+    every day; an ephemeral node would need a new key at every start, and the key would then have to stay on the stick
+    (a reusable key on a stick anyone can copy). With kept state, the key is spent once and removed. The cost: a lost
+    stick's node stays known until an administrator removes it (the leaver/lost-device steps).
+  - VNC listens only on the private-network address, and a firewall rule drops its port on every other interface.
+    **No VNC password:** the gate is the private network's policy (only `tag:admin` reaches `tag:thinclient`). A thin
+    client holds no data and no saved sign-in.
+- **Not built yet:** key delivery for network boot (no data partition; the node keeps its state in memory and needs
+  a key at every start), the admin desk's device list (P196).
+- **Where (SOP, guide):** `integrations/thinclient/README.md` ("The private network and the support screen"),
+  `docs/guides/thin-clients.md`, `docs/sop/thin-client-image.md` (making a stick with a key); tests
+  `tests/test_thinclient_tailnet.py`. AI-assisted by Claude Code.
+
 ## 2026-12-06
+
+### The private network's control server is backed up, probed and drift-checked (P201)
+
+- **Decision (owner, 7 December 2026: "go"):** before anything depends on the production control server, it gets what
+  every stack has: its data volume in the nightly encrypted backup (a stop-and-copy group of a few seconds, because
+  its image has no dump tool) and its database in the weekly restore drill (opened and checked for integrity); its
+  health address in the outside probe (health and certificate expiry, alerts through the same path); and a stack of
+  its own in the drift check, read from a `rendered-from.json` record the renderer writes. An SOP covers losing the
+  volume.
+- **Why:** the volume holds every enrolled device and key; losing it means enrolling every device again. It is public
+  by design, so an outage or a failed certificate renewal must be seen.
+- **Where:** `integrations/headscale/render.py`, `integrations/backup/restore_drill.py` (`sqlite_files`),
+  `integrations/backup/*.example.json`, `deployment/drift-check.example.json`, `deployment/promotion-map.json` (stack
+  `headscale`), `docs/sop/private-network-server-recovery.md`, `docs/guides/private-network.md`. Tests:
+  `tests/test_headscale_module.py`, `tests/backup/test_backup.py`. AI-assisted by Claude Code.
+
+### Production's private-network server at its own name, rebuilt from the repository (P29)
+
+- **Decision (owner, 7 December 2026):** Headscale runs on production at its own public name, behind the proxy,
+  listening only on the host's private-network address; administrators sign in through the sign-in service, and the
+  group of administrators reaches every node. It was set up by hand at 09:07 IST on the owner's go; the owner then
+  ruled that production must stay reproducible from the repository ("that rule shouldn't break"), so the
+  configuration, the policy and the proxy route are now rendered from a private profile by
+  `integrations/headscale/render.py`. Replaces the trial-only note "nothing here is deployed to production".
+- **Why:** office desktops and phones must join from outside the office network, and every running setting must be
+  rebuildable from main.
+- **Where:** `integrations/headscale/render.py`, `config.yaml.template` (sign-in marker), `policy.hujson` (admins
+  rule), `deployment/config/proxy/cloud-headscale.yaml`, `docs/guides/private-network.md` (production steps),
+  register AUTHENTIK-17 and PROXY-8, `tests/test_headscale_module.py`. Made by hand: the DNS record, the sign-in
+  provider, application and group, and the key file. AI-assisted by Claude Code.
 
 ### The private network's devices are managed from the Desk (P196)
 
@@ -827,6 +972,75 @@ own phone; the server decides the match as below.)*
   service answers. Container start order cannot say this: the two run as separate stacks.
 - **Where:** `deployment/stacks/mail.compose.json`; register MAIL-4a; no manual step: it happens at every start.
 
+## 2026-12-04 (files, links, phone approvals, numbers, vendors, letters)
+
+### Release order for the plan of 4 December (P181 to P186)
+
+- **Owner (4 December 2026):** "lets keep 1 to 4 in first release. they're closely related, rest in next release", "go".
+- **First release:** (1) phone approvals, kill switch, number check; (2) Drive storage and the link page; (3) chat
+  files and Drive in the app; (4) mail, then ERP attachments. **Next release:** (5) vendor page and history;
+  (6) letters; (7) combined view by contact. Our server part starts on 5 December.
+- **Why:** steps 1 to 4 depend on each other: chat and mail links need the Drive rules and the link page.
+- **Considered:** steps 1 to 3 only in the first release (the agent's proposal), set aside by the owner.
+- **Replaces:** the same day's "short vendor page on the phone in the first release".
+- **Where (SOP, guide):** no manual step: release planning; each part has its own entry below.
+
+### Drive is the one home for files; communications carry links (P181, P17, P20, P73, P74, P86, P106)
+
+- **Owner:** no real files outside Drive as far as possible; links, not copies; a full document goes by email only
+  where legally required to assert our rights (**not negotiable**); every size goes as a link; chat photos, videos
+  and files are stored only in Drive with a link; only pictures of documents go to Paperless; Drive is in the app's
+  first release under More; no photo section and no Immich for now.
+- **Agent proposals, owner "go":** the server refuses other upload routes; legal copies only to outsiders with a
+  listed reason; the mail archive keeps the untouched original; 5 GB default personal quota.
+- **Accepted copies:** the mail archive, backups, a recipient's own copy, a phone's waiting queue, Telegram's servers.
+  Paperless's own copy is not yet solved (P181).
+- **Replaces:** "photos sent in chat are kept by the chat server" (29 November); the 200 KB mail threshold (P17,
+  24 November).
+- **Where (SOP, guide):** `docs/guides/files-and-links.md`, `docs/sop/legal-copy-by-email.md`.
+
+### Links go through our own page, expire, and leave proof (P182)
+
+- **Owner:** our own pages; every link expires after an admin-set time, inside the company too; one line in mail says
+  how long it is valid; IP addresses are logged and the page says so; ordinary files need no password or code,
+  sensitive ones a one-time code.
+- **Agent proposals, owner "go":** 30-day default, a locked sent version and send record kept 7 years, one link per
+  recipient, code 10 minutes and 5 tries.
+- **Why:** passwords through a second channel are a hassle; a number or address as password is an open secret.
+- **Where (SOP, guide):** `docs/guides/files-and-links.md`, `docs/sop/legal-copy-by-email.md`.
+
+### Approvals end on the phone, and a kill switch ends every other session (P183)
+
+- **Owner:** restates P172 (verify, approve, pay only on the phone); a computer's approve pushes that item to the
+  phone; a kill switch in the app ends all other sessions at once; a tablet stays blocked until the admin allows it.
+- **Agent proposals, owner "go" or "i agree":** no computer approvals for administrators; the flow's exceptions.
+- **Where (SOP, guide):** `docs/guides/phone-approvals.md`, `docs/sop/lost-phone-end-all-sessions.md`.
+
+### Mobile numbers are checked by reverse SMS to a company SIM; vendors onboard from a QR (P184)
+
+- **Owner:** reverse SMS for our own people, who install our app first; also for vendors from a web page and QR; the
+  spare company SIM is used.
+- **Agent proposals, owner "go":** in-person call as the staff fallback (Telegram would mean installing it); public
+  and personal vendor QR using the existing onboarding forms.
+- **Considered:** Telegram sharing for staff; SMS codes sent by us (not wanted); rented numbers without paperwork.
+- **Replaces:** the open replacement of the WhatsApp sign-up code (P178, P82).
+- **Where (SOP, guide):** `docs/guides/number-verification.md`, `docs/sop/number-check-and-sms-receiver.md`.
+
+### Vendor page on ERPNext's own overview; one history without AI; one view per contact (P185, P186)
+
+- **Owner:** do not redo what ERPNext does; chosen roles see all company mail with a vendor (choice B); one dated list
+  of mail and chat, starting without AI; later one view per contact on phone and computer, phone first, outsiders
+  first, next release.
+- **Considered:** AI summaries on our server or outside (later only if needed); changing Element or Bulwark.
+- **Where (SOP, guide):** `docs/guides/vendor-and-contact-view.md`; no manual step: screens, not built.
+
+### All paper correspondence goes through the system (P21)
+
+- **Owner:** letters are drafted, submitted, verified, approved, signed with the company digital signature certificate
+  and sent by the system; replies are scanned and pinned; every party tracked; legal letters attached in full,
+  routine ones linked; physical originals only where law or the recipient requires; letters are a third channel.
+- **Where (SOP, guide):** `docs/guides/correspondence.md`, `docs/sop/correspondence-paper-exceptions.md`.
+
 ## 2026-12-04 (later)
 
 ### Accounts, CRM and Setup open their own home page, headed with the menu name (P179)
@@ -968,6 +1182,90 @@ own phone; the server decides the match as below.)*
 `integrations/onlyoffice/filter-view-check.json`, `tests/test_onlyoffice_filter_check.py`. AI-assisted by Claude Code.
 
 ## 2026-12-02
+
+### Device and presence security: approvals on the phone, a face for re-keying, sign-in tied to attendance (P172)
+
+- **Owner (2 December 2026), after a review of his own four proposals and an outside review he brought in:** the
+  rules below. They answer the developer's question K6 ("a new fingerprint destroys the app's key: full approvals
+  again, or a quick re-key?"), which showed that the key alone cannot tell a person from someone they lend their
+  phone or laptop to.
+- **Devices:**
+  - one phone per person, holding the app's own key, with a fingerprint for every use;
+  - a **tablet with its own key** only for top executives, case by case, decided by the admin; laptops, desktops
+    and thin clients sign in by QR code from the phone, one at a time;
+  - **fixed rule in code:** "submit" works on any signed-in device; **verify, approve and pay work only on the
+    phone**, and another device sends the person to their phone;
+  - one admin setting, off by default: "a second device works only on the phone's network" (tethering counts as
+    the same network), checked every 15–30 minutes (default 15);
+  - a second device's idle timeout is 15–60 minutes (default 30, owner-only), with a hard cap of 4 hours that the
+    ERP enforces;
+  - **Apple group (temporary):** members of the Apple group, who have no app key yet, may verify, approve and pay from their iPhone's Apple
+    sign-in until the ERP Mobile iPhone app exists (owner, 2 December 2026). This is temporary and ends when the iPhone
+    app ships; each such approval is recorded as "apple-signin".;
+- **Fingerprints and re-keying:**
+  - a fingerprint added to the phone destroys the key (`android-key` with invalidation on biometric enrolment);
+  - a new key is made only online, decided by the server, after a live face match against the registered photo
+    with a random cue (blink, turn), **and** the project manager's confirmation in the app;
+  - at enrolment the witness has other people's fingerprints removed from the phone and records that it was done.
+- **Presence:**
+  - photo self check-in for everyone, from the key phone, signed by its key; the option of a check-in without a
+    photo, and the site face switch for it, are removed; at a Poor GPS site a check-in without a location stays
+    allowed, always with the photo and the face match (owner, 2 December 2026);
+  - the daily photo self check-in also carries a one-second random cue (blink, turn): online, the server issues a
+    single-use cue (setting `check_in_cue_seconds`, default 30, range 10–120, owner-only) and the payload is signed
+    by the key. **Offline check-in is accepted** (owner, 2 December 2026): the phone keeps the photo, the capture
+    time and the app's own cue (`cue_offline`), signed by the key, and the server matches it on reconnect, or it goes
+    to an approver;
+  - after a grace window from the shift start (admin setting, default 60 minutes, range 15–240), a person without a check-in today cannot
+    submit, verify, approve or pay;
+  - promoters are exempt from check-in, and from the two rules above and below, by an admin control (exempt by
+    default); every change is logged and shown to the admin;
+  - a person absent or on leave who acts in the system that day: sessions end and the day's work is flagged at once,
+    and the project manager and HR are alerted; the key is suspended **only after HR confirms** (owner, 2 December
+    2026; replaces "suspend at once");
+  - an own check-in counts by its capture time once it arrives; "checked in, waiting to sync" (including a Poor GPS
+    check-in waiting for the approver) counts as checked in for the grace cut-off and the absent-day rule;
+  - own check-ins are matched **on the server** (online at once, offline on reconnect). **Ordinary staff phones hold
+    no face data at all**; the face files are only on the phones of people who mark or register teams (owner,
+    2 December 2026, replacing "the phone matches the person's own face offline");
+  - **work from home** is requested and approved together with the leave application; on those days the check-in
+    is taken away from the site (photo required, location recorded); supervisors cannot have it, and a
+    supervisor's work while on leave without it is flagged;
+  - work from home needs no delegation; leave for an approver goes to the delegation matrix.
+- **Records and consent:** every approval records the phone, the session and the network; the face attendance
+  agreement becomes version 4 (approved by the owner, in force from 2 December 2026) (the face also serves re-keying and self check-in); everything done with a person's
+  key is that person's; the rules apply by role (a worker who only marks attendance has the check-in and the
+  fingerprint rules).
+- **Why:** sharing an account was possible in three ways: a second fingerprint on the phone, a signed-in laptop
+  kept awake, and a phone handed over after the morning check-in. Approvals on the phone close the laptop route,
+  the face at re-keying closes the fingerprint route, and tying the right to work to the day's check-in closes the
+  absent-day route. **The honest limit:** a person who is present and willing can still lend their phone with their
+  own fingerprint; the answer to that is accountability (the SOPs and the agreement say so), not more technology.
+- **Considered and set aside:**
+  - **Bluetooth pulses between phone and laptop during a session:** web browsers cannot scan Bluetooth in the
+    background (Safari and Firefox have no Web Bluetooth, Chrome needs a click for each connection), many office
+    desktops have no Bluetooth, and phone makers' battery savers stop background scanning; the QR sign-in already
+    checks closeness once, at sign-in.
+  - **A live face check on every approval:** too much for executives who approve often; moving approvals to the
+    phone does the same job.
+  - **A quick re-key on a face match alone:** the person can add a friend's fingerprint and then pass the face
+    match themselves; hence the project manager's confirmation as well.
+  - **Full approvals again for every re-key** (the 26 November plan): replaced by the face match and the project
+    manager's confirmation.
+  - **"Last sign-in wins" across all devices:** replaced by a phone slot that a laptop never pushes out and one
+    slot for a second device.
+- **Outside review (summarised):** it agreed with the phone binding and the attendance link, found the Bluetooth
+  pulse unworkable, proposed confirming actions on the phone and a hard session cap, and pointed out that a face
+  match at re-keying does not stop a friend's fingerprint added beforehand. Its engineering notes for the phone app
+  (load the face model only when the camera opens, a separate key for the face gallery, no face data on an ordinary
+  staff phone) go to the app's developer.
+- **Where:** SOPs [enrolment and re-keying](sop/app-key-enrolment-and-rekey.md),
+  [second devices](sop/second-devices.md), [work from home](sop/work-from-home.md) and
+  [promoters exempt from check-in](sop/promoters-check-in-exemption.md); the agreement
+  [version 4](sop/face-attendance-agreement.md), approved by the owner and in force from 2 December 2026 (its
+  check-in sentence corrected the same day by the owner: the photo is compared on the server, since ordinary staff
+  phones hold no face data); the guide [roles and access](guides/roles-and-access.md).
+  The server rules are still to be built (P172). AI-assisted by Claude Code.
 
 ### Device and presence security, the business system's rules: approvals on the key phone, work tied to the day's check-in (P173 for P172)
 

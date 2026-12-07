@@ -180,10 +180,10 @@
       "not_covered": "The test VM boots the image in a virtual machine only; the office boot server, the real thin clients, Bluetooth phone sign-in and the real printers need a check on the office network after the switch."
     },
     {
-      "name": "Private network control server (Headscale, P29; trial on the test VM, not on production)",
+      "name": "Private network control server (Headscale, P29; on production since 7 December 2026, P201: backed up, probed, in the drift check)",
       "paths": ["integrations/headscale/**"],
-      "stacks": ["host"],
-      "steps": ["render integrations/headscale/config.yaml.template from the deployment profile (server address and base domain; no secret) and copy it, the compose file and policy.hujson to the host folder", "start the stack with HEADSCALE_BIND set to the host's private-network address (it refuses to start without it), run the program's config test, and check that the health check passes and that the server answers only on that address"]
+      "stacks": ["headscale"],
+      "steps": ["render config.yaml, policy.hujson and the proxy route with integrations/headscale/render.py from the private profile (no secret) and copy them and the compose file to the host folder; install cloud-headscale.yaml in the proxy's dynamic folder", "start the stack with HEADSCALE_BIND set to the host's private-network address (it refuses to start without it), run the program's config test, and check that the health check passes and that the server answers only on that address", "copy rendered-from.json (written by render.py) to the host folder: the drift check reads it (stack headscale)", "keep the stack in the nightly backup (stop_and_copy group headscale and the host folder) and its database in the restore drill (sqlite_files)", "with settings_port in the profile (P194): put the signed settings.json and settings.json.sig in the host folder's thinclient-settings/, start settings.compose.yml with SETTINGS_BIND set to the same address, and check that https://<vpn host>/thinclient/settings/settings.json answers 200 and any other path under it 404"]
     },
     {
       "name": "No running stack (documents, tests, checks, operator tools)",

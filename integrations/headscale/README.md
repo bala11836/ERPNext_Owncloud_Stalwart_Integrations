@@ -1,7 +1,7 @@
 # Headscale (the private network's own control server, P29)
 
 Written with AI assistance (Claude). Chosen by the owner on 6 December 2026 over NetBird (comparison in
-`docs/decisions.md`). **Trial module: it runs on the test VM first; nothing here is deployed to production.**
+`docs/decisions.md`). **Runs on the test VM (trial) and on production at its own name since 7 December 2026 (rendered by `render.py`).**
 
 ## Purpose
 
@@ -15,6 +15,10 @@ stands up the server and its policy.
 - `compose.yml`: one container, the image pinned by version and digest, bound to one host address only.
 - `config.yaml.template`: the server's settings; every `__NAME__` comes from the deployment profile. No secret.
 - `policy.hujson`: the access policy (deny by default; tags decide who reaches what).
+- `expire_thinclients.py` and `systemd/headscale-thinclient-expiry.*`: an hourly job that gives every `tag:thinclient`
+  node without an expiry one of now + `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (Headscale gives a node joined with a key
+  none). Install: copy the script to `/opt/headscale/`, the two units to `/etc/systemd/system/`, then
+  `systemctl enable --now headscale-thinclient-expiry.timer`.
 
 ## Requirements
 
@@ -32,16 +36,43 @@ the sign-in service (authentik) client for the optional sign-in section.
 | `server_url`, `base_domain` | config | from the profile | an HTTPS address; a name different from the server's |
 | `prefixes.v4` | config | `100.100.0.0/16` | a range inside 100.64.0.0/10 that the company's existing private network does not use |
 | `node.ephemeral.inactivity_timeout` | config | 30m | a removed phone's node is deleted after this idle time |
+| `HEADSCALE_THINCLIENT_EXPIRY_DAYS` | `/etc/headscale-thinclient.env`, read by `expire_thinclients.py` | 30 | 1 to 365 days; a thin-client node must join again with a fresh single-use key after this (owner, 7 December 2026) |
 
 ## Reuse
 
-1. Render `config.yaml` from the template with the profile's values; keep it out of Git.
+1. Render the three files from a profile: `python3 integrations/headscale/render.py --profile PROFILE.json --output DIR`.
+   It writes `config.yaml`, `policy.hujson` and `cloud-headscale.yaml` (the proxy route, for the proxy's dynamic
+   folder); keep them and the profile out of Git (the profile lives with the deployment's private records).
 2. `HEADSCALE_BIND=<address> docker compose up -d`; `docker compose exec headscale headscale health`.
 3. Make a user, then a **single-use, short-lived, tagged key**:
    `headscale users create <name>` and `headscale preauthkeys create --user <id> --expiration 10m --tags tag:phone`
    (add `--ephemeral` for a phone's node). The key is handed to the app's own sign-in step, never typed by a person.
 4. Join a trial node with a Tailscale client and `--login-server <server_url> --auth-key <key>`; check that it gets
    an address inside `prefixes.v4`, and that the policy allows only what `policy.hujson` lists.
+
+## Profile (render.py)
+
+| Key | Default | Allowed |
+|:--|:--|:--|
+| `server_url` | none, required | an `https://` address with no path |
+| `base_domain` | none, required | a domain name different from the server's host |
+| `prefix_v4` | `100.100.0.0/16` | a range inside 100.64.0.0/10 |
+| `bind` | none (no route written without it) | one IP address: the host's private-network address |
+| `port` | 8085 | 1024 to 65535 |
+| `cert_resolver` | `letsencrypt` | the proxy's certificate resolver name |
+| `admins` | none | sign-in user names added to `group:admins`; required when `oidc` is set |
+| `oidc` | none (sign-in off) | `issuer` (https), `client_id`, `allowed_groups` (group names) |
+
+The profile never holds a credential: `render.py` refuses keys named like one. The sign-in client's key is a
+root-only file copied into the data volume as `/var/lib/headscale/oidc-client-secret`. `group:admins` gets the
+profile's names; the repository's `policy.hujson` names nobody, and lets `group:admins` reach every node.
+
+## Backup, probe and drift check (P201)
+
+`render.py` writes `rendered-from.json` with the repository commit next to the rendered files; the drift check reads
+it. Only a clean, committed checkout is rendered. The data volume is in the nightly backup (stop-and-copy) and its
+database in the restore drill; the server's health address is in the outside probe. Recovery:
+`docs/sop/private-network-server-recovery.md`.
 
 ## Safety notes
 

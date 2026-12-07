@@ -1,0 +1,14 @@
+# The thin client's settings from a signed file (P194): fetched again every settings_interval_minutes; only what
+# changed is applied, and only the services those files belong to are restarted.
+[Unit]
+Description=Thin client settings (signed file, every few minutes)
+After=thinclient-settings.service
+Requires=thinclient-settings.service
+
+[Service]
+ExecStart=/usr/local/sbin/thinclient-settings run
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target

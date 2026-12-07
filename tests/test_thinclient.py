@@ -18,7 +18,7 @@ README = (MODULE / 'README.md').read_text(encoding='utf-8')
 # Names and addresses that may appear in the module: reserved for documentation (RFC 2606, RFC 5737, RFC 6761),
 # loopback, and the public projects the build downloads from.
 RESERVED_SUFFIXES = ('example.com', 'example.org', 'example.net', '.example', '.test', '.invalid', '.localhost')
-PUBLIC_HOSTS = {'snapshot.debian.org', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
+PUBLIC_HOSTS = {'snapshot.debian.org', 'pkgs.tailscale.com', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
                 'chromium.googlesource.com', 'example.com'}
 DOC_NETS = [ipaddress.IPv4Network(n) for n in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '127.0.0.0/8',
                                                 '0.0.0.0/32', '255.255.255.0/24', '1.1.1.1/32')]
@@ -146,8 +146,11 @@ class RenderedFiles(unittest.TestCase):
                        ntp_servers=['time.example'], display_scale=1.25)
         _, folder = render(profile)
         files = texts(folder)
-        self.assertIn('https://desk.example.org/app', files['rootfs/usr/local/bin/thinclient-browser'])
-        self.assertIn('--force-device-scale-factor=1.25', files['rootfs/usr/local/bin/thinclient-browser'])
+        # Without a settings address (development only) the profile's values are written into the image as the
+        # same files the signed settings would write (P194).
+        self.assertEqual(files['rootfs/etc/thinclient/desk-url'], 'https://desk.example.org/app' + chr(10))
+        self.assertIn('--force-device-scale-factor=1.25', files['rootfs/etc/thinclient/browser-flags'])
+        self.assertIn('/etc/thinclient/desk-url', files['rootfs/usr/local/bin/thinclient-browser'])
         self.assertIn('XKB_DEFAULT_VARIANT=nodeadkeys', files['rootfs/etc/thinclient/kiosk.env'])
         self.assertIn('NTP=time.example', files['rootfs/etc/systemd/timesyncd.conf.d/thinclient.conf'])
         printers = files['rootfs/etc/thinclient/printers.conf']
@@ -159,9 +162,10 @@ class RenderedFiles(unittest.TestCase):
         _, folder = render()
         files = texts(folder)
         launcher = files['rootfs/usr/local/bin/thinclient-browser']
-        self.assertIn('--kiosk', launcher)
+        flags = files['rootfs/etc/thinclient/browser-flags']
+        self.assertIn('--kiosk', flags)
         self.assertIn('rm -rf "$profile_dir"', launcher)
-        self.assertNotIn('--kiosk-printing', launcher)
+        self.assertNotIn('--kiosk-printing', flags)
         policy = json.loads(files['rootfs/etc/chromium/policies/managed/thinclient.json'])
         self.assertEqual(policy['URLBlocklist'], ['*'])
         self.assertIn('example.com', policy['URLAllowlist'])

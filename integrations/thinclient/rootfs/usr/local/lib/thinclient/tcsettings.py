@@ -1,0 +1,385 @@
+"""The thin client's operational settings, from a signed file (P194; owner, 7 December 2026).
+
+The image holds no operational values. It carries only the address of one settings file and the public key that signs
+it (/etc/thinclient/settings-source.json and /etc/thinclient/settings-keyring.gpg). The Desk address, the hosts the
+browser may open, the printers, the private network's control server, the support-screen consent rules, the update
+address and the like are in that file. It is fetched at every start and every few minutes (a pull: a thin client
+behind a branch router cannot take a push), and applied only when gpgv accepts its signature with the keyring built
+into the image. The last good copy is kept (on the stick or the desktop's TC_DATA partition when there is one), so a
+missing or bad file never locks a branch out, and an older file (a lower serial) is never applied over a newer one.
+The per-device network key is never in the file.
+
+Every setting has a default (DEFAULTS) and a range checked in code (check). This module is used inside the image
+(thinclient-settings) and at build and signing time (integrations/thinclient/thinclient.py, sign_settings.py), so
+the same rules apply everywhere. Written with AI assistance (Claude).
+"""
+import copy
+import ipaddress
+import json
+import os
+import re
+import shlex
+import subprocess
+import tempfile
+from urllib.parse import urlsplit
+
+DEFAULTS = {
+    'serial': 0,                     # raised by the signing tool at every signature; an older file is never applied
+    'desk_url': '',                  # the Desk, https://; '' = no Desk yet (the kiosk shows a waiting page)
+    'allowed_hosts': [],             # empty: the Desk's domain and its subdomains
+    'language': 'en-US',
+    'keyboard_layout': 'us',
+    'display_scale': 1.0,
+    'silent_printing': False,
+    'printers': [],
+    'default_printer': '',           # empty: the first printer
+    'printer_retry_seconds': 60,
+    'update_url': '',                # the stick's update address (https folder with latest.json); '' = no updates
+    'update_max_kbps': 512,
+    'boot_server': '',               # the office boot server (for the record and the SOP; the PC finds it by PXE)
+    'tailnet': {
+        'login_server': '',          # the control server (Headscale), https://; '' = the node never joins
+        'hostname_prefix': 'thinclient',
+        'vnc_port': 5900,
+    },
+    'support': {
+        'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
+        'max_session_minutes': 60,       # a support session ends by itself after this
+    },
+    'settings_interval_minutes': 5,  # how often the thin client fetches this file again
+}
+LIMITS = {
+    'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
+    'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
+    'max_session_minutes': (5, 480), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
+}
+GROUPS = ('tailnet', 'support')
+TAILNET_RESERVED_PORTS = {41641}
+HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
+HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
+PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
+PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
+LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
+LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
+HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
+UNSAFE = set(' "\'\\<>`$')
+# The consent extension's fixed identity (its public key is in the extension's manifest).
+CONSENT_EXTENSION_ID = 'oeamfjpiepmaannnpmndjggndklooipa'
+CONSENT_EXTENSION_DIR = '/usr/share/thinclient/consent-extension'
+
+
+class SettingsError(ValueError):
+    pass
+
+
+def host_ok(text):
+    """A host name or an IPv4 address."""
+    if not isinstance(text, str):
+        return False
+    try:
+        ipaddress.IPv4Address(text)
+        return True
+    except ValueError:
+        return bool(HOST.match(text.lower())) and not text.replace('.', '').isdigit()
+
+
+def is_ip(text):
+    try:
+        ipaddress.IPv4Address(text)
+        return True
+    except ValueError:
+        return False
+
+
+def plain_url(text, schemes=('https',), path_ok=True):
+    """A plain address: the scheme, a host, no user, no query, no shell or HTML characters."""
+    if not isinstance(text, str) or any(c in UNSAFE for c in text):
+        return False
+    u = urlsplit(text)
+    return (u.scheme in schemes and bool(u.hostname) and host_ok(u.hostname) and not u.username and not u.password
+            and not u.query and not u.fragment and (path_ok or u.path in ('', '/')))
+
+
+def _int(errors, name, value, key=None):
+    low, high = LIMITS[key or name]
+    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+        errors.append(f'{name}: a whole number from {low} to {high}')
+
+
+def _list(errors, name, value):
+    low, high = LIMITS[name]
+    if not isinstance(value, list):
+        errors.append(f'{name} must be a list')
+        return False
+    if not low <= len(value) <= high:
+        errors.append(f'{name}: {low} to {high} entries')
+        return False
+    return True
+
+
+def merged(raw):
+    if not isinstance(raw, dict):
+        raise SettingsError('the settings must be a JSON object')
+    out = copy.deepcopy(DEFAULTS)
+    unknown = set(raw) - set(DEFAULTS) - {'_comment'}
+    if unknown:
+        raise SettingsError('unknown settings: ' + ', '.join(sorted(unknown)))
+    for key, value in raw.items():
+        if key == '_comment':
+            continue
+        if key in GROUPS:
+            if not isinstance(value, dict):
+                raise SettingsError(key + ' must be an object')
+            extra = set(value) - set(DEFAULTS[key])
+            if extra:
+                raise SettingsError(f'unknown {key} settings: ' + ', '.join(sorted(extra)))
+            out[key].update(value)
+        else:
+            out[key] = value
+    return out
+
+
+def check(raw):
+    """Return the complete settings, or raise SettingsError listing every problem."""
+    s = merged(raw)
+    errors = []
+    _int(errors, 'serial', s['serial'])
+    if s['desk_url'] and not plain_url(s['desk_url']):
+        errors.append('desk_url must be a plain https:// address')
+    if _list(errors, 'allowed_hosts', s['allowed_hosts']):
+        for h in s['allowed_hosts']:
+            if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
+                errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
+    if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
+        errors.append('language must look like en-US')
+    if not isinstance(s['keyboard_layout'], str) or not LAYOUT.match(s['keyboard_layout']):
+        errors.append('keyboard_layout must be an XKB layout such as us or de(nodeadkeys)')
+    scale = s['display_scale']
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not \
+            LIMITS['display_scale'][0] <= scale <= LIMITS['display_scale'][1]:
+        errors.append('display_scale: 0.5 to 3.0')
+    if not isinstance(s['silent_printing'], bool):
+        errors.append('silent_printing must be true or false')
+    names = []
+    if _list(errors, 'printers', s['printers']):
+        for i, p in enumerate(s['printers']):
+            if not isinstance(p, dict):
+                errors.append(f'printers[{i}] must be an object')
+                continue
+            extra = set(p) - {'name', 'address', 'path', 'description', 'location'}
+            if extra:
+                errors.append(f'printers[{i}]: unknown keys ' + ', '.join(sorted(extra)))
+            name = p.get('name')
+            if not isinstance(name, str) or not PRINTER_NAME.match(name):
+                errors.append(f'printers[{i}].name: a letter, then letters, digits, - or _ (up to 32)')
+            elif name in names:
+                errors.append(f'printers[{i}].name: {name} is used twice')
+            else:
+                names.append(name)
+            if not host_ok(p.get('address')):
+                errors.append(f'printers[{i}].address must be a host name or IPv4 address')
+            p.setdefault('path', '/ipp/print')
+            if not isinstance(p['path'], str) or not PATH.match(p['path']):
+                errors.append(f'printers[{i}].path must start with / (default /ipp/print)')
+            for text in ('description', 'location'):
+                p.setdefault(text, '')
+                if not isinstance(p[text], str) or len(p[text]) > 80 or re.search(r'[^\w .,()/-]', p[text]):
+                    errors.append(f'printers[{i}].{text}: up to 80 letters, digits, spaces and .,()/-')
+    if s['default_printer'] and s['default_printer'] not in names:
+        errors.append('default_printer must be the name of one of the printers')
+    _int(errors, 'printer_retry_seconds', s['printer_retry_seconds'])
+    if s['update_url'] and not plain_url(s['update_url']):
+        errors.append('update_url must be a plain https:// folder address')
+    _int(errors, 'update_max_kbps', s['update_max_kbps'])
+    if s['boot_server'] and not host_ok(s['boot_server']):
+        errors.append('boot_server must be a host name or IPv4 address')
+    tn = s['tailnet']
+    if tn['login_server'] and not plain_url(tn['login_server'], path_ok=False):
+        errors.append('tailnet.login_server must be a plain https:// address (or "" for no join)')
+    if not isinstance(tn['hostname_prefix'], str) or not HOSTNAME_PREFIX.match(tn['hostname_prefix']):
+        errors.append('tailnet.hostname_prefix: a lower-case letter, then letters, digits or - (up to 31)')
+    _int(errors, 'tailnet.vnc_port', tn['vnc_port'], 'vnc_port')
+    if tn['vnc_port'] in TAILNET_RESERVED_PORTS:
+        errors.append('tailnet.vnc_port: not 41641')
+    _int(errors, 'support.consent_timeout_seconds', s['support']['consent_timeout_seconds'], 'consent_timeout_seconds')
+    _int(errors, 'support.max_session_minutes', s['support']['max_session_minutes'], 'max_session_minutes')
+    _int(errors, 'settings_interval_minutes', s['settings_interval_minutes'])
+    if errors:
+        raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
+    if s['desk_url'] and not s['allowed_hosts']:
+        host = urlsplit(s['desk_url']).hostname.lower()
+        parts = host.split('.')
+        s['allowed_hosts'] = [host if len(parts) <= 2 or is_ip(host) else '.'.join(parts[1:])]
+    s['default_printer'] = s['default_printer'] or (names[0] if names else '')
+    return s
+
+
+# ---------- what the settings become on the thin client ----------
+
+def chromium_flags(s, consent=True):
+    flags = ['--kiosk', '--no-first-run', '--no-default-browser-check', '--noerrdialogs',
+             '--disable-session-crashed-bubble', '--disable-features=Translate,MediaRouter',
+             '--ozone-platform=wayland', '--password-store=basic',
+             f"--lang={s['language']}", f"--force-device-scale-factor={s['display_scale']}"]
+    if s['silent_printing']:
+        flags.append('--kiosk-printing')
+    if consent:   # the support-screen consent prompt and banner (P194): our own extension, loaded from the image
+        flags[5] = '--disable-features=Translate,MediaRouter,DisableLoadExtensionCommandLineSwitch'
+        flags.append('--load-extension=' + CONSENT_EXTENSION_DIR)
+    return flags
+
+
+def chromium_policy(s, wifi=False, consent=True):
+    allow = []
+    desk_host = urlsplit(s['desk_url']).hostname if s['desk_url'] else None
+    for h in ([desk_host] if desk_host else []) + s['allowed_hosts']:
+        h = h[2:] if h.startswith('*.') else h
+        if h not in allow:
+            allow.append(h)
+    if wifi:
+        allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
+    allow.append('http://127.0.0.1:8767')       # the administrator-approval page (thinclient-tailnet)
+    # Print preview and the PDF viewer are browser pages; blocking them breaks printing.
+    allow += ['chrome://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai', 'about:blank']
+    policy = {
+        'URLBlocklist': ['*'],
+        'URLAllowlist': allow,
+        'DeveloperToolsAvailability': 2,
+        'BrowserSignin': 0,
+        'SyncDisabled': True,
+        'PasswordManagerEnabled': False,
+        'AutofillAddressEnabled': False,
+        'AutofillCreditCardEnabled': False,
+        'BrowserAddPersonEnabled': False,
+        'BrowserGuestModeEnabled': False,
+        'IncognitoModeAvailability': 1,
+        'DefaultBrowserSettingEnabled': False,
+        'MetricsReportingEnabled': False,
+        'TranslateEnabled': False,
+        'BookmarkBarEnabled': False,
+        'TaskManagerEndProcessEnabled': False,
+        'PrintingEnabled': True,
+        'ExtensionInstallBlocklist': ['*'],
+        # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
+        'AuthSchemes': 'negotiate',
+        'DownloadDirectory': '${home}/Downloads',
+        'PromptForDownloadLocation': False,
+    }
+    if s['desk_url']:
+        policy.update({'HomepageLocation': s['desk_url'], 'RestoreOnStartup': 4,
+                       'RestoreOnStartupURLs': [s['desk_url']]})
+    if consent:
+        policy['ExtensionInstallAllowlist'] = [CONSENT_EXTENSION_ID]
+        policy['NativeMessagingAllowlist'] = ['in.unformat.thinclient_consent']
+        policy['NativeMessagingBlocklist'] = ['*']
+    return policy
+
+
+def printers_conf(s):
+    lines = ['# name|uri|description|location (from the signed settings; P166, P194)']
+    for p in s['printers']:
+        uri = f"ipp://{p['address']}{p['path']}"
+        lines.append('|'.join([p['name'], uri, p['description'] or p['name'], p['location']]))
+    lines.append('default=' + s['default_printer'])
+    return '\n'.join(lines) + '\n'
+
+
+def kiosk_env(s):
+    layout = s['keyboard_layout']
+    return f"XKB_DEFAULT_LAYOUT={layout.split('(')[0]}\n" + (
+        f"XKB_DEFAULT_VARIANT={layout.split('(')[1].rstrip(')')}\n" if '(' in layout else '')
+
+
+def files(s, build=None):
+    """The files the settings become, by path inside the system, and the group each belongs to (what to restart)."""
+    build = build or {}
+    out = {
+        'etc/thinclient/desk-url': (s['desk_url'] + '\n' if s['desk_url'] else '', 'kiosk'),
+        'etc/thinclient/desk-origin': ('{0.scheme}://{0.netloc}\n'.format(urlsplit(s['desk_url']))
+                                       if s['desk_url'] else '', 'kiosk'),
+        'etc/thinclient/browser-flags': (' '.join(shlex.quote(f) for f in chromium_flags(s)) + '\n', 'kiosk'),
+        'etc/chromium/policies/managed/thinclient.json':
+            (json.dumps(chromium_policy(s, wifi=bool(build.get('wifi'))), indent=2) + '\n', 'kiosk'),
+        'etc/thinclient/kiosk.env': (kiosk_env(s), 'kiosk'),
+        'etc/thinclient/printers.conf': (printers_conf(s), 'printers'),
+        'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
+            (f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n", 'printers'),
+        'etc/thinclient/tailnet.json': (json.dumps(
+            {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port')}, indent=2) + '\n', 'tailnet'),
+        'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
+    }
+    if s['update_url']:
+        out['etc/thinclient/update.json'] = (json.dumps(
+            {'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps']}, indent=2) + '\n', 'update')
+    return out
+
+
+def apply(s, root='/', build=None, previous=None):
+    """Write the files the settings become under root. Return the groups whose files changed. A file that the
+    previous settings wrote but these do not (update.json when the update address is removed) is removed."""
+    changed = set()
+    wanted = files(s, build)
+    for rel, (text, group) in wanted.items():
+        path = os.path.join(root, rel)
+        try:
+            with open(path, encoding='utf-8') as handle:
+                if handle.read() == text:
+                    continue
+        except OSError:
+            pass
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.settings-')
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(text)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+        changed.add(group)
+    if previous is not None:
+        for rel, (_text, group) in files(previous, build).items():
+            if rel not in wanted:
+                try:
+                    os.unlink(os.path.join(root, rel))
+                    changed.add(group)
+                except FileNotFoundError:
+                    pass
+    return changed
+
+
+# ---------- the signed file ----------
+
+def verify(data_path, signature_path, keyring):
+    """True when gpgv accepts the detached signature with the keyring built into the image (as the stick's updates)."""
+    if not os.path.exists(keyring):
+        return False
+    done = subprocess.run(['gpgv', '--keyring', keyring, signature_path, data_path], capture_output=True)
+    return done.returncode == 0
+
+
+def load_signed(data, signature, keyring, workdir):
+    """Check a fetched pair: the signature first, then the settings. Return the settings or raise SettingsError."""
+    os.makedirs(workdir, exist_ok=True)
+    fd, data_path = tempfile.mkstemp(dir=workdir, prefix='settings-')
+    with os.fdopen(fd, 'wb') as handle:
+        handle.write(data)
+    fd, sig_path = tempfile.mkstemp(dir=workdir, prefix='settings-sig-')
+    with os.fdopen(fd, 'wb') as handle:
+        handle.write(signature)
+    try:
+        if not verify(data_path, sig_path, keyring):
+            raise SettingsError('the settings file does not carry a good signature')
+        try:
+            raw = json.loads(data.decode('utf-8'))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise SettingsError('the settings file is not JSON: ' + str(exc)) from None
+        return check(raw)
+    finally:
+        for path in (data_path, sig_path):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+def newer(candidate, last):
+    """A fetched file replaces the last good one only when its serial is not lower (no rollback to an old file)."""
+    return last is None or candidate['serial'] >= last['serial']

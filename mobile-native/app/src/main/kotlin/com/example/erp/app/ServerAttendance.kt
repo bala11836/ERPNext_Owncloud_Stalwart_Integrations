@@ -295,7 +295,8 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
-    // b34: without a connection the kept copy, read-only (nothing can be recorded from it) with its time.
+    // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
+    // kept in the outbox (b35) and is sent when the signal returns.
     var asOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
         val kept = OfflineReads.read({ it.online && it.days != null }) { server.own() }

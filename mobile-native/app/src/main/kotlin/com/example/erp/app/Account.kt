@@ -521,9 +521,7 @@ class Account(
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
-                // `no_access` (P134) only: the account may not use the app (rule 7: deactivation), so its unsent work goes,
-                // and the person is told how much. Any other refusal (a gateway, a rate limit) keeps it.
-                val erased = if (codes.take(callId) == NO_ACCESS) outbox.forget() else 0
+                val noAccess = codes.take(callId) == NO_ACCESS
                 // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
                 // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
                 // The door first: a copy's write checks it under the copies' lock, so none is written after the wipe.
@@ -531,6 +529,10 @@ class Account(
                 // An account refusal is a deactivation (rule 7): what it was granted and the workers' faces go at once.
                 synchronized(this) {
                     if (generation != mine || tokens() == null) return
+                    // `no_access` (P134) only: the account may not use the app (rule 7: deactivation), so its unsent work
+                    // goes, and the person is told how much. Any other refusal (a gateway, a rate limit) keeps it. After the
+                    // check above, so a late refusal of an earlier sign-in never erases the next person's outbox.
+                    val erased = if (noAccess) outbox.forget() else 0
                     generation++
                     granted = emptyList()
                     grantedBy++

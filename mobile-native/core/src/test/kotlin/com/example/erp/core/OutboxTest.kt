@@ -109,6 +109,19 @@ class OutboxTest {
         assertEquals("Check out at Site A: no answer came in time, so it was not sent again. Check out again.", Outbox.tooOldWords(lost.copy(method = Attendance.CHECK_OUT, what = "Check out at Site A")))
     }
 
+    /** OB8 (re-review 6): the minutes run on the time since boot; a wall clock set back keeps nothing longer. */
+    @Test
+    fun ob8_theMinutesOfALostOnlineItemRunOnTheTimeSinceBoot() {
+        val at = ClockMark(1_000_000, 50_000, 3)
+        val lost = item().copy(online = true, limitMs = Outbox.onlineLimitMs(5), mark = at)
+        assertFalse(Outbox.onlinePast(lost, ClockMark(1_000_000 + 60_000, 50_000 + 60_000, 3)))
+        assertTrue("the wall clock set back an hour changes nothing", Outbox.onlinePast(lost, ClockMark(1_000_000 - 3_600_000, 50_000 + 5 * 60_000, 3)))
+        assertFalse("the wall clock set forward changes nothing", Outbox.onlinePast(lost, ClockMark(1_000_000 + 3_600_000, 50_000 + 60_000, 3)))
+        assertTrue("a restart: asked about, not kept longer", Outbox.onlinePast(lost, ClockMark(1_000_000 + 60_000, 1_000, 4)))
+        assertTrue("the time since boot went back", Outbox.onlinePast(lost, ClockMark(1_000_000 + 60_000, 40_000, 3)))
+        assertTrue("no mark", Outbox.onlinePast(lost.copy(mark = null), ClockMark(1_000_000, 50_000, 3)))
+    }
+
     @Test
     fun ob9_anOfflineCheckInTrustsThePhonesClockOnlySinceTheLastAnswer() {
         val at = ClockMark(1_000_000, 50_000, 3)
@@ -119,6 +132,7 @@ class OutboxTest {
         assertEquals(Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 50_000, 4)))
         assertEquals(Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 40_000, 3)))
         assertEquals("a boot count the phone does not give", Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at.copy(boot = -1), ClockMark(1_000_000, 60_000, -1)))
+        assertEquals("no mark of the last answer: not trusted", Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(null, ClockMark(1_000_000, 60_000, 3)))
         assertEquals("1 thing saved on this phone and not sent was erased.", Outbox.erasedWords(1))
         assertEquals("3 things saved on this phone and not sent were erased.", Outbox.erasedWords(3))
     }

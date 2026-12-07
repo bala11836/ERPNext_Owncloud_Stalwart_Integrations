@@ -78,6 +78,8 @@ class TasksActions(
     val open: (name: String, done: (Opened) -> Boolean) -> Unit,
     /** I6 (core `Outbox`): the task writes kept on this phone, waiting to send (a late save, L1). */
     val waiting: () -> List<Pending> = { emptyList() },
+    /** The server's clock minus the phone's at the last start answer, for "Send by" (core `Outbox.deadline`). */
+    val clockOffsetS: () -> Long? = { null },
 )
 
 /**
@@ -318,7 +320,7 @@ fun TasksScreen(
                     }
                     // No answer (a timeout too): it may exist. The page locks it as sent until it is tried again or discarded.
                     // Kept on this phone (a late save): it is sent by itself, so nothing is locked here.
-                    is TaskResult.Lost -> if (answer.sentence == Outbox.KEPT) {
+                    is TaskResult.Lost -> if (answer.kept) {
                         draft.done()
                         resultTitle = new.title
                         result = answer
@@ -376,7 +378,7 @@ fun TasksScreen(
                 }
                 is Opened.Task -> TaskPage(
                     opened.task, names + opened.task.names, now, online, onBack = toList,
-                    waiting = waiting.filter { it.doc == Outbox.taskDoc(opened.task.name) }.map { Outbox.waitingWords(it, ZoneId.systemDefault(), now) },
+                    waiting = waiting.filter { it.doc == Outbox.taskDoc(opened.task.name) }.map { Outbox.waitingWords(it, ZoneId.systemDefault(), now, actions.clockOffsetS()) },
                 ) { trouble = null; action = it; step = TasksStep.ACTION }
             }
         })
@@ -401,7 +403,7 @@ fun TasksScreen(
                 }
             }
             if (!online) Notice(StatusKind.NONE, NO_CONNECTION)
-            for (each in waiting.filter { it.method == Tasks.ADD }) Status(StatusKind.WAIT, Outbox.waitingWords(each, ZoneId.systemDefault(), now))
+            for (each in waiting.filter { it.method == Tasks.ADD }) Status(StatusKind.WAIT, Outbox.waitingWords(each, ZoneId.systemDefault(), now, actions.clockOffsetS()))
             val kept = chip.cut(lists, today)
             if (view == TasksView.TEAM && team != null) {
                 Notice(StatusKind.INFO, "As ${me.level.label.lowercase()} you see ${me.level.sees}, besides your own.")
@@ -691,10 +693,10 @@ private fun ResultPage(title: String, result: TaskResult, signs: Boolean, busy: 
         is TaskResult.Saved -> Notice(StatusKind.OK, result.sentence)
         // "Changed" may follow a step taken again after a lost answer, so it never claims that nothing was saved.
         is TaskResult.Refused -> if (changed) Notice(StatusKind.WARN, result.refusal.sentence) else RefusalNotice(nothingDone(result.refusal.sentence))
-        is TaskResult.Lost -> Notice(if (result.sentence == Outbox.KEPT) StatusKind.WAIT else StatusKind.WARN, result.sentence)
+        is TaskResult.Lost -> Notice(if (result.kept) StatusKind.WAIT else StatusKind.WARN, result.sentence)
         TaskResult.NoConnection -> Notice(StatusKind.NONE, "No connection, so it was not sent. Try again when you have signal: it is the same request, so it is done once.")
     }
-    if ((result is TaskResult.Lost && result.sentence != Outbox.KEPT) || result == TaskResult.NoConnection) {
+    if ((result is TaskResult.Lost && !result.kept) || result == TaskResult.NoConnection) {
         if (busy) Status(StatusKind.WAIT, TASK_SENDING)
         if (online) MainButton(if (signs) "Try again with your fingerprint" else "Try again", onRetry, enabled = !busy)
     }

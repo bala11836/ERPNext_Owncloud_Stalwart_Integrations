@@ -29,6 +29,7 @@ import com.example.erp.core.Saver
 import com.example.erp.core.TaskAction
 import com.example.erp.core.TaskBook
 import com.example.erp.core.TaskInput
+import com.example.erp.core.TaskLists
 import com.example.erp.core.TaskPerson
 import com.example.erp.core.TaskResult
 import com.example.erp.core.Tasks
@@ -103,7 +104,7 @@ class ServerTasks(
     fun act(name: String, revision: Int, action: TaskAction, input: TaskInput, names: Map<String, String>, own: Boolean = true, title: String? = null): TaskResult {
         val key = Tasks.actKey(name, revision, action, input)
         // Kept already: the outbox sends it, never a second content under its ID (I3).
-        if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT)
+        if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
         val id = TaskIds.of(key)
         val args = Tasks.actArgs(name, revision, action, input, id)
         val result = saver.save(id, action.label, Tasks.ACT, args)
@@ -116,7 +117,7 @@ class ServerTasks(
     /** `add`: the task's own request ID, the same for every try of it (the draft keeps it). */
     fun add(task: NewTask, names: Map<String, String>): TaskResult {
         val key = "add|${task.requestId}"
-        if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT)
+        if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
         val args = Tasks.addArgs(task)
         val result = saver.save(task.requestId, "Add a task", Tasks.ADD, args)
         val answer = Tasks.written(result, codes.take(task.requestId), null) { Tasks.added(task, names) }
@@ -132,6 +133,8 @@ class ServerTasks(
     private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true): TaskResult {
         if (!keeps(answer)) return answer
         val box = outbox ?: return answer
+        // Damaged and left as it is (never written over): said in its own words, not as a lost answer.
+        if (box.unreadable) return TaskResult.Lost(Outbox.UNREADABLE)
         val offset = box.clockOffsetS ?: return answer
         val me = box.user() ?: return answer
         val made = clock()
@@ -139,11 +142,14 @@ class ServerTasks(
         // `clock_offset_s` under the same ID, sent only after `request_status` said it never arrived (`tried`).
         val late = args + Outbox.lateFields(made, ZoneId.systemDefault(), offset)
         val item = Pending(id, method, late, what, doc, key, me, made, lateDays() * Outbox.ONE_DAY_MS, tried = true, own = own, offsetS = offset)
-        return if (box.keep(item)) TaskResult.Lost(Outbox.KEPT) else answer
+        return if (box.keep(item)) TaskResult.Lost(Outbox.KEPT, kept = true) else answer
     }
 
     /** I6: the task writes waiting on this phone. */
     fun waiting(): List<Pending> = outbox?.waiting.orEmpty().filter { it.method == Tasks.ADD || it.method == Tasks.ACT }
+
+    /** The server's clock minus the phone's at the last start answer: "Send by" is said on the corrected time (I8). */
+    fun clockOffsetS(): Long? = outbox?.clockOffsetS
 
     private fun keeps(result: TaskResult) = result is TaskResult.Lost || result == TaskResult.NoConnection
 }
@@ -240,7 +246,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 act = { name, revision, action, input, done ->
                     val task = shown.lists.all().firstOrNull { it.name == name }
                     scope.launch {
-                        val answer = withContext(Dispatchers.IO) { server.act(name, revision, action, input, names, own = task?.responsible == user, title = task?.title) }
+                        val answer = withContext(Dispatchers.IO) { server.act(name, revision, action, input, names, own = ownTask(shown.lists, name, user), title = task?.title) }
                         done(answer)
                         // Saved or refused: the lists and the task's version may have changed.
                         if (answer is TaskResult.Saved || answer is TaskResult.Refused) version++
@@ -266,6 +272,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                     }
                 },
                 waiting = server::waiting,
+                clockOffsetS = server::clockOffsetS,
             )
             KeptCopy(asOf, { version++ }, fill = true) {
                 TasksScreen(
@@ -276,3 +283,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         }
     }
 }
+
+/** I1 (re-review 4): a step is on one's own task only when the signed-in person is the task's responsible. Unknown: not own. */
+internal fun ownTask(lists: TaskLists, name: String, user: String?): Boolean =
+    user != null && lists.all().firstOrNull { it.name == name }?.responsible == user

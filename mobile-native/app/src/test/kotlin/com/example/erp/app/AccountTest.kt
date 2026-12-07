@@ -1371,6 +1371,22 @@ class AccountTest {
         assertEquals("b@example.com", account.user)
     }
 
+    /** Re-review 2 of ee9a48be: a late `no_access` of A's earlier sign-in never erases B's unsent work. */
+    @Test
+    fun aLateNoAccessOfAnEarlierSignInKeepsTheNextPersonsOutbox() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        lateStartOfA(server, account) {
+            open(account)
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn("b@example.com")))
+            server.bootstrapStatus = 403
+            server.bootstrapCode = "no_access"
+        }
+        assertEquals("b@example.com", person(account.door))
+        assertNotNull("B's outbox stays", Safe(app).sealed(OutboxStore.NAME))
+        assertEquals(1, OutboxStore.of(app).waiting.size)
+    }
+
     /** Re-check of 5faf1f44: A's start answer that comes late is never used for B (no wipe of B, no door of A). */
     @Test
     fun aLateStartAnswerOfAnEarlierSignInIsNotUsed() = Pretend().use { server ->

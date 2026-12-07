@@ -90,6 +90,8 @@ data class Pending(
     val own: Boolean = true,
     val offsetS: Long? = null,
     val online: Boolean = false,
+    /** OB8: the phone's clocks when an online item was kept; its minutes run on the time since boot, not the wall clock. */
+    val mark: ClockMark? = null,
 )
 
 /** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
@@ -122,6 +124,9 @@ object Outbox {
 
     /** The safe could not take it: locked, or the phone's storage is full. */
     const val NOT_KEPT = "This could not be saved on this phone, so nothing was kept or sent. Try again when you have signal."
+
+    /** What is saved on this phone to send later cannot be read (damaged): it is left as it is, and nothing new is added. */
+    const val UNREADABLE = "What is saved on this phone to send later cannot be read, so nothing more can be saved now. Do it when you have signal."
 
     /** OB6. */
     const val NEEDS_CONNECTION = "Needs a connection."
@@ -250,19 +255,31 @@ object Outbox {
     fun onlineLimitMs(locationMaxAgeMinutes: Int?): Long = (locationMaxAgeMinutes ?: 10) * 60_000L
 
     /**
+     * OB8: an online item past its minutes at [now], counted on the time since boot from its [Pending.mark], so a wall
+     * clock moved back keeps nothing longer. No mark, a restart or a time since boot that went back: past (it was asked
+     * about with `request_status` first, and is not kept longer).
+     */
+    fun onlinePast(item: Pending, now: ClockMark): Boolean {
+        val at = item.mark ?: return true
+        val limit = item.limitMs ?: return true
+        return at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs || now.sinceBootMs - at.sinceBootMs >= limit
+    }
+
+    /**
      * OB9: an offline check-in is refused on the phone when its clock cannot be trusted since the last start answer
      * ([at]): the wall clock moved against the time since boot by more than 2 minutes, or the phone restarted (the time
      * since boot then says nothing). Null: the clock is good.
      */
     fun clockTrouble(at: ClockMark?, now: ClockMark): String? = when {
-        at == null -> null
+        // No mark of the last start answer: nothing to check against, so the clock is not trusted (fail closed).
+        at == null -> CLOCK_RESTARTED
         at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs -> CLOCK_RESTARTED
         kotlin.math.abs((now.wallMs - at.wallMs) - (now.sinceBootMs - at.sinceBootMs)) > CLOCK_SLACK_MS -> CLOCK_CHANGED
         else -> null
     }
 
-    const val CLOCK_CHANGED = "The phone's clock was changed. Check in when you have signal."
-    const val CLOCK_RESTARTED = "The phone restarted since its last connection, so its clock cannot be checked. Check in when you have signal."
+    const val CLOCK_CHANGED = "The phone's clock was changed. Check in or out when you have signal."
+    const val CLOCK_RESTARTED = "The phone restarted since its last connection, so its clock cannot be checked. Check in or out when you have signal."
     private const val CLOCK_SLACK_MS = 120_000L
 
     /** `no_access`: what the Stuck page adds when unsent items were erased with the account's access. */

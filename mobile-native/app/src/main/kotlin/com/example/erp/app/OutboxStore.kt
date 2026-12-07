@@ -115,8 +115,13 @@ class OutboxStore private constructor(private val app: Context) {
      */
     fun keep(item: Pending): Boolean {
         if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false
-        return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + item) }
+        // OB8: an online item's minutes run from the phone's clocks now (the time since boot, not the wall clock).
+        val stamped = if (item.online && item.mark == null) item.copy(mark = phoneClock()) else item
+        return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + stamped) }
     }
+
+    /** Something is stored that cannot be opened although the app is open (damaged): nothing is written over it. */
+    val unreadable: Boolean get() = Session.isOpen && safe.sealed(NAME) != null && opened() == null
 
     /** The ID of the waiting item made for [key] on this screen, so the same action made again is the same request (I3). */
     fun idOf(key: String): String? = waiting.firstOrNull { it.key == key }?.id
@@ -216,7 +221,8 @@ class OutboxStore private constructor(private val app: Context) {
                 }
             }
             // I8: never sent past its limit (the server would do it again, or refuse it); the person is told what to do.
-            if (Outbox.tooOld(item, now(), keepDays, clockOffsetS)) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
+            val old = Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock()))
+            if (old) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
             if (!markTried(item)) return again
             // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
             val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
@@ -261,6 +267,7 @@ class OutboxStore private constructor(private val app: Context) {
                     JSONObject().put("id", item.id).put("method", item.method).put("what", item.what).put("doc", item.doc).put("key", item.key)
                         .put("user", item.user).put("made_at", item.madeAt).put("limit_ms", item.limitMs ?: JSONObject.NULL).put("tried", item.tried)
                         .put("header", item.header ?: JSONObject.NULL).put("own", item.own).put("offset_s", item.offsetS ?: JSONObject.NULL).put("online", item.online)
+                        .put("mark", item.mark?.let { JSONObject().put("wall_ms", it.wallMs).put("since_boot_ms", it.sinceBootMs).put("boot", it.boot) } ?: JSONObject.NULL)
                         .put("args", JSONObject().apply { for ((name, value) in item.args) put(name, value ?: JSONObject.NULL) }),
                 )
             })
@@ -280,6 +287,7 @@ class OutboxStore private constructor(private val app: Context) {
                         o.getString("id"), o.getString("method"), args, o.getString("what"), o.getString("doc"), o.getString("key"), o.getString("user"),
                         o.getLong("made_at"), if (o.isNull("limit_ms")) null else o.getLong("limit_ms"), o.getBoolean("tried"), if (o.isNull("header")) null else o.getString("header"),
                         o.optBoolean("own", true), if (o.isNull("offset_s")) null else o.getLong("offset_s"), o.optBoolean("online", false),
+                        if (o.isNull("mark") || !o.has("mark")) null else o.getJSONObject("mark").let { m -> ClockMark(m.getLong("wall_ms"), m.getLong("since_boot_ms"), m.getInt("boot")) },
                     )
                 }
             }

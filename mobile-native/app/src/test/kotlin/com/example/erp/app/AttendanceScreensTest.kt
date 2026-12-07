@@ -124,6 +124,8 @@ class AttendanceScreensTest {
         var cueReply = CueAnswer(ServerCue("cue-1", Cue.BLINK, 30), null)
         var cueDone = true
         var cuesAsked = 0
+        /** What happens while the camera is open for the step (a clock changed meanwhile, in a test). */
+        var onCamera: () -> Unit = {}
         var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
         val keySigned = mutableListOf<String>()
         val answers = ArrayDeque(replies.toList())
@@ -175,6 +177,7 @@ class AttendanceScreensTest {
                 override fun cued(cue: Cue, who: FaceWho?, done: (FaceShot?) -> Unit) {
                     photos++
                     faceOf = who?.employee
+                    onCamera()
                     done(photo?.let { FaceShot(it, verdict.takeIf { who != null }, cue.takeIf { cueDone }) })
                 }
             },
@@ -1819,6 +1822,44 @@ class AttendanceScreensTest {
         }
     }
 
+    /** Re-review 1: the check-out without signal checks the clock too (a clock moved forward would fake a later check-out). */
+    @Test
+    fun ob9_withoutSignalACheckOutWithAChangedClockIsRefused() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) }
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** Re-review 1: a clock changed while the camera is open is seen where the time is read; nothing is signed or kept. */
+    @Test
+    fun ob9_aClockChangedWhileTheCameraIsOpenKeepsNothing() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box)
+            script.onCamera = { box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) } }
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            assertEquals("the camera was open", 1, script.photos)
+            assertTrue("nothing signed", script.keySigned.isEmpty())
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     @Test
     fun ob8_aLostOwnCheckInIsKeptForItsMinutesAndGoesWhenAnsweredOrDiscarded() {
         Session.open(ByteArray(32) { 5 })
@@ -1907,7 +1948,8 @@ class AttendanceScreensTest {
         try {
             val script = Script(signing = true, outbox = box)
             showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn.with(AppSettings.CHECK_IN_OFFLINE_ALLOWED, false)!!)
-            shown(NO_CONNECTION_NOW)
+            // Re-review 4: the words follow what is offered: a check-out can still be kept, a check-in cannot.
+            shown(NO_CONNECTION_OUT_KEPT)
             assertEquals(0, buttons("Take a selfie and check in without signal, with your fingerprint"))
             assertTrue(box.waiting.isEmpty())
         } finally {

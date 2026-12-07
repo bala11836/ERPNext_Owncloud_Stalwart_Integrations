@@ -1,0 +1,11 @@
+[Unit]
+Description=Look for a newer system on the stick's update address
+ConditionKernelCommandLine=tc_slot
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=6h
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

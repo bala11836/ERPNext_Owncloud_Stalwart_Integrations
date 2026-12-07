@@ -173,6 +173,19 @@
       "steps": ["copy integrations/frigate/config.yml unchanged into the Frigate app's config folder on TrueNAS; camera addresses and logins are app environment variables (FRIGATE_CAM*_*)", "restart the Frigate app and check that it reports version 0.18.3 or newer and asks for a login"]
     },
     {
+      "name": "Thin-client image and boot server (P166)",
+      "paths": ["integrations/thinclient/**"],
+      "stacks": ["host"],
+      "steps": ["build the image from the private thin-client profile (integrations/thinclient/build_in_container.sh) and try it in the virtual machine (qemu_netboot_test.sh with the test profile)", "copy the new version folder, the boot loaders and the server files to the boot server, then switch the boot.ipxe link to the new version (docs/sop/thin-client-image.md); every thin client gets it at its next start"],
+      "not_covered": "The test VM boots the image in a virtual machine only; the office boot server, the real thin clients, Bluetooth phone sign-in and the real printers need a check on the office network after the switch."
+    },
+    {
+      "name": "Private network control server (Headscale, P29; on production since 7 December 2026, P201: backed up, probed, in the drift check)",
+      "paths": ["integrations/headscale/**"],
+      "stacks": ["headscale"],
+      "steps": ["render config.yaml, policy.hujson and the proxy route with integrations/headscale/render.py from the private profile (no secret) and copy them and the compose file to the host folder; install cloud-headscale.yaml in the proxy's dynamic folder", "start the stack with HEADSCALE_BIND set to the host's private-network address (it refuses to start without it), run the program's config test, and check that the health check passes and that the server answers only on that address", "copy rendered-from.json (written by render.py) to the host folder: the drift check reads it (stack headscale)", "keep the stack in the nightly backup (stop_and_copy group headscale and the host folder) and its database in the restore drill (sqlite_files)", "with settings_port in the profile (P194): put the signed settings.json and settings.json.sig in the host folder's thinclient-settings/, start settings.compose.yml with SETTINGS_BIND set to the same address, and check that https://<vpn host>/thinclient/settings/settings.json answers 200 and any other path under it 404"]
+    },
+    {
       "name": "No running stack (documents, tests, checks, operator tools)",
       "paths": ["*.md", "**/*.md", "LICENSE", ".github/**", ".gitignore", ".gitattributes", ".dockerignore", "modules.json", "docs/**", "tests/**", "tools/check_repository.py", "tools/check_client_identity.py", "tools/check_foreign_commits.py", ".client-identity-fingerprints", "tools/open_source.py", "tools/run_unit_tests.py", "tools/refresh_editor_original.py", "tools/refresh_webmail_overlay_base.py", "tools/make_face_test_crowd.py", "tools/load_test_field.py", "integrations/onlyoffice/upstream.json", "tools/promotion_plan.py", "tools/archive_container_logs.py", "tools/initialize_erp.py", "tools/migrate_asset_references.py", "tools/verify_erp_assets.py", "deployment/runtime.example.json", "deployment/promotion-map.json", "integrations/onlyoffice/sheetview_sanitize.py", "integrations/onlyoffice/editor-wopi.original.ejs", "integrations/authentik/invite-recovery/test_*", "integrations/authentik/invite-recovery/smoke_*", "branding/**", "deployment/face-models/minifasnet-litert/**", "tools/check_decisions_documented.py", "integrations/onlyoffice/filter-view-check.json", "tools/onlyoffice_filter_check.py"],
       "stacks": []

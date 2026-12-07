@@ -4,6 +4,14 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The Devices page refuses the built-in Administrator account for every change (P196)
+
+- **Decision (owner, 7 December 2026: "go, both"):** a change on the Devices page (approve, remove, expire, one-time key) is refused in a web request when the signed-in user is the built-in `Administrator`.
+- **Why:** the presence rule (key phone, check-in today) treats that account as the system's own work and skips it, so signing in as it bypassed the rule the owner set for these changes. Found when the page was switched on at the test site.
+- **What it did not change:** reading the list; named admin accounts; the server's own console (no web request).
+- **Open, not decided:** from a computer the key-phone check refuses every change, because the phone route ("Sent to your phone") needs a document and a device change has none; building that route also needs the phone app to show and confirm a device change.
+- **Where:** `docs/guides/private-network.md` (guide; no manual step); `private_network/api.py` (`_settings_for_a_change`), `private_network/README.md`, `tests/test_private_network.py`.
+
 ### A page's Python file is named with underscores: the Admin board and the Devices page did not load their code (P196)
 
 - **Found (7 December 2026, on the test site):** the owner opened the Admin board and got a 500, "'counts' is undefined". Frappe

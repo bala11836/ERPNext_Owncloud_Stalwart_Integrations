@@ -339,7 +339,8 @@
       "licence": "BSD-2-Clause",
       "used_in": [
         "deployment",
-        "website"
+        "website",
+        "thinclient"
       ],
       "status": "adopted",
       "watch": [
@@ -454,10 +455,15 @@
       "licence": "BSD-3-Clause",
       "used_in": [
         "P29",
-        "P82"
+        "P82",
+        "P191",
+        "headscale"
       ],
-      "status": "evaluating",
-      "note": "planned own mesh server (P29); also the later complement for computer binding (P82)"
+      "status": "adopted",
+      "note": "own private-network control server (P29, P191): chosen by the owner on 6 December 2026 over NetBird (AGPL server, more parts; see docs/decisions.md); trial on the test VM first",
+      "watch": [
+        "headscale/headscale"
+      ]
     },
     {
       "name": "Linux kernel",
@@ -670,10 +676,13 @@
       "repo": "https://github.com/google-ai-edge/mediapipe",
       "licence": "Apache-2.0 (code and model)",
       "used_in": [
-        "P95"
+        "P95",
+        "custom-hr (P135)",
+        "mobile-app"
       ],
-      "status": "evaluating",
-      "note": "chosen for liveness on the phone; adoption check 26 November 2026"
+      "status": "adopted",
+      "note": "the phone finds the face and its points with face_landmarker.task (model float16/1, SHA-256 64184e22), pinned by commit and SHA-256 in deployment/face-models.json (phone_sources) and served read-only to field attendance phones (tools/fetch_face_addon.py, P135); licence file from the repository at release v1.2.3 (1b9800ed)",
+      "not_watched": "the model is fetched from Google's versioned model URL and pinned by SHA-256; a new version only through a pull request"
     },
     {
       "name": "OpenCV (opencv-python-headless)",
@@ -719,9 +728,85 @@
         "custom-hr (P95)"
       ],
       "status": "adopted",
-      "note": "live-face check: Silent-Face's MiniFASNet V2 and V1SE weights (Minivision, Apache-2.0) as ONNX, release 'weights' of 20 December 2025, pinned by SHA-256; training data not published",
+      "note": "live-face check: Silent-Face's MiniFASNet V2 and V1SE weights (Minivision, Apache-2.0) as ONNX, release 'weights' of 20 December 2025, pinned by SHA-256; training data not published; the phone app's float32 LiteRT copies are built by us from these ONNX files in deployment/face-models/minifasnet-litert/ (convert.py, SHA256SUMS, rebuild steps)",
       "watch": [
         "face_anti_spoofing"
+      ]
+    },
+    {
+      "name": "onnx2tf",
+      "repo": "https://github.com/PINTO0309/onnx2tf",
+      "licence": "MIT",
+      "used_in": [
+        "P95 (build): MiniFASNet ONNX to LiteRT for the phone app"
+      ],
+      "status": "adopted",
+      "note": "1.28.8, the ONNX to LiteRT converter, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt (build exposure: advisories and licence watched); run with the network blocked (it would download sample images); includes onnx-tensorflow code (Apache-2.0, IBM and LeapMind); licences read from the installed package, 1 December 2026",
+      "watch": [
+        "onnx2tf"
+      ]
+    },
+    {
+      "name": "TensorFlow",
+      "repo": "https://github.com/tensorflow/tensorflow",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P95 (build): MiniFASNet ONNX to LiteRT for the phone app"
+      ],
+      "status": "adopted",
+      "note": "2.19.0, the LiteRT converter onnx2tf calls, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt (build exposure: advisories and licence watched); licence read from the installed package",
+      "watch": [
+        "tensorflow"
+      ]
+    },
+    {
+      "name": "LiteRT (ai-edge-litert)",
+      "repo": "https://github.com/google-ai-edge/LiteRT",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P95 (build): MiniFASNet ONNX to LiteRT for the phone app"
+      ],
+      "status": "adopted",
+      "note": "2.4.1, the Python interpreter onnx2tf imports and the runtime of the equivalence check, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt (build exposure: advisories and licence watched); licence read from the installed package",
+      "watch": [
+        "ai-edge-litert"
+      ]
+    },
+    {
+      "name": "Eigen (inside LiteRT and MediaPipe, phone app)",
+      "repo": "https://gitlab.com/libeigen/eigen",
+      "licence": "MPL-2.0",
+      "used_in": [
+        "P50",
+        "mobile-app (#212): compiled into LiteRT 1.4.2 and MediaPipe 1.2.3, which run the face part on the phone"
+      ],
+      "status": "evaluating",
+      "note": "the phone app (#212, not merged) ships Eigen inside the LiteRT and MediaPipe libraries; no file of LiteRT 1.4.2 or MediaPipe 1.2.3 names the Eigen commit they were built with (MediaPipe's notice says only \"Eigen 3.3.90\"). The owner, 2 December 2026 (10.1 on #225, \"go, all as recommended\"): the app's notices name Eigen, its licence MPL-2.0 and point to the Eigen project, without naming a commit; enough for the notice. Status becomes adopted, watched through LiteRT and MediaPipe, when the app joins main"
+    },
+    {
+      "name": "ONNX",
+      "repo": "https://github.com/onnx/onnx",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "P95 (build): MiniFASNet ONNX to LiteRT for the phone app"
+      ],
+      "status": "adopted",
+      "note": "1.17.0, reads the model for onnx2tf, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt (build exposure: advisories and licence watched); licence read from the installed package; 13 GitHub advisories at 1.17.0 (4 high) about loading untrusted models, external data, symlinks and the model hub, accepted for this offline build on trusted pinned input (docs/decisions.md, 1 December 2026)",
+      "watch": [
+        "onnx"
+      ]
+    },
+    {
+      "name": "ONNX Runtime",
+      "repo": "https://github.com/microsoft/onnxruntime",
+      "licence": "MIT",
+      "used_in": [
+        "P95 (build): MiniFASNet ONNX to LiteRT for the phone app"
+      ],
+      "status": "adopted",
+      "note": "1.18.1, the reference in onnx2tf's ONNX-against-TensorFlow check, pinned with hashes in deployment/face-models/minifasnet-litert/requirements.txt (build exposure: advisories and licence watched); licence read from the installed package; its GitHub repository did not answer on 1 December 2026, releases continue on PyPI and it is watched through OSV",
+      "watch": [
+        "onnxruntime"
       ]
     },
     {
@@ -732,9 +817,21 @@
         "custom-hr (P95)"
       ],
       "status": "adopted",
-      "note": "3,336 synthetic people, kept as AuraFace numbers only (no picture) in the test-site crowd (custom_hr/test_crowd/); credit: ControlFace10K by HuMInGameLab",
+      "note": "3,336 synthetic people, kept as AuraFace numbers only (no picture) in the test-site crowd (custom_hr/test_crowd/); credit: ControlFace10K by HuMInGameLab; also on the phone as strangers.bin (the same 3,336 people with the phone's alignment, built by the developer, pinned by SHA-256, P135), and on every site for the margin over strangers",
       "not_watched": "a fixed dataset, used once to make the test crowd (tools/make_face_test_crowd.py)",
       "credit": "ControlFace10K by HuMInGameLab (synthetic faces, CC BY 4.0)"
+    },
+    {
+      "name": "Android key attestation sample library",
+      "repo": "https://github.com/google/android-key-attestation",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "custom-hr (P135)"
+      ],
+      "status": "borrowed",
+      "note": "one real attestation certificate chain from its test resources (commit f9846cd, algorithm_EC_SecurityLevel_TEE), copied unchanged with its licence note into tests/attestation/ as a test fixture; no code copied",
+      "not_watched": "archived by Google; a fixed test sample, used only by tests/test_attestation.py",
+      "credit": "Android key attestation sample library by The Android Open Source Project (Apache-2.0)"
     },
     {
       "name": "Silent-Face-Anti-Spoofing",
@@ -1022,6 +1119,43 @@
       ]
     },
     {
+      "name": "LiveKit server",
+      "repo": "https://github.com/livekit/livekit",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "chat"
+      ],
+      "status": "adopted",
+      "watch": [
+        "livekit/livekit-server"
+      ],
+      "note": "the call server for chat calls (P140)"
+    },
+    {
+      "name": "lk-jwt-service",
+      "repo": "https://github.com/element-hq/lk-jwt-service",
+      "licence": "AGPL-3.0",
+      "used_in": [
+        "chat"
+      ],
+      "status": "adopted",
+      "watch": [
+        "ghcr.io/element-hq/lk-jwt-service"
+      ],
+      "note": "gives people of our chat server a ticket into a call (P140); Element also offers it under a commercial licence"
+    },
+    {
+      "name": "Element Call",
+      "repo": "https://github.com/element-hq/element-call",
+      "licence": "AGPL-3.0",
+      "used_in": [
+        "chat"
+      ],
+      "status": "adopted",
+      "note": "the call screen, as Element Web 1.12.36 ships it (0.28.2); not pinned on its own",
+      "not_watched": "shipped inside Element Web (0.28.2 in 1.12.36), so it changes only with the pinned Element Web image, whose watch covers it"
+    },
+    {
       "name": "Vikunja",
       "repo": "https://github.com/go-vikunja/vikunja",
       "licence": "AGPL-3.0",
@@ -1040,6 +1174,221 @@
       ],
       "status": "evaluating",
       "note": "considered for team tasks and set aside for now (owner, 28 November 2026): young (v0.1.38), mostly one developer, built around discussions. Not installed"
+    },
+    {
+      "name": "Kokoro-82M (ONNX, onnx-community)",
+      "repo": "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "custom-hr (P135)",
+        "mobile-app"
+      ],
+      "status": "adopted",
+      "note": "the phone's optional guidance voice: model_quantized.onnx (int8, as kokoro_q8.onnx), the voices af_heart and af_bella and tokenizer.json, pinned by commit and SHA-256 in deployment/face-models.json (phone_sources) and served read-only to field attendance phones (tools/fetch_face_addon.py, P135) at 1939ad2a; the licence is stated in the model cards (this one and hexgrad/Kokoro-82M at f3ff357: \"Apache-licensed weights\"), which are served as its notice; neither repository has a separate licence file",
+      "not_watched": "Hugging Face model repository without releases or a feed the daily watch reads; pinned by commit",
+      "also": [
+        "https://huggingface.co/hexgrad/Kokoro-82M"
+      ],
+      "credit": "Kokoro-82M by hexgrad (Apache-2.0), ONNX by onnx-community"
+    },
+    {
+      "name": "misaki",
+      "repo": "https://github.com/hexgrad/misaki",
+      "licence": "Apache-2.0",
+      "used_in": [
+        "custom-hr (P135)",
+        "mobile-app"
+      ],
+      "status": "adopted",
+      "note": "the voice's word sounds us_gold.json and us_silver.json, pinned by commit and SHA-256 in deployment/face-models.json (phone_sources) and served read-only to field attendance phones (tools/fetch_face_addon.py, P135) at fba12365, with its LICENSE",
+      "not_watched": "data files pinned by commit and SHA-256; a new version only through a pull request",
+      "credit": "misaki by hexgrad (Apache-2.0)"
+    },
+    {
+      "name": "ICT FaceKit",
+      "repo": "https://github.com/USC-ICT/ICT-FaceKit",
+      "licence": "MIT",
+      "used_in": [
+        "custom-hr (P135)",
+        "mobile-app"
+      ],
+      "status": "borrowed",
+      "note": "the source of ict468.bin, a face shape model on MediaPipe's 468 points made by the developer from the light model (no file of the repository is it); guidance only, it decides nothing; built by us, pinned by SHA-256, with ICT FaceKit's LICENSE (da5f95a) served as its notice",
+      "not_watched": "last change 2020; used once to derive one file",
+      "credit": "ICT FaceKit by the USC Institute for Creative Technologies (MIT)"
+    },
+    {
+      "name": "Debian",
+      "repo": "https://www.debian.org",
+      "licence": "free software (Debian Free Software Guidelines), per package",
+      "used_in": [
+        "P166",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): chosen by the owner, 2 December 2026, as the thin-client system: Debian 13, minimal, built by a script in this repository, run in memory. Not built yet"
+    },
+    {
+      "name": "Chromium",
+      "repo": "https://chromium.googlesource.com/chromium/src",
+      "licence": "BSD-3-Clause (and bundled third-party licences; Debian copyright file of 156.0.8078.114-1~deb13u1, read 2 December 2026)",
+      "used_in": [
+        "P166",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the kiosk browser, from Debian's packages; chosen over Firefox, which cannot use a phone as the passkey on Linux (Mozilla bug 1543674)"
+    },
+    {
+      "name": "cage",
+      "repo": "https://github.com/cage-kiosk/cage",
+      "licence": "MIT (Expat; Debian copyright file of 0.2.0-2, read 2 December 2026)",
+      "used_in": [
+        "P166",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the Wayland kiosk compositor that shows one full-screen browser"
+    },
+    {
+      "name": "iPXE",
+      "repo": "https://github.com/ipxe/ipxe",
+      "licence": "GPL-2.0-or-later, parts UBDL (to verify)",
+      "used_in": [
+        "P166",
+        "P48",
+        "thinclient"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the network boot loader served over TFTP by the branch router; also a candidate to carry in coreboot firmware"
+    },
+    {
+      "name": "Alpine Linux",
+      "repo": "https://alpinelinux.org",
+      "licence": "free software, per package",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the alternative on record (lighter, about 200 MB), set aside 2 December 2026: Chromium sits in its community repository with fixes for about six months per release"
+    },
+    {
+      "name": "LTSP",
+      "repo": "https://github.com/ltsp/ltsp",
+      "licence": "GPL-3.0-or-later (to verify)",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): considered and set aside 2 December 2026: last release 23.02, and it needs a Linux server at each branch"
+    },
+    {
+      "name": "ThinStation",
+      "repo": "https://github.com/Thinstation/thinstation",
+      "licence": "to verify",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): considered and set aside 2 December 2026: one maintainer, last tagged release 6.3.0 (late 2024), old browser"
+    },
+    {
+      "name": "Porteus Kiosk",
+      "repo": "https://porteus-kiosk.org",
+      "licence": "to verify (licence file not fully read)",
+      "used_in": [
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): considered and set aside 2 December 2026: security updates are a paid service"
+    },
+    {
+      "name": "live-boot",
+      "repo": "https://salsa.debian.org/live-team/live-boot",
+      "licence": "GPL-3.0-or-later (Debian copyright file of 1:20250815~deb13u1, read 2 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): Debian's in-memory boot; its start-up image fetches the system image over HTTP (fetch=) and keeps it compressed in memory. Built into the trial image, from the pinned Debian snapshot"
+    },
+    {
+      "name": "mmdebstrap",
+      "repo": "https://gitlab.mister-muffin.de/josch/mmdebstrap",
+      "licence": "MIT (to verify)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): builds the Debian system for the image from the pinned snapshot (build tool, not shipped)"
+    },
+    {
+      "name": "squashfs-tools",
+      "repo": "https://github.com/plougher/squashfs-tools",
+      "licence": "GPL-2.0-or-later (to verify)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): packs the system into the compressed image (build tool, not shipped)"
+    },
+    {
+      "name": "dnsmasq",
+      "repo": "https://thekelleys.org.uk/dnsmasq",
+      "licence": "GPL-2.0-only OR GPL-3.0-only (to verify)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): proxy-DHCP and TFTP on the boot server for the network boot; never a normal DHCP server. Tried in the virtual office network on the test VM; not yet on the boot server"
+    },
+    {
+      "name": "CUPS",
+      "repo": "https://github.com/OpenPrinting/cups",
+      "licence": "Apache-2.0 with an exception for GPL-2.0 and LGPL-2.0 software (Debian copyright file of 2.4.10-3+deb13u2, read 2 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): printing on the thin client, two office printers by fixed address, driverless IPP Everywhere"
+    },
+    {
+      "name": "cups-filters",
+      "repo": "https://github.com/OpenPrinting/cups-filters",
+      "licence": "GPL-2.0-or-later, some files GPL-2.0-only and others (Debian copyright file of 1.28.17-6+deb13u1, read 2 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): turns the browser's PDF into what a driverless printer accepts"
+    },
+    {
+      "name": "BlueZ",
+      "repo": "https://github.com/bluez/bluez",
+      "licence": "GPL-2.0-or-later, some parts LGPL-2.1-or-later (Debian copyright file of 5.82-1.1, read 2 December 2026)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): Bluetooth for Chromium's phone sign-in (QR code and nearness); to be measured on the trial PC"
+    },
+    {
+      "name": "QEMU",
+      "repo": "https://gitlab.com/qemu-project/qemu",
+      "licence": "GPL-2.0-only (to verify)",
+      "used_in": [
+        "thinclient",
+        "P166"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P166): the virtual machine that tries each image on the test VM before a PC gets it (testing only, not shipped)"
     }
   ]
 }

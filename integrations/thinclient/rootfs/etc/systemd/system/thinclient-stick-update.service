@@ -1,0 +1,14 @@
+# The stick (P166): fetch a newer, signed system into the idle slot, slowly. Skipped when no update address is set.
+[Unit]
+Description=Update the idle stick slot
+After=network-online.target thinclient-stick-good.service
+Wants=network-online.target
+ConditionKernelCommandLine=tc_slot
+ConditionPathExists=/etc/thinclient/update.json
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/thinclient-stick update
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=4h

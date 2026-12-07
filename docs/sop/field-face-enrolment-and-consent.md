@@ -46,6 +46,7 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
   approves and never does the work** (owner, for every department and module, 1 December 2026): registers, marks,
   moves and removes nothing.
 - **Admin:** sets up the sites and the settings; the owner decides the numbers. Approves nothing in attendance.
+- Why, and who asks for a re-registration: [who does what](field-roles.md) (from main, P159).
 
 ## When
 

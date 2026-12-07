@@ -1,0 +1,10 @@
+# Every Wi-Fi adapter takes its address from the network's DHCP server (P166, USB stick).
+[Match]
+Type=wlan
+
+[Network]
+DHCP=yes
+LinkLocalAddressing=no
+
+[DHCPv4]
+UseDomains=yes

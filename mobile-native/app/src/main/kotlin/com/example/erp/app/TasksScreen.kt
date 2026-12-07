@@ -72,7 +72,7 @@ class TasksActions(
     /** `add`: the task carries its request ID; Try again sends the same task with the same ID. */
     val add: (NewTask, done: (TaskResult) -> Unit) -> Unit,
     /** `task`: the task's own page, with its history and the actions the server allows now. */
-    val open: (name: String, done: (Opened) -> Unit) -> Unit,
+    val open: (name: String, done: (Opened) -> Boolean) -> Unit,
 )
 
 /**
@@ -236,7 +236,8 @@ fun TasksScreen(
         detail = null
         // Opened twice quickly: only the answer to the last reading is shown, never an older one that came later.
         val asked = detailVersion
-        actions.open(name) { if (openName == name && detailVersion == asked) detail = it }
+        // [done] says whether the answer was taken: an older one changes nothing on the screen (b34: nor its as-of).
+        actions.open(name) { opened -> (openName == name && detailVersion == asked).also { if (it) detail = opened } }
     }
     // On a tablet the list stays beside the open page, so these are reachable while a request is on its way or the
     // fingerprint is asked: then they do nothing, so the answer always lands on the page it was sent from.

@@ -315,7 +315,7 @@ private fun Shown(
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
     if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")
     else OtherApprovals.amount(item)?.let { Text("Amount: $it", style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
-    Text(Inbox.short(item.title), style = MaterialTheme.typography.titleLarge, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Panel {
         item.sentBy?.shown?.let { Text("From $it", style = MaterialTheme.typography.bodyLarge) }
         item.since?.let { Text("Waiting for you since ${Format.inSentence(it, now)}", style = MaterialTheme.typography.bodyLarge) }

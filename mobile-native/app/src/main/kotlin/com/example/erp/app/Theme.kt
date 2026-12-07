@@ -74,7 +74,7 @@ object Look {
 
     /** The corner of a small control inside a card (an icon tile), and of a status chip. */
     val Control = 12.dp
-    val Chip = 8.dp
+    val Chip = 10.dp
 
     /** The corner of the vault card. */
     val Vault = 22.dp
@@ -91,17 +91,19 @@ object Look {
 /**
  * Sizes in sp, so every text also follows the font size the person set on the phone. Outdoor is a step larger and heavier.
  * The phone's own sans-serif, nothing bundled; digits of one width, so amounts and counts line up.
+ * The design's tokens of 6 Dec (MD, 6 Dec: "follow designer"): headline 24, title 17, normal text 16, button words 15;
+ * never below 15. Buttons stay 56 dp tall ([Look.Touch]).
  */
 private fun type(outdoor: Boolean): Typography {
     val more = if (outdoor) 2 else 0
     val body = if (outdoor) FontWeight.Medium else FontWeight.Normal
     val base = TextStyle(fontFamily = FontFamily.SansSerif, fontFeatureSettings = "tnum")
     return Typography(
-        headlineMedium = base.copy(fontSize = (30 + more).sp, lineHeight = (36 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.025).em),
-        titleMedium = base.copy(fontSize = (19 + more).sp, lineHeight = (26 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em),
-        bodyLarge = base.copy(fontSize = (17 + more).sp, lineHeight = (25 + more).sp, fontWeight = body),
+        headlineMedium = base.copy(fontSize = (24 + more).sp, lineHeight = (30 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em),
+        titleMedium = base.copy(fontSize = (17 + more).sp, lineHeight = (23 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.01).em),
+        bodyLarge = base.copy(fontSize = (16 + more).sp, lineHeight = (24 + more).sp, fontWeight = body),
         bodyMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (22 + more).sp, fontWeight = body),
-        labelLarge = base.copy(fontSize = (18 + more).sp, lineHeight = (24 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = 0.01.em),
+        labelLarge = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = 0.01.em),
         labelMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.01.em),
         // Material's own parts (a dialog's title, small print, the number on the bar) use these: never below 15.
         headlineSmall = base.copy(fontSize = (24 + more).sp, lineHeight = (32 + more).sp, fontWeight = body),
@@ -111,22 +113,9 @@ private fun type(outdoor: Boolean): Typography {
     )
 }
 
-/**
- * The design's own sizes: a title is 17 and a headline 24 (two more outdoors, as everywhere). Cockpit, Tasks, Inbox and
- * More take them; the other screens keep the theme's 19 and 30 until they are redrawn to the design too.
- */
+/** Every screen now takes the design's 24 and 17 from the theme itself; this wrapper does nothing (its 6 uses go in S9). */
 @Composable
-fun CockpitType(content: @Composable () -> Unit) {
-    val type = MaterialTheme.typography
-    val more = if (LocalPalette.current == Palettes.OUTDOOR) 2 else 0
-    MaterialTheme(
-        typography = type.copy(
-            titleMedium = type.titleMedium.copy(fontSize = (17 + more).sp, lineHeight = (23 + more).sp),
-            headlineMedium = type.headlineMedium.copy(fontSize = (24 + more).sp, lineHeight = (30 + more).sp, letterSpacing = (-0.02).em),
-        ),
-        content = content,
-    )
-}
+fun CockpitType(content: @Composable () -> Unit) = content()
 
 /** Material's own parts (dialogs, fields, menus) take their corners from here: chip, control, card, vault, sheet. */
 private val shapes = Shapes(

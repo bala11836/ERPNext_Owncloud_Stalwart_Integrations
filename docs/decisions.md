@@ -16,7 +16,7 @@ discussion that led to a decision is not repeated here.
   other icons in the top bar, instead of a grey tile (owner: "i was expecting the icon similar to the one showing on right
   side").
 - **Where:** `erpnext_drive_integrations/www/admin_board.py`, `www/private_network.py`, `public/app-logos/admin.svg`,
-  `modules.json`, the two module READMEs and guides; test `tests/test_admin_board.py` (two new tests).
+  `modules.json`, the two module READMEs; guides `docs/guides/admin-board.md` and `docs/guides/private-network.md`; test `tests/test_admin_board.py` (two new tests).
 - **Not decided:** `www/link-help.py` is older and has the same hyphen, so its title and no-cache setting are not applied; it
   is listed in the test as a known case. Whether to rename it is for the owner.
 - **Not checked:** advisories (no new dependency or software); the pages on the test site after this change.

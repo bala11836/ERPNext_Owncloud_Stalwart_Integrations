@@ -134,7 +134,7 @@ and the settings-signing key (it stays on the production host, root-only).
 
 **In the code.** `erpnext_drive_integrations/private_network/` (`rules.py` settings and checks, `headscale.py` the
 REST calls, register HEADSCALE-1, `api.py` the page's calls, `desk.py` the menu entry); the page in
-`www/private-network.*`. Settings (`cloud_private_network` in the site config):
+`www/private-network.html` and `www/private_network.py`. Settings (`cloud_private_network` in the site config):
 
 | Setting | Default | Range | Who |
 |---|---|---|---|

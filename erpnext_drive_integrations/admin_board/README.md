@@ -19,7 +19,7 @@ is assisted by AI agents (Claude Code).
 - `api.py`: who may see it (the alert inbox's admin role, checked on every call), the reads, and `board` (the same
   data as a call).
 - `desk.py`: the Desk menu entry, only for those administrators.
-- `../www/admin-board.html`, `../www/admin-board.py`: the page (`/admin-board`), with no form and no script.
+- `../www/admin-board.html`, `../www/admin_board.py`: the page (`/admin-board`), with no form and no script.
 - `../public/app-logos/admin.svg`: the gear.
 
 ## Requirements

@@ -52,7 +52,7 @@ policy:
 # oidc:
 #   issuer: __OIDC_ISSUER__
 #   client_id: __OIDC_CLIENT_ID__
-#   client_secret_path: /etc/headscale/oidc-client-secret
+#   client_secret_path: /var/lib/headscale/oidc-client-secret   # inside the data volume, root-only; compose mounts no other path
 #   pkce:
 #     enabled: true
 #   allowed_groups: [__ADMIN_GROUP__]

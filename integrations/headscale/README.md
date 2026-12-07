@@ -62,8 +62,26 @@ the policy denies by default and lets phones reach only the servers' web port. T
 `configtest` and `policy check` pass; the health address answers on the one bound address and not on the loopback; a
 phone-tagged and a thin-client-tagged node each joined with a single-use, ephemeral, 10-minute tagged key, got an
 address in `100.100.0.0/16`, and the phone could not reach the thin client ("no matching peer"); the test nodes were
-removed afterwards. **Not tried:** sign-in through authentik, a public HTTPS name, a phone outside the private
-network, the apps' embedded nodes, a restart of the server with nodes joined.
+removed afterwards.
+
+**Sign-in through authentik, tried on the test VM, 7 December 2026:** a confidential client with PKCE (S256), scopes
+`openid email profile`, and a strict redirect to the server's `/oidc/callback` on its plain private-network address (no
+HTTPS name was needed for the test). A person signed in with a passkey under the normal flow, Headscale made a user and a
+node in the address range, and the policy then allowed admin to server, admin to thin client and phone to server and
+refused phone to thin client, phone to admin and thin client to phone, tested with real connections to port 443. A user
+outside `allowed_groups` was refused ("not in any allowed group") and no node was made. The test objects were removed
+afterwards. Things found:
+- A provider made through the API or a script needs its grant types set explicitly (`authorization_code` and
+  `refresh_token`). Empty means "Invalid grant_type" and a 403 at the callback; the admin screen sets them itself.
+- authentik sends group *names* in the `groups` claim, so `allowed_groups` works by name. Headscale maps *users*, not
+  groups, so the policy's `group:admins` stays a hand-written list of users.
+- `email_verified` is false by default in authentik. It did not block sign-in here, because no `allowed_users` or
+  `allowed_domains` was set; check Headscale's handling before using either.
+- The client's secret file is read from the data volume (`/var/lib/headscale/oidc-client-secret`), root-only, never in
+  the template.
+
+**Not tried:** a public HTTPS name, a phone outside the private network, the apps' embedded nodes, a restart of the
+server with nodes joined.
 
 ## Licenses
 

@@ -1,8 +1,9 @@
 # The private network: Headscale
 
 **State:** the control server is chosen (owner, 6 December 2026) and a trial module is built and tried on the test
-VM. **Nothing is on production**, no phone app or thin-client image carries a node yet, and sign-in through the
-sign-in service is not tried. Last checked against branch `p29/headscale-trial` on 7 December 2026.
+VM. **Nothing is on production**, and no phone app or thin-client image carries a node yet. Sign-in through the
+sign-in service was tried on the test VM on 7 December 2026 and works. Last checked against branch `p29/headscale-trial`
+on 7 December 2026.
 
 ## 1. What it is for, and who uses it
 
@@ -77,6 +78,12 @@ outside the chosen address.
 
 - **Work items:** P29 (the module), P191 (every client reaches the app over the private network).
 - **Open (P191):** the SOP for issuing enrolment keys and removing devices is written with the enrolment flow.
-- **Open (P191):** the public HTTPS name and proxy route for phones outside the network; sign-in through the
-  sign-in service; whether the client's diagnostics are switched off in the embedded node.
+- **Open (P191):** the public HTTPS name and proxy route for phones outside the network; whether the client's
+  diagnostics are switched off in the embedded node.
+- **Sign-in through the sign-in service (tried 7 December 2026):** create a confidential client with PKCE and the
+  grant types `authorization_code` and `refresh_token` set (an API-made provider with them empty fails at the callback),
+  a strict redirect to the server's `/oidc/callback`, and keep the secret in a root-only file in the data volume. The
+  `allowed_groups` filter works by group name. Headscale maps users, not groups, so the administrators' list in the
+  policy stays by hand. The email-verified claim is false by default and did not block sign-in; check before using
+  `allowed_users` or `allowed_domains`.
 - Related: [The backup door](backup-door.md), [Leavers](leavers.md), [Roles and access](roles-and-access.md).

@@ -6576,7 +6576,8 @@ check themselves in keep their existing workflows.
   | Browser remote sessions | third-party `headscale-console` (SSH, VNC, RDP; one maintainer) | Browser Client: SSH, RDP, VNC only; needs a dashboard administrator ([docs](https://docs.netbird.io/manage/peers/browser-client)) |
   | Built-in VNC | none (a VNC server in our image does it) | v0.84.0, opt-in, only its own viewer, not on Android ([docs](https://docs.netbird.io/manage/peers/vnc)) |
 
-  **Not checked:** Headscale's sign-in with authentik on the pinned version; the number of active Headscale
+  **Tried 7 December 2026:** Headscale's sign-in with authentik works on the pinned version (details in the module
+  README). **Not checked:** the number of active Headscale
   maintainers; whether either tool embeds in an Android app (the test is still to run, P191); NetBird's current
   community-edition limits. **Advisories checked 6 December 2026:** none published on the repository's advisory
   list; v0.29.7's release notes list a security release (denial of service and SSH-forwarding findings) that v0.29.8

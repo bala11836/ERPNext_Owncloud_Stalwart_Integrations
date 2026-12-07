@@ -95,7 +95,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   one short "no" buzz when it first shows: the screen's own touch feedback, so **no VIBRATE permission**; nothing
   when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).
 - **The Welcome screens** (`core` `Welcome`, `Signup`, `app` `WelcomeScreen.kt`, `SignUp.kt`): the app's first screen is
-  decided by a rule, never by the person (`signedOut`, path table W1-W6): an invitation in memory makes the key, an
+  decided by a rule, never by the person (`signedOut`, path table W1-W9): an invitation in memory makes the key, an
   enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, sir's API.md 06100d2):** "Request
   access" (work mail, mobile, first name and optional surname as on the ID, in English letters only: A to Z first,
   then A to Z, spaces and . ' -, up to 60, with the hint "As on your identity document, in English letters." under
@@ -125,6 +125,22 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (0 / 280). The photo is kept only for the one who checks the identity: never for the admin, even when an answer
   carries one. No screenshot of these pages in any build. Confirming a re-key (`confirm_rekey`) is not built yet: the
   page says so.
+  **Re-key by face (P172, round 8, b37 phase 1; path table RK1-RK24 in `Signup.kt`):** a person who had a key ("I had
+  the app before" on Request access; "Prove it's you with your face" on "Your key is gone" when an enrolled key was
+  lost; "Give up this key" on the sign-in) fills mail, mobile and why (`fingerprint_added`, `new_phone`, `lost_key`;
+  preset from what the phone knows), confirms the SOP text with the fingerprint and sends `rekey_request` (no token,
+  once per request ID). The record has no check code (kept as "-"; a code with the face states, or none with the
+  identity states, is unreadable). "Take the face check" asks `rekey_cue` (only `turn_left` / `turn_right`, the
+  person's own side, mapped in one function `Signup.rekeyCue`) and opens `FaceCamera`'s pair mode (default off; the
+  check-in's camera is unchanged) in a secure dialog: the straight photo by tap while one face looks straight on,
+  the turned one by itself once per `CueJudge` pass and only if the photo itself is turned past the goal to the side
+  asked; both go at once to `rekey_face`, unmirrored. Cue and photos are in memory only, dropped at the answer, at
+  the cue's end (at most 120 s, checked again on every resume), when the phone erases its lock key and with every
+  wipe (a late answer after a wipe changes nothing); a lost answer sends the same photos
+  with the same request ID while the cue lives. Every refusal code has its sentence; "too many today" hides the face
+  check until the phone's next date; after two non-matches (by the code `face_not_matched`) "Ask HR to register your face again in person." is added;
+  while a `status` runs, the face buttons say "The app is checking your request with the server. Try again in a moment."
+  Then `status` every 20 s until the project manager confirms, and the invitation runs the sign-up's own key path.
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
   match. A key is made inside the phone's secure chip (StrongBox where the phone has one) that can be used only
@@ -677,9 +693,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   through the same checks and token exchange as before. `APP_KEY_SIGNIN_REFUSED` offers the sign-up again. "Ask for a
   new key" is offered only when the phone's key can never sign in again (its count or record is lost), or the sign-in
   service says the account has no key or asks for other keys than this phone's (the key is kept until the person
-  says yes), never after no connection, a suspension or an ended session, and it asks once first: until re-key
-  exists, an administrator must remove an old key the account still has before a new one can be made ("your key is
-  gone" says so only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
+  says yes), never after no connection, a suspension or an ended session, and it asks once first; giving it up leads to
+  the re-key ("your key is gone" offers the re-key only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
   builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
   token for the app's own sign-in (see the handbook, P82 point Q1).
 
@@ -808,7 +823,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (800), Android lint with warnings as errors, the app's screen, connection and sign-in tests (997, one of them skipped) and a
+runs the rules module's unit tests (816), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1020, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

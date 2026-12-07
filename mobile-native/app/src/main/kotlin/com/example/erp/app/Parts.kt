@@ -139,7 +139,7 @@ fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
 const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."
 
 /** The same question where the erased key is the only way to sign in, until re-key exists (second review, S4). */
-const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION An administrator has to remove the old key from your account before this phone can get a new one."
+const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use the app on this phone again, you prove it's you with your face, and your project manager confirms."
 
 /**
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same

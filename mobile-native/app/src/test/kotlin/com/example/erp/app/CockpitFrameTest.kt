@@ -177,9 +177,9 @@ class CockpitFrameTest {
     private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS, signInScope: com.example.erp.core.KeyScope? = AppKey.scope()) {
         forgetServerTasks()
         val attendance = ServerAttendance(reader, none, Tracer())
-        val inbox = ServerInbox(reader, none, Tracer())
+        val inbox = ServerInbox(reader, none, Tracer()) { null }
         val tasks = ServerTasks(reader, none, Tracer())
-        val otherInbox = ServerInbox(otherReader, none, Tracer())
+        val otherInbox = ServerInbox(otherReader, none, Tracer()) { null }
         val otherTasks = ServerTasks(otherReader, none, Tracer())
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {

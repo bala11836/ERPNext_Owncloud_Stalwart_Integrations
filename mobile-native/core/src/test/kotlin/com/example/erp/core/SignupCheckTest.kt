@@ -220,6 +220,7 @@ class SignupCheckTest {
         val one = SignupChecks.item(admin)!!
         assertEquals("Phone sign-up to check", SignupChecks.heading(item))
         assertEquals("Phone sign-up to approve", SignupChecks.heading(one))
+        assertEquals("checked, but not this reader's to approve", "Phone sign-up waiting for the admin", SignupChecks.heading(one.copy(actions = setOf("refuse"))))
         assertEquals("Phone sign-up approved", SignupChecks.heading(one.copy(state = "Approved")))
         assertEquals("Phone sign-up waiting for the identity check", SignupChecks.heading(item.copy(actions = setOf("refuse"))))
         assertEquals("Re-key request", SignupChecks.heading(one.copy(kind = "Re-key")))

@@ -489,13 +489,15 @@ class Account(
      * crash report kept from an earlier run goes, for the signed-in person only (P150, core CrashReport C10).
      */
     fun start() {
+        // The sign-in this start is for: a late answer of an earlier one (signed out, another person) changes nothing.
+        val mine = generation
         if (tokens() == null) return
         val result = Saver(tracer, reader).save(id(), "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
         when (result.outcome) {
             Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
-                use(startText(result.fields), firstHand = true)
+                use(startText(result.fields), firstHand = true, mine = mine)
                 tellAlerts()
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
@@ -504,13 +506,18 @@ class Account(
                 // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
                 // The door first: a copy's write checks it under the copies' lock, so none is written after the wipe.
                 // The kept start answer goes too, so the next unlock asks the server instead of showing it (Door.In).
+                // An account refusal is a deactivation (rule 7): what it was granted and the workers' faces go at once.
                 synchronized(this) {
+                    if (generation != mine || tokens() == null) return
                     generation++
+                    granted = emptyList()
+                    grantedBy++
                     freshStart = null
                     safe.remove(START)
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
                 }
                 KeptCopies.wipe(app)
+                com.example.erp.face.FaceKit.withdraw(app)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
@@ -616,9 +623,13 @@ class Account(
         start()
     }
 
-    /** One start answer, fresh from the server ([firstHand]) or the one kept in the safe. */
+    /**
+     * One start answer, fresh from the server ([firstHand]) or the one kept in the safe. [mine]: the sign-in a fresh one
+     * was asked for; an answer of an earlier one (signed out, another person since) changes nothing.
+     */
     @Synchronized
-    private fun use(text: String, firstHand: Boolean) {
+    private fun use(text: String, firstHand: Boolean, mine: Int? = null) {
+        if (firstHand && (generation != mine || tokens() == null)) return
         val answer = startMap(text)
         val who = SignIn.who(answer)
         if (firstHand && who != null) {

@@ -37,6 +37,8 @@ import org.json.JSONObject
  * @param user whose data the phone holds ([Account.user]); null: nobody's, nothing kept or shown.
  * @param signIn which sign-in this is ([Account.signInNumber]): an answer of an earlier one is never written.
  * @param allowed the account may use the app now ([Account.signedIn]): otherwise nothing is written.
+ *   Lock order is the account's lock, then [LOCK]: [allowed], [signIn] and [user] run under [LOCK] and must stay
+ *   lock-free (no @Synchronized), or a wipe from the account's lock deadlocks against a write.
  * @param hidden past the offline hours (B46, [Account.copiesHidden]): no copy is shown.
  * @param serverNow the server's time now ([Account.serverNow]): the time a kept answer is of.
  */
@@ -232,7 +234,7 @@ internal object OfflineReads {
  * [fill]: [content] takes the whole screen (a screen with its own scrolling); else it follows inside the caller's column.
  */
 @Composable
-internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, content: @Composable () -> Unit) {
+internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, why: String = OfflineCopies.NO_CONNECTION, content: @Composable () -> Unit) {
     // The same layout with or without a copy, so [content] keeps its state (and its readings) when a copy comes or goes.
     val hidden by produceState(asOf != null && OfflineReads.hidden(), asOf) {
         while (asOf != null) {
@@ -246,7 +248,7 @@ internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, c
             asOf == null -> Unit
             hidden -> ActionMessage(StatusKind.NONE, OfflineCopies.HIDDEN, "Try again", onAgain, modifier)
             else -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Status(StatusKind.NONE, OfflineCopies.line(asOfTime(asOf), LocalDateTime.now()), Modifier.weight(1f))
+                Status(StatusKind.NONE, OfflineCopies.line(asOfTime(asOf), LocalDateTime.now(), why), Modifier.weight(1f))
                 SmallAction("Try again", onAgain)
             }
         }

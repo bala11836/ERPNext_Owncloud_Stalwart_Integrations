@@ -334,7 +334,11 @@ class OfflineCopiesScreensTest {
         compose.waitForIdle()
         absent("already decided")
         shown("Worker Two")
-        shown(NEEDS_CONNECTION_DECIDE)
+        // The connection is there: the row's line says what could not be read, never "No connection".
+        shown("Check-ins waiting for HR could not be read. Shown as of")
+        absent(AS_OF_LINE)
+        shown(HR_NOT_READ_DECIDE)
+        absent(NEEDS_CONNECTION_DECIDE)
         assertTrue(writes.isEmpty())
     }
 

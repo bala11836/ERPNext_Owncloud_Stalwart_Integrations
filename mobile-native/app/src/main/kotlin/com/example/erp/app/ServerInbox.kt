@@ -31,6 +31,7 @@ import com.example.erp.core.EntryPage
 import com.example.erp.core.EntryState
 import com.example.erp.core.Format
 import com.example.erp.core.Lead
+import com.example.erp.core.OfflineCopies
 import com.example.erp.core.OtherApprovals
 import com.example.erp.core.PhonePending
 import com.example.erp.core.RefusalCodes
@@ -330,7 +331,8 @@ fun ServerInboxScreen(
             if (changed) Notice(StatusKind.WARN, Approvals.CHANGED_SINCE)
         }
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
-        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom)
+        else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
+            rowWhy = if (openFrom != null && listAsOf == null && hrFailed) OfflineCopies.HR_NOT_READ else OfflineCopies.NO_CONNECTION)
         return
     }
     InboxPage {
@@ -398,6 +400,8 @@ private fun ItemView(
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
     /** b34: the row came from the kept copy of the list (its time): nothing is decided; "Try again" reads the list too. */
     rowAsOf: Long? = null,
+    /** Why the row is still the copy's: no connection, or (the list read live) HR's part could not be read. */
+    rowWhy: String = OfflineCopies.NO_CONNECTION,
 ) {
     // P82: a phone sign-up to check or approve has its own page (core SignupChecks).
     if (com.example.erp.core.SignupChecks.isSignup(item)) return SignupCheckPage(server.signups, item, sign, onBack, onDecided, above)
@@ -528,7 +532,7 @@ private fun ItemView(
             else -> KeptCopy(asOf, {
                 pageVersion++
                 if (rowAsOf != null) onDecided() // the list read again: the row as the server says it now
-            }) {
+            }, why = if (rowAsOf != null && rowAsOf == asOf) rowWhy else OfflineCopies.NO_CONNECTION) {
                 Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                 Text(listOfNotNull(Format.date(entry.attendanceDate), Approvals.siteLabel(entry, sites), Approvals.shiftLabel(entry, sites)).joinToString(", "), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 val state = EntryState.of(entry.state)
@@ -547,7 +551,7 @@ private fun ItemView(
                         web?.invoke()
                     }
                     // b34: shown from the kept copy: decisions need a connection; nothing is sent.
-                    asOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_DECIDE)
+                    asOf != null -> Notice(StatusKind.NONE, if (rowAsOf == asOf && rowWhy == OfflineCopies.HR_NOT_READ) HR_NOT_READ_DECIDE else NEEDS_CONNECTION_DECIDE)
                     // Without the version seen, a decision could land on a newer one: only reading again is offered.
                     !Approvals.decidable(entry) -> {
                         Notice(StatusKind.WARN, Approvals.NO_VERSION)
@@ -584,3 +588,6 @@ private fun ItemView(
         }
     }
 }
+
+/** b34: an Inbox row from the copy while HR's part of the live list could not be read: nothing is decided on it. */
+internal const val HR_NOT_READ_DECIDE = "Nothing can be decided until HR's part of the list is read again."

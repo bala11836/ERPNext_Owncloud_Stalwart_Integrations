@@ -1286,6 +1286,59 @@ class AccountTest {
         assertFalse("the kept start is not shown after the refusal", account.door is Door.In)
     }
 
+    /** A's start answer that comes after A signed out and B signed in: held at the server until B is in. */
+    private fun lateStartOfA(server: Pretend, account: Account, then: () -> Unit) {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val before = server.asked.count { it == SignIn.BOOTSTRAP }
+        server.gate = SignIn.BOOTSTRAP to gate
+        val late = thread { account.start() }
+        val until = System.currentTimeMillis() + 5_000
+        while (server.asked.count { it == SignIn.BOOTSTRAP } == before && System.currentTimeMillis() < until) Thread.sleep(10)
+        account.signOut(null)
+        server.gate = null
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", person(account.door))
+        then()
+        gate.countDown()
+        late.join(5_000)
+    }
+
+    /** Re-check of 5faf1f44: a refusal that answers A's start late never changes B's door. */
+    @Test
+    fun aLateRefusalOfAnEarlierSignInChangesNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        lateStartOfA(server, account) { server.bootstrapStatus = 403 }
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("b@example.com", account.user)
+    }
+
+    /** Re-check of 5faf1f44: A's start answer that comes late is never used for B (no wipe of B, no door of A). */
+    @Test
+    fun aLateStartAnswerOfAnEarlierSignInIsNotUsed() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        lateStartOfA(server, account) { server.user = "a@example.com" }
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("b@example.com", account.user)
+        assertTrue("B's sign-in stays", account.signedIn)
+    }
+
+    /** Re-check of 5faf1f44 (rule 7): an account refusal takes what was granted and the workers' faces at once. */
+    @Test
+    fun aRefusedAccountKeepsNoGrantsAndNoFaces() = Pretend().use { server ->
+        server.boot = serverBoot("sup@example.com", hr = false, sites = "[]").dropLast(1) + """, "granted": [{"module": "number_receiver", "state": "testing"}]}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        java.io.File(held, "faces.sealed").writeText("x")
+        server.boot = null
+        server.bootstrapStatus = 403
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+        assertFalse("the downloaded faces are gone", held.exists())
+    }
+
     /** b34 (OC7, second review of ff253f9a): the server ends the sign-in while a copy is being written: none is left. */
     @Test
     fun oc7_aCopyBeingWrittenWhenTheSignInEndsIsNotLeft() = Pretend().use { server ->

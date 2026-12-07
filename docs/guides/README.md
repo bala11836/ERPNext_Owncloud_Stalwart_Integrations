@@ -58,6 +58,16 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Thin clients](thin-clients.md) | Diskless office PCs that start from the network into one full-screen browser |
 | [Files and links](files-and-links.md) | Drive as the one home, and links that expire: our own link page, files in chat and a project's Drive space in the app are built (server side), the rest is planned (P181, P182, P73, P74) |
 
+**Files, approvals and contacts (planned, 4 December 2026)**
+
+| Guide | Covers |
+|:--|:--|
+| [Files and links](files-and-links.md) | Drive as the one home, and links that expire (P181, P182) |
+| [Approvals on the phone](phone-approvals.md) | Push from the computer and the kill switch (P183) |
+| [Checking a mobile number](number-verification.md) | Reverse SMS and vendor QR (P184) |
+| [Vendor page and view by contact](vendor-and-contact-view.md) | Next release (P185, P186) |
+| [Letters](correspondence.md) | Paper correspondence through the system (P21) |
+
 **Operations**
 
 | Guide | Covers |

@@ -1896,6 +1896,20 @@ every authentik upgrade.**
   finish), never open.
 - **Tests:** `tests/test_phone_signup.py` (the API faked).
 
+### AUTHENTIK-17 The private network's sign-in client, made by hand (P29)
+
+- **What and why:** Headscale's administrators sign in through the sign-in service. One confidential OAuth2 provider
+  with PKCE (S256), scopes `openid email profile`, a strict redirect to `https://<vpn host>/oidc/callback`, the
+  implicit-consent authorization flow and the brand's own sign-in flow (the passkey rule applies); an application
+  (slug `headscale`) and a group (`vpn-admins`) holding the administrators. Made by hand (production, 7 December
+  2026), not by a blueprint. The client's key is copied to a root-only file in Headscale's data volume.
+- **Relies on:** authentik sending group *names* in the `groups` claim (Headscale's `allowed_groups`); the grant
+  types being set (`authorization_code`, `refresh_token`): a provider made through the API or a script leaves them
+  empty and every sign-in ends in "Invalid grant_type" and a 403 at Headscale's callback.
+- **Upgrade:** **re-check** on an authentik upgrade: an administrator signs in at the vpn host and a person outside
+  the group is refused ("not in any allowed group"). Object names and ids are in the private companion.
+- **Files:** `integrations/headscale/render.py`, `docs/guides/private-network.md` (setup steps).
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -2969,6 +2983,18 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   (comment), shridarpatil/frappe_whatsapp#257 (comment on the open signature-check
   fix), goauthentik/authentik#16049 and #14304 (comments), #28187 and #28188 (new
   requests), and a private report to frappe_docker (Origin overwrite).
+
+### PROXY-8 The private network's control server at its own name (P29)
+
+- **What and why:** one router for the vpn host on the public https entry point, forwarding to Headscale on the
+  host's private-network address (`HEADSCALE_BIND`, port 8085). Public because phones and thin clients make their
+  first join over the internet; what a node may reach is Headscale's policy.
+  `deployment/config/proxy/cloud-headscale.yaml`, rendered by `integrations/headscale/render.py` (host, address,
+  certificate resolver from the profile).
+- **Relies on:** Traefik passing the Tailscale control protocol's upgrade requests (`/ts2021`) and long-lived
+  connections through unchanged (checked on the test host through two proxies, 7 December 2026).
+- **Upgrade:** **re-check** on a Traefik or Coolify upgrade: `https://<vpn host>/health` answers 200 and a node can
+  join. **Re-apply** (reinstall the file) if Coolify resets the proxy's dynamic configuration.
 
 ### PROXY-7 A person's page visit to an application's own address goes to the Desk (P112)
 

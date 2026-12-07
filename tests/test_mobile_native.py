@@ -558,7 +558,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('synchronized(KeptCopies.LOCK) { clear(context, COPIES) }', safe.split('fun wipe(')[1].split('\n        }')[0])
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         refused = account.split('Outcome.NOT_ALLOWED -> {')[1].split('\n            }')[0]
-        self.assertLess(refused.index('synchronized(this) { generation++ }'), refused.index('KeptCopies.wipe(app)'))
+        self.assertLess(refused.index('generation++'), refused.index('show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence'))
+        self.assertLess(refused.index('safe.remove(START)'), refused.index('KeptCopies.wipe(app)'))
+        self.assertLess(refused.index('show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence'), refused.index('KeptCopies.wipe(app)'))
+        self.assertIn('if (!allowed() || signIn() != made || !Session.isOpen) return@synchronized', kept)
         self.assertIn('KeptCopies.wipe(app)', account.split('private fun ended(')[1].split('\n    }')[0])
         self.assertIn('KeptCopies.wipe(app)', account.split('private fun wipe()')[1].split('\n    }')[0])
         # Never payslips or pay, photos, faces, request states, sign-ups or number checks: a fixed list without them,

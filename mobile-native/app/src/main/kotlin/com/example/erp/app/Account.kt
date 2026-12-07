@@ -502,9 +502,15 @@ class Account(
             Outcome.NOT_ALLOWED -> {
                 // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
                 // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
-                synchronized(this) { generation++ }
+                // The door first: a copy's write checks it under the copies' lock, so none is written after the wipe.
+                // The kept start answer goes too, so the next unlock asks the server instead of showing it (Door.In).
+                synchronized(this) {
+                    generation++
+                    freshStart = null
+                    safe.remove(START)
+                    show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
+                }
                 KeptCopies.wipe(app)
-                show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).

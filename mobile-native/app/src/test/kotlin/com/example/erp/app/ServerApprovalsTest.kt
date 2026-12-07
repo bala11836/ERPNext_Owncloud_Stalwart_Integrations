@@ -123,7 +123,7 @@ class ServerApprovalsTest {
 
     private fun show(attendance: ServerAttendance? = null) {
         InboxIds.clear()
-        val server = ServerInbox(reader, writer, Tracer())
+        val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 AppFrame(
@@ -140,7 +140,7 @@ class ServerApprovalsTest {
     /** Inbox alone, as the frame draws it, with the ways to My attendance and to signing out (P173). */
     private fun showInbox() {
         InboxIds.clear()
-        val server = ServerInbox(reader, writer, Tracer())
+        val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
                 ServerInboxScreen(server, { what, done -> signed += what; done(true, null) }, onOpenItem = { opened += it; true }, onCheckIn = { checkIns++ }, onSignOut = { signOuts++ })

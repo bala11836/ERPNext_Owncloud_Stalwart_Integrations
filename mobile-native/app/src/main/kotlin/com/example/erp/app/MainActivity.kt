@@ -372,6 +372,8 @@ class MainActivity : FragmentActivity() {
 
     private fun readLock(trouble: String? = null) {
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
+        // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
+        if (lockView?.key == KeyState.LOST) desk.lockLost()
     }
 
     private fun touch(ask: (FragmentActivity, (LockResult) -> Unit) -> Unit) {
@@ -425,6 +427,8 @@ class MainActivity : FragmentActivity() {
         if (Session.isOpen) inboxChanged++
         if (Session.isOpen) sendWaiting()
         PhoneBeat.of(this).run()
+        // RK5: a re-key's cue that ended while the phone slept closes now.
+        desk.checkCue()
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }
@@ -493,7 +497,7 @@ class MainActivity : FragmentActivity() {
                 // One rule decides what is in front of the app's own screens: the door, the sign-in, "update the app".
                 val front = view?.let { SignIn.screen(it.key, it.loss, Session.isOpen, now, account.waiting, standIn) }?.let {
                     // Signed out in a build that can sign up (P82): the sign-up's screens decide (core `signedOut`).
-                    if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words) else it
+                    if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words, desk.rekeyForm) else it
                 }
                 if (!Session.isOpen) {
                     if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { LockScreen(view, front) }
@@ -604,14 +608,16 @@ class MainActivity : FragmentActivity() {
                 newKey = desk.newKey,
                 oldKey = view.oldKey,
                 checking = account.user != null && PhoneLock.hasKey(this),
+                faceLocked = desk.faceLocked,
+                photosWaiting = desk.photosWaiting,
             ),
             WelcomeActions(
-                requestAccess = desk::startOver,
+                requestAccess = { desk.startOver() },
                 send = { form -> desk.send(form, keys) },
-                closeForm = { desk.form = false; desk.trouble = null },
+                closeForm = { desk.form = false; desk.rekeyForm = null; desk.trouble = null },
                 takePhoto = { done -> senses.photo.take(selfie = true, done) },
                 checkAgain = { desk.poll(keys) },
-                startAgain = desk::startOver,
+                startAgain = { desk.startOver() },
                 requestAgain = { lock.forgetLoss(); desk.keyLost(); readLock() },
                 makeKey = { touch(lock::make) },
                 makeAppKey = { desk.makeAgain(keys) },
@@ -621,9 +627,23 @@ class MainActivity : FragmentActivity() {
                 signInBrowser = if (TestParts.browserSignIn && account.config.ready) ::signIn else null,
                 tryAgain = { work { account.retry() } },
                 signOut = ::signOut,
+                // P172: from "Your key is gone" the lost key is forgotten first, as for "Ask for a new key".
+                rekey = { reason ->
+                    if (view.loss != null) {
+                        lock.forgetLoss()
+                        desk.keyLost()
+                    }
+                    desk.startOver(Welcome.ReKey(reason))
+                    readLock()
+                },
+                sendRekey = { form -> desk.rekey(form, keys) },
+                faceCheck = desk::faceCheck,
+                sendPhotosAgain = desk::sendFace,
             ),
         )
         senses.Camera()
+        // The re-key's camera while its cue lives (P172); the photos go to the server at once, never to a file.
+        desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }
     }
 
     /** Test builds only: one failed and one complete trace, so the screen can be checked before real calls exist (Phase 1). */

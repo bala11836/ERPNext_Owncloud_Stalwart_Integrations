@@ -53,7 +53,15 @@ repository so it can be rebuilt from it):
 7. Install `cloud-headscale.yaml` in the proxy's dynamic folder (register PROXY-8); check `https://<vpn host>/health`
    answers 200, that an administrator signs in, and that a person outside the group is refused.
 
-Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, and the key file.
+8. **The thin clients' settings file on the same name** (P194; owner, 7 December 2026): set `settings_port` (8086)
+   in the profile and render again, so the route also sends `/thinclient/settings/` to the settings server. Put the
+   signed `settings.json` and `settings.json.sig` (SOP `thin-client-image.md`, "The signed settings file") in
+   `<host folder>/thinclient-settings/`, then
+   `SETTINGS_BIND=<address> docker compose -p headscale-settings -f settings.compose.yml up -d`. Check:
+   `https://<vpn host>/thinclient/settings/settings.json` answers 200, and any other path under it answers 404.
+
+Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, the key file,
+and the settings-signing key (it stays on the production host, root-only).
 
 **Protected like every other stack** (owner, 7 December 2026; P201):
 8. `render.py` also writes `rendered-from.json` (the repository commit); copy it to the host folder with the other

@@ -69,7 +69,8 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 
 | File | What it is |
 |---|---|
-| `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's and boot server's files. `check` / `render`. Never prints the profile's values. |
+| `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's and boot server's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
+| `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. |
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
 | `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, boot loaders, kernel-module trim, initramfs, package list. |
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
@@ -140,6 +141,15 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `extra_packages` | `[]` | 0 to 20 more Debian packages (for example `fonts-noto-core` for more scripts). Remote-access tools and terminals are refused. |
 | `compression` | `xz` | `xz` (smallest), `zstd` (faster to unpack) or `gzip`. |
 | `drop_module_dirs` | sound; TV, radio and camera drivers (`media/usb`, `media/pci`, `media/dvb-frontends`, `media/tuners`, `media/radio`, `media/test-drivers`); InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB, Bluetooth, ACPI, platform, I2C and video drivers cannot be dropped, nor `media/cec`, `media/rc` and `media/mc` (every real graphics driver needs `cec`). Before dropping, the build reads Debian's module dependency list and stops when a needed driver depends on a dropped module. |
+| `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (on the control server, `/etc/headscale-thinclient.env`) | `30` | 1 to 365: a thin-client node must be approved again after this many days; the hourly job `integrations/headscale/expire_thinclients.py` sets it (owner, 7 December 2026). |
+| `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
+| `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus the last six hex digits of the wired card's address, so each PC keeps its own name. |
+| `tailnet.vnc_port` | `5900` | 1024 to 65535, not 41641 (the node's own port): the support screen's port, on the private-network address only. |
+| `settings.url` | `""` | **The image's only operational address** (P194, owner, 7 December 2026): where the thin client fetches its signed settings file (`http://` or `https://`; the signature is the check, so the boot server's plain HTTP is fine). With it, the Desk address, hosts, printers, control server, consent rules and update address are **not** in the image but in the file (see "The signed settings file"). `""` (development only) writes the profile's values into the image. |
+| `settings.keyring_b64` | `""` | Base64 of the public gpg keyring that signs the settings file (a public key, not a secret). Required with `settings.url`. |
+| `settings_interval_minutes` | `5` | 1 to 60: how often a running thin client fetches the settings file again (in the file). |
+| `support.consent_timeout_seconds` | `30` | 10 to 120: a support request the person has not answered by then is refused (in the file). |
+| `support.max_session_minutes` | `60` | 5 to 480: a support session ends by itself after this (in the file). |
 | `boot.server` | `192.0.2.10` | The boot server's address on the office network (IPv4 recommended: iPXE asks DNS otherwise). |
 | `boot.subnet` | `192.0.2.0/24` | The office network, /8 to /30: dnsmasq's proxy range and nginx's allow list. |
 | `boot.http_path` | `/thinclient` | Where nginx serves the images. |
@@ -169,6 +179,69 @@ in a virtual PC with Secure Boot on. Build the image with `wifi: true` for PCs w
 Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image, so someone with
 the stick in hand can change it; the protection is the passkey on the person's phone and the stick's custody.
 Nothing secret is on the stick: the Wi-Fi password is typed at each start (owner, 6 December 2026).
+
+## The private network and the support screen (P194, owner, 7 December 2026)
+
+Every image carries the private-network client (Tailscale's static build, pinned by version and SHA-256 in
+`thinclient.py`, `TAILSCALE`) and a VNC server (`wayvnc`, Debian's package), **built in for every route, with no
+switch** (owner: "i decided against switchable"). They are off until the profile sets `tailnet.login_server`.
+
+- **Joining:** `thinclient-tailscaled` runs the node; `thinclient-tailnet up` joins it to the control server. A
+  stick joins **once** with a single-use key tagged `tag:thinclient` that `build_stick.sh --authkey-file` puts on
+  the stick's data partition (root-only); the key is removed as soon as it has been used, and the node's state is kept
+  in the stick's **vault** (partition `TC_VAULT`), so later starts re-join without a key.
+- **The vault** (owner, 7 December 2026): at its first start the PC makes the vault, a LUKS2 volume whose key is
+  sealed to that PC's TPM 2.0 (PCR 7, the Secure Boot state; `systemd-cryptenroll`), and drops the random key it
+  made it with. Only that PC opens it: a stolen stick, or a copy of it, gives no node. In another PC the stick makes a
+  new vault for that PC and asks to join without a key: the kiosk shows "This stick needs an administrator's
+  approval" and a code (a local page, `127.0.0.1:8767`), and an administrator approves it with
+  `integrations/headscale/approve-thinclient.sh CODE`. Once the 30 days pass (set on the control server), the stick goes to the
+  same approval: the code on screen, one command, no new key on the stick. **A PC without a TPM 2.0** binds the vault to
+  its hardware fingerprint instead: SHA-256 over its labelled, stable IDs in a fixed order (DMI product UUID, board
+  serial, CPU identifier, the first internal disk's serial, the first wired card's permanent address; never RAM),
+  placeholder values left out, and a key derived with HKDF-SHA256 from it and a random salt kept on the data partition
+  (`vault-salt`, not secret). A PC with fewer than two strong IDs still binds and is flagged `-weak` in its node name.
+  The fingerprint vault uses LUKS2's default key stretching (argon2id), so each guess at the IDs is slow. It **binds the
+  stick to a PC; it is not a secret**: anyone holding the PC can read its IDs, so a stick stolen together with its PC
+  opens. A vault that does not open is tried three times, five seconds apart, before it is wiped, so a busy TPM or a
+  passing error does not cost an approval.
+- **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
+  system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
+  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
+  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
+  name and address across restarts, and the administrator removes it from the control server when the stick is
+  retired or lost (the admin desk, P196, or by hand).
+- **Network boot has no node and no support screen** (acts-76's review, 7 December 2026). A network-booted PC has no
+  `TC_VAULT`, no vault file and no `TC_DATA`, so the node's state could not survive a restart and the PC would ask for
+  an approval at every start. `thinclient-tailnet enabled` (the condition of the node, join and support services) is
+  false there even with a login server set: the PC opens the Desk as before, without joining the private network, and
+  support cannot see its screen. This stays so until key delivery for network boot is designed.
+- **The tag comes from the key**, never from the PC: the control server's policy decides what a `tag:thinclient`
+  node may reach (only the servers' web ports) and who may reach it (only `tag:admin`).
+- **The support screen needs the person's consent** (owner, 7 December 2026, replacing "the tag as the only gate").
+  `thinclient-vnc-gate` holds the support port on the node's private-network address only (a firewall rule, `nft`,
+  table `thinclient_vnc`, also drops it on every interface but `tailscale0`). For each connection it names who asks
+  (the connecting node and user, from the private network) and shows the person a prompt over the page: "Support
+  wants to see your screen: Accept / Decline". Declined, unanswered within `support.consent_timeout_seconds`, nobody
+  at the screen, or a session already running: refused and closed. Accepted: wayvnc starts as the kiosk user on a
+  private socket, the connection is joined to it, and a red banner with **End now** shows until the person ends it,
+  the administrator disconnects or `support.max_session_minutes` pass. **No VNC password:** the person is the lock;
+  the tag and the private network stay the outer gates. Every request and answer is logged (who, device, time,
+  answer): the journal and `support-log.jsonl` on the stick's or desktop's `TC_DATA` partition (in memory on a
+  network-booted PC). The prompt is our own browser extension (`/usr/share/thinclient/consent-extension`, a fixed
+  identity, allowed by policy as the only extension); it reaches the gate only through Chromium's native messaging
+  (`thinclient-consent-host`, allowed for that extension only) and a socket only the kiosk user's group opens, and its
+  buttons count only for a real click (`isTrusted`), so a web page can neither see nor press them.
+- **The signed settings file** (owner, 7 December 2026): the image holds only `settings.url` and the key that signs
+  it. `thinclient-settings once` (before the kiosk and the private network) applies the last good copy and fetches;
+  `thinclient-settings-watch` fetches again every `settings_interval_minutes`. A file is applied only when gpgv accepts
+  its signature, every setting passes the same checks as here (`rootfs/usr/local/lib/thinclient/tcsettings.py`), and
+  its `serial` is not lower than the one in force; only the services whose files changed are restarted (a new Desk
+  address restarts the kiosk). The last good copy (file and signature, checked again when read) is kept on `TC_DATA`,
+  so a missing or bad file never locks a branch out. Made and signed from the profile by `sign_settings.py`. The
+  per-device network key is never in the file or the image.
+- The DNS of the private network is not taken (`--accept-dns=false`), nor its routes: the browser keeps using the
+  office network for the Desk.
 
 ## Build, try and roll out
 

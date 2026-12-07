@@ -547,7 +547,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   setting `same_network_rule` is "yes" (B65; default "no"), this phone holds the taken sign-in key and the app is signed
   in and unlocked, `phone_heartbeat` (POST, no fields: no `network`, the app reads no network identity, only the
   connection's X-Request-ID header) goes at each new start answer (so also after unlock) and at resume, at most one a
-  minute and one at a time (a send that never reached the server does not count), and then every `same_network_check_minutes` (B66, 15 to 30, default 15; the server's
+  minute and one at a time (a send without a connection or with a server failure does not count), and then every `same_network_check_minutes` (B66, 15 to 30, default 15; the server's
   `check_minutes` when it sends one). `phone_only`, `network_needed` or `rule_on` false stop it until the next start
   answer, with nothing said; `ended` above 0 gives one quiet line on Sign out other devices ("Signed out N other
   devices: they were not on this phone's network."). **A closed or locked app sends none** (no WorkManager): the person's second devices
@@ -807,7 +807,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (793), Android lint with warnings as errors, the app's screen, connection and sign-in tests (961, one of them skipped) and a
+runs the rules module's unit tests (793), Android lint with warnings as errors, the app's screen, connection and sign-in tests (963, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

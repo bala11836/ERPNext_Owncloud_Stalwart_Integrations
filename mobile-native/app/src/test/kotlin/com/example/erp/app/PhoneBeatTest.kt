@@ -100,6 +100,50 @@ class PhoneBeatTest {
         }
     }
 
+    /** Follow-up 1: the answer is written before the in-flight mark is cleared, so nothing can send in between. */
+    @Test
+    fun theAnswerIsWrittenBeforeTheMarkIsCleared() {
+        lateinit var ordered: PhoneBeat
+        var inBetween: Int? = -1
+        ordered = PhoneBeat(server, keyPhone = { true }, signedIn = { true }, settings = { settings }, clock = {
+            // Called while the answer is written: a beat now must still find the send on its way.
+            if (inBetween == -1) inBetween = ordered.beat()
+            0L
+        })
+        assertEquals(20, ordered.beat())
+        assertEquals(0, inBetween)
+        assertEquals(1, sent.size)
+    }
+
+    /** Follow-up 2: a late answer of an earlier person never counts for the next one. */
+    @Test
+    fun aLateAnswerOfAnEarlierPersonIsDropped() {
+        lateinit var changing: PhoneBeat
+        var first = true
+        changing = PhoneBeat(
+            { method, args, _ ->
+                sent += method to args
+                if (first) {
+                    first = false
+                    // Another person signs in while this person's heartbeat is on its way.
+                    changing.follow(signedIn("another@example.com"))
+                    Reply.Answer(200, fields = mapOf("rule_on" to "false", "ended" to "2"))
+                } else {
+                    Reply.Answer(200, fields = mapOf("rule_on" to "true", "check_minutes" to "20", "ended" to "0"))
+                }
+            },
+            keyPhone = { true }, signedIn = { true }, settings = { settings },
+        )
+        try {
+            changing.follow(signedIn("someone@example.com"))
+            Thread.sleep(1500)
+            assertEquals("the earlier person's ended is not counted", 0, changing.ended)
+            assertEquals("and its rule_on false did not stop the new person's heartbeat", 20, changing.beat())
+        } finally {
+            changing.follow(Door.Out())
+        }
+    }
+
     /** Finding 2: a send that never reached the server keeps its retry, but a resume may send at once. */
     @Test
     fun aSendThatNeverArrivedDoesNotCountForTheSpacing() {

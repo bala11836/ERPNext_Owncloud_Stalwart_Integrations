@@ -18,7 +18,7 @@ Development of this module is assisted by AI agents (see the repository README).
 power on ──> the PC's firmware (Secure Boot on) ──> Debian's signed shim and grub, from the stick's boot partition
                                                     (or from the desktop option's own EFI folder)
         ▼
-grub: the good system slot, "toram" ──> Linux + live-boot loads filesystem.squashfs whole into memory
+grub: the good system slot ──> Linux + live-boot reads filesystem.squashfs from the stick as it runs (the desktop: into memory)
         ▼
 systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on the Desk address
            thinclient-printers: CUPS queues by fixed address (driverless IPP Everywhere)
@@ -28,7 +28,9 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 - **System:** Debian 13 (trixie), built by `build.sh` with `mmdebstrap` from a pinned snapshot of the Debian
   archive (`snapshot.debian.org`), so one profile and one commit give the same package versions. Packages are
   installed without "recommends"; manuals, documentation (except the copyright files) and translations are left out.
-- **In-memory boot: Debian's `live-boot`** with `toram`. Chosen over mkosi: live-boot's initramfs keeps the
+- **Boot: Debian's `live-boot`.** The stick reads its system as it runs (no `toram` since 7 December 2026: copying
+  the whole system into memory first made the start slow; the stick stays in anyway, it holds TC_DATA). The desktop
+  option keeps `toram`, because its system sits on TC_DATA, which must be free for the vault file. Chosen over mkosi: live-boot's initramfs keeps the
   squashfs **compressed** in memory, with a memory overlay for changes. mkosi's simplest
   in-memory form is one large initrd that the kernel unpacks **uncompressed** into memory (about three times the
   size), which matters on a 4 GB machine; its other forms need a disk or a second boot stage of our own.
@@ -54,7 +56,9 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   a timer retries until it answers. No HP drivers: if driverless printing fails on a printer, that is a question for
   the owner, not something to add here.
 - **Network and time:** systemd-networkd (DHCP on every wired port), systemd-resolved, systemd-timesyncd. The kiosk
-  waits up to `time_wait_seconds` (15) for the clock and up to 30 seconds for the network, never longer.
+  does not wait for either (7 December 2026): it starts at once with the start page, which waits until the Desk
+  answers. The start waits at most `time_wait_seconds` (5) for the clock. On a PC without a cable, the Wi-Fi page's
+  own program sends the kiosk there after 20 seconds without network (it listens first).
 - **Downloads (P190):** the browser downloads into `~/Downloads` in memory (`DownloadDirectory`, no prompt). The helper
   `thinclient-downloads` (service `thinclient-downloads`, user `kiosk`, `127.0.0.1:8765` only) lists finished files and
   serves or removes them for the Desk page, and only for the Desk's own address (`/etc/thinclient/desk-origin`,
@@ -126,13 +130,13 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `printers` | `[]` | 0 to 8 printers: `name` (letter, then letters, digits, `-`, `_`; up to 32), `address` (host name or IPv4), `path` (default `/ipp/print`), `description` and `location` (up to 80 characters). |
 | `default_printer` | `""` = the first printer | The name of one of the printers. |
 | `printer_retry_seconds` | `60` | 15 to 3600: how often a printer that has not answered yet is tried again. |
-| `time_wait_seconds` | `15` | 0 to 120: how long the kiosk waits for the network clock before it starts (sign-in and HTTPS need a right clock; an old PC's own clock may be wrong). `0` does not wait. |
+| `time_wait_seconds` | `5` | 0 to 120: how long the start waits for the network clock (sign-in and HTTPS need a right clock; an old PC's own clock may be wrong). `0` does not wait. |
 | `debian.suite` | `trixie` | Only `trixie` for now. |
 | `debian.snapshot` | `20261201T000000Z` | The snapshot.debian.org time the packages are taken from (`YYYYMMDDTHHMMSSZ`); `""` uses the live mirror (not reproducible). Move it forward for security updates. |
 | `debian.mirror_base` | `https://snapshot.debian.org/archive` | Where the snapshot is read from (for our own copy later). |
 | `firmware_packages` | `["firmware-realtek", "firmware-iwlwifi", "firmware-mediatek", "firmware-atheros", "firmware-misc-nonfree", "bluez-firmware", "firmware-intel-graphics", "firmware-amd-graphics"]` | 0 to 16 of Debian's firmware packages: those eight, `firmware-intel-misc`, `firmware-brcm80211`, `firmware-bnx2`, `firmware-netxen`, and the processor microcode updates `intel-microcode` and `amd64-microcode` (not in the default: they are loaded early from the start-up image and fix processor flaws; the owner decides). The default covers the screen (Intel `i915`/`xe` display and power firmware; AMD `amdgpu` and `radeon`, which show nothing without it) and Bluetooth for Realtek (`rtl_bt`), Intel (`ibt-*`), MediaTek (`BT_RAM_CODE_*`), Qualcomm/Atheros (`qca/`, `ar3k/`) and the Broadcom chips Debian ships (old BCM203x, BCM43430/4345 and one USB chip, 0a5c:6410). Debian has no firmware for most USB Broadcom dongles (BCM20702, BCM20703): they work on their built-in firmware or not at all. When `kernel/drivers/net/wireless` is dropped (default), the Wi-Fi firmware in these packages is removed again. |
 | `extra_packages` | `[]` | 0 to 20 more Debian packages (for example `fonts-noto-core` for more scripts). Remote-access tools and terminals are refused. |
-| `compression` | `xz` | `xz` (smallest), `zstd` (faster to unpack) or `gzip`. |
+| `compression` | `zstd` | `zstd` (faster to unpack; the default since 7 December 2026, about 15 percent larger), `xz` (smallest) or `gzip`. |
 | `drop_module_dirs` | sound; TV, radio and camera drivers (`media/usb`, `media/pci`, `media/dvb-frontends`, `media/tuners`, `media/radio`, `media/test-drivers`); InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB, Bluetooth, ACPI, platform, I2C and video drivers cannot be dropped, nor `media/cec`, `media/rc` and `media/mc` (every real graphics driver needs `cec`). Before dropping, the build reads Debian's module dependency list and stops when a needed driver depends on a dropped module. |
 | `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (on the control server, `/etc/headscale-thinclient.env`) | `30` | 1 to 365: a thin-client node must be approved again after this many days; the hourly job `integrations/headscale/expire_thinclients.py` sets it (owner, 7 December 2026). |
 | `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
@@ -154,10 +158,10 @@ The system starts from a USB stick that stays in the PC, so a branch needs no bo
 setting and no cable. `build_stick.sh` (in a container: `stick_in_container.sh`) turns a built version into
 `stick.img`: a GPT disk with a boot partition (Debian's Microsoft-signed shim and signed grub, so Secure Boot stays
 on), slot A (the system), slot B (empty until the first update) and a small data partition (the Wi-Fi name, which is
-not a secret). The PC loads the whole system into memory (`toram`), so a stick that fails later does not stop the
-screen. grub's state file says which slot is good; an update writes the idle slot, sets a trial with two tries, and
+not a secret). The PC reads the system from the stick as it runs, so the stick stays in while the thin client runs;
+pulling it stops the thin client. grub's state file says which slot is good; an update writes the idle slot, sets a trial with two tries, and
 grub falls back to the good slot when the trial slot did not report success. `qemu_stick_test.sh` starts the stick
-in a virtual PC with Secure Boot on. Build the image with `wifi: true` for PCs without a cable.
+in a virtual PC with Secure Boot on. Every image has Wi-Fi (`wifi`, on by default).
 
 Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image, so someone with
 the stick in hand can change it; the protection is the passkey on the person's phone and the stick's custody.

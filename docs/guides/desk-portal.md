@@ -136,6 +136,34 @@ There is no full-screen button, no bell and no search box. Each application keep
 - **Work items:** P01, P53, P56, P58, P63, P85, P111, P112, P121, P133, P138, P139.
 - **Register entries:** FRAPPE-4, FRAPPE-5, FRAPPE-7, DRIVE-1, DMS-1, WEBMAIL-1, PROXY-7.
 
+## Only the applications a person may use (P189; owner, 5 December 2026)
+
+- **Rule:** "the person shouldn't see the apps he has no access" (owner), decided by the admin and changed without a
+  release: "he keeps changing that".
+- **Setting it up:** open **Desk App Access** (System Manager only). Add a row per application (Mail, Chat, Drive, DMS,
+  Cameras) and role. An application with **no row** is shown to everyone (the default). An application with rows is shown
+  only to people who hold at least one of its roles; System Manager and Administrator always see everything. Give
+  people the role in the usual way (User, Role Profile). Example: a role **Mail User**, a row Mail / Mail User, and the
+  role on each person who has a mailbox.
+- **Why:** a person without a mailbox who opened Mail was taken to the webmail's failed sign-in, which took the whole
+  screen. On a thin client there is no Back button.
+- **It hides, it does not protect:** each application still decides who may sign in.
+- **A way back from the webmail:** its failed sign-in offers **Back to the Desk** and, when the sign-in started from the
+  Desk, returns by itself after 8 seconds.
+- **Code:** doctypes `Desk App Access` and `Desk App Access Rule` (`cloud_integrations/doctype/`), the filter
+  `portal/app_access.py` used by `www/place_holder.py`, and the webmail overlay `auth/callback/page.tsx`.
+
+## Downloads on a thin client (P190; owner, 5 December 2026)
+
+- **What a person sees:** they download as usual (an Excel report, a PDF, a mail attachment). A few seconds later a
+  note says "Saved to Drive, Personal, Downloads: <file>". The file is in their own Drive folder `Downloads`; a name
+  already there gets " (2)".
+- **If it fails:** after three tries the note says it could not be saved and the file stays in the PC's memory until the
+  next start. Open Drive once (it signs in) and download again.
+- **Not for other computers:** on a normal computer the helper does not exist and the Desk does nothing.
+- **Code:** the helper `integrations/thinclient/rootfs/usr/local/sbin/thinclient-downloads`, the Desk's
+  `www/place_holder.html` (block "P190"), the Drive page `integrations/drive/workspace.js` (`saveDownload`).
+
 ## The four waiting icons and the Frappe menu (P179, P180; owner, 4 December 2026)
 
 | Icon | Number | Click |
@@ -156,5 +184,6 @@ page, and one foldable menu section is open at a time. No settings, and no step 
 - **Phone menu:** on phones one list: the app's modules, the one on screen unfolded, screens indented, a module's own
   headers one step further; unfolding changes no page, one at a time; a page without the framework's header gets a slim
   one that opens the menu. Computers keep the left pane and the flat module list.
+- **Phone title arrow** (owner, 4 December 2026): the arrow beside a module's title opens the menu, as the title does.
 - **Editor (P61):** the header is ours while a file loads; the logo's centre is above Save; About opens at the top left
   in grey; Drive's file menu button takes the file name's colour and appears only in its place.

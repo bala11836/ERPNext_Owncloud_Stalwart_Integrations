@@ -17,7 +17,7 @@ HOOKS = (ROOT / 'erpnext_drive_integrations/portal/hooks.py').read_text(encoding
 class NarrowLayoutTests(unittest.TestCase):
     def test_loaded_after_the_module_header_in_every_desk_app(self):
         self.assertIn("'/assets/erpnext_drive_integrations/two-level-menu-20261202.js?v=1', "
-                      "'/assets/erpnext_drive_integrations/module-header-20261115.js?v=14', "
+                      "'/assets/erpnext_drive_integrations/module-header-20261115.js?v=15', "
                       "'/assets/erpnext_drive_integrations/narrow-layout-20261201.js?v=2'", HOOKS)
 
     def test_same_phone_line_as_frappe(self):
@@ -95,7 +95,7 @@ class OtherAppsAtPhoneWidthTests(unittest.TestCase):
         # and Search is drawn from an entry that is not the current place, like the entries under it
         self.assertIn("#mobile-nav-button{font-size:0!important;gap:0!important}#mobile-nav-button>.oc-icon{display:none!important}", drive)
         self.assertIn("const model=items.find(l=>!l.querySelector('.router-link-active,.active,[aria-current=\"page\"]'))||first;", drive)
-        self.assertIn("workspace-20261202-desk10.js", (ROOT / 'integrations/drive/config/web-with-picker.json').read_text(encoding='utf-8'))
+        self.assertIn("workspace-20261205-desk11.js", (ROOT / 'integrations/drive/config/web-with-picker.json').read_text(encoding='utf-8'))
 
     def test_drive_details_pane_is_a_panel_from_the_right(self):
         drive = (ROOT / 'integrations/drive/workspace.js').read_text(encoding='utf-8')

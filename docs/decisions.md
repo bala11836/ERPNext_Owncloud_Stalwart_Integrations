@@ -4,6 +4,23 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### An Admin board (a gear) as the administrator's first page, read only (P196)
+
+- **Decision (owner, 7 December 2026: "go for both", and "all" of the Devices actions kept on the Devices page):** an
+  Admin application, with a gear, in the Desk menu for administrators of the alert inbox. It shows open alerts by
+  severity, the newest open alerts, which sources report to the inbox and whether each is all passing, the private
+  network's device totals, and the admin tool links. It is read only.
+- **Why:** an administrator should not go from place to place to see whether anything needs doing. The alert inbox
+  already collects the checks, so the board builds on it and measures nothing itself: a backup job, the drift check or
+  a monitoring check appears once it reports there. Changes stay on the page that owns them, with the strong sign-in
+  that page already applies (Devices, an HR approval's presence rule).
+- **Where:** `erpnext_drive_integrations/admin_board/`, `www/admin-board.{py,html}`, `public/app-logos/admin.svg`, the
+  entry in `www/place_holder.py`; guide `docs/guides/admin-board.md`; test `tests/test_admin_board.py`.
+- **Not decided:** rows for backups and the drift report that do not yet report to the inbox (each is wired to the
+  inbox first); a board for people without the admin role.
+- **Not checked:** advisories (no new dependency, no new software); the page on a real site with a real alert inbox
+  and a real control server (checked here on a fake site only).
+
 ### Thin clients: network boot retired; built and tried out, replaced by the USB stick and the UEFI desktop option (P166)
 
 - **Owner (7 December 2026):** "you can remove but let the record show that we built an image and tried it out. and
@@ -177,6 +194,28 @@ discussion that led to a decision is not repeated here.
   rule), `deployment/config/proxy/cloud-headscale.yaml`, `docs/guides/private-network.md` (production steps),
   register AUTHENTIK-17 and PROXY-8, `tests/test_headscale_module.py`. Made by hand: the DNS record, the sign-in
   provider, application and group, and the key file. AI-assisted by Claude Code.
+
+### The private network's devices are managed from the Desk (P196)
+
+- **Decision (owner, 7 December 2026: "build me that admin panel soon"):** a **Devices** application in the Desk, for
+  administrators: the private network's devices, approve a waiting stick, remove a device, expire one now, make a
+  one-time key. A stick moved to another PC, or whose 30 days on the network ran out, waits for an administrator's
+  approval (owner, 7 December 2026); approving gives it `tag:thinclient` and a fresh expiry. Every action needs a
+  typed confirmation and goes to the admin alert inbox with who and when; a one-time key is shown once and never
+  stored.
+- **Strong sign-in for every change (owner, 7 December 2026: "i do"):** approve, remove, expire and the one-time key
+  are held to the same presence rule as an HR approval (P172): the sign-in key not suspended, the key phone, and a
+  check-in today, checked after the role and before anything changes. Reading the list needs the role only. The rule
+  covers all four changes because a one-time key or a removal would otherwise be a way around it. Tested in
+  `tests/test_private_network.py` and `tests/test_presence_gates.py`.
+- **Why:** the approvals and keys were server commands only; administrators need them without a terminal, and every
+  administrator should see what another did.
+- **Settings:** `cloud_private_network` in the site config: role (System Manager), allowed tags, key hours 1 to 24
+  (default 1), thin-client expiry 1 to 365 days (default 30); the control server's address and API key are
+  deployment settings (the key is a secret).
+- **Where:** `erpnext_drive_integrations/private_network/` (README), `www/private-network.*`,
+  `public/private_network/`, `docs/guides/private-network.md` section 7, `docs/sop/private-network-devices.md`,
+  register HEADSCALE-1, `tests/test_private_network.py`. AI-assisted by Claude Code.
 
 ### India Compliance joins the December upgrade (P188)
 

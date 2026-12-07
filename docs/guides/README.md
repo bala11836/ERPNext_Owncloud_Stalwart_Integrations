@@ -31,6 +31,7 @@ companion. A pull request that changes a workflow's behaviour updates its guide 
 | [Leavers](leavers.md) | Closing every way in when someone leaves |
 | [The backup door](backup-door.md) | Getting in when single sign-on is down |
 | [The private network](private-network.md) | Headscale, the control server for phones, thin clients and admin tools (trial, not on production) |
+| [The Admin board](admin-board.md) | The administrator's first page, a gear in the Desk menu: alerts, what reports, device totals, tool links (read only) |
 | [The Desk](desk-portal.md) | The way in, the top bar, and signing out |
 
 **Field attendance and the phone app** (on #218's line until it merges)

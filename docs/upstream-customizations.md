@@ -74,7 +74,7 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [Mobile app (Expo, React Native)](#mobile-app-expo-react-native)
 - [Frigate (camera recorder)](#frigate-camera-recorder)
 - [Thin clients (Debian live-boot, Chromium, cage, CUPS, dnsmasq)](#thin-clients-debian-live-boot-chromium-cage-cups-dnsmasq)
-
+- [Headscale (private network control server)](#headscale-private-network-control-server)
 - [FusionPBX and FreeSWITCH (office phone system)](#fusionpbx-and-freeswitch-office-phone-system)
 - [Retired](#retired)
 - [Lessons from earlier upgrades](#lessons-from-earlier-upgrades)
@@ -2961,6 +2961,25 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **Upgrade:** **re-check** after a wayvnc update: an accepted session shows the screen. **Loud** when it breaks (the
   gate logs "accepted, but the screen could not be shared").
 
+## Headscale (private network control server)
+
+Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
+read from the trial server that day).
+
+### HEADSCALE-1 The Devices page relies on Headscale's REST API
+
+- **What and why:** administrators see and manage the private network's devices from the Desk (P196; owner,
+  7 December 2026). It relies on: `GET /api/v1/node` (`id`, `givenName`, `name`, `user.name`, `tags`,
+  `ipAddresses`, `online`, `lastSeen`, `expiry`); `POST /api/v1/auth/register` with `{user, authId}` answering
+  `{node}`; `POST /api/v1/node/{id}/tags` with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`;
+  `DELETE /api/v1/node/{id}`; `GET /api/v1/user`; `POST /api/v1/preauthkey` with `{user (id), reusable, ephemeral,
+  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`.
+- **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
+  code: `hskey-authreq-` plus the code without spaces), `api.py`.
+- **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,
+  remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
+  register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
+- **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
 ## FusionPBX and FreeSWITCH (office phone system)
 
 ### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)

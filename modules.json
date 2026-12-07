@@ -803,6 +803,56 @@
       ]
     },
     {
+      "id": "private-network-devices",
+      "title": "Devices on the Desk",
+      "summary": "The private network's devices for administrators: list, approve a waiting thin-client stick, remove, expire, one-time keys, through Headscale's REST API; every action confirmed and written to the admin inbox (P196).",
+      "readme": "erpnext_drive_integrations/private_network/README.md",
+      "paths": [
+        "erpnext_drive_integrations/private_network/**",
+        "erpnext_drive_integrations/www/private-network.html",
+        "erpnext_drive_integrations/www/private-network.py",
+        "erpnext_drive_integrations/public/private_network/**",
+        "tests/test_private_network.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "headscale"
+      ],
+      "tests": [
+        "tests/test_private_network.py"
+      ],
+      "upstream": [
+        {
+          "name": "Headscale",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/juanfont/headscale"
+        }
+      ]
+    },
+    {
+      "id": "admin-board",
+      "title": "Admin board",
+      "summary": "The administrator's first page, a gear in the Desk menu: open alerts, what reports to the inbox, the private network's device totals and the admin tool links, read only (P196).",
+      "readme": "erpnext_drive_integrations/admin_board/README.md",
+      "paths": [
+        "erpnext_drive_integrations/admin_board/**",
+        "erpnext_drive_integrations/www/admin-board.html",
+        "erpnext_drive_integrations/www/admin-board.py",
+          "docs/guides/admin-board.md",
+        "tests/test_admin_board.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "admin-alerts",
+        "private-network-devices"
+      ],
+      "tests": [
+        "tests/test_admin_board.py"
+      ],
+      "upstream": []
+    },
+    {
       "id": "document-worker",
       "title": "Drive to DMS document worker",
       "summary": "Moves new Drive uploads into Paperless with owner-preserving permissions and generated links; enrollment and link retargeting tools.",

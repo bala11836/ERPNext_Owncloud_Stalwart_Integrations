@@ -48,7 +48,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
-  font size (all sizes in sp, none below 15) and its own sans-serif font (nothing bundled), and **Outdoor mode** in bright light from the
+  font size (all sizes in sp, none below 15; the design's type of 6 December 2026 on every screen: page titles 24,
+  card titles 17, normal text 16, button words 15) and its own sans-serif font (nothing bundled), and **Outdoor mode** in bright light from the
   light sensor (strongest contrast, larger and heavier type), automatic by default and switchable by the person.
   Wallpaper colours are deliberately not used: a status colour must mean the same on every phone. 56 dp touch
   targets, status always as a mark and words, edge to edge with readable system bar icons in every look, no white
@@ -317,7 +318,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (the design's "Cannot finish" and "Send back" are not server actions; its action sheet stays a page, since a sheet
   opens its own window outside FLAG_SECURE); the new task as one grouped card with "Today" and "Tomorrow" chips over
   the day-by-day buttons (no date-picker dialog: a second window with Material's own sizes and colours); the locked
-  unanswered task shows its request ID. Titles 17, headlines 24 ([CockpitType]); 16 dp margin on a phone, 24 from 600
+  unanswered task shows its request ID. Titles 17, headlines 24 (the theme's own); 16 dp margin on a phone, 24 from 600
   dp; from 840 dp the list stays at the left (40%) and the open page is at the right. The words on buttons and fields
   stay ours ("Add", "Back to the list"), as the fingerprint question and the other screens use them. **The delta of 5
   December:** "New task" is a filled 48 dp capsule beside the title; the filter chips are hidden only when they could
@@ -400,7 +401,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Marked so far." with the state beside it, a bar and where it leads), **Tasks Today** (the card's own title with the bar's number; one row per kind:
   overdue, due today, to confirm; counts only, never a task's words, the owner's decision of 5 December 2026; no
   mark that looks like a box to tick; one tap to Tasks) and the other cards. Titles are 17 and headlines 24 on
-  Cockpit and Tasks, as the design has them (the other screens keep 19 and 30 until they are redrawn); a capsule that names
+  every screen, as the design has them; a capsule that names
   where a card leads is 48 dp high. The cards are 12 dp apart (the delta of 5 December), the figures 20 under them. A phone has a 16 dp margin, a tablet 24 dp from 600 dp of width, and from 840 dp two columns: the green card and the person's own day at the left (40%, the owner's split; the design has 45), the crew, the tasks and the figures at the right (60%). Signed in, the
   frame reads the server's Inbox list and the person's own tasks (`mine` alone, never the team's board) once for the
   bar's numbers and hands the same readings to Cockpit, so the vault card and "Tasks Today" always say the bar's

@@ -1243,6 +1243,29 @@ class ScreensTest {
         checkLayout("ring page, real build")
     }
 
+    /**
+     * Look pass S2 (the design's tokens of 6 Dec, MD "follow designer"): on a page outside Cockpit the page title is 24,
+     * a card's title 17, normal text 16, button words 15; Outdoor two more.
+     */
+    private fun theDesignsTypeSizes(palette: Palette) {
+        show(palette)
+        tool(Tool.ALERTS)
+        fun size(node: SemanticsMatcher): Float {
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            reach(compose.onNode(node, useUnmergedTree = true)).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(layouts)
+            return layouts.single().layoutInput.style.fontSize.value
+        }
+        val more = if (palette == Palettes.OUTDOOR) 2f else 0f
+        assertEquals("page title", 24f + more, size(hasText("Alerts") and !hasClickAction()), 0.01f)
+        assertEquals("card title", 17f + more, size(hasText(AlertKind.APPROVALS.title)), 0.01f)
+        assertEquals("normal text", 16f + more, size(hasText("Approvals ring at any time", substring = true)), 0.01f)
+        assertEquals("button words", 15f + more, size(hasText("Test my alerts")), 0.01f)
+    }
+
+    @Test fun theDesignsTypeSizesInTheDay() = theDesignsTypeSizes(Palettes.LIGHT)
+
+    @Test fun theDesignsTypeSizesOutdoors() = theDesignsTypeSizes(Palettes.OUTDOOR)
+
     /** b11: whether the server took this phone for the person's alerts; never the address. */
     @Test
     fun aRealBuildsAlertsScreenSaysThisPhoneIsNotRegisteredYetAndNeverShowsTheAddress() {

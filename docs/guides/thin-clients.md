@@ -117,6 +117,7 @@ probes from the office network; no real PC has started from it yet.*
 | `templates/boot.ipxe.template` | iPXE: kernel, start-up image, `fetch=` of the system image; retries |
 | `qemu_netboot_test.sh` | The virtual office network and QEMU boot test |
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
+| `build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`, `windows/` | An office desktop without a stick: the bundle and the Windows install and uninstall scripts (P195; SOP "Office desktop without a stick") |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc` (+ service) | wayvnc on the private-network address only, as the kiosk user (P194) |
 

@@ -40,6 +40,7 @@ DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 DATA_LABEL = '/dev/disk/by-label/TC_DATA'
 VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
+VAULT_FILE = 'vault.img'   # P195: an office desktop without a stick keeps its vault as a file on its TC_DATA partition
 VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
 VAULT_NAME = 'tcvault'
 TPM_DEVICE = os.environ.get('THINCLIENT_TPM', '/dev/tpmrm0')
@@ -250,17 +251,22 @@ def write_secret(material):
     return keyfile
 
 
-def make_vault(mapper):
-    """A new vault for this PC: sealed to its TPM 2.0, or bound to its hardware fingerprint without one."""
-    tpm = os.path.exists(TPM_DEVICE)
+def target():
+    return vault_target()
+
+
+def make_vault(mapper, use_tpm=True):
+    """A new vault for this PC: sealed to its TPM 2.0, or bound to its hardware fingerprint without one. A TPM that
+    will not take the seal (an office desktop whose TPM Windows owns, P195) falls back to the fingerprint."""
+    tpm = use_tpm and os.path.exists(TPM_DEVICE)
     if tpm:
         log('making the stick vault for this PC and sealing it to its TPM')
         keyfile = write_secret(os.urandom(48))
         steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
-                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, VAULT_PART],
+                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, target()],
                  [CRYPTENROLL, '--unlock-key-file=' + keyfile, '--tpm2-device=auto', '--tpm2-pcrs=' + TPM_PCRS,
-                  '--wipe-slot=password', VAULT_PART],
-                 [CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME]]
+                  '--wipe-slot=password', target()],
+                 [CRYPTSETUP, 'open', '--token-only', target(), VAULT_NAME]]
     else:
         if not data_mounted():
             log('no TPM 2.0 and no data partition for the salt: the vault cannot be bound to this PC')
@@ -272,8 +278,8 @@ def make_vault(mapper):
             handle.write(salt)
         keyfile = write_secret(key)
         steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
-                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, VAULT_PART],
-                 [CRYPTSETUP, 'open', '--key-file', keyfile, VAULT_PART, VAULT_NAME]]
+                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, target()],
+                 [CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]]
     steps.append(['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
     try:
         for step in steps:
@@ -282,6 +288,11 @@ def make_vault(mapper):
                 log('making the vault failed at ' + os.path.basename(step[0]) + ': '
                     + done.stderr.decode(errors='replace')[-200:].replace('\n', ' '))
                 run([CRYPTSETUP, 'close', VAULT_NAME])
+                if tpm and os.path.basename(step[0]) == os.path.basename(CRYPTENROLL):
+                    log('the TPM did not take the seal: binding to the hardware fingerprint instead')
+                    forget(keyfile)
+                    run(['wipefs', '-a', target()])
+                    return make_vault(mapper, use_tpm=False)
                 return 'locked'
     finally:
         forget(keyfile)
@@ -294,7 +305,7 @@ def unlock(mapper):
     """Open the vault with this PC's TPM, or else with its hardware fingerprint. True when it opened."""
     if os.path.exists(mapper):
         return True
-    if os.path.exists(TPM_DEVICE) and run([CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME]).returncode == 0:
+    if os.path.exists(TPM_DEVICE) and run([CRYPTSETUP, 'open', '--token-only', target(), VAULT_NAME]).returncode == 0:
         return True
     try:
         with open(salt_file(), 'rb') as handle:
@@ -304,31 +315,42 @@ def unlock(mapper):
     key, _ = fingerprint_key(salt)
     keyfile = write_secret(key)
     try:
-        return run([CRYPTSETUP, 'open', '--key-file', keyfile, VAULT_PART, VAULT_NAME]).returncode == 0
+        return run([CRYPTSETUP, 'open', '--key-file', keyfile, target(), VAULT_NAME]).returncode == 0
     finally:
         forget(keyfile)
 
 
 def weak_pc():
     """Fewer than two strong IDs: the binding still works, but the PC is flagged for the administrator."""
-    if os.path.exists(TPM_DEVICE):
-        return False
+    if not os.path.exists(salt_file()):
+        return False   # sealed to a TPM: the fingerprint is not used
     return len(fingerprint()[1]) < 2
+
+
+def vault_target():
+    """The stick's vault partition; or, on an office desktop set up without a stick (P195), the vault file the
+    installer put on the TC_DATA partition. '' when there is neither."""
+    if os.path.exists(VAULT_PART):
+        return VAULT_PART
+    path = os.path.join(DATA, VAULT_FILE)
+    if data_mounted() and os.path.isfile(path) and os.path.getsize(path) >= 32 * 1024 * 1024:
+        return path
+    return ''
 
 
 def open_vault():
     """Open the stick's vault for this PC, making it at the first start; another PC gets a new one and then waits for
     an administrator's approval. Returns the status it sets: open, locked or none."""
-    if not os.path.exists(VAULT_PART):
+    if not target():
         return 'none'
     mapper = '/dev/mapper/' + VAULT_NAME
-    if run([CRYPTSETUP, 'isLuks', VAULT_PART]).returncode != 0:
+    if run([CRYPTSETUP, 'isLuks', target()]).returncode != 0:
         if make_vault(mapper) != 'made':
             return 'locked'
     elif not unlock(mapper):
         log('the stick vault does not open in this PC (another PC, a changed Secure Boot state, or repaired hardware): '
             'a new vault is made for this PC, and joining waits for an administrator\'s approval')
-        run(['wipefs', '-a', VAULT_PART])
+        run(['wipefs', '-a', target()])
         try:
             os.remove(salt_file())
         except OSError:

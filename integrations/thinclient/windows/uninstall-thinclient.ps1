@@ -1,0 +1,57 @@
+#Requires -RunAsAdministrator
+<#
+.SYNOPSIS
+  Remove the thin client from a Windows office desktop (P195): the boot entry, the scheduled task, the boot files on
+  the EFI partition, the TC_DATA partition, and C: grows back to its old size. Run in PowerShell as administrator:
+  .\uninstall-thinclient.ps1   (Windows must be started; start it from the menu's "Windows" entry).
+  Afterwards delete the PC's node on the private network's server (headscale nodes delete -i <id>).
+#>
+[CmdletBinding(SupportsShouldProcess = $true)]
+param()
+$ErrorActionPreference = 'Stop'
+$stateDir = Join-Path $env:ProgramData 'ThinClient'
+$state = Join-Path $stateDir 'install.json'
+$taskName = 'ThinClientBootOrder'
+$marker = '# thinclient-desktop'
+function Say($text) { Write-Host "[thin client] $text" }
+
+if (-not (Test-Path $state)) { throw "No thin client set up by install-thinclient.ps1 on this PC ($state is missing)." }
+$s = Get-Content $state -Raw | ConvertFrom-Json
+if (-not $PSCmdlet.ShouldProcess('this PC', 'remove the thin client')) { return }
+
+$bl = Get-BitLockerVolume -MountPoint 'C:' -ErrorAction SilentlyContinue
+if ($bl -and $bl.ProtectionStatus -eq 'On') {
+  Say 'BitLocker is on: suspending it for the next restart only'
+  Suspend-BitLocker -MountPoint 'C:' -RebootCount 1 | Out-Null
+}
+
+Say 'Removing the boot entry and the scheduled task'
+& bcdedit /delete $s.entry | Out-Null
+& bcdedit /set '{fwbootmgr}' displayorder '{bootmgr}' /addfirst | Out-Null
+Unregister-ScheduledTask -TaskName $taskName -Confirm:$false -ErrorAction SilentlyContinue
+
+Say 'Removing the boot files from the EFI partition'
+$letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1)
+& mountvol "$($letter):" /S
+try {
+  $e = "$($letter):"
+  if (Test-Path "$e\EFI\thinclient") { Remove-Item -Recurse -Force "$e\EFI\thinclient" }
+  if ((Test-Path "$e\EFI\debian\grub.cfg") -and ((Get-Content "$e\EFI\debian\grub.cfg" -TotalCount 1) -like "$marker*")) {
+    Remove-Item -Force "$e\EFI\debian\grub.cfg"
+    if (-not (Get-ChildItem "$e\EFI\debian" -Force)) { Remove-Item -Force "$e\EFI\debian" }
+  }
+} finally {
+  & mountvol "$($letter):" /D
+}
+
+Say 'Removing the TC_DATA partition and growing C: back'
+$part = Get-Partition -DiskNumber $s.disk | Where-Object { $_.Offset -eq [int64]$s.partition_offset }
+if ($part) {
+  $label = (Get-Volume -Partition $part -ErrorAction SilentlyContinue).FileSystemLabel
+  if ($label -and $label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not removed." }
+  Remove-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -Confirm:$false
+}
+$max = (Get-PartitionSupportedSize -DriveLetter C).SizeMax
+Resize-Partition -DriveLetter C -Size $max
+Remove-Item -Force $state
+Say 'Done. The PC starts Windows as before. Delete its node on the private network server.'

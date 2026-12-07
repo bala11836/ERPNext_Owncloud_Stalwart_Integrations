@@ -4,6 +4,30 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The thin client on an office desktop without a stick: one partition taken from C: (P195)
+
+- **Owner (7 December 2026):** "give me uefi stub and a script and instructions to set it up on office desktops, i
+  want to do it right away".
+- **Decision:**
+  - A PowerShell script, run as administrator on the Windows desktop, takes 2 GB from the end of C: for one FAT32
+    partition `TC_DATA`, which holds the system and the node's vault file. It puts Debian's Microsoft-signed shim and
+    signed grub on the EFI partition, adds a firmware boot entry first, and offers Windows in the menu.
+  - A clean uninstall script removes it all.
+  - No key goes on a desktop: its first join is approved by an administrator with the code it shows.
+- **Why one partition:**
+  - The system file (about 470 MB) does not fit the EFI partition.
+  - A folder on C: cannot be read when C: is BitLocker-encrypted.
+  - Windows cannot name GPT partitions, so the vault is a file on `TC_DATA`, not a partition.
+  - When the TPM will not take a seal (Windows may own it), the vault binds to the hardware fingerprint.
+- **Risks handled:**
+  - BitLocker is suspended for one restart.
+  - Secure Boot stays on: the signed shim.
+  - A scheduled task restores the boot order after a Windows update.
+- **Where:** `integrations/thinclient/build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`,
+  `windows/`; the vault-file fallback in `thinclient-tailnet`; SOP "Office desktop without a stick". Tests:
+  `tests/test_thinclient_desktop.py`. **Not tried on a real desktop or in a virtual PC yet** (owner: "skip the test
+  image"). AI-assisted by Claude Code.
+
 ### A stick's node state is sealed to its PC; a moved or expired stick is released by an administrator (P194)
 
 - **Owner (7 December 2026):** "because the stick isn't encrypted = why not do it now?"; then: a stick moved to

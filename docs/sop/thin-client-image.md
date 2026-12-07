@@ -105,6 +105,56 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
     state on a PC with a TPM): the vault no longer opens, so the PC shows the approval page and code as in step 8.
     Approve it once the repair is confirmed; the stick binds to the repaired PC.
 
+### Office desktop without a stick (P195)
+
+The owner, 7 December 2026: set the thin client up on the office's Windows desktops themselves, so no stick is
+needed. The desktop keeps Windows; a menu at start offers "Thin client" (starts after a few seconds) and "Windows".
+
+**Why this way:** the system file (about 470 MB) does not fit the EFI partition (100 to 260 MB). A folder on C: was
+the other choice, but C: is usually BitLocker-encrypted and nothing outside Windows can read it. So the installer
+takes 2 GB from the end of C: for **one FAT32 partition, label `TC_DATA`**. It holds the kernel, start-up image,
+system image and the node's vault file, and has no drive letter. Only the small signed boot files go on the EFI
+partition. One partition is also the simplest to remove.
+
+**Build the bundle** (operator, on the build host): build the image as in step 1 with the office profile, then
+`sudo integrations/thinclient/desktop_in_container.sh --out OUT --version VERSION` (optional `--menu-seconds N`,
+default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to a USB stick or a share. It holds
+**no key**: each desktop's first join is approved by an administrator.
+
+**On each desktop** (owner or IT, signed in to Windows as an administrator):
+1. Back up anything important. Have the PC's **BitLocker recovery key** at hand (the Microsoft account, or IT's
+   record). Note whether **Secure Boot** is on.
+2. Copy the bundle folder to the PC (or open it from the USB stick).
+3. Start **PowerShell as administrator**, go to the folder, and run
+   `Set-ExecutionPolicy -Scope Process Bypass`, then `.\install-thinclient.ps1`. It checks first (UEFI, the bundle's
+   checksums, room on C:, no other Linux on the PC) and changes nothing if a check fails. Then it:
+   - suspends BitLocker for the next restart only;
+   - shrinks C: and makes `TC_DATA`;
+   - copies the boot files;
+   - adds the "Thin client" boot entry first;
+   - registers a task that puts the entry first again after a Windows update.
+4. Restart. The menu shows; the thin client starts after a few seconds. The first time, the screen shows **"This stick
+   needs an administrator's approval" and a code**.
+5. The administrator approves it on the private network's server: `approve-thinclient.sh 'CODE'`, with
+   `HEADSCALE_CONTAINER` set to the server's Headscale container. The Desk opens. Later restarts need nothing.
+6. Record the PC, its node name and the date with the device record.
+
+**Risks, and what to do:**
+- **BitLocker** may ask for the recovery key after the boot change. The script suspends it for one restart
+  (the same as `manage-bde -protectors -disable C: -RebootCount 1`), but some PCs still ask: type the key.
+  Starting Windows from the menu's "Windows" entry can also ask on PCs whose BitLocker is not bound to Secure Boot
+  (PCR 7). If it asks every time, start Windows from the PC's own boot menu (F12, F11 or Esc at power-on) instead.
+- **Secure Boot:** the boot files are Debian's shim, signed by Microsoft's third-party UEFI CA. Some PCs ship with
+  that CA turned off, and the PC then goes straight to Windows. In the firmware setup, allow "Microsoft 3rd-party UEFI
+  CA" (or "Allow Microsoft UEFI CA"). Never turn Secure Boot off for this.
+- **A Windows update can rewrite the boot order** so the PC starts Windows. The task `ThinClientBootOrder` puts the
+  thin client first again at the next Windows start; the restart after that is the thin client.
+- **No room to shrink C:** the script stops before any change. Free space or run Disk Cleanup, then try again.
+
+**Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
+the entry, the task, the boot files and `TC_DATA`, and gives the space back to C:. Then delete the PC's node on the
+private network's server.
+
 ### Roll back
 
 Switch the link back to the previous version (step 3.2 with the old version) and restart the PCs. Record it.

@@ -194,7 +194,11 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   its hardware fingerprint instead: SHA-256 over its labelled, stable IDs in a fixed order (DMI product UUID, board
   serial, CPU identifier, the first internal disk's serial, the first wired card's permanent address; never RAM),
   placeholder values left out, and a key derived with HKDF-SHA256 from it and a random salt kept on the data partition
-  (`vault-salt`, not secret). A PC with fewer than two strong IDs still binds and is flagged `-weak` in its node name. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
+  (`vault-salt`, not secret). A PC with fewer than two strong IDs still binds and is flagged `-weak` in its node name.
+- **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
+  system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
+  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
+  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
   retired or lost (the admin desk, P196, or by hand). Without a data partition (network boot) the state is in memory
   and the PC does not join without a key: key delivery for network boot is not built yet.

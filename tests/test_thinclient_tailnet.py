@@ -246,6 +246,19 @@ class Vault(unittest.TestCase):
         self.assertEqual(len((self.data / 'vault-salt').read_bytes()), 32, 'the random salt is kept on the stick')
         self.assertFalse((self.run / '.vault-key').exists(), 'the derived key never stays on disk')
 
+    def test_a_tpm_that_refuses_the_seal_falls_back_to_the_fingerprint(self):
+        # P195: on an office desktop Windows may own the TPM
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(list(args))
+            code = 1 if args[0].endswith('systemd-cryptenroll') or args[1:2] == ['isLuks'] else 0
+            return mock.Mock(returncode=code, stdout=b'', stderr=b'refused')
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run),                 mock.patch.object(self.mod, 'data_mounted', return_value=True),                 mock.patch.object(self.mod, 'fingerprint', return_value=(b'x' * 32, ['cpu', 'nic_mac'])):
+            self.assertEqual(self.mod.open_vault(), 'open')
+        self.assertTrue(any(c[1:3] == ['open', '--key-file'] for c in calls), 'opened with the fingerprint key')
+        self.assertTrue((self.data / 'vault-salt').exists())
+
     def test_another_pc_without_a_tpm_gets_a_new_vault(self):
         self.tpm.unlink()
         (self.data / 'vault-salt').write_bytes(b's' * 32)
@@ -360,8 +373,8 @@ class Fingerprint(unittest.TestCase):
         self.assertNotIn('STICK', str(self.mod.disk_serial()), 'the stick is never the PC disk')
 
     def test_fewer_than_two_strong_ids_is_a_weak_pc(self):
+        (self.root / 'data' / 'vault-salt').write_bytes(b's' * 32)
         with mock.patch.object(self.mod, 'fingerprint', return_value=(b'z' * 32, ['cpu'])):
-            self.mod.TPM_DEVICE = str(self.root / 'no-tpm')
             self.assertTrue(self.mod.weak_pc())
         with mock.patch.object(self.mod, 'fingerprint', return_value=(b'z' * 32, ['cpu', 'nic_mac'])):
             self.assertFalse(self.mod.weak_pc())

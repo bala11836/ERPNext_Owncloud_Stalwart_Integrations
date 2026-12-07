@@ -838,6 +838,15 @@ function LoginPageContent() {
   const autoSsoTriggered = useRef(false);
   // Read once per mount: a ref survives the effect re-runs, the flag does not.
   const signedOutOnPurpose = useRef<boolean | null>(null);
+  // Ours (P180): the Desk loads Mail hidden for its unread number. A page that loads hidden (0 wide) starts no
+  // sign-in, and is not woken by being shown: the Desk reloads a signed-out Mail frame when it is opened, and that
+  // page starts the sign-in. Waking this one as well made two attempts at once; the loop guard (#1819) then refused
+  // the reloaded page and left Mail on this page.
+  const [frameShown, setFrameShown] = useState(false);
+  useEffect(() => {
+    const inDesk = (() => { try { return window.self !== window.top; } catch { return true; } })();
+    setFrameShown(!inDesk || window.innerWidth > 0);
+  }, []);
 
   const startServerSideSso = useCallback(async () => {
     // The device's OS policy, as for a password: nothing starts towards a refused server.
@@ -930,13 +939,16 @@ function LoginPageContent() {
     // unreachable. Let them choose and press the button instead (issue #799).
     if (jmapServers.length > 1) return;
 
+    // Ours (P180): wait until the Desk shows this frame, before the attempt is noted.
+    if (!frameShown) return;
+
     // Guard against redirect loops: a round trip that comes back here soon
     // after the last one failed, so stay on the page (#1819).
     if (!claimAutoSsoAttempt()) return;
 
     autoSsoTriggered.current = true;
     startServerSideSso();
-  }, [autoSsoEnabled, oauthOnly, oauthDiscoveryDone, oauthMetadata, passwordFallbackMode, ssoError, isAddAccountMode, isAuthenticated, jmapServers.length, startServerSideSso]);
+  }, [autoSsoEnabled, oauthOnly, oauthDiscoveryDone, oauthMetadata, passwordFallbackMode, ssoError, isAddAccountMode, isAuthenticated, jmapServers.length, startServerSideSso, frameShown]);
 
   // Lite on Stalwart: a link that names the account (?login_hint=) and an
   // account that signs in at an outside provider start that sign-in once,
@@ -953,6 +965,7 @@ function LoginPageContent() {
     // Ours (P139): the same rule as the server-side sign-in above, inside the Desk only.
     const inDeskLite = (() => { try { return window.self !== window.top; } catch { return true; } })();
     if (signedOutOnPurpose.current && !inDeskLite) return;
+    if (!frameShown) return;
     liteHintSsoTriggered.current = true;
     if (!claimAutoSsoAttempt()) return;
     void startLiteOAuthRef.current(probeTarget);

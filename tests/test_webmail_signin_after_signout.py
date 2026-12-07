@@ -28,5 +28,23 @@ class SignInAfterSignOut(unittest.TestCase):
     def test_the_lite_sign_in_follows_the_same_desk_rule(self):
         self.assertIn("if (signedOutOnPurpose.current && !inDeskLite) return;", LOGIN)
 
+
+class HiddenInTheDesk(unittest.TestCase):
+    """P180: the Desk loads Mail hidden for its unread number; a hidden page starts no sign-in."""
+
+    def test_a_hidden_frame_is_recognised_and_watched(self):
+        self.assertIn("setFrameShown(!inDesk || window.innerWidth > 0);", LOGIN)
+        # Looked at once, at load: being shown later does not start a second sign-in beside the Desk's reload.
+        self.assertNotIn("window.addEventListener('resize'", LOGIN.split('const [frameShown')[1][:600])
+        self.assertNotIn('setInterval', LOGIN.split('const [frameShown')[1][:600])
+
+    def test_neither_automatic_path_notes_an_attempt_while_hidden(self):
+        parts = LOGIN.split('if (!claimAutoSsoAttempt()) return;')
+        self.assertEqual(len(parts), 3)
+        for before in parts[:2]:
+            self.assertIn('if (!frameShown) return;', before[-700:])
+        self.assertIn('startServerSideSso, frameShown]);', LOGIN)
+
+
 if __name__ == '__main__':
     unittest.main()

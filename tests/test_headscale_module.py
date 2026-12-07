@@ -116,10 +116,48 @@ class RenderTest(unittest.TestCase):
         with self.assertRaises(render.ProfileError):
             render.render(dict(PROFILE, oidc=dict(PROFILE["oidc"], client_secret="x")), tempfile.mkdtemp())
 
-    def test_render_writes_three_files(self):
+    def test_render_writes_the_files_and_the_commit_record(self):
         out = Path(tempfile.mkdtemp())
-        render.render(PROFILE, out)
-        self.assertEqual(sorted(p.name for p in out.iterdir()), ["cloud-headscale.yaml", "config.yaml", "policy.hujson"])
+        render.render(PROFILE, out, commit="a" * 40)
+        self.assertEqual(sorted(p.name for p in out.iterdir()),
+                         ["cloud-headscale.yaml", "config.yaml", "policy.hujson", "rendered-from.json"])
+        # P201: the drift check reads the commit the files came from (deployment/drift-check.example.json).
+        self.assertEqual(json.loads((out / "rendered-from.json").read_text()), {"stack": "headscale", "commit": "a" * 40})
+
+    def test_commit_must_be_a_full_commit(self):
+        for bad in ("abc1234", "main", "A" * 40):
+            with self.assertRaises(render.ProfileError, msg=bad):
+                render.render(PROFILE, tempfile.mkdtemp(), commit=bad)
+
+    def test_rendering_outside_a_checkout_is_refused(self):
+        with self.assertRaises(render.ProfileError):
+            render.repository_commit(tempfile.mkdtemp())
+
+
+class DriftAndBackupTest(unittest.TestCase):
+    """P201: the stack is in the drift check, its volume in the nightly backup and its database in the restore drill."""
+
+    ROOT = MODULE.parents[1]
+
+    def test_the_promotion_map_names_the_headscale_stack(self):
+        rules = json.loads((self.ROOT / "deployment/promotion-map.json").read_text(encoding="utf-8"))
+        rules = rules["rules"] if isinstance(rules, dict) else rules
+        rule = [r for r in rules if "integrations/headscale/**" in r["paths"]][0]
+        self.assertEqual(rule["stacks"], ["headscale"])
+
+    def test_the_drift_example_reads_the_commit_record(self):
+        config = json.loads((self.ROOT / "deployment/drift-check.example.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["stacks"]["headscale"]["commit_from"],
+                         {"profile": "/opt/headscale/rendered-from.json", "key": "commit"})
+
+    def test_the_backup_example_stops_and_copies_the_volume_and_the_drill_checks_the_database(self):
+        backup = json.loads((self.ROOT / "integrations/backup/backup-production.example.json").read_text(encoding="utf-8"))
+        group = [g for g in backup["stop_and_copy"] if g["name"] == "headscale"][0]
+        self.assertEqual(group["containers"], ["headscale-prod-headscale-1"])
+        self.assertIn("/var/lib/docker/volumes/headscale-prod_headscale-data/_data", group["paths"])
+        self.assertIn("/opt/headscale", backup["paths"])
+        drill = json.loads((self.ROOT / "integrations/backup/restore-drill.example.json").read_text(encoding="utf-8"))
+        self.assertTrue(drill["sqlite_files"]["headscale"].endswith("headscale-prod_headscale-data/_data/db.sqlite"))
 
 
 if __name__ == "__main__":

@@ -62,6 +62,13 @@ The profile never holds a credential: `render.py` refuses keys named like one. T
 root-only file copied into the data volume as `/var/lib/headscale/oidc-client-secret`. `group:admins` gets the
 profile's names; the repository's `policy.hujson` names nobody, and lets `group:admins` reach every node.
 
+## Backup, probe and drift check (P201)
+
+`render.py` writes `rendered-from.json` with the repository commit next to the rendered files; the drift check reads
+it. Only a clean, committed checkout is rendered. The data volume is in the nightly backup (stop-and-copy) and its
+database in the restore drill; the server's health address is in the outside probe. Recovery:
+`docs/sop/private-network-server-recovery.md`.
+
 ## Safety notes
 
 - The trial is a separate network. The test VM does not join it. The company's existing private network is not changed.

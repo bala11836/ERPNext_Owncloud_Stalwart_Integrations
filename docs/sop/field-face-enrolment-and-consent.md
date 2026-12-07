@@ -46,12 +46,13 @@ wrong person makes attendance records wrong and breaks the worker's trust and th
   approves and never does the work** (owner, for every department and module, 1 December 2026): registers, marks,
   moves and removes nothing.
 - **Admin:** sets up the sites and the settings; the owner decides the numbers. Approves nothing in attendance.
-- Why, and who asks for a re-registration: [who does what](field-roles.md) (from main, P159).
+- Why, and who asks for a re-registration: [who does what](field-roles.md).
 
 ## When
 
 - A new field worker joins, or a whole team is registered at once (bulk onboarding).
 - A worker's face keeps failing at attendance and re-registration opens (step 9).
+- The face model changes (the system reports workers who need to register again; step 9).
 - The employee is set to Left (step 10).
 
 ## Face attendance is part of the employment

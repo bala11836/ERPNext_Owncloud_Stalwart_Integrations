@@ -1829,7 +1829,7 @@ written with P48 and P166.
   hours, voicemail) without our building one; Asterisk would mean writing that ourselves. **Accepted risk on
   record:** FusionPBX depends mostly on one maintainer; FreeSWITCH, which carries the calls, does not, and the
   alternative stays on record.
-- **Where:** `integrations/pbx/`, `tools/pbx_seed.py`, `tests/test_pbx.py`, register PBX-1 and PBX-2,
+- **Where:** SOP `docs/sop/office-phone-system.md`; `integrations/pbx/`, `tools/pbx_seed.py`, `tests/test_pbx.py`, register PBX-1 and PBX-2,
   `docs/open-source.json`.
 
 ## 2026-12-01

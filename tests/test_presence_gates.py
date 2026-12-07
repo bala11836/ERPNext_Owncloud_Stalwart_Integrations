@@ -835,6 +835,13 @@ class WhereItIsChecked(unittest.TestCase):
         ('notifications/api.py', 'approval_decide')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
 
+    # Calls named like a decision that decide no one's request: no presence rule applies, and the reason is written here.
+    NOT_A_PERSONS_REQUEST = {
+        # An administrator admits a thin-client stick to the private network (P196). No leave, pay or work is decided; the
+        # Devices page checks the administrator role and the private network on every call and logs who did it.
+        ('private_network/api.py', 'approve'),
+    }
+
     def test_no_whitelisted_decision_is_left_out(self):
         # A call named like a decision is either guarded itself or one of the delegates above: a new one fails here.
         import ast
@@ -853,7 +860,8 @@ class WhereItIsChecked(unittest.TestCase):
                         and any('whitelist' in ast.unparse(d) for d in node.decorator_list)):
                     continue
                 guarded = 'presence.guard(' in (ast.get_source_segment(text, node) or '')
-                self.assertTrue(guarded or (module, node.name) in self.DELEGATES, f'{module}:{node.name}')
+                self.assertTrue(guarded or (module, node.name) in self.DELEGATES | self.NOT_A_PERSONS_REQUEST,
+                                f'{module}:{node.name}')
 
     def test_every_decision_calls_the_guard_first(self):
         import ast

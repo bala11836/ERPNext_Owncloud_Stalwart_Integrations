@@ -428,11 +428,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(decide.index('enrolling -> Welcome.MakeAppKey'), decide.index('hasKey -> signIn'))
         self.assertLess(decide.index('hasKey -> signIn'), decide.index('form -> Welcome.SignUp'))
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertIn('if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words) else it', main)
+        self.assertIn('if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words, desk.rekeyForm) else it', main)
         # Every button of a Welcome screen needs its action: none has a default.
         screen = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
         actions = screen.split('class WelcomeActions(')[1].split(')\n')[0]
-        self.assertEqual(actions.count('() -> Unit,'), 11)
+        self.assertEqual(actions.count('() -> Unit,'), 13)
         self.assertNotIn('= {', actions)
 
     def test_the_sign_up_runs_in_the_apps_own_session_and_keeps_no_invitation(self):
@@ -1479,6 +1479,31 @@ class MobileNativeTests(unittest.TestCase):
             source = (app / name).read_text(encoding='utf-8')
             self.assertIn(line, source, name)
             self.assertNotIn('typography.titleLarge', source, name)
+
+
+    def test_the_rekey_keeps_its_photos_and_nonce_in_memory_only(self):
+        # P172 (b37): the re-key's cue (its nonce) and both photos are never written, logged or shown; the camera's
+        # pair mode is off by default, so the check-in's camera is as before; the re-key's camera is a secure dialog.
+        signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(signup, r'(?i)put\w+\([^\n]*(nonce|photo|cue|shot)')
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        for text in (signup, camera):
+            self.assertNotRegex(text, r'MediaStore|FileOutputStream|openFileOutput|\bLog\.|println')
+        self.assertIn('fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false,', camera)
+        pair = camera.split('fun PairCamera(')[1].split('\n}\n')[0]
+        self.assertIn('securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn', pair)
+        self.assertIn('FaceCamera(selfie = true, cue = cue, pair = true, onPair = onPair)', pair)
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Signup.kt').read_text(encoding='utf-8')
+        self.assertIn('override fun toString(): String = "RekeyCue(${cue.server})"', rules)
+        # Every wipe drops them at once.
+        wiped = signup.split('private fun wiped()')[1].split('\n    }\n')[0]
+        self.assertIn('shot = null', wiped)
+        self.assertIn('drop()', wiped)
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }', main)
+        # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
+        self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
+        self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
 
 
 if __name__ == '__main__':

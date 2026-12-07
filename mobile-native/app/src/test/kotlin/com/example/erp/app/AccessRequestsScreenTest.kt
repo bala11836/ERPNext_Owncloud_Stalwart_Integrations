@@ -1,8 +1,14 @@
 package com.example.erp.app
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -24,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Access
 import com.example.erp.core.Palette
@@ -144,9 +151,28 @@ class AccessRequestsScreenTest {
     @Before
     fun forget() = InboxIds.clear()
 
+    /** Set: the fingerprint is not recognised. */
+    @Volatile
+    private var fingerprintFails = false
+
+    /** The window's width the screen sees, in dp; null: the real window's. */
+    private var windowDp by mutableStateOf<Int?>(null)
+    private var view: android.view.View? = null
+
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
         ErpTheme(palette) {
-            AccessRequestsScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {})
+            view = LocalView.current
+            val base = LocalWindowInfo.current
+            val density = LocalDensity.current
+            val window = remember(base, density) {
+                object : WindowInfo by base {
+                    override val containerSize: IntSize
+                        get() = windowDp?.let { IntSize(with(density) { it.dp.roundToPx() }, base.containerSize.height) } ?: base.containerSize
+                }
+            }
+            CompositionLocalProvider(LocalWindowInfo provides window) {
+                AccessRequestsScreen(server, { what, done -> signed += what; if (fingerprintFails) done(false, "Not recognised.") else done(true, null) }, onLeave = {})
+            }
         }
     }
 
@@ -409,6 +435,8 @@ class AccessRequestsScreenTest {
     fun theRefusalSheetKeepsScreenshotsOff() {
         show()
         tap("Worker A")
+        // The page's window not secure: a sheet that only inherited it would not be either (review of 2332a226).
+        compose.runOnUiThread { (view!!.context as android.app.Activity).window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
         tap("Refuse")
         shown("Refuse this request")
         val sheet = ShadowDialog.getLatestDialog()
@@ -477,5 +505,39 @@ class AccessRequestsScreenTest {
             assertEquals(0, compose.onAllNodesWithText(Group.ADMIN.title).fetchSemanticsNodes().size)
             absent(COMPUTER_NOTE)
         }
+    }
+
+    /** Review of 2332a226: a resize (rotation, split screen) while a decision is on its way keeps the page, and its answer is shown. */
+    @Test
+    fun aResizeDuringASend_keepsThePageAndShowsItsAnswer() {
+        val held = CountDownLatch(1)
+        hold = held
+        windowDp = 1100
+        show()
+        tap("Worker A")
+        tap("Approve with fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown("Sending. Wait for the answer.")
+        windowDp = 400
+        compose.waitForIdle()
+        absent("A request you open is shown here.")
+        held.countDown()
+        shown("Approved. The person's phone makes its key the next time the app is open.")
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun typingAReason_keepsAFailedFingerprintsMessage() {
+        fingerprintFails = true
+        show()
+        tap("Worker A")
+        tap("Refuse")
+        compose.onNode(hasSetTextAction()).performTextInput("Not our employee")
+        tap("Refuse with fingerprint")
+        shown("Not recognised.")
+        compose.onNode(hasSetTextAction()).performTextInput(" at all")
+        compose.waitForIdle()
+        shown("Not recognised.")
+        assertTrue(sent.isEmpty())
     }
 }

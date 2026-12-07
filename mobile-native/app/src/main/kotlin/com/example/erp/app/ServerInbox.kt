@@ -57,7 +57,7 @@ import kotlinx.coroutines.withContext
  * what waits and for one entry (GET), [writer] for a decision, through the one [Saver] with its trace. Every function
  * blocks: call it off the main thread. Nothing it reads is kept beyond the screen that shows it.
  */
-class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, user: () -> String? = { null }) {
+class ServerInbox(private val reader: Transport, writer: Transport, tracer: Tracer, user: () -> String?) {
     /** The phone sign-up's requests (P82): their own page, not the web; [user] the signed-in user, for SC17. */
     val signups = ServerSignups(reader, writer, tracer, user)
     private val codes = RefusalCodes(writer)

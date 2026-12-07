@@ -4,6 +4,23 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A page's Python file is named with underscores: the Admin board and the Devices page did not load their code (P196)
+
+- **Found (7 December 2026, on the test site):** the owner opened the Admin board and got a 500, "'counts' is undefined". Frappe
+  looks for a page's Python file under the page's name with hyphens turned into underscores (`admin-board.html` needs
+  `admin_board.py`). Ours were named `admin-board.py` and `private-network.py`, so Frappe never loaded them and rendered
+  the pages with no context. Unit tests on a fake site could not see it. The Devices page had the same fault.
+- **Decision (owner's report, "admin page is not working"):** the two files are renamed (`www/admin_board.py`,
+  `www/private_network.py`; the HTML files and the addresses `/admin-board` and `/private-network` stay as they are), and a test
+  fails when a page's Python file has a hyphen. Also: the gear of the Admin board is drawn as a plain outline, like the
+  other icons in the top bar, instead of a grey tile (owner: "i was expecting the icon similar to the one showing on right
+  side").
+- **Where:** `erpnext_drive_integrations/www/admin_board.py`, `www/private_network.py`, `public/app-logos/admin.svg`,
+  `modules.json`, the two module READMEs; guides `docs/guides/admin-board.md` and `docs/guides/private-network.md`; test `tests/test_admin_board.py` (two new tests).
+- **Not decided:** `www/link-help.py` is older and has the same hyphen, so its title and no-cache setting are not applied; it
+  is listed in the test as a known case. Whether to rename it is for the owner.
+- **Not checked:** advisories (no new dependency or software); the pages on the test site after this change.
+
 ### The thin client on a Linux office PC: the same bundle, a partition only in free space (P195)
 
 - **Owner (7 December 2026):** "in the uefi boot, pl add instructions for linux systems too".
@@ -42,7 +59,7 @@ discussion that led to a decision is not repeated here.
   already collects the checks, so the board builds on it and measures nothing itself: a backup job, the drift check or
   a monitoring check appears once it reports there. Changes stay on the page that owns them, with the strong sign-in
   that page already applies (Devices, an HR approval's presence rule).
-- **Where:** `erpnext_drive_integrations/admin_board/`, `www/admin-board.{py,html}`, `public/app-logos/admin.svg`, the
+- **Where:** `erpnext_drive_integrations/admin_board/`, `www/admin_board.py`, `www/admin-board.html`, `public/app-logos/admin.svg`, the
   entry in `www/place_holder.py`; guide `docs/guides/admin-board.md`; test `tests/test_admin_board.py`.
 - **Not decided:** rows for backups and the drift report that do not yet report to the inbox (each is wired to the
   inbox first); a board for people without the admin role.

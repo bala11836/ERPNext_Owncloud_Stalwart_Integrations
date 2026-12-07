@@ -12,6 +12,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
@@ -311,7 +312,13 @@ class MainActivity : FragmentActivity() {
             // A link opened the app: the return from the sign-in in the browser, or something posing as it. The
             // rules decide whether it is believed; nothing in it is used before that.
             // An invitation link (P82, L9) goes to the sign-up only; everything else is a sign-in's return or nothing.
-            intent.dataString?.let { link -> if (!desk.link(link, keys)) work { account.returned(link) } }
+            // A chat sign-in's return goes to chat only, never to the ERP sign-in (sir, C2).
+            intent.dataString?.let { link ->
+                when {
+                    ChatAttempt.isChatReturn(link) -> ChatAttempt.returned(link, SystemClock.elapsedRealtime())
+                    !desk.link(link, keys) -> work { account.returned(link) }
+                }
+            }
             return
         }
         // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.

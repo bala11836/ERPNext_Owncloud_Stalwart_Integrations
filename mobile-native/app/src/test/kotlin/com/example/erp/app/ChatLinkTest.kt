@@ -5,8 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.example.erp.core.ChatGate
+import com.example.erp.core.ChatReturned
 import com.example.erp.core.ChatSession
 import com.example.erp.core.ChatSignInConfig
+import com.example.erp.core.ChatSignInFailure
 import com.example.erp.core.ChatThread
 import com.example.erp.core.ChatTrust
 import com.example.erp.core.Message
@@ -283,6 +285,28 @@ class ChatLinkTest {
         told.clear()
         chat.beforeSignOut()()
         assertTrue(told.isEmpty())
+    }
+
+    /** Sir, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */
+    @Test
+    fun c13TheChatReturnIsBelievedOnlyForThisPhonesOwnAttempt() {
+        val good = config.returnLink + "?code=code-1&state=state-1"
+        assertTrue(ChatAttempt.isChatReturn(good, config))
+        assertFalse("the ERP's return is not chat's", ChatAttempt.isChatReturn("https://$appHost/signed-in?code=c&state=s", config))
+        assertFalse(ChatAttempt.isChatReturn("com.example.erp:/chat-signed-in?code=c&state=s", config))
+        assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(good, 2_000, config))
+        val address = "https://$signInHost/authorize?response_type=code&client_id=chat-app-client&redirect_uri=" +
+            java.net.URLEncoder.encode(config.returnLink, "UTF-8") + "&state=state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+        assertEquals(address, ChatAttempt.begin(address, 1_000, config))
+        assertEquals("a wrong link leaves the attempt", ChatReturned.Refused(ChatSignInFailure.WRONG_LINK), ChatAttempt.returned(config.returnLink + "?code=c&state=state-2", 1_500, config))
+        assertEquals(ChatReturned.Use(good), ChatAttempt.returned(good, 2_000, config))
+        assertEquals("used once", ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(good, 2_100, config))
+        assertNull("an address the rules do not believe is not opened", ChatAttempt.begin(address.replace("S256", "plain"), 3_000, config))
+        assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(good, 3_100, config))
+        // A wipe ends an attempt in progress.
+        ChatAttempt.begin(address, 4_000, config)
+        ChatStore.forget(app)
+        assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(good, 4_100, config))
     }
 
     @Test

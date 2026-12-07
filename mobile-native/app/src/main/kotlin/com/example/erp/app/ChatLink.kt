@@ -5,8 +5,10 @@ import android.os.Build
 import com.example.erp.core.ChatConnect
 import com.example.erp.core.ChatFacts
 import com.example.erp.core.ChatGate
+import com.example.erp.core.ChatReturned
 import com.example.erp.core.ChatSession
 import com.example.erp.core.ChatSignInConfig
+import com.example.erp.core.ChatSignInFailure
 import com.example.erp.core.ChatTrust
 import com.example.erp.core.SignIn
 import com.example.erp.core.Space
@@ -77,9 +79,52 @@ object ChatStore {
     @Synchronized
     fun forget(context: Context) {
         close()
+        ChatAttempt.forget()
         dir(context).deleteRecursively()
         Safe(context).remove(SESSION)
         Safe(context).remove(STORE_KEY)
+    }
+}
+
+/**
+ * The chat sign-in this phone started (C12-C15), in memory only: a stopped app has none, so a return then is refused.
+ * The library makes the address with its own PKCE verifier and keeps the verifier; this holds the address's state and
+ * when it began, so only the return of this phone's own attempt reaches the library (`loginWithOauthCallback`).
+ */
+object ChatAttempt {
+    /** Sir, C2: the chat client's return, `https://<ERP host>/chat-signed-in`; the chat sign-in service's values come with phase 1. */
+    val CONFIG get() = ChatSignInConfig("", "", "https://" + BuildConfig.APP_LINK_HOST + BuildConfig.CHAT_LINK_PATH)
+
+    private var state: String? = null
+    private var startedAt = 0L
+
+    /** A link on the chat return's own host and path: chat's to judge, never the ERP sign-in's. */
+    fun isChatReturn(link: String, config: ChatSignInConfig = CONFIG): Boolean = try {
+        val (uri, ours) = java.net.URI(link) to java.net.URI(config.returnLink)
+        uri.scheme == "https" && uri.rawAuthority == ours.rawAuthority && uri.rawPath == ours.rawPath
+    } catch (e: java.net.URISyntaxException) {
+        false
+    }
+
+    /** C12: the library's address, believed or not; a new attempt makes an older one worthless. Null: not opened. */
+    @Synchronized
+    fun begin(address: String, now: Long, config: ChatSignInConfig = CONFIG): String? {
+        state = ChatConnect.checkAddress(config, address)
+        startedAt = now
+        return address.takeIf { state != null }
+    }
+
+    /**
+     * C13-C15: a return. Used once: any answer but a wrong link ends the attempt, so a second copy finds none (as the
+     * ERP's S3, S4: a wrong link cannot cancel the attempt).
+     */
+    @Synchronized
+    fun returned(link: String, now: Long, config: ChatSignInConfig = CONFIG): ChatReturned =
+        ChatConnect.checkReturn(config, state, startedAt, now, link).also { if (it != ChatReturned.Refused(ChatSignInFailure.WRONG_LINK)) state = null }
+
+    @Synchronized
+    internal fun forget() {
+        state = null
     }
 }
 

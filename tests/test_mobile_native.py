@@ -32,6 +32,19 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('<data android:path="${appLinkPath}" />', manifest)
         self.assertNotIn('/app/signed-in', manifest)
+        # Sir, C2 (6 Dec): the chat client returns to /chat-signed-in on the same host, a verified App Link, and no
+        # private scheme in any build (every <data android:scheme> is https).
+        self.assertIn('providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")', build)
+        self.assertIn('manifestPlaceholders["chatLinkPath"] = chatLinkPath', build)
+        chat = manifest.split('<data android:path="${chatLinkPath}" />')[0].rsplit('<intent-filter', 1)[1]
+        self.assertIn('android:autoVerify="true"', chat)
+        self.assertIn('<data android:scheme="https" />', chat)
+        self.assertIn('<data android:host="${appLinkHost}" />', chat)
+        self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> ChatAttempt.returned('), activity.index('work { account.returned(link) }'))
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
+        self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
     def test_the_apps_own_client_alone_sends_its_version_and_every_write_its_id(self):
         # P158, P157: X-App-Version from HttpTransport only (never from web content: the app shows no web page).
@@ -1126,10 +1139,11 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        # Two verified App Links: the sign-in's return and the sign-up's invitation (P82, L9).
-        self.assertEqual(manifest.count('android:autoVerify='), 2)
+        # Three verified App Links: the sign-in's return, the chat sign-in's return (sir, C2) and the sign-up's
+        # invitation (P82, L9).
+        self.assertEqual(manifest.count('android:autoVerify='), 3)
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
-        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https'])
+        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):

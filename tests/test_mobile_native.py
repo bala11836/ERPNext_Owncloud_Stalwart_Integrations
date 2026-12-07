@@ -1442,6 +1442,19 @@ class MobileNativeTests(unittest.TestCase):
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
+    def test_the_three_former_22_sp_titles_stay_card_titles(self):
+        # Look pass S2: a worker's name on an Inbox entry, an approval's title (still one line: the sender's text must not
+        # pose as the amount) and the person on a sign-up check are card titles (17 sp), never Material's 22 sp title.
+        app = APP / 'kotlin/com/example/erp/app'
+        for name, line in (
+            ('ServerInbox.kt', 'Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)'),
+            ('ServerApprovals.kt', 'Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)'),
+            ('SignupChecks.kt', 'Text(now.personName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)'),
+        ):
+            source = (app / name).read_text(encoding='utf-8')
+            self.assertIn(line, source, name)
+            self.assertNotIn('typography.titleLarge', source, name)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

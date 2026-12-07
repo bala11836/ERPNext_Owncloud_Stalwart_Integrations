@@ -1264,6 +1264,8 @@ class ScreensTest {
 
     @Test fun theDesignsTypeSizesInTheDay() = theDesignsTypeSizes(Palettes.LIGHT)
 
+    @Test fun theDesignsTypeSizesAtNight() = theDesignsTypeSizes(Palettes.DARK)
+
     @Test fun theDesignsTypeSizesOutdoors() = theDesignsTypeSizes(Palettes.OUTDOOR)
 
     /** b11: whether the server took this phone for the person's alerts; never the address. */

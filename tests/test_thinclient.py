@@ -89,18 +89,8 @@ class ProfileChecks(unittest.TestCase):
         self.bad(firmware_packages=['openssh-server'])
         self.bad(extra_packages=['openssh-server'])
         self.bad(extra_packages=['bad name'])
-        self.bad(boot={'subnet': '192.0.2.1/24'})
-        self.bad(boot={'subnet': '192.0.2.0/31'})
-        self.bad(boot={'http_path': '/thinclient/'})
-        self.bad(boot={'retry_seconds': 1})
-        self.bad(boot={'allowed_macs': ['not-a-mac']})
         self.bad(boot={'unknown': 1})
-        self.bad(boot={'http_port': 443})
-        self.bad(boot={'http_port': 70000})
-        self.bad(boot={'firewall': 'ufw'})
-        self.bad(boot={'menu_seconds': 31})
-        self.bad(boot={'tftp_ports': [60000, 50000]})
-        self.bad(boot={'tftp_ports': [1000, 1010]})
+        self.bad(boot={'serial_log': 'yes'})
         self.bad(unknown_setting=1)
 
     def test_the_network_screen_and_input_drivers_cannot_be_dropped(self):
@@ -189,85 +179,6 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('--shell /usr/sbin/nologin', customize)
         self.assertIn('usermod --lock', customize)
 
-    def test_dnsmasq_is_proxy_dhcp_only(self):
-        for profile in (EXAMPLE, dict(EXAMPLE, boot={'allowed_macs': ['52:54:00:12:34:56'], 'interface': 'eth0',
-                                                      'dnsmasq_tftp': False})):
-            _, folder = render(profile)
-            conf = (folder / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8')
-            lines = [ln for ln in conf.splitlines() if ln and not ln.startswith('#')]
-            ranges = [ln for ln in lines if ln.startswith('dhcp-range=')]
-            self.assertEqual(len(ranges), 1)
-            self.assertRegex(ranges[0], r'^dhcp-range=[\d.]+,proxy,[\d.]+$')
-            for forbidden in ('dhcp-authoritative', 'dhcp-option', 'dhcp-boot'):
-                self.assertFalse([ln for ln in lines if ln.startswith(forbidden)], forbidden)
-            self.assertIn('port=0', lines)
-            self.assertIn('pxe-service=tag:!ipxe,x86PC,"Thin client",undionly.kpxe',
-                          conf.replace('tag:thinclient,', ''))
-            self.assertIn('/thinclient/boot.ipxe', conf)
-        self.assertIn('dhcp-host=52:54:00:12:34:56,set:thinclient', conf)
-        self.assertNotIn('enable-tftp', conf)
-        self.assertIn('interface=eth0', conf)
-
-    def test_tftp_serves_only_the_boot_loaders_and_http_only_the_office(self):
-        _, folder = render()
-        conf = (folder / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8')
-        self.assertIn('tftp-root=/srv/thinclient/tftp', conf)
-        nginx = (folder / 'server' / 'nginx-thinclient.conf').read_text(encoding='utf-8')
-        self.assertIn('allow 192.0.2.0/24;', nginx)
-        self.assertIn('deny all;', nginx)
-        self.assertIn('autoindex off;', nginx)
-
-    def test_own_nginx_and_firewall_on_a_shared_host(self):
-        profile = dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'interface': 'eth0',
-                                      'http_port': 8090, 'firewall': 'iptables'})
-        settings, folder = render(profile, version='v1')
-        server = folder / 'server'
-        nginx = (server / 'thinclient-http.conf').read_text(encoding='utf-8')
-        self.assertIn('listen 192.0.2.10:8090;', nginx)
-        self.assertIn('allow 192.0.2.0/24;', nginx)
-        self.assertIn('pid /run/thinclient-http.pid;', nginx)
-        self.assertIn('fetch=http://192.0.2.10:8090/thinclient/v1/filesystem.squashfs',
-                      (server / 'http' / 'v1' / 'boot.ipxe').read_text(encoding='utf-8'))
-        self.assertIn('http://192.0.2.10:8090/thinclient/boot.ipxe',
-                      (server / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
-        firewall = (server / 'thinclient-firewall').read_text(encoding='utf-8')
-        self.assertIn('-i eth0 -p udp --dport 67 -j ACCEPT', firewall)
-        self.assertIn('-i eth0 -s 192.0.2.0/24 -p tcp --dport 8090 -j ACCEPT', firewall)
-        self.assertNotIn('iptables -P', firewall, 'never changes the host policy')
-        self.assertNotIn('{{', firewall)
-        for name, service in (('thinclient-dnsmasq.service', 'dnsmasq'), ('thinclient-http.service', 'http')):
-            text = (server / name).read_text(encoding='utf-8')
-            self.assertIn(f'ExecStartPre=/etc/thinclient/thinclient-firewall open {service}', text)
-            self.assertIn(f'ExecStopPost=/etc/thinclient/thinclient-firewall close {service}', text)
-        _, plain = render(EXAMPLE)
-        self.assertFalse((plain / 'server' / 'thinclient-firewall').exists())
-        self.assertNotIn('thinclient-firewall', (plain / 'server' / 'thinclient-http.service').read_text(encoding='utf-8'))
-        self.assertIn('tftp-port-range=50000,50049', (plain / 'server' / 'dnsmasq-thinclient.conf').read_text(encoding='utf-8'))
-        self.assertIn('-s 192.0.2.0/24 -p udp --dport 50000:50049 -j ACCEPT', firewall)
-
-    def test_ipxe_script_points_at_its_own_version(self):
-        settings, folder = render(dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24',
-                                                       'serial_log': False}), version='20261202-abc1234')
-        script = (folder / 'server' / 'http' / '20261202-abc1234' / 'boot.ipxe').read_text(encoding='utf-8')
-        self.assertTrue(script.startswith('#!ipxe'))
-        self.assertIn('set base http://192.0.2.10/thinclient/20261202-abc1234', script)
-        self.assertIn('boot=live fetch=http://192.0.2.10/thinclient/20261202-abc1234/filesystem.squashfs', script)
-        self.assertNotIn('console=ttyS0', script)
-        self.assertIn('item messages Thin client (show messages)', script)
-        self.assertIn('choose --default normal --timeout 3000 target', script)
-        normal = [ln for ln in script.splitlines() if ln.startswith('set args ')]
-        self.assertEqual(len(normal), 2)
-        self.assertIn(' quiet ', normal[0] + ' ')
-        self.assertNotIn('quiet', normal[1])
-        self.assertIn('systemd.show_status=1', normal[1])
-        self.assertIn('systemd.journald.forward_to_console=1', normal[1])
-        _, plain = render(dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'menu_seconds': 0}),
-                          version='v2')
-        self.assertNotIn('choose', (plain / 'server' / 'http' / 'v2' / 'boot.ipxe').read_text(encoding='utf-8'))
-        self.assertNotIn('{{', script)
-        with self.assertRaises(tc.ProfileError):
-            tc.render(settings, Path(tempfile.mkdtemp()), '../escape')
-
     def test_build_env_is_shell_quoted_and_pinned(self):
         _, folder = render()
         env = (folder / 'build.env').read_text(encoding='utf-8')
@@ -283,17 +194,21 @@ class RenderedFiles(unittest.TestCase):
         _, folder = render({'bluetooth': False})
         self.assertNotRegex((folder / 'build.env').read_text(encoding='utf-8'), r'TC_PACKAGES=\S*(=|,)bluez(,|\n)')
 
-    def test_boot_server_scripts_stay_in_their_lane(self):
-        install = (MODULE / 'install_boot_server.sh').read_text(encoding='utf-8')
-        remove = (MODULE / 'remove_boot_server.sh').read_text(encoding='utf-8')
-        self.assertIn('install -y --no-install-recommends dnsmasq-base', install)
-        self.assertNotRegex(install, r'apt-get[^\n]* dnsmasq(\s|$)', 'never the dnsmasq package with its own service')
-        for text in (install, remove):
-            self.assertNotIn('iptables -P', text)
-            self.assertNotRegex(text, r'apt-get[^\n]*autoremove')
-            self.assertNotIn('netfilter-persistent', text)
-        self.assertIn('sha256sum -c', install)
-        self.assertIn('mv -T', install)
+    def test_network_boot_is_retired(self):
+        """Network boot was built and tried out, then retired (7 December 2026): the USB stick and the desktop option
+        do not need a boot server. An old profile that still carries its keys is accepted; they change nothing."""
+        old = dict(EXAMPLE, boot={'server': '192.0.2.10', 'subnet': '192.0.2.0/24', 'http_port': 80, 'firewall': 'none',
+                                  'tftp_ports': [50000, 50049], 'allowed_macs': [], 'serial_log': True})
+        settings, folder = render(old)
+        self.assertTrue(settings['boot']['serial_log'])
+        self.assertEqual(sorted(settings['boot']), ['serial_log'])
+        self.assertFalse((folder / 'server').exists(), 'no boot-server files are rendered any more')
+        args = tc.kernel_args(settings, 'v')
+        self.assertIn('live-media-path=/live', args)
+        self.assertNotIn('fetch=', args)
+        self.assertIn('console=ttyS0', args)
+        for name in ('boot.ipxe', 'dnsmasq', 'nginx', 'tftp'):
+            self.assertNotIn(name, ' '.join(texts(folder)))
 
     def test_the_build_refuses_to_drop_what_a_needed_driver_uses(self):
         # The first office PC lost its screen: kernel/drivers/media was dropped and i915 needs media/cec's cec.ko.
@@ -320,7 +235,7 @@ class RenderedFiles(unittest.TestCase):
         self.assertFalse(orphan.exists(), 'a module that needs a dropped one goes with it')
 
     def test_scripts_pin_the_build_container(self):
-        for name in ('build_in_container.sh', 'qemu_netboot_test.sh'):
+        for name in ('build_in_container.sh',):
             text = (MODULE / name).read_text(encoding='utf-8')
             self.assertRegex(text, r"IMAGE='debian:trixie-slim@sha256:[0-9a-f]{64}'")
 

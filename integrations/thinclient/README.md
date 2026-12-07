@@ -1,36 +1,35 @@
-# Diskless thin clients (P166)
+# Thin clients (P166)
 
 ## Purpose
 
-A PC with no disk starts from the office network and shows one full-screen browser on the Desk. The whole system
-runs in memory, so every start is a clean machine and nothing is kept when it is switched off.
+A PC starts from a USB stick (or from a small partition of its own disk, the Windows desktop option) and shows one
+full-screen browser on the Desk. The whole system runs in memory, so every start is a clean machine and nothing is
+kept when it is switched off.
 
-*Status: first trial (owner's go, 2 December 2026). Built and booted (legacy BIOS and UEFI) in a virtual machine on
-the test VM; not yet on the office's boot server or the trial PC. See "What is not done yet".*
+*Status: the stick and the desktop option are built and tried in a virtual PC on the test VM (see the SOP and "What
+is not done yet"). **Network boot was built and tried out, then retired on 7 December 2026** (see "History: network
+boot").*
 
 Development of this module is assisted by AI agents (see the repository README).
 
 ## How it works
 
 ```
-PC network boot ──DHCP──> office router (addresses only, untouched)
-        │      ──PXE───> boot server, dnsmasq proxy-DHCP: "load undionly.kpxe (BIOS) / ipxe.efi (UEFI) over TFTP"
+power on ──> the PC's firmware (Secure Boot on) ──> Debian's signed shim and grub, from the stick's boot partition
+                                                    (or from the desktop option's own EFI folder)
         ▼
-iPXE ──PXE again (user class iPXE)──> dnsmasq: "http://<boot server>/thinclient/boot.ipxe"
-        │
-        ▼  HTTP: boot.ipxe -> <version>/vmlinuz + initrd.img
-Linux + live-boot ──HTTP fetch=──> <version>/filesystem.squashfs (kept compressed in memory, changes in memory)
-        │
+grub: the good system slot, "toram" ──> Linux + live-boot loads filesystem.squashfs whole into memory
         ▼
 systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on the Desk address
            thinclient-printers: CUPS queues by fixed address (driverless IPP Everywhere)
+           thinclient-settings: the signed settings file;  thinclient-tailnet: the private-network node and the support screen
 ```
 
 - **System:** Debian 13 (trixie), built by `build.sh` with `mmdebstrap` from a pinned snapshot of the Debian
   archive (`snapshot.debian.org`), so one profile and one commit give the same package versions. Packages are
   installed without "recommends"; manuals, documentation (except the copyright files) and translations are left out.
-- **In-memory boot: Debian's `live-boot`** with `fetch=`. Chosen over mkosi: live-boot's initramfs downloads the
-  squashfs over plain HTTP and keeps it **compressed** in memory, with a memory overlay for changes. mkosi's simplest
+- **In-memory boot: Debian's `live-boot`** with `toram`. Chosen over mkosi: live-boot's initramfs keeps the
+  squashfs **compressed** in memory, with a memory overlay for changes. mkosi's simplest
   in-memory form is one large initrd that the kernel unpacks **uncompressed** into memory (about three times the
   size), which matters on a 4 GB machine; its other forms need a disk or a second boot stage of our own.
   live-boot is part of Debian, maintained with it and covered by the same snapshot.
@@ -69,23 +68,19 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 
 | File | What it is |
 |---|---|
-| `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's and boot server's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
+| `thinclient.py` | Checks a profile (defaults and ranges below) and renders the image's files. `check` / `render` / `settings` (the operational part, for signing). Never prints the profile's values. |
 | `sign_settings.py` | Makes the signed settings file from a profile (P194): `settings.json` and `settings.json.sig`, with a serial. |
 | `build.sh` | The build (root, Debian or Ubuntu host with `mmdebstrap`, `squashfs-tools`, `python3`, `debian-archive-keyring`). |
-| `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, boot loaders, kernel-module trim, initramfs, package list. |
+| `customize.sh` | Called by `build.sh` inside the new system: kiosk user, services, masks, kernel-module trim, initramfs, package list. |
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
-| `install_boot_server.sh`, `remove_boot_server.sh` | Install or update the boot service on a boot server from a copied build folder (only `dnsmasq-base`, the two units and their files; records what it did), and the way back. |
-| `qemu_netboot_test.sh` | Tries a built image in a virtual machine that boots from a virtual office network (router, proxy-DHCP, TFTP, nginx, QEMU 4 GB). |
 | `profile.example.json` | Example profile, reserved names and addresses only. |
-| `templates/` | iPXE script, dnsmasq configuration and unit, nginx snippet, browser launcher. |
+| `templates/` | The browser launcher and the grub menus of the stick and the desktop option. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
 
 ```
-DIR/<version>/vmlinuz, initrd.img, filesystem.squashfs, boot.ipxe, packages.txt, build-info.json, SHA256SUMS
-DIR/tftp/undionly.kpxe, ipxe.efi           (Debian's ipxe package, same snapshot)
-DIR/server/dnsmasq-thinclient.conf, thinclient-dnsmasq.service, nginx-thinclient.conf
+DIR/<version>/vmlinuz, initrd.img, filesystem.squashfs, stick-cmdline.txt, packages.txt, build-info.json, SHA256SUMS
 ```
 
 The version is `<UTC date>-<commit>` unless `--version` is given.
@@ -95,22 +90,19 @@ The version is `<UTC date>-<commit>` unless `--version` is given.
 - **Build host:** Linux with Docker (`build_in_container.sh`), or a Debian or Ubuntu host with `mmdebstrap`,
   `squashfs-tools`, `python3` and `debian-archive-keyring` (`build.sh` as root); about 4 GB of free disk while
   building; internet access to the Debian snapshot.
-- **Boot server:** a Linux server on the same network as the PCs with dnsmasq and nginx (or another TFTP server
-  for the two boot loaders); the office router is not changed.
-- **Thin client:** x86-64, 4 GB memory (8 GB recommended), network boot in the firmware (legacy PXE or UEFI with
-  Secure Boot off), a wired network card; a Bluetooth adapter (built in or USB) for phone sign-in.
+- **Thin client:** x86-64, 4 GB memory (8 GB recommended), UEFI with Secure Boot (on) that can start from a USB
+  stick, a wired network card or Wi-Fi; a Bluetooth adapter (built in or USB) for phone sign-in.
 - **Virtual-machine test:** Docker and `/dev/kvm` on the build host.
 
 ## Reuse
 
 The module stands alone: it needs nothing else from this repository. Copy `integrations/thinclient/`, write a
-profile from `profile.example.json` (any https address as `desk_url`, your own printers and boot server), build,
-and set up the boot server as below. The browser policy, the package list and the kiosk are generic; nothing in the
+profile from `profile.example.json` (any https address as `desk_url`, your own printers), build, and make a stick or a desktop bundle as below. The browser policy, the package list and the kiosk are generic; nothing in the
 module is specific to our Desk except the address in the profile.
 
 ## Configuration
 
-The profile is a JSON file. The real one, with the Desk address, the boot server and the printers' addresses, is
+The profile is a JSON file. The real one, with the Desk address and the printers' addresses, is
 **private** (the operations repository's deployment profiles) and never enters this repository. Every setting has a
 default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is built; an unknown setting is an error.
 
@@ -145,29 +137,16 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
 | `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus the last six hex digits of the wired card's address, so each PC keeps its own name. |
 | `tailnet.vnc_port` | `5900` | 1024 to 65535, not 41641 (the node's own port): the support screen's port, on the private-network address only. |
-| `settings.url` | `""` | **The image's only operational address** (P194, owner, 7 December 2026): where the thin client fetches its signed settings file (`http://` or `https://`; the signature is the check, so the boot server's plain HTTP is fine). With it, the Desk address, hosts, printers, control server, consent rules and update address are **not** in the image but in the file (see "The signed settings file"). `""` (development only) writes the profile's values into the image. |
+| `settings.url` | `""` | **The image's only operational address** (P194, owner, 7 December 2026): where the thin client fetches its signed settings file (`http://` or `https://`; the signature is the check, so plain HTTP would do too). With it, the Desk address, hosts, printers, control server, consent rules and update address are **not** in the image but in the file (see "The signed settings file"). `""` (development only) writes the profile's values into the image. |
 | `settings.keyring_b64` | `""` | Base64 of the public gpg keyring that signs the settings file (a public key, not a secret). Required with `settings.url`. |
 | `settings_interval_minutes` | `5` | 1 to 60: how often a running thin client fetches the settings file again (in the file). |
 | `support.consent_timeout_seconds` | `30` | 10 to 120: a support request the person has not answered by then is refused (in the file). |
 | `support.max_session_minutes` | `60` | 5 to 480: a support session ends by itself after this (in the file). |
-| `boot.server` | `192.0.2.10` | The boot server's address on the office network (IPv4 recommended: iPXE asks DNS otherwise). |
-| `boot.subnet` | `192.0.2.0/24` | The office network, /8 to /30: dnsmasq's proxy range and nginx's allow list. |
-| `boot.http_path` | `/thinclient` | Where nginx serves the images. |
-| `boot.http_root` | `/srv/thinclient/http` | The folder behind it. |
-| `boot.tftp_root` | `/srv/thinclient/tftp` | The TFTP folder with `undionly.kpxe` and `ipxe.efi`. |
-| `boot.dnsmasq_tftp` | `true` | `false` when another TFTP server on the boot server (for example the phones') already serves that folder. |
-| `boot.interface` | `""` = every interface | The boot server's office interface, such as `eth0`. |
-| `boot.allowed_macs` | `[]` = any PC that asks for a network boot | 0 to 500 MAC addresses: only these machines get the boot answer. |
-| `boot.retry_seconds` | `30` | 5 to 600: iPXE's wait before trying again when the image cannot be loaded. |
-| `boot.menu_seconds` | `3` | 0 to 30: how long the boot menu waits before it starts the normal entry. The second entry, "Thin client (show messages)", starts without the quiet screen: systemd's status lines and every log line, the kiosk's own errors too, on the screen (still no login). `0`: no menu, always the normal entry. |
-| `boot.http_port` | `80` | 1 to 65535, not 22, 53, 67, 68, 69, 443 or 4011: the port of the images' own nginx (`thinclient-http`). Pick one no other service on the boot server uses. |
-| `boot.firewall` | `none` | `none`, or `iptables`: each boot service opens its own ports (DHCP 67, PXE 4011, TFTP 69 and `boot.tftp_ports`, the HTTP port) for the office network in a chain of its own while it runs, and removes it when it stops. For a host whose firewall drops by default. |
-| `boot.tftp_ports` | `[50000, 50049]` | First and last port, 1024 to 65535, at most 1000: the ports TFTP transfers answer from after the request on port 69 (what a firewall opens). |
-| `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. |
+| `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 
 ## The USB stick (P166, decided 6 December 2026)
 
-The same system can also start from a USB stick that stays in the PC, so a branch needs no boot server, no router
+The system starts from a USB stick that stays in the PC, so a branch needs no boot server, no router
 setting and no cable. `build_stick.sh` (in a container: `stick_in_container.sh`) turns a built version into
 `stick.img`: a GPT disk with a boot partition (Debian's Microsoft-signed shim and signed grub, so Secure Boot stays
 on), slot A (the system), slot B (empty until the first update) and a small data partition (the Wi-Fi name, which is
@@ -211,11 +190,6 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
   retired or lost (the admin desk, P196, or by hand).
-- **Network boot has no node and no support screen** (acts-76's review, 7 December 2026). A network-booted PC has no
-  `TC_VAULT`, no vault file and no `TC_DATA`, so the node's state could not survive a restart and the PC would ask for
-  an approval at every start. `thinclient-tailnet enabled` (the condition of the node, join and support services) is
-  false there even with a login server set: the PC opens the Desk as before, without joining the private network, and
-  support cannot see its screen. This stays so until key delivery for network boot is designed.
 - **The tag comes from the key**, never from the PC: the control server's policy decides what a `tag:thinclient`
   node may reach (only the servers' web ports) and who may reach it (only `tag:admin`).
 - **The support screen needs the person's consent** (owner, 7 December 2026, replacing "the tag as the only gate").
@@ -250,34 +224,40 @@ The steps, roles and what to do when a PC does not start are in the SOP,
 
 ```
 sudo integrations/thinclient/build_in_container.sh --profile PROFILE.json --out OUT
-sudo integrations/thinclient/qemu_netboot_test.sh --out OUT --version VERSION     # test profile, see the script
+sudo integrations/thinclient/stick_in_container.sh --out OUT --version VERSION       # a stick image
+sudo integrations/thinclient/qemu_stick_test.sh ...                                   # the stick in a virtual PC, Secure Boot on
+sudo integrations/thinclient/desktop_in_container.sh --out OUT --version VERSION      # the office desktop option's bundle
 ```
 
-On the boot server (Debian packages `dnsmasq-base` and `nginx`; neither one's own service is used): `OUT/tftp/*`
-into `boot.tftp_root`; `OUT/VERSION/` into `boot.http_root/VERSION/`; the link `boot.http_root/boot.ipxe ->
-VERSION/boot.ipxe` picks the version every PC gets at its next start (switching the link back is the rollback);
-`OUT/server/dnsmasq-thinclient.conf`, `thinclient-http.conf` and (with `boot.firewall` `iptables`)
-`thinclient-firewall` to `/etc/thinclient/`; `thinclient-dnsmasq.service` and `thinclient-http.service` to
-`/etc/systemd/system/`. The images get an nginx instance of their own on `boot.server:boot.http_port`, so a web
-server already on the host (for example a phone system's) is not touched. `nginx-thinclient.conf` is the same
-location block, for including in an existing nginx instead.
+A new version reaches the sticks through their update address (`update_url`, a signed `latest.json`) and the desktop
+option through its bundle; both keep the previous version as the way back (the SOP).
 
-The dnsmasq configuration is **proxy-DHCP only**: it never hands out addresses (the router does) and the renderer
-never writes a normal DHCP range, `dhcp-authoritative` or DHCP options (tested). Run it as its own instance
-(`thinclient-dnsmasq.service`), not inside another dnsmasq's configuration, because it switches DNS off (`port=0`).
+## History: network boot
+
+The first design (decided 2 December 2026) was a diskless PC that started from the office network: the router stayed
+as it was, and a small boot server answered with proxy-DHCP and TFTP (dnsmasq), iPXE and an nginx that served the
+system image. It was **built and tried out**: an image was built, booted in a virtual office network on the test VM
+(legacy BIOS and UEFI, with printers and the browser), measured (see "Measurements") and a boot service ran for a
+few days on the phone system's server. **It was retired on 7 December 2026.** The USB stick (decided 6 December) and
+the desktop option (P195) are better ways in: they boot a PC with Secure Boot on, need no boot server, no router
+setting and no office network, and keep working when the office network or the boot server is down. The decision log
+keeps the reasons and the measurements ("Thin clients: network boot retired"). Nothing of the boot server stays in
+this module; an old profile that still has `boot.server` and the other network-boot keys is accepted, and they are
+ignored.
 
 ## Tests
 
 - `tests/test_thinclient.py` (offline, in `python tools/run_unit_tests.py`): the profile's defaults and ranges, the
-  rendered kiosk, browser policy, printers, iPXE script and build settings, the dnsmasq configuration staying
-  proxy-DHCP only, and that no address or host other than reserved ones appears in the module or in what the
-  defaults and the example render.
-- `qemu_netboot_test.sh`: the built image booted from a virtual office network in QEMU (see the SOP).
+  rendered kiosk, browser policy, printers and build settings, that no network-boot file is rendered any more and an
+  old profile with its keys still passes, and that no address or host other than reserved ones appears in the module
+  or in what the defaults and the example render. The other `tests/test_thinclient_*.py` cover the stick, the Windows
+  desktop option, Wi-Fi, downloads and the private-network node.
+- `qemu_stick_test.sh`: the built stick in a virtual PC with Secure Boot on (see the SOP).
 
 ## Measurements
 
-First tried build, 2 December 2026 (QEMU with KVM on the test VM, 4 GB, 2 processors; details in
-`docs/decisions.md`, "Thin clients: the first image"):
+First tried build, 2 December 2026, from the network-boot trial (QEMU with KVM on the test VM, 4 GB, 2 processors;
+details in `docs/decisions.md`, "Thin clients: the first image"; the sizes and the memory line still hold for the stick):
 
 | | Value |
 |---|---|
@@ -294,14 +274,9 @@ Later builds record theirs in the release record.
 
 ## Limits and risks
 
-- **Plain HTTP and TFTP on the office network.** The image is not signed yet: someone on the office network could
-  answer in place of the boot server. TFTP and HTTP are reachable from the office network only (nginx allow list);
-  signing (iPXE `imgverify`) is a later step.
-- **Someone at the keyboard during start-up** can interrupt iPXE (Ctrl+B) and change the start command, as they
-  could boot their own USB stick on any PC. The thin client holds no data and no saved sign-in; the protection is
-  the passkey, which stays on the person's phone.
-- **Debian's `ipxe.efi` is not signed for Secure Boot:** switch Secure Boot off on UEFI PCs (old PCs usually boot
-  in legacy mode anyway).
+- **Someone at the keyboard** can start the PC from their own USB stick, change the stick's system or its start
+  command, as on any PC. Secure Boot checks Debian's loader and kernel, not our system image (see "The USB stick");
+  the thin client holds no data and no saved sign-in, and the protection is the passkey on the person's phone.
 - **Fonts:** DejaVu and Liberation cover Latin, Greek, Cyrillic, Arabic and Hebrew; Chinese, Japanese, Korean and
   Indian scripts show as boxes unless a font is added through `extra_packages` (for example `fonts-noto-core`).
 - **Bluetooth phone sign-in on Linux** works in Chromium with BlueZ but has mixed reports; to be measured on the
@@ -309,15 +284,15 @@ Later builds record theirs in the release record.
 
 ## What is not done yet
 
-- Setting up the boot server on the phone system's server (P167) and the office's first PC (P166 trial).
+- The real stick and desktop option on the office's PCs (real TPMs, real firmware, a real Secure Boot update), and the
+  admin screen that lists the nodes (P196).
 - Bluetooth phone sign-in on real hardware and real adapters; the two real printers (driverless printing is
   expected to work but not checked against these models).
-- Image signing; our own copy of the Debian snapshot and the ipxe package (rule "Our own copy of every upstream").
-- Branch routers as boot servers (P48).
+- Our own copy of the Debian snapshot (rule "Our own copy of every upstream").
 
 ## Licenses
 
-Debian (live-boot, mmdebstrap, CUPS, BlueZ, systemd, ipxe), Chromium, cage, dnsmasq, nginx, squashfs-tools and
-QEMU (testing only). Licences and tracking: `docs/open-source.json`. The image contains Debian packages under their
+Debian (live-boot, mmdebstrap, CUPS, BlueZ, systemd), Chromium, cage, squashfs-tools and QEMU (testing only). iPXE and
+dnsmasq belonged to the retired network boot. Licences and tracking: `docs/open-source.json`. The image contains Debian packages under their
 own licences; their copyright files are kept in the image (`/usr/share/doc/*/copyright`) and `packages.txt` lists
 the exact versions. This module's own files are under the repository's licence (AGPL-3.0-or-later).

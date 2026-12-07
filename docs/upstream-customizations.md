@@ -75,6 +75,7 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [Frigate (camera recorder)](#frigate-camera-recorder)
 - [Thin clients (Debian live-boot, Chromium, cage, CUPS, dnsmasq)](#thin-clients-debian-live-boot-chromium-cage-cups-dnsmasq)
 - [Headscale (private network control server)](#headscale-private-network-control-server)
+- [FusionPBX and FreeSWITCH (office phone system)](#fusionpbx-and-freeswitch-office-phone-system)
 - [Retired](#retired)
 - [Lessons from earlier upgrades](#lessons-from-earlier-upgrades)
 - [Open questions found while building this register](#open-questions-found-while-building-this-register)
@@ -1462,6 +1463,11 @@ configuration we write (`integrations/chat/configure.py`).
     at the next sync); the Desk's chat frame may use camera, microphone and screen sharing.
 - **Against:** Synapse 1.166.0, Element Web 1.12.36 (Element Call 0.28.2 inside), LiveKit 1.13.11,
   lk-jwt-service 0.10.0.
+- **The token service reaches the call host through the host** (2 December 2026): lk-jwt-service creates call rooms
+  through LiveKit's server API at the call host's public address. `tools/prepare_runtime.py` (`call_auth_hosts`)
+  gives the `call-auth` service the host entry `<call host>:host-gateway`, so the name reaches the host's proxy, which
+  holds the certificate. Without it a test host's own-name alias (127.0.0.1) pointed the container at its own
+  loopback, creating a room failed (`CreateRoom: connection refused`) and no call could start.
 - **Upgrade:** **re-check** at every Element Web, Element X or Synapse upgrade:
   - the transport kind: Element Call 0.29 understands `m.livekit` through Synapse (lk-jwt-service as an
     application service, MSC4502/MSC4512). Once the Element Call inside Element Web and Element X can use it in
@@ -2715,6 +2721,18 @@ Made against: 3.4.2.
 - **Upgrade:** **re-apply** if Coolify resets the proxy (private PROXY-P2).
 - **Tests:** `tests/test_sso_proxy_trust.py`, `tests/test_rebuild_templates.py`.
 
+### PROXY-4b Relay source trusted for the forwarded header and kept out of the admin networks (P169)
+
+- **What and why:** the test site is relayed from the production proxy, which forwards over HTTP. Traefik on
+  the test VM must trust the relay's `X-Forwarded-For` so the `private-admin` allow list evaluates each
+  visitor's real address, and the relay's own source address must be excluded from `admin_networks` so it can
+  never grant admin on a request with no forwarded header. `tools/prepare_ingress.py` carves every declared
+  `proxy_protocol_trusted_ips` source out of `admin_networks` and refuses a relayed host that declares no relay
+  source; `tools/coolify_proxy_hosts.py` sets the entry point's `forwardedheaders.trustedips` from the same
+  profile field. Without this, admin routes were reachable from the internet through the relay.
+- **Upgrade:** **re-check** when the relay or the entry-point trust flag changes, or on a major Traefik upgrade.
+- **Tests:** `tests/test_rebuild_templates.py` (`test_relay_source_is_carved_out_of_the_admin_networks`).
+
 ### PROXY-5 Traefik v3 syntax and internal services
 
 - **What:** `ipAllowList`, `HeaderRegexp`, `PathRegexp`, `noop@internal`,
@@ -2886,33 +2904,36 @@ Added 29 November 2026 with P87, against Frigate 0.18.3 (source read at tag `v0.
 Added 2 December 2026 with P166 (trial), against Debian 13 (trixie) at snapshot `20261201T000000Z`: live-boot,
 Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same Debian release.
 
-### THINCLIENT-1 The image relies on live-boot's `fetch=`, Chromium's managed policies and cage's console lock
+### THINCLIENT-1 The image relies on live-boot's `toram` start from a stick, Chromium's managed policies and cage's console lock
 
 - **What and why:** the thin client is a Debian system loaded whole into memory (P166). It relies on: live-boot's
-  `boot=live fetch=<http address>` downloading the squashfs in the start-up image (its initramfs hook bringing the
-  network up and a `wget`); Chromium reading `/etc/chromium/policies/managed/*.json` (`URLBlocklist`,
+  `boot=live toram live-media-path=/live` finding the squashfs on the stick's or the desktop option's system slot and
+  copying it into memory in the start-up image (until 7 December 2026 also `fetch=<http address>`, the retired network
+  boot); Chromium reading `/etc/chromium/policies/managed/*.json` (`URLBlocklist`,
   `URLAllowlist`, `DeveloperToolsAvailability`, `ExtensionInstallBlocklist` and the rest in `thinclient.py`); cage
   not allowing a switch to a text console unless started with `-s`; Chromium's phone sign-in (caBLE) over BlueZ;
   `lpadmin -m everywhere` creating a driverless queue.
 - **How:** `integrations/thinclient/` (`thinclient.py`, `customize.sh`, `rootfs/`, `templates/`).
 - **Upgrade:** **re-check** at every move of `debian.snapshot` to a new Debian release, and at every image build:
-  `qemu_netboot_test.sh` (BIOS and UEFI) must show the image fetched, the kiosk started and both printer queues;
+  `qemu_stick_test.sh` (Secure Boot on) must show the stick started, the system loaded, the kiosk started and both printer queues;
   the screenshot must show only the browser. **Silent:** a policy renamed in Chromium stops applying without an
   error (the browser opens pages it should block): check that a host outside `allowed_hosts` shows "blocked by
   administrator". A cage release that changes its console default would open a way out: read cage's release
   notes for `-s` and VT handling.
-- **Tests:** `tests/test_thinclient.py`; the virtual-machine boot in `qemu_netboot_test.sh`.
+- **Tests:** `tests/test_thinclient.py`; the virtual-machine boot in `qemu_stick_test.sh`.
 
-### THINCLIENT-2 dnsmasq answers only the network boot, never with addresses
+### THINCLIENT-2 dnsmasq answers only the network boot, never with addresses (retired 7 December 2026)
 
-- **What and why:** the office router keeps handing out addresses (owner, 2 December 2026: the ISP's router stays
+- **Retired (owner, 7 December 2026):** network boot was built, tried out and retired; the USB stick and the UEFI desktop
+  option replace it. The boot service is gone from its host, the templates from the module, and dnsmasq and iPXE are
+  "retired" in the open-source list. Nothing is left to re-apply or re-check; the entry stays as the history.
+- **What and why (as it was):** the office router keeps handing out addresses (owner, 2 December 2026: the ISP's router stays
   untouched); the boot server's dnsmasq runs in proxy-DHCP mode (`dhcp-range=<network>,proxy`) and serves TFTP for
   the two iPXE files only. It relies on dnsmasq's proxy mode, its `pxe-service` answers and the `iPXE` user class
   to tell the first and second stage apart.
-- **How:** `integrations/thinclient/templates/dnsmasq-thinclient.conf.template`, rendered by `thinclient.py`, run as
-  its own instance (`thinclient-dnsmasq.service`).
-- **Upgrade:** **re-check** with `qemu_netboot_test.sh` after a dnsmasq upgrade on the boot server. **Loud** when
-  the boot answer breaks (PCs do not start); the proxy-only rule is checked by the unit tests.
+- **How (as it was):** `dnsmasq-thinclient.conf.template`, rendered by `thinclient.py`, run as its own instance
+  (`thinclient-dnsmasq.service`); removed from the module on 7 December 2026.
+- **Upgrade:** none (retired). It was a **re-check** with the network-boot virtual test after a dnsmasq upgrade.
 
 ### THINCLIENT-3 Chromium loads our consent extension from the command line and lets only it use native messaging
 
@@ -2959,6 +2980,35 @@ read from the trial server that day).
   remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
   register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
 - **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
+## FusionPBX and FreeSWITCH (office phone system)
+
+### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)
+
+- **What and why:** FusionPBX has no official image; its official installer sets up the VM. We pin it and every
+  source it clones, and close what it opens: `integrations/pbx/install.sh` sets the installer's options from
+  `integrations/pbx/pbx-lock.json`, adds a checkout of our pinned commit after each of its `git clone` lines
+  (FusionPBX, FreeSWITCH, libks, sofia-sip, spandsp), makes the administrator's password itself (root-only file,
+  never printed; the installer prints it), removes SNMP (started with the community "public"), and replaces the
+  installer's firewall (SIP, call audio and the admin page open to anyone) with `pbx-firewall.sh` (office network
+  and tailnet only); `harden.sh` also replaces the event socket's well-known
+  password "ClueCon" and makes FusionPBX's settings file (database password) 640 instead of world-readable.
+- **How:** `integrations/pbx/install.sh`, `harden.sh`, `pbx-firewall.sh` (README "Our changes to the installer"),
+  `tests/test_pbx.py`.
+- **Upgrade:** **re-apply** at every new installer commit: the script stops when a clone or checkout line it
+  changes differs from the reviewed one (**loud**). Re-check that the installer has not added a new open port or
+  service (**silent**: compare its `iptables.sh` and `install.sh`).
+- **Upstream:** none yet. A pinned-version option in the installer would retire most of this.
+
+### PBX-2 Sign-in through authentik with FusionPBX's OpenID Connect app (P167)
+
+- **What and why:** people sign in to the admin page through single sign-on; the local `admin` stays as the
+  backup door. Uses FusionPBX's OpenID Connect app (pinned commit) with its generic plugin, named "microsoft"
+  (`integrations/pbx/enable_sso.sh`); a test client made by `authentik_test_client.py`. It relies on the app's
+  settings names (`open_id` category, `microsoft_*`), the discovery document, and a FusionPBX user with the same
+  e-mail address; groups are not mapped. Known limits: no PKCE or nonce, the ID token's signature is not checked
+  (the token comes over a direct TLS connection), sign-out does not end the sign-in service's session, and the
+  button reads "Sign in with Microsoft". Results: `integrations/pbx/README.md`, "Trial results".
+- **Upgrade:** **re-check** sign-in, the group-to-role mapping and sign-out at every FusionPBX upgrade (**silent**).
 
 ## Retired
 

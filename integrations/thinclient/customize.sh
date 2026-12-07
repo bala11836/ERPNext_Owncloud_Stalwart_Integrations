@@ -89,11 +89,6 @@ in_root systemctl set-default graphical.target
 in_root systemctl mask getty@.service serial-getty@.service autovt@.service console-getty.service \
   container-getty@.service debug-shell.service ctrl-alt-del.target
 
-echo "== the boot loaders for the boot server (Debian's ipxe package, same snapshot)"
-in_root sh -c 'cd /tmp && apt-get download -q ipxe >/dev/null'
-mkdir -p "$work/ipxe"
-dpkg-deb -x "$root"/tmp/ipxe_*.deb "$work/ipxe"
-rm -f "$root"/tmp/ipxe_*.deb
 
 echo "== kernel modules the thin client never uses"
 for kernel_dir in "$root"/usr/lib/modules/*; do

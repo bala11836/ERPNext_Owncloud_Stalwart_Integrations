@@ -21,6 +21,33 @@ discussion that led to a decision is not repeated here.
 - **Not checked:** advisories (no new dependency, no new software); the page on a real site with a real alert inbox
   and a real control server (checked here on a fake site only).
 
+### Thin clients: network boot retired; built and tried out, replaced by the USB stick and the UEFI desktop option (P166)
+
+- **Owner (7 December 2026):** "you can remove but let the record show that we built an image and tried it out. and
+  we thought usb key and uefi are better ways of booting into thinclient and also not dependent on a boot server".
+- **What was built and tried:** the first design (2 December) was a diskless PC started from the office network: a
+  proxy-DHCP and TFTP service (dnsmasq, proxy mode only) answered with iPXE, and an nginx served the Debian system
+  image, which live-boot fetched into memory. An image was built and booted in a virtual office network on the test
+  VM (legacy BIOS and UEFI; the kiosk, the printers and the browser worked; 332 MB system image, kiosk about 40 to
+  50 s after power-on), and a boot service ran for a few days on the phone system's server. The first office PC
+  loaded the image over the network and then showed no screen (a missing driver dependency, fixed on 2 December and
+  tried in the virtual machine; not checked again on that PC before network boot was retired).
+- **Decision:** network boot is retired. The USB stick (6 December) and the UEFI desktop option (P195) replace it.
+  Why: they start a PC with Secure Boot on (Debian's iPXE was not signed for Secure Boot), need no boot server, no
+  router setting and no office network, keep working when the office network or the boot server is down, and one
+  image serves every route. The cost: a stick or a one-time install per PC instead of nothing to touch.
+- **What was removed:** from the module, the boot-server install and removal scripts, the iPXE, dnsmasq and nginx
+  templates, the network-boot virtual test, the boot-server files in the build output and the `boot.*` profile keys
+  (an old profile that still carries them is accepted and they are ignored); the iPXE and dnsmasq entries stay in the
+  open-source list as retired. The boot service on the phone system's server was removed on the same day (a rollback
+  copy is kept there, root-only). The decision entries below about network boot stay as the history.
+- **Replaced:** the entries "Thin clients boot from a boot server on each branch's router (P48, P166)" and the first
+  image's boot-server parts, as far as they describe the way a PC starts. The image itself (Debian 13, live-boot, cage
+  and Chromium) is unchanged.
+- **Where (SOP, guide):** `integrations/thinclient/README.md` ("History: network boot"), `docs/guides/thin-clients.md`
+  (section 4), `docs/sop/thin-client-image.md`; tests `tests/test_thinclient.py` (no network-boot file is rendered, an
+  old profile still passes). AI-assisted by Claude Code.
+
 ### Production thin clients fetch their signed settings from the private network's server (P194)
 
 - **Decision (owner, 7 December 2026: "go with your recommendations"):** the production settings-signing key is made
@@ -1832,6 +1859,64 @@ The owner, 2 December 2026, "go, all as recommended":
 
 *Where:* no manual step: nothing is built yet; the SOPs for setting up a branch boot server and a thin client are
 written with P48 and P166.
+
+## 2026-12-02
+
+### Office phone system: FusionPBX on FreeSWITCH, on its own VM on the TrueNAS host (P167)
+
+- **Owner (2 December 2026):** the office phone system becomes a public work item (P167), with the order: install
+  FusionPBX with one softphone extension and try sign-in through authentik; then the landline through an
+  analog-to-SIP gateway; then test calls; later a bridge so chat users can make phone calls. "Own Debian VM" for
+  where it runs.
+- **What:** FusionPBX (admin screen) on FreeSWITCH (telephone engine), installed by FusionPBX's official installer
+  at a pinned commit, every source it builds pinned to a full commit (`integrations/pbx/`). It runs on its own
+  Debian 13 VM on the TrueNAS host (2 vCPU, 2 GiB), not in the test site's VM and not under Coolify. It is never on
+  the internet: office network and tailnet only.
+- **Why its own VM:** FusionPBX has no official container image; its installer takes ports 80 and 443 (held by the
+  test site's proxy) and targets Debian (the test VM runs Ubuntu); the phones must not share the test site's
+  restarts, nor a machine holding the test site's copy of production data. The trial VM can become the real one.
+- **Why FusionPBX on FreeSWITCH** ("Choosing a tool", checked 2 December 2026):
+
+  | | FusionPBX + FreeSWITCH (chosen) | Asterisk, configured from this repository (alternative) |
+  |---|---|---|
+  | Already covered? | no telephony in our stack; chat calls (P140) are not phone calls | same |
+  | Licence (files read) | MPL 1.1 both (FusionPBX file headers; FreeSWITCH `debian/copyright`); sofia-sip, spandsp LGPL 2.1; libks MIT. Installer repository has no licence file: we run it, we do not copy it | GPL-2.0 with a commercial option |
+  | Commercial use, our branding | allowed; MPL asks to publish changes to MPL files we distribute (we change none) | allowed; GPL obligations if distributed |
+  | Single sign-on, free edition | OpenID Connect sign-in app in the free edition (5.4.2+); not tested upstream with authentik; its sign-out does not end the sign-in service's session | none built in; an admin screen (FreePBX) is a separate product, not checked |
+  | Maintained | FusionPBX: 5.6.5 in 2026, security commits on 13 to 25 November 2026, but mostly one maintainer (94 of 100 commits since September); FreeSWITCH 1.11.4 on 18 November 2026, several maintainers | Asterisk 22 certified release on 20 November 2026, many maintainers |
+  | Current stack | Debian 13, PHP 8.4, PostgreSQL 18 (PostgreSQL we already run) | C, any distribution |
+  | Security history (12 months) | FreeSWITCH: 13 advisories in October 2026 (one critical), all fixed by 1.11.3/1.11.4; FusionPBX: 3 CVEs since October, one low still open at our pin (README) | not compared in detail |
+  | Fits our system | no official image (a VM, as above); backups through its own backup and the VM's zvol snapshot | images exist (community) |
+  | Connects | REST-like API, event socket, provisioning for desk phones | AMI/ARI |
+  | Size | measured on the trial VM (README) | similar |
+  | Upkeep | the installer changes we carry (register PBX-1) | the whole dial plan and admin as our own code |
+
+  FusionPBX gives an admin screen for the "operational choices in the admin panel" rule (extensions, ring groups,
+  hours, voicemail) without our building one; Asterisk would mean writing that ourselves. **Accepted risk on
+  record:** FusionPBX depends mostly on one maintainer; FreeSWITCH, which carries the calls, does not, and the
+  alternative stays on record.
+- **Where:** SOP `docs/sop/office-phone-system.md`; `integrations/pbx/`, `tools/pbx_seed.py`, `tests/test_pbx.py`, register PBX-1 and PBX-2,
+  `docs/open-source.json`.
+
+### The relay's source address is carved out of the test site's admin networks (P169)
+
+- **Decision:** `tools/prepare_ingress.py` now excludes every declared relay source
+  (`proxy_protocol_trusted_ips`) from the `private-admin` allow list (`admin_networks`), instead of only
+  refusing a profile where the two overlap; and it refuses to render a relayed host (`relay_target` set) that
+  does not declare its relay source, so the HTTPS entry point trusts the relay's forwarded header and the admin
+  check evaluates each visitor's real address.
+- **Why:** the permanent test site has no public address; its public names are relayed from the production
+  proxy, which terminates TLS and forwards over HTTP (`tools/prepare_test_relay.py`). Traefik on the test VM saw
+  every relayed visitor as coming from the relay's own tailnet address, and that address sat inside the default
+  `admin_networks` (`100.64.0.0/10`), so every admin-only route was reachable from the internet through the
+  relay (`test-mail…/admin` answered 200 from outside). The entry point was not trusting the relay's
+  `X-Forwarded-For` (it trusted the Docker gateway, not the relay), so the real client address was never used.
+  The fix makes the relay source trusted for the forwarded header (via `proxy_protocol_trusted_ips` →
+  `coolify_proxy_hosts.py`) and removes it from the admin range, so admin is allowed for real tailnet devices
+  and refused for the internet, and a request with no forwarded header can never pass on the relay's address.
+- **Where:** no manual step: the relay source comes from the test profile and is rendered by the tools; `tools/prepare_ingress.py`, `tools/coolify_proxy_hosts.py` (the forwarded-header trust flag),
+  `tests/test_rebuild_templates.py`. The test profile sets `proxy_protocol_trusted_ips` to the relay's source
+  address. Production is not relayed (clients reach it directly), so it is unaffected.
 
 ## 2026-12-01
 
@@ -7076,3 +7161,27 @@ check themselves in keep their existing workflows.
   switched off in the embedded node.
 - **Where:** `docs/guides/private-network.md`, `integrations/headscale/README.md`, `tests/test_headscale_module.py`,
   `docs/open-source.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
+
+### The upstream watch finishes with a warning, not a failure; the daily check reads it (P62, 2 December 2026)
+
+- **Found (1 December 2026):** the watch ran every morning from 29 November and listed the Frappe, ERPNext, HR,
+  Insights and India Compliance updates and Traefik 3.7's end of life. Every run ended with exit 1 because one
+  source (our upstream-posts search) failed, so systemd marked every run "failed". The reports stayed on the test VM,
+  and no one read them for five days.
+- **Decision:**
+  - exit 3 now means the run finished with warnings (a failed source, an overdue decision), 2 an urgent finding, and
+    1 is left to a run that broke;
+  - the unit counts 2 and 3 as a finished run (`SuccessExitStatus`), so "failed" in systemd means the watch did not
+    run, and the alert sender opens a warning for 3 and a critical alert for 1 and 2;
+  - `status.json` records `finished_at` and `exit`;
+  - the failing source was the posts search, which GitHub refused with 422. Main fixed that first by searching issues
+    and pull requests separately (P35, "names the kind"); that fix is kept, and this branch's retry without the token
+    was dropped when main was merged in (6 December 2026).
+- **Why:** a watch that always "fails" teaches everyone to ignore the failure. The owner's rule (1 December 2026):
+  until mail from the servers is proven to arrive, an agent's daily check reads every alert source and gives the
+  owner a highlight. A missing or failed source is itself in the highlight. Where it runs and where the highlight
+  goes is in the private runbook.
+- **Where:** `tools/upstream_watch.py`, `deployment/upstream-watch.service.example`, `deployment/README.md`, the
+  alerts README, and tests. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/operations-upstream-watch-and-copies.md`; no manual step: the unit and the
+  alert sender read the exit code.

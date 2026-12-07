@@ -2,20 +2,19 @@
 
 ## 1. What it is for, and who uses it
 
-Office desks that need only the Desk get a PC **without a disk**. At every start it loads a small Debian system
-from the office network into memory and shows one full-screen browser on the Desk. Nothing is kept on the PC; a
-restart gives a clean machine. People sign in with the passkey on their own phone (QR code, Bluetooth nearness) and
-print to the office printers.
+Office desks that need only the Desk get a PC that **starts from a USB stick** that stays in it (or from a small
+partition of its own disk, the Windows desktop option). At every start it loads a small Debian system into memory and
+shows one full-screen browser on the Desk. Nothing is kept on the PC; a restart gives a clean machine. People sign in
+with the passkey on their own phone (QR code, Bluetooth nearness) and print to the office printers.
 
 | Role | Uses it for |
 |:--|:--|
 | Office staff | the Desk, mail, Drive and chat in the browser; printing |
-| Operator | building, trying and rolling out images; the boot server |
+| Operator | building, trying and rolling out images; writing sticks and desktop bundles; approving a waiting stick |
 | Owner | the go for a new image on the office's PCs; printers, browser rules and packages |
 
-*Status: trial (P166). The office's boot server runs on the phone system's server since 2 December 2026 and answers
-every office PC that starts from the network; the PCs open the **test** Desk for now. Checked with network-boot
-probes from the office network; no real PC has started from it yet.*
+*Status: the stick and the desktop option are built and tried in a virtual PC on the test VM; no real office PC runs
+them yet. **Network boot was built and tried out, then retired on 7 December 2026** (section 4).*
 
 ## 2. Setting it up from scratch
 
@@ -24,45 +23,34 @@ probes from the office network; no real PC has started from it yet.*
    - `desk_url` (the Desk's https address) and, if sign-in, mail, Drive or chat are on another domain, `allowed_hosts`;
    - `printers` (name, address, model, place for each; give each printer a DHCP reservation first) and
      `default_printer`;
-   - `boot.server` (the boot server's office address), `boot.subnet` (the office network);
-   - `boot.dnsmasq_tftp` `false` if the boot server already runs a TFTP server (the phones') for that folder;
-   - `boot.allowed_macs` if only listed PCs may start this way (the office leaves it empty: every office PC);
-   - on a server that already runs other services: `boot.interface`, `boot.http_port` (a free port) and
-     `boot.firewall` `iptables` if its firewall drops by default.
+   - `settings.url` and `settings.keyring_b64` (the signed settings file and the public key that signs it), the
+     private network's `tailnet.login_server`, and `update_url` (the stick's update address); the guide for the
+     private network and the SOP say where each comes from.
 2. **Build** on a Linux host with Docker: `sudo integrations/thinclient/build_in_container.sh --profile <profile>
    --out <folder>` (about 7 minutes, 4 GB of disk).
-3. **Try** the same commit with the test profile in the virtual machine (`qemu_netboot_test.sh`, BIOS and UEFI),
-   as in the SOP.
-4. **Boot server** (a Linux server on the office network; the office router is not changed): install Debian's
-   `dnsmasq-base` (the program only; never the `dnsmasq` package, whose own service would answer DNS) and `nginx`,
-   then:
-   1. `<folder>/tftp/undionly.kpxe` and `ipxe.efi` into `boot.tftp_root` (default `/srv/thinclient/tftp`);
-   2. `<folder>/<version>/` into `boot.http_root/<version>/` (default `/srv/thinclient/http`), and the link
-      `boot.http_root/boot.ipxe` to `<version>/boot.ipxe`;
-   3. `server/dnsmasq-thinclient.conf`, `thinclient-http.conf` and (with `boot.firewall`) `thinclient-firewall` into
-      `/etc/thinclient/`; `server/thinclient-dnsmasq.service` and `thinclient-http.service` into
-      `/etc/systemd/system/`;
-   4. `systemctl daemon-reload && systemctl enable --now thinclient-dnsmasq thinclient-http`.
-   The images get an nginx of their own on their own port; a web server already on the host is not touched.
-5. **The PC:** in the firmware, network boot first (legacy PXE, or UEFI with Secure Boot off); a wired cable; a
-   Bluetooth adapter (built in or USB) for the phone sign-in. A PC that should keep starting its own system puts its
-   disk before the network in the firmware's boot order.
-6. **Check:** the PC shows the Desk full-screen, a passkey sign-in from a phone works, a test page prints on each printer, and
-   after a restart the browser is empty again.
+3. **Try** the same commit with the test profile in a virtual PC with Secure Boot on (`qemu_stick_test.sh`), as in
+   the SOP.
+4. **Make the stick or the desktop bundle:** `stick_in_container.sh` writes the stick image (with a single-use
+   private-network key per stick), `desktop_in_container.sh` the bundle for an office Windows desktop; the steps are in
+   the SOP.
+5. **The PC:** Secure Boot on, a way to start from the USB stick first (the desktop option adds its own boot entry); a
+   wired cable or Wi-Fi; a Bluetooth adapter (built in or USB) for the phone sign-in.
+6. **Check:** the PC shows the Desk full-screen, a passkey sign-in from a phone works, a test page prints on each
+   printer, and after a restart the browser is empty again.
 
 ## 3. The workflow
 
-- **Every morning:** a person switches the PC on. In under a minute (plus the download: about 4 s on a 1 Gbit/s
-  network, 35 s on 100 Mbit/s) the Desk is on the screen. They sign in with the passkey on their phone: the PC shows a QR code, the phone scans it and must be near
-  (Bluetooth).
+- **Every morning:** a person switches the PC on. In under a minute the Desk is on the screen. They sign in with the
+  passkey on their phone: the PC shows a QR code, the phone scans it and must be near (Bluetooth).
 - **During the day:** only the browser exists. Closing it (Alt+F4) opens a fresh, empty one. Pages outside the
   allowed hosts show "blocked by administrator".
 - **Printing:** the browser's print dialog lists the office printers. A printer that was asleep when the PC
   started is listed but refuses jobs with "The printer has not answered yet"; the PC tries again every
   `printer_retry_seconds` (60) and the printer works as soon as it answers.
 - **Leaving:** switching off or restarting the PC ends every session on it and forgets everything.
-- **A new image** (security fix, changed printer): the operator builds, tries, and with the owner's go switches the
-  link; every PC gets it at its next start. Rolling back is switching the link back.
+- **A new image** (security fix, changed printer): the operator builds, tries, and with the owner's go publishes the
+  update; a stick installs it into its idle slot and falls back to the good slot if the new one does not start. The
+  way back is publishing the previous version again (the SOP).
 - **A PC that does not start:** the table in the SOP, by what the screen shows.
 
 ## 4. The rules (logic)
@@ -71,8 +59,14 @@ probes from the office network; no real PC has started from it yet.*
   decision log). Alpine is the alternative on record.
 - **Kiosk only**, "browser in kiosk mode, nothing else" (owner, 2 December 2026): no shell, no console, no login
   prompt, an unprivileged user without a password, the browser's profile wiped at every start.
-- At the office the PCs start from the **phone system's server**; a **proxy-DHCP** answers only the boot request and
-  the **ISP's router stays untouched** (owner, 2 December 2026). Branches use their router's boot server (P48).
+- ~~At the office the PCs start from the **phone system's server**; a **proxy-DHCP** answers only the boot request and
+  the **ISP's router stays untouched** (owner, 2 December 2026). Branches use their router's boot server (P48).~~
+  (2 December 2026), **replaced on 7 December 2026: network boot was built, tried out and retired.** An image was built
+  and booted in a virtual office network (BIOS and UEFI, with printers and the browser), measured, and a boot service
+  ran for a few days. The owner then decided, with the USB stick (6 December) and the UEFI desktop option (P195) at
+  hand: "usb key and uefi are better ways of booting into thinclient and also not dependent on a boot server". They
+  boot with Secure Boot on and keep working when the office network is down; the boot server's host was cleaned the
+  same day. The reasons and the measurements are in the decision log ("Thin clients: network boot retired").
 - ~~Passkeys by the phone's QR code or a USB security key~~ (2 December 2026), replaced the same day:
 - **Sign-in by the person's phone only** (owner, 2 December 2026): a USB security key "is not an option. it can be
   exchanged more easily than a personal phone". Chromium's phone sign-in (QR code, then Bluetooth nearness).
@@ -122,10 +116,6 @@ probes from the office network; no real PC has started from it yet.*
 | `rootfs/etc/systemd/system/thinclient-kiosk.service` | cage and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
-| `templates/dnsmasq-thinclient.conf.template` | Proxy-DHCP and TFTP; never hands out addresses (tested) |
-| `templates/nginx-thinclient.conf.template` | The images over HTTP, for the office network only |
-| `templates/boot.ipxe.template` | iPXE: kernel, start-up image, `fetch=` of the system image; retries |
-| `qemu_netboot_test.sh` | The virtual office network and QEMU boot test |
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
 | `build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`, `windows/` | An office desktop without a stick: the bundle and the Windows install and uninstall scripts (P195; SOP "Office desktop without a stick") |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |

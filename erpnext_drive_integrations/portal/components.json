@@ -124,6 +124,11 @@
       "name": "lk-jwt-service",
       "version": "0.10.0",
       "repository": "https://github.com/element-hq/lk-jwt-service"
+    },
+    {
+      "name": "Headscale",
+      "version": "0.29.8",
+      "repository": "https://github.com/juanfont/headscale"
     }
   ]
 }

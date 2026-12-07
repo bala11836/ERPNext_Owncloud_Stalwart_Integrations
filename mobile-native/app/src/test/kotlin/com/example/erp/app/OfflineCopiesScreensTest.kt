@@ -69,6 +69,16 @@ class OfflineCopiesScreensTest {
     @Volatile
     private var canConfirm = true
 
+    /** Re-check of 4e26dd2c: Worker Two's day still waits; HR's part answers; what was read of entries and HR. */
+    @Volatile
+    private var twoWaits = true
+
+    @Volatile
+    private var hrAnswers = true
+
+    private val entryReads = java.util.concurrent.atomic.AtomicInteger()
+    private val hrReads = java.util.concurrent.atomic.AtomicInteger()
+
     /** The server's day in its task answers, and the task's due day (review fix 2). */
     @Volatile
     private var serverDay = LocalDate.now()
@@ -111,11 +121,13 @@ class OfflineCopiesScreensTest {
             "board" -> ok("ok" to "true", "today" to "$serverDay", "tasks" to "[${task("TASK-2", "Order safety helmets")}}]", "scope" to """{"projects": [], "departments": []}""")
             "people" -> ok("ok" to "true", "people" to """[{"user": "$ME", "label": "Supervisor B", "department": "Civil"}]""")
             "task" -> taskReads.incrementAndGet().let { _ -> ok("ok" to "true", "task" to task("TASK-2", "Order safety helmets") + """, "trail_hidden": true, "trail": []}""") }
-            "waiting" -> ok("items" to """[{"mark": "${"2".repeat(32)}", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-2", "waiting_since": "2026-12-01 08:00:00", "deadline": null}""" +
-                (if (hrDay) """, {"mark": "${"9".repeat(32)}", "reason": "hr_confirm", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-9", "waiting_since": "2026-12-01 08:00:00", "deadline": null}""" else "") + "]", "count" to "1")
-            "hr_confirmations" -> ok("value" to """[{"name": "FAE-9", "employee": "E9", "employee_name": "PM Nine", "site": "S1", "state": "Submitted", "check_in_time": "2026-12-01 07:00:00",
+            "waiting" -> ok("items" to "[" + listOfNotNull(
+                """{"mark": "${"2".repeat(32)}", "reason": "approval", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-2", "waiting_since": "2026-12-01 08:00:00", "deadline": null}""".takeIf { twoWaits },
+                """{"mark": "${"9".repeat(32)}", "reason": "hr_confirm", "about": "attendance", "doctype": "Field Attendance Entry", "docname": "FAE-9", "waiting_since": "2026-12-01 08:00:00", "deadline": null}""".takeIf { hrDay },
+            ).joinToString(", ") + "]", "count" to "1")
+            "hr_confirmations" -> if (hrReads.incrementAndGet() > 0 && !hrAnswers) Reply.Answer(500) else ok("value" to """[{"name": "FAE-9", "employee": "E9", "employee_name": "PM Nine", "site": "S1", "state": "Submitted", "check_in_time": "2026-12-01 07:00:00",
                 "outside_fence": 1, "checkout_only": false, "can_confirm": $canConfirm, "revision": 2}]""")
-            "entry" -> if (args["name"] == "FAE-9") ok("name" to "FAE-9", "employee_name" to "PM Nine", "site" to "S1", "attendance_date" to "2026-12-01", "shift" to "DAY",
+            "entry" -> if (entryReads.incrementAndGet() > 0 && args["name"] == "FAE-9") ok("name" to "FAE-9", "employee_name" to "PM Nine", "site" to "S1", "attendance_date" to "2026-12-01", "shift" to "DAY",
                 "attendance_status" to "Present", "state" to "Submitted", "revision" to "2", "can_review" to "false", "can_verify" to "false", "check_in_time" to "2026-12-01 07:00:00", "outside_fence" to "1")
             else ok("name" to "FAE-2", "employee_name" to "Worker Two", "site" to "S1", "attendance_date" to "2026-12-01", "shift" to "DAY",
                 "attendance_status" to "Present", "state" to "Submitted", "revision" to "3", "can_review" to "true", "can_verify" to "false", "check_in_time" to "2026-12-01 08:52:00")
@@ -132,7 +144,7 @@ class OfflineCopiesScreensTest {
     private val writer = Transport { method, _, _ -> writes += method; Reply.NoConnection("no route") }
 
     private val app: android.content.Context get() = RuntimeEnvironment.getApplication()
-    private val copies by lazy { KeptCopies(app, { ME }, { 1 }, { hidden }, { System.currentTimeMillis() - 3_600_000L }) }
+    private val copies by lazy { KeptCopies(app, { ME }, { 1 }, { true }, { hidden }, { System.currentTimeMillis() - 3_600_000L }) }
     private val reader by lazy { copies.around(server) }
 
     private var round by androidx.compose.runtime.mutableStateOf(0)
@@ -279,6 +291,50 @@ class OfflineCopiesScreensTest {
         absent(NEEDS_CONNECTION_DECIDE)
         absent("with your fingerprint")
         absent("I have looked at everything above")
+        assertTrue(writes.isEmpty())
+    }
+
+    /** Re-check of 4e26dd2c: a row from the kept list decides nothing, also when its entry and sites are read live. */
+    @Test
+    fun aRowFromTheCopyAloneBlocksTheDecision() {
+        val inbox = ServerInbox(reader, writer, Tracer())
+        show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
+        shown("Attendance to approve")
+        offline()
+        shown(AS_OF_LINE)
+        // The connection is back, but the list on screen is still the copy: the page's own reads are live.
+        connected = true
+        val before = entryReads.get()
+        tap("Attendance to approve")
+        shown("Worker Two")
+        assertTrue(entryReads.get() > before)
+        shown(NEEDS_CONNECTION_DECIDE)
+        absent("I have looked at everything above")
+        assertTrue(writes.isEmpty())
+    }
+
+    /** Re-check of 4e26dd2c: a live list without HR's part never closes a row opened from the copy as "already decided". */
+    @Test
+    fun aListWithoutHrsPartKeepsTheRowFromTheCopyOpenAndBlocked() {
+        hrDay = true
+        val inbox = ServerInbox(reader, writer, Tracer())
+        show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
+        tap("Attendance to approve")
+        shown("Worker Two")
+        offline()
+        tap("Attendance to approve")
+        shown(NEEDS_CONNECTION_DECIDE)
+        twoWaits = false
+        hrAnswers = false
+        connected = true
+        val before = hrReads.get()
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { hrReads.get() > before }
+        Thread.sleep(500)
+        compose.waitForIdle()
+        absent("already decided")
+        shown("Worker Two")
+        shown(NEEDS_CONNECTION_DECIDE)
         assertTrue(writes.isEmpty())
     }
 

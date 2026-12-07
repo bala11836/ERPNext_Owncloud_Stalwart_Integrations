@@ -1249,7 +1249,7 @@ class AccountTest {
     @Test
     fun oc7_aReadAnsweredAfterTheServerRefusedTheAccountKeepsNothing() = Pretend().use { server ->
         val account = signedInAndOpen(server)
-        val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { false }, { wall })
+        val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
         // The refusal comes while the screen's read is on its way; the read's own answer comes after it.
         val late = com.example.erp.core.Transport { _, _, _ ->
             server.bootstrapStatus = 403
@@ -1261,6 +1261,31 @@ class AccountTest {
         assertEquals(emptyMap<String, Any>(), copiesRaw())
     }
 
+    /**
+     * b34 (OC7, re-check of 4e26dd2c): one screen's read spans the refusal: a call before it and one after it (the
+     * sign-in's number moved between them). Neither is kept, and the next unlock does not show the kept start.
+     */
+    @Test
+    fun oc7_aReadSpanningTheRefusalKeepsNothingAndTheNextUnlockAsksTheServer() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
+        val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
+        kotlinx.coroutines.runBlocking {
+            OfflineReads.read({ _: Reply -> true }) {
+                val reader = copies.around(answer)
+                reader.call(com.example.erp.core.Tasks.MINE, emptyMap(), callId)
+                server.bootstrapStatus = 403
+                account.start()
+                reader.call(com.example.erp.core.Tasks.BOARD, emptyMap(), callId)
+            }
+        }
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyMap<String, Any>(), copiesRaw())
+        Session.lock()
+        open(account)
+        assertFalse("the kept start is not shown after the refusal", account.door is Door.In)
+    }
+
     /** b34 (OC7, second review of ff253f9a): the server ends the sign-in while a copy is being written: none is left. */
     @Test
     fun oc7_aCopyBeingWrittenWhenTheSignInEndsIsNotLeft() = Pretend().use { server ->
@@ -1270,7 +1295,7 @@ class AccountTest {
         // The second question (the write's own check of the sign-in) is where the ending comes, on another thread.
         val copies = KeptCopies(app, { account.user }, {
             account.signInNumber.also { if (++asked == 2) ending = thread { serverEndsIt(server, account) }.also { it.join(2_000) } }
-        }, { false }, { wall })
+        }, { account.signedIn }, { false }, { wall })
         val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
         kotlinx.coroutines.runBlocking { OfflineReads.read({ _: Reply -> true }) { copies.around(answer).call(com.example.erp.core.Tasks.MINE, emptyMap(), callId) } }
         ending!!.join()

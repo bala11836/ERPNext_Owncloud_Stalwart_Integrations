@@ -29,6 +29,30 @@ discussion that led to a decision is not repeated here.
   `tests/test_thinclient_desktop.py`. **Not tried on a real desktop or in a virtual PC yet** (owner: "skip the test
   image"). AI-assisted by Claude Code.
 
+### Thin clients: support only with the person's consent, and settings from a signed file (P194)
+
+- **Owner (7 December 2026):** "go for both", and "it seems one image is already built, pl change it with the changes
+  we agreed now".
+- **Decision 1, replacing "VNC with no password and the tag as the only gate" (6 December):** a support session starts
+  only after the person at the thin client accepts it on screen; a banner with "End now" shows while it runs; declined
+  or unanswered is refused; every request and answer is logged (who, device, time, answer). No VNC password. The tag and
+  the private network stay the outer gates. wayvnc has no prompt of its own, so a small gate holds the port, asks
+  through our own browser extension (the only one the policy allows, reached through native messaging only, buttons
+  counting only for a real click), then joins the connection to wayvnc on a private socket.
+- **Decision 2:** the image holds no operational values. It carries only the settings file's address and the public key
+  that signs it; the Desk, hosts, printers, control server, consent rules and update address come from a signed file
+  fetched at every start and every few minutes, applied only with a good signature, the last good copy kept, an older
+  serial never applied over a newer one. Every setting has a default and a range checked in code, in one module used
+  both in the image and when signing. The per-device network key is never in the file or the image.
+- **Why:** the person is the lock and it protects their privacy, and a password in an image is copied everywhere; a
+  wrong address in an image needs a rebuild and a redeploy, a wrong address in a file needs one signed file, and the
+  last good copy keeps a branch working when the file is wrong or missing.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc-gate`, `thinclient-vnc`,
+  `thinclient-consent-host`, `rootfs/usr/share/thinclient/consent-extension/`, `rootfs/usr/local/lib/thinclient/tcsettings.py`,
+  `rootfs/usr/local/sbin/thinclient-settings`, `sign_settings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`;
+  SOP `docs/sop/thin-client-image.md` ("The signed settings file", "Support with the person's consent"). Tests:
+  `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py`. AI-assisted by Claude Code.
+
 ### A stick's node state is sealed to its PC; a moved or expired stick is released by an administrator (P194)
 
 - **Owner (7 December 2026):** "because the stick isn't encrypted = why not do it now?"; then: a stick moved to

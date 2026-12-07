@@ -70,12 +70,17 @@ class Units(unittest.TestCase):
             text = (UNITS / name).read_text(encoding='utf-8')
             self.assertIn('ExecCondition=/usr/local/sbin/thinclient-tailnet enabled', text, name)
 
-    def test_vnc_runs_as_the_kiosk_user_on_the_tailnet_address_only(self):
+    def test_vnc_is_shared_only_through_the_consent_gate(self):
+        # P194 (owner, 7 December 2026): the gate holds the private-network port; wayvnc runs as the kiosk user on a
+        # private socket, started only after the person accepted.
         unit = (UNITS / 'thinclient-vnc.service').read_text(encoding='utf-8')
-        self.assertIn('User=kiosk', unit)
+        self.assertIn('ExecStart=/usr/local/sbin/thinclient-vnc-gate', unit)
+        gate = (MODULE / 'rootfs/usr/local/sbin/thinclient-vnc-gate').read_text(encoding='utf-8')
+        self.assertIn("os.path.join(RUN, 'tailnet-ip')", gate)
+        self.assertIn("'runuser', '-u', 'kiosk'", gate)
+        self.assertNotIn('0.0.0.0', gate)
         script = (MODULE / 'rootfs/usr/local/sbin/thinclient-vnc').read_text(encoding='utf-8')
-        self.assertIn('exec /usr/bin/wayvnc "$ip" "$port"', script)
-        self.assertIn('/run/thinclient/tailnet-ip', script)
+        self.assertIn('exec /usr/bin/wayvnc --unix-socket "$sock_path"', script)
         self.assertNotIn('0.0.0.0', script)
 
 

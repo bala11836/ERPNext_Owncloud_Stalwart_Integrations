@@ -155,6 +155,41 @@ default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to
 the entry, the task, the boot files and `TC_DATA`, and gives the space back to C:. Then delete the PC's node on the
 private network's server.
 
+### The signed settings file (P194)
+
+The image carries only the settings file's address (`settings.url`) and the public key that signs it. Everything else
+the thin clients use (the Desk, hosts, printers, control server, consent rules, update address) is in the file.
+
+1. **Who:** the administrator who holds the signing key (on their own computer or the build host, never on a thin
+   client or in a repository).
+2. **Once:** make a signing key (`gpg --quick-gen-key "thin client settings" ed25519 sign never`), export its public
+   key (`gpg --export "thin client settings" | base64 -w0`) into the private profile's `settings.keyring_b64`, and set
+   `settings.url` (for the office: the boot server's HTTP folder, for example `http://<boot server>:<port>/thinclient/settings/settings.json`).
+   Build the image (step 1).
+3. **Every change** (a new Desk address, a printer, the consent timeout): edit the private profile, then
+   `python3 integrations/thinclient/sign_settings.py --profile PROFILE.json --key "thin client settings" --out OUT`.
+   It checks every value against its range and writes `settings.json` and `settings.json.sig` with a new serial.
+4. Copy both files to the address (on the boot server: `boot.http_root/settings/`). Running thin clients take it within
+   `settings_interval_minutes` (5); only the parts that changed restart (a new Desk address restarts the browser).
+5. **Check:** the journal line `thinclient-settings: applied serial N` on a thin client, or the new Desk on screen.
+6. **When it goes wrong:** a file with a bad signature, a value out of range or an older serial is refused and the
+   thin client keeps its last good copy (journal: "the last good copy stays"). A thin client with no copy and no file
+   shows "This computer is waiting for its settings". Never put a network key, a password or a token in the profile.
+
+### Support with the person's consent (P194)
+
+1. The administrator connects with a VNC viewer to the thin client's private-network address (from a `tag:admin`
+   device only).
+2. The person at the thin client sees "Support wants to see your screen: Accept / Decline" with the administrator's
+   device and name. Nothing is shown unless they accept; no answer within `support.consent_timeout_seconds` (30) is a
+   refusal.
+3. While it runs, a red banner shows with **End now**; the session also ends when the administrator disconnects or
+   after `support.max_session_minutes` (60).
+4. **Record:** every request and answer is logged on the thin client (journal, and `support-log.jsonl` on a stick's or
+   desktop's `TC_DATA` partition; in memory on a network-booted PC). The log is not sent anywhere yet: when a support
+   session matters (a complaint, an incident), the administrator copies the PC's log line into the incident record.
+5. **Nobody at the screen** (overnight, a stuck screen): support cannot look. Restart the PC (it reloads the image).
+
 ### Roll back
 
 Switch the link back to the previous version (step 3.2 with the old version) and restart the PCs. Record it.

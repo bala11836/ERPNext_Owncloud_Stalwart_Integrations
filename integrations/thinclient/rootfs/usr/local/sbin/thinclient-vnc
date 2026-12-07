@@ -1,26 +1,23 @@
 #!/bin/sh
-# The support screen (P194): wayvnc shows the kiosk's screen to an administrator over the private network only.
-# It listens on the node's private-network address (written by thinclient-tailnet up) and nowhere else; a firewall
-# rule also drops the port on every other interface. Without that address it never starts.
+# The support screen's share (P194): started by thinclient-vnc-gate as the kiosk user, only after the person at the
+# thin client accepted the request. wayvnc shows the kiosk's screen on a private socket ($1) that only the gate
+# connects to; nothing listens on the network here (the gate holds the private-network port).
 set -eu
+sock_path=$1
 # The kiosk user's own runtime folder (a system unit's %U is the service manager's UID, not User=).
 XDG_RUNTIME_DIR=/run/user/$(id -u)
 export XDG_RUNTIME_DIR
-port=$(python3 -c 'import json; print(int(json.load(open("/etc/thinclient/tailnet.json")).get("vnc_port", 5900)))')
-while [ ! -s /run/thinclient/tailnet-ip ]; do sleep 5; done
-ip=$(cat /run/thinclient/tailnet-ip)
-case "$ip" in *[!0-9.]*|'') echo "thinclient-vnc: no private-network address" >&2; exit 1 ;; esac
 # The kiosk's Wayland screen (cage), in the kiosk user's runtime folder.
 sock=''
-for _ in $(seq 1 60); do
+for _ in $(seq 1 30); do
   for s in "$XDG_RUNTIME_DIR"/wayland-*; do
     case "$s" in *.lock) continue ;; esac
     [ -S "$s" ] && sock=$(basename "$s") && break
   done
   [ -n "$sock" ] && break
-  sleep 2
+  sleep 1
 done
 [ -n "$sock" ] || { echo "thinclient-vnc: the kiosk screen is not there" >&2; exit 1; }
 export WAYLAND_DISPLAY="$sock"
-echo "thinclient-vnc: showing $sock on the private-network address, port $port"
-exec /usr/bin/wayvnc "$ip" "$port"
+echo "thinclient-vnc: sharing $sock for an accepted support session"
+exec /usr/bin/wayvnc --unix-socket "$sock_path"

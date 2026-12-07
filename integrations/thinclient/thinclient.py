@@ -27,6 +27,11 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / 'templates'
 STATIC = HERE / 'rootfs'
+# The runtime settings rules live inside the image (P194: a signed settings file); the build uses the same module.
+sys.path.insert(0, str(STATIC / 'usr/local/lib/thinclient'))
+sys.dont_write_bytecode = True   # never a cache file inside the image's own folder
+import tcsettings  # noqa: E402
+sys.dont_write_bytecode = False
 
 # One place for every default (owner's rule: every setting has a default and limits).
 DEFAULTS = {
@@ -77,6 +82,19 @@ DEFAULTS = {
         'hostname_prefix': 'thinclient',   # the node's name: prefix and the end of the network card's address
         'vnc_port': 5900,            # the VNC port on the private-network address only
     },
+    # P194 (owner, 7 December 2026): the image holds no operational values. With a settings address, the image carries
+    # only that address and the public key that signs the file; the Desk, hosts, printers, control server, consent
+    # rules and update address come from the signed file (made from this profile by `thinclient.py settings` and
+    # signed by sign_settings.py). Without one (development only), the profile's values are written into the image.
+    'settings': {
+        'url': '',                   # the signed settings file's address (http or https; the signature is the check)
+        'keyring_b64': '',           # base64 of the gpg keyring with the public key that signs it
+    },
+    'support': {
+        'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
+        'max_session_minutes': 60,       # a support session ends by itself after this
+    },
+    'settings_interval_minutes': 5,  # how often the thin client fetches its settings file again
     'boot': {
         'server': '192.0.2.10',
         'subnet': '192.0.2.0/24',
@@ -168,7 +186,7 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot', 'tailnet'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             extra = set(value) - set(DEFAULTS[key])
@@ -329,6 +347,24 @@ def check_profile(profile):
     if isinstance(vp, bool) or not isinstance(vp, int) or not 1024 <= vp <= 65535 or vp in TAILNET_RESERVED_PORTS:
         errors.append('tailnet.vnc_port: 1024 to 65535, not 41641')
 
+    st = s['settings']
+    if st['url']:
+        if not tcsettings.plain_url(st['url'], schemes=('https', 'http')):
+            errors.append('settings.url must be a plain http(s):// address of the signed settings file')
+        if not st['keyring_b64']:
+            errors.append('settings.url needs settings.keyring_b64 (the public key that signs the settings)')
+    if st['keyring_b64']:
+        try:
+            ok = isinstance(st['keyring_b64'], str) and len(base64.b64decode(st['keyring_b64'], validate=True)) <= 65536
+        except (ValueError, binascii.Error):
+            ok = False
+        if not ok:
+            errors.append('settings.keyring_b64 must be base64 of a keyring up to 64 KB')
+    try:   # the operational part goes through the same checks as on the thin client
+        tcsettings.check(operational(s))
+    except tcsettings.SettingsError as exc:
+        errors += [line.strip() for line in str(exc).splitlines()[1:]]
+
     boot = s['boot']
     if not _host_ok(boot['server']):
         errors.append('boot.server must be a host name or IPv4 address')
@@ -422,66 +458,29 @@ def kernel_args(s, version, messages=False, stick=False):
     return ' '.join(args)
 
 
-def chromium_flags(s):
-    flags = ['--kiosk', '--no-first-run', '--no-default-browser-check', '--noerrdialogs',
-             '--disable-session-crashed-bubble', '--disable-features=Translate,MediaRouter',
-             '--ozone-platform=wayland', '--password-store=basic',
-             f"--lang={s['language']}", f"--force-device-scale-factor={s['display_scale']}"]
-    if s['silent_printing']:
-        flags.append('--kiosk-printing')
-    return flags
-
-
-def chromium_policy(s):
-    allow = []
-    # The Desk itself is always allowed, whatever the profile's list says.
-    for h in [urlsplit(s['desk_url']).hostname] + s['allowed_hosts']:
-        h = h[2:] if h.startswith('*.') else h
-        if h not in allow:
-            allow.append(h)
-    # Print preview and the PDF viewer are browser pages; blocking them breaks printing.
-    if s['wifi']:
-        allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
-    allow += ['chrome://print', 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai', 'about:blank']
+def operational(s):
+    """The operational part of a profile: what the signed settings file carries (P194)."""
     return {
-        'URLBlocklist': ['*'],
-        'URLAllowlist': allow,
-        'DeveloperToolsAvailability': 2,
-        'BrowserSignin': 0,
-        'SyncDisabled': True,
-        'PasswordManagerEnabled': False,
-        'AutofillAddressEnabled': False,
-        'AutofillCreditCardEnabled': False,
-        'BrowserAddPersonEnabled': False,
-        'BrowserGuestModeEnabled': False,
-        'IncognitoModeAvailability': 1,
-        'DefaultBrowserSettingEnabled': False,
-        'MetricsReportingEnabled': False,
-        'TranslateEnabled': False,
-        'BookmarkBarEnabled': False,
-        'TaskManagerEndProcessEnabled': False,
-        'PrintingEnabled': True,
-        'HomepageLocation': s['desk_url'],
-        'RestoreOnStartup': 4,
-        'RestoreOnStartupURLs': [s['desk_url']],
-        'ExtensionInstallBlocklist': ['*'],
-        # P190: no login box from the browser. The mail server answers its session request with a 401 for a person
-        # without a mailbox, and Chromium turned that into a username and password box over the page (5 December).
-        # Our sign-in is by tokens, never by Basic authentication.
-        'AuthSchemes': 'negotiate',
-        # Downloads go to a folder in memory; the download helper lets the Desk save them into Drive.
-        'DownloadDirectory': '${home}/Downloads',
-        'PromptForDownloadLocation': False,
+        'desk_url': s['desk_url'], 'allowed_hosts': list(s['allowed_hosts']), 'language': s['language'],
+        'keyboard_layout': s['keyboard_layout'], 'display_scale': s['display_scale'],
+        'silent_printing': s['silent_printing'], 'printers': copy.deepcopy(s['printers']),
+        'default_printer': s['default_printer'], 'printer_retry_seconds': s['printer_retry_seconds'],
+        'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps'], 'boot_server': s['boot']['server'],
+        'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
+        'settings_interval_minutes': s['settings_interval_minutes'],
     }
 
 
+def chromium_flags(s):
+    return tcsettings.chromium_flags(tcsettings.check(operational(s)))
+
+
+def chromium_policy(s):
+    return tcsettings.chromium_policy(tcsettings.check(operational(s)), wifi=s['wifi'])
+
+
 def printers_conf(s):
-    lines = ['# name|uri|description|location (rendered from the deployment profile; P166)']
-    for p in s['printers']:
-        uri = f"ipp://{p['address']}{p['path']}"
-        lines.append('|'.join([p['name'], uri, p['description'] or p['name'], p['location']]))
-    lines.append('default=' + s['default_printer'])
-    return '\n'.join(lines) + '\n'
+    return tcsettings.printers_conf(tcsettings.check(operational(s)))
 
 
 def dnsmasq_conf(s, version_hint='current'):
@@ -599,6 +598,7 @@ def build_env(s, version):
         'TC_BLUETOOTH': 'yes' if s['bluetooth'] else 'no',
         'TC_WIFI': 'yes' if s['wifi'] else 'no',
         'TC_UPDATE_KEYRING_B64': s['update_keyring_b64'],
+        'TC_SETTINGS_KEYRING_B64': s['settings']['keyring_b64'],
         'TC_LANGUAGE': s['language'],
         'TC_TIME_WAIT': s['time_wait_seconds'],
         'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",
@@ -610,38 +610,37 @@ def build_env(s, version):
 
 
 def kiosk_launcher(s):
-    flags = ' \\\n  '.join(shlex.quote(f) for f in chromium_flags(s))
     check = ('if /usr/local/sbin/thinclient-wifi needed; then url=http://127.0.0.1:8766/; fi\n' if s['wifi'] else '')
-    return fill((TEMPLATES / 'thinclient-browser.template').read_text(encoding='utf-8'),
-                {'flags': flags, 'desk_url': shlex.quote(s['desk_url']), 'wifi_check': check})
+    return fill((TEMPLATES / 'thinclient-browser.template').read_text(encoding='utf-8'), {'wifi_check': check})
 
 
 def rootfs_files(s):
-    """Rendered files of the system, by path inside it."""
+    """Rendered files of the system, by path inside it. With a settings address (P194) the operational files are
+    not in the image: thinclient-settings writes them at start from the signed file."""
     files = {
         'usr/local/bin/thinclient-browser': kiosk_launcher(s),
-        'etc/chromium/policies/managed/thinclient.json': json.dumps(chromium_policy(s), indent=2) + '\n',
-        'etc/thinclient/printers.conf': printers_conf(s),
-        'etc/thinclient/desk-origin': '{0.scheme}://{0.netloc}'.format(urlsplit(s['desk_url'])) + '\n',
-        'etc/systemd/system/thinclient-printers.timer.d/retry.conf':
-            f"[Timer]\nOnUnitInactiveSec=\nOnUnitInactiveSec={s['printer_retry_seconds']}s\n",
+        'etc/thinclient/build.json': json.dumps({'wifi': s['wifi'], 'stick': s['stick']}, indent=2) + '\n',
         # Sign-in and HTTPS need a right clock; an old PC's own clock may be wrong. Wait briefly, never for ever.
         'etc/systemd/system/systemd-time-wait-sync.service.d/thinclient.conf':
             f"[Service]\nTimeoutStartSec={max(s['time_wait_seconds'], 1)}s\n",
-        'etc/thinclient/kiosk.env': f"XKB_DEFAULT_LAYOUT={s['keyboard_layout'].split('(')[0]}\n" + (
-            f"XKB_DEFAULT_VARIANT={s['keyboard_layout'].split('(')[1].rstrip(')')}\n"
-            if '(' in s['keyboard_layout'] else ''),
     }
-    files['etc/thinclient/tailnet.json'] = json.dumps(
-        {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port')}, indent=2) + '\n'
+    if s['settings']['url']:
+        files['etc/thinclient/settings-source.json'] = json.dumps({'url': s['settings']['url']}, indent=2) + '\n'
+    else:   # development only: the profile's operational values written into the image
+        runtime = tcsettings.check(operational(s))
+        files.update({rel: text for rel, (text, _group) in tcsettings.files(runtime, {'wifi': s['wifi']}).items()})
     if s['stick']:
         files['etc/initramfs-tools/modules'] = '# The stick (P166): disks and their file systems.\n' + '\n'.join(STICK_MODULES) + '\n'
-    if s['update_url']:
-        files['etc/thinclient/update.json'] = json.dumps(
-            {'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps']}, indent=2) + '\n'
     if s['ntp_servers']:
         files['etc/systemd/timesyncd.conf.d/thinclient.conf'] = '[Time]\nNTP=' + ' '.join(s['ntp_servers']) + '\n'
     return files
+
+
+def settings_file(s, serial):
+    """The operational settings as the signed file carries them (for sign_settings.py)."""
+    out = tcsettings.check(operational(s))
+    out['serial'] = serial
+    return tcsettings.check(out)
 
 
 def server_files(s, version):
@@ -664,7 +663,7 @@ def render(s, out, version):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding='utf-8', newline='\n')
     for src in sorted(STATIC.rglob('*')):
-        if src.is_file():
+        if src.is_file() and '__pycache__' not in src.parts and src.suffix != '.pyc':
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
@@ -678,10 +677,11 @@ def render(s, out, version):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('command', choices=('check', 'render'))
+    ap.add_argument('command', choices=('check', 'render', 'settings'))
     ap.add_argument('--profile', required=True)
     ap.add_argument('--out')
     ap.add_argument('--version', default='dev')
+    ap.add_argument('--serial', type=int, default=0, help='settings: the serial of the signed file')
     a = ap.parse_args(argv)
     try:
         s = check_profile(json.loads(Path(a.profile).read_text(encoding='utf-8')))
@@ -689,7 +689,12 @@ def main(argv=None):
             if not a.out:
                 raise ProfileError('render needs --out')
             render(s, a.out, a.version)
-    except (ProfileError, json.JSONDecodeError) as exc:
+        if a.command == 'settings':
+            if not a.out:
+                raise ProfileError('settings needs --out (the settings.json to sign)')
+            Path(a.out).write_text(json.dumps(settings_file(s, a.serial), indent=2) + '\n', encoding='utf-8',
+                                   newline='\n')
+    except (ProfileError, tcsettings.SettingsError, json.JSONDecodeError) as exc:
         print(exc, file=sys.stderr)
         return 2
     # Never print the settings themselves: printer addresses and the Desk address are private.

@@ -94,9 +94,19 @@ probes from the office network; no real PC has started from it yet.*
   needed later, `extra_packages` adds a font (for example `fonts-noto-core`, about 20 MB) without a code change.
 - **The private network and a support screen in every image** (owner, 6 and 7 December 2026, P194; "i decided
   against switchable"): the image joins the private network as `tag:thinclient` with a single-use key, and an
-  administrator's device reaches its screen over VNC. **No VNC password:** only `tag:admin` devices reach a thin
-  client (the private network's policy), and VNC is answered on the private-network address only (a firewall rule
-  drops it everywhere else). A stick keeps its node's state, so the key is used once and removed; a lost or retired
+  administrator's device reaches its screen over VNC. ~~No VNC password; the tag is the only gate~~ (6 December 2026),
+  replaced on 7 December 2026 (owner: "go for both"):
+- **A support session needs the person's consent** (owner, 7 December 2026). No VNC password: a connection starts only
+  after the person at the thin client accepts "Support wants to see your screen: Accept / Decline"; a banner with **End
+  now** shows while it runs; declined or unanswered is refused; every request and answer is logged (who, device, when,
+  the answer). The tag (`tag:admin` only) and the private network stay the outer gates. Why: the person is the lock and
+  it protects their privacy; a password in a disk image would be copied everywhere. Accepted trade-off: nobody can look
+  at a thin client nobody is sitting at; for those the answer is a reload of the image.
+- **The image holds no operational values; they come from a signed settings file** (owner, 7 December 2026): the image
+  carries only the file's address and the public key that signs it. The Desk, hosts, printers, control server, consent
+  rules and update address are in the file, fetched at every start and every few minutes, applied only with a good
+  signature, the last good copy kept; a rebuild is needed only for software, the settings address or the signing key.
+  The per-device network key is never in the file or the image. A stick keeps its node's state, so the key is used once and removed; a lost or retired
   stick's node is removed by an administrator.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
@@ -119,7 +129,11 @@ probes from the office network; no real PC has started from it yet.*
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
 | `build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`, `windows/` | An office desktop without a stick: the bundle and the Windows install and uninstall scripts (P195; SOP "Office desktop without a stick") |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
-| `rootfs/usr/local/sbin/thinclient-vnc` (+ service) | wayvnc on the private-network address only, as the kiosk user (P194) |
+| `rootfs/usr/local/sbin/thinclient-vnc-gate` (+ `thinclient-vnc.service`) | The consent gate on the private-network address only: asks the person, logs, then joins the connection to wayvnc (P194) |
+| `rootfs/usr/local/sbin/thinclient-vnc` | wayvnc as the kiosk user on a private socket, started by the gate only after consent |
+| `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page (our extension, the only one allowed), and its native-messaging link to the gate |
+| `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
+| `sign_settings.py` | Makes and signs the settings file from the profile |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
 `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
@@ -127,12 +141,19 @@ Settings (all in the private profile; defaults and ranges in the module README):
 `debian.*`, `firmware_packages`, `extra_packages`, `compression`, `drop_module_dirs`, `boot.*`, `tailnet.login_server`
 ("" = never joins), `tailnet.hostname_prefix` (`thinclient`), `tailnet.vnc_port` (5900, 1024 to 65535). The operator
 changes them through the private profile and a new image; the owner decides on printers, hosts and packages.
+**With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `language`, `keyboard_layout`,
+`display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
+`update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
+`support.max_session_minutes` (60, 5 to 480) and `settings_interval_minutes` (5, 1 to 60)) go into the signed file
+instead (`sign_settings.py`); a change needs a new signed file, not a new image (SOP, "The signed settings file").
+Refusals logged by the thin client: a bad signature, a value out of range, an older serial; the last good copy stays.
 
 A stick moved to another PC, or whose node expired, shows "This stick needs an administrator's approval" and a code;
 the administrator approves it with one command (SOP `thin-client-image.md`, steps 8 and 9; owner, 7 December 2026;
 an admin screen for it comes with P196).
 
-Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py` (P194).
+Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py`,
+`tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194).
 
 **Downloads and the way home (P190, 5 December 2026):** a person's downloads are saved into their Drive folder
 `Downloads` (see the Desk guide); the browser shows no login box; **Alt+Home** returns to the Desk from any page (the

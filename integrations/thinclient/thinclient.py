@@ -122,6 +122,7 @@ CORE_PACKAGES = [
     'fonts-dejavu-core', 'fonts-liberation',
     'cups', 'cups-client', 'cups-filters', 'zstd',
     'python3',   # the download helper (P190)
+    'gpgv',      # checks the signed settings file and the stick's updates (P194, P166); not pulled in by itself
     'wayvnc', 'nftables',   # P194: screen sharing for support, on the private network only; its firewall rule
     # P194 (owner, 7 December 2026): the stick's node state is encrypted and sealed to the PC's TPM 2.0.
     'cryptsetup-bin', 'systemd-cryptsetup', 'e2fsprogs', 'ethtool',   # ethtool: the card's permanent address (no TPM)

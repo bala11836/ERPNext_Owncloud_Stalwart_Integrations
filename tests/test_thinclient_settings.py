@@ -77,6 +77,11 @@ class Checks(unittest.TestCase):
         with self.assertRaises(tc.ProfileError):   # an address without the key that signs it
             tc.check_profile({'settings': {'url': 'https://settings.example.com/settings.json'}})
 
+    def test_the_image_has_the_signature_checker(self):
+        # The first build with a signed settings file had no gpgv (only apt's method of that name): every signature
+        # check would have failed. gpgv is a core package now.
+        self.assertIn('gpgv', tc.packages(tc.check_profile({})))
+
     def test_the_settings_file_is_made_from_the_profile(self):
         s = tc.settings_file(tc.check_profile({'desk_url': 'https://desk.example.org/'}), 42)
         self.assertEqual((s['serial'], s['desk_url'], s['allowed_hosts']), (42, 'https://desk.example.org/',

@@ -30,7 +30,8 @@
     "prom/node-exporter@sha256:7296504d4ada44b7d7ab4431e27e9f9900d8488f8d55842f4b12ae2704e16dfe": "1.13.1",
     "ghcr.io/google/cadvisor@sha256:4929b70e82079d001d0028b85d6a4dd25ad4666b719455c9542b983489963916": "0.61.1",
     "livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20": "1.13.11",
-    "ghcr.io/element-hq/lk-jwt-service@sha256:b821befeb148929825f1a9059253d9faa0764991f45c07a91db5ad21a81c2dde": "0.10.0"
+    "ghcr.io/element-hq/lk-jwt-service@sha256:b821befeb148929825f1a9059253d9faa0764991f45c07a91db5ad21a81c2dde": "0.10.0",
+    "headscale/headscale@sha256:f549a444481d7ab0ad8b506a7ee43cadb00001a20fbaec34b56f8ccb136735e0": "0.29.8"
   },
   "sources": {
     "apache/tika": {
@@ -93,6 +94,25 @@
       "github": "blakeblackshear/frigate",
       "exposure": "tailnet"
     },
+    "fusionpbx": {
+      "name": "FusionPBX (office phone system VM, P167)",
+      "host": true,
+      "github": "fusionpbx/fusionpbx",
+      "branch": "5.6",
+      "exposure": "tailnet"
+    },
+    "freeswitch": {
+      "name": "FreeSWITCH (office phone system VM, P167)",
+      "host": true,
+      "github": "signalwire/freeswitch",
+      "exposure": "tailnet"
+    },
+    "sofia-sip": {
+      "name": "sofia-sip (FreeSWITCH's SIP library, P167)",
+      "host": true,
+      "github": "freeswitch/sofia-sip",
+      "exposure": "tailnet"
+    },
     "ghcr.io/goauthentik/server": {
       "name": "authentik",
       "github": "goauthentik/authentik",
@@ -103,6 +123,11 @@
       },
       "exposure": "public",
       "workaround": "docs/upstream-customizations.md AUTHENTIK-1 to -14 and the private companion (invitation and recovery policies, admin template, blueprint copies of default objects)"
+    },
+    "headscale/headscale": {
+      "name": "Headscale",
+      "github": "juanfont/headscale",
+      "exposure": "internal"
     },
     "ghcr.io/google/cadvisor": {
       "name": "cAdvisor",

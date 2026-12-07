@@ -1,0 +1,168 @@
+# The private network: Headscale
+
+**State:** the control server is chosen (owner, 6 December 2026) and a trial module is built and tried on the test
+VM. **Nothing is on production**, and no phone app or thin-client image carries a node yet. Sign-in through the
+sign-in service was tried on the test VM on 7 December 2026 and works. Last checked against branch `p29/headscale-trial`
+on 7 December 2026.
+
+## 1. What it is for, and who uses it
+
+The private network (a tailnet) lets phones, thin clients and admin tools reach our servers without those servers
+being open to the whole internet. Headscale is the control server: it decides which devices belong to the network,
+hands out their addresses and keys, and applies the access policy. We run our own instead of the vendor's, so keys
+and the list of devices stay with us.
+
+- **The owner:** decides where it runs and which stage of closing the public side comes next (P191).
+- **The operator:** deploys it from this repository, creates users and enrolment keys, and removes devices.
+- **An administrator:** reviews the devices on the network and reaches one when support is needed (the admin desk
+  icon is planned, P191).
+- **A user:** never meets it. The phone app and the thin-client image will carry the client themselves (P191).
+
+## 2. Setting it up from scratch
+
+For the trial (a production placement repeats the same steps after merge and test, under the release rule):
+1. Render `integrations/headscale/config.yaml.template` from the deployment profile: the server's address
+   (`__SERVER_URL__`) and a base domain (`__BASE_DOMAIN__`). No secret goes into the file.
+2. Choose the address the server binds to (`HEADSCALE_BIND`). It has no default: the stack refuses to start
+   without it, so the server is never published on every address by accident. The port defaults to 8085.
+3. Start the stack from `integrations/headscale/compose.yml` and check that the health check passes and that the
+   server answers only on the chosen address.
+4. Run the program's own config test, then check the access policy loads.
+5. Create a user for the administrators, then a one-time enrolment key for a test device: single use, expiring in
+   minutes, carrying one tag (phone, thin client, server or admin).
+6. Join one device of each tag and check three things: each gets an address in the network's range; a phone cannot
+   reach a thin client ("no matching peer"); a phone reaches only the server tag on 443.
+7. Remove the test devices and expire the keys.
+
+Check at the end: no key is left that is not expired or used, and nothing about the stack is reachable from
+outside the chosen address.
+
+**Production at its own name** (owner, 7 December 2026; first done by hand at 09:07 IST, then brought into the
+repository so it can be rebuilt from it):
+1. A DNS record for the vpn host pointing to the production host (by hand, at the registrar).
+2. In the sign-in service, by hand (register AUTHENTIK-17): an OAuth2 provider, confidential, PKCE, scopes `openid
+   email profile`, strict redirect `https://<vpn host>/oidc/callback`, implicit-consent authorization flow, **grant
+   types `authorization_code` and `refresh_token` set**; an application for it; a group of the administrators
+   (for example `vpn-admins`).
+3. A profile (private records) with `server_url`, `base_domain`, `bind` (the host's private-network address),
+   `admins` (their sign-in names), and `oidc` (issuer, client id, the group). Nothing confidential in it.
+4. `python3 integrations/headscale/render.py --profile <profile> --output <host folder>`; copy `compose.yml` there.
+5. `HEADSCALE_BIND=<address> docker compose -p headscale-prod up -d`; copy the sign-in client's key file into the data
+   volume as `/var/lib/headscale/oidc-client-secret` (root-only) and restart the container.
+6. `headscale users create admin` (the user that owns tagged keys).
+7. Install `cloud-headscale.yaml` in the proxy's dynamic folder (register PROXY-8); check `https://<vpn host>/health`
+   answers 200, that an administrator signs in, and that a person outside the group is refused.
+
+8. **The thin clients' settings file on the same name** (P194; owner, 7 December 2026): set `settings_port` (8086)
+   in the profile and render again, so the route also sends `/thinclient/settings/` to the settings server. Put the
+   signed `settings.json` and `settings.json.sig` (SOP `thin-client-image.md`, "The signed settings file") in
+   `<host folder>/thinclient-settings/`, then
+   `SETTINGS_BIND=<address> docker compose -p headscale-settings -f settings.compose.yml up -d`. Check:
+   `https://<vpn host>/thinclient/settings/settings.json` answers 200, and any other path under it answers 404.
+
+Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, the key file,
+and the settings-signing key (it stays on the production host, root-only).
+
+**Protected like every other stack** (owner, 7 December 2026; P201):
+8. `render.py` also writes `rendered-from.json` (the repository commit); copy it to the host folder with the other
+   files. The drift check reads it (stack `headscale` in its settings, `deployment/drift-check.example.json`), and
+   reports the stack behind when `integrations/headscale/` changed on main since.
+9. Add the stack to the nightly backup's settings: a stop-and-copy group `headscale` for the data volume (the
+   container stops for a few seconds; devices keep their connections) and the host folder in the paths
+   (`integrations/backup/backup-production.example.json`). Add the database to the restore drill's `sqlite_files`
+   (`restore-drill.example.json`): the drill checks it is present and intact.
+10. Add the server's health address to the outside probe's targets (health and certificate expiry), so a failure
+    reaches the admin through the alert path like the other public names.
+11. If the volume is lost or damaged: [control server recovery](../sop/private-network-server-recovery.md).
+
+## 3. The workflow
+
+- **Enrolling a device:** the operator (later the app, P191) issues a one-time, expiring, tagged key. The device
+  joins with it, and the key can never be used again. A thin client joins as an ephemeral node, so it disappears
+  from the list after it has been silent for 30 minutes.
+- **Reviewing devices:** the operator lists the devices, their tags and when they were last seen.
+- **A device is lost or a person leaves:** delete the device and expire any key it holds. Closing the other doors is
+  in [Leavers](leavers.md).
+- **The server is down:** devices already on the network keep talking to each other for a while; new devices and
+  key renewals fail until it is back. This is why the control server stays public and why the backup door is
+  reachable another way ([The backup door](backup-door.md)).
+
+## 4. The rules (logic)
+
+- **Headscale, not NetBird** (owner, 6 December 2026; decision log "The private network's control server is
+  Headscale, not NetBird"): one program, BSD licence, and the official clients can be embedded in the phone app and
+  the thin-client image.
+- **Our own address range, apart from the company's existing network** (6 December 2026): so devices of the two
+  never clash.
+- **Deny by default** (6 December 2026): admins reach everything; phones and thin clients reach only the server tag
+  on 443. Each wider rule is a decision of its own.
+- **Keys are single-use, expiring and tagged** (6 December 2026): a leaked key is useless after minutes.
+- **The control server stays public** (owner, 7 December 2026, P191): a device enrols, renews and learns its peers
+  through it. Everything else can close in stages, after the node release is in every phone.
+
+## 5. In the code
+
+- `integrations/headscale/compose.yml`: the image, pinned by version and digest; one published port bound to the
+  required address; a health check; a memory limit.
+- `integrations/headscale/config.yaml.template`: the settings. Defaults: address range `100.100.0.0/16`;
+  ephemeral devices expire after 30 minutes of silence; the policy comes from a file; the public relay list is used
+  (no own relay yet); the sign-in client secret is read from a file and never written in the template. These are
+  deployment settings, set by the operator; they are not admin-panel settings.
+- `integrations/headscale/policy.hujson`: the four tags and the deny-by-default rules.
+- `tests/test_headscale_module.py`: the image is pinned, the port is bound to one address, the template holds no
+  secret, the policy is deny-by-default.
+
+## 7. Devices on the Desk (P196)
+
+**Workflow.** An administrator opens **Devices** in the Desk menu (`/private-network`):
+- the list shows every device with its tag, owner, addresses, online, last seen and expiry; a PC with blank or
+  factory-default hardware IDs is flagged "weak PC IDs";
+- **a stick waits** (moved to another PC, repaired, or its 30 days ran out): it shows a code; the administrator
+  places the PC first, types the code twice, approves, then removes the stick's old device
+  ([SOP](../sop/private-network-devices.md));
+- **a lost device:** Remove (type its name);
+- **a new device:** make a one-time key (one tag, single-use, 1 to 24 hours, shown once).
+
+**Logic.**
+- Administrators only (owner, 7 December 2026); the role is a setting, default System Manager. Every change (approve,
+  remove, expire, one-time key) needs the same strong sign-in as an HR approval: the key phone and a check-in today
+  (owner, 7 December 2026); reading the list needs the role only.
+- A moved or expired stick waits for an administrator's approval (owner, 7 December 2026); it does not need a new key.
+- An approved stick is always `tag:thinclient` with a fresh expiry of `thinclient_expiry_days` (default 30).
+- Every action needs a typed confirmation and is written to the admin alert inbox with who and when.
+- A one-time key is shown once and never stored; the control server's API key never reaches a browser or a log.
+
+**In the code.** `erpnext_drive_integrations/private_network/` (`rules.py` settings and checks, `headscale.py` the
+REST calls, register HEADSCALE-1, `api.py` the page's calls, `desk.py` the menu entry); the page in
+`www/private-network.*`. Settings (`cloud_private_network` in the site config):
+
+| Setting | Default | Range | Who |
+|---|---|---|---|
+| `role` | System Manager | a role | owner |
+| `tags` | tag:thinclient, tag:phone, tag:server, tag:admin | 1 to 12 tags | owner |
+| `key_hours` | 1 | 1 to 24 | admin, per key |
+| `thinclient_expiry_days` | 30 | 1 to 365 | owner |
+| `base_url`, `api_key`, `service_user` | none, none, admin | deployment settings | operator |
+
+Refusals: "Not permitted" (not an administrator), "This is not the code a stick shows", "Type the code again to
+confirm", "Type the device name to confirm", "Type the tag to confirm", "This tag is not offered here", "A key lasts
+1 to 24 hours", "Unknown device", and the control server's status ("could not be reached", "answered 401").
+
+**Setup checklist.** 1. On the control server, `headscale apikeys create --expiration 90d`. 2. Put
+`cloud_private_network` (address, key, service user) in the ERP's deployment profile and deploy. 3. Open Devices as
+an administrator and check the list. 4. Put the key's renewal date in the operator's calendar.
+
+## 6. SOPs and related guides
+
+- **Work items:** P29 (the module), P191 (every client reaches the app over the private network).
+- **Open (P191):** the SOP for issuing enrolment keys and removing devices is written with the enrolment flow.
+- **Open (P191):** the public HTTPS name and proxy route for phones outside the network; whether the client's
+  diagnostics are switched off in the embedded node.
+- **Sign-in through the sign-in service (tried 7 December 2026):** create a confidential client with PKCE and the
+  grant types `authorization_code` and `refresh_token` set (an API-made provider with them empty fails at the callback),
+  a strict redirect to the server's `/oidc/callback`, and keep the secret in a root-only file in the data volume. The
+  `allowed_groups` filter works by group name. Headscale maps users, not groups, so the administrators' list in the
+  policy stays by hand. The email-verified claim is false by default and did not block sign-in; check before using
+  `allowed_users` or `allowed_domains`.
+- SOP: [control server recovery](../sop/private-network-server-recovery.md) (P201).
+- Related: [The backup door](backup-door.md), [Leavers](leavers.md), [Roles and access](roles-and-access.md).

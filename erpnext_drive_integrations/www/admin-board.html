@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Admin</title>
+<style>
+body{margin:0;background:#f8fafc;color:#1e293b;font:15px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:24px;font-weight:600;margin:0 0 4px}h2{font-size:18px;font-weight:600;margin:28px 0 10px}
+.muted{color:#64748b}.card{background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin:0 0 10px}
+.tiles{display:flex;flex-wrap:wrap;gap:10px;margin:0;padding:0;list-style:none}
+.tile{flex:1 1 120px;background:#fff;border:1px solid #e2e8f0;border-left:6px solid #94a3b8;border-radius:10px;padding:10px 14px}
+.tile b{display:block;font-size:26px;line-height:1.1}.tile.critical{border-left-color:#b91c1c}.tile.warning{border-left-color:#b45309}.tile.info{border-left-color:#1d4ed8}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e2e8f0;border-radius:10px}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:14px}th{font-weight:600;color:#475569}
+.sev{display:inline-block;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:1px 8px;border-radius:999px;background:#e2e8f0}
+.sev.critical{background:#fee2e2;color:#7f1d1d}.sev.warning{background:#fef3c7;color:#78350f}.sev.info{background:#dbeafe;color:#1e3a8a}.sev.ok{background:#dcfce7;color:#14532d}
+a{color:#075985}a:focus-visible{outline:3px solid #7dd3fc;outline-offset:2px}ul.links{padding-left:20px}
+</style></head>
+<body><main>
+<h1>Admin</h1>
+<p class="muted">Everything an administrator checks, in one place. Read only: each change is made on the page that owns it.</p>
+
+<h2 id="open">Open alerts</h2>
+<ul class="tiles" aria-labelledby="open">
+<li class="tile critical"><b>{{ counts.critical }}</b>critical</li>
+<li class="tile warning"><b>{{ counts.warning }}</b>warning</li>
+<li class="tile info"><b>{{ counts.info }}</b>info</li>
+</ul>
+{% if newest %}<div class="card" style="margin-top:10px"><ul class="links">{% for a in newest %}<li><span class="sev {{ a.severity | e }}">{{ a.severity | e }}</span> {{ a.title | e }} <span class="muted">· {{ a.source | e }}</span>{% if a.link %} · <a href="{{ a.link | e }}"{% if not a.link.startswith('/') %} target="_blank" rel="noopener"{% endif %}>Where to act</a>{% endif %}</li>{% endfor %}</ul></div>
+{% else %}<p class="card" style="margin-top:10px">Nothing open. Every check that reports here is passing.</p>{% endif %}
+
+<h2 id="sources">What reports here</h2>
+{% if sources %}<table aria-labelledby="sources"><thead><tr><th>Source</th><th>State</th><th>Last report</th></tr></thead><tbody>
+{% for s in sources %}<tr><td>{{ s.source | e }}</td><td>{% if s.open %}<span class="sev {{ s.worst | e }}">{{ s.worst | e }}</span> {{ s.open }} open{% else %}<span class="sev ok">all passing</span>{% endif %}</td><td class="muted">{{ (s.last_seen | string)[:16] | e }}</td></tr>
+{% endfor %}</tbody></table>
+<p class="muted">A source appears here once it reports to the alert inbox (backups, the drift check, the monitoring checks, the private network).</p>
+{% else %}<p class="card">Nothing has reported yet.</p>{% endif %}
+
+{% if devices %}<h2 id="devices">Private network devices</h2>
+{% if devices.error %}<p class="card">{{ devices.error | e }}</p>
+{% else %}<ul class="tiles" aria-labelledby="devices"><li class="tile"><b>{{ devices.total }}</b>devices</li><li class="tile"><b>{{ devices.online }}</b>online</li><li class="tile {% if devices.weak %}warning{% endif %}"><b>{{ devices.weak }}</b>weak PC IDs</li></ul>{% endif %}{% endif %}
+
+<h2 id="go">Go to</h2>
+<ul class="links" aria-labelledby="go">{% for s in shortcuts %}<li><a href="{{ s.url | e }}">{{ s.label | e }}</a> <span class="muted">({{ s.note | e }})</span></li>{% endfor %}</ul>
+{% if tools %}<h2 id="tools">Admin tools</h2><p class="muted">{{ tools_note | e }}</p>
+<ul class="links" aria-labelledby="tools">{% for l in tools %}<li><a href="{{ l.url | e }}" target="_blank" rel="noopener">{{ l.label | e }}</a>{% if l.note %} <span class="muted">({{ l.note | e }})</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+</main></body></html>

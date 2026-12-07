@@ -405,6 +405,8 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
+        // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
+        KeptCopies.wipe(app)
         // The server's word ends face work on this phone (P135). Not an ending the phone's own clock can decide (too
         // long unused; a renewal entered by the clock alone): a clock never deletes faces or unsent work (rule 7); the
         // downloaded faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of
@@ -436,6 +438,21 @@ class Account(
     /** B46: past the offline hours since the last start answer, by [LockRules.offlineDue]. */
     private fun offlineDue(now: UseMark): Boolean =
         LockRules.offlineDue(lastAnswer(), now, lastUse()?.wallMs, autoTime(), prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
+
+    /** b34 (core OfflineCopies OC5, OC6): past the offline hours, by the lock's own rule and clocks: no kept copy is shown. */
+    fun copiesHidden(): Boolean = offlineDue(mark())
+
+    /**
+     * b34: the server's time now, counted on from the last start answer by the time since the phone started; after a
+     * restart of the phone (or before any answer) the phone's clock. Only the time a kept copy is "as of".
+     * ponytail: the phone's clock after a restart; read the server's `Date` of each answer if that ever matters.
+     */
+    fun serverNow(): Long {
+        val answer = lastAnswer()
+        val now = mark()
+        val server = answer?.serverMs
+        return if (server != null && SignIn.sameStart(answer, now)) server + (now.sinceBootMs - answer.sinceBootMs) else now.wallMs
+    }
 
     /** S34: keep [use] as the last use. */
     private fun keepUse(use: UseMark) {
@@ -482,7 +499,13 @@ class Account(
                 tellAlerts()
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
-            Outcome.NOT_ALLOWED -> show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
+            Outcome.NOT_ALLOWED -> {
+                // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
+                // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
+                synchronized(this) { generation++ }
+                KeptCopies.wipe(app)
+                show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
+            }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
             else -> {
@@ -763,8 +786,9 @@ class Account(
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
  *     registration, and the downloaded face files (P135; MD, 2 Dec).
+     * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
-     * There are no cached lists yet; whichever piece adds one adds it here.
+     * Whichever piece adds another kept list adds it here.
      */
     @Synchronized
     private fun wipe() {
@@ -789,6 +813,7 @@ class Account(
         InboxIds.clear()
         forgetServerTasks()
         Crashes.forget(app)
+        KeptCopies.wipe(app)
         SettingsInUse.now = AppSettings.parse(base).settings
     }
 

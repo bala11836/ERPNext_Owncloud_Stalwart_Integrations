@@ -1,6 +1,6 @@
 # Mobile: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 1 December 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 2 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -27,6 +27,12 @@ was "ERP Mobile" until then, and older notes below keep that name. Public PR #14
 in #114.
 
 **App:** mobile · **Also touches:** none · **State:** open
+
+**Release scope added (owner, 4 December 2026):** besides what the developer's first release already holds, the
+first release now also carries steps 1 to 4 of the plan of 4 December: phone approvals from the computer and the kill
+switch (P183), reverse SMS number check (P184), files in Drive with our link page (P181, P182), chat files and **Drive
+under More** (P73, P74, P86, P106), then mail and ERP attachments as links (P17, P20). The vendor page (P185), letters
+(P21) and the combined view by contact (P186) follow in the next release.
 
 **Owner, 29 November 2026, last word of the day (recorded by acts-21, public branch p50/app-five-places
 fc7d7c7): five places at the bottom: Cockpit, Tasks, Inbox, Chat, More; the app opens on Cockpit.** Cockpit holds
@@ -246,6 +252,12 @@ when the app goes to production (P50), and whether Raven Mobile should be a nati
 
 **App:** mobile · **Also touches:** drive, erp, signin · **State:** in progress
 
+**Owner, 4 December 2026:** photos and videos shared in chat are stored **only in Drive**, chat keeps a preview and
+the link (P181). This replaces the 29 November line "photos sent in chat are kept by the chat server". No separate
+photo section; Immich not adopted for now. **Drive is in the app's first release, under More:** own files and own
+spaces: browse, search, open (images, PDF, office files view-only, videos), upload, share into chat; `drive` is on by
+default in the app's `modules` setting. Delete, rename and direct sharing of personal files come later.
+
 **Owner, 29 November 2026: no incidents button.** Incidents are posted as chat messages in the department's room
 (P73), so the app's incident screen and its "pick one or more rooms" step are dropped. Photos sent in chat are kept
 by the chat server, not Drive; the chat server's upload size, keeping and backups cover them. To revisit: whether
@@ -290,6 +302,9 @@ incident photos still go to Drive at all.
 ### P86 — Personal business files in the app, with a quota per user
 
 **App:** mobile · **Also touches:** drive, erp, signin · **State:** open
+
+**Owner, 4 December 2026:** moved into the first release as part of Drive under More (P74). Default personal quota
+5 GB, an admin setting for everyone and per person (agent proposal, owner "go").
 
 **Why (owner, 26 November 2026):** besides the project files of P74, each person needs a place for their own work
 files: business documents they are not ready to share in a project folder yet. Every person has a storage quota
@@ -436,6 +451,9 @@ for sensitive screens only (sign-in, security, payments, personal or biometric d
 
 **App:** mobile · **Also touches:** drive, erp · **State:** open
 
+**Owner, 4 December 2026:** the item stays: videos are chat files, stored only in Drive with a link in chat (P181);
+the cap of 60 seconds at 720p stands (admin setting); first release.
+
 **Owner, 29 November 2026:** there is no incident screen any more (P74, P73): short clips would be chat messages in
 the department's room. **To revisit with the owner** whether this item stays (as clips in chat) or closes.
 
@@ -465,6 +483,9 @@ it, otherwise offered as a download), and is refused for a site the person does 
 ### P109 — A light mail client in the phone app (JMAP)
 
 **App:** mobile · **Also touches:** mail, signin · **State:** open · **Category:** now
+
+**4 December 2026:** every document in mail goes as a link, whatever its size (P17); the app shows and sends these
+links.
 
 **Owner, 27 November 2026, evening: all at once and now.** Production is not in real use yet, so there are no live
 chats to move. Raven's removal with the notification service (P108), Matrix chat (P73) and the light mail client
@@ -569,11 +590,13 @@ two phones: delegate one item and everything, decide as the receiver, end it ear
 
 ### P137 — The native app's release signing key: held by the company, backed up, and named in production's app-link file
 
-**App:** mobile · **Also touches:** portal, signin · **State:** open (owner: "we'll clear this up later", 30 November 2026)
+**App:** mobile · **Also touches:** portal, signin · **State:** parked (owner, 1 December 2026: "my colleague signs the app and we exchange the keys after the development. dont worry about this now")
 
 **Why:** the test build is signed with the automatic developer test key on the colleague's PC. Whoever holds the signing key controls every future update of the app on every phone. A lost key means every phone must uninstall and reinstall. So the APK shared with all the roles needs a dedicated release key. The test build stays for the five test phones only, and is not shared on WhatsApp with all the roles until this is settled.
 
-**Owner's decision needed:**
+**Decided (owner, 1 December 2026):** the colleague signs the app; the keys (the fingerprints for the app-link files) are exchanged after development. **The release key's digest is exchanged before the pilot** (owner, 1 December 2026: "yes"), because production registers no face phone without it (`signing_cert_sha256`, attestation) and `assetlinks.json` needs it too. The two options below were the earlier proposal, kept for the record; not to be asked again.
+
+**Earlier options (30 November 2026):**
 - **(recommended)** the company's key, held by the owner: made once on the owner's laptop, its file and passwords in the owner's password manager, a second offline copy; the colleague sends the unsigned release build and it is signed there;
 - or the colleague makes and keeps the key, with the same backups.
 
@@ -586,3 +609,280 @@ two phones: delegate one item and everything, decide as the receiver, end it ear
 **Test key on record (private):** the test build's app ID and fingerprint were given by the colleague on 30 November 2026 and are kept for the test site's settings (P134); read from the test build and the Samsung, both match.
 
 **Related:** P134, P82, P105.
+
+### P141 — The phone app's operational settings: one list from the server, set on an admin page, checked on save
+
+**App:** mobile · **Also touches:** erp · **State:** open
+
+**Why (owner, 1 December 2026):** the colleague's app reads every operational number and choice from the server and keeps a default only for when none comes (#212, the developer's list of 1 December, A3). Nothing on main or in a pull request sends them. The owner: the app's settings list in the shape the developer proposed, our recommendation (one flat list; the server checks the limits).
+
+**What:**
+- `bootstrap` answers `settings`: one flat object; a key the server has no value for is left out, so the app uses its own default;
+- an admin page in the Desk for these settings, per company and, where it makes sense, per role or site; each setting has its default in one place in the code and its range checked **on save, on the server**; changes logged (who, what, when); owner-only settings (the lock numbers, the photo size, the key's unused days, and the face numbers) can be changed only by the owner role;
+- the face numbers on the Field Face Settings page (the match line, the floor, the margin, the same-person line, liveness, re-registration) come in the same list, so there is one place, not two;
+- the keys and ranges are the developer's table on #212 (A3), minus the keys that only existed for two apps (`field_app_roles`): the app is **one app** (owner, 1 December 2026);
+- **Cockpit's figures come from ERPNext's own Number Cards**, read as the signed-in person; no new call (owner, 1 December 2026: "ok").
+- **Money in Cockpit (owner, 1 December 2026: "money yes"):** managers' Cockpit may show amounts, read as the signed-in person, so ERPNext's own permissions apply. Alerts, the locked screen and the phone's stored copy carry no amounts;
+- `date_format` (admin): default "26 Nov 2026" (the MD, 1 December 2026, #225);
+- `time_format` (admin): `24h` ("18:04", the default) or `12h` ("6:04 pm"), how the app writes times (the MD, 1 December 2026, #225);
+- **who downloads the face files** becomes the setting `face_part_roles` (owner, 1 December 2026): its default is the MD's list, which is supervisors, engineers, HR and the Field Attendance Manager, **without project managers**. Project managers still decide registrations on the server. Since `d57a342` on #218 (owner: "1=a"), project managers no longer register faces (`may_register`) and get no face files (`needs_face_part`);
+- the custom-hr README lists every setting with its default and range.
+
+**Tested by:** offline tests for each range (refused out of range, logged on save, owner-only refused for an admin); on the test site, a change on the page reaches the phone at its next start.
+
+**Promotion step (production):** set the private site config `custom_hr_owners` to `[{"user": <the owner's ERP user>, "sub": <the owner's subject from the production sign-in service, as the ERP's sign-in client sends it>}]` before the release that carries P141; the owner then signs in again, so the session records the subject. Without it nobody can change the owner-only settings. (Set on test on 1 December 2026; see that day's handover.)
+
+**Related:** P134, P135, P142; public #212, #218.
+
+### P142 — More in the app's start answer: the person's name, roles, and the newest app version
+
+**App:** mobile · **Also touches:** erp · **State:** open
+
+**Why (owner, 1 December 2026):** the app shows HR's and the admin's screens by role, and tells the person when a new version is ready (#212, A4). One app (owner, 1 December 2026), so no "which app you need".
+
+**What:** `bootstrap` adds `employee_name`; `roles` (as `frappe.get_roles`); `latest_app_version` and the address of the download page (P143), both admin settings in P141's list; `has_mailbox` and `office_mailbox`, so the app asks only people who have a mailbox (#212, M3; first release, owner 1 December 2026). Additive: the contract fingerprint is renewed and an older app keeps working.
+
+**Tested by:** offline tests of the answer per role (supervisor, engineer, PM, HR, admin, an account with no role gets the existing refusal); the joint test with #212.
+
+**Related:** P134, P141, P143.
+
+### P143 — The app's download page, with a QR code, open before the person has a key
+
+**App:** mobile · **Also touches:** erp, portal · **State:** open
+
+**Why (owner, 1 December 2026):** the app is given out from our own server, not through chat apps. The owner: "show QR over there. note that the user wouldn't have generated key when he access this page." So a new person, who has no passkey yet, must be able to open the page and download the app.
+
+**What:**
+- one page on the ERP site, open without sign-in, showing the newest release: a QR code for its download address, the version, the SHA-256 checksum, and short install steps; the same QR can be shown from HR's onboarding screen and printed for a site;
+- the APK carries no secrets and the app itself needs a sign-in, so the file is safe to serve openly; the page shows only the release the admin marked current (P141), and nothing about people or sites;
+- the file is kept on the server in a private folder and served read-only through the gateway path, like the face add-on files (#218); it needs a size allowance at the proxy for a large file;
+- a SOP for publishing a new release on the page (upload, checksum compared with the signed build, mark current, old release kept as a rollback).
+
+**Open (ours to choose, recorded in the PR):** whether the QR address is the page itself or the file; the page by default.
+
+**Tested by:** on the test site from a phone with no account: scan the QR, download, compare the checksum, install, sign in for the first time.
+
+**Related:** P134, P137, P141, P142; `docs/sop/invite-a-user.md`.
+
+### P144 — The launch test round on the test site
+
+**App:** test-site · **Also touches:** mobile, erp · **State:** open
+
+**3 December 2026 (owner): the launch test round includes the Telegram bot** (P178): a made-up outsider, outside rooms and the
+front desk, with only enrolled test accounts.
+
+**Why (owner, 1 December 2026):** before production, the developer and we test the app's first release together on the test site with realistic people and sites (#212, A10).
+
+**What:**
+- six made-up accounts (supervisor, engineer, PM, HR, admin, each with real roles, a linked Employee and the reporting line; one invited with no role); one site with a location fence and face on, a second site none of them belongs to; about ten made-up workers;
+- a leave workflow, so leave reaches the Inbox;
+- refreshes of the test site from production paused during the round, and resumed after it;
+- the old per-person `#notices-…` chat rooms removed on the test site (owner, 1 December 2026; none are made since 29 November);
+- chat (C12) and mail (M4): a made-up account with a chat name and a mailbox;
+- created by a script, so the round can be rebuilt; no real person's data.
+
+**Tested by:** the round itself; the account list and the script go in the test-site runbook.
+
+**Related:** P134, P135, P136, P141 to P143; public #212.
+
+### P145 — Applying for leave from the phone, through HR's own Leave Application
+
+**App:** mobile · **Also touches:** erp · **State:** open (Release 2)
+
+**Why (owner, 1 December 2026):** our recommendation, accepted: leave uses Frappe HR's own Leave Application, under the person's own permissions, instead of new calls of ours (it already exists; "Choosing a tool", point 1). The leave workflow brings it into the Inbox.
+
+**What:** confirm the person's permissions let them create, read and cancel their own Leave Application and nothing more; the app uses the standard document API; the leave workflow on the site sends it to the approver's Inbox (P108); anything we change in HR's behaviour goes into the register of our changes.
+
+**Tested by:** on the test site (P144): apply, cancel, approve from the Inbox; a person cannot see another's leave.
+
+**Related:** P108, P110, P118 to P120, P144.
+
+### P146 — Chat on production, under its permanent server name
+
+**App:** mobile · **Also touches:** general, signin · **State:** open
+
+**3 December 2026 (owner): needed before the trial run** by P178: the outside rooms live on the chat server.
+
+**Why (owner, 1 December 2026, "go as recommended"):** the MD put chat in the app's first release (#212, C1). Production has no chat stack yet. The server name is part of every chat address and can never change afterwards.
+
+**What:**
+- The chat stack (Synapse, MAS, the alert gateway) on production.
+- **Server name:** the company's production domain, the one P70 moves mail to (owner's choice). The chat service runs on its own subdomain, reached through `.well-known` delegation. The exact names stay in the private profile.
+- **Chat names for every production user before the release (C5):** made by a script from the sign-in service, not by hand. P82 later lets people pick their own.
+- **The production room list (C6):** site and team rooms come from the business system automatically. Spaces and department rooms are set by an admin in the chat-spaces settings, never hard-coded.
+- Monitoring, backups and the test copy, as for every stack.
+- Alerts in the `event_id_only` format. The owner accepted on 1 December 2026 that room and event IDs, which carry no names or text, pass through Google (C7).
+
+**Tested by:** the C12 phone round on the test site first, then a production check after promotion.
+
+**Related:** P70, P73, P82, P108, P147; public #212.
+
+### P147 — Chat sign-in returns to the app through a verified https link
+
+**App:** mobile · **Also touches:** signin · **State:** open
+
+**Why (owner, 1 December 2026):** any app on a phone can claim a private scheme and catch a sign-in. A verified https link can be caught only by our app (#212, C2), which is what we recommended for the ERP sign-in too. Today `integrations/chat/configure.py` refuses an https `APP_REDIRECT`.
+
+**What:**
+- `configure.py` accepts an https return address on one fixed path of the chat address.
+- `assetlinks.json` on the chat address names the app's test key, and the release key once it is exchanged (P137).
+- The private scheme is removed once the app uses the link.
+- Tests for the new rule.
+
+**Tested by:** offline tests of the setting check; a test-phone sign-in on the test site.
+
+**Related:** P134, P137, P146.
+
+### P148 — Mail sign-in for the app on the existing mail client, and the client cleaned up
+
+**App:** mail · **Also touches:** signin, mobile · **State:** in progress
+
+**Why (owner, 1 December 2026):** the app needs a mail sign-in (#212, M1). A second client would have its own issuer (`issuer_mode: per_provider`), and Stalwart refuses that (`lenientIssuerMatch: False`), so the app joins the existing `office-mail` client. While reading it we found that `office-mail` lists its grant types twice, `password` among them, and its return address twice. A password grant does not fit "passkeys only".
+
+**What:**
+- Remove the duplicate grant types and return addresses from `office-mail`, and remove the `password` grant. Test first, then production.
+- Add the app's verified https return link to `office-mail` (test, then production), with the scopes `openid email profile offline_access office_mail`.
+- On the test site (M4): a made-up person in the mailbox list, and the app's client in the test profile's `extra_client_ids`.
+- Update the register entry for our sign-in-service settings.
+
+**Tested by:** the configuration check; the webmail still signs in on the test site; a password-grant token request is refused; the app's mail sign-in on a test phone.
+
+**Related:** P18, P109, P134, P137; public #212.
+
+### P149 — Mail alerts in the background, without content
+
+**App:** mail · **Also touches:** mobile · **State:** open
+
+**Why (owner, 1 December 2026):** staff expect a "New mail" alert, and without one the app shows new mail only while it is open (#212, M5). In the first release.
+
+**What:**
+- A sender that tells the notification service (P108) about new mail and mail read elsewhere, for example through Stalwart's PushSubscription.
+- The phone gets only the kinds `mail` and `read`: no sender, no subject, no text.
+- The quiet hours and who is told are admin settings.
+
+**Tested by:** offline tests; on the test site, mail to a made-up mailbox rings the test phone, and reading it in the webmail clears the badge.
+
+**Related:** P108, P109, P148.
+
+### P150 — Crash reports, received only on our own server
+
+**App:** mobile · **Also touches:** erp · **State:** open
+
+**Why (owner, 1 December 2026; the MD's decision):** without crash reports, failures are invisible once the app is out (#212, A12). Reports go only to our server, never to an outside company.
+
+**What:**
+- Choose a free library through "Choosing a tool", with the table in the decision log.
+- A small endpoint on our server that takes a crash report with no personal data, limited in size and rate.
+- Who can read the reports, and how long they are kept, are admin settings.
+- An alert into the one inbox when crashes rise.
+
+**Tested by:** a forced crash on a test phone reaches the test site, and nothing personal is stored.
+
+**Related:** P72, P108; public #212.
+
+### P151 — The server's own live check on three photos from staff phones
+
+**App:** erp · **Also touches:** mobile · **State:** open (after #218)
+
+**Why (owner, 1 December 2026, the MD's decision):** staff phones carry only a small live check, so the server must be the strong one (#212, L1). It is built as its own item after #218, so #218 is not held up.
+
+**What:**
+- `self_check_in` and `face_capture` take up to three photos, each taken at a different moment of the steps. This is optional and additive.
+- The server runs the same live check (MiniFASNet, already pinned on main) on them.
+- An entry that is not live goes to the project manager, not to attendance.
+- The thresholds are admin settings (P141).
+
+**Tested by:** offline tests with recorded photos; a printed photo and a screen photo refused on the test site.
+
+**Related:** P95, P122, P135, P141, P152.
+
+### P152 — Colour flashes from the phone's screen as a further live check (later)
+
+**App:** mobile · **Also touches:** erp · **State:** open (later)
+
+**Why (the MD, 1 December 2026):** a real face reflects coloured light differently from paper or another screen (#212, L2).
+
+**What:** to be planned. Evaluate published methods and their licences through "Choosing a tool", then decide where the check runs.
+
+**Related:** P151.
+
+### P158 — Server points for the phone app's first release
+
+**App:** mobile · **Also touches:** erp · **State:** in progress
+
+**Why (owner, 1 December 2026, "as you recommended"; the developer's S1, S4, S6, S9 to S11 and R5 to R7 on #225):** small server changes that let the app work reliably in the first release. All are additive.
+
+**What:**
+- The contract fingerprint also covers Tasks, the Inbox, notifications and push.
+- A `code` on every refusal of the attendance decision calls (`changed` included).
+- Alerts that show nothing on the phone go at normal priority.
+- The app's version (`X-App-Version`) is written on the request log and on saved entries; `bootstrap` reports the real release, plus `server_now_utc` and `time_zone`.
+- A `data_epoch` that is raised after every restore.
+- Indexes on Field Attendance Entry, and the server's re-check in `face_sync` moved to a background job if it can be done safely.
+- HR and Admin can use the app without an Employee record.
+- `sites[]` shows real memberships.
+- One rule for an engineer's face part.
+
+**Tested by:** offline tests; the launch round on the test site (P144), with a load test.
+
+**Related:** P134, P135, P141, P142, P144, P157; public #218, #225.
+
+### P183 — Verify, approve and pay only on the phone: push from the computer, and a kill switch
+
+**App:** mobile · **Also touches:** erp, signin · **State:** open
+
+**Why (owner, 4 December 2026):** builds on P172 (2 December: verify, approve and pay only on the person's own phone;
+its record is pull request #252). The approver must not have to search the app, and needs one button that ends
+every other session.
+
+**Release order (owner, 4 December 2026: "lets keep 1 to 4 in first release ... rest in next release", "go"):**
+first release: (1) phone approvals, kill switch and number check (P183, P184); (2) file storage in Drive and the
+link page (P181, P182); (3) chat files and Drive in the app (P181, P73, P74, P86, P106); (4) mail, then ERPNext
+attachments (P17, P20). Next release: (5) vendor page and history (P185); (6) letters (P21); (7) the combined
+view by contact (P186). The owner: our server part starts on 5 December 2026.
+
+**What:**
+- Pressing Approve on a computer or tablet sends a push to that person's phone; a tap opens exactly that item, then
+  fingerprint; the computer updates by itself (owner; flow: agent proposal, owner "i agree").
+- Several selected items: one push, one list. "Send again" and Cancel on the computer; no signal: it keeps waiting;
+  a changed item is reviewed again; the lock screen shows no names or amounts (agent proposals, owner "go").
+- The server refuses verify, approve and pay from any other route (buttons, imports, direct calls, mail or chat
+  links); no computer approvals for administrators either (owner "i agree"). The temporary Apple exception of P172
+  stays as P172 records it.
+- Kill switch in the phone app: "End all other sessions" at the top of More and on a long press of the app icon;
+  confirm once; ends laptops, desktops, thin clients and tablets in every app and cancels their pending requests;
+  the phone stays signed in; a tablet stays blocked until the admin allows it again (owner); recorded, admin
+  alerted; without signal it says "Not done yet" and retries; anything it could not end is shown and alerted.
+- A lost phone: an admin action ends everything including the phone (SOP lost-phone-end-all-sessions).
+
+**App side (developer):** the push opening the item, the confirm screens, the kill switch. **Server side (ours):**
+the push on a computer's approve, the refusals, ending sessions, blocking tablets.
+
+**How it is tested:** on the test site with a computer, a tablet and a phone: approve from the computer ends on the
+phone; direct calls refused; the kill switch closes every app on the other devices, with the time measured.
+
+**Related:** P50, P82, P108, P110, P172.
+
+### P186 — One view per contact: email, chat, Telegram and letters in date order
+
+**App:** mobile · **Also touches:** mail, general, erp · **State:** open (next release)
+
+**Why (owner, 4 December 2026):** "i want to see both type of communication in a single app, organized date wise,
+per contact"; letters (P21) are a third channel in it.
+
+**Release order (owner, 4 December 2026: "lets keep 1 to 4 in first release ... rest in next release", "go"):**
+first release: (1) phone approvals, kill switch and number check (P183, P184); (2) file storage in Drive and the
+link page (P181, P182); (3) chat files and Drive in the app (P181, P73, P74, P86, P106); (4) mail, then ERPNext
+attachments (P17, P20). Next release: (5) vendor page and history (P185); (6) letters (P21); (7) the combined
+view by contact (P186). The owner: our server part starts on 5 December 2026.
+
+**What:** phone and computer, phone first; outsiders first, colleagues later (owner). A contact card holds mail
+addresses, Telegram and chat names (person or firm view); unknown senders wait in a separate list; newsletters and
+system mail left out; reply from the view with the channel clearly shown. Nothing is copied: it reads mail (JMAP),
+chat (Matrix) and the letter register as the signed-in person. On the computer our own page in the Desk, with
+Element and Bulwark kept (agent proposals, owner "go").
+
+**Open:** look for a ready-made open-source product and for extension points in Element and Bulwark before building
+(P186).
+
+**Related:** P73, P109, P178, P185, P21.

@@ -1,6 +1,6 @@
 # Mail: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 1 December 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 2 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -26,6 +26,14 @@ Inspect the latest native SMTP/queue errors and the hourly monitor, verify the s
 ### P17 — Automatic Drive links for Mail attachments over 200 KB
 
 **App:** mail · **Also touches:** drive, dms · **State:** open
+
+**Rule replaced (owner, 4 December 2026; first release, step 4). Not negotiable (owner):** as far as possible links,
+not copies; a full document goes by email only where legally required to assert our rights later. ~~Only attachments
+over 200 KB become links~~: **every document goes as a link, whatever its size**; signature logos and similar small
+images stay in the mail. A full copy: outside recipients only, with a reason chosen from the admin's legal list plus a
+note, recorded (agent proposal, owner "go"; SOP legal-copy-by-email). Received documents go through Paperless, are
+removed from the mailbox and replaced by links; the untouched original stays only in the mail archive (P69). Emails
+the ERP sends follow the same rule. Links follow P182. "No clutter in email" is the aim (owner's note).
 
 **Status:** not implemented. The deployed Files picker transfers bytes into an ordinary email attachment, with a 25 × 1024 × 1024 byte limit. It does not enforce a 200 KB threshold or create expiring links.
 

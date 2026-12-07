@@ -1,0 +1,209 @@
+#!/usr/bin/python3
+"""The USB stick's slot and update helper (P166, decided 6 December 2026).
+
+  thinclient-stick good     this start worked: make the slot we started from the good one (called by a timer a
+                            minute after the kiosk is up)
+  thinclient-stick update   fetch a newer system from the update address, check it, write it into the idle slot and
+                            make it the next start's trial (grub falls back to the good slot after two failed tries)
+  thinclient-stick status   print the slot we are running and grub's state
+
+The stick's boot partition keeps grub's small state file (EFI/debian/grubenv): slot (good), trial (a slot just
+written), tries (starts left), version_a, version_b. Nothing secret is on the stick.
+
+An update is trusted only when its list of files (latest.json) carries a signature that gpgv accepts with the
+keyring built into this system (/etc/thinclient/update-keyring.gpg), and every file matches its listed SHA-256. It
+is fetched slowly (update_max_kbps) so a branch's internet line is not taken.
+"""
+import contextlib
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+CONF = os.environ.get('THINCLIENT_UPDATE_CONF', '/etc/thinclient/update.json')
+KEYRING = os.environ.get('THINCLIENT_UPDATE_KEYRING', '/etc/thinclient/update-keyring.gpg')
+CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
+FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')
+VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+STATE_SIZE = 1024
+
+
+def my_slot():
+    with open(CMDLINE, encoding='utf-8') as handle:
+        match = re.search(r'(?:^| )tc_slot=([AB])(?: |$)', handle.read())
+    return match.group(1) if match else ''
+
+
+def read_state(path):
+    out = {}
+    with open(path, encoding='utf-8', errors='replace') as handle:
+        lines = handle.read().splitlines()[1:]
+    for line in lines:
+        if line.startswith('#') or '=' not in line:
+            continue
+        key, _, value = line.partition('=')
+        out[key] = value
+    return out
+
+
+def write_state(path, state):
+    text = '# GRUB Environment Block\n' + ''.join(f'{k}={v}\n' for k, v in state.items())
+    if len(text) > STATE_SIZE:
+        raise ValueError('grub state is too large')
+    with open(path, 'wb') as handle:   # in place, always exactly 1024 bytes, as grub writes it
+        handle.write(text.encode().ljust(STATE_SIZE, b'#'))
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+@contextlib.contextmanager
+def mounted(label, rw=True):
+    device = f'/dev/disk/by-label/{label}'
+    if not os.path.exists(device):
+        raise RuntimeError(f'the stick partition {label} is not there')
+    with tempfile.TemporaryDirectory() as folder:
+        opts = ('rw' if rw else 'ro') + ',nosuid,nodev,noexec'
+        subprocess.run(['mount', '-o', opts, device, folder], check=True, capture_output=True)
+        try:
+            yield folder
+        finally:
+            subprocess.run(['sync'])
+            subprocess.run(['umount', folder], capture_output=True)
+
+
+def state_path(folder):
+    return os.path.join(folder, 'EFI', 'debian', 'grubenv')
+
+
+def good():
+    slot = my_slot()
+    if not slot:
+        return 0   # not started from a stick
+    with mounted('TC_EFI') as efi:
+        state = read_state(state_path(efi))
+        if state.get('slot') == slot and not state.get('trial'):
+            return 0
+        state.update(slot=slot, trial='', tries='0')
+        write_state(state_path(efi), state)
+        print(f'slot {slot} is now the good slot')
+    return 0
+
+
+def throttled(response, kbps):
+    start, done = time.time(), 0
+    while True:
+        chunk = response.read(65536)
+        if not chunk:
+            return
+        done += len(chunk)
+        if kbps:
+            wait = done / (kbps * 1024) - (time.time() - start)
+            if wait > 0:
+                time.sleep(wait)
+        yield chunk
+
+
+def fetch(url, kbps):
+    with urllib.request.urlopen(url, timeout=60) as response:   # noqa: S310 (the address is a setting)
+        yield from throttled(response, kbps)
+
+
+def verify_manifest(manifest_path, signature_path):
+    done = subprocess.run(['gpgv', '--keyring', KEYRING, signature_path, manifest_path], capture_output=True)
+    return done.returncode == 0
+
+
+def clear(folder):
+    for name in os.listdir(folder):
+        path = os.path.join(folder, name)
+        shutil.rmtree(path) if os.path.isdir(path) else os.unlink(path)
+
+
+def update(conf=None):
+    if conf is None:
+        with open(CONF, encoding='utf-8') as handle:
+            conf = json.load(handle)
+    base = conf.get('update_url', '').rstrip('/')
+    kbps = int(conf.get('update_max_kbps', 0))
+    if not base or not my_slot():
+        return 0
+    with tempfile.TemporaryDirectory() as work:
+        manifest, signature = os.path.join(work, 'latest.json'), os.path.join(work, 'latest.json.sig')
+        for name, path in (('latest.json', manifest), ('latest.json.sig', signature)):
+            with open(path, 'wb') as handle:
+                for chunk in fetch(f'{base}/{name}', 0):
+                    handle.write(chunk)
+        if not verify_manifest(manifest, signature):
+            print('update refused: the list of files is not signed by our key', file=sys.stderr)
+            return 3
+        with open(manifest, encoding='utf-8') as handle:
+            info = json.load(handle)
+        version, files = info.get('version', ''), info.get('files', {})
+        if not VERSION.match(version) or set(files) != set(FILES):
+            print('update refused: the list of files is not in the expected shape', file=sys.stderr)
+            return 3
+        with mounted('TC_EFI') as efi:
+            state = read_state(state_path(efi))
+        good_slot = state.get('slot', 'A')
+        idle = 'B' if good_slot == 'A' else 'A'
+        if state.get('trial'):
+            return 0   # a trial is still running: one update at a time
+        if version in (state.get('version_a'), state.get('version_b')):
+            return 0   # already on it
+        with mounted(f'TC_{idle}') as target:
+            need = sum(int(files[f]['size']) for f in FILES)
+            if shutil.disk_usage(target).free < need * 1.05:
+                print('update skipped: the idle slot is too small', file=sys.stderr)
+                return 4
+            clear(target)
+            os.makedirs(os.path.join(target, 'live'))
+            for name in FILES:
+                dest = os.path.join(target, 'live' if name == 'filesystem.squashfs' else '', name)
+                digest, size = hashlib.sha256(), 0
+                with open(dest, 'wb') as handle:
+                    for chunk in fetch(f'{base}/{version}/{name}', kbps):
+                        handle.write(chunk)
+                        digest.update(chunk)
+                        size += len(chunk)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                if digest.hexdigest() != files[name]['sha256'] or size != int(files[name]['size']):
+                    print(f'update refused: {name} does not match its signed checksum', file=sys.stderr)
+                    clear(target)
+                    return 3
+            with open(os.path.join(target, 'version'), 'w', encoding='utf-8') as handle:
+                handle.write(version + '\n')
+        with mounted('TC_EFI') as efi:
+            state = read_state(state_path(efi))
+            state.update(trial=idle, tries='2')
+            state[f'version_{idle.lower()}'] = version
+            write_state(state_path(efi), state)
+        print(f'version {version} written to slot {idle}; it starts at the next restart')
+    return 0
+
+
+def status():
+    slot = my_slot()
+    print('not started from a stick' if not slot else f'running slot {slot}')
+    if slot:
+        with mounted('TC_EFI', rw=False) as efi:
+            print(read_state(state_path(efi)))
+    return 0
+
+
+def main(argv):
+    commands = {'good': good, 'update': update, 'status': status}
+    if len(argv) == 2 and argv[1] in commands:
+        return commands[argv[1]]()
+    print(__doc__.split('\n\n')[0], file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

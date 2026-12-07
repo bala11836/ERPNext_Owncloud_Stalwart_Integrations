@@ -20,7 +20,9 @@ import promotion_plan as pp  # noqa: E402
 RULES = pp.load(ROOT)
 STACKS = {p.name.replace('.compose.json', '') for p in (ROOT / 'deployment/stacks').glob('*.compose.json')}
 STACKS = {'editor' if s == 'editor-onlyoffice' else s for s in STACKS}
-PSEUDO = {'proxy', 'host', 'test', 'mobile'}
+# headscale: a stack run from its own compose file in its host folder (integrations/headscale, P29), not from
+# deployment/stacks; its running commit is the rendered-from.json record its renderer writes (P201).
+PSEUDO = {'proxy', 'host', 'test', 'mobile', 'headscale'}
 
 
 def tracked():
@@ -166,6 +168,7 @@ class DriftCheckTests(unittest.TestCase):
 
     def config(self, **extra):
         return {'source': str(self.repo), 'branch': 'main', 'fetch': False, 'state_dir': self.tmp.name + '/state',
+                'tier': 'test',  # the stand-in check (P144) is tested in test_custom_hr_load_and_payslips
                 'stacks': {'erp': {'commit_from': {'profile': str(self.profile)}},
                            'website': {'commit_from': {'coolify_service': 'website'}},
                            'drive': {'commit_from': {'container': 'drive-'}},

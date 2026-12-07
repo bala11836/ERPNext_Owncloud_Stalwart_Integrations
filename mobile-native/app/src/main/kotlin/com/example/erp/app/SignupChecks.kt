@@ -151,7 +151,7 @@ fun SignupCheckPage(server: ServerSignups, row: WaitingItem, sign: (String, (Boo
                     OutlineButton("Back to the list", back)
                 }
                 else -> {
-                    Text(now.personName, style = MaterialTheme.typography.titleLarge, color = Look.Ink)
+                    Text(now.personName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
                     Panel {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             for (line in listOfNotNull(now.email, now.mobile?.let { "Mobile $it" }, now.kind, now.requestedAt?.let { "Asked $it" }, now.expiresAt?.let { "Runs out $it" }, "State: ${now.state}")) {

@@ -4,6 +4,165 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### An Admin board (a gear) as the administrator's first page, read only (P196)
+
+- **Decision (owner, 7 December 2026: "go for both", and "all" of the Devices actions kept on the Devices page):** an
+  Admin application, with a gear, in the Desk menu for administrators of the alert inbox. It shows open alerts by
+  severity, the newest open alerts, which sources report to the inbox and whether each is all passing, the private
+  network's device totals, and the admin tool links. It is read only.
+- **Why:** an administrator should not go from place to place to see whether anything needs doing. The alert inbox
+  already collects the checks, so the board builds on it and measures nothing itself: a backup job, the drift check or
+  a monitoring check appears once it reports there. Changes stay on the page that owns them, with the strong sign-in
+  that page already applies (Devices, an HR approval's presence rule).
+- **Where:** `erpnext_drive_integrations/admin_board/`, `www/admin-board.{py,html}`, `public/app-logos/admin.svg`, the
+  entry in `www/place_holder.py`; guide `docs/guides/admin-board.md`; test `tests/test_admin_board.py`.
+- **Not decided:** rows for backups and the drift report that do not yet report to the inbox (each is wired to the
+  inbox first); a board for people without the admin role.
+- **Not checked:** advisories (no new dependency, no new software); the page on a real site with a real alert inbox
+  and a real control server (checked here on a fake site only).
+
+### Thin clients: network boot retired; built and tried out, replaced by the USB stick and the UEFI desktop option (P166)
+
+- **Owner (7 December 2026):** "you can remove but let the record show that we built an image and tried it out. and
+  we thought usb key and uefi are better ways of booting into thinclient and also not dependent on a boot server".
+- **What was built and tried:** the first design (2 December) was a diskless PC started from the office network: a
+  proxy-DHCP and TFTP service (dnsmasq, proxy mode only) answered with iPXE, and an nginx served the Debian system
+  image, which live-boot fetched into memory. An image was built and booted in a virtual office network on the test
+  VM (legacy BIOS and UEFI; the kiosk, the printers and the browser worked; 332 MB system image, kiosk about 40 to
+  50 s after power-on), and a boot service ran for a few days on the phone system's server. The first office PC
+  loaded the image over the network and then showed no screen (a missing driver dependency, fixed on 2 December and
+  tried in the virtual machine; not checked again on that PC before network boot was retired).
+- **Decision:** network boot is retired. The USB stick (6 December) and the UEFI desktop option (P195) replace it.
+  Why: they start a PC with Secure Boot on (Debian's iPXE was not signed for Secure Boot), need no boot server, no
+  router setting and no office network, keep working when the office network or the boot server is down, and one
+  image serves every route. The cost: a stick or a one-time install per PC instead of nothing to touch.
+- **What was removed:** from the module, the boot-server install and removal scripts, the iPXE, dnsmasq and nginx
+  templates, the network-boot virtual test, the boot-server files in the build output and the `boot.*` profile keys
+  (an old profile that still carries them is accepted and they are ignored); the iPXE and dnsmasq entries stay in the
+  open-source list as retired. The boot service on the phone system's server was removed on the same day (a rollback
+  copy is kept there, root-only). The decision entries below about network boot stay as the history.
+- **Replaced:** the entries "Thin clients boot from a boot server on each branch's router (P48, P166)" and the first
+  image's boot-server parts, as far as they describe the way a PC starts. The image itself (Debian 13, live-boot, cage
+  and Chromium) is unchanged.
+- **Where (SOP, guide):** `integrations/thinclient/README.md` ("History: network boot"), `docs/guides/thin-clients.md`
+  (section 4), `docs/sop/thin-client-image.md`; tests `tests/test_thinclient.py` (no network-boot file is rendered, an
+  old profile still passes). AI-assisted by Claude Code.
+
+### Production thin clients fetch their signed settings from the private network's server (P194)
+
+- **Decision (owner, 7 December 2026: "go with your recommendations"):** the production settings-signing key is made
+  on the production host, root-only, with a copy in the owner's password manager. Production thin clients fetch the
+  signed settings file from the private network's server's own public name, under `/thinclient/settings/` only,
+  served by a small read-only nginx next to Headscale.
+- **Why:** the office boot server answers only inside the office, and desktops and sticks elsewhere need the same
+  file. The server's name is already public, with its own certificate. A path for the file only keeps everything
+  else on that name for Headscale. The key on the host signs without a person, and the owner's copy is the way back.
+- **Where:** `integrations/headscale/settings.compose.yml`, `settings-nginx.conf`, `render.py` (`settings_port`),
+  `deployment/config/proxy/cloud-headscale.yaml` (PROXY-8); SOP `docs/sop/thin-client-image.md` ("Production");
+  guide `docs/guides/private-network.md` step 8; tests in `tests/test_headscale_module.py`. AI-assisted by Claude Code.
+
+### The thin client on an office desktop without a stick: one partition taken from C: (P195)
+
+- **Owner (7 December 2026):** "give me uefi stub and a script and instructions to set it up on office desktops, i
+  want to do it right away".
+- **Decision:**
+  - A PowerShell script, run as administrator on the Windows desktop, takes 2 GB from the end of C: for one FAT32
+    partition `TC_DATA`, which holds the system and the node's vault file. It puts Debian's Microsoft-signed shim and
+    signed grub on the EFI partition, adds a firmware boot entry first, and offers Windows in the menu.
+  - A clean uninstall script removes it all.
+  - No key goes on a desktop: its first join is approved by an administrator with the code it shows.
+- **Why one partition:**
+  - The system file (about 470 MB) does not fit the EFI partition.
+  - A folder on C: cannot be read when C: is BitLocker-encrypted.
+  - Windows cannot name GPT partitions, so the vault is a file on `TC_DATA`, not a partition.
+  - When the TPM will not take a seal (Windows may own it), the vault binds to the hardware fingerprint.
+- **Risks handled:**
+  - BitLocker is suspended for one restart.
+  - Secure Boot stays on: the signed shim.
+  - A scheduled task restores the boot order after a Windows update.
+- **Where:** `integrations/thinclient/build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`,
+  `windows/`; the vault-file fallback in `thinclient-tailnet`; SOP `docs/sop/thin-client-image.md` ("Office desktop without
+  a stick"), guide `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_desktop.py`. **Not tried on a real desktop or in a virtual PC yet** (owner: "skip the test
+  image"). AI-assisted by Claude Code.
+
+### Thin clients: support only with the person's consent, and settings from a signed file (P194)
+
+- **Owner (7 December 2026):** "go for both", and "it seems one image is already built, pl change it with the changes
+  we agreed now".
+- **Decision 1, replacing "VNC with no password and the tag as the only gate" (6 December):** a support session starts
+  only after the person at the thin client accepts it on screen; a banner with "End now" shows while it runs; declined
+  or unanswered is refused; every request and answer is logged (who, device, time, answer). No VNC password. The tag and
+  the private network stay the outer gates. wayvnc has no prompt of its own, so a small gate holds the port, asks
+  through our own browser extension (the only one the policy allows, reached through native messaging only, buttons
+  counting only for a real click), then joins the connection to wayvnc on a private socket.
+- **Decision 2:** the image holds no operational values. It carries only the settings file's address and the public key
+  that signs it; the Desk, hosts, printers, control server, consent rules and update address come from a signed file
+  fetched at every start and every few minutes, applied only with a good signature, the last good copy kept, an older
+  serial never applied over a newer one. Every setting has a default and a range checked in code, in one module used
+  both in the image and when signing. The per-device network key is never in the file or the image.
+- **Why:** the person is the lock and it protects their privacy, and a password in an image is copied everywhere; a
+  wrong address in an image needs a rebuild and a redeploy, a wrong address in a file needs one signed file, and the
+  last good copy keeps a branch working when the file is wrong or missing.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc-gate`, `thinclient-vnc`,
+  `thinclient-consent-host`, `rootfs/usr/share/thinclient/consent-extension/`, `rootfs/usr/local/lib/thinclient/tcsettings.py`,
+  `rootfs/usr/local/sbin/thinclient-settings`, `sign_settings.py`, `thinclient.py`; guide `docs/guides/thin-clients.md`;
+  SOP `docs/sop/thin-client-image.md` ("The signed settings file", "Support with the person's consent"). Tests:
+  `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py`. AI-assisted by Claude Code.
+
+### A stick's node state is sealed to its PC; a moved or expired stick is released by an administrator (P194)
+
+- **Owner (7 December 2026):** "because the stick isn't encrypted = why not do it now?"; then: a stick moved to
+  another PC is not rejected and needs no fresh key: an administrator releases it with a command (an admin screen
+  later, P196); the same for a node whose time ran out.
+- **Decision:**
+  - The stick's partition `TC_VAULT` is a LUKS2 vault made at the first start and sealed to that PC's TPM 2.0 (PCR 7);
+    the random key it was made with is dropped. The node's state is kept only there. A stolen stick or a copy opens
+    nowhere else.
+  - In another PC (the vault does not open) the stick makes a new vault for that PC and joins without a key; the kiosk
+    shows the code, and `integrations/headscale/approve-thinclient.sh CODE` registers it as `tag:thinclient`.
+  - Thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30 by default, 1 to 365): Headscale gives a node
+    joined with a key no expiry, so an hourly job on the control server sets one. **Once the 30 days pass, the stick goes
+    to the administrator's approval (the code on screen, one command), with no new key on the stick: the same path as
+    a moved stick** (owner, 7 December 2026).
+  - **A PC without a TPM 2.0 binds the vault to its hardware fingerprint** (owner, 7 December 2026: some office PCs
+    have no TPM, and an approval at every start is not acceptable): SHA-256 over the labelled, normalised DMI product
+    UUID, board serial, CPU identifier, first internal disk serial and first wired card's permanent address, in that
+    order; **RAM is excluded** (an upgrade would lock the PC out); placeholder values are left out; the LUKS2 key is
+    derived with HKDF-SHA256 from it and a random salt on the stick. A TPM when present, otherwise the fingerprint.
+    Fewer than two strong IDs: the PC still binds and is flagged `-weak` for the administrator. A change (another PC,
+    a repaired board or disk) takes the same approval path.
+- **Replaces:** "a stick's node keeps its state on the stick's data partition" (the entry below), for sticks built
+  from this change on.
+- **Why:** a stick that keeps a working node identity in plain form gives anyone who takes it, or copies it, a place
+  on the private network until an administrator notices. Sealing it to the PC and expiring it closes both.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet`, `build_stick.sh`, the launcher
+  template; `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py`, `systemd/`;
+  `docs/sop/thin-client-image.md` (steps 6 to 10), `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_tailnet.py` (`Vault`), `tests/test_headscale_expiry.py`. AI-assisted by Claude Code.
+
+### Thin clients join the private network and carry a support screen, in every image (P194)
+
+- **Owner (6 and 7 December 2026):** the image joins the private network (Headscale, P29) as a tagged machine, and
+  an administrator can reach a thin client's screen for support; "i decided against switchable": the client and the
+  screen server are in every image, for every route (boot server, USB stick, UEFI), with no switch and no variants.
+- **Decision:**
+  - Tailscale's static build, pinned by version and the publisher's SHA-256, and `wayvnc` (Debian) are in every
+    image. They start only when the profile sets `tailnet.login_server`.
+  - A node joins once with a single-use key tagged `tag:thinclient`, which the stick carries until its first start.
+  - **A stick's node keeps its state** on the stick's data partition, so it is not ephemeral. Why: a stick restarts
+    every day; an ephemeral node would need a new key at every start, and the key would then have to stay on the stick
+    (a reusable key on a stick anyone can copy). With kept state, the key is spent once and removed. The cost: a lost
+    stick's node stays known until an administrator removes it (the leaver/lost-device steps).
+  - VNC listens only on the private-network address, and a firewall rule drops its port on every other interface.
+    **No VNC password:** the gate is the private network's policy (only `tag:admin` reaches `tag:thinclient`). A thin
+    client holds no data and no saved sign-in.
+- **Not built yet:** key delivery for network boot (no data partition; the node keeps its state in memory and needs
+  a key at every start), the admin desk's device list (P196).
+- **Where (SOP, guide):** `integrations/thinclient/README.md` ("The private network and the support screen"),
+  `docs/guides/thin-clients.md`, `docs/sop/thin-client-image.md` (making a stick with a key); tests
+  `tests/test_thinclient_tailnet.py`. AI-assisted by Claude Code.
+
 ## 2026-12-06
 
 ### The send-only token, narrowed: offline check-out, own task steps only, a signature per late save (BG-S1, BG-S4, BG-S6 on #225)
@@ -89,6 +248,69 @@ discussion that led to a decision is not repeated here.
 - **Where (guide):** `docs/guides/field-attendance.md` (the rule and the code for own corrections) and
   `docs/guides/team-tasks-and-inbox.md` (tasks); `custom_hr/late_save.py`, `custom_hr/API.md` ("A late save"),
   `custom_hr/README.md` (the setting), `team_tasks/README.md`. AI-assisted by Claude Code.
+
+### The private network's control server is backed up, probed and drift-checked (P201)
+
+- **Decision (owner, 7 December 2026: "go"):** before anything depends on the production control server, it gets what
+  every stack has: its data volume in the nightly encrypted backup (a stop-and-copy group of a few seconds, because
+  its image has no dump tool) and its database in the weekly restore drill (opened and checked for integrity); its
+  health address in the outside probe (health and certificate expiry, alerts through the same path); and a stack of
+  its own in the drift check, read from a `rendered-from.json` record the renderer writes. An SOP covers losing the
+  volume.
+- **Why:** the volume holds every enrolled device and key; losing it means enrolling every device again. It is public
+  by design, so an outage or a failed certificate renewal must be seen.
+- **Where:** `integrations/headscale/render.py`, `integrations/backup/restore_drill.py` (`sqlite_files`),
+  `integrations/backup/*.example.json`, `deployment/drift-check.example.json`, `deployment/promotion-map.json` (stack
+  `headscale`), `docs/sop/private-network-server-recovery.md`, `docs/guides/private-network.md`. Tests:
+  `tests/test_headscale_module.py`, `tests/backup/test_backup.py`. AI-assisted by Claude Code.
+
+### Production's private-network server at its own name, rebuilt from the repository (P29)
+
+- **Decision (owner, 7 December 2026):** Headscale runs on production at its own public name, behind the proxy,
+  listening only on the host's private-network address; administrators sign in through the sign-in service, and the
+  group of administrators reaches every node. It was set up by hand at 09:07 IST on the owner's go; the owner then
+  ruled that production must stay reproducible from the repository ("that rule shouldn't break"), so the
+  configuration, the policy and the proxy route are now rendered from a private profile by
+  `integrations/headscale/render.py`. Replaces the trial-only note "nothing here is deployed to production".
+- **Why:** office desktops and phones must join from outside the office network, and every running setting must be
+  rebuildable from main.
+- **Where:** `integrations/headscale/render.py`, `config.yaml.template` (sign-in marker), `policy.hujson` (admins
+  rule), `deployment/config/proxy/cloud-headscale.yaml`, `docs/guides/private-network.md` (production steps),
+  register AUTHENTIK-17 and PROXY-8, `tests/test_headscale_module.py`. Made by hand: the DNS record, the sign-in
+  provider, application and group, and the key file. AI-assisted by Claude Code.
+
+### The private network's devices are managed from the Desk (P196)
+
+- **Decision (owner, 7 December 2026: "build me that admin panel soon"):** a **Devices** application in the Desk, for
+  administrators: the private network's devices, approve a waiting stick, remove a device, expire one now, make a
+  one-time key. A stick moved to another PC, or whose 30 days on the network ran out, waits for an administrator's
+  approval (owner, 7 December 2026); approving gives it `tag:thinclient` and a fresh expiry. Every action needs a
+  typed confirmation and goes to the admin alert inbox with who and when; a one-time key is shown once and never
+  stored.
+- **Strong sign-in for every change (owner, 7 December 2026: "i do"):** approve, remove, expire and the one-time key
+  are held to the same presence rule as an HR approval (P172): the sign-in key not suspended, the key phone, and a
+  check-in today, checked after the role and before anything changes. Reading the list needs the role only. The rule
+  covers all four changes because a one-time key or a removal would otherwise be a way around it. Tested in
+  `tests/test_private_network.py` and `tests/test_presence_gates.py`.
+- **Why:** the approvals and keys were server commands only; administrators need them without a terminal, and every
+  administrator should see what another did.
+- **Settings:** `cloud_private_network` in the site config: role (System Manager), allowed tags, key hours 1 to 24
+  (default 1), thin-client expiry 1 to 365 days (default 30); the control server's address and API key are
+  deployment settings (the key is a secret).
+- **Where:** `erpnext_drive_integrations/private_network/` (README), `www/private-network.*`,
+  `public/private_network/`, `docs/guides/private-network.md` section 7, `docs/sop/private-network-devices.md`,
+  register HEADSCALE-1, `tests/test_private_network.py`. AI-assisted by Claude Code.
+
+### India Compliance joins the December upgrade (P188)
+
+- **Decision (owner, 6 December 2026: "do it", on adding it to #269):** India Compliance moves from v16.11.1 to
+  v16.11.3 (`fe3a98e`) with the December ERP upgrade, so all five apps the Desk reports are tested and released
+  together.
+- **Why:** bug fixes only, no security advisory (checked 6 December 2026 on its releases and advisories page): 14-digit
+  e-Waybill numbers accepted, the GST portal code checks the GSTIN's company, GST details on new stock entries,
+  ERPNext declared as a dependency. One new database patch, run by `bench migrate`; no new Python package.
+- **Where (SOP):** `docs/sop/upgrade-checklist.md` (re-check INDIA-COMPLIANCE-1 and -2 on the test site);
+  `deployment/upstream-lock.json`, `docs/upstream-customizations.md`. AI-assisted by Claude Code.
 
 ### The check-in's location details are signed by the app now, compared by the server later (P172, CI-7 on #225)
 
@@ -190,6 +412,16 @@ discussion that led to a decision is not repeated here.
   No test of the route itself yet. AI-assisted by Claude Code.
 
 ## 2026-12-05
+
+### Thin clients: downloads helper, no browser login box (P190)
+
+- **Owner (5 December 2026), after a colleague's first day on a thin client:** "he can't download"; "panel should
+  always be visible no matter what".
+- **Decision:** the image carries a small download helper on the machine itself (see the module README), the browser's
+  own login box is switched off (`AuthSchemes` `negotiate`), downloads go to a folder in memory without a prompt, and
+  Alt+Home (the browser's home page is the Desk) is the keyboard way home.
+- **Where (SOP, guide):** `docs/guides/thin-clients.md`, `docs/sop/thin-client-image.md`; no manual step beyond the
+  image rollout: nothing to operate.
 
 ### An approval sent to the phone carries the document's version at the press (P183, U1-a on #225)
 
@@ -873,6 +1105,75 @@ own phone; the server decides the match as below.)*
   service answers. Container start order cannot say this: the two run as separate stacks.
 - **Where:** `deployment/stacks/mail.compose.json`; register MAIL-4a; no manual step: it happens at every start.
 
+## 2026-12-04 (files, links, phone approvals, numbers, vendors, letters)
+
+### Release order for the plan of 4 December (P181 to P186)
+
+- **Owner (4 December 2026):** "lets keep 1 to 4 in first release. they're closely related, rest in next release", "go".
+- **First release:** (1) phone approvals, kill switch, number check; (2) Drive storage and the link page; (3) chat
+  files and Drive in the app; (4) mail, then ERP attachments. **Next release:** (5) vendor page and history;
+  (6) letters; (7) combined view by contact. Our server part starts on 5 December.
+- **Why:** steps 1 to 4 depend on each other: chat and mail links need the Drive rules and the link page.
+- **Considered:** steps 1 to 3 only in the first release (the agent's proposal), set aside by the owner.
+- **Replaces:** the same day's "short vendor page on the phone in the first release".
+- **Where (SOP, guide):** no manual step: release planning; each part has its own entry below.
+
+### Drive is the one home for files; communications carry links (P181, P17, P20, P73, P74, P86, P106)
+
+- **Owner:** no real files outside Drive as far as possible; links, not copies; a full document goes by email only
+  where legally required to assert our rights (**not negotiable**); every size goes as a link; chat photos, videos
+  and files are stored only in Drive with a link; only pictures of documents go to Paperless; Drive is in the app's
+  first release under More; no photo section and no Immich for now.
+- **Agent proposals, owner "go":** the server refuses other upload routes; legal copies only to outsiders with a
+  listed reason; the mail archive keeps the untouched original; 5 GB default personal quota.
+- **Accepted copies:** the mail archive, backups, a recipient's own copy, a phone's waiting queue, Telegram's servers.
+  Paperless's own copy is not yet solved (P181).
+- **Replaces:** "photos sent in chat are kept by the chat server" (29 November); the 200 KB mail threshold (P17,
+  24 November).
+- **Where (SOP, guide):** `docs/guides/files-and-links.md`, `docs/sop/legal-copy-by-email.md`.
+
+### Links go through our own page, expire, and leave proof (P182)
+
+- **Owner:** our own pages; every link expires after an admin-set time, inside the company too; one line in mail says
+  how long it is valid; IP addresses are logged and the page says so; ordinary files need no password or code,
+  sensitive ones a one-time code.
+- **Agent proposals, owner "go":** 30-day default, a locked sent version and send record kept 7 years, one link per
+  recipient, code 10 minutes and 5 tries.
+- **Why:** passwords through a second channel are a hassle; a number or address as password is an open secret.
+- **Where (SOP, guide):** `docs/guides/files-and-links.md`, `docs/sop/legal-copy-by-email.md`.
+
+### Approvals end on the phone, and a kill switch ends every other session (P183)
+
+- **Owner:** restates P172 (verify, approve, pay only on the phone); a computer's approve pushes that item to the
+  phone; a kill switch in the app ends all other sessions at once; a tablet stays blocked until the admin allows it.
+- **Agent proposals, owner "go" or "i agree":** no computer approvals for administrators; the flow's exceptions.
+- **Where (SOP, guide):** `docs/guides/phone-approvals.md`, `docs/sop/lost-phone-end-all-sessions.md`.
+
+### Mobile numbers are checked by reverse SMS to a company SIM; vendors onboard from a QR (P184)
+
+- **Owner:** reverse SMS for our own people, who install our app first; also for vendors from a web page and QR; the
+  spare company SIM is used.
+- **Agent proposals, owner "go":** in-person call as the staff fallback (Telegram would mean installing it); public
+  and personal vendor QR using the existing onboarding forms.
+- **Considered:** Telegram sharing for staff; SMS codes sent by us (not wanted); rented numbers without paperwork.
+- **Replaces:** the open replacement of the WhatsApp sign-up code (P178, P82).
+- **Where (SOP, guide):** `docs/guides/number-verification.md`, `docs/sop/number-check-and-sms-receiver.md`.
+
+### Vendor page on ERPNext's own overview; one history without AI; one view per contact (P185, P186)
+
+- **Owner:** do not redo what ERPNext does; chosen roles see all company mail with a vendor (choice B); one dated list
+  of mail and chat, starting without AI; later one view per contact on phone and computer, phone first, outsiders
+  first, next release.
+- **Considered:** AI summaries on our server or outside (later only if needed); changing Element or Bulwark.
+- **Where (SOP, guide):** `docs/guides/vendor-and-contact-view.md`; no manual step: screens, not built.
+
+### All paper correspondence goes through the system (P21)
+
+- **Owner:** letters are drafted, submitted, verified, approved, signed with the company digital signature certificate
+  and sent by the system; replies are scanned and pinned; every party tracked; legal letters attached in full,
+  routine ones linked; physical originals only where law or the recipient requires; letters are a third channel.
+- **Where (SOP, guide):** `docs/guides/correspondence.md`, `docs/sop/correspondence-paper-exceptions.md`.
+
 ## 2026-12-04 (later)
 
 ### Accounts, CRM and Setup open their own home page, headed with the menu name (P179)
@@ -1015,6 +1316,90 @@ own phone; the server decides the match as below.)*
 
 ## 2026-12-02
 
+### Device and presence security: approvals on the phone, a face for re-keying, sign-in tied to attendance (P172)
+
+- **Owner (2 December 2026), after a review of his own four proposals and an outside review he brought in:** the
+  rules below. They answer the developer's question K6 ("a new fingerprint destroys the app's key: full approvals
+  again, or a quick re-key?"), which showed that the key alone cannot tell a person from someone they lend their
+  phone or laptop to.
+- **Devices:**
+  - one phone per person, holding the app's own key, with a fingerprint for every use;
+  - a **tablet with its own key** only for top executives, case by case, decided by the admin; laptops, desktops
+    and thin clients sign in by QR code from the phone, one at a time;
+  - **fixed rule in code:** "submit" works on any signed-in device; **verify, approve and pay work only on the
+    phone**, and another device sends the person to their phone;
+  - one admin setting, off by default: "a second device works only on the phone's network" (tethering counts as
+    the same network), checked every 15–30 minutes (default 15);
+  - a second device's idle timeout is 15–60 minutes (default 30, owner-only), with a hard cap of 4 hours that the
+    ERP enforces;
+  - **Apple group (temporary):** members of the Apple group, who have no app key yet, may verify, approve and pay from their iPhone's Apple
+    sign-in until the ERP Mobile iPhone app exists (owner, 2 December 2026). This is temporary and ends when the iPhone
+    app ships; each such approval is recorded as "apple-signin".;
+- **Fingerprints and re-keying:**
+  - a fingerprint added to the phone destroys the key (`android-key` with invalidation on biometric enrolment);
+  - a new key is made only online, decided by the server, after a live face match against the registered photo
+    with a random cue (blink, turn), **and** the project manager's confirmation in the app;
+  - at enrolment the witness has other people's fingerprints removed from the phone and records that it was done.
+- **Presence:**
+  - photo self check-in for everyone, from the key phone, signed by its key; the option of a check-in without a
+    photo, and the site face switch for it, are removed; at a Poor GPS site a check-in without a location stays
+    allowed, always with the photo and the face match (owner, 2 December 2026);
+  - the daily photo self check-in also carries a one-second random cue (blink, turn): online, the server issues a
+    single-use cue (setting `check_in_cue_seconds`, default 30, range 10–120, owner-only) and the payload is signed
+    by the key. **Offline check-in is accepted** (owner, 2 December 2026): the phone keeps the photo, the capture
+    time and the app's own cue (`cue_offline`), signed by the key, and the server matches it on reconnect, or it goes
+    to an approver;
+  - after a grace window from the shift start (admin setting, default 60 minutes, range 15–240), a person without a check-in today cannot
+    submit, verify, approve or pay;
+  - promoters are exempt from check-in, and from the two rules above and below, by an admin control (exempt by
+    default); every change is logged and shown to the admin;
+  - a person absent or on leave who acts in the system that day: sessions end and the day's work is flagged at once,
+    and the project manager and HR are alerted; the key is suspended **only after HR confirms** (owner, 2 December
+    2026; replaces "suspend at once");
+  - an own check-in counts by its capture time once it arrives; "checked in, waiting to sync" (including a Poor GPS
+    check-in waiting for the approver) counts as checked in for the grace cut-off and the absent-day rule;
+  - own check-ins are matched **on the server** (online at once, offline on reconnect). **Ordinary staff phones hold
+    no face data at all**; the face files are only on the phones of people who mark or register teams (owner,
+    2 December 2026, replacing "the phone matches the person's own face offline");
+  - **work from home** is requested and approved together with the leave application; on those days the check-in
+    is taken away from the site (photo required, location recorded); supervisors cannot have it, and a
+    supervisor's work while on leave without it is flagged;
+  - work from home needs no delegation; leave for an approver goes to the delegation matrix.
+- **Records and consent:** every approval records the phone, the session and the network; the face attendance
+  agreement becomes version 4 (approved by the owner, in force from 2 December 2026) (the face also serves re-keying and self check-in); everything done with a person's
+  key is that person's; the rules apply by role (a worker who only marks attendance has the check-in and the
+  fingerprint rules).
+- **Why:** sharing an account was possible in three ways: a second fingerprint on the phone, a signed-in laptop
+  kept awake, and a phone handed over after the morning check-in. Approvals on the phone close the laptop route,
+  the face at re-keying closes the fingerprint route, and tying the right to work to the day's check-in closes the
+  absent-day route. **The honest limit:** a person who is present and willing can still lend their phone with their
+  own fingerprint; the answer to that is accountability (the SOPs and the agreement say so), not more technology.
+- **Considered and set aside:**
+  - **Bluetooth pulses between phone and laptop during a session:** web browsers cannot scan Bluetooth in the
+    background (Safari and Firefox have no Web Bluetooth, Chrome needs a click for each connection), many office
+    desktops have no Bluetooth, and phone makers' battery savers stop background scanning; the QR sign-in already
+    checks closeness once, at sign-in.
+  - **A live face check on every approval:** too much for executives who approve often; moving approvals to the
+    phone does the same job.
+  - **A quick re-key on a face match alone:** the person can add a friend's fingerprint and then pass the face
+    match themselves; hence the project manager's confirmation as well.
+  - **Full approvals again for every re-key** (the 26 November plan): replaced by the face match and the project
+    manager's confirmation.
+  - **"Last sign-in wins" across all devices:** replaced by a phone slot that a laptop never pushes out and one
+    slot for a second device.
+- **Outside review (summarised):** it agreed with the phone binding and the attendance link, found the Bluetooth
+  pulse unworkable, proposed confirming actions on the phone and a hard session cap, and pointed out that a face
+  match at re-keying does not stop a friend's fingerprint added beforehand. Its engineering notes for the phone app
+  (load the face model only when the camera opens, a separate key for the face gallery, no face data on an ordinary
+  staff phone) go to the app's developer.
+- **Where:** SOPs [enrolment and re-keying](sop/app-key-enrolment-and-rekey.md),
+  [second devices](sop/second-devices.md), [work from home](sop/work-from-home.md) and
+  [promoters exempt from check-in](sop/promoters-check-in-exemption.md); the agreement
+  [version 4](sop/face-attendance-agreement.md), approved by the owner and in force from 2 December 2026 (its
+  check-in sentence corrected the same day by the owner: the photo is compared on the server, since ordinary staff
+  phones hold no face data); the guide [roles and access](guides/roles-and-access.md).
+  The server rules are still to be built (P172). AI-assisted by Claude Code.
+
 ### Device and presence security, the business system's rules: approvals on the key phone, work tied to the day's check-in (P173 for P172)
 
 - **Owner's go of 2 December 2026** for the P172 server build on the test site, with his answers of the same day
@@ -1095,6 +1480,132 @@ own phone; the server decides the match as below.)*
   `custom_hr/domain.py` (`validate_location`, `own_location`), the four Field Site Boundary DocTypes,
   `custom_hr/API.md` ("Site boundary"), `custom_hr/README.md` (settings), [guide](guides/site-boundary.md),
   [SOP](sop/site-boundary.md). AI-assisted by Claude Code.
+
+### Thin clients: graphics firmware in the image and a "show messages" boot entry, after the first office PC (P166)
+
+- **What happened:** the first office PC (a 9th-generation Intel desktop with UHD Graphics 630, UEFI) loaded the whole
+  image and then showed nothing more. **Cause:** the default `drop_module_dirs` removed `kernel/drivers/media`, which
+  holds `cec.ko`; every real graphics driver (i915, xe, amdgpu, radeon, nouveau) needs it through
+  `drm_display_helper`, and depmod drops a missing dependency without an error, so the driver could not load. Debian's
+  kernel has no `simpledrm`, only the firmware frame buffer (`efifb`), which the kiosk compositor cannot use; so no
+  screen. The virtual machines never showed it: their display drivers do not need `cec`. The `resolvconf` and
+  `network/interfaces` lines on the PC's screen appear in every working virtual-machine boot too: live-boot writes
+  the start-up network settings into those folders, assuming resolvconf because `/etc/resolv.conf` is a link to
+  systemd-resolved. Harmless; the image now has the folders, so the lines are gone.
+- **What changes:**
+  - `drop_module_dirs` now drops only the TV, radio and camera parts of `kernel/drivers/media` and refuses `cec`,
+    `rc` and `mc`, and the graphics, ACPI, platform, I2C and video folders; before dropping, the build reads Debian's own
+    module dependency list and stops when a driver the thin client needs depends on a dropped module;
+  - the default `firmware_packages` add Debian's `firmware-intel-graphics` (the display and power firmware of Intel
+    graphics, such as the DMC files of this PC's generation) and `firmware-amd-graphics` (AMD cards show nothing
+    without it);
+  - the boot menu gets a second entry, **"Thin client (show messages)"**: no quiet start-up, systemd's status lines
+    and every log line, the kiosk's own errors too, on the screen; still no login. The normal entry starts by
+    itself after `boot.menu_seconds` (3);
+  - `intel-microcode` and `amd64-microcode` may be added through `firmware_packages`; not in the default (owner).
+- **Why:** a PC that stops at a blank screen must say why without a cable or a keyboard shortcut; and graphics that
+  need firmware must not depend on which PC the office plugs in.
+- **Tried** (`4dd57c2`, QEMU on the test VM): BIOS with standard VGA and UEFI with virtio graphics reach the kiosk
+  (46 to 47 s); the "show messages" entry boots with its messages; a PC with only the firmware frame buffer (QEMU
+  `ramfb`) gets no kiosk ("Found 0 GPUs"): Debian's kernel has no `simpledrm`, so the kiosk needs a working graphics
+  driver, and the "show messages" entry says so on the screen. The image grows to 390 MB (graphics firmware and the
+  media modules kept). No real Intel graphics in a virtual machine: the office PC is the test.
+
+*Where:* SOP [thin-client image](sop/thin-client-image.md) ("When it goes wrong: a PC will not start": choose "show
+messages" and photograph the screen); guide [thin clients](guides/thin-clients.md).
+
+### Thin clients: every office PC, the test Desk, sign-in by phone only, Bluetooth firmware for every common chip (P166)
+
+- **Owner (2 December 2026):** "dont limit to 1 trial pc"; the thin clients open the **test** site for now
+  (production runs on the VPS); a USB security key "is not an option. it can be exchanged more easily than a
+  personal phone"; "add firmware for all common chips, intel mediatek broadcom".
+- **Every office PC:** the office's boot server answers any PC on the office network that starts from the network
+  (`boot.allowed_macs` stays empty). A PC that should keep its own system puts its disk first in the boot order.
+- **The boot server shares the phone system's server (P167)** without touching the phone system: Debian's
+  `dnsmasq-base` runs as its own service (proxy-DHCP and TFTP only, never addresses), and the images are served by
+  an nginx instance of its own, bound to the server's office address on a port of its own (`boot.http_port`),
+  allowing only the office network. Where the host's firewall drops by default, each of the two services opens
+  only its own ports in a chain of its own while it runs (`boot.firewall` `iptables`) and removes it when it
+  stops; one command stops everything (SOP). TFTP transfers answer from a small port range (`boot.tftp_ports`).
+- **Sign-in by the person's phone only:** a passkey on a USB key can be handed over or swapped unnoticed; a
+  personal phone is not. The thin client offers Chromium's phone sign-in (QR code, then Bluetooth nearness) and
+  nothing is built or advertised for USB keys. Allowing only phone passkeys is the sign-in service's rule, not the
+  thin client's (it cannot tell a key from a phone): a separate item for the owner, for example authentik's
+  WebAuthn settings for allowed authenticator types. Not changed here.
+- **Bluetooth firmware:** the default `firmware_packages` are Debian's `firmware-realtek` (`rtl_bt`),
+  `firmware-iwlwifi` (Intel `ibt-*`), `firmware-mediatek` (`BT_RAM_CODE_*`), `firmware-atheros` (Qualcomm `qca/`,
+  Atheros `ar3k/`), `firmware-misc-nonfree` and `bluez-firmware`, all from the pinned snapshot (286 Bluetooth files
+  in the image). **Broadcom:** Debian ships only the old BCM203x, the BCM43430 and BCM4345 (`bluez-firmware`) and one
+  USB chip, 0a5c:6410 (`firmware-misc-nonfree`); it has no firmware for the common USB dongles (BCM20702, BCM20703),
+  which run on their built-in firmware or not at all. Nothing is taken from outside Debian. **Licences:**
+  non-free-firmware, each file under its maker's binary-redistribution licence as listed in Debian's copyright file
+  (Intel, MediaTek, Qualcomm-Atheros, Cypress and Broadcom: redistribution allowed; Realtek's Bluetooth files under
+  a "restrictive" licence that allows redistribution with Linux, as Debian does). The image is only served on our
+  own office network; publishing an image anywhere else needs a licence review first. Wi-Fi firmware from the same
+  packages is removed again, because the image has no Wi-Fi drivers (the network comes over the cable).
+- **Size:** the system image grows from 332 MB to 355 MB (1.07 to 1.13 GB unpacked); the start-up image from 32 to
+  34 MB.
+- **Printers found on the office network:** the multifunction printer reports itself over IPP as an HP LaserJet
+  MFP M437-M443 and offers PostScript and PCL but no driverless format (no PWG or Apple raster, no PDF), so its
+  queue refuses jobs with "does not offer driverless printing"; the M126nw did not answer on the network and is a
+  placeholder. Both are for the owner (P166); no HP driver is added.
+
+*Where:* guide [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md) ("The
+office boot server": what runs there, how to stop it in one command, how a PC opts out).
+
+### Thin clients: the first image, Debian live-boot with cage and Chromium, tried in a virtual machine (P166)
+
+- **Owner (2 December 2026):** "all is go" for the trial: the office PCs start from the phone system's server, kiosk
+  only, passkey by the phone's QR code, the two office printers by fixed address.
+- **What:** `integrations/thinclient/` builds the image with `mmdebstrap` from a pinned Debian 13 snapshot
+  (`snapshot.debian.org`, `20261201T000000Z`), so one profile and one commit give the same package versions. A PC's
+  network boot gets iPXE (Debian's `undionly.kpxe` or `ipxe.efi`, same snapshot) over TFTP from a **proxy-DHCP**
+  dnsmasq (the office router keeps handing out addresses and is not touched); iPXE loads the kernel and start-up
+  image over HTTP, and Debian's **live-boot** (`fetch=`) loads the whole system into memory. `cage` shows one
+  full-screen Chromium for an unprivileged user without a password or shell; no console, no login prompt, no
+  debug shell; the browser profile is wiped at every start; a managed policy allows only the Desk's domain (and
+  hosts the profile adds). CUPS sets up each printer by address as driverless IPP Everywhere; a printer that does
+  not answer gets a placeholder queue that refuses jobs with a reason, and is tried again. BlueZ for phone sign-in (sign-in by phone
+  only: next entry). Every operational choice (allowed hosts, printers, retry and
+  clock waits, firmware, compression, boot paths, the PCs allowed to boot) is a profile setting with a default
+  and a checked range (module README); the Desk address, the boot server and the printers' addresses are only in
+  the private profile.
+- **No extra font pack (owner, 2 December 2026: "no"):** only DejaVu and Liberation; Indian, Chinese and Japanese
+  scripts show as boxes. `extra_packages` adds a font later if needed.
+- **Why live-boot, not mkosi:** live-boot downloads the squashfs and keeps it **compressed** in memory (332 MB);
+  mkosi's in-memory form is one initrd that the kernel unpacks **uncompressed** (about 1.1 GB for this system),
+  which matters on a 4 GB PC; live-boot is part of Debian and comes from the same snapshot.
+- **Packages:** `linux-image-amd64`, `live-boot`, `initramfs-tools`, `busybox`, `wget`, `zstd`, `systemd`
+  (networkd, resolved, timesyncd), `dbus`, `cage`, `chromium`, Mesa's EGL and DRI drivers, `xkb-data`,
+  `fonts-dejavu-core`, `fonts-liberation`, `tzdata`, `ca-certificates`, `cups`, `cups-client`, `cups-filters`,
+  `bluez`, `firmware-realtek`; no "recommends", so no Avahi, cups-browsed or sound. Manuals, documentation and
+  translations are left out (copyright files kept); unused kernel-module folders (sound, media, wireless,
+  InfiniBand, ISDN, staging) are dropped.
+- **Measured** on 2 December 2026 (commit `9744c9b`; test VM, QEMU with KVM, 4 GB, 2 processors, Intel e1000
+  card, a virtual office network with its own router and the rendered dnsmasq and nginx):
+  - sizes: system image 332 MB (xz), start-up image 32 MB, kernel 12 MB, 376 MB to download per start; 1.07 GB
+    unpacked; boot loaders 0.1 MB (BIOS) and 1 MB (UEFI). Chromium 156.0.8078.114 from Debian's security updates.
+  - start: legacy BIOS, image loaded 22 s and kiosk started 38 s after power-on; UEFI (firmware PXE, then
+    `ipxe.efi` over TFTP, then iPXE over HTTP: the whole chain), 31 s and 47 s. Both include the 15 s clock wait,
+    which ran out because the test VM cannot reach outside time servers. The virtual network is faster than a real
+    one: on a 1 Gbit/s office network the download adds about 4 s, on 100 Mbit/s about 35 s.
+  - memory two minutes after start, Chromium on one page: 2.9 to 3.0 GB of 3.9 GB available; the system image takes
+    317 MB of it. Memory with the Desk, mail, Drive and chat open is still to be measured on the trial PC.
+  - both printer queues listed (as placeholders: the test addresses do not exist), the screen shows only the
+    browser; building takes about 7 to 9 minutes.
+  - the branch's final commit (`22c4b5a`, after merging main) was built and booted again the same way: the same
+    sizes, kiosk 50 s after power-on in both modes while the test VM was busier, 2.9 GB available; the boot
+    server's files answered the office network (200) and refused anything else (403).
+- **Not tried in the virtual machine:** a legacy BIOS PC's own PXE loading `undionly.kpxe` (QEMU's network card
+  already carries iPXE, so it went straight to the HTTP step; the file itself was fetched over TFTP and checked),
+  and the browser refusing a host outside the allow list (the policy is checked by the unit tests).
+- **Not done yet:** the boot server on the phone system's server (P167), the trial PC, Bluetooth phone sign-in on
+  real hardware, the two real printers, image signing, and our own copy of the Debian snapshot.
+
+*Where:* guide [thin clients](guides/thin-clients.md); SOP [thin-client image](sop/thin-client-image.md) (build,
+try, roll out, roll back, a PC that will not start); `integrations/thinclient/README.md`; register THINCLIENT-1 and
+THINCLIENT-2.
+
 
 ### Thin clients run Debian 13, cut down and built by us, with one full-screen Chromium (P166)
 
@@ -1432,6 +1943,64 @@ The owner, 2 December 2026, "go, all as recommended":
 
 *Where:* no manual step: nothing is built yet; the SOPs for setting up a branch boot server and a thin client are
 written with P48 and P166.
+
+## 2026-12-02
+
+### Office phone system: FusionPBX on FreeSWITCH, on its own VM on the TrueNAS host (P167)
+
+- **Owner (2 December 2026):** the office phone system becomes a public work item (P167), with the order: install
+  FusionPBX with one softphone extension and try sign-in through authentik; then the landline through an
+  analog-to-SIP gateway; then test calls; later a bridge so chat users can make phone calls. "Own Debian VM" for
+  where it runs.
+- **What:** FusionPBX (admin screen) on FreeSWITCH (telephone engine), installed by FusionPBX's official installer
+  at a pinned commit, every source it builds pinned to a full commit (`integrations/pbx/`). It runs on its own
+  Debian 13 VM on the TrueNAS host (2 vCPU, 2 GiB), not in the test site's VM and not under Coolify. It is never on
+  the internet: office network and tailnet only.
+- **Why its own VM:** FusionPBX has no official container image; its installer takes ports 80 and 443 (held by the
+  test site's proxy) and targets Debian (the test VM runs Ubuntu); the phones must not share the test site's
+  restarts, nor a machine holding the test site's copy of production data. The trial VM can become the real one.
+- **Why FusionPBX on FreeSWITCH** ("Choosing a tool", checked 2 December 2026):
+
+  | | FusionPBX + FreeSWITCH (chosen) | Asterisk, configured from this repository (alternative) |
+  |---|---|---|
+  | Already covered? | no telephony in our stack; chat calls (P140) are not phone calls | same |
+  | Licence (files read) | MPL 1.1 both (FusionPBX file headers; FreeSWITCH `debian/copyright`); sofia-sip, spandsp LGPL 2.1; libks MIT. Installer repository has no licence file: we run it, we do not copy it | GPL-2.0 with a commercial option |
+  | Commercial use, our branding | allowed; MPL asks to publish changes to MPL files we distribute (we change none) | allowed; GPL obligations if distributed |
+  | Single sign-on, free edition | OpenID Connect sign-in app in the free edition (5.4.2+); not tested upstream with authentik; its sign-out does not end the sign-in service's session | none built in; an admin screen (FreePBX) is a separate product, not checked |
+  | Maintained | FusionPBX: 5.6.5 in 2026, security commits on 13 to 25 November 2026, but mostly one maintainer (94 of 100 commits since September); FreeSWITCH 1.11.4 on 18 November 2026, several maintainers | Asterisk 22 certified release on 20 November 2026, many maintainers |
+  | Current stack | Debian 13, PHP 8.4, PostgreSQL 18 (PostgreSQL we already run) | C, any distribution |
+  | Security history (12 months) | FreeSWITCH: 13 advisories in October 2026 (one critical), all fixed by 1.11.3/1.11.4; FusionPBX: 3 CVEs since October, one low still open at our pin (README) | not compared in detail |
+  | Fits our system | no official image (a VM, as above); backups through its own backup and the VM's zvol snapshot | images exist (community) |
+  | Connects | REST-like API, event socket, provisioning for desk phones | AMI/ARI |
+  | Size | measured on the trial VM (README) | similar |
+  | Upkeep | the installer changes we carry (register PBX-1) | the whole dial plan and admin as our own code |
+
+  FusionPBX gives an admin screen for the "operational choices in the admin panel" rule (extensions, ring groups,
+  hours, voicemail) without our building one; Asterisk would mean writing that ourselves. **Accepted risk on
+  record:** FusionPBX depends mostly on one maintainer; FreeSWITCH, which carries the calls, does not, and the
+  alternative stays on record.
+- **Where:** SOP `docs/sop/office-phone-system.md`; `integrations/pbx/`, `tools/pbx_seed.py`, `tests/test_pbx.py`, register PBX-1 and PBX-2,
+  `docs/open-source.json`.
+
+### The relay's source address is carved out of the test site's admin networks (P169)
+
+- **Decision:** `tools/prepare_ingress.py` now excludes every declared relay source
+  (`proxy_protocol_trusted_ips`) from the `private-admin` allow list (`admin_networks`), instead of only
+  refusing a profile where the two overlap; and it refuses to render a relayed host (`relay_target` set) that
+  does not declare its relay source, so the HTTPS entry point trusts the relay's forwarded header and the admin
+  check evaluates each visitor's real address.
+- **Why:** the permanent test site has no public address; its public names are relayed from the production
+  proxy, which terminates TLS and forwards over HTTP (`tools/prepare_test_relay.py`). Traefik on the test VM saw
+  every relayed visitor as coming from the relay's own tailnet address, and that address sat inside the default
+  `admin_networks` (`100.64.0.0/10`), so every admin-only route was reachable from the internet through the
+  relay (`test-mail…/admin` answered 200 from outside). The entry point was not trusting the relay's
+  `X-Forwarded-For` (it trusted the Docker gateway, not the relay), so the real client address was never used.
+  The fix makes the relay source trusted for the forwarded header (via `proxy_protocol_trusted_ips` →
+  `coolify_proxy_hosts.py`) and removes it from the admin range, so admin is allowed for real tailnet devices
+  and refused for the internet, and a request with no forwarded header can never pass on the relay's address.
+- **Where:** no manual step: the relay source comes from the test profile and is rendered by the tools; `tools/prepare_ingress.py`, `tools/coolify_proxy_hosts.py` (the forwarded-header trust flag),
+  `tests/test_rebuild_templates.py`. The test profile sets `proxy_protocol_trusted_ips` to the relay's source
+  address. Production is not relayed (clients reach it directly), so it is unaffected.
 
 ## 2026-12-01
 
@@ -6639,3 +7208,64 @@ check themselves in keep their existing workflows.
 - **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the build carries the overlay. Code: `integrations/mail/overlay/`, `integrations/mail/upstream.json`,
   `tests/test_webmail_signin_after_signout.py`, register WEBMAIL-1. AI-assisted by Claude Code.
 
+### The private network's control server is Headscale, not NetBird (P29, P191)
+
+- **Owner (6 December 2026):** "its settled. lets go with headscale", after a comparison of the two. Placement:
+  the production VPS; the trial runs on the test VM first (release rule). Replaces the earlier note "Headscale
+  (planned)": it is now chosen.
+- **Why:** it is already planned (P29), one program with a small admin screen, BSD-3-Clause, and it works with the
+  official Tailscale clients and libraries that the phone app and the thin-client image will embed (P191). NetBird is
+  the alternative on record.
+- **The comparison (checked 6 December 2026; web research and the vendors' documents, not run):**
+
+  | Point | Headscale | NetBird |
+  |:--|:--|:--|
+  | Licence | BSD-3-Clause | clients BSD-3-Clause; management, signal, relay and dashboard AGPL from v0.53.0 ([notice](https://netbird.io/knowledge-hub/netbird-agpl-announcement)) |
+  | Parts to run | one program | management, signal, relay, TURN, dashboard, an identity layer |
+  | Release | v0.29.8, 26 November 2026; v0.29.7 was a security release ([notes](https://github.com/juanfont/headscale/releases)) | v0.84.0 ([notes](https://github.com/netbirdio/netbird/releases)) |
+  | Sign-in through authentik | OIDC; to confirm on the pinned version | documented ([guide](https://docs.netbird.io/selfhosted/identity-providers/authentik)), but its docs contradict each other on whether an external sign-in provider is free in the community edition |
+  | Embedding in an Android app | Tailscale's `tsnet` and `libtailscale`; Android use described unevenly | an official Go `embed` package; Android embedding not documented |
+  | A browser reaching a private web page | not by itself (our gateway, P191 option C) | Reverse Proxy, beta |
+  | Browser remote sessions | third-party `headscale-console` (SSH, VNC, RDP; one maintainer) | Browser Client: SSH, RDP, VNC only; needs a dashboard administrator ([docs](https://docs.netbird.io/manage/peers/browser-client)) |
+  | Built-in VNC | none (a VNC server in our image does it) | v0.84.0, opt-in, only its own viewer, not on Android ([docs](https://docs.netbird.io/manage/peers/vnc)) |
+
+  **Tried 7 December 2026:** Headscale's sign-in with authentik works on the pinned version (details in the module
+  README). **Not checked:** the number of active Headscale
+  maintainers; whether either tool embeds in an Android app (the test is still to run, P191); NetBird's current
+  community-edition limits. **Advisories checked 6 December 2026:** none published on the repository's advisory
+  list; v0.29.7's release notes list a security release (denial of service and SSH-forwarding findings) that v0.29.8
+  contains.
+- **What is built (trial module `integrations/headscale`):** the image pinned by version and digest
+  (`headscale/headscale:v0.29.8@sha256:f549a444…`), bound to one address only; a config template with no secret; a
+  deny-by-default access policy with four tags (admin, phone, thin client, server); the address range
+  `100.100.0.0/16`, apart from the company's existing private network so nodes of the two never clash. Nothing is
+  on production.
+- **Not decided:** the public HTTPS name and proxy route for phones outside the private network; the sign-in
+  through authentik; an own relay (the trial uses the public relay list); whether Tailscale's diagnostics are
+  switched off in the embedded node.
+- **Where:** `docs/guides/private-network.md`, `integrations/headscale/README.md`, `tests/test_headscale_module.py`,
+  `docs/open-source.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
+
+### The upstream watch finishes with a warning, not a failure; the daily check reads it (P62, 2 December 2026)
+
+- **Found (1 December 2026):** the watch ran every morning from 29 November and listed the Frappe, ERPNext, HR,
+  Insights and India Compliance updates and Traefik 3.7's end of life. Every run ended with exit 1 because one
+  source (our upstream-posts search) failed, so systemd marked every run "failed". The reports stayed on the test VM,
+  and no one read them for five days.
+- **Decision:**
+  - exit 3 now means the run finished with warnings (a failed source, an overdue decision), 2 an urgent finding, and
+    1 is left to a run that broke;
+  - the unit counts 2 and 3 as a finished run (`SuccessExitStatus`), so "failed" in systemd means the watch did not
+    run, and the alert sender opens a warning for 3 and a critical alert for 1 and 2;
+  - `status.json` records `finished_at` and `exit`;
+  - the failing source was the posts search, which GitHub refused with 422. Main fixed that first by searching issues
+    and pull requests separately (P35, "names the kind"); that fix is kept, and this branch's retry without the token
+    was dropped when main was merged in (6 December 2026).
+- **Why:** a watch that always "fails" teaches everyone to ignore the failure. The owner's rule (1 December 2026):
+  until mail from the servers is proven to arrive, an agent's daily check reads every alert source and gives the
+  owner a highlight. A missing or failed source is itself in the highlight. Where it runs and where the highlight
+  goes is in the private runbook.
+- **Where:** `tools/upstream_watch.py`, `deployment/upstream-watch.service.example`, `deployment/README.md`, the
+  alerts README, and tests. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/operations-upstream-watch-and-copies.md`; no manual step: the unit and the
+  alert sender read the exit code.

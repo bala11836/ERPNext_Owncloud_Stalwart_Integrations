@@ -69,6 +69,44 @@
       ]
     },
     {
+      "id": "thinclient",
+      "title": "Thin clients",
+      "summary": "A Debian 13 system that a PC loads into memory from a USB stick or from its own desktop-option partition and that shows one full-screen browser on the Desk: the image build, the kiosk, printers by fixed address, the stick and the Windows desktop option, and the private-network node with the support screen. Network boot was built and tried out, then retired (7 December 2026).",
+      "readme": "integrations/thinclient/README.md",
+      "paths": ["integrations/thinclient/**", "tests/test_thinclient.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py"],
+      "depends_on": [],
+      "tests": ["tests/test_thinclient.py", "tests/test_thinclient_downloads.py", "tests/test_thinclient_wifi.py", "tests/test_thinclient_stick.py", "tests/test_thinclient_tailnet.py", "tests/test_thinclient_desktop.py", "tests/test_thinclient_consent.py", "tests/test_thinclient_settings.py"],
+      "upstream": [
+        {"name": "Debian", "license": "free software (DFSG), per package", "url": "https://www.debian.org"},
+        {"name": "Chromium", "license": "BSD-3-Clause and bundled licences", "url": "https://chromium.googlesource.com/chromium/src"},
+        {"name": "cage", "license": "MIT", "url": "https://github.com/cage-kiosk/cage"},
+        {"name": "live-boot", "license": "GPL-3.0-or-later", "url": "https://salsa.debian.org/live-team/live-boot"},
+        {"name": "mmdebstrap", "license": "MIT", "url": "https://gitlab.mister-muffin.de/josch/mmdebstrap"},
+        {"name": "CUPS", "license": "Apache-2.0 with GPL-2.0/LGPL-2.0 exception", "url": "https://github.com/OpenPrinting/cups"},
+        {"name": "cups-filters", "license": "GPL-2.0-or-later and others", "url": "https://github.com/OpenPrinting/cups-filters"},
+        {"name": "BlueZ", "license": "GPL-2.0-or-later, parts LGPL-2.1-or-later", "url": "https://github.com/bluez/bluez"},
+        {"name": "squashfs-tools", "license": "GPL-2.0-or-later", "url": "https://github.com/plougher/squashfs-tools"},
+        {"name": "nginx", "license": "BSD-2-Clause", "url": "https://nginx.org"},
+        {"name": "QEMU", "license": "GPL-2.0-only", "url": "https://gitlab.com/qemu-project/qemu"}
+      ]
+    },
+    {
+      "id": "pbx",
+      "title": "Office phone system (FusionPBX on FreeSWITCH)",
+      "summary": "A pinned install of FusionPBX and FreeSWITCH on its own Debian VM, reachable only from the office network and the tailnet, with the administrator's password kept off the screen (P167 trial).",
+      "readme": "integrations/pbx/README.md",
+      "paths": ["integrations/pbx/**", "tools/pbx_seed.py", "tests/test_pbx.py"],
+      "depends_on": [],
+      "tests": ["tests/test_pbx.py"],
+      "upstream": [
+        {"name": "FusionPBX", "license": "MPL-1.1", "url": "https://github.com/fusionpbx/fusionpbx"},
+        {"name": "FreeSWITCH", "license": "MPL-1.1", "url": "https://github.com/signalwire/freeswitch"},
+        {"name": "sofia-sip", "license": "LGPL-2.1", "url": "https://github.com/freeswitch/sofia-sip"},
+        {"name": "spandsp", "license": "LGPL-2.1", "url": "https://github.com/freeswitch/spandsp"},
+        {"name": "libks", "license": "MIT", "url": "https://github.com/signalwire/libks"}
+      ]
+    },
+    {
       "id": "erp-addon-shell",
       "title": "ERP add-on shell",
       "summary": "The single installed Frappe app: hook composition with per-feature switches (cloud_features), bootstrap, migration, shared role fixtures and app logos.",
@@ -769,6 +807,56 @@
       ]
     },
     {
+      "id": "private-network-devices",
+      "title": "Devices on the Desk",
+      "summary": "The private network's devices for administrators: list, approve a waiting thin-client stick, remove, expire, one-time keys, through Headscale's REST API; every action confirmed and written to the admin inbox (P196).",
+      "readme": "erpnext_drive_integrations/private_network/README.md",
+      "paths": [
+        "erpnext_drive_integrations/private_network/**",
+        "erpnext_drive_integrations/www/private-network.html",
+        "erpnext_drive_integrations/www/private-network.py",
+        "erpnext_drive_integrations/public/private_network/**",
+        "tests/test_private_network.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "portal-sso",
+        "headscale"
+      ],
+      "tests": [
+        "tests/test_private_network.py"
+      ],
+      "upstream": [
+        {
+          "name": "Headscale",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/juanfont/headscale"
+        }
+      ]
+    },
+    {
+      "id": "admin-board",
+      "title": "Admin board",
+      "summary": "The administrator's first page, a gear in the Desk menu: open alerts, what reports to the inbox, the private network's device totals and the admin tool links, read only (P196).",
+      "readme": "erpnext_drive_integrations/admin_board/README.md",
+      "paths": [
+        "erpnext_drive_integrations/admin_board/**",
+        "erpnext_drive_integrations/www/admin-board.html",
+        "erpnext_drive_integrations/www/admin-board.py",
+          "docs/guides/admin-board.md",
+        "tests/test_admin_board.py"
+      ],
+      "depends_on": [
+        "erp-addon-shell",
+        "admin-alerts",
+        "private-network-devices"
+      ],
+      "tests": [
+        "tests/test_admin_board.py"
+      ],
+      "upstream": []
+    },
+    {
       "id": "document-worker",
       "title": "Drive to DMS document worker",
       "summary": "Moves new Drive uploads into Paperless with owner-preserving permissions and generated links; enrollment and link retargeting tools.",
@@ -1216,6 +1304,29 @@
           "name": "Kotlin",
           "license": "Apache-2.0",
           "url": "https://github.com/JetBrains/kotlin"
+        }
+      ]
+    },
+    {
+      "id": "headscale",
+      "title": "Headscale private-network control server",
+      "summary": "Self-hosted control server for the company's own private network (trial module, P29): pinned image, config template, deny-by-default access policy.",
+      "readme": "integrations/headscale/README.md",
+      "paths": [
+        "integrations/headscale/**",
+        "tests/test_headscale_module.py",
+        "tests/test_headscale_expiry.py"
+      ],
+      "depends_on": [],
+      "tests": [
+        "tests/test_headscale_module.py",
+        "tests/test_headscale_expiry.py"
+      ],
+      "upstream": [
+        {
+          "name": "Headscale",
+          "license": "BSD-3-Clause",
+          "url": "https://github.com/juanfont/headscale"
         }
       ]
     }

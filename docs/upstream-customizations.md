@@ -73,6 +73,9 @@ them before an upgrade of Frappe, authentik, Drive, Coolify or the host.
 - [Host: Docker, Tailscale, TrueNAS, RustFS](#host-docker-tailscale-truenas-rustfs)
 - [Mobile app (Expo, React Native)](#mobile-app-expo-react-native)
 - [Frigate (camera recorder)](#frigate-camera-recorder)
+- [Thin clients (Debian live-boot, Chromium, cage, CUPS, dnsmasq)](#thin-clients-debian-live-boot-chromium-cage-cups-dnsmasq)
+- [Headscale (private network control server)](#headscale-private-network-control-server)
+- [FusionPBX and FreeSWITCH (office phone system)](#fusionpbx-and-freeswitch-office-phone-system)
 - [Retired](#retired)
 - [Lessons from earlier upgrades](#lessons-from-earlier-upgrades)
 - [Open questions found while building this register](#open-questions-found-while-building-this-register)
@@ -1238,7 +1241,7 @@ Made against: v16.60.0 (`1b2d7e0`). See also FRAPPE-5, -7, -8.
 
 ## India Compliance
 
-Made against: v16.11.1 (`6898239`).
+Made against: v16.11.1 (`6898239`). **Upgrade to v16.11.3 (`fe3a98e`, P188, with the December batch): both entries to re-check on the test site; this line changes to v16.11.3 once they pass.**
 
 ### INDIA-COMPLIANCE-1 Private GSTIN lookup function (high priority)
 
@@ -1460,6 +1463,11 @@ configuration we write (`integrations/chat/configure.py`).
     at the next sync); the Desk's chat frame may use camera, microphone and screen sharing.
 - **Against:** Synapse 1.166.0, Element Web 1.12.36 (Element Call 0.28.2 inside), LiveKit 1.13.11,
   lk-jwt-service 0.10.0.
+- **The token service reaches the call host through the host** (2 December 2026): lk-jwt-service creates call rooms
+  through LiveKit's server API at the call host's public address. `tools/prepare_runtime.py` (`call_auth_hosts`)
+  gives the `call-auth` service the host entry `<call host>:host-gateway`, so the name reaches the host's proxy, which
+  holds the certificate. Without it a test host's own-name alias (127.0.0.1) pointed the container at its own
+  loopback, creating a room failed (`CreateRoom: connection refused`) and no call could start.
 - **Upgrade:** **re-check** at every Element Web, Element X or Synapse upgrade:
   - the transport kind: Element Call 0.29 understands `m.livekit` through Synapse (lk-jwt-service as an
     application service, MSC4502/MSC4512). Once the Element Call inside Element Web and Element X can use it in
@@ -1894,6 +1902,20 @@ every authentik upgrade.**
   see its invitation gone. A renamed field fails closed (no invitation, or no enrolment found; the person cannot
   finish), never open.
 - **Tests:** `tests/test_phone_signup.py` (the API faked).
+
+### AUTHENTIK-17 The private network's sign-in client, made by hand (P29)
+
+- **What and why:** Headscale's administrators sign in through the sign-in service. One confidential OAuth2 provider
+  with PKCE (S256), scopes `openid email profile`, a strict redirect to `https://<vpn host>/oidc/callback`, the
+  implicit-consent authorization flow and the brand's own sign-in flow (the passkey rule applies); an application
+  (slug `headscale`) and a group (`vpn-admins`) holding the administrators. Made by hand (production, 7 December
+  2026), not by a blueprint. The client's key is copied to a root-only file in Headscale's data volume.
+- **Relies on:** authentik sending group *names* in the `groups` claim (Headscale's `allowed_groups`); the grant
+  types being set (`authorization_code`, `refresh_token`): a provider made through the API or a script leaves them
+  empty and every sign-in ends in "Invalid grant_type" and a 403 at Headscale's callback.
+- **Upgrade:** **re-check** on an authentik upgrade: an administrator signs in at the vpn host and a person outside
+  the group is refused ("not in any allowed group"). Object names and ids are in the private companion.
+- **Files:** `integrations/headscale/render.py`, `docs/guides/private-network.md` (setup steps).
 
 ## ownCloud oCIS and ownCloud Web (Drive)
 
@@ -2699,6 +2721,18 @@ Made against: 3.4.2.
 - **Upgrade:** **re-apply** if Coolify resets the proxy (private PROXY-P2).
 - **Tests:** `tests/test_sso_proxy_trust.py`, `tests/test_rebuild_templates.py`.
 
+### PROXY-4b Relay source trusted for the forwarded header and kept out of the admin networks (P169)
+
+- **What and why:** the test site is relayed from the production proxy, which forwards over HTTP. Traefik on
+  the test VM must trust the relay's `X-Forwarded-For` so the `private-admin` allow list evaluates each
+  visitor's real address, and the relay's own source address must be excluded from `admin_networks` so it can
+  never grant admin on a request with no forwarded header. `tools/prepare_ingress.py` carves every declared
+  `proxy_protocol_trusted_ips` source out of `admin_networks` and refuses a relayed host that declares no relay
+  source; `tools/coolify_proxy_hosts.py` sets the entry point's `forwardedheaders.trustedips` from the same
+  profile field. Without this, admin routes were reachable from the internet through the relay.
+- **Upgrade:** **re-check** when the relay or the entry-point trust flag changes, or on a major Traefik upgrade.
+- **Tests:** `tests/test_rebuild_templates.py` (`test_relay_source_is_carved_out_of_the_admin_networks`).
+
 ### PROXY-5 Traefik v3 syntax and internal services
 
 - **What:** `ipAllowList`, `HeaderRegexp`, `PathRegexp`, `noop@internal`,
@@ -2865,6 +2899,117 @@ Added 29 November 2026 with P87, against Frigate 0.18.3 (source read at tag `v0.
   `test_cameras` in the test profile).
 - **Upgrade:** **none**; re-check that the account still signs in after an upgrade (FRIGATE-1).
 
+## Thin clients (Debian live-boot, Chromium, cage, CUPS, dnsmasq)
+
+Added 2 December 2026 with P166 (trial), against Debian 13 (trixie) at snapshot `20261201T000000Z`: live-boot,
+Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same Debian release.
+
+### THINCLIENT-1 The image relies on live-boot's `toram` start from a stick, Chromium's managed policies and cage's console lock
+
+- **What and why:** the thin client is a Debian system loaded whole into memory (P166). It relies on: live-boot's
+  `boot=live toram live-media-path=/live` finding the squashfs on the stick's or the desktop option's system slot and
+  copying it into memory in the start-up image (until 7 December 2026 also `fetch=<http address>`, the retired network
+  boot); Chromium reading `/etc/chromium/policies/managed/*.json` (`URLBlocklist`,
+  `URLAllowlist`, `DeveloperToolsAvailability`, `ExtensionInstallBlocklist` and the rest in `thinclient.py`); cage
+  not allowing a switch to a text console unless started with `-s`; Chromium's phone sign-in (caBLE) over BlueZ;
+  `lpadmin -m everywhere` creating a driverless queue.
+- **How:** `integrations/thinclient/` (`thinclient.py`, `customize.sh`, `rootfs/`, `templates/`).
+- **Upgrade:** **re-check** at every move of `debian.snapshot` to a new Debian release, and at every image build:
+  `qemu_stick_test.sh` (Secure Boot on) must show the stick started, the system loaded, the kiosk started and both printer queues;
+  the screenshot must show only the browser. **Silent:** a policy renamed in Chromium stops applying without an
+  error (the browser opens pages it should block): check that a host outside `allowed_hosts` shows "blocked by
+  administrator". A cage release that changes its console default would open a way out: read cage's release
+  notes for `-s` and VT handling.
+- **Tests:** `tests/test_thinclient.py`; the virtual-machine boot in `qemu_stick_test.sh`.
+
+### THINCLIENT-2 dnsmasq answers only the network boot, never with addresses (retired 7 December 2026)
+
+- **Retired (owner, 7 December 2026):** network boot was built, tried out and retired; the USB stick and the UEFI desktop
+  option replace it. The boot service is gone from its host, the templates from the module, and dnsmasq and iPXE are
+  "retired" in the open-source list. Nothing is left to re-apply or re-check; the entry stays as the history.
+- **What and why (as it was):** the office router keeps handing out addresses (owner, 2 December 2026: the ISP's router stays
+  untouched); the boot server's dnsmasq runs in proxy-DHCP mode (`dhcp-range=<network>,proxy`) and serves TFTP for
+  the two iPXE files only. It relies on dnsmasq's proxy mode, its `pxe-service` answers and the `iPXE` user class
+  to tell the first and second stage apart.
+- **How (as it was):** `dnsmasq-thinclient.conf.template`, rendered by `thinclient.py`, run as its own instance
+  (`thinclient-dnsmasq.service`); removed from the module on 7 December 2026.
+- **Upgrade:** none (retired). It was a **re-check** with the network-boot virtual test after a dnsmasq upgrade.
+
+### THINCLIENT-3 Chromium loads our consent extension from the command line and lets only it use native messaging
+
+- **What and why (P194, owner, 7 December 2026):** the support screen needs the person's consent, and the prompt is
+  drawn over the page by our own extension. It relies on Chromium's `--load-extension` for an unpacked extension (still
+  allowed in Debian's unbranded Chromium; the feature `DisableLoadExtensionCommandLineSwitch` is switched off in the
+  flags so a later default does not drop it), the manifest's `key` giving a fixed extension identity, the managed
+  policies `ExtensionInstallBlocklist ["*"]` with `ExtensionInstallAllowlist [that identity]`, and
+  `NativeMessagingBlocklist ["*"]` with `NativeMessagingAllowlist ["in.unformat.thinclient_consent"]`.
+- **How:** `integrations/thinclient/rootfs/usr/share/thinclient/consent-extension/`,
+  `rootfs/usr/share/thinclient/in.unformat.thinclient_consent.json` (copied to `/etc/chromium/native-messaging-hosts/`),
+  `tcsettings.chromium_flags` and `chromium_policy`.
+- **Upgrade:** **re-check** after every Chromium update in the image: the prompt still shows over the Desk, Accept and
+  Decline answer, the banner's End now ends the session. **Loud** when it breaks: no prompt means every support request
+  is refused (unanswered), never shown without consent. If Chromium drops `--load-extension` for unbranded builds too,
+  the extension moves to a forced install from a local update address (policy `ExtensionInstallForcelist`).
+  **Not tried on a real boot yet.**
+
+### THINCLIENT-4 wayvnc serves the screen on a private socket only, behind our consent gate
+
+- **What and why (P194, owner, 7 December 2026):** wayvnc has no accept prompt of its own, so it never listens on the
+  network: `thinclient-vnc-gate` holds the port and starts wayvnc (`--unix-socket`) as the kiosk user only after the
+  person accepts, then joins the two. It relies on wayvnc's Unix-socket mode.
+- **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc`, `thinclient-vnc-gate`.
+- **Upgrade:** **re-check** after a wayvnc update: an accepted session shows the screen. **Loud** when it breaks (the
+  gate logs "accepted, but the screen could not be shared").
+
+## Headscale (private network control server)
+
+Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,
+read from the trial server that day).
+
+### HEADSCALE-1 The Devices page relies on Headscale's REST API
+
+- **What and why:** administrators see and manage the private network's devices from the Desk (P196; owner,
+  7 December 2026). It relies on: `GET /api/v1/node` (`id`, `givenName`, `name`, `user.name`, `tags`,
+  `ipAddresses`, `online`, `lastSeen`, `expiry`); `POST /api/v1/auth/register` with `{user, authId}` answering
+  `{node}`; `POST /api/v1/node/{id}/tags` with `{tags}`; `POST /api/v1/node/{id}/expire` with the query `expiry`;
+  `DELETE /api/v1/node/{id}`; `GET /api/v1/user`; `POST /api/v1/preauthkey` with `{user (id), reusable, ephemeral,
+  expiration, aclTags}` answering `{preAuthKey.key}`; an API key as `Authorization: Bearer`.
+- **How:** `erpnext_drive_integrations/private_network/headscale.py` (calls), `rules.py` (the auth id from a stick's
+  code: `hskey-authreq-` plus the code without spaces), `api.py`.
+- **Upgrade:** **re-check** at every Headscale upgrade on the test site: list, approve a waiting request, tag, expire,
+  remove, make a key; and read the release notes for changes to these paths and fields (Headscale has changed its
+  register flow and its tag fields before). **Silent:** a renamed node field empties a column without an error.
+- **Tests:** `tests/test_private_network.py` (a fake server with these shapes).
+## FusionPBX and FreeSWITCH (office phone system)
+
+### PBX-1 FusionPBX's installer, pinned and changed on the VM (P167)
+
+- **What and why:** FusionPBX has no official image; its official installer sets up the VM. We pin it and every
+  source it clones, and close what it opens: `integrations/pbx/install.sh` sets the installer's options from
+  `integrations/pbx/pbx-lock.json`, adds a checkout of our pinned commit after each of its `git clone` lines
+  (FusionPBX, FreeSWITCH, libks, sofia-sip, spandsp), makes the administrator's password itself (root-only file,
+  never printed; the installer prints it), removes SNMP (started with the community "public"), and replaces the
+  installer's firewall (SIP, call audio and the admin page open to anyone) with `pbx-firewall.sh` (office network
+  and tailnet only); `harden.sh` also replaces the event socket's well-known
+  password "ClueCon" and makes FusionPBX's settings file (database password) 640 instead of world-readable.
+- **How:** `integrations/pbx/install.sh`, `harden.sh`, `pbx-firewall.sh` (README "Our changes to the installer"),
+  `tests/test_pbx.py`.
+- **Upgrade:** **re-apply** at every new installer commit: the script stops when a clone or checkout line it
+  changes differs from the reviewed one (**loud**). Re-check that the installer has not added a new open port or
+  service (**silent**: compare its `iptables.sh` and `install.sh`).
+- **Upstream:** none yet. A pinned-version option in the installer would retire most of this.
+
+### PBX-2 Sign-in through authentik with FusionPBX's OpenID Connect app (P167)
+
+- **What and why:** people sign in to the admin page through single sign-on; the local `admin` stays as the
+  backup door. Uses FusionPBX's OpenID Connect app (pinned commit) with its generic plugin, named "microsoft"
+  (`integrations/pbx/enable_sso.sh`); a test client made by `authentik_test_client.py`. It relies on the app's
+  settings names (`open_id` category, `microsoft_*`), the discovery document, and a FusionPBX user with the same
+  e-mail address; groups are not mapped. Known limits: no PKCE or nonce, the ID token's signature is not checked
+  (the token comes over a direct TLS connection), sign-out does not end the sign-in service's session, and the
+  button reads "Sign in with Microsoft". Results: `integrations/pbx/README.md`, "Trial results".
+- **Upgrade:** **re-check** sign-in, the group-to-role mapping and sign-out at every FusionPBX upgrade (**silent**).
+
 ## Retired
 
 - **Collabora** was retired with P42 (the upstream comment was posted on
@@ -2935,6 +3080,21 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   (comment), shridarpatil/frappe_whatsapp#257 (comment on the open signature-check
   fix), goauthentik/authentik#16049 and #14304 (comments), #28187 and #28188 (new
   requests), and a private report to frappe_docker (Origin overwrite).
+
+### PROXY-8 The private network's control server at its own name (P29)
+
+- **What and why:** one router for the vpn host on the public https entry point, forwarding to Headscale on the
+  host's private-network address (`HEADSCALE_BIND`, port 8085). Public because phones and thin clients make their
+  first join over the internet; what a node may reach is Headscale's policy.
+  `deployment/config/proxy/cloud-headscale.yaml`, rendered by `integrations/headscale/render.py` (host, address,
+  certificate resolver from the profile).
+- **Also (P194, 7 December 2026):** with the profile's `settings_port`, a second router on the same host for
+  `/thinclient/settings/` only (priority 1000, above the Headscale router), forwarding to the read-only nginx of
+  `integrations/headscale/settings.compose.yml` on port 8086.
+- **Relies on:** Traefik passing the Tailscale control protocol's upgrade requests (`/ts2021`) and long-lived
+  connections through unchanged (checked on the test host through two proxies, 7 December 2026).
+- **Upgrade:** **re-check** on a Traefik or Coolify upgrade: `https://<vpn host>/health` answers 200 and a node can
+  join. **Re-apply** (reinstall the file) if Coolify resets the proxy's dynamic configuration.
 
 ### PROXY-7 A person's page visit to an application's own address goes to the Desk (P112)
 

@@ -827,6 +827,8 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/face_api.py': {'face_phone_lift': 'approve', 'face_unblock': 'approve'},
         # the join's review: deciding work from home with the leave, whatever save set the leave's status
         'custom_hr/work_from_home.py': {'before_submit_leave': 'approve'},
+        # P196: an administrator admits a thin-client stick; the other changes of that page call the guard the same way
+        'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (

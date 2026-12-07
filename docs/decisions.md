@@ -6589,5 +6589,5 @@ check themselves in keep their existing workflows.
 - **Not decided:** the public HTTPS name and proxy route for phones outside the private network; the sign-in
   through authentik; an own relay (the trial uses the public relay list); whether Tailscale's diagnostics are
   switched off in the embedded node.
-- **Where:** `integrations/headscale/README.md`, `tests/test_headscale_module.py`, `docs/open-source.json`,
-  `deployment/upstream-watch.json`. AI-assisted by Claude Code.
+- **Where:** `docs/guides/private-network.md`, `integrations/headscale/README.md`, `tests/test_headscale_module.py`,
+  `docs/open-source.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.

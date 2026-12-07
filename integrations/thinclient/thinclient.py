@@ -27,9 +27,6 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / 'templates'
 STATIC = HERE / 'rootfs'
-# The logo the start page shows when the signed settings name none: ours (a client's logo is never in the image; it
-# comes with the settings, see tcsettings start_screen).
-DEFAULT_LOGO = HERE.parent.parent / 'branding' / 'unformat' / 'logo.svg'
 # The runtime settings rules live inside the image (P194: a signed settings file); the build uses the same module.
 sys.path.insert(0, str(STATIC / 'usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True   # never a cache file inside the image's own folder
@@ -551,9 +548,6 @@ def render(s, out, version):
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
-    logo = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/') / 'default-logo.svg'
-    logo.parent.mkdir(parents=True, exist_ok=True)
-    logo.write_bytes(DEFAULT_LOGO.read_bytes())
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
 

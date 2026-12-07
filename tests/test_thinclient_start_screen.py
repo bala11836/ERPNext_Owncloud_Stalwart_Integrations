@@ -145,6 +145,10 @@ class Image(unittest.TestCase):
         for text in ('waiting for its settings', 'Waiting for the network', 'config.js', 'logo.js', 'location.replace(next)'):
             self.assertIn(text, page)
 
+    def test_the_built_in_logo_is_our_brand_file(self):
+        """The build sees only this module, so the module keeps a copy; it must stay the brand file."""
+        self.assertEqual((PAGES / 'default-logo.svg').read_bytes(), (ROOT / 'branding/unformat/logo.svg').read_bytes())
+
     def test_the_image_carries_our_logo_and_never_a_clients(self):
         with tempfile.TemporaryDirectory() as d:
             tc.render(tc.check_profile(example()), d, 'v1')

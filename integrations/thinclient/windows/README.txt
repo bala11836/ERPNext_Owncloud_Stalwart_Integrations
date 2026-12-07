@@ -16,7 +16,9 @@ Set up
 1. Copy this whole folder to the PC (or run it from the USB stick).
 2. Start PowerShell as administrator, go to the folder, and run:
      Set-ExecutionPolicy -Scope Process Bypass
-     .\install-thinclient.ps1
+     .\install-thinclient.ps1 -SumsSha256 <the value from the release record>
+   (the SHA-256 of SHA256SUMS; read it from the release record, not from this folder).
+   If a step fails, the script undoes what it made and stops: the PC is as before.
 3. Restart. The thin client starts. Give the code on the screen to the administrator.
 
 Undo
@@ -26,4 +28,6 @@ If something goes wrong
 - BitLocker asks for the recovery key: type it in. The script suspends BitLocker for one restart, but some PCs still ask.
 - The PC goes straight to Windows: Secure Boot may refuse the boot files. In the PC's firmware setup allow
   "Microsoft 3rd-party UEFI CA" (sometimes "Allow Microsoft UEFI CA"), or use a stick.
+- The setup stopped part-way (power cut, crash): start Windows and run .\uninstall-thinclient.ps1; it undoes only
+  what was made.
 - After a Windows update the PC starts Windows again: start Windows once; a task puts the thin client first again.

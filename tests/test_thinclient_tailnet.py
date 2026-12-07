@@ -94,11 +94,38 @@ class Helper(unittest.TestCase):
         self.conf.write_text(json.dumps({'login_server': 'https://vpn.example.com', 'hostname_prefix': 'tc',
                                          'vnc_port': 5900}), encoding='utf-8')
         self.mod = load(self.conf, self.data, self.run)
+        self.label = self.root / 'TC_DATA'          # the stick's data partition, as udev names it
+        self.label.write_bytes(b'')
+        self.mod.DATA_LABEL = str(self.label)
+        self.mod.VAULT_PART = str(self.root / 'no-vault-part')
 
     def test_enabled_follows_the_login_server(self):
         self.assertEqual(self.mod.cmd_enabled(), 0)
         self.conf.write_text(json.dumps({'login_server': ''}), encoding='utf-8')
         self.assertEqual(self.mod.cmd_enabled(), 1)
+
+    def test_network_boot_has_no_node_and_no_support_screen(self):
+        # acts-76's review, 7 December 2026: no stick, no TC_VAULT, no vault file, no TC_DATA: the node's state cannot
+        # survive a restart, so it would ask for an approval at every start. The services do not start at all.
+        self.label.unlink()
+        with mock.patch.object(self.mod, 'data_mounted', return_value=False):
+            self.assertEqual(self.mod.cmd_enabled(), 1)
+        vault = self.root / 'vault-part'
+        vault.write_bytes(b'')
+        self.mod.VAULT_PART = str(vault)
+        with mock.patch.object(self.mod, 'data_mounted', return_value=False):
+            self.assertEqual(self.mod.cmd_enabled(), 0, 'a stick with its vault partition still joins')
+        for name in ('thinclient-tailscaled.service', 'thinclient-tailnet.service', 'thinclient-vnc.service'):
+            self.assertIn('ExecCondition=/usr/local/sbin/thinclient-tailnet enabled',
+                          (UNITS / name).read_text(encoding='utf-8'), name)
+
+    def test_a_join_that_hangs_is_stopped_not_raised(self):
+        proc = mock.Mock()
+        proc.poll.return_value = 0
+        proc.wait.side_effect = [self.mod.subprocess.TimeoutExpired('tailscale', 60), 0]
+        with mock.patch.object(self.mod.subprocess, 'Popen', return_value=proc),                 mock.patch.object(self.mod, 'serve_approval'),                 mock.patch.object(self.mod, 'status', return_value={'BackendState': 'NeedsLogin'}):
+            self.assertFalse(self.mod.wait_for_approval(['tailscale', 'up']))
+        self.assertTrue(proc.kill.called)
 
     def test_firewall_drops_vnc_off_the_private_network(self):
         with mock.patch.object(self.mod.subprocess, 'run') as run:
@@ -184,6 +211,7 @@ class Vault(unittest.TestCase):
         self.tpm.write_bytes(b'')
         self.mod.VAULT_PART, self.mod.TPM_DEVICE = str(self.part), str(self.tpm)
         self.mod.VAULT = str(self.root / 'vault')
+        self.mod.UNLOCK_WAIT = 0
 
     def fake(self, is_luks, opens=True):
         calls = []
@@ -263,6 +291,30 @@ class Vault(unittest.TestCase):
             self.assertEqual(self.mod.open_vault(), 'open')
         self.assertTrue(any(c[1:3] == ['open', '--key-file'] for c in calls), 'opened with the fingerprint key')
         self.assertTrue((self.data / 'vault-salt').exists())
+
+    def test_a_vault_that_does_not_open_at_once_is_tried_again_before_it_is_wiped(self):
+        # acts-76's review, 7 December 2026: a busy TPM must not cost a new approval
+        tries = {'n': 0}
+
+        def run(args, **kwargs):
+            code = 0
+            if args[1:3] == ['open', '--token-only']:
+                tries['n'] += 1
+                code = 1 if tries['n'] < 3 else 0
+            return mock.Mock(returncode=code, stdout=b'', stderr=b'')
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run) as sub:
+            self.assertEqual(self.mod.open_vault(), 'open')
+        self.assertEqual(tries['n'], 3)
+        self.assertFalse(any(c.args[0][0] == 'wipefs' for c in sub.call_args_list), 'opened on the third try: no wipe')
+
+    def test_the_fingerprint_vault_uses_argon2id(self):
+        self.tpm.unlink()
+        calls, run = self.fake(is_luks=False)
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run),                 mock.patch.object(self.mod, 'data_mounted', return_value=True),                 mock.patch.object(self.mod, 'fingerprint', return_value=(b'x' * 32, ['cpu', 'disk_serial'])):
+            self.mod.open_vault()
+        fmt = [c for c in calls if 'luksFormat' in c][0]
+        self.assertEqual(fmt[fmt.index('--pbkdf') + 1], 'argon2id')
+        self.assertNotIn('--pbkdf-force-iterations', fmt)
 
     def test_another_pc_without_a_tpm_gets_a_new_vault(self):
         self.tpm.unlink()

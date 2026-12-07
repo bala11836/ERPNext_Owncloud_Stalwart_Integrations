@@ -103,7 +103,15 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
     Such a PC is easier to imitate: give it the same care as a lost stick when anything about it looks wrong.
 12. **A repair that changes the board, the disk or the wired card** (or a firmware update that changes the Secure Boot
     state on a PC with a TPM): the vault no longer opens, so the PC shows the approval page and code as in step 8.
-    Approve it once the repair is confirmed; the stick binds to the repaired PC.
+    Approve it once the repair is confirmed; the stick binds to the repaired PC. The vault is tried three times, five
+    seconds apart, before it is given up, so a busy TPM does not cause this on its own.
+13. **A Secure Boot database update** changes PCR 7 too. Microsoft is replacing its 2011 Secure Boot certificates in
+    2026, and Windows Update installs the new ones into the firmware: after that, every stick and desktop sealed to that
+    PC's TPM shows the approval code once. Expect a wave of codes on the desktops in the weeks Windows rolls the update
+    out; check that the PC really had that update (Windows Update history), approve, and record it with the device
+    record. PCs bound by fingerprint (no TPM) are not affected.
+14. **A network-booted PC** has no node and no support screen: it has nowhere to keep the node's state. It opens the
+    Desk without joining the private network. Give a PC that needs support a stick, or set it up as an office desktop.
 
 ### Office desktop without a stick (P195)
 
@@ -127,12 +135,21 @@ default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to
 2. Copy the bundle folder to the PC (or open it from the USB stick).
 3. Start **PowerShell as administrator**, go to the folder, and run
    `Set-ExecutionPolicy -Scope Process Bypass`, then `.\install-thinclient.ps1`. It checks first (UEFI, the bundle's
-   checksums, room on C:, no other Linux on the PC) and changes nothing if a check fails. Then it:
+   checksums, room on C:, no other Linux on the PC) and changes nothing if a check fails.
+   **The checksum list:** `SHA256SUMS` sits beside the files it checks, so on its own it catches a damaged copy, not a
+   changed one. The release record gives the SHA-256 of `SHA256SUMS` itself; read it there (not from the bundle's
+   folder) and run `.\install-thinclient.ps1 -SumsSha256 <that value>`: a bundle whose list differs is refused.
+   Without the parameter the script shows the value for you to compare. Then it:
    - suspends BitLocker for the next restart only;
    - shrinks C: and makes `TC_DATA`;
    - copies the boot files;
    - adds the "Thin client" boot entry first;
    - registers a task that puts the entry first again after a Windows update.
+   It writes its record (`C:\ProgramData\ThinClient\install.json`) before C: changes and updates it at every step.
+   **If a step fails**, it undoes what it made at once (it runs `uninstall-thinclient.ps1`) and stops with the error:
+   the PC is as before. If the undo itself fails, or the PC lost power during the setup, run
+   `.\uninstall-thinclient.ps1` once Windows starts: it reads the record and undoes only what the setup reached.
+   `TC_DATA` is hidden from Windows (a GPT attribute) and has no drive letter.
 4. Restart. The menu shows; the thin client starts after a few seconds. The first time, the screen shows **"This stick
    needs an administrator's approval" and a code**.
 5. The administrator approves it on the private network's server: `approve-thinclient.sh 'CODE'`, with

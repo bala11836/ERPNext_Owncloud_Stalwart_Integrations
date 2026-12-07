@@ -67,3 +67,20 @@ class Windows(unittest.TestCase):
                      'SizeMax', 'Remove-Item -Force $state'):
             self.assertIn(step, self.uninstall)
         self.assertIn("-ne 'TC_DATA'", self.uninstall, 'only our own partition is removed')
+
+    def test_a_failed_setup_is_undone(self):
+        # acts-76's review, 7 December 2026: the record is written before C: shrinks, every step moves its stage, a
+        # failure runs the uninstaller, and the uninstaller undoes only what the stage reached.
+        rec = self.install.index("$rec = [ordered]@{ stage = 'started'")
+        self.assertLess(rec, self.install.index('Resize-Partition -DriveLetter C'), 'the record comes before the shrink')
+        for stage in ('shrunk', 'partition', 'efi', 'entry', 'done'):
+            self.assertIn(f"$rec.stage = '{stage}'", self.install)
+        self.assertIn("& (Join-Path $here 'uninstall-thinclient.ps1')", self.install)
+        self.assertIn('throw $failure', self.install)
+        self.assertIn("$stage = if ($s.stage) { $s.stage } else { 'done' }", self.uninstall, 'old records are finished setups')
+        self.assertIn('if ($s.partition_offset)', self.uninstall)
+        self.assertIn('if ($s.entry)', self.uninstall)
+
+    def test_the_checksum_list_is_compared_with_the_published_one(self):
+        self.assertIn('$SumsSha256', self.install)
+        self.assertIn('the bundle was changed', self.install)

@@ -21,7 +21,8 @@
 #   5 TC_VAULT raw    small: left empty here; at the first start the PC makes it a LUKS2 vault sealed to its own
 #                     TPM 2.0 and keeps the private-network node's state in it (owner, 7 December 2026), so the
 #                     stick, or a copy of it, opens only in that PC
-# The PC loads the whole system into memory (live-boot toram), so the stick may fail or be pulled afterwards.
+# The PC reads the system from the stick as it runs (no toram since 7 December 2026: a faster start), so the stick
+# stays in while the thin client runs; pulling it stops the thin client.
 # Slot choice: grubenv says which slot is good ("slot"); an update writes the idle slot and sets "trial" and "tries",
 # and grub falls back to the good slot when the trial slot did not report success within two starts.
 set -euo pipefail

@@ -1,8 +1,9 @@
 #!/usr/bin/python3
 """The thin client's settings from a signed file (P194; owner, 7 December 2026).
 
-  thinclient-settings once   at start, before the kiosk: the last good copy (if any), then one fetch
-  thinclient-settings run    every settings_interval_minutes: fetch, check, apply, restart only what changed
+  thinclient-settings once   at start, before the kiosk: the last good copy (if any); no network needed
+  thinclient-settings run    at once, then every settings_interval_minutes: fetch, check, apply, restart only
+                             what changed
 
 The image carries only the file's address (/etc/thinclient/settings-source.json) and the public key that signs it
 (/etc/thinclient/settings-keyring.gpg). A file is applied only when gpgv accepts its signature, its settings pass
@@ -32,7 +33,8 @@ FETCH_TIMEOUT = 20
 RESTART = {                # what each group of changed files needs
     'kiosk': [['systemctl', 'restart', 'thinclient-kiosk.service']],
     'printers': [['systemctl', 'daemon-reload'], ['systemctl', 'restart', 'thinclient-printers.service']],
-    'tailnet': [['systemctl', 'try-restart', 'thinclient-tailnet.service', 'thinclient-vnc.service']],
+    'tailnet': [['systemctl', 'restart', 'thinclient-tailnet.service'],
+                ['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'update': [],
 }
@@ -216,15 +218,15 @@ def main(argv):
             tcsettings.apply(current, ROOT, read_json(BUILD, {}))
             install_logo(source, folder, current, may_fetch=False)
             log(f"last good copy applied, serial {current['serial']}")
-        current = step(source, folder, current, restart=False)
         if current is None:
             log('no settings yet: the kiosk shows the waiting page and this keeps trying')
         return 0
     if command == 'run':
+        current = last_good(folder)
         while True:
+            current = step(source, folder, current)
             # No settings yet (no network at start, a Wi-Fi password not typed yet): try again every 30 seconds.
             time.sleep(current['settings_interval_minutes'] * 60 if current else 30)
-            current = step(source, folder, current)
     print(__doc__)
     return 2
 

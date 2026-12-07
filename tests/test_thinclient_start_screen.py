@@ -135,7 +135,7 @@ class Image(unittest.TestCase):
     def test_wifi_is_on_by_default(self):
         s = tc.check_profile(example())
         self.assertTrue(s['wifi'])
-        self.assertIn('thinclient-wifi needed', tc.kiosk_launcher(s))
+        self.assertIn('/run/thinclient/wifi-needed', tc.kiosk_launcher(s))
 
     def test_every_start_opens_the_start_page_which_never_leaves_the_screen_blank(self):
         launcher = tc.kiosk_launcher(tc.check_profile(example()))

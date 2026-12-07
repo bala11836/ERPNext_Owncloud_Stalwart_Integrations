@@ -59,6 +59,7 @@ async function reachable(url) {
 
 async function go() {
   if (!next) { say('This computer is waiting for its settings. It starts by itself when the network is there.'); return; }
+  // A page on this computer (the Wi-Fi or approval page): its program listens before it sends the kiosk there.
   if (/^http:\/\/127\.0\.0\.1:/.test(next)) { location.replace(next); return; }
   say('Starting', true);
   const started = Date.now();

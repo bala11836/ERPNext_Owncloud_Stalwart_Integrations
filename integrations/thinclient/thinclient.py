@@ -54,7 +54,9 @@ DEFAULTS = {
     'printers': [],
     'default_printer': '',          # empty: the first printer
     'printer_retry_seconds': 60,
-    'time_wait_seconds': 15,        # how long the kiosk waits for the network clock (0: not at all)
+    # How long the start waits for the network clock (0: not at all). 5 (owner, 7 December 2026: "booting took very
+    # long"): a PC without a cable waited the whole time before its Wi-Fi page.
+    'time_wait_seconds': 5,
     'debian': {
         'suite': 'trixie',
         'snapshot': '20261201T000000Z',
@@ -68,7 +70,9 @@ DEFAULTS = {
                           # radeon cards show nothing (first office PC, 2 December 2026).
                           'firmware-intel-graphics', 'firmware-amd-graphics'],
     'extra_packages': [],
-    'compression': 'xz',
+    # zstd (7 December 2026): the stick is read as the system runs, and zstd unpacks several times faster than xz on
+    # an older PC, for an image about 15 percent larger.
+    'compression': 'zstd',
     # Never all of kernel/drivers/media: every real graphics driver needs its cec module (through
     # drm_display_helper); dropping it left the first office PC without a screen (2 December 2026).
     'drop_module_dirs': ['kernel/sound', 'kernel/drivers/media/usb', 'kernel/drivers/media/pci',
@@ -400,11 +404,12 @@ def fill(template_text, values):
 
 
 def kernel_args(s, version, messages=False, stick=True):
-    """The kernel command line of the stick and the desktop option (grub adds live-media): the system file is on the
-    stick's slot, then held in memory (version and stick stay in the signature for the callers; there is no other way
-    to boot since network boot was retired). messages=True is the "show messages" entry: no quiet, systemd's status lines,
+    """The kernel command line of the stick and the desktop option (grub adds live-media). The stick reads its system
+    from its slot as it runs (no toram, 7 December 2026: copying the whole system into memory first made the start slow;
+    the stick stays in anyway, it holds TC_DATA). The desktop menu adds toram itself: its system sits on TC_DATA, which
+    must be free for the vault file. Version and stick stay in the signature for the callers. messages=True is the "show messages" entry: no quiet, systemd's status lines,
     and every log line (the kiosk's own errors too) on the screen; it never opens a login."""
-    args = ['boot=live', 'components', 'toram', 'live-media-path=/live', 'sysrq_always_enabled=0', 'nosplash']
+    args = ['boot=live', 'components', 'live-media-path=/live', 'sysrq_always_enabled=0', 'nosplash']
     if messages:
         args += ['loglevel=6', 'systemd.show_status=1', 'systemd.journald.forward_to_console=1']
     else:
@@ -497,7 +502,7 @@ def build_env(s, version):
 
 
 def kiosk_launcher(s):
-    check = ('if /usr/local/sbin/thinclient-wifi needed; then url=http://127.0.0.1:8766/; fi\n' if s['wifi'] else '')
+    check = ('if [ -e /run/thinclient/wifi-needed ]; then url=http://127.0.0.1:8766/; fi\n' if s['wifi'] else '')
     return fill((TEMPLATES / 'thinclient-browser.template').read_text(encoding='utf-8'), {'wifi_check': check})
 
 

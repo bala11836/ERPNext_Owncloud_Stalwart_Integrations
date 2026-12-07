@@ -124,14 +124,30 @@ class Helper(unittest.TestCase):
         self.assertEqual((self.run / 'tailnet-ip').read_text(encoding='utf-8').strip(), '100.100.0.9')
         self.assertFalse(any('k' * 40 in ' '.join(c) for c in calls), 'the key is passed by file, never inline')
 
-    def test_no_key_and_no_state_means_no_join(self):
+    def test_no_key_and_no_state_waits_for_an_administrator(self):
+        # owner, 7 December 2026: a moved or expired stick is released by an administrator's command, no fresh key
         def fake_run(args, **kwargs):
             out = json.dumps({'BackendState': 'NeedsLogin'}).encode() if 'status' in args else b''
             return mock.Mock(returncode=0, stdout=out, stderr=b'')
-        with mock.patch.object(self.mod.subprocess, 'run', side_effect=fake_run) as run:
-            self.assertEqual(self.mod.cmd_up(), 0)
-        self.assertFalse(any('up' in c.args[0] for c in run.call_args_list))
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=fake_run) as run, \
+                mock.patch.object(self.mod, 'wait_for_approval', return_value=False) as wait:
+            self.assertEqual(self.mod.cmd_up(), 1)
+        self.assertTrue(wait.called)
+        self.assertFalse(any(a.startswith('--auth-key') for c in run.call_args_list for a in c.args[0]))
         self.assertFalse((self.run / 'tailnet-ip').exists())
+
+    def test_the_approval_code_is_the_part_an_administrator_types(self):
+        url = 'https://vpn.example.com/register/hskey-authreq-L0UDCCUTyW71Tak7QcHw44TZ'
+        self.assertEqual(self.mod.approval_code(url), 'L0UD CCUT yW71 Tak7 QcHw 44TZ')
+        self.assertEqual(self.mod.approval_code(''), '')
+        page = self.mod.approval_page('ABCD EFGH')
+        self.assertIn("administrator's approval", page)
+        self.assertIn('ABCD EFGH', page)
+
+    def test_the_kiosk_shows_the_approval_page(self):
+        launcher = tc.rootfs_files(tc.check_profile({'stick': True}))['usr/local/bin/thinclient-browser']
+        self.assertIn('/run/thinclient/approval-needed', launcher)
+        self.assertIn('127.0.0.1:8767', launcher)
 
     def test_saved_state_rejoins_without_a_key(self):
         def fake_run(args, **kwargs):
@@ -145,6 +161,106 @@ class Helper(unittest.TestCase):
             self.assertEqual(self.mod.cmd_up(), 0)
         up = [c.args[0] for c in run.call_args_list if 'up' in c.args[0]][0]
         self.assertFalse(any(a.startswith('--auth-key') for a in up))
+
+
+class Vault(unittest.TestCase):
+    """The stick's node state is in a LUKS2 vault sealed to the PC's TPM 2.0 (owner, 7 December 2026)."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        conf = self.root / 'tailnet.json'
+        self.data, self.run = self.root / 'data', self.root / 'run'
+        self.data.mkdir()
+        self.run.mkdir()
+        conf.write_text(json.dumps({'login_server': 'https://vpn.example.com'}), encoding='utf-8')
+        self.mod = load(conf, self.data, self.run)
+        self.part, self.tpm = self.root / 'vault-part', self.root / 'tpmrm0'
+        self.part.write_bytes(b'')
+        self.tpm.write_bytes(b'')
+        self.mod.VAULT_PART, self.mod.TPM_DEVICE = str(self.part), str(self.tpm)
+        self.mod.VAULT = str(self.root / 'vault')
+
+    def fake(self, is_luks, opens=True):
+        calls = []
+
+        def run(args, **kwargs):
+            calls.append(list(args))
+            code = 0
+            if args[1:2] == ['isLuks']:
+                code = 0 if is_luks else 1
+            elif args[1:3] == ['open', '--token-only']:
+                code = 0 if opens else 1
+            return mock.Mock(returncode=code, stdout=b'', stderr=b'')
+        return calls, run
+
+    def test_first_start_makes_the_vault_and_seals_it_to_the_tpm(self):
+        calls, run = self.fake(is_luks=False)
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run):
+            self.assertEqual(self.mod.open_vault(), 'open')
+        names = [' '.join(c[:2]) for c in calls]
+        fmt = [c for c in calls if 'luksFormat' in c][0]
+        self.assertIn('luks2', fmt)
+        enroll = [c for c in calls if c[0].endswith('systemd-cryptenroll')][0]
+        self.assertIn('--tpm2-device=auto', enroll)
+        self.assertIn('--tpm2-pcrs=7', enroll)
+        self.assertIn('--wipe-slot=password', enroll, 'the random key is removed: only the TPM opens it')
+        self.assertLess(names.index(' '.join(fmt[:2])), names.index(' '.join(enroll[:2])))
+        self.assertTrue(any(c[1:3] == ['open', '--token-only'] for c in calls))
+        self.assertFalse((self.run / '.vault-key').exists(), 'the random key never stays on disk')
+
+    def test_another_pc_gets_a_new_vault_sealed_to_its_own_tpm(self):
+        # owner, 7 December 2026: the old state is useless there; the stick then waits for an administrator
+        state = {'luks': True}
+
+        def run(args, **kwargs):
+            code = 0
+            if args[1:2] == ['isLuks']:
+                code = 0 if state['luks'] else 1
+            elif args[1:3] == ['open', '--token-only']:
+                code = 1 if state['luks'] is True else 0
+            elif args[0] == 'wipefs':
+                state['luks'] = False
+            elif 'luksFormat' in args:
+                state['luks'] = 'new'
+            return mock.Mock(returncode=code, stdout=b'', stderr=b'')
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run) as sub:
+            self.assertEqual(self.mod.open_vault(), 'open')
+        seq = [c.args[0] for c in sub.call_args_list]
+        self.assertEqual(seq[1][1:3], ['open', '--token-only'])
+        self.assertTrue(any(c[0] == 'wipefs' for c in seq))
+        self.assertTrue(any('luksFormat' in c for c in seq))
+        self.assertTrue(any('--tpm2-pcrs=7' in c for c in seq))
+
+    def test_no_tpm_keeps_nothing_and_does_not_join(self):
+        self.tpm.unlink()
+        calls, run = self.fake(is_luks=False)
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run):
+            self.assertEqual(self.mod.open_vault(), 'no-tpm')
+        self.assertEqual(calls, [])
+        self.mod.set_vault_status('no-tpm')
+        self.assertIsNone(self.mod.state_dir())
+        (self.data / 'tailnet-authkey').write_text('k' * 40, encoding='utf-8')
+        with mock.patch.object(self.mod.subprocess, 'run') as sub:
+            self.assertEqual(self.mod.cmd_up(), 0)
+        self.assertFalse(any('up' in c.args[0] for c in sub.call_args_list), 'no join without a TPM')
+        self.assertTrue((self.data / 'tailnet-authkey').exists(), 'the key is not spent')
+
+    def test_a_locked_vault_does_not_join(self):
+        self.mod.set_vault_status('locked')
+        with mock.patch.object(self.mod.subprocess, 'run') as sub:
+            self.assertEqual(self.mod.cmd_up(), 0)
+        self.assertFalse(any('up' in c.args[0] for c in sub.call_args_list))
+
+    def test_open_vault_holds_the_state(self):
+        self.mod.set_vault_status('open')
+        with mock.patch.object(self.mod, 'mounted', return_value=True):
+            self.assertEqual(self.mod.state_dir(), os.path.join(self.mod.VAULT, 'tailscale'))
+
+    def test_the_stick_has_a_vault_partition(self):
+        text = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        self.assertIn('-c 5:TC_VAULT', text)
+        for pkg in ('cryptsetup-bin', 'systemd-cryptsetup', 'libtss2-tcti-device0t64'):
+            self.assertIn(pkg, tc.packages(tc.check_profile({'stick': True})))
 
 
 if __name__ == '__main__':

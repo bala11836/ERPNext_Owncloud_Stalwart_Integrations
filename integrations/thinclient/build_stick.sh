@@ -12,12 +12,15 @@
 # (stick_in_container.sh runs it in a pinned Debian container). Writes DIR/VERSION/stick.img (raw, write it to the
 # stick with dd) and stick.img.sha256.
 #
-# Layout (GPT; nothing is encrypted and nothing secret is on it: the Wi-Fi password is never stored):
+# Layout (GPT; the Wi-Fi password is never stored; the node's state is only in the vault, partition 5):
 #   1 TC_EFI   FAT32  Debian's Microsoft-signed shim and signed grub, grub.cfg and its small state file (grubenv)
 #   2 TC_A     ext4   slot A: vmlinuz, initrd.img and filesystem.squashfs
 #   3 TC_B     ext4   slot B: empty until the first update; the idle slot an update writes into
 #   4 TC_DATA  ext4   small: the Wi-Fi name (not secret), the update log, the private-network node's state and,
 #                     until the first start uses it, the node's single-use key (root-only)
+#   5 TC_VAULT raw    small: left empty here; at the first start the PC makes it a LUKS2 vault sealed to its own
+#                     TPM 2.0 and keeps the private-network node's state in it (owner, 7 December 2026), so the
+#                     stick, or a copy of it, opens only in that PC
 # The PC loads the whole system into memory (live-boot toram), so the stick may fail or be pulled afterwards.
 # Slot choice: grubenv says which slot is good ("slot"); an update writes the idle slot and sets "trial" and "tries",
 # and grub falls back to the good slot when the trial slot did not report success within two starts.
@@ -46,14 +49,14 @@ case "$wifi" in *[!A-Za-z0-9._\ -]*) die "--wifi-name: letters, digits, space, d
 
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/stick.XXXXXX"); trap 'rm -rf "$work"' EXIT
 cmdline=$(cat "$src/stick-cmdline.txt")
-efi_mb=200 data_mb=64
+efi_mb=200 data_mb=64 vault_mb=64
 img="$src/stick.img"
-total=$((1 + efi_mb + 2 * slot_mb + data_mb + 2))
+total=$((1 + efi_mb + 2 * slot_mb + data_mb + vault_mb + 2))
 rm -f "$img"; truncate -s "${total}M" "$img"
 sgdisk -o -n "1:1M:+${efi_mb}M" -t 1:ef00 -c 1:TC_EFI \
        -n "2:0:+${slot_mb}M" -t 2:8300 -c 2:TC_A \
        -n "3:0:+${slot_mb}M" -t 3:8300 -c 3:TC_B \
-       -n "4:0:+${data_mb}M" -t 4:8300 -c 4:TC_DATA "$img" >/dev/null
+       -n "4:0:+${data_mb}M" -t 4:8300 -c 4:TC_DATA        -n "5:0:+${vault_mb}M" -t 5:8309 -c 5:TC_VAULT "$img" >/dev/null
 # Each partition is made as a file and copied in at its offset: no loop devices, so this also runs unprivileged.
 start() { sgdisk -i "$1" "$img" | awk '/First sector/ {print $3}'; }
 size() { sgdisk -i "$1" "$img" | awk '/Partition size/ {print $3}'; }

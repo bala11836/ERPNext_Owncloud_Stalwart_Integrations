@@ -7,7 +7,9 @@ profile_dir="$HOME/.browser"
 rm -rf "$profile_dir"
 mkdir -m 700 "$profile_dir"
 url={{desk_url}}
-{{wifi_check}}exec /usr/bin/chromium \
+{{wifi_check}}# P194: a stick that waits for an administrator's approval shows its code instead (thinclient-tailnet).
+if [ -e /run/thinclient/approval-needed ]; then url=http://127.0.0.1:8767/; fi
+exec /usr/bin/chromium \
   {{flags}} \
   --user-data-dir="$profile_dir" \
   "$url"

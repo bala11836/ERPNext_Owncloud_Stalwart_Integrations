@@ -2,8 +2,8 @@
 """The thin client's private-network node (P194; owner, 7 December 2026).
 
   thinclient-tailnet enabled   exit 0 when a login server is set (the services' condition), 1 otherwise
-  thinclient-tailnet prepare   mount the stick's data partition (when there is one) for the node's state
-  thinclient-tailnet daemon    run tailscaled: its state on the stick's data partition, or in memory without one
+  thinclient-tailnet prepare   mount the stick's data partition, and open its vault (TC_VAULT) for the node's state
+  thinclient-tailnet daemon    run tailscaled: its state in the stick's vault, or in memory without one
   thinclient-tailnet up        close the VNC port to everything but the private network, then join: with the
                                state kept from an earlier start, or with the single-use key on the stick (removed
                                once it has been used); write the node's address for the VNC service
@@ -11,6 +11,17 @@
 Settings: /etc/thinclient/tailnet.json (login_server, hostname_prefix, vnc_port), rendered from the profile.
 The key is never printed or logged. Without a login server, or without state and key, the node does not join and
 the VNC server never starts.
+
+The vault (owner, 7 December 2026: "because the stick isn't encrypted = why not do it now?"): the stick's partition
+TC_VAULT holds the node's state, encrypted with LUKS2. At the first start on a PC it is made with a random key that
+exists only in memory, the key is sealed to that PC's TPM 2.0 (PCR 7, the Secure Boot state) and the random key is
+then removed, so only that PC's TPM opens it. A stolen stick, or a copy, opens nowhere else: no node, no join.
+A stick moved to another PC (its TPM cannot open the vault) gets a new, empty vault sealed to that PC: the old node
+state is useless there anyway. It then asks to join without a key; the kiosk shows "This stick needs an
+administrator's approval" and a code, and an administrator approves it with one command on the control server
+(integrations/headscale/approve-thinclient.sh CODE; owner, 7 December 2026). A node whose expiry came takes the same
+path. The first join of a new stick still uses its single-use key. Without a TPM 2.0 the node does not join (pending
+the owner's decision) and nothing is kept on the stick.
 """
 import json
 import os
@@ -23,6 +34,13 @@ CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 DATA_LABEL = '/dev/disk/by-label/TC_DATA'
+VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
+VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
+VAULT_NAME = 'tcvault'
+TPM_DEVICE = os.environ.get('THINCLIENT_TPM', '/dev/tpmrm0')
+TPM_PCRS = '7'
+CRYPTSETUP = '/usr/sbin/cryptsetup'
+CRYPTENROLL = '/usr/bin/systemd-cryptenroll'
 SOCKET = '/run/tailscale/tailscaled.sock'
 KEY_NAMES = ('tailnet-authkey',)
 TAILSCALE = '/usr/bin/tailscale'
@@ -49,9 +67,88 @@ def data_mounted():
         return False
 
 
+def mounted(folder):
+    try:
+        with open('/proc/mounts', encoding='utf-8') as handle:
+            return any(line.split()[1] == folder for line in handle if len(line.split()) > 1)
+    except OSError:
+        return False
+
+
+def vault_status():
+    """open, no-tpm, locked or none (a stick made before the vault, or no stick), as `prepare` left it."""
+    try:
+        with open(os.path.join(RUN, 'vault-status'), encoding='utf-8') as handle:
+            return handle.read().strip() or 'none'
+    except OSError:
+        return 'none'
+
+
+def set_vault_status(value):
+    os.makedirs(RUN, mode=0o755, exist_ok=True)
+    with open(os.path.join(RUN, 'vault-status'), 'w', encoding='utf-8') as handle:
+        handle.write(value + '\n')
+
+
 def state_dir():
-    """The node's state folder: on the stick when its data partition is mounted, else None (memory)."""
-    return os.path.join(DATA, 'tailscale') if data_mounted() else None
+    """The node's state folder: in the vault when it is open; on the data partition for a stick made before the vault
+    (no TC_VAULT partition); else None (memory)."""
+    status = vault_status()
+    if status == 'open' and mounted(VAULT):
+        return os.path.join(VAULT, 'tailscale')
+    if status == 'none' and data_mounted():
+        return os.path.join(DATA, 'tailscale')
+    return None
+
+
+def run(args, **kw):
+    return subprocess.run(args, capture_output=True, **kw)
+
+
+def open_vault():
+    """Open the stick's vault with this PC's TPM, making it at the first start. Returns the status it sets."""
+    if not os.path.exists(VAULT_PART):
+        return 'none'
+    if not os.path.exists(TPM_DEVICE):
+        log('no TPM 2.0 in this PC: the node state is not kept and the node does not join')
+        return 'no-tpm'
+    mapper = '/dev/mapper/' + VAULT_NAME
+    if run([CRYPTSETUP, 'isLuks', VAULT_PART]).returncode != 0:
+        log('first start on this PC: making the stick vault and sealing it to the TPM')
+        secret = os.urandom(48)
+        keyfile = os.path.join(RUN, '.vault-key')
+        fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, secret)
+        finally:
+            os.close(fd)
+        try:
+            steps = ([CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
+                      '--pbkdf-force-iterations', '1000', '--key-file', keyfile, VAULT_PART],
+                     [CRYPTENROLL, '--unlock-key-file=' + keyfile, '--tpm2-device=auto', '--tpm2-pcrs=' + TPM_PCRS,
+                      '--wipe-slot=password', VAULT_PART],
+                     [CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME],
+                     ['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
+            for step in steps:
+                done = run(step)
+                if done.returncode:
+                    log('making the vault failed at ' + os.path.basename(step[0]) + ': '
+                        + done.stderr.decode(errors='replace')[-200:].replace('\n', ' '))
+                    run([CRYPTSETUP, 'close', VAULT_NAME])
+                    return 'locked'
+        finally:
+            forget(keyfile)
+    elif not os.path.exists(mapper):
+        if run([CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME]).returncode:
+            log('the stick vault does not open with this PC\'s TPM (another PC, or its Secure Boot state changed): '
+                'a new vault is made for this PC, and joining waits for an administrator\'s approval')
+            run(['wipefs', '-a', VAULT_PART])
+            return open_vault()
+    os.makedirs(VAULT, mode=0o700, exist_ok=True)
+    if not mounted(VAULT) and run(['mount', '-o', 'rw,nosuid,nodev,noexec', mapper, VAULT]).returncode:
+        log('the stick vault opened but could not be mounted')
+        return 'locked'
+    return 'open'
 
 
 def hostname(prefix):
@@ -122,6 +219,87 @@ def forget(path):
         pass
 
 
+APPROVAL_PORT = 8767
+APPROVAL_PREFIX = 'hskey-authreq-'
+
+
+def approval_code(url):
+    """The part of the control server's /register/<auth id> an administrator types, in groups of four."""
+    m = re.search(r'/register/([A-Za-z0-9_-]+)$', url or '')
+    if not m:
+        return ''
+    code = m.group(1)
+    if code.startswith(APPROVAL_PREFIX):
+        code = code[len(APPROVAL_PREFIX):]
+    return ' '.join(code[i:i + 4] for i in range(0, len(code), 4))
+
+
+def approval_page(code):
+    return ('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="5">'
+            '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
+            '<h1>This stick needs an administrator\'s approval</h1>'
+            '<p>It was started in a PC it does not know, or its time on the private network ran out.</p>'
+            '<p>Give this code to an administrator:</p>'
+            f'<p style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>'
+            '<p>This page goes on by itself once it is approved.</p></body>')
+
+
+def serve_approval(get_code):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    class Page(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            body = approval_page(get_code()).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+    server = ThreadingHTTPServer(('127.0.0.1', APPROVAL_PORT), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
+def kiosk(show_approval):
+    flag = os.path.join(RUN, 'approval-needed')
+    if show_approval:
+        open(flag, 'w').close()
+    elif os.path.exists(flag):
+        os.remove(flag)
+    subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
+
+
+def wait_for_approval(base):
+    """Join without a key: the control server gives a code, the kiosk shows it, an administrator approves it."""
+    args = [a for a in base if not a.startswith('--timeout')] + ['--timeout=0s']
+    proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shown = {'code': ''}
+    server = serve_approval(lambda: shown['code'])
+    try:
+        while proc.poll() is None:
+            st = status()
+            code = approval_code(st.get('AuthURL') or '')
+            if code and code != shown['code']:
+                first = not shown['code']
+                shown['code'] = code
+                log('waiting for an administrator\'s approval; code ' + code)
+                if first:
+                    kiosk(True)
+            if st.get('BackendState') == 'Running':
+                break
+            time.sleep(3)
+        proc.wait(timeout=60)
+    finally:
+        server.shutdown()
+        if shown['code']:
+            kiosk(False)
+    return status().get('BackendState') == 'Running'
+
+
 def cmd_enabled():
     return 0 if conf().get('login_server') else 1
 
@@ -133,6 +311,7 @@ def cmd_prepare():
         done = subprocess.run(['mount', '-o', 'rw,nosuid,nodev,noexec', DATA_LABEL, DATA], capture_output=True)
         if done.returncode:
             log('the stick data partition could not be mounted; the node keeps its state in memory')
+    set_vault_status(open_vault())
     folder = state_dir()
     if folder:
         os.makedirs(folder, mode=0o700, exist_ok=True)
@@ -146,7 +325,8 @@ def cmd_daemon():
     args = [TAILSCALED, f'--state={state}', f'--socket={SOCKET}', '--port=41641']
     if folder:
         args.append(f'--statedir={folder}')
-    log('node state: ' + ('kept on the stick' if folder else 'in memory'))
+    log('node state: ' + ('kept in the stick vault' if vault_status() == 'open' else
+                          'kept on the stick (made before the vault)' if folder else 'in memory'))
     os.execv(TAILSCALED, args)
 
 
@@ -157,20 +337,28 @@ def cmd_up():
         log('no login server set: the node does not join')
         return 0
     firewall(c.get('vnc_port', 5900))
+    status = vault_status()
+    if status in ('no-tpm', 'locked'):
+        log('not joined: the stick vault is ' + status + ' (see the SOP: no TPM, or a stick moved or stolen)')
+        return 0
     base = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', f"--hostname={hostname(c.get('hostname_prefix') or 'thinclient')}",
             '--accept-dns=false', '--accept-routes=false', '--timeout=90s']
     state = wait_backend()
     if state == 'NeedsLogin':
         key = key_file()
         if not key:
-            log('not joined: no saved state and no key (write the stick with a single-use key)')
-            return 0
-        done = subprocess.run(base + [f'--auth-key=file:{key}'], capture_output=True, timeout=120)
-        if done.returncode:
-            log('joining with the key failed: ' + done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
-            return 1
-        forget(key)
-        log('joined with the single-use key; the key is removed')
+            if not wait_for_approval(base):
+                log('not joined: the approval did not come')
+                return 1
+            log('joined after an administrator\'s approval')
+            key = ''
+        if key:
+            done = subprocess.run(base + [f'--auth-key=file:{key}'], capture_output=True, timeout=120)
+            if done.returncode:
+                log('joining with the key failed: ' + done.stderr.decode(errors='replace')[-300:].replace('\n', ' '))
+                return 1
+            forget(key)
+            log('joined with the single-use key; the key is removed')
     else:
         done = subprocess.run(base, capture_output=True, timeout=120)
         if done.returncode:

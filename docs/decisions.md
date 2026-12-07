@@ -4,6 +4,13 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Face attendance agreement, version 5: who holds a copy, who registers, hide and lock, re-registration (P172, P158, P159)
+
+- **Decision (owner, 7 December 2026: "approve the wording"):** the agreement becomes **version 5, `2026-12-5`**. It carries the five sentences of the developer's #212 (the locked copy is also on the phones of those who register faces; HR or the admin register; the registration template is not replaced by the self-update photos; a wrong face is put right by re-registration; no removal by hand) and the P158 rule (a phone out of contact for some days hides and locks its copy, it does not wipe it; owner, 6 December 2026).
+- **What it replaced:** version 4 (`2026-12-4`, 2 December 2026), which let a project manager, supervisor or engineer register and said the copy is wiped for days without contact. Version 4 applies until version 5 is released.
+- **Effect:** `face.AGREEMENT_VERSION` moves to `2026-12-5`. The version is checked only when an acceptance is recorded at a registration or re-registration (`face_service.py`), so workers already registered are not blocked; they accept version 5 at their next registration or when HR asks. Translations (private companion) are updated separately.
+- **Why separate from #212:** an approved agreement is not changed inside a feature pull request; its version number must change with its text.
+- **Where:** `docs/sop/face-attendance-agreement.md` (the text and its notes); `docs/guides/device-and-presence.md` (the rule line); `custom_hr/face.py`, `custom_hr/API.md`, `public/custom_hr/face_trial.js` and the tests that pin the version.
 ### The Devices page refuses the built-in Administrator account for every change (P196)
 
 - **Decision (owner, 7 December 2026: "go, both"):** a change on the Devices page (approve, remove, expire, one-time key) is refused in a web request when the signed-in user is the built-in `Administrator`.

@@ -4,6 +4,29 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A stick's node state is sealed to its PC; a moved or expired stick is released by an administrator (P194)
+
+- **Owner (7 December 2026):** "because the stick isn't encrypted = why not do it now?"; then: a stick moved to
+  another PC is not rejected and needs no fresh key: an administrator releases it with a command (an admin screen
+  later, P196); the same for a node whose time ran out.
+- **Decision:**
+  - The stick's partition `TC_VAULT` is a LUKS2 vault made at the first start and sealed to that PC's TPM 2.0 (PCR 7);
+    the random key it was made with is dropped. The node's state is kept only there. A stolen stick or a copy opens
+    nowhere else.
+  - In another PC (the vault does not open) the stick makes a new vault for that PC and joins without a key; the kiosk
+    shows the code, and `integrations/headscale/approve-thinclient.sh CODE` registers it as `tag:thinclient`.
+  - Thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30 by default, 1 to 365): Headscale gives a node
+    joined with a key no expiry, so an hourly job on the control server sets one. The node then waits for an approval.
+  - **Open:** a PC without a TPM 2.0 does not join and keeps nothing. Proposed: the same approval, state in memory only.
+- **Replaces:** "a stick's node keeps its state on the stick's data partition" (the entry below), for sticks built
+  from this change on.
+- **Why:** a stick that keeps a working node identity in plain form gives anyone who takes it, or copies it, a place
+  on the private network until an administrator notices. Sealing it to the PC and expiring it closes both.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-tailnet`, `build_stick.sh`, the launcher
+  template; `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py`, `systemd/`;
+  `docs/sop/thin-client-image.md` (steps 6 to 10), `docs/guides/thin-clients.md`. Tests:
+  `tests/test_thinclient_tailnet.py` (`Vault`), `tests/test_headscale_expiry.py`. AI-assisted by Claude Code.
+
 ### Thin clients join the private network and carry a support screen, in every image (P194)
 
 - **Owner (6 and 7 December 2026):** the image joins the private network (Headscale, P29) as a tagged machine, and

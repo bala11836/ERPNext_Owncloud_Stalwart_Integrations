@@ -140,6 +140,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `extra_packages` | `[]` | 0 to 20 more Debian packages (for example `fonts-noto-core` for more scripts). Remote-access tools and terminals are refused. |
 | `compression` | `xz` | `xz` (smallest), `zstd` (faster to unpack) or `gzip`. |
 | `drop_module_dirs` | sound; TV, radio and camera drivers (`media/usb`, `media/pci`, `media/dvb-frontends`, `media/tuners`, `media/radio`, `media/test-drivers`); InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB, Bluetooth, ACPI, platform, I2C and video drivers cannot be dropped, nor `media/cec`, `media/rc` and `media/mc` (every real graphics driver needs `cec`). Before dropping, the build reads Debian's module dependency list and stops when a needed driver depends on a dropped module. |
+| `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (on the control server, `/etc/headscale-thinclient.env`) | `30` | 1 to 365: a thin-client node must be approved again after this many days; the hourly job `integrations/headscale/expire_thinclients.py` sets it (owner, 7 December 2026). |
 | `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
 | `tailnet.hostname_prefix` | `thinclient` | A lower-case letter, then letters, digits or `-` (up to 31): the node's name is this plus the last six hex digits of the wired card's address, so each PC keeps its own name. |
 | `tailnet.vnc_port` | `5900` | 1024 to 65535, not 41641 (the node's own port): the support screen's port, on the private-network address only. |
@@ -182,7 +183,15 @@ switch** (owner: "i decided against switchable"). They are off until the profile
 - **Joining:** `thinclient-tailscaled` runs the node; `thinclient-tailnet up` joins it to the control server. A
   stick joins **once** with a single-use key tagged `tag:thinclient` that `build_stick.sh --authkey-file` puts on
   the stick's data partition (root-only); the key is removed as soon as it has been used, and the node's state is kept
-  on the data partition, so later starts re-join without a key. So a stick's node is **not ephemeral**: it keeps its
+  in the stick's **vault** (partition `TC_VAULT`), so later starts re-join without a key.
+- **The vault** (owner, 7 December 2026): at its first start the PC makes the vault, a LUKS2 volume whose key is
+  sealed to that PC's TPM 2.0 (PCR 7, the Secure Boot state; `systemd-cryptenroll`), and drops the random key it
+  made it with. Only that PC opens it: a stolen stick, or a copy of it, gives no node. In another PC the stick makes a
+  new vault for that PC and asks to join without a key: the kiosk shows "This stick needs an administrator's
+  approval" and a code (a local page, `127.0.0.1:8767`), and an administrator approves it with
+  `integrations/headscale/approve-thinclient.sh CODE`. A node whose expiry came (30 days by default, set on the
+  control server) takes the same path. Without a TPM 2.0 the node does not join and nothing is kept (the owner's
+  decision is open). A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
   retired or lost (the admin desk, P196, or by hand). Without a data partition (network boot) the state is in memory
   and the PC does not join without a key: key delivery for network boot is not built yet.

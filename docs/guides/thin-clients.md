@@ -116,7 +116,8 @@ probes from the office network; no real PC has started from it yet.*
 | `templates/nginx-thinclient.conf.template` | The images over HTTP, for the office network only |
 | `templates/boot.ipxe.template` | iPXE: kernel, start-up image, `fetch=` of the system image; retries |
 | `qemu_netboot_test.sh` | The virtual office network and QEMU boot test |
-| `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state on the stick, join with the single-use key once, the VNC firewall rule (P194) |
+| `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
+| `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc` (+ service) | wayvnc on the private-network address only, as the kiosk user (P194) |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
@@ -126,7 +127,11 @@ Settings (all in the private profile; defaults and ranges in the module README):
 ("" = never joins), `tailnet.hostname_prefix` (`thinclient`), `tailnet.vnc_port` (5900, 1024 to 65535). The operator
 changes them through the private profile and a new image; the owner decides on printers, hosts and packages.
 
-Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py` (P194).
+A stick moved to another PC, or whose node expired, shows "This stick needs an administrator's approval" and a code;
+the administrator approves it with one command (SOP `thin-client-image.md`, steps 8 and 9; owner, 7 December 2026;
+an admin screen for it comes with P196).
+
+Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py` (P194).
 
 **Downloads and the way home (P190, 5 December 2026):** a person's downloads are saved into their Drive folder
 `Downloads` (see the Desk guide); the browser shows no login box; **Alt+Home** returns to the Desk from any page (the

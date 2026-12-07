@@ -77,7 +77,25 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
 5. Check from an administrator's device on the private network: a VNC viewer on `<node address>:5900` shows the
    kiosk. From the office network, the same port does not answer.
 6. **A stick is lost or retired:** remove its node on the control server (`headscale nodes delete -i <id>`). Record
-   it with the device record.
+   it with the device record. A lost stick is useless elsewhere anyway: its node state is in a vault sealed to the PC
+   it was first started in (step 7), and its node expires after 30 days (step 9).
+7. **What the stick keeps:** at its first start the PC makes the stick's vault (partition `TC_VAULT`, LUKS2) and seals
+   it to its own TPM 2.0 (PCR 7, the Secure Boot state); the node's state is kept only there. Another PC, a copy of the
+   stick, or the same PC after its Secure Boot state changed cannot open it.
+8. **A stick moved to another PC** (owner, 7 December 2026): the new PC cannot open the vault, so the stick makes a new
+   vault sealed to that PC (the old state is lost) and waits. The kiosk shows "This stick needs an administrator's
+   approval" and a code. The administrator checks that the move is expected, then on the control server's host runs
+   `integrations/headscale/approve-thinclient.sh 'CODE'` (copied to the host; spaces in the code do not matter). It
+   registers the request and tags it `tag:thinclient`; the stick joins within a few seconds and opens the Desk. Then
+   delete the stick's old node (`headscale nodes list`, the same name with the older "last seen";
+   `headscale nodes delete -i <old id>`) and record the move with the device record. No new key is written to the
+   stick. A code nobody expected (a stick nobody moved) is not approved: treat it as a lost stick.
+9. **A node whose time ran out:** thin-client nodes expire `HEADSCALE_THINCLIENT_EXPIRY_DAYS` after they join
+   (default 30, 1 to 365; the hourly job `expire_thinclients.py`, see the Headscale README). The PC then shows the same
+   approval page and code as in step 8; approve it the same way. The node keeps its name; no old node to delete.
+10. **A PC without a TPM 2.0:** the stick does not join the private network and keeps nothing; it still works as a
+    kiosk (the Desk over the office network). **Open, the owner's decision:** the proposal is the same approval page,
+    with the node's state kept in memory only, so such a PC needs an approval at every start.
 
 ### Roll back
 

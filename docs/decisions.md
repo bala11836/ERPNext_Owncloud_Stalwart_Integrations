@@ -24,7 +24,8 @@ discussion that led to a decision is not repeated here.
   - Secure Boot stays on: the signed shim.
   - A scheduled task restores the boot order after a Windows update.
 - **Where:** `integrations/thinclient/build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`,
-  `windows/`; the vault-file fallback in `thinclient-tailnet`; SOP "Office desktop without a stick". Tests:
+  `windows/`; the vault-file fallback in `thinclient-tailnet`; SOP `docs/sop/thin-client-image.md` ("Office desktop without
+  a stick"), guide `docs/guides/thin-clients.md`. Tests:
   `tests/test_thinclient_desktop.py`. **Not tried on a real desktop or in a virtual PC yet** (owner: "skip the test
   image"). AI-assisted by Claude Code.
 

@@ -1273,8 +1273,8 @@
         "P48",
         "thinclient"
       ],
-      "status": "evaluating",
-      "note": "thin clients (P166): the network boot loader served over TFTP by the branch router; also a candidate to carry in coreboot firmware"
+      "status": "retired",
+      "note": "thin clients (P166): the network boot loader served over TFTP by the branch router. Built and tried out in a virtual office network, then retired on 7 December 2026: the USB stick and the desktop option boot the thin client without a boot server"
     },
     {
       "name": "Alpine Linux",
@@ -1357,8 +1357,8 @@
         "thinclient",
         "P166"
       ],
-      "status": "evaluating",
-      "note": "thin clients (P166): proxy-DHCP and TFTP on the boot server for the network boot; never a normal DHCP server. Tried in the virtual office network on the test VM; not yet on the boot server"
+      "status": "retired",
+      "note": "thin clients (P166): proxy-DHCP and TFTP on the boot server for the network boot; never a normal DHCP server. Built and tried out in the virtual office network on the test VM, then retired on 7 December 2026 with network boot"
     },
     {
       "name": "CUPS",

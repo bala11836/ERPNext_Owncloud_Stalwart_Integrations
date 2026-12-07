@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Diskless thin clients (P166): check a deployment profile and render the image and boot-server files from it.
+"""Thin clients (P166): check a deployment profile and render the image files from it (the USB stick, the Windows desktop option).
 
     python3 thinclient.py check  --profile PROFILE.json
     python3 thinclient.py render --profile PROFILE.json --out DIR [--version VERSION]
 
-`render` writes three things into DIR:
+`render` writes these into DIR:
   rootfs/     files copied over the Debian system before it is packed (kiosk, browser policy, printers, network)
-  server/     the boot server's files: boot.ipxe (inside the version folder), dnsmasq and nginx snippets
   build.env   the shell variables build.sh reads (suite, mirrors, packages, compression); values are shell-quoted
+  stick-cmdline.txt   the kernel command line of the stick and the desktop option
 
 Every setting has a default (DEFAULTS) and a checked range (check_profile). Addresses and the Desk address come
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
@@ -96,20 +96,7 @@ DEFAULTS = {
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches its settings file again
     'boot': {
-        'server': '192.0.2.10',
-        'subnet': '192.0.2.0/24',
-        'http_path': '/thinclient',
-        'http_root': '/srv/thinclient/http',
-        'tftp_root': '/srv/thinclient/tftp',
-        'dnsmasq_tftp': True,
-        'interface': '',
-        'allowed_macs': [],         # empty: any machine that asks for a network boot
-        'retry_seconds': 30,
-        'menu_seconds': 3,          # the boot menu's wait before the normal entry (0: no menu)
-        'http_port': 80,
-        'firewall': 'none',         # 'iptables': the boot services open their own ports while they run
-        'tftp_ports': [50000, 50049],   # the ports TFTP transfers answer from (after the request on port 69)
-        'serial_log': False,
+        'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)
     },
 }
 
@@ -136,7 +123,7 @@ TAILNET_RESERVED_PORTS = {41641}
 HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 BLUETOOTH_PACKAGES = ['bluez']
 WIFI_PACKAGES = ['iwd', 'wireless-regdb']
-# The start-up image is built for the network (MODULES=netboot). A stick needs the drivers that make a USB disk
+# The start-up image is built with the small network driver set (MODULES=netboot in its initramfs settings). A stick needs the drivers that make a USB disk
 # and its file systems visible (the first virtual-PC test found the stick as a USB device, never as a disk).
 STICK_MODULES = ['scsi_mod', 'sd_mod', 'usb_storage', 'uas', 'xhci_hcd', 'xhci_pci', 'ehci_hcd', 'ehci_pci',
                  'ohci_hcd', 'ohci_pci', 'uhci_hcd', 'ahci', 'nvme', 'ext4', 'vfat', 'nls_cp437', 'nls_ascii',
@@ -151,14 +138,13 @@ COMPRESSION = {'xz': '-comp xz -Xbcj x86 -b 1M', 'zstd': '-comp zstd -Xcompressi
 LIMITS = {
     'allowed_hosts': (0, 50), 'ntp_servers': (0, 4), 'printers': (0, 8), 'printer_retry_seconds': (15, 3600),
     'time_wait_seconds': (0, 120), 'display_scale': (0.5, 3.0), 'firmware_packages': (0, 16), 'extra_packages': (0, 20),
-    'allowed_macs': (0, 500), 'retry_seconds': (5, 600), 'drop_module_dirs': (0, 20),
+    'drop_module_dirs': (0, 20),
 }
 
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
 PACKAGE = re.compile(r'^[a-z0-9][a-z0-9+.-]{1,62}$')
-MAC = re.compile(r'^([0-9a-f]{2}:){5}[0-9a-f]{2}$')
 SNAPSHOT = re.compile(r'^\d{8}T\d{6}Z$')
 LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
 TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
@@ -166,8 +152,9 @@ LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
 PATH = re.compile(r'^/[A-Za-z0-9._/-]{1,120}$')
 MODULE_DIR = re.compile(r'^kernel/(sound|drivers/[a-z0-9_/-]+|net/[a-z0-9_/-]+)$')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
-RESERVED_PORTS = {22, 53, 67, 68, 69, 443, 4011}
-FIREWALLS = ('none', 'iptables')
+# Network boot was retired on 7 December 2026 (see the decision log): a profile may still carry these old keys, and they are ignored.
+RETIRED_BOOT_KEYS = {'server', 'subnet', 'http_path', 'http_root', 'tftp_root', 'dnsmasq_tftp', 'interface', 'allowed_macs',
+                     'retry_seconds', 'menu_seconds', 'http_port', 'firewall', 'tftp_ports'}
 KEEP_MODULE_DIRS = ('kernel/drivers/net/ethernet', 'kernel/drivers/gpu', 'kernel/drivers/hid', 'kernel/drivers/usb',
                     'kernel/drivers/bluetooth', 'kernel/net/bluetooth', 'kernel/drivers/media/cec',
                     'kernel/drivers/media/rc', 'kernel/drivers/media/mc', 'kernel/drivers/video',
@@ -190,6 +177,8 @@ def merged(profile):
         if key in ('debian', 'boot', 'tailnet', 'settings', 'support'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
+            if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
+                value = {k: v for k, v in value.items() if k not in RETIRED_BOOT_KEYS}
             extra = set(value) - set(DEFAULTS[key])
             if extra:
                 raise ProfileError(f'unknown {key} settings: ' + ', '.join(sorted(extra)))
@@ -366,43 +355,8 @@ def check_profile(profile):
     except tcsettings.SettingsError as exc:
         errors += [line.strip() for line in str(exc).splitlines()[1:]]
 
-    boot = s['boot']
-    if not _host_ok(boot['server']):
-        errors.append('boot.server must be a host name or IPv4 address')
-    try:
-        net = ipaddress.IPv4Network(boot['subnet'], strict=True)
-        if net.prefixlen < 8 or net.prefixlen > 30:
-            errors.append('boot.subnet: a prefix from /8 to /30')
-    except (ValueError, TypeError):
-        errors.append('boot.subnet must be a network such as 192.0.2.0/24')
-    for key in ('http_path', 'http_root', 'tftp_root'):
-        if not isinstance(boot[key], str) or not PATH.match(boot[key]) or '..' in boot[key] or boot[key].endswith('/'):
-            errors.append(f'boot.{key} must be an absolute path without a trailing /')
-    if not isinstance(boot['dnsmasq_tftp'], bool) or not isinstance(boot['serial_log'], bool):
-        errors.append('boot.dnsmasq_tftp and boot.serial_log must be true or false')
-    if boot['interface'] and (not isinstance(boot['interface'], str) or not re.match(r'^[a-z][a-z0-9._-]{0,14}$',
-                                                                                     boot['interface'])):
-        errors.append('boot.interface must be a network interface name, or "" for every interface')
-    if _count(errors, 'allowed_macs', boot['allowed_macs']):
-        for m in boot['allowed_macs']:
-            if not isinstance(m, str) or not MAC.match(m.lower()):
-                errors.append(f'boot.allowed_macs: {m!r} is not a MAC address such as 52:54:00:12:34:56')
-    retry = boot['retry_seconds']
-    if isinstance(retry, bool) or not isinstance(retry, int) or not 5 <= retry <= 600:
-        errors.append('boot.retry_seconds: 5 to 600')
-    menu = boot['menu_seconds']
-    if isinstance(menu, bool) or not isinstance(menu, int) or not 0 <= menu <= 30:
-        errors.append('boot.menu_seconds: 0 to 30')
-    port = boot['http_port']
-    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535 or port in RESERVED_PORTS:
-        errors.append('boot.http_port: 1 to 65535, not ' + ', '.join(str(p) for p in sorted(RESERVED_PORTS)))
-    ports = boot['tftp_ports']
-    if not (isinstance(ports, list) and len(ports) == 2 and all(isinstance(p, int) and not isinstance(p, bool)
-                                                                 for p in ports)
-            and 1024 <= ports[0] <= ports[1] <= 65535 and ports[1] - ports[0] < 1000):
-        errors.append('boot.tftp_ports: [first, last], 1024 to 65535, at most 1000 ports')
-    if boot['firewall'] not in FIREWALLS:
-        errors.append('boot.firewall: one of ' + ', '.join(FIREWALLS))
+    if not isinstance(s['boot']['serial_log'], bool):
+        errors.append('boot.serial_log must be true or false')
 
     if errors:
         raise ProfileError('the thin-client profile has problems:\n  ' + '\n  '.join(errors))
@@ -435,19 +389,12 @@ def fill(template_text, values):
     return out
 
 
-def http_base(s):
-    port = s['boot']['http_port']
-    return f"http://{s['boot']['server']}{'' if port == 80 else ':' + str(port)}{s['boot']['http_path']}"
-
-
-def kernel_args(s, version, messages=False, stick=False):
-    """The kernel command line. messages=True is the "show messages" entry: no quiet, systemd's status lines, and
-    every log line (the kiosk's own errors too) on the screen; it never opens a login."""
-    if stick:   # the USB stick: the system file is on the stick's slot (grub adds live-media), then held in memory
-        args = ['boot=live', 'components', 'toram', 'live-media-path=/live', 'sysrq_always_enabled=0', 'nosplash']
-    else:
-        args = ['boot=live', f"fetch={http_base(s)}/{version}/filesystem.squashfs", 'components',
-                'sysrq_always_enabled=0', 'nosplash']
+def kernel_args(s, version, messages=False, stick=True):
+    """The kernel command line of the stick and the desktop option (grub adds live-media): the system file is on the
+    stick's slot, then held in memory (version and stick stay in the signature for the callers; there is no other way
+    to boot since network boot was retired). messages=True is the "show messages" entry: no quiet, systemd's status lines,
+    and every log line (the kiosk's own errors too) on the screen; it never opens a login."""
+    args = ['boot=live', 'components', 'toram', 'live-media-path=/live', 'sysrq_always_enabled=0', 'nosplash']
     if messages:
         args += ['loglevel=6', 'systemd.show_status=1', 'systemd.journald.forward_to_console=1']
     else:
@@ -466,7 +413,7 @@ def operational(s):
         'keyboard_layout': s['keyboard_layout'], 'display_scale': s['display_scale'],
         'silent_printing': s['silent_printing'], 'printers': copy.deepcopy(s['printers']),
         'default_printer': s['default_printer'], 'printer_retry_seconds': s['printer_retry_seconds'],
-        'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps'], 'boot_server': s['boot']['server'],
+        'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps'], 'boot_server': '',
         'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
         'settings_interval_minutes': s['settings_interval_minutes'],
     }
@@ -482,79 +429,6 @@ def chromium_policy(s):
 
 def printers_conf(s):
     return tcsettings.printers_conf(tcsettings.check(operational(s)))
-
-
-def dnsmasq_conf(s, version_hint='current'):
-    boot = s['boot']
-    net = ipaddress.IPv4Network(boot['subnet'])
-    url = f"{http_base(s)}/boot.ipxe"
-    lines = []
-    if boot['interface']:
-        lines += [f"interface={boot['interface']}", 'bind-interfaces']
-    lines.append(f"dhcp-range={net.network_address},proxy,{net.netmask}")
-    restrict = ''
-    if boot['allowed_macs']:
-        for mac in boot['allowed_macs']:
-            lines.append(f"dhcp-host={mac.lower()},set:thinclient")
-        restrict = 'tag:thinclient,'
-    lines += [
-        'dhcp-userclass=set:ipxe,iPXE',
-        f'pxe-service={restrict}tag:!ipxe,x86PC,"Thin client",undionly.kpxe',
-        f'pxe-service={restrict}tag:!ipxe,X86-64_EFI,"Thin client",ipxe.efi',
-        f'pxe-service={restrict}tag:!ipxe,BC_EFI,"Thin client",ipxe.efi',
-        f'pxe-service={restrict}tag:ipxe,x86PC,"Thin client",{url}',
-        f'pxe-service={restrict}tag:ipxe,X86-64_EFI,"Thin client",{url}',
-        f'pxe-service={restrict}tag:ipxe,BC_EFI,"Thin client",{url}',
-    ]
-    if boot['dnsmasq_tftp']:
-        # Transfers answer from a small known range, so a firewall opens port 69 and that range only.
-        # (dnsmasq's tftp-single-port was tried and made a 1 MB transfer take close to a minute.)
-        first, last = boot['tftp_ports']
-        lines += ['enable-tftp', f"tftp-root={boot['tftp_root']}", 'tftp-no-fail', f'tftp-port-range={first},{last}']
-    else:
-        lines.append(f"# TFTP: another server on this host serves {boot['tftp_root']} (undionly.kpxe, ipxe.efi)")
-    return fill((TEMPLATES / 'dnsmasq-thinclient.conf.template').read_text(encoding='utf-8'),
-                {'settings': '\n'.join(lines)})
-
-
-def nginx_conf(s):
-    return fill((TEMPLATES / 'nginx-thinclient.conf.template').read_text(encoding='utf-8'),
-                {'http_path': s['boot']['http_path'], 'http_root': s['boot']['http_root'],
-                 'subnet': s['boot']['subnet']})
-
-
-def nginx_server_conf(s):
-    """A small nginx of its own for the images, on the boot server's office address and port only."""
-    return fill((TEMPLATES / 'thinclient-http.conf.template').read_text(encoding='utf-8'),
-                {'server': s['boot']['server'], 'port': s['boot']['http_port'],
-                 'location': nginx_conf(s)})
-
-
-def unit(s, name, service):
-    hooks = ''
-    if s['boot']['firewall'] == 'iptables':
-        hooks = (f'ExecStartPre=/etc/thinclient/thinclient-firewall open {service}\n'
-                 f'ExecStopPost=/etc/thinclient/thinclient-firewall close {service}')
-    return fill((TEMPLATES / (name + '.template')).read_text(encoding='utf-8'), {'firewall': hooks})
-
-
-def firewall_script(s):
-    boot = s['boot']
-    iface = f"-i {boot['interface']} " if boot['interface'] else ''
-    return fill((TEMPLATES / 'thinclient-firewall.template').read_text(encoding='utf-8'),
-                {'subnet': boot['subnet'], 'iface': iface, 'http_port': boot['http_port'],
-                 'tftp': '1' if boot['dnsmasq_tftp'] else '0',
-                 'tftp_ports': '{}:{}'.format(*boot['tftp_ports'])})
-
-
-def boot_ipxe(s, version):
-    menu = s['boot']['menu_seconds']
-    choose = (f'choose --default normal --timeout {menu * 1000} target || goto normal\ngoto ${{target}}'
-              if menu else 'goto normal')
-    return fill((TEMPLATES / 'boot.ipxe.template').read_text(encoding='utf-8'),
-                {'version': version, 'base': f"{http_base(s)}/{version}", 'kernel_args': kernel_args(s, version),
-                 'kernel_args_messages': kernel_args(s, version, messages=True), 'choose': choose,
-                 'retry_seconds': s['boot']['retry_seconds']})
 
 
 def packages(s):
@@ -644,17 +518,6 @@ def settings_file(s, serial):
     return tcsettings.check(out)
 
 
-def server_files(s, version):
-    return {
-        f'http/{version}/boot.ipxe': boot_ipxe(s, version),
-        'dnsmasq-thinclient.conf': dnsmasq_conf(s),
-        'nginx-thinclient.conf': nginx_conf(s),
-        'thinclient-dnsmasq.service': unit(s, 'thinclient-dnsmasq.service', 'dnsmasq'),
-        'thinclient-http.conf': nginx_server_conf(s),
-        'thinclient-http.service': unit(s, 'thinclient-http.service', 'http'),
-    } | ({'thinclient-firewall': firewall_script(s)} if s['boot']['firewall'] == 'iptables' else {})
-
-
 def render(s, out, version):
     if not VERSION.match(version):
         raise ProfileError('version: letters, digits, dot, dash or underscore (up to 64)')
@@ -668,10 +531,6 @@ def render(s, out, version):
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
-    for rel, text in server_files(s, version).items():
-        path = out / 'server' / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
 

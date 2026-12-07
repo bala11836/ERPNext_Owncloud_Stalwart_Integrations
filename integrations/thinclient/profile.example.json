@@ -1,5 +1,5 @@
 {
-  "_comment": "Example thin-client profile (P166) with reserved names only. The real profile, with the Desk address, the boot server and the printers' addresses, is private and stays out of this repository.",
+  "_comment": "Example thin-client profile (P166) with reserved names only. The real profile, with the Desk address and the printers' addresses, is private and stays out of this repository.",
   "desk_url": "https://desk.example.com/",
   "allowed_hosts": ["example.com"],
   "language": "en-US",

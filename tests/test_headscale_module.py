@@ -42,6 +42,8 @@ class HeadscaleModuleTest(unittest.TestCase):
 import sys
 import tempfile
 
+import yaml
+
 sys.path.insert(0, str(MODULE))
 import render  # noqa: E402  (integrations/headscale/render.py, imported for real)
 
@@ -115,6 +117,37 @@ class RenderTest(unittest.TestCase):
                 render.render_policy(profile)
         with self.assertRaises(render.ProfileError):
             render.render(dict(PROFILE, oidc=dict(PROFILE["oidc"], client_secret="x")), tempfile.mkdtemp())
+
+    def test_settings_route_only_with_settings_port(self):
+        # P194: the thin clients' settings file on the same name, under /thinclient/settings/ only
+        without = render.render_route(PROFILE)
+        self.assertNotIn("cloud-headscale-thinclient-settings", yaml.safe_load(without)["http"]["routers"])
+        self.assertNotIn("cloud-headscale-thinclient-settings", yaml.safe_load(without)["http"]["services"])
+        self.assertNotIn("__SETTINGS", without)
+        with_settings = render.render_route(dict(PROFILE, settings_port=8086))
+        self.assertIn("Host(`vpn.example.com`) && PathPrefix(`/thinclient/settings/`)", with_settings)
+        self.assertIn("url: http://192.0.2.20:8086", with_settings)
+        self.assertIn("url: http://192.0.2.20:8085", with_settings)
+        self.assertNotIn("__SETTINGS", with_settings)
+        routers = yaml.safe_load(with_settings)["http"]["routers"]
+        self.assertGreater(routers["cloud-headscale-thinclient-settings"]["priority"], len(routers["cloud-headscale-https"]["rule"]))
+        self.assertGreater(routers["cloud-headscale-acme-validation"]["priority"], routers["cloud-headscale-thinclient-settings"]["priority"])
+        for bad in (8085, 80, 70000):
+            with self.assertRaises(render.ProfileError):
+                render.render_route(dict(PROFILE, settings_port=bad))
+
+    def test_settings_server_serves_only_the_signed_file(self):
+        compose = yaml.safe_load((MODULE / "settings.compose.yml").read_text(encoding="utf-8"))["services"]["settings"]
+        self.assertRegex(compose["image"], r"^nginx@sha256:[0-9a-f]{64}$")
+        self.assertTrue(compose["read_only"])
+        self.assertEqual(len(compose["ports"]), 1)
+        self.assertTrue(compose["ports"][0].startswith("${SETTINGS_BIND:?"))
+        self.assertTrue(all(v.endswith(":ro") for v in compose["volumes"]))
+        conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
+        self.assertIn(r"^/thinclient/settings/(settings\.json|settings\.json\.sig)$", conf)
+        self.assertIn("autoindex off;", conf)
+        self.assertRegex(conf, r"location / \{\s*return 404;")
+        self.assertIn("limit_except GET HEAD { deny all; }", conf)
 
     def test_render_writes_three_files(self):
         out = Path(tempfile.mkdtemp())

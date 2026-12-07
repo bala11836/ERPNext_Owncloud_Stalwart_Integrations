@@ -12,6 +12,8 @@ Profile keys (JSON; no secret belongs in it):
   bind            the host address Headscale listens on (the host's private-network address; required for the route)
   port            the host port (default 8085)
   cert_resolver   the proxy's certificate resolver for the route (default letsencrypt)
+  settings_port   optional: the host port of the thin clients' settings file server (settings.compose.yml,
+                  usually 8086); with it the route also sends /thinclient/settings/ there (P194)
   admins          Headscale user names of the administrators (sign-in accounts), added to group:admins
   oidc            optional: {"issuer": ..., "client_id": ..., "allowed_groups": [...]}. The client secret is never in
                   the profile: it is a root-only file in the data volume, /var/lib/headscale/oidc-client-secret.
@@ -114,6 +116,31 @@ def render_policy(profile, policy=None):
     return text.replace(anchor, '"group:admins": ' + json.dumps(['admin@'] + list(admins)))
 
 
+SETTINGS_BLOCKS = ('SETTINGS_ROUTER', 'SETTINGS_SERVICE')
+
+
+def _settings_blocks(text, keep):
+    """The thin clients' settings route (P194): kept, without its marker lines, when the profile names settings_port;
+    otherwise left out whole, so a server without the settings file gets exactly the Headscale route."""
+    for name in SETTINGS_BLOCKS:
+        begin, end = '# __%s_BEGIN__' % name, '# __%s_END__' % name
+        if text.count(begin) != 1 or text.count(end) != 1:
+            raise ProfileError('the route has no %s markers' % name.lower())
+        lines, out, inside = text.split('\n'), [], False
+        for line in lines:
+            if line.strip() == begin:
+                inside = True
+                continue
+            if line.strip() == end:
+                inside = False
+                continue
+            if inside and not keep:
+                continue
+            out.append(line)
+        text = '\n'.join(out)
+    return text
+
+
 def render_route(profile, route=None):
     host = _https(profile.get('server_url'))
     bind = str(ipaddress.ip_address(profile.get('bind') or ''))
@@ -121,8 +148,16 @@ def render_route(profile, route=None):
     if not 1024 <= port <= 65535:
         raise ProfileError('port must be 1024 to 65535')
     text = route or ROUTE.read_text(encoding='utf-8')
+    settings_port = profile.get('settings_port')
+    if settings_port is not None:
+        settings_port = int(settings_port)
+        if not 1024 <= settings_port <= 65535 or settings_port == port:
+            raise ProfileError('settings_port must be 1024 to 65535 and differ from port')
+    text = _settings_blocks(text, keep=settings_port is not None)
     text = text.replace('Host(`vpn.example.com`)', 'Host(`%s`)' % host)
     text = text.replace('url: http://192.0.2.10:8085', 'url: http://%s:%d' % (bind, port))
+    if settings_port is not None:
+        text = text.replace('url: http://192.0.2.10:8086', 'url: http://%s:%d' % (bind, settings_port))
     return text.replace('certResolver: letsencrypt', 'certResolver: ' + profile.get('cert_resolver', 'letsencrypt'))
 
 

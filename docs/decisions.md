@@ -4,6 +4,23 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### An Admin board (a gear) as the administrator's first page, read only (P196)
+
+- **Decision (owner, 7 December 2026: "go for both", and "all" of the Devices actions kept on the Devices page):** an
+  Admin application, with a gear, in the Desk menu for administrators of the alert inbox. It shows open alerts by
+  severity, the newest open alerts, which sources report to the inbox and whether each is all passing, the private
+  network's device totals, and the admin tool links. It is read only.
+- **Why:** an administrator should not go from place to place to see whether anything needs doing. The alert inbox
+  already collects the checks, so the board builds on it and measures nothing itself: a backup job, the drift check or
+  a monitoring check appears once it reports there. Changes stay on the page that owns them, with the strong sign-in
+  that page already applies (Devices, an HR approval's presence rule).
+- **Where:** `erpnext_drive_integrations/admin_board/`, `www/admin-board.{py,html}`, `public/app-logos/admin.svg`, the
+  entry in `www/place_holder.py`; guide `docs/guides/admin-board.md`; test `tests/test_admin_board.py`.
+- **Not decided:** rows for backups and the drift report that do not yet report to the inbox (each is wired to the
+  inbox first); a board for people without the admin role.
+- **Not checked:** advisories (no new dependency, no new software); the page on a real site with a real alert inbox
+  and a real control server (checked here on a fake site only).
+
 ### Production thin clients fetch their signed settings from the private network's server (P194)
 
 - **Decision (owner, 7 December 2026: "go with your recommendations"):** the production settings-signing key is made

@@ -19,7 +19,8 @@ README = (MODULE / 'README.md').read_text(encoding='utf-8')
 # loopback, and the public projects the build downloads from.
 RESERVED_SUFFIXES = ('example.com', 'example.org', 'example.net', '.example', '.test', '.invalid', '.localhost')
 PUBLIC_HOSTS = {'snapshot.debian.org', 'pkgs.tailscale.com', 'deb.debian.org', 'www.debian.org', 'github.com', 'ipxe.org',
-                'chromium.googlesource.com', 'example.com'}
+                'chromium.googlesource.com', 'example.com',
+                'www.w3.org'}   # the SVG namespace in the built-in logo
 DOC_NETS = [ipaddress.IPv4Network(n) for n in ('192.0.2.0/24', '198.51.100.0/24', '203.0.113.0/24', '127.0.0.0/8',
                                                 '0.0.0.0/32', '255.255.255.0/24', '1.1.1.1/32')]
 IPV4 = re.compile(r'(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![\d.])')
@@ -190,7 +191,9 @@ class RenderedFiles(unittest.TestCase):
         for firmware in ('firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
                          'firmware-misc-nonfree', 'bluez-firmware', 'firmware-intel-graphics', 'firmware-amd-graphics'):
             self.assertIn(firmware, env, 'Bluetooth firmware for every common chip (owner, 2 December 2026)')
-        self.assertIn('TC_DROP_WIFI_FIRMWARE=yes', env)
+        self.assertIn('TC_DROP_WIFI_FIRMWARE=no', env)   # Wi-Fi is on by default (7 December 2026)
+        _, folder = render({'wifi': False})
+        self.assertIn('TC_DROP_WIFI_FIRMWARE=yes', (folder / 'build.env').read_text(encoding='utf-8'))
         _, folder = render({'bluetooth': False})
         self.assertNotRegex((folder / 'build.env').read_text(encoding='utf-8'), r'TC_PACKAGES=\S*(=|,)bluez(,|\n)')
 

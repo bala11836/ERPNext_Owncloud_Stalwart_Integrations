@@ -214,6 +214,28 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
 6. **When it goes wrong:** a file with a bad signature, a value out of range or an older serial is refused and the
    thin client keeps its last good copy (journal: "the last good copy stays"). A thin client with no copy and no file
    shows "This computer is waiting for its settings". Never put a network key, a password or a token in the profile.
+7. **The start screen's logo** (owner, 7 December 2026: "build it with an option to add logo later as we supply other
+   parameters"). Every start shows the logo coming together from small square tiles, then the Desk. The logo is not in
+   the image, so changing it needs no new image:
+   - put the logo file (`.svg` or `.png`, at most 2 MB) beside the private profile and set
+     `start_screen.logo_file` to its name; `start_screen.grid` (tiles per side, 4 to 24, default 12) and
+     `start_screen.seconds` (1 to 10, default 4) set the look;
+   - sign as in step 3: `sign_settings.py` writes `logo.svg` or `logo.png` next to `settings.json` (the logo first) and
+     signs its SHA-256 into the file; copy all three files to the address, the logo first;
+   - **check:** restart one thin client: the new logo comes together, then the Desk. The journal says `new logo kept`;
+     `the fetched logo does not match the signed settings; refused` means the logo file and the signed file do not
+     belong together (copy both again);
+   - without a logo set, a thin client shows our built-in Unformat logo; a client's logo stays in the private profile
+     and on the settings server, never in a repository;
+   - **images built before 7 December 2026** refuse a settings file that names a logo (they do not know the setting)
+     and keep their last good copy. Set a logo only once every thin client runs an image from this change; a file
+     without a logo, grid or time still reaches the older ones.
+8. **Sign-out** ends on the company website (the ERP's landing page). A thin client does not open it: a page it may
+   not open sends the browser back to the Desk, which shows the sign-in page. The website does not need to be in
+   `allowed_hosts`.
+9. **A PC without a cable:** every image has Wi-Fi (on by default since 7 December 2026). With no network after
+   20 seconds it shows "Connect to Wi-Fi"; the password is kept in memory only. Without settings or network the start
+   page says what it waits for; it is never blank.
 
 ### Support with the person's consent (P194)
 

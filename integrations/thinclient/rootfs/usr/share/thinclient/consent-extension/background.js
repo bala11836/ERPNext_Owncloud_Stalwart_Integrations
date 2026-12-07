@@ -20,3 +20,18 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 });
 
 connect();
+
+// A page the thin client may not open (owner, 7 December 2026): the website a sign-out ends on, or an outside link.
+// Instead of "This page is blocked", the tab goes back to the Desk, which shows the sign-in page when nobody is signed
+// in. desk.json comes from the signed settings (thinclient-settings). Once per tab every few seconds, so a Desk that
+// is itself refused never makes a loop.
+let desk = '';
+fetch(chrome.runtime.getURL('desk.json')).then((r) => r.json()).then((d) => { desk = (d && d.desk) || ''; }).catch(() => {});
+const lastBack = new Map();
+chrome.webNavigation.onErrorOccurred.addListener((e) => {
+  if (e.frameId !== 0 || !desk || e.error !== 'net::ERR_BLOCKED_BY_ADMINISTRATOR') return;
+  const now = Date.now();
+  if (now - (lastBack.get(e.tabId) || 0) < 5000) return;
+  lastBack.set(e.tabId, now);
+  chrome.tabs.update(e.tabId, {url: desk});
+});

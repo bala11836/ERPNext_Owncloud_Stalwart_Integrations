@@ -27,6 +27,9 @@ from urllib.parse import urlsplit
 HERE = Path(__file__).resolve().parent
 TEMPLATES = HERE / 'templates'
 STATIC = HERE / 'rootfs'
+# The logo the start page shows when the signed settings name none: ours (a client's logo is never in the image; it
+# comes with the settings, see tcsettings start_screen).
+DEFAULT_LOGO = HERE.parent.parent / 'branding' / 'unformat' / 'logo.svg'
 # The runtime settings rules live inside the image (P194: a signed settings file); the build uses the same module.
 sys.path.insert(0, str(STATIC / 'usr/local/lib/thinclient'))
 sys.dont_write_bytecode = True   # never a cache file inside the image's own folder
@@ -48,7 +51,9 @@ DEFAULTS = {
     'update_max_kbps': 512,         # how fast the stick fetches an update (0: no limit), so a branch line is not taken
     'update_keyring_b64': '',       # the public key(s), base64 of a gpg keyring, that sign latest.json
     'stick': False,                 # the image starts from a USB stick (P166): disk drivers in the start-up image
-    'wifi': False,                  # the USB stick (P166): Wi-Fi drivers, firmware and the start-up password page
+    # Wi-Fi drivers, firmware and the start-up password page. On by default (owner, 7 December 2026): a PC without a
+    # cable showed a blank screen on a stick built without it.
+    'wifi': True,
     'printers': [],
     'default_printer': '',          # empty: the first printer
     'printer_retry_seconds': 60,
@@ -95,6 +100,14 @@ DEFAULTS = {
         'max_session_minutes': 60,       # a support session ends by itself after this
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches its settings file again
+    # The first screen (owner, 7 December 2026). logo_file: the logo to publish with the signed settings (a path on the
+    # signing computer, relative to the profile; an .svg or .png up to 2 MB); '' = the built-in logo. sign_settings.py
+    # copies it next to settings.json and signs its SHA-256 into the file, so a new logo needs no new image.
+    'start_screen': {
+        'logo_file': '',
+        'grid': 12,                  # tiles per side, 4 to 24
+        'seconds': 4,                # how long the logo takes to come together, 1 to 10
+    },
     'boot': {
         'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)
     },
@@ -174,7 +187,7 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot', 'tailnet', 'settings', 'support'):
+        if key in ('debian', 'boot', 'tailnet', 'settings', 'support', 'start_screen'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             if key == 'boot':   # network boot is retired: its old keys are ignored, not an error
@@ -416,6 +429,8 @@ def operational(s):
         'update_url': s['update_url'], 'update_max_kbps': s['update_max_kbps'], 'boot_server': '',
         'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
         'settings_interval_minutes': s['settings_interval_minutes'],
+        'start_screen': {'logo': '', 'logo_sha256': '', 'grid': s['start_screen']['grid'],
+                         'seconds': s['start_screen']['seconds']},
     }
 
 
@@ -515,7 +530,12 @@ def settings_file(s, serial):
     """The operational settings as the signed file carries them (for sign_settings.py)."""
     out = tcsettings.check(operational(s))
     out['serial'] = serial
-    return tcsettings.check(out)
+    out = tcsettings.check(out)
+    # Images built before the start screen refuse a file with keys they do not know: leave the group out while it
+    # holds only defaults, so a file without a logo still reaches them (sign_settings.py adds it with a logo).
+    if out['start_screen'] == tcsettings.DEFAULTS['start_screen']:
+        del out['start_screen']
+    return out
 
 
 def render(s, out, version):
@@ -531,6 +551,9 @@ def render(s, out, version):
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
+    logo = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/') / 'default-logo.svg'
+    logo.parent.mkdir(parents=True, exist_ok=True)
+    logo.write_bytes(DEFAULT_LOGO.read_bytes())
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
 

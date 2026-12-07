@@ -34,8 +34,13 @@ def load(folder):
 
 
 class WifiSettings(unittest.TestCase):
-    def test_off_by_default_and_the_image_stays_as_before(self):
-        s = profile()
+    def test_on_by_default(self):
+        """A stick built without Wi-Fi showed a blank screen on a PC without a cable (owner, 7 December 2026)."""
+        self.assertTrue(profile()['wifi'])
+        self.assertIn('iwd', tc.packages(profile()))
+
+    def test_off_when_asked_and_the_image_stays_as_before(self):
+        s = profile(wifi=False)
         self.assertFalse(s['wifi'])
         self.assertNotIn('iwd', tc.packages(s))
         self.assertIn('kernel/drivers/net/wireless', s['drop_module_dirs'])

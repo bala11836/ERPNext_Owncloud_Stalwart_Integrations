@@ -16,8 +16,16 @@ discussion that led to a decision is not repeated here.
   - In another PC (the vault does not open) the stick makes a new vault for that PC and joins without a key; the kiosk
     shows the code, and `integrations/headscale/approve-thinclient.sh CODE` registers it as `tag:thinclient`.
   - Thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30 by default, 1 to 365): Headscale gives a node
-    joined with a key no expiry, so an hourly job on the control server sets one. The node then waits for an approval.
-  - **Open:** a PC without a TPM 2.0 does not join and keeps nothing. Proposed: the same approval, state in memory only.
+    joined with a key no expiry, so an hourly job on the control server sets one. **Once the 30 days pass, the stick goes
+    to the administrator's approval (the code on screen, one command), with no new key on the stick: the same path as
+    a moved stick** (owner, 7 December 2026).
+  - **A PC without a TPM 2.0 binds the vault to its hardware fingerprint** (owner, 7 December 2026: some office PCs
+    have no TPM, and an approval at every start is not acceptable): SHA-256 over the labelled, normalised DMI product
+    UUID, board serial, CPU identifier, first internal disk serial and first wired card's permanent address, in that
+    order; **RAM is excluded** (an upgrade would lock the PC out); placeholder values are left out; the LUKS2 key is
+    derived with HKDF-SHA256 from it and a random salt on the stick. A TPM when present, otherwise the fingerprint.
+    Fewer than two strong IDs: the PC still binds and is flagged `-weak` for the administrator. A change (another PC,
+    a repaired board or disk) takes the same approval path.
 - **Replaces:** "a stick's node keeps its state on the stick's data partition" (the entry below), for sticks built
   from this change on.
 - **Why:** a stick that keeps a working node identity in plain form gives anyone who takes it, or copies it, a place

@@ -20,9 +20,14 @@ A stick moved to another PC (its TPM cannot open the vault) gets a new, empty va
 state is useless there anyway. It then asks to join without a key; the kiosk shows "This stick needs an
 administrator's approval" and a code, and an administrator approves it with one command on the control server
 (integrations/headscale/approve-thinclient.sh CODE; owner, 7 December 2026). A node whose expiry came takes the same
-path. The first join of a new stick still uses its single-use key. Without a TPM 2.0 the node does not join (pending
-the owner's decision) and nothing is kept on the stick.
+path. the first join of a new stick still uses its single-use key. A PC without a TPM 2.0 binds the vault to its hardware
+fingerprint instead (owner, 7 December 2026): SHA-256 over its labelled, stable IDs (DMI product UUID, board serial,
+CPU identifier, the serial of its first internal disk, the permanent address of its first wired card; never RAM),
+weak placeholder values left out, and a key derived from it with HKDF and a random salt kept on the data partition.
+A PC with fewer than two strong IDs still binds, flagged "-weak" in its node name.
 """
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -76,7 +81,7 @@ def mounted(folder):
 
 
 def vault_status():
-    """open, no-tpm, locked or none (a stick made before the vault, or no stick), as `prepare` left it."""
+    """open, locked or none (a stick made before the vault, or no stick), as `prepare` left it."""
     try:
         with open(os.path.join(RUN, 'vault-status'), encoding='utf-8') as handle:
             return handle.read().strip() or 'none'
@@ -105,49 +110,237 @@ def run(args, **kw):
     return subprocess.run(args, capture_output=True, **kw)
 
 
+# ---- binding the vault to the PC: its TPM 2.0, or without one its hardware fingerprint (owner, 7 December 2026) ----
+SYSROOT = os.environ.get('THINCLIENT_SYSROOT', '')   # tests point this at a fake /sys and /proc
+SALT_NAME = 'vault-salt'          # on the data partition: random, not secret; the key needs the PC's own IDs too
+HKDF_INFO = b'thinclient-vault-v1'
+FINGERPRINT_ORDER = ('product_uuid', 'board_serial', 'cpu', 'disk_serial', 'nic_mac')   # fixed; RAM is never used
+WEAK_TEXTS = {'to be filled by o.e.m.', 'default string', 'not specified', 'not applicable', 'none', 'n/a',
+              'system serial number', 'system product name', 'base board serial number', '0123456789', 'unknown',
+              'chassis serial number', 'oem', 'o.e.m.', 'invalid'}
+PLACEHOLDER_UUID = re.compile(r'^03000200-0400-0500-0006-000700080009$')
+
+
+def sysfile(path):
+    try:
+        with open(SYSROOT + path, encoding='utf-8', errors='replace') as handle:
+            return handle.read()
+    except OSError:
+        return ''
+
+
+def normalise(value):
+    return ' '.join(str(value or '').split()).lower()
+
+
+def weak(value):
+    """An ID a maker left empty or as a placeholder cannot tell one PC from another."""
+    v = normalise(value)
+    bare = re.sub(r'[^0-9a-z]', '', v)
+    return (not bare or set(bare) <= {'0'} or set(bare) <= {'f'} or v in WEAK_TEXTS or bool(PLACEHOLDER_UUID.match(v))
+            or len(bare) < 4)
+
+
+def cpu_id():
+    info = {}
+    for line in sysfile('/proc/cpuinfo').splitlines():
+        if not line.strip():
+            break   # the first processor is enough
+        key, _, value = line.partition(':')
+        info[key.strip()] = value.strip()
+    parts = [info.get(k, '') for k in ('vendor_id', 'cpu family', 'model', 'stepping')]
+    return '/'.join(parts) if all(parts) else ''
+
+
+def stick_disk():
+    """The disk the stick is (its vault partition's parent), so it is never taken as the PC's own disk."""
+    try:
+        part = os.path.basename(os.path.realpath(VAULT_PART))
+        parent = os.path.realpath(f'{SYSROOT}/sys/class/block/{part}/..')
+        return os.path.basename(parent)
+    except OSError:
+        return ''
+
+
+def disk_serial():
+    skip = stick_disk()
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/block'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == skip or name.startswith(('loop', 'ram', 'zram', 'dm-', 'sr', 'md', 'fd')):
+            continue
+        if normalise(sysfile(f'/sys/block/{name}/removable')) != '0':
+            continue
+        if not os.path.exists(f'{SYSROOT}/sys/block/{name}/device'):
+            continue
+        serial = sysfile(f'/sys/block/{name}/device/serial') or sysfile(f'/sys/block/{name}/serial')
+        if not serial and not SYSROOT:
+            done = run(['udevadm', 'info', '--query=property', '--name=/dev/' + name])
+            for line in done.stdout.decode(errors='replace').splitlines():
+                if line.startswith('ID_SERIAL_SHORT='):
+                    serial = line.split('=', 1)[1]
+        if serial.strip():
+            return serial
+    return ''
+
+
+def nic_mac():
+    """The permanent address of the first wired card that sits on the PC's own bus (never a USB adapter)."""
+    try:
+        names = sorted(os.listdir(SYSROOT + '/sys/class/net'))
+    except OSError:
+        return ''
+    for name in names:
+        if name == 'lo' or name.startswith(('wl', 'tailscale', 'docker', 'veth', 'br')):
+            continue
+        device = os.path.realpath(f'{SYSROOT}/sys/class/net/{name}/device')
+        if '/pci' not in device or '/usb' in device:
+            continue
+        mac = ''
+        if not SYSROOT:
+            done = run(['ethtool', '-P', name])
+            m = re.search(r'([0-9a-f]{2}(:[0-9a-f]{2}){5})', done.stdout.decode(errors='replace').lower())
+            mac = m.group(1) if m else ''
+        if not mac or weak(mac):
+            mac = sysfile(f'/sys/class/net/{name}/address')
+        if mac.strip():
+            return mac
+    return ''
+
+
+def fingerprint():
+    """The PC's stable IDs, labelled and in a fixed order; weak ones are left out. Returns (digest, strong labels)."""
+    values = {'product_uuid': sysfile('/sys/class/dmi/id/product_uuid'),
+              'board_serial': sysfile('/sys/class/dmi/id/board_serial'),
+              'cpu': cpu_id(), 'disk_serial': disk_serial(), 'nic_mac': nic_mac()}
+    strong = [(k, normalise(values[k])) for k in FINGERPRINT_ORDER if not weak(values[k])]
+    text = ''.join(f'{k}={v}\n' for k, v in strong)
+    return hashlib.sha256(text.encode()).digest(), [k for k, _ in strong]
+
+
+def hkdf(ikm, salt, info, length=32):
+    """HKDF-SHA256 (RFC 5869)."""
+    prk = hmac.new(salt, ikm, hashlib.sha256).digest()
+    out, block, counter = b'', b'', 1
+    while len(out) < length:
+        block = hmac.new(prk, block + info + bytes([counter]), hashlib.sha256).digest()
+        out += block
+        counter += 1
+    return out[:length]
+
+
+def fingerprint_key(salt):
+    digest, strong = fingerprint()
+    return hkdf(digest, salt, HKDF_INFO), strong
+
+
+def salt_file():
+    return os.path.join(DATA, SALT_NAME)
+
+
+def write_secret(material):
+    keyfile = os.path.join(RUN, '.vault-key')
+    fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, material)
+    finally:
+        os.close(fd)
+    return keyfile
+
+
+def make_vault(mapper):
+    """A new vault for this PC: sealed to its TPM 2.0, or bound to its hardware fingerprint without one."""
+    tpm = os.path.exists(TPM_DEVICE)
+    if tpm:
+        log('making the stick vault for this PC and sealing it to its TPM')
+        keyfile = write_secret(os.urandom(48))
+        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
+                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, VAULT_PART],
+                 [CRYPTENROLL, '--unlock-key-file=' + keyfile, '--tpm2-device=auto', '--tpm2-pcrs=' + TPM_PCRS,
+                  '--wipe-slot=password', VAULT_PART],
+                 [CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME]]
+    else:
+        if not data_mounted():
+            log('no TPM 2.0 and no data partition for the salt: the vault cannot be bound to this PC')
+            return 'locked'
+        salt = os.urandom(32)
+        key, strong = fingerprint_key(salt)
+        log('no TPM 2.0: binding the stick vault to this PC\'s hardware fingerprint (' + ', '.join(strong) + ')')
+        with open(salt_file() + '.new', 'wb') as handle:
+            handle.write(salt)
+        keyfile = write_secret(key)
+        steps = [[CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
+                  '--pbkdf-force-iterations', '1000', '--key-file', keyfile, VAULT_PART],
+                 [CRYPTSETUP, 'open', '--key-file', keyfile, VAULT_PART, VAULT_NAME]]
+    steps.append(['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
+    try:
+        for step in steps:
+            done = run(step)
+            if done.returncode:
+                log('making the vault failed at ' + os.path.basename(step[0]) + ': '
+                    + done.stderr.decode(errors='replace')[-200:].replace('\n', ' '))
+                run([CRYPTSETUP, 'close', VAULT_NAME])
+                return 'locked'
+    finally:
+        forget(keyfile)
+    if not tpm:
+        os.replace(salt_file() + '.new', salt_file())
+    return 'made'
+
+
+def unlock(mapper):
+    """Open the vault with this PC's TPM, or else with its hardware fingerprint. True when it opened."""
+    if os.path.exists(mapper):
+        return True
+    if os.path.exists(TPM_DEVICE) and run([CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME]).returncode == 0:
+        return True
+    try:
+        with open(salt_file(), 'rb') as handle:
+            salt = handle.read()
+    except OSError:
+        return False
+    key, _ = fingerprint_key(salt)
+    keyfile = write_secret(key)
+    try:
+        return run([CRYPTSETUP, 'open', '--key-file', keyfile, VAULT_PART, VAULT_NAME]).returncode == 0
+    finally:
+        forget(keyfile)
+
+
+def weak_pc():
+    """Fewer than two strong IDs: the binding still works, but the PC is flagged for the administrator."""
+    if os.path.exists(TPM_DEVICE):
+        return False
+    return len(fingerprint()[1]) < 2
+
+
 def open_vault():
-    """Open the stick's vault with this PC's TPM, making it at the first start. Returns the status it sets."""
+    """Open the stick's vault for this PC, making it at the first start; another PC gets a new one and then waits for
+    an administrator's approval. Returns the status it sets: open, locked or none."""
     if not os.path.exists(VAULT_PART):
         return 'none'
-    if not os.path.exists(TPM_DEVICE):
-        log('no TPM 2.0 in this PC: the node state is not kept and the node does not join')
-        return 'no-tpm'
     mapper = '/dev/mapper/' + VAULT_NAME
     if run([CRYPTSETUP, 'isLuks', VAULT_PART]).returncode != 0:
-        log('first start on this PC: making the stick vault and sealing it to the TPM')
-        secret = os.urandom(48)
-        keyfile = os.path.join(RUN, '.vault-key')
-        fd = os.open(keyfile, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if make_vault(mapper) != 'made':
+            return 'locked'
+    elif not unlock(mapper):
+        log('the stick vault does not open in this PC (another PC, a changed Secure Boot state, or repaired hardware): '
+            'a new vault is made for this PC, and joining waits for an administrator\'s approval')
+        run(['wipefs', '-a', VAULT_PART])
         try:
-            os.write(fd, secret)
-        finally:
-            os.close(fd)
-        try:
-            steps = ([CRYPTSETUP, 'luksFormat', '--batch-mode', '--type', 'luks2', '--pbkdf', 'pbkdf2',
-                      '--pbkdf-force-iterations', '1000', '--key-file', keyfile, VAULT_PART],
-                     [CRYPTENROLL, '--unlock-key-file=' + keyfile, '--tpm2-device=auto', '--tpm2-pcrs=' + TPM_PCRS,
-                      '--wipe-slot=password', VAULT_PART],
-                     [CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME],
-                     ['mke2fs', '-q', '-t', 'ext4', '-L', 'TC_VAULTFS', mapper])
-            for step in steps:
-                done = run(step)
-                if done.returncode:
-                    log('making the vault failed at ' + os.path.basename(step[0]) + ': '
-                        + done.stderr.decode(errors='replace')[-200:].replace('\n', ' '))
-                    run([CRYPTSETUP, 'close', VAULT_NAME])
-                    return 'locked'
-        finally:
-            forget(keyfile)
-    elif not os.path.exists(mapper):
-        if run([CRYPTSETUP, 'open', '--token-only', VAULT_PART, VAULT_NAME]).returncode:
-            log('the stick vault does not open with this PC\'s TPM (another PC, or its Secure Boot state changed): '
-                'a new vault is made for this PC, and joining waits for an administrator\'s approval')
-            run(['wipefs', '-a', VAULT_PART])
-            return open_vault()
+            os.remove(salt_file())
+        except OSError:
+            pass
+        return open_vault()
     os.makedirs(VAULT, mode=0o700, exist_ok=True)
     if not mounted(VAULT) and run(['mount', '-o', 'rw,nosuid,nodev,noexec', mapper, VAULT]).returncode:
         log('the stick vault opened but could not be mounted')
         return 'locked'
+    if weak_pc():
+        log('WEAK PC: fewer than two of its hardware IDs tell it apart; the administrator sees "-weak" in its name')
+        open(os.path.join(RUN, 'weak-pc'), 'w').close()
     return 'open'
 
 
@@ -160,10 +353,14 @@ def hostname(prefix):
             with open(f'/sys/class/net/{name}/address', encoding='utf-8') as handle:
                 mac = handle.read().strip().replace(':', '')
             if re.fullmatch(r'[0-9a-f]{12}', mac) and mac != '000000000000':
-                return f'{prefix}-{mac[-6:]}'
+                return f'{prefix}-{mac[-6:]}' + weak_suffix()
     except OSError:
         pass
-    return prefix
+    return prefix + weak_suffix()
+
+
+def weak_suffix():
+    return '-weak' if os.path.exists(os.path.join(RUN, 'weak-pc')) else ''
 
 
 def firewall(port):
@@ -338,8 +535,8 @@ def cmd_up():
         return 0
     firewall(c.get('vnc_port', 5900))
     status = vault_status()
-    if status in ('no-tpm', 'locked'):
-        log('not joined: the stick vault is ' + status + ' (see the SOP: no TPM, or a stick moved or stolen)')
+    if status == 'locked':
+        log('not joined: the stick vault could not be made or opened (see the SOP)')
         return 0
     base = [TAILSCALE, '--socket', SOCKET, 'up', f'--login-server={server}', f"--hostname={hostname(c.get('hostname_prefix') or 'thinclient')}",
             '--accept-dns=false', '--accept-routes=false', '--timeout=90s']

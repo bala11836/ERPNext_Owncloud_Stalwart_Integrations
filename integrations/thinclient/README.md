@@ -189,9 +189,12 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   made it with. Only that PC opens it: a stolen stick, or a copy of it, gives no node. In another PC the stick makes a
   new vault for that PC and asks to join without a key: the kiosk shows "This stick needs an administrator's
   approval" and a code (a local page, `127.0.0.1:8767`), and an administrator approves it with
-  `integrations/headscale/approve-thinclient.sh CODE`. A node whose expiry came (30 days by default, set on the
-  control server) takes the same path. Without a TPM 2.0 the node does not join and nothing is kept (the owner's
-  decision is open). A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
+  `integrations/headscale/approve-thinclient.sh CODE`. Once the 30 days pass (set on the control server), the stick goes to the
+  same approval: the code on screen, one command, no new key on the stick. **A PC without a TPM 2.0** binds the vault to
+  its hardware fingerprint instead: SHA-256 over its labelled, stable IDs in a fixed order (DMI product UUID, board
+  serial, CPU identifier, the first internal disk's serial, the first wired card's permanent address; never RAM),
+  placeholder values left out, and a key derived with HKDF-SHA256 from it and a random salt kept on the data partition
+  (`vault-salt`, not secret). A PC with fewer than two strong IDs still binds and is flagged `-weak` in its node name. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
   retired or lost (the admin desk, P196, or by hand). Without a data partition (network boot) the state is in memory
   and the PC does not join without a key: key delivery for network boot is not built yet.

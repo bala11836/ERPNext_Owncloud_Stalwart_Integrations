@@ -90,12 +90,20 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
    delete the stick's old node (`headscale nodes list`, the same name with the older "last seen";
    `headscale nodes delete -i <old id>`) and record the move with the device record. No new key is written to the
    stick. A code nobody expected (a stick nobody moved) is not approved: treat it as a lost stick.
-9. **A node whose time ran out:** thin-client nodes expire `HEADSCALE_THINCLIENT_EXPIRY_DAYS` after they join
-   (default 30, 1 to 365; the hourly job `expire_thinclients.py`, see the Headscale README). The PC then shows the same
-   approval page and code as in step 8; approve it the same way. The node keeps its name; no old node to delete.
-10. **A PC without a TPM 2.0:** the stick does not join the private network and keeps nothing; it still works as a
-    kiosk (the Desk over the office network). **Open, the owner's decision:** the proposal is the same approval page,
-    with the node's state kept in memory only, so such a PC needs an approval at every start.
+9. **Once the 30 days pass** (owner, 7 December 2026): the stick goes to the administrator's approval: the code on
+   screen, one command, **no new key on the stick**. It is the same path as a moved stick (step 8). The days are
+   `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (default 30, 1 to 365), set by the hourly job `expire_thinclients.py` (see the
+   Headscale README). The node keeps its name; there is no old node to delete.
+10. **A PC without a TPM 2.0** (owner, 7 December 2026): the vault is bound to the PC's hardware fingerprint instead:
+    its DMI product UUID, board serial, CPU identifier, the serial of its first internal disk and the permanent address
+    of its first wired card (never its memory, so adding RAM changes nothing). Placeholder values a maker left
+    ("To be filled by O.E.M.", "Default string", all zeros) are left out. It joins and restarts like a PC with a TPM.
+11. **A weak PC:** when fewer than two of those IDs are real, the PC still binds but its node name ends in `-weak`
+    (`headscale nodes list`). Check at set-up whether the maker left the IDs empty; record it with the device record.
+    Such a PC is easier to imitate: give it the same care as a lost stick when anything about it looks wrong.
+12. **A repair that changes the board, the disk or the wired card** (or a firmware update that changes the Secure Boot
+    state on a PC with a TPM): the vault no longer opens, so the PC shows the approval page and code as in step 8.
+    Approve it once the repair is confirmed; the stick binds to the repaired PC.
 
 ### Roll back
 

@@ -231,19 +231,43 @@ class Vault(unittest.TestCase):
         self.assertTrue(any('luksFormat' in c for c in seq))
         self.assertTrue(any('--tpm2-pcrs=7' in c for c in seq))
 
-    def test_no_tpm_keeps_nothing_and_does_not_join(self):
+    def test_no_tpm_binds_the_vault_to_the_hardware_fingerprint(self):
+        # owner, 7 December 2026: PCs without a TPM 2.0 bind to their hardware, not "approve at every start"
         self.tpm.unlink()
         calls, run = self.fake(is_luks=False)
-        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run):
-            self.assertEqual(self.mod.open_vault(), 'no-tpm')
-        self.assertEqual(calls, [])
-        self.mod.set_vault_status('no-tpm')
-        self.assertIsNone(self.mod.state_dir())
-        (self.data / 'tailnet-authkey').write_text('k' * 40, encoding='utf-8')
-        with mock.patch.object(self.mod.subprocess, 'run') as sub:
-            self.assertEqual(self.mod.cmd_up(), 0)
-        self.assertFalse(any('up' in c.args[0] for c in sub.call_args_list), 'no join without a TPM')
-        self.assertTrue((self.data / 'tailnet-authkey').exists(), 'the key is not spent')
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run), \
+                mock.patch.object(self.mod, 'data_mounted', return_value=True), \
+                mock.patch.object(self.mod, 'fingerprint', return_value=(b'x' * 32, ['cpu', 'disk_serial'])):
+            self.assertEqual(self.mod.open_vault(), 'open')
+        self.assertFalse(any(c[0].endswith('systemd-cryptenroll') for c in calls), 'no TPM step without a TPM')
+        fmt = [c for c in calls if 'luksFormat' in c][0]
+        self.assertIn('--key-file', fmt)
+        self.assertTrue(any(c[1:3] == ['open', '--key-file'] for c in calls))
+        self.assertEqual(len((self.data / 'vault-salt').read_bytes()), 32, 'the random salt is kept on the stick')
+        self.assertFalse((self.run / '.vault-key').exists(), 'the derived key never stays on disk')
+
+    def test_another_pc_without_a_tpm_gets_a_new_vault(self):
+        self.tpm.unlink()
+        (self.data / 'vault-salt').write_bytes(b's' * 32)
+        state = {'luks': True}
+
+        def run(args, **kwargs):
+            code = 0
+            if args[1:2] == ['isLuks']:
+                code = 0 if state['luks'] else 1
+            elif args[1:3] == ['open', '--key-file']:
+                code = 1 if state['luks'] is True else 0
+            elif args[0] == 'wipefs':
+                state['luks'] = False
+            elif 'luksFormat' in args:
+                state['luks'] = 'new'
+            return mock.Mock(returncode=code, stdout=b'', stderr=b'')
+        with mock.patch.object(self.mod.subprocess, 'run', side_effect=run) as sub, \
+                mock.patch.object(self.mod, 'data_mounted', return_value=True), \
+                mock.patch.object(self.mod, 'fingerprint', return_value=(b'y' * 32, ['cpu', 'nic_mac'])):
+            self.assertEqual(self.mod.open_vault(), 'open')
+        self.assertTrue(any(c.args[0][0] == 'wipefs' for c in sub.call_args_list))
+        self.assertNotEqual((self.data / 'vault-salt').read_bytes(), b's' * 32, 'a new salt for the new PC')
 
     def test_a_locked_vault_does_not_join(self):
         self.mod.set_vault_status('locked')
@@ -261,6 +285,97 @@ class Vault(unittest.TestCase):
         self.assertIn('-c 5:TC_VAULT', text)
         for pkg in ('cryptsetup-bin', 'systemd-cryptsetup', 'libtss2-tcti-device0t64'):
             self.assertIn(pkg, tc.packages(tc.check_profile({'stick': True})))
+
+
+class Fingerprint(unittest.TestCase):
+    """The hardware fingerprint for PCs without a TPM 2.0 (owner, 7 December 2026)."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        conf = self.root / 'tailnet.json'
+        (self.root / 'data').mkdir()
+        (self.root / 'run').mkdir()
+        conf.write_text('{}', encoding='utf-8')
+        self.mod = load(conf, self.root / 'data', self.root / 'run')
+        self.sys = self.root / 'sysroot'
+        self.mod.SYSROOT = str(self.sys)
+        self.mod.VAULT_PART = str(self.root / 'no-such-part')
+
+    def put(self, rel, text):
+        path = self.sys / rel.lstrip('/')
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+
+    def pc(self, uuid='4c4c4544-0042-3510-8051-b4c04f4d3132', board='CN7016345B00K1', mac='00:1a:2b:3c:4d:5e',
+           disk='S4EWNX0R123456'):
+        self.put('/sys/class/dmi/id/product_uuid', uuid + '\n')
+        self.put('/sys/class/dmi/id/board_serial', board + '\n')
+        self.put('/proc/cpuinfo', 'processor\t: 0\nvendor_id\t: GenuineIntel\ncpu family\t: 6\nmodel\t\t: 158\n'
+                 'stepping\t: 10\nmodel name\t: x\n\nprocessor\t: 1\n')
+        self.put('/sys/block/sda/removable', '0\n')
+        self.put('/sys/block/sda/device/serial', disk + '\n')
+        self.put('/sys/block/sdb/removable', '1\n')
+        self.put('/sys/block/sdb/device/serial', 'STICK\n')
+        (self.sys / 'sys/devices/pci0000:00/0000:00:1f.6').mkdir(parents=True, exist_ok=True)
+        (self.sys / 'sys/class/net/eno1').mkdir(parents=True, exist_ok=True)
+        os.symlink(self.sys / 'sys/devices/pci0000:00/0000:00:1f.6', self.sys / 'sys/class/net/eno1/device',
+                   target_is_directory=True)
+        self.put('/sys/class/net/eno1/address', mac + '\n')
+
+    def test_normalise_and_weak_values(self):
+        self.assertEqual(self.mod.normalise('  ABC  Def\n'), 'abc def')
+        for bad in ('', '   ', '00000000-0000-0000-0000-000000000000', 'FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF',
+                    'To be filled by O.E.M.', 'Default string', '03000200-0400-0500-0006-000700080009',
+                    'Not Specified', '0', 'ff:ff:ff:ff:ff:ff'):
+            self.assertTrue(self.mod.weak(bad), bad)
+        for good in ('4c4c4544-0042-3510-8051-b4c04f4d3132', 'CN7016345B00K1', '00:1a:2b:3c:4d:5e'):
+            self.assertFalse(self.mod.weak(good), good)
+
+    def test_hkdf_matches_rfc_5869(self):
+        ikm = bytes.fromhex('0b' * 22)
+        salt = bytes.fromhex('000102030405060708090a0b0c')
+        info = bytes.fromhex('f0f1f2f3f4f5f6f7f8f9')
+        self.assertEqual(self.mod.hkdf(ikm, salt, info, 42).hex(),
+                         '3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865')
+
+    def test_fingerprint_uses_strong_ids_in_a_fixed_order_and_never_ram(self):
+        if not hasattr(os, 'symlink'):
+            self.skipTest('no symlinks')
+        try:
+            self.pc()
+        except OSError:
+            self.skipTest('symlinks not allowed here')
+        digest, strong = self.mod.fingerprint()
+        self.assertEqual(strong, ['product_uuid', 'board_serial', 'cpu', 'disk_serial', 'nic_mac'])
+        self.assertEqual(len(digest), 32)
+        self.assertNotIn('ram', ' '.join(self.mod.FINGERPRINT_ORDER).lower())
+        again, _ = self.mod.fingerprint()
+        self.assertEqual(digest, again, 'the same PC gives the same fingerprint')
+        self.put('/sys/class/dmi/id/product_uuid', '4c4c4544-0042-3510-8051-b4c04f4d9999\n')
+        self.assertNotEqual(self.mod.fingerprint()[0], digest, 'another PC gives another fingerprint')
+        self.put('/sys/class/dmi/id/product_uuid', 'To be filled by O.E.M.\n')
+        self.put('/sys/class/dmi/id/board_serial', 'Default string\n')
+        _, strong = self.mod.fingerprint()
+        self.assertEqual(strong, ['cpu', 'disk_serial', 'nic_mac'], 'placeholder IDs are left out')
+        self.assertNotIn('STICK', str(self.mod.disk_serial()), 'the stick is never the PC disk')
+
+    def test_fewer_than_two_strong_ids_is_a_weak_pc(self):
+        with mock.patch.object(self.mod, 'fingerprint', return_value=(b'z' * 32, ['cpu'])):
+            self.mod.TPM_DEVICE = str(self.root / 'no-tpm')
+            self.assertTrue(self.mod.weak_pc())
+        with mock.patch.object(self.mod, 'fingerprint', return_value=(b'z' * 32, ['cpu', 'nic_mac'])):
+            self.assertFalse(self.mod.weak_pc())
+        (self.root / 'run' / 'weak-pc').write_text('', encoding='utf-8')
+        self.assertTrue(self.mod.weak_suffix() == '-weak')
+
+    def test_the_key_depends_on_the_pc_and_the_salt(self):
+        with mock.patch.object(self.mod, 'fingerprint', return_value=(b'a' * 32, ['cpu', 'nic_mac'])):
+            k1, _ = self.mod.fingerprint_key(b'1' * 32)
+            k2, _ = self.mod.fingerprint_key(b'2' * 32)
+        with mock.patch.object(self.mod, 'fingerprint', return_value=(b'b' * 32, ['cpu', 'nic_mac'])):
+            k3, _ = self.mod.fingerprint_key(b'1' * 32)
+        self.assertEqual(len(k1), 32)
+        self.assertEqual(len({k1, k2, k3}), 3)
 
 
 if __name__ == '__main__':

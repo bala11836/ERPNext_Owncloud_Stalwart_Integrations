@@ -106,7 +106,7 @@ CORE_PACKAGES = [
     'python3',   # the download helper (P190)
     'wayvnc', 'nftables',   # P194: screen sharing for support, on the private network only; its firewall rule
     # P194 (owner, 7 December 2026): the stick's node state is encrypted and sealed to the PC's TPM 2.0.
-    'cryptsetup-bin', 'systemd-cryptsetup', 'e2fsprogs',
+    'cryptsetup-bin', 'systemd-cryptsetup', 'e2fsprogs', 'ethtool',   # ethtool: the card's permanent address (no TPM)
     'libtss2-esys-3.0.2-0t64', 'libtss2-rc0t64', 'libtss2-mu-4.0.1-0t64', 'libtss2-tcti-device0t64', 'libtss2-tctildr0t64',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked

@@ -216,9 +216,9 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 open = { name, done ->
                     scope.launch {
                         val kept = OfflineReads.read({ it is Opened.Task }) { server.open(name) }
-                        // A task's page from the kept copy: the screen is read-only from here, with the copy's time.
-                        kept.asOf?.let { at -> online = false; asOf = minOf(asOf ?: at, at) }
-                        done(kept.value)
+                        // A task's page from the kept copy, when the screen takes it (never an older answer that came
+                        // late): the screen is read-only from here, with the copy's time.
+                        if (done(kept.value)) kept.asOf?.let { at -> online = false; asOf = minOf(asOf ?: at, at) }
                     }
                 },
             )

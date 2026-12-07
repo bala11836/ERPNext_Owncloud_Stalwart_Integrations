@@ -1,7 +1,9 @@
 """Private network devices (P196): the admin page's calls. Who may act is checked here, on every call.
 
 Every action needs a typed confirmation, and each one is written to the admin alert inbox (who, what, when), so it
-is both logged and seen by the other administrators. The control server's API key never leaves the server.
+is both logged and seen by the other administrators. Every change (approve, remove, expire, the one-time key) is held
+to the same presence rule as an HR approval (owner, 7 December 2026): the sign-in key not suspended, the key phone, and
+a check-in today; it is checked after the role and before anything changes. Reading the list needs the role only. The control server's API key never leaves the server.
 """
 import datetime
 
@@ -72,6 +74,8 @@ def approve(code, confirm):
     """A stick that waits for an administrator (moved to another PC, or its 30 days ran out) shows a code; the
     administrator types it here and again as the confirmation. It becomes a thin client with a fresh expiry."""
     settings = _settings()
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     auth_id = rules.auth_id(code)
     if not auth_id:
         frappe.throw('This is not the code a stick shows.')
@@ -97,6 +101,8 @@ def approve(code, confirm):
 def remove(node_id, confirm):
     """Remove a device (a lost stick, a retired PC). It can join again only with a new key or an approval."""
     settings = _settings()
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     node_id = rules.node_id(node_id)
     if not node_id:
         frappe.throw('Unknown device.')
@@ -118,6 +124,8 @@ def remove(node_id, confirm):
 def expire(node_id, confirm):
     """Expire a device now: it leaves the network until it is approved again."""
     settings = _settings()
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     node_id = rules.node_id(node_id)
     if not node_id:
         frappe.throw('Unknown device.')
@@ -140,6 +148,8 @@ def one_time_key(tag, hours, confirm):
     """A single-use key for one new device with one tag (a new stick, a server). Shown once on the page; it is not
     kept here and not written to any record."""
     settings = _settings()
+    from erpnext_drive_integrations.custom_hr import presence
+    presence.guard('approve')
     if tag not in settings['tags']:
         frappe.throw('This tag is not offered here.')
     lifetime = rules.key_hours(hours, settings)

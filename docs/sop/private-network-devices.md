@@ -8,6 +8,10 @@ is down. Owner, 7 December 2026: a moved stick, or one whose 30 days ran out, wa
 **Who:** an administrator (the role in `cloud_private_network.role`, default System Manager). Private details (the
 control server's address, the service user) are in the private companion.
 
+Every change on the page (approve, remove, expire, a one-time key) also needs the administrator's own strong sign-in, as an HR
+approval does: signed in with the phone key and checked in today. If the page answers that the key phone or the
+check-in is missing, do that first (the person's day check-in), then repeat the action.
+
 ## A stick waits for approval
 
 **When:** a PC shows "This stick needs an administrator's approval" and a code. It happens when:

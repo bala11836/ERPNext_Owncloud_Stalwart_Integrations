@@ -159,6 +159,11 @@ discussion that led to a decision is not repeated here.
   approval (owner, 7 December 2026); approving gives it `tag:thinclient` and a fresh expiry. Every action needs a
   typed confirmation and goes to the admin alert inbox with who and when; a one-time key is shown once and never
   stored.
+- **Strong sign-in for every change (owner, 7 December 2026: "i do"):** approve, remove, expire and the one-time key
+  are held to the same presence rule as an HR approval (P172): the sign-in key not suspended, the key phone, and a
+  check-in today, checked after the role and before anything changes. Reading the list needs the role only. The rule
+  covers all four changes because a one-time key or a removal would otherwise be a way around it. Tested in
+  `tests/test_private_network.py` and `tests/test_presence_gates.py`.
 - **Why:** the approvals and keys were server commands only; administrators need them without a terminal, and every
   administrator should see what another did.
 - **Settings:** `cloud_private_network` in the site config: role (System Manager), allowed tags, key hours 1 to 24

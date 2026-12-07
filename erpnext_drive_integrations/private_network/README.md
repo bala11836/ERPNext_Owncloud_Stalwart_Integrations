@@ -25,7 +25,8 @@ Development is assisted by AI agents (Claude Code).
 - `headscale.py`: the calls to Headscale's REST API (`/api/v1/node`, `auth/register`, `node/{id}/tags`,
   `node/{id}/expire`, `DELETE node/{id}`, `user`, `preauthkey`), with the API key as a bearer token; errors carry
   the status only (no Frappe; unit-tested with a fake server). Register entry HEADSCALE-1.
-- `api.py`: the page's calls (`devices`, `approve`, `remove`, `expire`, `one_time_key`), checked on every call.
+- `api.py`: the page's calls (`devices`, `approve`, `remove`, `expire`, `one_time_key`), checked on every call; the four
+  that change something also call the presence guard of an HR approval (the key phone, a check-in today).
 - `desk.py`: the Desk menu entry, only for administrators on sites with the settings.
 - `../www/private-network.html`, `../www/private-network.py`: the page (`/private-network`).
   `../public/private_network/`: its script and style.

@@ -124,7 +124,9 @@ and the settings-signing key (it stays on the production host, root-only).
 - **a new device:** make a one-time key (one tag, single-use, 1 to 24 hours, shown once).
 
 **Logic.**
-- Administrators only (owner, 7 December 2026); the role is a setting, default System Manager.
+- Administrators only (owner, 7 December 2026); the role is a setting, default System Manager. Every change (approve,
+  remove, expire, one-time key) needs the same strong sign-in as an HR approval: the key phone and a check-in today
+  (owner, 7 December 2026); reading the list needs the role only.
 - A moved or expired stick waits for an administrator's approval (owner, 7 December 2026); it does not need a new key.
 - An approved stick is always `tag:thinclient` with a fresh expiry of `thinclient_expiry_days` (default 30).
 - Every action needs a typed confirmation and is written to the admin alert inbox with who and when.

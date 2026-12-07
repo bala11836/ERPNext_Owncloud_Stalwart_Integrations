@@ -225,12 +225,49 @@ class Page(unittest.TestCase):
         self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.private_network.api', None)
         self.server = FakeServer()
         api._client = lambda settings: headscale.Headscale(settings, opener=self.server)
+        # P172's presence rule, faked: the page must call it, after the role check and before anything changes.
+        self.guard_calls, self.guard_refuses = [], False
+        presence = types.ModuleType('erpnext_drive_integrations.custom_hr.presence')
+
+        def guard(action, *args, **kwargs):
+            self.guard_calls.append(action)
+            if self.guard_refuses:
+                raise Refused('presence')
+        presence.guard = guard
+        import erpnext_drive_integrations.custom_hr as custom_hr
+        sys.modules['erpnext_drive_integrations.custom_hr.presence'] = presence
+        self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.custom_hr.presence', None)
+        custom_hr.presence = presence
+        self.addCleanup(custom_hr.__dict__.pop, 'presence', None)
         return api
 
     def test_only_administrators(self):
         api = self.load(roles=('HR Manager',))
         with self.assertRaises(self.frappe.PermissionError):
             api.devices()
+
+    def test_every_change_is_held_to_the_presence_rule_and_the_list_is_not(self):
+        calls = (lambda api: api.approve('ABCD EFGH IJKL', 'ABCDEFGHIJKL'), lambda api: api.remove('1', 'thinclient-aaaaaa'),
+                 lambda api: api.expire('2', 'phone-bbbbbb'), lambda api: api.one_time_key('tag:thinclient', 1, 'tag:thinclient'))
+        for call in calls:
+            api = self.load()
+            self.guard_refuses = True
+            with self.assertRaises(Refused):
+                call(api)
+            self.assertEqual(self.guard_calls, ['approve'])
+            self.assertEqual(self.server.calls, [], 'nothing reaches the control server when the rule refuses')
+        api = self.load()
+        api.devices()
+        self.assertEqual(self.guard_calls, [], 'reading the list needs the role only')
+        api = self.load()
+        calls[1](api)
+        self.assertEqual(self.guard_calls, ['approve'])
+
+    def test_the_role_is_checked_before_the_presence_rule(self):
+        api = self.load(roles=('HR Manager',))
+        with self.assertRaises(self.frappe.PermissionError):
+            api.approve('ABCD EFGH IJKL', 'ABCDEFGHIJKL')
+        self.assertEqual(self.guard_calls, [])
 
     def test_list_has_no_key_and_no_node_keys(self):
         api = self.load()

@@ -827,6 +827,8 @@ class WhereItIsChecked(unittest.TestCase):
         'custom_hr/face_api.py': {'face_phone_lift': 'approve', 'face_unblock': 'approve'},
         # the join's review: deciding work from home with the leave, whatever save set the leave's status
         'custom_hr/work_from_home.py': {'before_submit_leave': 'approve'},
+        # P196: an administrator admits a thin-client stick; the other changes of that page call the guard the same way
+        'private_network/api.py': {'approve': 'approve', 'remove': 'approve', 'expire': 'approve', 'one_time_key': 'approve'},
     }
     # The whitelisted decisions that reach a guarded function above (the phone app's calls), by name.
     DELEGATES = {('custom_hr/api.py', n) for n in (
@@ -834,13 +836,6 @@ class WhereItIsChecked(unittest.TestCase):
         'face_registration_decide', 'face_queue_resolve', 'face_queue_reject', 'presence_incident_decide')} | {
         ('notifications/api.py', 'approval_decide')} | {
         ('phone_app/mobile_signup.py', n) for n in ('confirm_identity', 'approve', 'refuse', 'confirm_rekey')}
-
-    # Calls named like a decision that decide no one's request: no presence rule applies, and the reason is written here.
-    NOT_A_PERSONS_REQUEST = {
-        # An administrator admits a thin-client stick to the private network (P196). No leave, pay or work is decided; the
-        # Devices page checks the administrator role and the private network on every call and logs who did it.
-        ('private_network/api.py', 'approve'),
-    }
 
     def test_no_whitelisted_decision_is_left_out(self):
         # A call named like a decision is either guarded itself or one of the delegates above: a new one fails here.
@@ -860,8 +855,7 @@ class WhereItIsChecked(unittest.TestCase):
                         and any('whitelist' in ast.unparse(d) for d in node.decorator_list)):
                     continue
                 guarded = 'presence.guard(' in (ast.get_source_segment(text, node) or '')
-                self.assertTrue(guarded or (module, node.name) in self.DELEGATES | self.NOT_A_PERSONS_REQUEST,
-                                f'{module}:{node.name}')
+                self.assertTrue(guarded or (module, node.name) in self.DELEGATES, f'{module}:{node.name}')
 
     def test_every_decision_calls_the_guard_first(self):
         import ast

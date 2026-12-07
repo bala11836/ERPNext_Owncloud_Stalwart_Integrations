@@ -2,7 +2,11 @@
 # Make the USB stick image (P166, decided 6 December 2026): a built thin-client system (build.sh's VERSION folder)
 # on a stick that boots any PC, with Secure Boot left on.
 #
-#   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 1536] [--wifi-name NAME]
+#   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 1536] [--wifi-name NAME] [--authkey-file FILE]
+#
+# --authkey-file (P194): a single-use key for the private network, put on the data partition (root-only). The PC
+# joins with it at its first start and removes it; the node's state is then kept there, so later starts re-join
+# without a key. Make one image per stick when a key is given: each key works once.
 #
 # Runs as root on a Debian host with gdisk, dosfstools, mtools, e2fsprogs, shim-signed and grub-efi-amd64-signed
 # (stick_in_container.sh runs it in a pinned Debian container). Writes DIR/VERSION/stick.img (raw, write it to the
@@ -12,19 +16,21 @@
 #   1 TC_EFI   FAT32  Debian's Microsoft-signed shim and signed grub, grub.cfg and its small state file (grubenv)
 #   2 TC_A     ext4   slot A: vmlinuz, initrd.img and filesystem.squashfs
 #   3 TC_B     ext4   slot B: empty until the first update; the idle slot an update writes into
-#   4 TC_DATA  ext4   small: the Wi-Fi name (not secret) and the update log
+#   4 TC_DATA  ext4   small: the Wi-Fi name (not secret), the update log, the private-network node's state and,
+#                     until the first start uses it, the node's single-use key (root-only)
 # The PC loads the whole system into memory (live-boot toram), so the stick may fail or be pulled afterwards.
 # Slot choice: grubenv says which slot is good ("slot"); an update writes the idle slot and sets "trial" and "tries",
 # and grub falls back to the good slot when the trial slot did not report success within two starts.
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=1536 wifi=''
+out='' version='' slot_mb=1536 wifi='' authkey=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
     --version) version=$2; shift 2 ;;
     --slot-mb) slot_mb=$2; shift 2 ;;
     --wifi-name) wifi=$2; shift 2 ;;
+    --authkey-file) authkey=$2; shift 2 ;;
     *) die "unknown argument $1" ;;
   esac
 done
@@ -82,6 +88,10 @@ printf '%s\n' "$version" > "$work/a/version"
 mkslot 2 TC_A "$work/a"
 mkslot 3 TC_B ""
 mkdir -p "$work/d"; printf '%s\n' "$wifi" > "$work/d/wifi-name"
+if [ -n "$authkey" ]; then
+  [ -s "$authkey" ] || die "--authkey-file: $authkey is empty or missing"
+  install -m 600 "$authkey" "$work/d/tailnet-authkey"   # never printed
+fi
 mkslot 4 TC_DATA "$work/d"
 
 ( cd "$src" && sha256sum stick.img > stick.img.sha256 )

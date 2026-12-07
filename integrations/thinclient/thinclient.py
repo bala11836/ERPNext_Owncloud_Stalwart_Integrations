@@ -69,6 +69,14 @@ DEFAULTS = {
                          'kernel/drivers/media/radio', 'kernel/drivers/media/test-drivers',
                          'kernel/drivers/infiniband', 'kernel/drivers/net/wireless', 'kernel/drivers/isdn',
                          'kernel/drivers/staging'],
+    # P194 (owner, 7 December 2026): every image carries the private-network client and a screen-sharing (VNC) server,
+    # built in for every route, no switch. The node joins only when a login server is set and a single-use key is
+    # given (the stick's data partition); VNC listens only on the node's private-network address.
+    'tailnet': {
+        'login_server': '',          # the control server (Headscale), https://; '' = the node never joins
+        'hostname_prefix': 'thinclient',   # the node's name: prefix and the end of the network card's address
+        'vnc_port': 5900,            # the VNC port on the private-network address only
+    },
     'boot': {
         'server': '192.0.2.10',
         'subnet': '192.0.2.0/24',
@@ -96,7 +104,14 @@ CORE_PACKAGES = [
     'fonts-dejavu-core', 'fonts-liberation',
     'cups', 'cups-client', 'cups-filters', 'zstd',
     'python3',   # the download helper (P190)
+    'wayvnc', 'nftables',   # P194: screen sharing for support, on the private network only; its firewall rule
 ]
+# P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
+# against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).
+TAILSCALE = {'version': '1.104.4', 'sha256': '624ea093d47d62cf56f17b8332d74b8decda4a1faa610ebc60a1de334b2b3dc9',
+             'base': 'https://pkgs.tailscale.com/stable'}
+TAILNET_RESERVED_PORTS = {41641}
+HOSTNAME_PREFIX = re.compile(r'^[a-z][a-z0-9-]{0,30}$')
 BLUETOOTH_PACKAGES = ['bluez']
 WIFI_PACKAGES = ['iwd', 'wireless-regdb']
 # The start-up image is built for the network (MODULES=netboot). A stick needs the drivers that make a USB disk
@@ -150,7 +165,7 @@ def merged(profile):
     for key, value in profile.items():
         if key == '_comment':
             continue
-        if key in ('debian', 'boot'):
+        if key in ('debian', 'boot', 'tailnet'):
             if not isinstance(value, dict):
                 raise ProfileError(key + ' must be an object')
             extra = set(value) - set(DEFAULTS[key])
@@ -297,6 +312,19 @@ def check_profile(profile):
             elif any(d == k or d.startswith(k + '/') or k.startswith(d + '/') for k in KEEP_MODULE_DIRS):
                 errors.append(f'drop_module_dirs: {d} holds drivers the thin client needs (network, screen, '
                               'keyboard, USB, Bluetooth)')
+
+    tn = s['tailnet']
+    if tn['login_server']:
+        ls = urlsplit(tn['login_server']) if isinstance(tn['login_server'], str) else None
+        if not ls or ls.scheme != 'https' or not ls.hostname or not _host_ok(ls.hostname) or ls.username \
+                or ls.password or ls.query or ls.fragment or ls.path not in ('', '/') \
+                or any(c in tn['login_server'] for c in ' "\'\\<>`$'):
+            errors.append('tailnet.login_server must be a plain https:// address (or "" for no join)')
+    if not isinstance(tn['hostname_prefix'], str) or not HOSTNAME_PREFIX.match(tn['hostname_prefix']):
+        errors.append('tailnet.hostname_prefix: a lower-case letter, then letters, digits or - (up to 31)')
+    vp = tn['vnc_port']
+    if isinstance(vp, bool) or not isinstance(vp, int) or not 1024 <= vp <= 65535 or vp in TAILNET_RESERVED_PORTS:
+        errors.append('tailnet.vnc_port: 1024 to 65535, not 41641')
 
     boot = s['boot']
     if not _host_ok(boot['server']):
@@ -570,6 +598,8 @@ def build_env(s, version):
         'TC_UPDATE_KEYRING_B64': s['update_keyring_b64'],
         'TC_LANGUAGE': s['language'],
         'TC_TIME_WAIT': s['time_wait_seconds'],
+        'TC_TAILSCALE_URL': f"{TAILSCALE['base']}/tailscale_{TAILSCALE['version']}_amd64.tgz",
+        'TC_TAILSCALE_SHA256': TAILSCALE['sha256'],
         # Wi-Fi drivers left out: their firmware is dead weight (the network comes over the cable).
         'TC_DROP_WIFI_FIRMWARE': 'yes' if 'kernel/drivers/net/wireless' in s['drop_module_dirs'] else 'no',
     }
@@ -599,6 +629,8 @@ def rootfs_files(s):
             f"XKB_DEFAULT_VARIANT={s['keyboard_layout'].split('(')[1].rstrip(')')}\n"
             if '(' in s['keyboard_layout'] else ''),
     }
+    files['etc/thinclient/tailnet.json'] = json.dumps(
+        {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port')}, indent=2) + '\n'
     if s['stick']:
         files['etc/initramfs-tools/modules'] = '# The stick (P166): disks and their file systems.\n' + '\n'.join(STICK_MODULES) + '\n'
     if s['update_url']:

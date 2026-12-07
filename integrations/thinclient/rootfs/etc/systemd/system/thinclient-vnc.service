@@ -1,0 +1,17 @@
+# The support screen (P194): wayvnc on the private-network address only, as the kiosk user, showing the kiosk.
+[Unit]
+Description=Thin client support screen (VNC, private network only)
+After=thinclient-kiosk.service thinclient-tailnet.service
+Wants=thinclient-tailnet.service
+
+[Service]
+User=kiosk
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+ExecCondition=/usr/local/sbin/thinclient-tailnet enabled
+ExecStart=/usr/local/sbin/thinclient-vnc
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=graphical.target

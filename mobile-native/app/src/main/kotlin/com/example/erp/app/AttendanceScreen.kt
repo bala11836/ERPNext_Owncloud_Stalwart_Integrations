@@ -250,7 +250,7 @@ internal fun attendanceKind(tone: Tone) = when (tone) {
 private fun placeKind(kind: PlaceKind) = when (kind) {
     PlaceKind.INSIDE -> StatusKind.OK
     PlaceKind.OUTSIDE, PlaceKind.INEXACT -> StatusKind.WARN
-    PlaceKind.NO_FENCE -> StatusKind.INFO
+    PlaceKind.NO_FENCE, PlaceKind.WORK_FROM_HOME -> StatusKind.INFO
     PlaceKind.MISSING -> StatusKind.NONE
     PlaceKind.MADE_UP -> StatusKind.BAD
 }
@@ -313,8 +313,8 @@ internal fun AttendancePage(content: @Composable ColumnScope.() -> Unit) {
 
 /** The place in words and the way to read it again. [place] null: still being read. */
 @Composable
-internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit) {
-    val line = place?.let { Attendance.placeLine(fence, siteLabel, it) }
+internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit, workFromHome: Boolean = false) {
+    val line = place?.let { Attendance.placeLine(fence, siteLabel, it, workFromHome) }
     Eyebrow("Where you are")
     if (line == null) Status(StatusKind.WAIT, "Looking for your location.") else Status(placeKind(line.kind), line.words)
     // Walk R7: no fix in time with everything allowed is "try again", not a fault in the settings; the phone's
@@ -401,7 +401,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             onRefused = { answer, code ->
                 val without = request.noLocation
                 refusal = Attendance.refusal(
-                    code, answer.sentence, where.first, where.second, site?.noLocationAllowed == true,
+                    code, answer.sentence, where.first, where.second, site?.withoutLocation == true,
                     if (request.method == Attendance.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN, sentWithout = without,
                 )
                 // O27: the phone's Poor GPS flag was out of date: the site data is read again, so it is not offered again.
@@ -537,7 +537,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 facts, site, place, waiting, fingerprint, selfieAsked, trouble, refusal, sending, actions, onLeave, askingStep,
                 onSite = { siteName = it; refusal = null; trouble = null },
                 onRead = ::readPlace,
-                onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null }.takeIf { site?.noLocationAllowed == true },
+                onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null }.takeIf { site?.withoutLocation == true },
                 onRefresh = { refusal = null; trouble = null; actions.refresh() },
                 onCheckIn = ::checkIn, onCheckOut = ::checkOut,
             )
@@ -599,17 +599,17 @@ private fun OwnHome(
                 Status(attendanceKind(now.tone), now.line)
                 val acts = now.action == OwnAction.CHECK_IN || now.action == OwnAction.CHECK_OUT
                 if (acts) {
-                    PlacePart(site.fence, site.label, place, actions, onRead)
+                    PlacePart(site.fence, site.label, place, actions, onRead, site.workFromHomeToday)
                     // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
                     if (place is PlaceRead.Missing) {
-                        if (site.noLocationAllowed) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
+                        if (site.withoutLocation) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")
                         else Notice(StatusKind.WARN, Attendance.turnOnLocation(if (now.action == OwnAction.CHECK_OUT) Doing.CHECK_OUT else Doing.CHECK_IN))
                     }
                 }
                 // P172: a signed check-in always takes the selfie with its step, and always the fingerprint of the key.
                 val signing = actions.key != null && now.action == OwnAction.CHECK_IN
                 val selfie = now.action == OwnAction.CHECK_IN && (signing || Attendance.needsSelfie(site, place is PlaceRead.Missing, selfieAsked))
-                if (selfie) Status(StatusKind.INFO, "This site asks for a selfie with the check-in.")
+                if (selfie) Status(StatusKind.INFO, if (site.workFromHomeToday) Attendance.WORK_FROM_HOME_SELFIE else "This site asks for a selfie with the check-in.")
                 if (trouble != null) RefusalNotice(trouble)
                 AfterRefusal(refusal, actions, onWithoutPlace?.takeIf { acts }, onRefresh)
                 val without = if (place is PlaceRead.Missing) " without a location" else ""
@@ -621,7 +621,7 @@ private fun OwnHome(
                     // Nothing is offered that cannot be sent now.
                     !facts.online -> Unit
                     place == null -> Unit
-                    place is PlaceRead.Missing && !site.noLocationAllowed -> Unit
+                    place is PlaceRead.Missing && !site.withoutLocation -> Unit
                     now.action == OwnAction.CHECK_IN -> MainButton((if (selfie) "Take a selfie and check in" else "Check in") + without + with, { onCheckIn(site, place) })
                     now.action == OwnAction.CHECK_OUT && entry != null -> MainButton("Check out$without$with", { onCheckOut(site, entry, place) })
                 }

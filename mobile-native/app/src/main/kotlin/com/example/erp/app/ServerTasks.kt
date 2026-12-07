@@ -44,8 +44,8 @@ import kotlinx.coroutines.withContext
 /**
  * Tasks against the real server (`team_tasks.api`, #218 ead47fb; the rules, answers and path table in core `Tasks`):
  * [reader] for `mine`, `board`, `people` and `task` (GET), [writer] for `act` and `add`, each through the one [Saver]
- * with its trace and one request ID. Every function blocks: call it off the main thread. Nothing read is kept beyond
- * the screen that shows it.
+ * with its trace and one request ID. Every function blocks: call it off the main thread. The screen's reads are kept for
+ * reading offline (b34, core OfflineCopies); nothing else is kept beyond the screen that shows it.
  */
 class ServerTasks(private val reader: Transport, writer: Transport, tracer: Tracer) {
     // A refusal by the rules comes as HTTP 200 `ok: false`: read as a refusal before anything counts as saved (R78).
@@ -151,14 +151,19 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     var why by remember { mutableStateOf("") }
     var days by remember { mutableStateOf(0L) }
     var tick by remember { mutableIntStateOf(0) }
+    // b34: the book (or a task's page) came from the copy kept on the phone: its time; read-only, the actions need a connection.
+    var asOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
-        val (read, failed) = withContext(Dispatchers.IO) { server.book() }
+        val kept = OfflineReads.read({ it.first != null }) { server.book() }
+        val (read, failed) = kept.value
         why = failed
         if (read != null) {
             book = read
-            days = ChronoUnit.DAYS.between(LocalDate.now(), read.today)
+            // The server's day only from a live read: a copy's day is the day it was kept (b34, second review of ff253f9a).
+            if (kept.asOf == null) days = ChronoUnit.DAYS.between(LocalDate.now(), read.today)
+            asOf = kept.asOf
         }
-        online = read != null
+        online = read != null && kept.asOf == null
         loaded = true
     }
     // The clock moves on while the place is open: "due today" turns into "late" at midnight without a new reading.
@@ -172,7 +177,8 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // are one day apart until the next reading. Read the server's time (`bootstrap.server_now`) if that ever matters.
     val now = remember(tick, days) { LocalDateTime.now().plusDays(days) }
     val shown = book
-    LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
+    // The bar's number never from a kept copy (the frame's rule: never an older number).
+    LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
     val scope = rememberCoroutineScope()
     when {
         !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks from the server.") }
@@ -207,12 +213,21 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                         if (answer is TaskResult.Saved) version++
                     }
                 },
-                open = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.open(name) }) } },
+                open = { name, done ->
+                    scope.launch {
+                        val kept = OfflineReads.read({ it is Opened.Task }) { server.open(name) }
+                        // A task's page from the kept copy, when the screen takes it (never an older answer that came
+                        // late): the screen is read-only from here, with the copy's time.
+                        if (done(kept.value)) kept.asOf?.let { at -> online = false; asOf = minOf(asOf ?: at, at) }
+                    }
+                },
             )
-            TasksScreen(
-                TaskPerson(user, shown.level, shown.projects, shown.departments), shown.lists, names, shown.people, now, online, actions,
-                ServerTaskDraft, settings, onReload = { version++ },
-            )
+            KeptCopy(asOf, { version++ }, fill = true) {
+                TasksScreen(
+                    TaskPerson(user, shown.level, shown.projects, shown.departments), shown.lists, names, shown.people, now, online, actions,
+                    ServerTaskDraft, settings, onReload = { version++ },
+                )
+            }
         }
     }
 }

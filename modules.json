@@ -798,7 +798,6 @@
         "erpnext_drive_integrations/www/private-network.html",
         "erpnext_drive_integrations/www/private-network.py",
         "erpnext_drive_integrations/public/private_network/**",
-        "erpnext_drive_integrations/public/app-logos/external-devices.svg",
         "tests/test_private_network.py"
       ],
       "depends_on": [

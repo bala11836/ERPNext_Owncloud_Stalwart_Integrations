@@ -1,22 +1,25 @@
 # Thin clients: build, try and roll out an image, and when a PC will not start
 
-**Status:** in use for the trial (P166: the office boot server runs on the phone system's server since 2 December
-2026; no real PC has started from it yet) · **Owner of this SOP:** operator · **Last reviewed:** 2 December 2026
+**Status:** in use for the trial (P166: the stick and the desktop option are built and tried in a virtual PC; no real
+office PC runs them yet; network boot was retired on 7 December 2026) · **Owner of this SOP:** operator ·
+**Last reviewed:** 7 December 2026
 
 ## Purpose
 
-The office's diskless PCs (thin clients) load their whole system from the boot server at every start
+The office's thin clients start from a USB stick that stays in the PC, or from a small partition of the PC's own disk
+(the desktop option), and load their whole system into memory at every start
 (`integrations/thinclient/README.md`). Nothing on a PC needs care, but three things rely on a person:
 
 1. **A new image** is needed when Debian publishes a security fix for Chromium or the system, and when the profile
    changes (a printer's address, the Desk address). If nobody builds one, the PCs keep running an old browser.
-2. **Every image is tried before the PCs get it.** A broken image breaks every PC at its next start.
-3. **Switching and rolling back** is done by hand on the boot server, by changing one link.
+2. **Every image is tried before the PCs get it.** A broken image breaks every PC that installs it.
+3. **Rolling out and rolling back** is done by hand: publishing the signed update for the sticks, handing out a new
+   bundle for the desktops, and publishing the previous version again to go back.
 
 ## Who
 
-- **Operator:** builds, tries, copies and switches; rolls back.
-- **Owner:** gives the go for a switch (it is a production change for the office's PCs); decides on any change of
+- **Operator:** builds, tries, publishes the update, writes sticks and bundles; approves a waiting stick; rolls back.
+- **Owner:** gives the go for an update (it is a production change for the office's PCs); decides on any change of
   printers, browser rules or packages.
 - **Office staff:** report a PC that does not start or a printer that refuses jobs.
 
@@ -43,24 +46,30 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
 
 ### 2. Try it
 
-1. Build the same commit once more with the **test profile** (reserved addresses, `boot.interface` `br0`,
-   `boot.serial_log` true; see the private companion) and run
-   `sudo integrations/thinclient/qemu_netboot_test.sh --out <folder>/out-test --version <version>`, once with
-   `--firmware bios` and once with `--firmware uefi`.
-2. Pass when `summary.txt` shows: both boot loaders over TFTP, `boot.ipxe` over HTTP, the system image fetched, the
-   kiosk started, both printer queues listed, and `screen.png` shows the browser full-screen with no other window.
+1. Make the stick image of the version (`stick_in_container.sh --out <folder>/out --version <version>`; for a try, no
+   `--authkey-file`), build the same commit once more with the **test profile** (reserved addresses, `boot.serial_log`
+   true; see the private companion) if the profile differs, and run
+   `sudo integrations/thinclient/qemu_stick_test.sh --out <folder>/out --version <version>`. It starts a virtual PC
+   with UEFI Secure Boot on (Microsoft keys enrolled, as a real PC ships); `--no-secure-boot` repeats it without.
+2. Pass when `summary.txt` shows the stick starting as a USB disk, the system loaded into memory, the kiosk started and
+   both printer queues listed, and `screen.png` shows the browser full-screen with no other window.
 3. Record the boot time, the sizes and the memory line (`thinclient report`) in the release record.
-4. Delete the test output and the build's large files once the version is copied (the test VM's disk cleanup
+4. Delete the test output and the build's large files once the version is published (the test VM's disk cleanup
    starts at 80 percent).
 
 ### 3. Roll out (owner's go)
 
-1. Copy `out/<version>/` to `boot.http_root/<version>/` on the boot server, and `out/tftp/*` to `boot.tftp_root`
-   if they changed. Check `sha256sum -c SHA256SUMS` there.
-2. Switch the link in one step (the PCs that start meanwhile get either the old or the new version, never a mix):
-   `ln -s <version>/boot.ipxe boot.ipxe.new && mv -T boot.ipxe.new boot.ipxe` in `boot.http_root`.
-3. Restart one PC and check: the Desk opens, sign-in with a passkey on a phone (QR code) works, a test page prints on each printer.
-4. The other PCs get the new version at their next start (ask the office to restart them at the end of the day).
+1. **The sticks:** write `latest.json` and its signature for the version with
+   `integrations/thinclient/stick_manifest.py --out <folder>/out --version <version> --gpg-key <key id>` (the private
+   key stays with the operator; the public keyring is the profile's `update_keyring_b64`), and publish `latest.json`,
+   `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. A stick fetches the list, checks the
+   signature and the checksums, writes the idle slot, sets a trial of two tries and falls back to the good slot if the
+   new system does not start.
+2. **The desktops:** a desktop on the desktop option is updated by a new bundle (`desktop_in_container.sh`), as in
+   "Office desktop without a stick".
+3. Restart one PC and check: the Desk opens, sign-in with a passkey on a phone (QR code) works, a test page prints on
+   each printer.
+4. The other sticks update at their next start (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.
 
 ### A USB stick that joins the private network (P194)
@@ -110,8 +119,6 @@ The office's diskless PCs (thin clients) load their whole system from the boot s
     PC's TPM shows the approval code once. Expect a wave of codes on the desktops in the weeks Windows rolls the update
     out; check that the PC really had that update (Windows Update history), approve, and record it with the device
     record. PCs bound by fingerprint (no TPM) are not affected.
-14. **A network-booted PC** has no node and no support screen: it has nowhere to keep the node's state. It opens the
-    Desk without joining the private network. Give a PC that needs support a stick, or set it up as an office desktop.
 
 ### Office desktop without a stick (P195)
 
@@ -181,12 +188,12 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
    client or in a repository).
 2. **Once:** make a signing key (`gpg --quick-gen-key "thin client settings" ed25519 sign never`), export its public
    key (`gpg --export "thin client settings" | base64 -w0`) into the private profile's `settings.keyring_b64`, and set
-   `settings.url` (for the office: the boot server's HTTP folder, for example `http://<boot server>:<port>/thinclient/settings/settings.json`).
+   `settings.url` (for the office: the private network's server's public name, under `/thinclient/settings/`, for example `https://<server name>/thinclient/settings/settings.json`; see the Headscale README).
    Build the image (step 1).
 3. **Every change** (a new Desk address, a printer, the consent timeout): edit the private profile, then
    `python3 integrations/thinclient/sign_settings.py --profile PROFILE.json --key "thin client settings" --out OUT`.
    It checks every value against its range and writes `settings.json` and `settings.json.sig` with a new serial.
-4. Copy both files to the address (on the boot server: `boot.http_root/settings/`). Running thin clients take it within
+4. Copy both files to the address (on the private network's server: the host folder's `thinclient-settings/`, which its small read-only web server serves). Running thin clients take it within
    `settings_interval_minutes` (5); only the parts that changed restart (a new Desk address restarts the browser).
 5. **Check:** the journal line `thinclient-settings: applied serial N` on a thin client, or the new Desk on screen.
 **Production** (owner, 7 December 2026):
@@ -218,51 +225,21 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
 3. While it runs, a red banner shows with **End now**; the session also ends when the administrator disconnects or
    after `support.max_session_minutes` (60).
 4. **Record:** every request and answer is logged on the thin client (journal, and `support-log.jsonl` on a stick's or
-   desktop's `TC_DATA` partition; in memory on a network-booted PC). The log is not sent anywhere yet: when a support
+   desktop's `TC_DATA` partition). The log is not sent anywhere yet: when a support
    session matters (a complaint, an incident), the administrator copies the PC's log line into the incident record.
 5. **Nobody at the screen** (overnight, a stuck screen): support cannot look. Restart the PC (it reloads the image).
 
 ### Roll back
 
-Switch the link back to the previous version (step 3.2 with the old version) and restart the PCs. Record it.
-
-### The office boot server
-
-The office's boot server is the phone system's server (P167; set up from 2 December 2026): it answers **every office PC**
-that starts from the network (owner: "dont limit to 1 trial pc"), and the PCs open the **test** Desk for now. Its
-name, address and port are in the private companion. On that server:
-
-- Debian's `dnsmasq-base` (the program only) runs as `thinclient-dnsmasq` (proxy-DHCP and TFTP; it never hands out
-  addresses), and an nginx instance of its own runs as `thinclient-http` on its own port; the phone system's web
-  server and configuration are not touched.
-- Each of the two services opens its own ports in the firewall (a chain of its own) while it runs, and removes it
-  when it stops (`boot.firewall` `iptables`).
-- Files: `/etc/thinclient/`, `/srv/thinclient/`, `/var/log/thinclient/`, the two units in `/etc/systemd/system/`.
-
-**Stop it, in one command** (every office PC then starts from its disk, or shows the firmware's "no boot" message if
-it has none): `systemctl disable --now thinclient-dnsmasq thinclient-http`. Start it again with `enable --now`.
-
-**Install or update it:** copy the build's `tftp/`, `server/` and `<version>/` folders to the server and run
-`integrations/thinclient/install_boot_server.sh <folder> <version>` as root (it checks the checksums, installs only
-`dnsmasq-base`, switches the `boot.ipxe` link and restarts the two services).
-
-**Remove it completely:** `integrations/thinclient/remove_boot_server.sh` as root: it stops both services (their
-firewall chains go with them), deletes the files listed above and purges only the packages the install added. The private companion records exactly what
-was installed on the server and when.
-
-**A PC that should not become a thin client:** in its firmware's boot order, put its disk before the network. A PC
-whose disk starts first never asks for the network boot. (`boot.allowed_macs` can limit the boot answer to listed
-PCs instead; the office does not use it.)
+Publish the previous version's `latest.json` again (step 3.1 with the old version, signed again) and restart the PCs; a
+stick whose new slot did not start has already fallen back to its good slot by itself. A desktop goes back by
+installing the previous bundle. Record it.
 
 ## Checks
 
-- Only the boot loaders are in the TFTP folder; the image folders are reachable from the office network only.
-- The dnsmasq instance is the proxy-only one rendered from the profile (`thinclient-dnsmasq.service`); the office
-  router still hands out the addresses. A network-boot request from another machine on the office network gets two
-  answers: the router's, with an address, and the boot server's, with no address (0.0.0.0) and the "Thin client"
-  boot menu; asking the boot server on port 4011 then names `undionly.kpxe` (BIOS) or `ipxe.efi` (UEFI), and for
-  iPXE the `boot.ipxe` address.
-- The previous version is still on the boot server.
+- The published folder holds `latest.json`, its signature and the version folders only, and `latest.json` lists the
+  checksums of the files in the version folder.
+- The previous version is still published.
 
 ## Record
 
@@ -271,26 +248,23 @@ time, memory, the test results, who gave the go, and the previous version (the w
 
 ## When it goes wrong: a PC will not start
 
-Look at the PC's screen, then at the boot server's logs (`journalctl -u thinclient-dnsmasq`, nginx's access log).
-If the screen stops after the system image is "saved", restart the PC and, in the boot menu (a few seconds after the
-network boot starts), choose **"Thin client (show messages)"** with the arrow keys and Enter: the start-up then shows
+Look at the PC's screen. If the screen stops after the system image is "saved", restart the PC and, in the boot menu
+(a few seconds after the start), choose **"Thin client (show messages)"** with the arrow keys and Enter: the start-up then shows
 every message, including the kiosk's own errors. Photograph the screen where it stops. The lines about
 `resolvconf` and `network/interfaces` that older images (before the first office PC) printed are harmless.
 
 | What the screen shows | Likely cause | What to do |
 |---|---|---|
-| The PC's own "no boot device" or "PXE-E..." message | Network boot is off in the firmware, the cable or switch port is down, or the boot server does not answer (dnsmasq stopped, PC not in `boot.allowed_macs`) | Check the firmware's boot order (network first), the link light, `systemctl status thinclient-dnsmasq`, and the dnsmasq log for the PC's MAC address. |
-| "PXE-T01" / TFTP error | `undionly.kpxe` or `ipxe.efi` missing or unreadable in the TFTP folder, or another TFTP server is in charge (`boot.dnsmasq_tftp`) | Copy them again from `out/tftp/`; make them world-readable. |
-| iPXE text, then "Connection timed out" or "No such file" for `boot.ipxe` | nginx stopped, the `boot.ipxe` link points to a missing version, or the PC is outside `boot.subnet` | Check nginx and the link; iPXE retries every `boot.retry_seconds`. |
-| Kernel messages, then "Unable to find a live file system" or a busybox prompt `(initramfs)` | The start-up image could not fetch `filesystem.squashfs` (no address in the initramfs, the network driver or its firmware missing, file missing) | Check the nginx log for the squashfs request; if there is none, the network card needs a driver or firmware (`firmware_packages`); try another PC model. The prompt has no access to anything on the network or the server. |
+| The PC's own "no boot device" message, or Windows starts instead | The stick is not first in the firmware's boot order (or is damaged); on a desktop, the "Thin client" boot entry is missing | Put the USB device first in the firmware; on a desktop, restart once (the startup task `ThinClientBootOrder` puts the entry first again); write the stick again if it is damaged. |
+| Kernel messages, then "Unable to find a live file system" or a busybox prompt `(initramfs)` | The start-up image did not find the system slot (a USB or disk driver missing, the stick damaged or the slot empty) | Try another USB port (a USB 2.0 port is often better); grub falls back to the good slot after two failed tries on its own; write the stick again. A PC model whose stick or disk is not seen needs a driver in `STICK_MODULES`: tell the owner. |
 | A black screen with a mouse pointer, or the browser restarting | The browser cannot start (graphics) | Try `display_scale` or another PC; a test boot with `boot.serial_log` true shows the reason on a serial cable. |
 | The browser's "This site can't be reached" | Network, DNS or time | Check the office network; wait a minute (the clock); the address is in the private profile. |
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
 | A printer "has not answered yet" | The printer was asleep or off at start-up | Switch it on; the PC tries again every `printer_retry_seconds`. If it never works, check the printer's address (DHCP reservation) and that IPP is on in its settings. |
 
-If several PCs fail after a switch, **roll back first**, then look for the cause.
+If several PCs fail after an update, **roll back first**, then look for the cause.
 
 ## Private companion
 
-The thin-client profile (the Desk address, the boot server's address, the printers' addresses and models), the boot
-server's host name and folders, the test profile, and the release records are in the operations repository.
+The thin-client profile (the Desk address, the printers' addresses and models), the settings and update addresses, the
+test profile, and the release records are in the operations repository.

@@ -36,7 +36,7 @@ DEFAULTS = {
     'printer_retry_seconds': 60,
     'update_url': '',                # the stick's update address (https folder with latest.json); '' = no updates
     'update_max_kbps': 512,
-    'boot_server': '',               # the office boot server (for the record and the SOP; the PC finds it by PXE)
+    'boot_server': '',               # retired (network boot, 7 December 2026): accepted and ignored so an earlier signed file still passes
     'tailnet': {
         'login_server': '',          # the control server (Headscale), https://; '' = the node never joins
         'hostname_prefix': 'thinclient',

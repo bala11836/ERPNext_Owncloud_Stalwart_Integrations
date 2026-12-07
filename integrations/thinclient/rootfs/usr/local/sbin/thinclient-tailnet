@@ -10,9 +10,9 @@
 
 Settings: /etc/thinclient/tailnet.json (login_server, hostname_prefix, vnc_port), rendered from the profile.
 The key is never printed or logged. Without a login server, or without state and key, the node does not join and
-the VNC server never starts. A network-booted PC (no stick, no TC_VAULT, no TC_DATA) has nowhere to keep the node's
-state, so it would need an approval at every start: there the node and the support screen do not start at all, until
-key delivery for network boot is designed (acts-76's review of 7 December 2026).
+the VNC server never starts. A system started with no stick data (no TC_VAULT, no TC_DATA) has nowhere to keep the node's
+state, so it would need an approval at every start: there the node and the support screen do not start at all.
+(Network boot, the only such way in, was retired on 7 December 2026.)
 
 The vault (owner, 7 December 2026: "because the stick isn't encrypted = why not do it now?"): the stick's partition
 TC_VAULT holds the node's state, encrypted with LUKS2. At the first start on a PC it is made with a random key that
@@ -555,7 +555,7 @@ def cmd_enabled():
     if not conf().get('login_server'):
         return 1
     if not has_state_place():
-        log('network boot: no stick and no data partition to keep the node in, so no node and no support screen')
+        log('no stick and no data partition to keep the node in, so no node and no support screen')
         return 1
     return 0
 

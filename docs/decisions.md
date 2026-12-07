@@ -4,6 +4,33 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Thin clients: network boot retired; built and tried out, replaced by the USB stick and the UEFI desktop option (P166)
+
+- **Owner (7 December 2026):** "you can remove but let the record show that we built an image and tried it out. and
+  we thought usb key and uefi are better ways of booting into thinclient and also not dependent on a boot server".
+- **What was built and tried:** the first design (2 December) was a diskless PC started from the office network: a
+  proxy-DHCP and TFTP service (dnsmasq, proxy mode only) answered with iPXE, and an nginx served the Debian system
+  image, which live-boot fetched into memory. An image was built and booted in a virtual office network on the test
+  VM (legacy BIOS and UEFI; the kiosk, the printers and the browser worked; 332 MB system image, kiosk about 40 to
+  50 s after power-on), and a boot service ran for a few days on the phone system's server. The first office PC
+  loaded the image over the network and then showed no screen (a missing driver dependency, fixed on 2 December and
+  tried in the virtual machine; not checked again on that PC before network boot was retired).
+- **Decision:** network boot is retired. The USB stick (6 December) and the UEFI desktop option (P195) replace it.
+  Why: they start a PC with Secure Boot on (Debian's iPXE was not signed for Secure Boot), need no boot server, no
+  router setting and no office network, keep working when the office network or the boot server is down, and one
+  image serves every route. The cost: a stick or a one-time install per PC instead of nothing to touch.
+- **What was removed:** from the module, the boot-server install and removal scripts, the iPXE, dnsmasq and nginx
+  templates, the network-boot virtual test, the boot-server files in the build output and the `boot.*` profile keys
+  (an old profile that still carries them is accepted and they are ignored); the iPXE and dnsmasq entries stay in the
+  open-source list as retired. The boot service on the phone system's server was removed on the same day (a rollback
+  copy is kept there, root-only). The decision entries below about network boot stay as the history.
+- **Replaced:** the entries "Thin clients boot from a boot server on each branch's router (P48, P166)" and the first
+  image's boot-server parts, as far as they describe the way a PC starts. The image itself (Debian 13, live-boot, cage
+  and Chromium) is unchanged.
+- **Where (SOP, guide):** `integrations/thinclient/README.md` ("History: network boot"), `docs/guides/thin-clients.md`
+  (section 4), `docs/sop/thin-client-image.md`; tests `tests/test_thinclient.py` (no network-boot file is rendered, an
+  old profile still passes). AI-assisted by Claude Code.
+
 ### Production thin clients fetch their signed settings from the private network's server (P194)
 
 - **Decision (owner, 7 December 2026: "go with your recommendations"):** the production settings-signing key is made

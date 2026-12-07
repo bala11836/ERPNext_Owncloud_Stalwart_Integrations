@@ -86,6 +86,44 @@ class OutboxTest {
     }
 
     @Test
+    fun i8_theLimitRunsOnTheCorrectedTime() {
+        // Made when the server was 100 s ahead; now it is 40 s ahead (the phone's clock moved on 60 s): the line moves too.
+        val own = item().copy(offsetS = 100)
+        assertEquals(t0 + 60_000 + Outbox.ONE_DAY_MS, Outbox.deadline(own, 40))
+        assertFalse(Outbox.tooOld(own, t0 + 60_000 + Outbox.ONE_DAY_MS - 1, 90, 40))
+        assertTrue(Outbox.tooOld(own, t0 + 60_000 + Outbox.ONE_DAY_MS, 90, 40))
+        assertEquals("no offset now: the one then", t0 + Outbox.ONE_DAY_MS, Outbox.deadline(own, null))
+        assertNull(Outbox.deadline(item(limit = null), 40))
+        val utc = java.time.ZoneOffset.UTC
+        val made = java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(t0), utc)
+        assertEquals("Waiting to send: Check in at Site A. Send by " + Format.dateTime(made.plusDays(1).plusMinutes(1), made) + ".", Outbox.waitingWords(own, utc, made, 40))
+    }
+
+    @Test
+    fun ob8_aLostOnlineCheckInIsKeptOnlyItsPlacesMinutes() {
+        assertEquals(5 * 60_000L, Outbox.onlineLimitMs(5))
+        assertEquals("without the setting: 10 minutes", 10 * 60_000L, Outbox.onlineLimitMs(null))
+        val lost = item().copy(online = true, limitMs = Outbox.onlineLimitMs(5))
+        assertTrue(Outbox.tooOld(lost, t0 + 5 * 60_000L, 90))
+        assertEquals("Check in at Site A: no answer came in time, so it was not sent again. Check in again.", Outbox.tooOldWords(lost))
+        assertEquals("Check out at Site A: no answer came in time, so it was not sent again. Check out again.", Outbox.tooOldWords(lost.copy(method = Attendance.CHECK_OUT, what = "Check out at Site A")))
+    }
+
+    @Test
+    fun ob9_anOfflineCheckInTrustsThePhonesClockOnlySinceTheLastAnswer() {
+        val at = ClockMark(1_000_000, 50_000, 3)
+        assertNull(Outbox.clockTrouble(at, ClockMark(1_000_000 + 3_600_000, 50_000 + 3_600_000, 3)))
+        assertNull("2 minutes of drift", Outbox.clockTrouble(at, ClockMark(1_000_000 + 3_600_000 + 120_000, 50_000 + 3_600_000, 3)))
+        assertEquals(Outbox.CLOCK_CHANGED, Outbox.clockTrouble(at, ClockMark(1_000_000 + 3_600_000 + 120_001, 50_000 + 3_600_000, 3)))
+        assertEquals("set back", Outbox.CLOCK_CHANGED, Outbox.clockTrouble(at, ClockMark(1_000_000 - 3_600_000, 50_000 + 3_600_000, 3)))
+        assertEquals(Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 50_000, 4)))
+        assertEquals(Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 40_000, 3)))
+        assertEquals("a boot count the phone does not give", Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at.copy(boot = -1), ClockMark(1_000_000, 60_000, -1)))
+        assertEquals("1 thing saved on this phone and not sent was erased.", Outbox.erasedWords(1))
+        assertEquals("3 things saved on this phone and not sent were erased.", Outbox.erasedWords(3))
+    }
+
+    @Test
     fun ob1_anotherPersonsItemIsNeverSent() {
         assertEquals(emptyList<Pending>(), Outbox.order(listOf(item(user = "b@example.com")), "a@example.com"))
         assertEquals(emptyList<Pending>(), Outbox.order(listOf(item()), null))
@@ -199,6 +237,7 @@ class OutboxTest {
         assertFalse(Outbox.keeps(MyHr.APPLY))
         assertEquals("a manager's done on someone else's task", SendClass.ASK, Outbox.classOf(Tasks.ACT, "done", ownTask = false))
         assertFalse(Outbox.keeps(Tasks.ACT, "done", ownTask = false))
+        for (step in listOf("start", "wait")) assertFalse("OB6: another person's task", Outbox.keeps(Tasks.ACT, step, ownTask = false))
     }
 
     @Test

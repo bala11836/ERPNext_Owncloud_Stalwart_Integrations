@@ -12,7 +12,9 @@ import com.example.erp.core.Earlier
 import com.example.erp.core.Grant
 import com.example.erp.core.LockNumbers
 import com.example.erp.core.LockRules
+import com.example.erp.core.Outbox
 import com.example.erp.core.Outcome
+import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Returned
 import com.example.erp.core.Saver
@@ -487,7 +489,9 @@ class Account(
      */
     fun start() {
         if (tokens() == null) return
-        val result = Saver(tracer, reader).save(id(), "Start", SignIn.BOOTSTRAP, emptyMap())
+        val callId = id()
+        val codes = RefusalCodes(reader)
+        val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
         when (result.outcome) {
@@ -497,9 +501,10 @@ class Account(
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
-                // `no_access` (P134): the account may not use the app (rule 7: deactivation), so its unsent work goes.
-                outbox.forget()
-                show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false))
+                // `no_access` (P134) only: the account may not use the app (rule 7: deactivation), so its unsent work goes,
+                // and the person is told how much. Any other refusal (a gateway, a rate limit) keeps it.
+                val erased = if (codes.take(callId) == NO_ACCESS) outbox.forget() else 0
+                show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
@@ -816,6 +821,9 @@ class Account(
 
     companion object {
         const val FILE = "account"
+
+        /** `bootstrap`'s refusal when the account may not use the app (P134). */
+        private const val NO_ACCESS = "no_access"
         private const val USER = "user"
         private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"

@@ -16,7 +16,10 @@ package com.example.erp.core
  * | I2   | the item is kept until a final answer    | sealed in the safe with exactly what it sends (`args`); it survives   |
  * |      |                                          | closing the app and a restart; wiped with the safe (sign-out after    |
  * |      |                                          | the sign-out question listed it, key erase, another person, no_access)|
- * | I3   | a retry is the same ID, the same content | `args` are never rebuilt: what is sent again is what was kept         |
+ * | I3   | a retry is the same ID, the same content | `args` are never rebuilt: what is sent again is what was kept. One    |
+ * |      |                                          | accepted exception (Opus review, 6 Dec): a task write first sent now  |
+ * |      |                                          | and kept after a lost answer adds `made_at` and `clock_offset_s`      |
+ * |      |                                          | under the same ID, sent only after `request_status` said not received |
  * | I4   | ask before resending                     | an item that was sent once (`tried`) is first asked `request_status`: |
  * |      |                                          | done: told, cleared; in progress: waits; not received: sent unchanged |
  * | I5   | honest words                             | "Saved on this phone" is never "sent"; "sent" never "approved"        |
@@ -24,8 +27,8 @@ package com.example.erp.core
  * |      |                                          | the item's own screen; sent by itself when the signal returns         |
  * | I7   | order per document                       | the items of one document go in the order they were made; a waiting   |
  * |      |                                          | one holds the ones after it                                           |
- * | I8   | too old                                  | past its limit (an offline own check-in or check-out: 1 day, OF-1,    |
- * |      |                                          | shown as "Send by ..."; anything else: the server's `keep_days`) it   |
+ * | I8   | too old (on the corrected time: the      | past its limit (an offline own check-in or check-out: 1 day, OF-1,    |
+ * |      | phone's + the offset then and now)       | shown as "Send by ..."; anything else: the server's `keep_days`) it   |
  * |      |                                          | is not sent; the person is told what to do                            |
  * | OB1  | another person's item                    | never sent and never shown                                            |
  * | OB2  | the answer: saved (or a repeat)          | told "Sent", cleared                                                  |
@@ -36,6 +39,11 @@ package com.example.erp.core
  * | OB6  | a decision, or a save that is not QUEUE  | never kept: "Needs a connection."                                     |
  * | OB7  | a waiting own check-in                   | its `<signed>.<signature>` is the header `X-Unformat-Pending-Check-In`|
  * |      |                                          | (only text the header can carry)                                      |
+ * | OB8  | an own check-in or check-out made online | kept only `location_max_age_minutes` (else 10), settled by            |
+ * |      | whose answer was lost (no phone time)    | `request_status`; past it removed, its selfie with it: "Check in      |
+ * |      |                                          | again"                                                                |
+ * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
+ * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
  * |      | (`add`, `act` but confirm and reopen),   | `clock_offset_s` (the last start answer's); limit `late_save_max_days`|
  * |      | `self_correct`                           | (B66), shown as "Send by ..."; nothing kept without a server time     |
@@ -63,7 +71,9 @@ data class Route(val row: String, val method: String, val action: String?, val s
  * screen's own name for the action (an action made again on the same thing finds its ID), [doc] the document whose
  * items go in order (I7), [madeAt] the phone's clock when it was confirmed, [limitMs] how long the server takes it
  * (null: the server's `keep_days`), [tried] it left the phone at least once (I4), [header] a waiting own check-in's
- * `<signed>.<signature>` (OB7).
+ * `<signed>.<signature>` (OB7), [own] a task write on the person's own task (OB6: never a manager's on another's),
+ * [offsetS] the server's clock minus the phone's when it was made (the limit runs on the corrected time, OF-1),
+ * [online] made with a connection whose answer was lost (no phone time is sent: kept only minutes, OB8).
  */
 data class Pending(
     val id: String,
@@ -77,7 +87,13 @@ data class Pending(
     val limitMs: Long? = null,
     val tried: Boolean = false,
     val header: String? = null,
+    val own: Boolean = true,
+    val offsetS: Long? = null,
+    val online: Boolean = false,
 )
+
+/** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
+data class ClockMark(val wallMs: Long, val sinceBootMs: Long, val boot: Int)
 
 /** What the person is told once the server answered an item (or it was too old). [ok]: sent and taken. */
 data class Told(val id: String, val sentence: String, val ok: Boolean)
@@ -179,9 +195,12 @@ object Outbox {
     fun keeps(method: String, action: String? = null, ownTask: Boolean = true): Boolean = route(method, action, ownTask)?.let { it.sendClass == SendClass.QUEUE && it.wired } == true
 
     private fun route(method: String, action: String?, ownTask: Boolean): Route? {
-        val wire = if (method != Tasks.ACT) null else if (action == "done" && !ownTask) "done-for-another" else action
+        // OB6: a step on another person's task is never kept (done: the owner's question, C55; start or wait: no route).
+        val wire = if (method != Tasks.ACT) null else if (!ownTask && action in OWN_STEPS) "$action-for-another" else action
         return ROUTES.firstOrNull { it.method == method && it.action == wire }
     }
+
+    private val OWN_STEPS = setOf("start", "wait", "done")
 
     /** I6. */
     fun line(waiting: Int): String = "Saved on this phone, $waiting waiting to send."
@@ -189,25 +208,65 @@ object Outbox {
     /** I7, OB1: the person's own items in the order they were made (the sending holds a document's later items while one waits). */
     fun order(items: List<Pending>, user: String?): List<Pending> = items.filter { it.user == user }.sortedBy { it.madeAt }
 
-    /** I8: past its limit at [nowMs] (a clock set back counts as not past: the server's own check decides). */
-    fun tooOld(item: Pending, nowMs: Long, keepDays: Int): Boolean {
-        val limit = minOf(item.limitMs ?: Long.MAX_VALUE, keepDays * ONE_DAY_MS)
-        return nowMs - item.madeAt >= limit
+    /**
+     * I8, OF-1: the phone-clock time by which [item] must reach the server, or null without a limit. The server judges
+     * the corrected time (`made` + the offset then) against its own clock (the phone's + [offsetNowS], the latest start
+     * answer's), so a phone clock changed meanwhile moves the line with it.
+     */
+    fun deadline(item: Pending, offsetNowS: Long?): Long? = item.limitMs?.let { limit ->
+        val then = item.offsetS ?: offsetNowS ?: 0
+        item.madeAt + (then - (offsetNowS ?: then)) * 1000 + limit
+    }
+
+    /** I8: past its limit at [nowMs] (the phone's clock), or past the server's `keep_days`. */
+    fun tooOld(item: Pending, nowMs: Long, keepDays: Int, offsetNowS: Long? = null): Boolean {
+        val by = deadline(item, offsetNowS)
+        return (by != null && nowMs >= by) || nowMs - item.madeAt >= keepDays * ONE_DAY_MS
     }
 
     /**
-     * I6, OF-1 (sir, 6 Dec): the line on the item's own screen. An item with a limit (an offline own check-in or
-     * check-out: the server refuses `offline_too_old` past capture + 24 h) says by when it must reach the server.
+     * I6, OF-1 (sir, 6 Dec): the line on the item's own screen. An item with a limit (an offline own check-in: the
+     * server refuses `offline_too_old` past capture + 24 h; a late save: `late_save_max_days`) says by when it must reach
+     * the server, on the phone's clock.
      */
-    fun waitingWords(item: Pending, zone: java.time.ZoneId, now: java.time.LocalDateTime): String {
-        val by = item.limitMs?.let { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(item.madeAt + it), zone) }
+    fun waitingWords(item: Pending, zone: java.time.ZoneId, now: java.time.LocalDateTime, offsetNowS: Long? = null): String {
+        val by = deadline(item, offsetNowS)?.let { java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(it), zone) }
         return "$WAITING: ${item.what}." + (by?.let { " Send by ${Format.dateTime(it, now)}." } ?: "")
     }
 
-    /** I8: what the person is told about an item too old to send. */
-    fun tooOldWords(item: Pending): String =
-        if (item.method == Attendance.CHECK_IN || item.method == Attendance.CHECK_OUT) "${item.what}: saved on this phone too long ago, so it was not sent. Ask your approver to record the day."
-        else "${item.what}: saved on this phone too long ago, so it was not sent. Do it again."
+    /** I8, OB8: what the person is told about an item too old to send. */
+    fun tooOldWords(item: Pending): String = when {
+        // Made with a connection, its answer lost, and no answer in the minutes its place and step are good for.
+        item.online && item.method == Attendance.CHECK_IN -> "${item.what}: no answer came in time, so it was not sent again. Check in again."
+        item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
+        item.method == Attendance.CHECK_IN || item.method == Attendance.CHECK_OUT -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your approver to record the day."
+        else -> "${item.what}: saved on this phone too long ago, so it was not sent. Do it again."
+    }
+
+    /**
+     * OB8: an own check-in or check-out made with a connection whose answer was lost carries no phone time, so it is
+     * kept only as long as its place is good for (`location_max_age_minutes`), and settled by `request_status`.
+     */
+    fun onlineLimitMs(locationMaxAgeMinutes: Int?): Long = (locationMaxAgeMinutes ?: 10) * 60_000L
+
+    /**
+     * OB9: an offline check-in is refused on the phone when its clock cannot be trusted since the last start answer
+     * ([at]): the wall clock moved against the time since boot by more than 2 minutes, or the phone restarted (the time
+     * since boot then says nothing). Null: the clock is good.
+     */
+    fun clockTrouble(at: ClockMark?, now: ClockMark): String? = when {
+        at == null -> null
+        at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs -> CLOCK_RESTARTED
+        kotlin.math.abs((now.wallMs - at.wallMs) - (now.sinceBootMs - at.sinceBootMs)) > CLOCK_SLACK_MS -> CLOCK_CHANGED
+        else -> null
+    }
+
+    const val CLOCK_CHANGED = "The phone's clock was changed. Check in when you have signal."
+    const val CLOCK_RESTARTED = "The phone restarted since its last connection, so its clock cannot be checked. Check in when you have signal."
+    private const val CLOCK_SLACK_MS = 120_000L
+
+    /** `no_access`: what the Stuck page adds when unsent items were erased with the account's access. */
+    fun erasedWords(count: Int): String = if (count == 1) "1 thing saved on this phone and not sent was erased." else "$count things saved on this phone and not sent were erased."
 
     /**
      * L1 (contract cc5065183fe5, "A late save"): what a late save carries besides its own arguments: when the person made

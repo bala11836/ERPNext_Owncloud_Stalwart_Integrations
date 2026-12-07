@@ -1738,10 +1738,82 @@ class AttendanceScreensTest {
         assertEquals(1, script.cuesAsked)
     }
 
+    /** The phone's clocks, the same at the start answer and at the check-in (OB9). */
+    private val steady = com.example.erp.core.ClockMark(1_000_000, 50_000, 3)
+
+    private fun outbox(): OutboxStore = OutboxStoreTest.newStore().let { OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()) }
+        .apply { forget(); user = { "a@example.com" }; phoneClock = { steady } }
+
+    @Test
+    fun ob9_withoutSignalAClockChangedSinceTheLastAnswerIsRefusedOnThePhone() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            box.phoneClock = { steady.copy(wallMs = steady.wallMs + 600_000) } // the wall clock moved 10 minutes, the running time not
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            assertEquals("no selfie taken", 0, script.photos)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun ob8_aLostOwnCheckInIsKeptForItsMinutesAndGoesWhenAnsweredOrDiscarded() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val lost = Reply.NoConnection("lost", sent = true)
+            val script = Script(lost, checkedIn, lost, signing = true, outbox = box)
+            showOwn(script, me, settings = fingerprintOn.with(AppSettings.LOCATION_MAX_AGE_MINUTES, 5)!!)
+            tap("Take a selfie and check in, with your fingerprint")
+            shown("No answer yet")
+            val kept = box.waiting.single()
+            assertEquals(script.sent[0].id, kept.id)
+            assertTrue("made online: no phone time, kept minutes only", kept.online && kept.tried)
+            assertEquals(5 * 60_000L, kept.limitMs)
+            tap("Try again")
+            shown("Checked in at 08:57. Waiting for approval.")
+            assertTrue("answered: gone, its selfie with it", box.waiting.isEmpty())
+            tap("Back to my attendance")
+            tap("Take a selfie and check in, with your fingerprint")
+            shown("No answer yet")
+            assertEquals(1, box.waiting.size)
+            tap("Discard")
+            assertTrue("discarded: gone", box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun ob_whileACheckInWaitsOnThePhoneNoOtherIsOfferedOnline() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val waiting = com.example.erp.core.Pending(
+                "req-0000000000000001", Attendance.CHECK_IN, mapOf("payload" to "{}"), "Check in at Site A, without signal", Outbox.ownDoc("SITE-A", today),
+                "in|SITE-A|$today", "a@example.com", System.currentTimeMillis(), Outbox.ONE_DAY_MS,
+            )
+            assertTrue(box.keep(waiting))
+            showOwn(Script(signing = true, outbox = box), me, settings = fingerprintOn)
+            shown("Waiting to send: Check in at Site A, without signal.")
+            assertEquals(0, buttons("Take a selfie and check in, with your fingerprint"))
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     @Test
     fun o33_withoutSignalTheCheckInIsKeptSealedAndNothingIsSentNow() {
         Session.open(ByteArray(32) { 5 })
-        val box = OutboxStoreTest.newStore().let { OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()) }.apply { forget(); user = { "a@example.com" }; keepClock(-3) }
+        val box = OutboxStoreTest.newStore().let { OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()) }.apply { forget(); user = { "a@example.com" }; phoneClock = { steady }; keepClock(-3) }
         try {
             val script = Script(signing = true, outbox = box)
             showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
@@ -1774,11 +1846,11 @@ class AttendanceScreensTest {
     @Test
     fun o33_withoutSignalAndSwitchedOffNothingIsOffered() {
         Session.open(ByteArray(32) { 5 })
-        val box = OutboxStoreTest.newStore().let { OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()) }.apply { forget(); user = { "a@example.com" }; keepClock(0) }
+        val box = OutboxStoreTest.newStore().let { OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()) }.apply { forget(); user = { "a@example.com" }; phoneClock = { steady }; keepClock(0) }
         try {
             val script = Script(signing = true, outbox = box)
             showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn.with(AppSettings.CHECK_IN_OFFLINE_ALLOWED, false)!!)
-            shown(NO_CONNECTION_OUT_KEPT)
+            shown(NO_CONNECTION_NOW)
             assertEquals(0, buttons("Take a selfie and check in without signal, with your fingerprint"))
             assertTrue(box.waiting.isEmpty())
         } finally {

@@ -224,7 +224,7 @@ class ServerAttendance(
     }
 }
 
-/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only. */
+/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only (an own one without its answer is also sealed in the outbox, OB8). */
 internal val ServerOwnDraft = AttendanceDraft()
 internal val ServerTeamDraft = AttendanceDraft()
 

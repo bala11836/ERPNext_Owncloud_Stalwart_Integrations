@@ -463,7 +463,7 @@ private fun Unlock(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> U
             }
             if (facts.trouble != null) Notice(StatusKind.WARN, facts.trouble)
             if (facts.offlineHours != null) {
-                Notice(StatusKind.NONE, "No connection. A check-in, a check-out, a new task or a step on your own task is saved on this phone and sent by itself when you are back online. The app opens without a connection for ${facts.offlineHours} more hours.")
+                Notice(StatusKind.NONE, "No connection. What can be saved on this phone is sent by itself when you are back online. The app opens without a connection for ${facts.offlineHours} more hours.")
             }
         },
         buttons = {

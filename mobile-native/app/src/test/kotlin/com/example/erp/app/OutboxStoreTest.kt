@@ -64,11 +64,12 @@ class OutboxStoreTest {
     )
 
     /** A pretend server: each method's answers in turn (the last one repeats); every call kept. */
-    private class Server(vararg script: Pair<String, Reply>) : Transport {
+    private class Server(vararg script: Pair<String, Reply>, val onCall: (String) -> Unit = {}) : Transport {
         private val answers = script.groupBy({ it.first }, { it.second }).mapValues { ArrayDeque(it.value) }
         val calls = mutableListOf<Pair<String, Map<String, String?>>>()
         override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply {
             calls += method to args
+            onCall(method)
             val queue = answers[method] ?: return Reply.NoConnection("no route")
             return if (queue.size > 1) queue.removeFirst() else queue.first()
         }
@@ -267,6 +268,7 @@ class OutboxStoreTest {
             assertEquals(decision.wire, TaskResult.NoConnection, tasks().act("TT-1", 2, decision, TaskInput(reason = "r"), emptyMap()))
         }
         assertEquals("someone else's task: done is the owner's question (C55)", TaskResult.NoConnection, tasks().act("TT-1", 2, TaskAction.DONE, TaskInput(), emptyMap(), own = false))
+        for (step in listOf(TaskAction.START, TaskAction.WAIT)) assertEquals("a manager's ${step.wire} on another's task", TaskResult.NoConnection, tasks().act("TT-1", 2, step, TaskInput(reason = "r"), emptyMap(), own = false))
         assertTrue(store().waiting.isEmpty())
         assertEquals(TaskResult.Lost(Outbox.KEPT), tasks().act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate"))
         assertEquals("Start: Fix the gate", store().waiting.single().what)
@@ -281,6 +283,88 @@ class OutboxStoreTest {
         flush(store(), back)
         assertTrue(store().waiting.isEmpty())
         assertEquals("Not accepted: Start: Fix the gate. " + Outbox.lateRefusal("too_old_to_save"), store().told.single().sentence)
+    }
+
+    @Test
+    fun ob10_somethingStoredThatCannotBeOpenedIsNeverWrittenOver() {
+        store().keep(checkIn())
+        Session.lock()
+        assertFalse("locked: nothing is written over what is kept", store().keep(checkIn(id = "req-0000000000000002")))
+        Session.open(ByteArray(32) { 7 })
+        assertEquals(listOf(checkIn()), store().waiting)
+    }
+
+    @Test
+    fun ob10_nothingOpenedStaysInMemoryAfterTheLock() {
+        store().keep(checkIn())
+        assertEquals(1, store().waiting.size)
+        val memo = OutboxStore::class.java.getDeclaredField("memo").apply { isAccessible = true }
+        assertTrue(memo.get(store()) != null)
+        Session.lock()
+        assertNull(memo.get(store()))
+        Session.open(ByteArray(32) { 7 })
+        assertEquals("opened again after the lock", 1, store().waiting.size)
+    }
+
+    @Test
+    fun ob10_anItemAnsweredMeanwhileIsToldOnceOnly() {
+        store().keep(checkIn())
+        val server = Server(Attendance.CHECK_IN to Reply.Answer(200), onCall = { store().remove(ID) })
+        flush(store(), server)
+        assertTrue("removed elsewhere while it was sent: nothing told", store().told.isEmpty())
+    }
+
+    @Test
+    fun ob10_twoRunsAtOnceSendOnce() {
+        store().keep(checkIn())
+        val inner = Server(Attendance.CHECK_IN to Reply.Answer(200))
+        val outer = Server(Attendance.CHECK_IN to Reply.Answer(200), onCall = { flush(store(), inner) })
+        flush(store(), outer)
+        assertTrue("the second run waited for none: it did not run", inner.calls.isEmpty())
+        assertEquals(1, outer.count(Attendance.CHECK_IN))
+    }
+
+    @Test
+    fun ob5_signedOutInTheMiddleStopsTheRun() {
+        store().keep(checkIn(tried = true))
+        store().keep(checkIn(id = "req-0000000000000002", at = T0 + 1, tried = true).copy(doc = "own|SITE-B|2026-12-06", key = "in|SITE-B"))
+        val server = Server(Requests.STATUS to Reply.Answer(401))
+        flush(store(), server)
+        assertEquals("nothing after the 401", 1, server.calls.size)
+        assertEquals(2, store().waiting.size)
+    }
+
+    @Test
+    fun ob6_aStepOnAnotherPersonsTaskIsNeverKept() {
+        for (step in listOf("start", "wait", "done")) {
+            val other = checkIn(id = "req-00000000000000$step".take(20)).copy(method = Tasks.ACT, args = mapOf("action" to step), own = false)
+            assertFalse(step, store().keep(other))
+        }
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    @Test
+    fun ob8_aLostCheckInMadeOnlineIsKeptOnlyItsMinutes() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        wall = T0 + 5 * 60_000L
+        val server = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")))
+        flush(store(), server)
+        assertEquals("asked first, never sent again", listOf(Requests.STATUS), server.calls.map { it.first })
+        assertTrue(store().waiting.isEmpty())
+        assertEquals("Check in at Site A, without signal: no answer came in time, so it was not sent again. Check in again.", store().told.single().sentence)
+    }
+
+    @Test
+    fun ob9_aClockChangedOrARestartSinceTheLastStartAnswerIsSeen() {
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        store().keepClock(-3)
+        assertNull(store().clockTrouble())
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 600_000 + 60_000, 50_000 + 600_000, 3) }
+        assertNull("a minute's drift is fine", store().clockTrouble())
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 600_000 + 180_000, 50_000 + 600_000, 3) }
+        assertEquals(Outbox.CLOCK_CHANGED, store().clockTrouble())
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 5_000, 4) }
+        assertEquals(Outbox.CLOCK_RESTARTED, store().clockTrouble())
     }
 
     @Test

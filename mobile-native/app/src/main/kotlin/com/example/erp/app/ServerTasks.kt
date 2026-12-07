@@ -109,7 +109,7 @@ class ServerTasks(
         val result = saver.save(id, action.label, Tasks.ACT, args)
         val nested = ServerAttendance.nested(result.fields["task"])
         val answer = Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }
-        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key) else answer
+        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own) else answer
         return late.also { if (!keeps(it)) TaskIds.forget(key) }
     }
 
@@ -129,13 +129,16 @@ class ServerTasks(
      * Asked `request_status` first (`tried`): it may have arrived. Without an outbox, a server time or a sign-in: the
      * answer as it was (Try again).
      */
-    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String): TaskResult {
+    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true): TaskResult {
         if (!keeps(answer)) return answer
         val box = outbox ?: return answer
         val offset = box.clockOffsetS ?: return answer
         val me = box.user() ?: return answer
         val made = clock()
-        val item = Pending(id, method, args + Outbox.lateFields(made, ZoneId.systemDefault(), offset), what, doc, key, me, made, lateDays() * Outbox.ONE_DAY_MS, tried = true)
+        // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and
+        // `clock_offset_s` under the same ID, sent only after `request_status` said it never arrived (`tried`).
+        val late = args + Outbox.lateFields(made, ZoneId.systemDefault(), offset)
+        val item = Pending(id, method, late, what, doc, key, me, made, lateDays() * Outbox.ONE_DAY_MS, tried = true, own = own, offsetS = offset)
         return if (box.keep(item)) TaskResult.Lost(Outbox.KEPT) else answer
     }
 

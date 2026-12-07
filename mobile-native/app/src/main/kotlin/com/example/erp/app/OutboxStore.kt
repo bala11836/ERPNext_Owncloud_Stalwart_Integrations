@@ -2,6 +2,8 @@ package com.example.erp.app
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -10,6 +12,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.ClockMark
 import com.example.erp.core.Outbox
 import com.example.erp.core.Pending
 import com.example.erp.core.RefusalCodes
@@ -33,10 +36,11 @@ import org.json.JSONObject
  * [Safe] with exactly what it sends, until the server answered it; and what the person is still to be told about the
  * ones that were answered while they were away. One sealed value, so it goes with the safe: at sign-out (after the
  * sign-out question listed it), at a key erase, a new key and another person's sign-in, and at `no_access` (Account).
- * Nothing is readable while the app is locked. Sending blocks: [flush] runs off the main thread, one run at a time.
+ * Nothing is readable while the app is locked, and nothing opened stays in memory after the lock ([dropMemory]).
+ * Sending blocks: [flush] runs off the main thread, one run at a time.
  *
- * ponytail: one sealed JSON value for everything, the waiting selfie included (at most one own check-in a day, about
- * 0.5 MB at 1280 px). Split it by item if team captures (the next piece) make it large.
+ * ponytail: one sealed JSON value for everything, the waiting selfie included (sealed in the safe only while it waits;
+ * at most one own check-in a day, about 0.5 MB at 1280 px). Split it by item if team captures make it large.
  */
 class OutboxStore private constructor(private val app: Context) {
     private val safe = Safe(app)
@@ -45,30 +49,48 @@ class OutboxStore private constructor(private val app: Context) {
     @Volatile
     var user: () -> String? = { null }
 
+    /** The phone's clocks now (OB9); a test sets its own. */
+    @Volatile
+    var phoneClock: () -> ClockMark = {
+        ClockMark(System.currentTimeMillis(), SystemClock.elapsedRealtime(), Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1))
+    }
+
     /** Goes up with every change, so the screens that read [waiting] and [told] are drawn again. */
     var changes by mutableIntStateOf(0)
         private set
 
-    private class Kept(val items: List<Pending> = emptyList(), val told: List<Told> = emptyList(), val clock: Long? = null)
+    private data class Kept(val items: List<Pending> = emptyList(), val told: List<Told> = emptyList(), val clock: Long? = null, val clockAt: ClockMark? = null)
 
-    /** The last opened value, by the stored text it came from (the same text is never opened twice). */
+    /** The last opened value, by the stored text it came from (the same text is never opened twice); dropped at the lock. */
+    @Volatile
     private var memo: Pair<String, Kept>? = null
 
     private val running = AtomicBoolean(false)
 
-    /** What the safe holds; nothing while the app is locked, or when what is stored was not sealed with this key. */
+    /**
+     * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
+     * (locked, or not sealed with this key). A failed opening is never remembered, and nothing is written over it.
+     */
     @Synchronized
-    private fun kept(): Kept {
+    private fun opened(): Kept? {
         val text = safe.sealed(NAME) ?: return Kept()
-        if (!Session.isOpen) return Kept()
+        if (!Session.isOpen) return null
         memo?.let { (from, value) -> if (from === text) return value }
-        val opened = safe.get(NAME)?.let(::parse) ?: Kept()
-        memo = text to opened
-        return opened
+        val value = safe.get(NAME)?.let(::parse) ?: return null
+        memo = text to value
+        // Locked while it was opened: nothing opened stays in memory.
+        if (!Session.isOpen) memo = null
+        return value
     }
 
+    /** For showing: what [opened] gives, nothing when it cannot be opened. */
+    private fun kept(): Kept = opened() ?: Kept()
+
+    /** Writes [change] of what is stored; nothing when what is stored cannot be opened now (never written over). */
     @Synchronized
-    private fun write(next: Kept): Boolean {
+    private fun change(change: (Kept) -> Kept?): Boolean {
+        val now = opened() ?: return false
+        val next = change(now) ?: return true
         val done = safe.put(NAME, text(next))
         if (done) changes++
         return done
@@ -83,40 +105,36 @@ class OutboxStore private constructor(private val app: Context) {
     /** The server's clock minus the phone's, in seconds, at the last start answer; null before one (API.md "A time"). */
     val clockOffsetS: Long? get() = kept().clock
 
+    /** OB9: why an offline check-in cannot trust the phone's clock now; null when it can. */
+    fun clockTrouble(): String? = Outbox.clockTrouble(kept().clockAt, phoneClock())
+
     /**
      * I1, I2: keeps [item] (once: an ID kept already stays as it is). False: the safe could not take it, or it is not a
-     * save this outbox keeps (a decision, a sign-up, a registration, money: core `Outbox.ROUTES`), checked here as well.
+     * save this outbox keeps (a decision, a sign-up, a registration, money, a step on another person's task: core
+     * `Outbox.ROUTES`), checked here as well.
      */
-    @Synchronized
     fun keep(item: Pending): Boolean {
-        if (!Outbox.keeps(item.method, item.args["action"])) return false
-        val now = kept()
-        if (now.items.any { it.id == item.id }) return true
-        return write(Kept(now.items + item, now.told, now.clock))
+        if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false
+        return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + item) }
     }
 
     /** The ID of the waiting item made for [key] on this screen, so the same action made again is the same request (I3). */
     fun idOf(key: String): String? = waiting.firstOrNull { it.key == key }?.id
 
-    /** The screen itself got the final answer (or the person discarded it): the item goes, untold. */
-    @Synchronized
+    /** The screen itself got the final answer (or the person discarded it): the item goes, untold, its selfie with it. */
     fun remove(id: String) {
-        val now = kept()
-        if (now.items.any { it.id == id }) write(Kept(now.items.filterNot { it.id == id }, now.told, now.clock))
+        change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
     }
 
     /** The person read what they were told. */
-    @Synchronized
     fun dismiss(id: String) {
-        val now = kept()
-        write(Kept(now.items, now.told.filterNot { it.id == id }, now.clock))
+        change { now -> now.copy(told = now.told.filterNot { it.id == id }) }
     }
 
-    /** At every start answer: the offset an offline check-in sends (API.md `clock_offset_s`). */
-    @Synchronized
+    /** At every start answer: the offset an offline check-in sends (API.md `clock_offset_s`), and the phone's clocks then (OB9). */
     fun keepClock(seconds: Long) {
-        val now = kept()
-        if (now.clock != seconds) write(Kept(now.items, now.told, seconds))
+        val at = phoneClock()
+        change { now -> now.copy(clock = seconds, clockAt = at) }
     }
 
     /** OB7: the newest waiting own check-in's `<signed>.<signature>`, for the header; null when none waits. */
@@ -129,30 +147,35 @@ class OutboxStore private constructor(private val app: Context) {
         changes++
     }
 
-    /** Signed out by the server's word that the account may not use the app (`no_access`): the outbox goes. */
+    /** Signed out by the server's word that the account may not use the app (`no_access`): the outbox goes. How many went. */
     @Synchronized
-    fun forget() {
+    fun forget(): Int {
+        val count = opened()?.items?.size ?: 0
         safe.remove(NAME)
         forgetMemory()
+        return count
     }
 
-    @Synchronized
+    /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
     private fun settle(item: Pending, told: Told) {
-        val now = kept()
-        write(Kept(now.items.filterNot { it.id == item.id }, now.told.filterNot { it.id == told.id } + told, now.clock))
+        change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) }
     }
 
     /** I4: noted before the item leaves, so a stop in the middle asks `request_status` first. False: not noted. */
-    @Synchronized
     private fun markTried(item: Pending): Boolean {
         if (item.tried) return true
-        val now = kept()
-        return write(Kept(now.items.map { if (it.id == item.id) it.copy(tried = true) else it }, now.told, now.clock))
+        var still = false
+        val done = change { now ->
+            still = now.items.any { it.id == item.id }
+            if (!still) null else now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = true) else it })
+        }
+        return done && still
     }
 
     /**
      * Sends what waits (I4, I7, I8, OB1-OB5), through [writer] and [reader] of the sign-in that is open now, so nothing
-     * goes under another person's sign-in. Asked again a few times while the server says `in_progress`. Blocks.
+     * goes under another person's sign-in. Asked again a few times while the server says `in_progress`. Blocks. The pass
+     * uses only this store and the credential in [writer] and [reader] (BG-1 later runs it from a background job).
      */
     fun flush(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep) {
         if (!running.compareAndSet(false, true)) return
@@ -193,7 +216,7 @@ class OutboxStore private constructor(private val app: Context) {
                 }
             }
             // I8: never sent past its limit (the server would do it again, or refuse it); the person is told what to do.
-            if (Outbox.tooOld(item, now(), keepDays)) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
+            if (Outbox.tooOld(item, now(), keepDays, clockOffsetS)) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
             if (!markTried(item)) return again
             // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
             val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
@@ -224,17 +247,26 @@ class OutboxStore private constructor(private val app: Context) {
 
         fun of(context: Context): OutboxStore = one ?: synchronized(this) { one ?: OutboxStore(context.applicationContext).also { one = it } }
 
+        /**
+         * At the lock (`Session.lock`): nothing opened stays in memory. Takes no lock of the store, so the session's lock
+         * and the store's never wait on each other.
+         */
+        fun dropMemory() {
+            one?.memo = null
+        }
+
         private fun text(kept: Kept): String = JSONObject()
             .put("items", JSONArray().apply {
                 for (item in kept.items) put(
                     JSONObject().put("id", item.id).put("method", item.method).put("what", item.what).put("doc", item.doc).put("key", item.key)
                         .put("user", item.user).put("made_at", item.madeAt).put("limit_ms", item.limitMs ?: JSONObject.NULL).put("tried", item.tried)
-                        .put("header", item.header ?: JSONObject.NULL)
+                        .put("header", item.header ?: JSONObject.NULL).put("own", item.own).put("offset_s", item.offsetS ?: JSONObject.NULL).put("online", item.online)
                         .put("args", JSONObject().apply { for ((name, value) in item.args) put(name, value ?: JSONObject.NULL) }),
                 )
             })
             .put("told", JSONArray().apply { for (each in kept.told) put(JSONObject().put("id", each.id).put("sentence", each.sentence).put("ok", each.ok)) })
             .put("clock", kept.clock ?: JSONObject.NULL)
+            .put("clock_at", kept.clockAt?.let { JSONObject().put("wall_ms", it.wallMs).put("since_boot_ms", it.sinceBootMs).put("boot", it.boot) } ?: JSONObject.NULL)
             .toString()
 
         /** Null when what the safe holds cannot be read as an outbox: nothing is sent from it. */
@@ -247,11 +279,13 @@ class OutboxStore private constructor(private val app: Context) {
                     Pending(
                         o.getString("id"), o.getString("method"), args, o.getString("what"), o.getString("doc"), o.getString("key"), o.getString("user"),
                         o.getLong("made_at"), if (o.isNull("limit_ms")) null else o.getLong("limit_ms"), o.getBoolean("tried"), if (o.isNull("header")) null else o.getString("header"),
+                        o.optBoolean("own", true), if (o.isNull("offset_s")) null else o.getLong("offset_s"), o.optBoolean("online", false),
                     )
                 }
             }
             val told = json.getJSONArray("told").let { list -> (0 until list.length()).map { i -> list.getJSONObject(i).let { Told(it.getString("id"), it.getString("sentence"), it.getBoolean("ok")) } } }
-            Kept(items, told, if (json.isNull("clock")) null else json.getLong("clock"))
+            val at = if (json.isNull("clock_at")) null else json.getJSONObject("clock_at").let { ClockMark(it.getLong("wall_ms"), it.getLong("since_boot_ms"), it.getInt("boot")) }
+            Kept(items, told, if (json.isNull("clock")) null else json.getLong("clock"), at)
         } catch (e: JSONException) {
             null
         }

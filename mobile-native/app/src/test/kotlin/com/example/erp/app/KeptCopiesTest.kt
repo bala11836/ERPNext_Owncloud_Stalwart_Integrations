@@ -38,6 +38,10 @@ class KeptCopiesTest {
     @Volatile
     private var hidden = false
 
+    /** The account may use the app ([Account.signedIn]). */
+    @Volatile
+    private var allowed = true
+
     private var mine: Reply = Reply.Answer(200, fields = mapOf("ok" to "true", "today" to "2026-12-06", "server_now" to "2026-12-06 10:42:00"))
     private val calls = CopyOnWriteArrayList<String>()
 
@@ -54,7 +58,7 @@ class KeptCopiesTest {
     @Volatile
     private var clock = AS_OF
 
-    private val store by lazy { KeptCopies(app, { who }, { signIn }, { hidden }, { clock }) }
+    private val store by lazy { KeptCopies(app, { who }, { signIn }, { allowed }, { hidden }, { clock }) }
     private val reader by lazy { store.around(server) }
 
     private fun read(method: String = Tasks.MINE, args: Map<String, String?> = emptyMap(), good: Boolean = true): KeptRead<Reply> =
@@ -165,7 +169,7 @@ class KeptCopiesTest {
         // The second question (the write's own check of the sign-in) is where the wipe comes, on another thread.
         val racing = KeptCopies(app, { who }, {
             signIn.also { if (++asked == 2) wiping = kotlin.concurrent.thread { KeptCopies.wipe(app) }.also { it.join(1_000) } }
-        }, { hidden }, { clock })
+        }, { allowed }, { hidden }, { clock })
         runBlocking { OfflineReads.read({ _: Reply -> true }) { racing.around(server).call(Tasks.MINE, emptyMap(), "t") } }
         wiping!!.join()
         assertTrue(prefs().all.isEmpty())
@@ -175,8 +179,16 @@ class KeptCopiesTest {
     @Test
     fun oc7_aSignInThatEndsDuringTheWriteLeavesNothing() {
         var asked = 0
-        val ending = KeptCopies(app, { who }, { if (++asked <= 2) 1 else 2 }, { hidden }, { clock })
+        val ending = KeptCopies(app, { who }, { if (++asked <= 2) 1 else 2 }, { allowed }, { hidden }, { clock })
         runBlocking { OfflineReads.read({ _: Reply -> true }) { ending.around(server).call(Tasks.MINE, emptyMap(), "t") } }
+        assertTrue(prefs().all.isEmpty())
+    }
+
+    /** Re-check of 4e26dd2c: an account that may not use the app (refused, ended) has nothing written. */
+    @Test
+    fun oc7_nothingIsWrittenWhileTheAccountMayNotUseTheApp() {
+        allowed = false
+        read()
         assertTrue(prefs().all.isEmpty())
     }
 
@@ -201,7 +213,7 @@ class KeptCopiesTest {
         read() // a copy and its list
         assertTrue(Safe(app, Safe.COPIES).put("copy-stray", "{}")) // outside the list (an older write cut short)
         // The app starts again: its first write takes the stray.
-        val again = KeptCopies(app, { who }, { signIn }, { hidden }, { clock })
+        val again = KeptCopies(app, { who }, { signIn }, { allowed }, { hidden }, { clock })
         runBlocking { OfflineReads.read({ _: Reply -> true }) { again.around(server).call(Tasks.MINE, mapOf("n" to "2"), "t") } }
         assertEquals(3, prefs().all.size) // two copies and their list
         assertFalse(prefs().contains("copy-stray"))

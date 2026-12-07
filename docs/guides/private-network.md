@@ -63,6 +63,18 @@ repository so it can be rebuilt from it):
 Made by hand and not in the repository: the DNS record, the sign-in provider, application and group, the key file,
 and the settings-signing key (it stays on the production host, root-only).
 
+**Protected like every other stack** (owner, 7 December 2026; P201):
+8. `render.py` also writes `rendered-from.json` (the repository commit); copy it to the host folder with the other
+   files. The drift check reads it (stack `headscale` in its settings, `deployment/drift-check.example.json`), and
+   reports the stack behind when `integrations/headscale/` changed on main since.
+9. Add the stack to the nightly backup's settings: a stop-and-copy group `headscale` for the data volume (the
+   container stops for a few seconds; devices keep their connections) and the host folder in the paths
+   (`integrations/backup/backup-production.example.json`). Add the database to the restore drill's `sqlite_files`
+   (`restore-drill.example.json`): the drill checks it is present and intact.
+10. Add the server's health address to the outside probe's targets (health and certificate expiry), so a failure
+    reaches the admin through the alert path like the other public names.
+11. If the volume is lost or damaged: [control server recovery](../sop/private-network-server-recovery.md).
+
 ## 3. The workflow
 
 - **Enrolling a device:** the operator (later the app, P191) issues a one-time, expiring, tagged key. The device
@@ -112,4 +124,5 @@ and the settings-signing key (it stays on the production host, root-only).
   `allowed_groups` filter works by group name. Headscale maps users, not groups, so the administrators' list in the
   policy stays by hand. The email-verified claim is false by default and did not block sign-in; check before using
   `allowed_users` or `allowed_domains`.
+- SOP: [control server recovery](../sop/private-network-server-recovery.md) (P201).
 - Related: [The backup door](backup-door.md), [Leavers](leavers.md), [Roles and access](roles-and-access.md).

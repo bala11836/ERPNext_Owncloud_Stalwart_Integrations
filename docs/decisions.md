@@ -121,6 +121,21 @@ discussion that led to a decision is not repeated here.
 
 ## 2026-12-06
 
+### The private network's control server is backed up, probed and drift-checked (P201)
+
+- **Decision (owner, 7 December 2026: "go"):** before anything depends on the production control server, it gets what
+  every stack has: its data volume in the nightly encrypted backup (a stop-and-copy group of a few seconds, because
+  its image has no dump tool) and its database in the weekly restore drill (opened and checked for integrity); its
+  health address in the outside probe (health and certificate expiry, alerts through the same path); and a stack of
+  its own in the drift check, read from a `rendered-from.json` record the renderer writes. An SOP covers losing the
+  volume.
+- **Why:** the volume holds every enrolled device and key; losing it means enrolling every device again. It is public
+  by design, so an outage or a failed certificate renewal must be seen.
+- **Where:** `integrations/headscale/render.py`, `integrations/backup/restore_drill.py` (`sqlite_files`),
+  `integrations/backup/*.example.json`, `deployment/drift-check.example.json`, `deployment/promotion-map.json` (stack
+  `headscale`), `docs/sop/private-network-server-recovery.md`, `docs/guides/private-network.md`. Tests:
+  `tests/test_headscale_module.py`, `tests/backup/test_backup.py`. AI-assisted by Claude Code.
+
 ### Production's private-network server at its own name, rebuilt from the repository (P29)
 
 - **Decision (owner, 7 December 2026):** Headscale runs on production at its own public name, behind the proxy,

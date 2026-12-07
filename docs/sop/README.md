@@ -117,6 +117,7 @@ private companion.
 | F4 | Full restore or rehearsal on a clean server | operator | disaster, rehearsal | in use | [full restore](full-restore.md) | yes |
 | F5 | Watching backup, restore-drill and monitoring results: the admin receives the alerts, plus a Desk widget for the sign-in admin (P72, P53) | admin | daily | partly | [admin alerts](admin-alerts-and-daily-checks.md) | yes |
 | F6 | Restore one file, record or mailbox | operator | user request | **gap** | [restore one item](restore-one-item.md) | yes |
+| F7 | The private network's control server lost or damaged: restore its volume, or enrol every device again (P201) | operator, owner decides | probe or drill failure, host lost | designed | [control server recovery](private-network-server-recovery.md) | yes |
 
 ### G. Releases and deployments
 

@@ -160,7 +160,7 @@ class NasVersionTests(unittest.TestCase):
                 code = uw.run(source, Path(tmp) / 'out', dict(self.PROFILE), today=TODAY, nas_key=KEY,
                               nas_reader=lambda *a: (_ for _ in ()).throw(OSError('no route to host')))
             status = json.loads((Path(tmp) / 'out' / 'status.json').read_text())
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 3)   # P62: a failed source finishes with a warning (exit 3)
         self.assertTrue(any('TrueNAS versions: no route to host' in e for e in status['errors']))
         self.assertIsNone(status['truenas'])
 
@@ -232,7 +232,7 @@ class DecisionTests(unittest.TestCase):
         release = 'release:rustfs@1.0.4:1.0.7'
         self.assertEqual(state['first_seen'][release], '2026-11-20')
         self.assertIn(release, status['overdue'])
-        self.assertEqual((status['decide_within_days'], code), (3, 1))
+        self.assertEqual((status['decide_within_days'], code), (3, 3))   # P62: an overdue decision is a warning (exit 3)
         self.assertIn('ALERT no decision for 10 days: RustFS 1.0.4', out.getvalue())
         self.assertIn('without a decision', out.getvalue())
 

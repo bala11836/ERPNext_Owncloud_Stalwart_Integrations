@@ -11,6 +11,13 @@ discussion that led to a decision is not repeated here.
 - **Effect:** `face.AGREEMENT_VERSION` moves to `2026-12-5`. The version is checked only when an acceptance is recorded at a registration or re-registration (`face_service.py`), so workers already registered are not blocked; they accept version 5 at their next registration or when HR asks. Translations (private companion) are updated separately.
 - **Why separate from #212:** an approved agreement is not changed inside a feature pull request; its version number must change with its text.
 - **Where:** `docs/sop/face-attendance-agreement.md` (the text and its notes); `docs/guides/device-and-presence.md` (the rule line); `custom_hr/face.py`, `custom_hr/API.md`, `public/custom_hr/face_trial.js` and the tests that pin the version.
+### The Devices page refuses the built-in Administrator account for every change (P196)
+
+- **Decision (owner, 7 December 2026: "go, both"):** a change on the Devices page (approve, remove, expire, one-time key) is refused in a web request when the signed-in user is the built-in `Administrator`.
+- **Why:** the presence rule (key phone, check-in today) treats that account as the system's own work and skips it, so signing in as it bypassed the rule the owner set for these changes. Found when the page was switched on at the test site.
+- **What it did not change:** reading the list; named admin accounts; the server's own console (no web request).
+- **Open, not decided:** from a computer the key-phone check refuses every change, because the phone route ("Sent to your phone") needs a document and a device change has none; building that route also needs the phone app to show and confirm a device change.
+- **Where:** `docs/guides/private-network.md` (guide; no manual step); `private_network/api.py` (`_settings_for_a_change`), `private_network/README.md`, `tests/test_private_network.py`.
 
 ### A page's Python file is named with underscores: the Admin board and the Devices page did not load their code (P196)
 

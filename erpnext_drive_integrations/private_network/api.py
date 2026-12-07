@@ -3,7 +3,7 @@
 Every action needs a typed confirmation, and each one is written to the admin alert inbox (who, what, when), so it
 is both logged and seen by the other administrators. Every change (approve, remove, expire, the one-time key) is held
 to the same presence rule as an HR approval (owner, 7 December 2026): the sign-in key not suspended, the key phone, and
-a check-in today; it is checked after the role and before anything changes. Reading the list needs the role only. The control server's API key never leaves the server.
+a check-in today; it is checked after the role and before anything changes, and never for the built-in `Administrator`, which is refused for every change (owner, 7 December 2026). Reading the list needs the role only. The control server's API key never leaves the server.
 """
 import datetime
 
@@ -31,6 +31,18 @@ def _settings():
         frappe.throw(str(error))
     if not allowed(settings):
         frappe.throw('Not permitted', frappe.PermissionError)
+    return settings
+
+
+def _settings_for_a_change():
+    """The settings for a call that changes something: the role as above, and not the built-in `Administrator`. The
+    presence rule treats that account as the system's own work and skips it, so a person signed in as it would change
+    devices with no key phone and no check-in (owner, 7 December 2026). The admin signs in with their own account.
+    A call that is no web request (the server's own console) is not refused here."""
+    settings = _settings()
+    from erpnext_drive_integrations.custom_hr import presence
+    if presence.in_request() and frappe.session.user == 'Administrator':
+        frappe.throw('Sign in with your own admin account to change devices.', frappe.PermissionError)
     return settings
 
 
@@ -73,7 +85,7 @@ def devices():
 def approve(code, confirm):
     """A stick that waits for an administrator (moved to another PC, or its 30 days ran out) shows a code; the
     administrator types it here and again as the confirmation. It becomes a thin client with a fresh expiry."""
-    settings = _settings()
+    settings = _settings_for_a_change()
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
     auth_id = rules.auth_id(code)
@@ -100,7 +112,7 @@ def approve(code, confirm):
 @frappe.whitelist(methods=['POST'])
 def remove(node_id, confirm):
     """Remove a device (a lost stick, a retired PC). It can join again only with a new key or an approval."""
-    settings = _settings()
+    settings = _settings_for_a_change()
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
     node_id = rules.node_id(node_id)
@@ -123,7 +135,7 @@ def remove(node_id, confirm):
 @frappe.whitelist(methods=['POST'])
 def expire(node_id, confirm):
     """Expire a device now: it leaves the network until it is approved again."""
-    settings = _settings()
+    settings = _settings_for_a_change()
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
     node_id = rules.node_id(node_id)
@@ -147,7 +159,7 @@ def expire(node_id, confirm):
 def one_time_key(tag, hours, confirm):
     """A single-use key for one new device with one tag (a new stick, a server). Shown once on the page; it is not
     kept here and not written to any record."""
-    settings = _settings()
+    settings = _settings_for_a_change()
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
     if tag not in settings['tags']:

@@ -6566,3 +6566,40 @@ check themselves in keep their existing workflows.
 - **Where (SOP, guide):** `docs/guides/mail.md`; no manual step: the build carries the overlay. Code: `integrations/mail/overlay/`, `integrations/mail/upstream.json`,
   `tests/test_webmail_signin_after_signout.py`, register WEBMAIL-1. AI-assisted by Claude Code.
 
+### The private network's control server is Headscale, not NetBird (P29, P191)
+
+- **Owner (6 December 2026):** "its settled. lets go with headscale", after a comparison of the two. Placement:
+  the production VPS; the trial runs on the test VM first (release rule). Replaces the earlier note "Headscale
+  (planned)": it is now chosen.
+- **Why:** it is already planned (P29), one program with a small admin screen, BSD-3-Clause, and it works with the
+  official Tailscale clients and libraries that the phone app and the thin-client image will embed (P191). NetBird is
+  the alternative on record.
+- **The comparison (checked 6 December 2026; web research and the vendors' documents, not run):**
+
+  | Point | Headscale | NetBird |
+  |:--|:--|:--|
+  | Licence | BSD-3-Clause | clients BSD-3-Clause; management, signal, relay and dashboard AGPL from v0.53.0 ([notice](https://netbird.io/knowledge-hub/netbird-agpl-announcement)) |
+  | Parts to run | one program | management, signal, relay, TURN, dashboard, an identity layer |
+  | Release | v0.29.8, 26 November 2026; v0.29.7 was a security release ([notes](https://github.com/juanfont/headscale/releases)) | v0.84.0 ([notes](https://github.com/netbirdio/netbird/releases)) |
+  | Sign-in through authentik | OIDC; to confirm on the pinned version | documented ([guide](https://docs.netbird.io/selfhosted/identity-providers/authentik)), but its docs contradict each other on whether an external sign-in provider is free in the community edition |
+  | Embedding in an Android app | Tailscale's `tsnet` and `libtailscale`; Android use described unevenly | an official Go `embed` package; Android embedding not documented |
+  | A browser reaching a private web page | not by itself (our gateway, P191 option C) | Reverse Proxy, beta |
+  | Browser remote sessions | third-party `headscale-console` (SSH, VNC, RDP; one maintainer) | Browser Client: SSH, RDP, VNC only; needs a dashboard administrator ([docs](https://docs.netbird.io/manage/peers/browser-client)) |
+  | Built-in VNC | none (a VNC server in our image does it) | v0.84.0, opt-in, only its own viewer, not on Android ([docs](https://docs.netbird.io/manage/peers/vnc)) |
+
+  **Tried 7 December 2026:** Headscale's sign-in with authentik works on the pinned version (details in the module
+  README). **Not checked:** the number of active Headscale
+  maintainers; whether either tool embeds in an Android app (the test is still to run, P191); NetBird's current
+  community-edition limits. **Advisories checked 6 December 2026:** none published on the repository's advisory
+  list; v0.29.7's release notes list a security release (denial of service and SSH-forwarding findings) that v0.29.8
+  contains.
+- **What is built (trial module `integrations/headscale`):** the image pinned by version and digest
+  (`headscale/headscale:v0.29.8@sha256:f549a444…`), bound to one address only; a config template with no secret; a
+  deny-by-default access policy with four tags (admin, phone, thin client, server); the address range
+  `100.100.0.0/16`, apart from the company's existing private network so nodes of the two never clash. Nothing is
+  on production.
+- **Not decided:** the public HTTPS name and proxy route for phones outside the private network; the sign-in
+  through authentik; an own relay (the trial uses the public relay list); whether Tailscale's diagnostics are
+  switched off in the embedded node.
+- **Where:** `docs/guides/private-network.md`, `integrations/headscale/README.md`, `tests/test_headscale_module.py`,
+  `docs/open-source.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.

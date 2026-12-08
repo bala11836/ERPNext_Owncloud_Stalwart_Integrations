@@ -266,17 +266,19 @@ class KeptCopiesTest {
 
     @Test
     fun aCopyIsNoSyncWithTheServer() {
-        // T26: the team's last sync counts from a real start answer only, never from a kept one.
+        // T26, X8 (b38): the sync limit counts only from a complete `face_sync` (PhoneFaces.syncFresh), never from a
+        // start answer; a kept one is shown as a copy, which My team treats as no connection.
         val boot = Reply.Answer(200, fields = mapOf("user" to "ravi@example.com", "employee" to "E1", "sites" to "[]"))
         val attendance = ServerAttendance(store.around { method, _, _ -> if (!connected) Reply.NoConnection("x") else if (method == ServerAttendance.BOOTSTRAP) boot else Reply.Answer(200, fields = mapOf("value" to "[]")) }, server, com.example.erp.core.Tracer())
         val live = runBlocking { OfflineReads.read({ f: com.example.erp.core.TeamFacts -> f.online }) { attendance.team() } }
         assertNull(live.asOf)
-        val synced = live.value.syncedAt
         org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMinutes(5))
         connected = false
         val kept = runBlocking { OfflineReads.read({ f: com.example.erp.core.TeamFacts -> f.online }) { attendance.team() } }
         assertEquals(AS_OF, kept.asOf)
-        assertEquals(synced, kept.value.syncedAt)
+        // The copy gives My team its sites and workers without signal (b38: marking from the faces held on the phone).
+        assertEquals(live.value.sites, kept.value.sites)
+        assertEquals(live.value.user, kept.value.user)
     }
 
     private companion object {

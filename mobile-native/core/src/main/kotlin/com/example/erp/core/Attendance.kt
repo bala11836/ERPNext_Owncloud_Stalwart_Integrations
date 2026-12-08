@@ -258,7 +258,10 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
     private var closed = false
     private var lost = 0
 
-    /** A straight-on start was taken (the step is judged from here on). Read on the judge's own thread. */
+    /**
+     * A straight-on start was taken (the step is judged from here on). Read on the judge's own thread and, by the
+     * camera's photo tap, on the main thread: safe, as [turn0] is @Volatile.
+     */
     val started: Boolean get() = turn0 != null
 
     /**
@@ -580,13 +583,6 @@ data class TeamFacts(
     val records: List<SentRecord>?,
     val clockOffsetS: Long = 0,
     val online: Boolean = true,
-    /**
-     * When this phone last synced, on the phone's time since start (`SystemClock.elapsedRealtime`); null: never. Past
-     * `days_without_sync_stop` nobody is marked (T26).
-     * ponytail: a sync is `face_sync` with `complete: true`; until the app calls it (#218), the last full `bootstrap`
-     * answer stands for it.
-     */
-    val syncedAt: Long? = null,
     /** T30: false for a project manager at any site (`sites[].approver`), who marks nobody (G1). */
     val marks: Boolean = true,
     /** `bootstrap` `user`: the person's sign-in ID, to compare with a team row's `supervisor`. */
@@ -599,7 +595,15 @@ data class TeamFacts(
  * [sessionAttempts]: for a hand mark, the attempt IDs of its capture session's failed checks. A hand mark always waits
  * for the PM.
  */
-data class FaceMark(val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList()) {
+data class FaceMark(
+    val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList(),
+    /** Without signal only (`face_sync` `phone`): the phone's own score of the photo against the chosen worker. */
+    val score: Double? = null,
+    /** Without signal only: the phone's live-face reading of the photo, 0 to 1 (`phone.live`). */
+    val live: Double? = null,
+    /** Without signal only: the five points the photo was lined up on, in its pixels (`points`). */
+    val points: List<Pair<Double, Double>>? = null,
+) {
     val handMark: Boolean get() = chosenBy != MATCHED
 
     companion object {
@@ -991,7 +995,7 @@ object Attendance {
         "limit_reached" -> AttendanceRefusal("The face checks of this hour are used up. Wait, then take the face again. A limit never opens marking by hand.", After.BACK)
         "mark_by_hand_not_open" -> AttendanceRefusal("Marking by hand is not open yet: the server did not count enough failed face checks in this capture session. Take the face check again.", After.BACK)
         "match_not_confirmed" -> AttendanceRefusal("The server has not recognised this worker in this capture. Take the face check again.", After.BACK)
-        "phone_sync_too_old" -> AttendanceRefusal("This phone had not synced for too long when the photo was taken. Go where there is signal, let the phone sync, then mark again.", After.REFRESH)
+        "phone_sync_too_old" -> AttendanceRefusal("This phone had not been online for too long when the photo was taken. Go where there is signal, open the app, then mark again.", After.REFRESH)
         "face_needed" -> AttendanceRefusal("At this site a present worker is marked by face. Take the face check.", After.BACK)
         // T32 (#218 c27242c1): no face engine on the server. Nothing is counted or marked here; tell the admin.
         "engine_off" -> AttendanceRefusal(ENGINE_OFF, After.BACK)
@@ -1189,15 +1193,19 @@ object Attendance {
     /** The one argument of a payload call. */
     fun payload(fields: Map<String, Any?>): Map<String, String?> = mapOf("payload" to json(fields))
 
-    /** A flat JSON object of texts, numbers and yes/no. Written here because the rules module has no JSON library. */
-    fun json(fields: Map<String, Any?>): String = fields.entries.joinToString(",", "{", "}") { (key, value) ->
-        quote(key) + ":" + when (value) {
-            null -> "null"
-            is Boolean, is Int, is Long -> value.toString()
-            is Double -> BigDecimal.valueOf(value).toPlainString()
-            is List<*> -> value.joinToString(",", "[", "]") { quote(it.toString()) }
-            else -> quote(value.toString())
-        }
+    /**
+     * A JSON object of texts, numbers, yes/no, lists and objects inside it (a team capture without signal nests its
+     * `phone` and its lists). Written here because the rules module has no JSON library.
+     */
+    fun json(fields: Map<String, Any?>): String = fields.entries.joinToString(",", "{", "}") { (key, value) -> quote(key) + ":" + value(value) }
+
+    private fun value(value: Any?): String = when (value) {
+        null -> "null"
+        is Boolean, is Int, is Long -> value.toString()
+        is Double -> BigDecimal.valueOf(value).toPlainString()
+        is List<*> -> value.joinToString(",", "[", "]", transform = ::value)
+        is Map<*, *> -> json(value.entries.associate { it.key.toString() to it.value })
+        else -> quote(value.toString())
     }
 
     private fun quote(text: String): String = buildString(text.length + 2) {

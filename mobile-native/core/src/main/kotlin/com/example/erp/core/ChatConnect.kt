@@ -48,6 +48,8 @@ import java.util.Base64
  * |     |                                                                    | the safe; a folder without its key is deleted first             | |
  * | C21 | The phone's alert address (new, or chat started)                   | registered with the chat server while chat runs; after a wipe   | ChatLinkTest.c21 |
  * |     |                                                                    | removed with the session read before the wipe, best effort      | |
+ * | C22 | The library refused the chat server's certificate                  | "Chat cannot connect safely. Update the app."; only for its     | c22 |
+ * |     |                                                                    | dates: the wrong-clock sentence; any other failure: nothing     | |
  */
 
 /** The chat connection trusts only these roots (owner, CH3, 6 Dec 2026), and never the phone's own store. */
@@ -163,6 +165,17 @@ object ChatConnect {
 
     /** The sign-in service's code lives 10 minutes, as the ERP's. */
     const val RETURN_WITHIN_MS = SignIn.RETURN_WITHIN_MS
+
+    /**
+     * C22: the library's error text, read only for rustls' certificate refusal ("invalid peer certificate: ..."), the one
+     * word the library gives for it. Expired or not yet valid: the phone's clock ([CLOCK_WRONG]); any other refusal:
+     * [ChatGate.NOT_SAFE]; anything else (no signal, a server failure): null, so it is never shown as a safety problem.
+     */
+    fun trouble(error: String?): String? {
+        val text = error.orEmpty().lowercase()
+        if ("invalid peer certificate" !in text) return null
+        return if ("expired" in text || "notvalidyet" in text) CLOCK_WRONG else ChatGate.NOT_SAFE.sentence
+    }
 
     fun gate(facts: ChatFacts): ChatGate = when {
         "chat" !in facts.modules -> ChatGate.NO_PLACE

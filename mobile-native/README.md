@@ -375,8 +375,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   when the person has it, has a chat name, the phone is 64-bit ARM, the app is open, within the offline hours and the
   roots are exactly the four; the chat session and the store's key only in the safe; the store in
   `noBackupFilesDir/chat`, closed on lock, deleted with every wipe; the chat sign-in's address and return checked
-  (PKCE S256; an https return in real builds). The library (`sdk-android` 26.12.02) may be added from 16 Dec 2026;
-  nothing calls `ChatLink` yet (cleanup row 2.80).
+  (PKCE S256; an https return in real builds). **The library** (`sdk-android` 26.11.17, MD 8 Dec; arm64 only;
+  `MatrixChat.kt`, the one file that may use it, with the uniffi workaround, cleanup 2.85): sign-in through its own
+  PKCE round (`MatrixSignIn`), then reading only (phase 1, cleanup 2.86); its own TLS with the four roots; a refused
+  certificate says "Chat cannot connect safely. Update the app." (or the wrong-clock sentence, C22). The chat server,
+  issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
+  default: chat shut. Nothing calls `ChatLink` yet (cleanup row 2.80).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -908,7 +912,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (927), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1225, one of them skipped) and a
+runs the rules module's unit tests (928), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1225, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

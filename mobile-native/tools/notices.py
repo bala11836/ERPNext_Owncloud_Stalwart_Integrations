@@ -65,6 +65,11 @@ MAPPED = {
         ('litert-fft2d', 'fft2d, Ooura FFT, in LiteRT\'s engine'),
         ('litert-Eigen', EIGEN + ', in LiteRT\'s engine'),
     ]),
+    # Chat's library: its AAR carries no text; the Rust crates inside libmatrix_sdk_ffi.so, from its Cargo.lock.
+    'org.matrix.rustcomponents:sdk-android': ({'The Apache Software License, Version 2.0'},
+                                              [('matrix-rust-sdk-crates', 'the Rust crates built into libmatrix_sdk_ffi.so')]),
+    # JNA is offered under either licence; the app takes it under Apache-2.0 (its texts are in its own archive).
+    'net.java.dev.jna:jna': ({'LGPL-2.1-or-later', 'Apache-2.0'}, []),
 }
 ONNXRUNTIME = 'com.microsoft.onnxruntime:onnxruntime-android'  # its texts are section 4
 ONNXRUNTIME_LICENCES = {'MIT License'}

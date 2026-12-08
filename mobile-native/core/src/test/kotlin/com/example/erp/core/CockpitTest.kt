@@ -104,7 +104,8 @@ class CockpitTest {
         assertEquals(Lead.INBOX, Cockpit.inApp(one(card("a", "Field Attendance Entry", currency = "INR"))!!.cards.single()))
         // N19: the same rule as an Inbox row's (Approvals.lead): an incident card leads to the Away-day incidents tool.
         assertEquals(Lead.PRESENCE, Cockpit.inApp(one(card("p", "Presence Incident"))!!.cards.single()))
-        for (type in listOf("Leave Application", "Field Face Capture", "Field Attendance Exception", "Payment Entry", "Employee")) assertNull(type, Cockpit.inApp(one(card("b", type))!!.cards.single()))
+        assertEquals(Lead.EXCEPTIONS, Cockpit.inApp(one(card("x", "Field Attendance Exception"))!!.cards.single()))
+        for (type in listOf("Leave Application", "Field Face Capture", "Payment Entry", "Employee")) assertNull(type, Cockpit.inApp(one(card("b", type))!!.cards.single()))
         assertNull(Cockpit.inApp(one(card("c", "Bad/Type"))!!.cards.single()))
     }
 

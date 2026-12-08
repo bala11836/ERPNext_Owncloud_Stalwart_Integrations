@@ -169,6 +169,8 @@ class OutboxTest {
     fun ob4_inProgressOrAServerFailureKeepsItAndItsDocumentWaits() {
         assertEquals(Settled.Keep(stop = false), Outbox.settle(item(), result(Outcome.REFUSED), "in_progress"))
         assertEquals(Settled.Keep(stop = false), Outbox.settle(item(), result(Outcome.SERVER_FAILED), null))
+        // Refused as not safe: kept, and the pass stops (every other item would be refused the same way).
+        assertEquals(Settled.Keep(stop = true), Outbox.settle(item(), result(Outcome.SERVER_FAILED, UNSAFE).copy(unsafe = true), null))
     }
 
     @Test

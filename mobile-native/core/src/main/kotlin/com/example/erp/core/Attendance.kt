@@ -82,14 +82,27 @@ import java.util.Locale
  * |     |                                          | sir 6 Dec), never the ASCII of `signed`                               |
  * | O32 | `photo_sha256`                           | SHA-256, hex, of the photo's bytes exactly as sent (the data URL's    |
  * |     |                                          | base64 decoded); a photo that is no base64 data URL: nothing signed   |
- * | O33 | offline (no signal at the photo)         | no `cue_id`, the app's own random step, `offline`, the phone's time;  |
- * |     |                                          | the fields only: the app keeps nothing to send later yet (cleanup)    |
+ * | O33 | offline (no signal at the photo)         | no `cue_id`, the app's own random step with `passed` or `failed`,     |
+ * |     |                                          | `offline`, the phone's times, `clock_offset_s` of the last answer;    |
+ * |     |                                          | signed, then kept in the outbox (core `Outbox`, b35); a check-out     |
+ * |     |                                          | without signal the same, without a photo, step or signature           |
  * | O34 | the cue, key and face refusals           | each code its sentence (`phone_only`, `signature_*`,                  |
  * |     |                                          | `key_check_unavailable`, `cue_*`, `offline_check_in_off`, the face's) |
  * | O35 | the key: none here, cancelled, a fault   | nothing sent: its sentence; the fingerprint of the signature is the   |
  * |     |                                          | only one asked (never a second for `own_request_fingerprint`)         |
  * | O36 | check-out                                | as before: no photo, no signature, no step (API.md `self_check_out`)  |
  * | O37 | a lost answer, then Try again            | exactly the signed request again: no new step, no new fingerprint     |
+ *
+ * A day of approved work from home (P174; round 8, `check_in_sites[].work_from_home_today`, API.md `self_check_in`):
+ * | O38 | the place on such a day                  | "Work from home today (approved)." instead of inside or outside; no   |
+ * |     |                                          | fence warning, never blocked by the fence; a made-up or inexact place |
+ * |     |                                          | is still said as such (`mock_location`, `location_inaccurate`)        |
+ * | O39 | no location on such a day                | never offered, a Poor GPS site too: "Turn on location to check in."   |
+ * |     |                                          | (`location_needed`)                                                   |
+ * | O40 | the selfie on such a day                 | always, checked against one's own face with the live check; the page |
+ * |     |                                          | says "Work from home: a selfie with your own face check is needed."   |
+ * | O41 | `wfh_not_for_supervisors`                | "Work from home is not for supervisors. Check in at your site."       |
+ * | O42 | the answer's `work_from_home` true       | the result line says "Work from home."                                |
  *
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
@@ -169,7 +182,12 @@ data class CheckInSite(
     val noLocationAllowed: Boolean = false,
     /** O25 (ead47fb): a check-in without a location here takes the selfie with the live face check of oneself. */
     val noLocationFaceRequired: Boolean = false,
-)
+    /** O38-O40 (P174): today is an approved day of work from home: no fence, a location and the own-face selfie. */
+    val workFromHomeToday: Boolean = false,
+) {
+    /** O24, O39: whether a check-in or check-out may go without a location now: a Poor GPS site, not on a work-from-home day. */
+    val withoutLocation: Boolean get() = noLocationAllowed && !workFromHomeToday
+}
 
 data class SiteAsset(val name: String, val label: String)
 
@@ -194,8 +212,11 @@ data class ServerCue(val id: String, val cue: Cue, val expiresInS: Int)
 /** O29: a step, or why there is none (nothing is sent then). */
 data class CueAnswer(val cue: ServerCue?, val refusal: AttendanceRefusal?)
 
-/** O30-O33: a step that was seen on the phone; [id] null offline (no `cue_id`). Only a seen step is ever sent. */
-data class CueSeen(val cue: Cue, val id: String?)
+/**
+ * O30-O33: a step on the phone; [id] null offline (no `cue_id`). Online only a seen step is ever sent; offline the
+ * step's result goes as it was ([passed] false: `failed`, recorded for the approver; API.md `self_check_in`).
+ */
+data class CueSeen(val cue: Cue, val id: String?, val passed: Boolean = true)
 
 /** O30: where the one face is in a frame, as fractions of the frame's width and height: its box's centre and width, and the eyes' gap. */
 data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, val eyeGap: Double)
@@ -216,19 +237,29 @@ data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, 
  * photo itself must show the same face ([still], SF1). Used on one thread; [passedAt] and [holds] may be read from
  * another.
  */
-class CueJudge(val cue: Cue) {
+/**
+ * [centre]: the straight-on turn and [goal]: the turn asked, on the measure fed to [frame]. The check-in's defaults (0.5,
+ * [TURN_GOAL]) are the nose between the face's sides; the re-key passes the server's own measure ([PairShot.judge]).
+ * [absolute]: the start is taken only within it of [centre], and a turn passes at [goal] from [centre] itself, not
+ * from the start position (the re-key, RK-S8).
+ */
+class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal: Double = TURN_GOAL, private val absolute: Double? = null) {
     /** When the step was seen (the frames' clock); null while no pass holds. The camera keeps it as the pass's token. */
     @Volatile
     var passedAt: Long? = null
         private set
     private val start = mutableListOf<Double>()
     private val startBoxes = mutableListOf<FaceBox>()
+    @Volatile
     private var turn0: Double? = null
     private var width0: Double? = null
     private var gap0: Double? = null
     private var last: FaceBox? = null
     private var closed = false
     private var lost = 0
+
+    /** A straight-on start was taken (the step is judged from here on). Read on the judge's own thread. */
+    val started: Boolean get() = turn0 != null
 
     /**
      * The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock).
@@ -255,7 +286,7 @@ class CueJudge(val cue: Cue) {
         last = box
         val straight = turn0
         if (straight == null) {
-            if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) {
+            if (blink < OPEN && kotlin.math.abs(turn - centre) < (absolute ?: goal)) {
                 start += turn
                 startBoxes += box
             } else {
@@ -274,8 +305,9 @@ class CueJudge(val cue: Cue) {
                 if (blink > CLOSED) closed = true
                 closed && blink < OPEN
             }
-            Cue.TURN_LEFT -> turn - straight >= TURN_GOAL
-            Cue.TURN_RIGHT -> straight - turn >= TURN_GOAL
+            // [absolute]: the turn itself, as the photo is judged (RK-S8); otherwise from the start position.
+            Cue.TURN_LEFT -> turn - (if (absolute != null) centre else straight) >= goal
+            Cue.TURN_RIGHT -> (if (absolute != null) centre else straight) - turn >= goal
         }
         if (seen) passedAt = nowMs
         return seen
@@ -486,7 +518,7 @@ sealed interface PlaceRead {
     data class Missing(val why: NoPlace) : PlaceRead
 }
 
-enum class PlaceKind { INSIDE, OUTSIDE, INEXACT, NO_FENCE, MISSING, MADE_UP }
+enum class PlaceKind { INSIDE, OUTSIDE, INEXACT, NO_FENCE, MISSING, MADE_UP, WORK_FROM_HOME }
 
 /** The place in words, before sending. [metresOutside] only for [PlaceKind.OUTSIDE]. */
 data class PlaceLine(val kind: PlaceKind, val words: String, val metresOutside: Int? = null)
@@ -683,9 +715,10 @@ object Attendance {
     /** `bootstrap` `check_in_sites[]`. */
     fun checkInSites(bootstrap: Map<String, Any?>): List<CheckInSite>? = rows(bootstrap["check_in_sites"])?.map {
         val name = it.text("name") ?: return null
+        val home = it.yes("work_from_home_today")
         CheckInSite(
             name, it.text("label") ?: name, fence(it), shifts(it["shifts"]) ?: return null, it.text("shift_now"), it.yes("self_photo_required"), it.yes("own_face_required"),
-            it.yes("no_location_allowed"), it.yes("no_location_face_required"),
+            it.yes("no_location_allowed"), it.yes("no_location_face_required"), home,
         )
     }
 
@@ -808,7 +841,7 @@ object Attendance {
      * The place as the person reads it before sending. "Inside" and "outside" are said only for a site that has a
      * fence, and "not exact enough" only when the site says its limit: the app keeps no limit of its own.
      */
-    fun placeLine(fence: Fence?, siteLabel: String, place: PlaceRead): PlaceLine = when (place) {
+    fun placeLine(fence: Fence?, siteLabel: String, place: PlaceRead, workFromHome: Boolean = false): PlaceLine = when (place) {
         is PlaceRead.Missing -> PlaceLine(PlaceKind.MISSING, place.why.line)
         is PlaceRead.Fix -> {
             val limit = fence?.maximumAccuracyM
@@ -816,6 +849,8 @@ object Attendance {
             when {
                 place.mock -> PlaceLine(PlaceKind.MADE_UP, "Your phone says this location is made up. It is sent with that mark, and the server refuses it.")
                 limit != null && limit > 0 && place.accuracyM > limit -> PlaceLine(PlaceKind.INEXACT, "Location not exact enough (about ${metres(place.accuracyM)} m).")
+                // O38: no fence on an approved day of work from home; the place is still sent and recorded.
+                workFromHome -> PlaceLine(PlaceKind.WORK_FROM_HOME, WORK_FROM_HOME_TODAY)
                 fence?.latitude == null || fence.longitude == null || radius <= 0 ->
                     PlaceLine(PlaceKind.NO_FENCE, "Location found, exact to about ${metres(place.accuracyM)} m.")
                 else -> {
@@ -902,6 +937,8 @@ object Attendance {
         "phone_only", "signature_needed", "signature_invalid", "signature_mismatch", "key_check_unavailable",
         "cue_invalid", "cue_expired", "cue_failed", "cue_needed", "offline_check_in_off",
         "own_face_not_matched", "not_live", "no_clear_face",
+        // P174 (O41): work from home.
+        "wfh_not_for_supervisors",
     )
 
     /**
@@ -995,6 +1032,8 @@ object Attendance {
         "own_face_not_matched" -> AttendanceRefusal("The selfie does not match your registered face. Nothing was recorded. Take it again in good light; if it happens again, tell HR.", After.BACK)
         "not_live" -> AttendanceRefusal("The server could not see a live face in the selfie. Nothing was recorded. Take it again, facing the camera.", After.BACK)
         "no_clear_face" -> AttendanceRefusal("The selfie shows no clear face. Nothing was recorded. Take it again in good light.", After.BACK)
+        // O41 (P174): a supervisor has no work from home, also one who became a supervisor after it was approved.
+        "wfh_not_for_supervisors" -> AttendanceRefusal("Work from home is not for supervisors. Check in at your site.", After.BACK)
         // "not_allowed" and every other code: the server's own sentence (G1's is "A project manager approves and does
         // not mark attendance or register faces, at any site.").
         else -> AttendanceRefusal(server, After.BACK)
@@ -1018,21 +1057,28 @@ object Attendance {
             (cue?.let(::cueFields) ?: emptyMap())
 
     /** O29, O33: the step as sent: online with the server's `cue_id`, offline without; only a seen step is sent. */
-    fun cueFields(cue: CueSeen): Map<String, Any?> = (if (cue.id != null) mapOf("cue_id" to cue.id) else emptyMap()) + mapOf("cue" to cue.cue.server, "cue_result" to PASSED)
+    fun cueFields(cue: CueSeen): Map<String, Any?> = (if (cue.id != null) mapOf("cue_id" to cue.id) else emptyMap()) + mapOf("cue" to cue.cue.server, "cue_result" to if (cue.passed) PASSED else FAILED)
 
     /**
      * O33: a check-in taken without signal (API.md "A time"): the place's time and the capture's on the phone's clock
-     * (the server adds [clockOffsetS], measured at the last connection), the app's own step without `cue_id`.
-     * ponytail: the fields only; the app keeps nothing to send later yet (cleanup 2.x), so nothing calls this.
+     * (the server adds [clockOffsetS], measured at the last connection), the app's own step without `cue_id` and its
+     * result. Kept in the outbox until sent (core `Outbox`).
      */
-    fun offlineCheckInFields(site: String, place: PlaceRead, photo: String, requestId: String, clockOffsetS: Long, cue: Cue, capturedAt: LocalDateTime): Map<String, Any?> =
-        checkInFields(site, place, photo, requestId, 0, CueSeen(cue, null)) +
-            mapOf("offline" to true, "device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
+    fun offlineCheckInFields(site: String, place: PlaceRead, photo: String, requestId: String, clockOffsetS: Long, cue: Cue, capturedAt: LocalDateTime, passed: Boolean = true): Map<String, Any?> =
+        checkInFields(site, place, photo, requestId, 0, CueSeen(cue, null, passed)) + offlineFields(capturedAt, clockOffsetS)
+
+    /** O33: a check-out taken without signal: as [checkOutFields], with the phone's times and the last offset. */
+    fun offlineCheckOutFields(entry: String, place: PlaceRead, requestId: String, clockOffsetS: Long, capturedAt: LocalDateTime): Map<String, Any?> =
+        checkOutFields(entry, place, requestId, 0) + offlineFields(capturedAt, clockOffsetS)
+
+    private fun offlineFields(capturedAt: LocalDateTime, clockOffsetS: Long) =
+        mapOf("offline" to true, "device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
 
     // ---- P172 (O29-O32): the step and the signature.
 
     const val CHECK_IN_CUE = API + "check_in_cue"
     const val PASSED = "passed"
+    const val FAILED = "failed"
 
     /** O31: what the phone's key signs before the bytes `signed` decodes to (AppKey's `Purpose.CHECK_IN`; checked in AppKeyTest). */
     const val CHECK_IN_PREFIX = "unformat-check-in-v1\n"
@@ -1052,6 +1098,7 @@ object Attendance {
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */
     fun cueAnswer(reply: Reply): CueAnswer {
+        if (reply is Reply.Unsafe) return CueAnswer(null, AttendanceRefusal(reply.sentence, After.BACK))
         if (reply !is Reply.Answer) return CueAnswer(null, AttendanceRefusal(NO_STEP, After.BACK))
         // Signed out (401, or the sign-in service's redirect to its login page): sign in again, as everywhere.
         if (reply.status == 401 || reply.status in 300..399) return CueAnswer(null, AttendanceRefusal(Why.SIGNED_OUT.sentence, After.BACK))
@@ -1181,7 +1228,9 @@ object Attendance {
     fun checkedIn(answer: Map<String, String?>, unapprovedWaiting: Boolean): String {
         val at = time(answer["check_in_time"])?.let { " at ${clock(it)}" }.orEmpty()
         val missing = answer["location_missing"]?.lowercase().let { it == "true" || it == "1" }
-        return "Checked in$at. " + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
+        // O42 (P174): the answer's `work_from_home`.
+        val home = if (answer["work_from_home"]?.lowercase().let { it == "true" || it == "1" }) "Work from home. " else ""
+        return "Checked in$at. $home" + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
     }
 
     /**
@@ -1280,6 +1329,12 @@ object Attendance {
     /** O28 (S1, S2): what a place too old for `location_max_age_minutes` says, here and for `location_old`. */
     const val PLACE_TOO_OLD = "The place is too old. Read the place again."
 
+    /** O38 (P174): the place line on an approved day of work from home. */
+    const val WORK_FROM_HOME_TODAY = "Work from home today (approved)."
+
+    /** O40 (P174): the selfie line on an approved day of work from home. */
+    const val WORK_FROM_HOME_SELFIE = "Work from home: a selfie with your own face check is needed."
+
     /**
      * O28: a place read more than [maxMinutes] before [now] (both on the phone's clock), or in the future, is too old
      * for a capture: it is read again before anything is sent. No place at all is not "old".
@@ -1294,14 +1349,14 @@ object Attendance {
      * O25: a Poor GPS check-in without a location: either flag is enough (API.md: the face check wherever no location
      * is allowed), so one flag the server leaves out never drops the face check (second review of 04187cb).
      */
-    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.noLocationAllowed || site.noLocationFaceRequired)
+    private fun poorGpsWithout(site: CheckInSite, noLocation: Boolean) = noLocation && (site.withoutLocation || site.noLocationFaceRequired)
 
     /** O25: a check-in takes a selfie: the site's settings, the server's ask, or no location at a Poor GPS site. */
     fun needsSelfie(site: CheckInSite, noLocation: Boolean, asked: Boolean): Boolean =
-        site.selfPhotoRequired || site.ownFaceRequired || asked || poorGpsWithout(site, noLocation)
+        site.selfPhotoRequired || site.ownFaceRequired || site.workFromHomeToday || asked || poorGpsWithout(site, noLocation)
 
-    /** O25: the selfie is checked against one's own registered face with the live check. */
-    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || poorGpsWithout(site, noLocation)
+    /** O25, O40: the selfie is checked against one's own registered face with the live check. */
+    fun ownFaceCheck(site: CheckInSite, noLocation: Boolean): Boolean = site.ownFaceRequired || site.workFromHomeToday || poorGpsWithout(site, noLocation)
 
 
     /** The same worker before the mark (second review). */

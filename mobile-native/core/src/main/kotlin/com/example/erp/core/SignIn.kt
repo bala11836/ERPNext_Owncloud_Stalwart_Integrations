@@ -108,6 +108,8 @@ enum class SignInFailure(val sentence: String) {
     REFUSED("The server did not accept this sign-in. Sign in again."),
     NO_CONNECTION("No connection, so the sign-in could not be finished. Sign in again when you have signal."),
     SERVER_FAILED("The server has a problem right now, so you are not signed in. Sign in again in a few minutes."),
+    UNSAFE(com.example.erp.core.UNSAFE),
+    CLOCK_WRONG(com.example.erp.core.CLOCK_WRONG),
     ENDED("The server ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
     WHO_UNKNOWN("You signed in, but the server could not be asked who you are, so nothing was kept on this phone."),
@@ -145,8 +147,11 @@ sealed interface TokenAnswer {
     /** The server said no: the code or the renewal is worthless. */
     data object Refused : TokenAnswer
 
-    /** Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own. */
-    data class NoAnswer(val failed: Boolean) : TokenAnswer
+    /**
+     * Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own.
+     * [unsafe]: the connection was refused as not safe ([Reply.Unsafe]), never "no connection"; the sign-in is kept.
+     */
+    data class NoAnswer(val failed: Boolean, val unsafe: Reply.Unsafe? = null) : TokenAnswer
 }
 
 /** The three lock numbers the door needs before the fingerprint (B44 to B46). */
@@ -280,6 +285,9 @@ object SignIn {
         "62148e689e35", "f35a04c22c24",
         // 9dcad2aef121: round 8 (test/launch-round-8, the test site from 6 Dec 2026): CI-2 decoded bytes, CI-7 signed place fields.
         "9dcad2aef121",
+        // cc5065183fe5: p157/late-saves (0870cc1, additive): `made_at` and `clock_offset_s` on `self_correct` and the team
+        // tasks' `add` and `act`, `late_save_max_days`, the refusals `too_old_to_save`, `time_invalid`, `online_only`.
+        "cc5065183fe5",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -363,6 +371,7 @@ object SignIn {
      * sends no new renewal token means the old one stays.
      */
     fun tokens(reply: Reply, now: Long, before: Tokens? = null): TokenAnswer {
+        if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
         if (reply.status in 400..499) return TokenAnswer.Refused
         if (reply.status !in 200..299) return TokenAnswer.NoAnswer(failed = true)
@@ -379,7 +388,11 @@ object SignIn {
     fun failure(answer: TokenAnswer): SignInFailure? = when (answer) {
         is TokenAnswer.Got -> null
         TokenAnswer.Refused -> SignInFailure.REFUSED
-        is TokenAnswer.NoAnswer -> if (answer.failed) SignInFailure.SERVER_FAILED else SignInFailure.NO_CONNECTION
+        is TokenAnswer.NoAnswer -> when {
+            answer.unsafe != null -> if (answer.unsafe.clock) SignInFailure.CLOCK_WRONG else SignInFailure.UNSAFE
+            answer.failed -> SignInFailure.SERVER_FAILED
+            else -> SignInFailure.NO_CONNECTION
+        }
     }
 
     /**

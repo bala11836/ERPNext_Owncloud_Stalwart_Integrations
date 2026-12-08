@@ -53,12 +53,54 @@ import java.util.Base64
  * |      |                                                           | minutes in which the server hands a lost link to this install   |
  * |      |                                                           | once more (sir's P1, 4b916c8); after that the admin approves    |
  * |      |                                                           | again                                                           |
+ *
+ * The re-key (P172, round 8 "The re-key"): a person who had a key proves it is them with a live face check the server
+ * issues and checks itself, then their project manager confirms, and the invitation comes as after an approval. Rows
+ * RK1-RK24, one test each (core here in SignupTest and WelcomeTest, the app's side in SignUpTest):
+ *
+ * | #    | Case                                                      | What happens                                                    |
+ * |------|-----------------------------------------------------------|-----------------------------------------------------------------|
+ * | RK1  | the fingerprint confirmation cancelled                    | nothing sent; the form stays                                    |
+ * | RK2  | `rekey_request`'s answer lost                             | the same request ID and content on Try again (counted once)     |
+ * | RK3  | a person the server does not know, without a face or key  | the same `face_needed` answer; every face check ends            |
+ * |      |                                                           | `face_not_matched` (the server's own design)                    |
+ * | RK4  | `rekey_cue` lost or `rate_limited`                        | its sentence; no camera, nothing taken                          |
+ * | RK5  | the cue runs out (its `expires_at`) before the photos go  | the camera closes, photos dropped; a new cue on Take the face   |
+ * |      |                                                           | check                                                           |
+ * | RK6  | the head turned the wrong way or not enough               | no turned photo is taken (`CueJudge`); the server's             |
+ * |      |                                                           | `cue_not_followed` behind it                                    |
+ * | RK7  | a second face, a swap, a jump after the turn              | `CueJudge` starts again; no automatic photo without a pass      |
+ * | RK8  | `rekey_face`'s answer lost                                | the same photos with the same request ID while the cue is       |
+ * |      |                                                           | valid; after it, dropped                                        |
+ * | RK9  | `face_not_matched`                                        | its sentence; a new cue on Take the face check                  |
+ * | RK10 | `not_live`, `no_clear_face`, `photo_invalid`,             | their sentences; a new cue                                      |
+ * |      | `cue_not_followed`, `cue_expired`, `cue_invalid`          |                                                                 |
+ * | RK11 | `rekey_tries_exceeded`                                    | the face check is not offered again on the phone's same date    |
+ * | RK12 | the app closed while the camera was open                  | the photos were in memory only; `face_needed` kept; a new cue   |
+ * | RK13 | the app closed after the photos were sent                 | on open, `status` says `face_matched` (or `face_needed`)        |
+ * | RK14 | waiting for the confirmation (`face_matched`)             | `status` every 20 s while open (60 s after no connection);      |
+ * |      |                                                           | `face_needed` asks once and then waits for the person           |
+ * | RK15 | the project manager or the admin refused                  | "refused" in the re-key's own words                             |
+ * | RK16 | the project manager does not decide in 24 hours           | nothing changes for the person; the words name HR as well       |
+ * | RK17 | two phones re-key at once; the other one was confirmed    | this one's `status` says `expired`: closed, ask again           |
+ * | RK18 | the invitation's answer lost                              | as SU17: the next `status` hands the same link once more        |
+ * | RK19 | the invitation ran out (`expired`)                        | Ask again opens the re-key's form, not the full sign-up         |
+ * | RK20 | the key making cancelled or refused                       | the sign-up's own paths, unchanged                              |
+ * | RK21 | the face does not match twice                             | "Ask HR to register your face again in person." added           |
+ * | RK22 | a cue of `blink`, an unknown one, a damaged nonce or end  | unreadable: no camera, nothing taken                            |
+ * | RK23 | a re-key's `status` with a check code, or a sign-up's     | unreadable, nothing changed; a kept line of either with the     |
+ * |      | without one                                               | other's states is no record                                     |
+ * | RK24 | sign-out, another person, the key lost during a re-key    | the form, the cue and the photos go at once                     |
  */
 
 /** `status`'s `state` (API.md), with what it means for the person. */
 enum class SignupState(val wire: String, val words: String) {
     PENDING_IDENTITY("pending_identity", "Waiting for your project manager. Meet them with this phone and your ID, and show them this code."),
     IDENTITY_CONFIRMED("identity_confirmed", "Your project manager confirmed who you are. Now an admin approves."),
+    /** A re-key waiting for its face check. */
+    FACE_NEEDED("face_needed", "Prove it's you with the face check: look straight at the camera, then turn your head as asked."),
+    /** RK16: a re-key whose face matched, waiting for the project manager (or, after 24 hours, the line manager or HR). */
+    FACE_MATCHED("face_matched", "Your face matched. Your manager must confirm this. Then this phone makes your new key."),
     APPROVED("approved", "Approved. The app makes your sign-in key now."),
     ENROLLED("enrolled", "Your key is made. Sign in with your fingerprint."),
     REFUSED("refused", "Your request was refused after the identity check. Speak to your admin before you ask again."),
@@ -78,19 +120,125 @@ data class SignupForm(val email: String, val mobile: String, val firstName: Stri
     override fun toString(): String = "SignupForm(…)" // never in a log: it is a person's details
 }
 
-/** One sign-up as this phone keeps it: never the invitation link. */
-data class SignupRecord(val signupId: String, val checkCode: String, val state: SignupState, val expiresAt: Instant) {
-    /** SU16: one line for the phone's private file. */
-    fun kept(): String = "$signupId $checkCode ${state.wire} $expiresAt"
+/**
+ * One sign-up as this phone keeps it: never the invitation link. [checkCode] null: a re-key (its answers carry no
+ * check code, round 8).
+ */
+data class SignupRecord(val signupId: String, val checkCode: String?, val state: SignupState, val expiresAt: Instant) {
+    val rekey: Boolean get() = checkCode == null
+
+    /** SU16: one line for the phone's private file; "-" for a re-key's missing code. */
+    fun kept(): String = "$signupId ${checkCode ?: NO_CODE} ${state.wire} $expiresAt"
 
     companion object {
-        /** SU16: a damaged line is no record. */
+        private const val NO_CODE = "-"
+
+        /** SU16, RK23: a damaged line is no record. */
         fun parse(text: String?): SignupRecord? {
             val parts = text?.split(' ') ?: return null
             if (parts.size != 4) return null
             val state = SignupState.of(parts[2]) ?: return null
             val end = Signup.instant(parts[3]) ?: return null
-            return if (Signup.signupIdOk(parts[0]) && Signup.codeOk(parts[1])) SignupRecord(parts[0], parts[1], state, end) else null
+            val code = parts[1].takeIf { it != NO_CODE }
+            return if (Signup.signupIdOk(parts[0]) && Signup.fits(code, state)) SignupRecord(parts[0], code, state, end) else null
+        }
+    }
+}
+
+/** The re-key's reason (`rekey_request`'s `reason`), with the words the person picks. */
+enum class RekeyReason(val wire: String, val words: String) {
+    FINGERPRINT_ADDED("fingerprint_added", "A fingerprint was added to this phone"),
+    NEW_PHONE("new_phone", "I have a new phone"),
+    LOST_KEY("lost_key", "My key was erased or stopped working"),
+    ;
+
+    companion object {
+        /** What the phone knows of a lost key. Sir (RK-S6, 6 Dec): erased after wrong fingerprints and removed after 7 unused days are both `lost_key`. */
+        fun of(loss: KeyLoss?): RekeyReason? = when (loss) {
+            KeyLoss.NEW_FINGERPRINT -> FINGERPRINT_ADDED
+            KeyLoss.MISSES, KeyLoss.REMOVED -> LOST_KEY
+            null -> null
+        }
+    }
+}
+
+/** The re-key's form: what the person typed and the reason picked. In memory only. */
+data class RekeyForm(val email: String, val mobile: String, val reason: RekeyReason?) {
+    override fun toString(): String = "RekeyForm(…)" // never in a log: it is a person's details
+}
+
+/** `rekey_cue`'s answer: the nonce (in memory only, never shown or written), the turn asked, and its end. */
+class RekeyCue(val nonce: String, val cue: Cue, val expiresAt: Instant) {
+    override fun toString(): String = "RekeyCue(${cue.server})"
+}
+
+/** `rekey_cue` read: the cue, or why there is none ([failed]: a refusal, no answer, or one that cannot be read). */
+data class RekeyCueAnswer(val cue: RekeyCue?, val failed: SignupAnswer?)
+
+/** What the app does after a re-key's refusal, beyond its sentence (null: the face check may be taken again). */
+enum class RekeyNext {
+    /** `decided`: the face check already passed; ask `status`. */
+    POLL,
+
+    /** RK11: no face check again on the phone's same date. */
+    TOMORROW,
+}
+
+/**
+ * The re-key's camera (RK6, RK7): the straight photo is taken by the person's tap, only while the face looks straight
+ * on; the turned one by itself, once for each of `CueJudge`'s passes (its `passedAt` token), so a pass that was
+ * refused is never taken twice and a new pass is a new try. Used on the main thread only.
+ */
+class PairShot {
+    private var shotFor: Long? = null
+
+    /** True once for each new pass [token]; false without a pass. */
+    fun shoot(token: Long?): Boolean {
+        if (token == null || token == shotFor) return false
+        shotFor = token
+        return true
+    }
+
+    /*
+     * RK-S8 (sir, 8 Dec): the server's turn, the app's too for the re-key. The nose's distance from the middle of the
+     * eyes, along the line of the eyes, in eye distances, on the photo as the camera took it (never mirrored): positive
+     * is the nose towards the picture's right, which is the person turning to their own left. The server's default
+     * `rekey_turn_percent` 15: `turn_left` at least +0.15, `turn_right` at most -0.15, the straight photo within half
+     * of it, 0.075. No app margin: a pair that misses is answered `cue_not_followed`, which costs no daily try, and a
+     * margin would only make honest turns harder. Both photos are judged absolutely, as the server judges them.
+     */
+    companion object {
+        const val TURN = 0.15
+        const val STRAIGHT = TURN / 2
+
+        /**
+         * The re-key's judge of the frames, on [measure]'s scale, as the photos are judged: it starts only within
+         * [STRAIGHT] and passes only where [turned] holds (never measured from the start position).
+         */
+        fun judge(cue: Cue): CueJudge = CueJudge(cue, centre = 0.0, goal = TURN, absolute = STRAIGHT)
+
+        /**
+         * RK-S8: the turn of a face from three points of the photo as taken: the centres of the two eyes and the nose
+         * tip. NaN when the eyes are not apart (then nothing is straight or turned).
+         */
+        fun measure(eyeX1: Double, eyeY1: Double, eyeX2: Double, eyeY2: Double, noseX: Double, noseY: Double): Double {
+            // The eye line, pointing to the picture's right.
+            val (ax, ay, bx, by) = if (eyeX1 <= eyeX2) listOf(eyeX1, eyeY1, eyeX2, eyeY2) else listOf(eyeX2, eyeY2, eyeX1, eyeY1)
+            val dx = bx - ax
+            val dy = by - ay
+            val gap2 = dx * dx + dy * dy
+            if (gap2 < 1e-12) return Double.NaN
+            return ((noseX - (ax + bx) / 2) * dx + (noseY - (ay + by) / 2) * dy) / gap2
+        }
+
+        /** One face, straight on: within [STRAIGHT] (RK-S8). */
+        fun straight(faces: Int, turn: Double): Boolean = faces == 1 && kotlin.math.abs(turn) < STRAIGHT
+
+        /** The turned photo itself: one face, turned at least [TURN] to the side [cue] asks (RK-S8). */
+        fun turned(cue: Cue, faces: Int, turn: Double): Boolean = faces == 1 && when (cue) {
+            Cue.TURN_LEFT -> turn >= TURN
+            Cue.TURN_RIGHT -> turn <= -TURN
+            Cue.BLINK -> false
         }
     }
 }
@@ -105,8 +253,11 @@ sealed interface SignupAnswer {
     /** [linkLost]: `approved` carried a link that could not be read (SU14); it is spent. */
     data class Got(val record: SignupRecord, val invitation: Invitation?, val repeated: Boolean = false, val linkLost: Boolean = false) : SignupAnswer
 
-    /** [newId]: the next try is a new request (SU7); [forget]: the sign-up is gone, ask again. */
-    data class Refused(val sentence: String, val newId: Boolean = false, val forget: Boolean = false) : SignupAnswer
+    /**
+     * [newId]: the next try is a new request (SU7); [forget]: the sign-up is gone, ask again; [next]: the re-key's step;
+     * [code]: the server's code of a re-key's refusal, for behaviour (never the sentence's words).
+     */
+    data class Refused(val sentence: String, val newId: Boolean = false, val forget: Boolean = false, val next: RekeyNext? = null, val code: String? = null) : SignupAnswer
 
     /** SU6: nothing came back; [sent] the request had left the phone whole, so it may have been taken. */
     data class Lost(val sent: Boolean) : SignupAnswer
@@ -118,6 +269,9 @@ sealed interface SignupAnswer {
 object Signup {
     const val REQUEST = "erpnext_drive_integrations.phone_app.mobile_signup.request"
     const val STATUS = "erpnext_drive_integrations.phone_app.mobile_signup.status"
+    const val REKEY_REQUEST = "erpnext_drive_integrations.phone_app.mobile_signup.rekey_request"
+    const val REKEY_CUE = "erpnext_drive_integrations.phone_app.mobile_signup.rekey_cue"
+    const val REKEY_FACE = "erpnext_drive_integrations.phone_app.mobile_signup.rekey_face"
 
     /** The sign-in service's enrolment flow (the contract's; the app never takes one from a link). */
     const val FLOW = "erp-mobile-enrollment"
@@ -155,6 +309,16 @@ object Signup {
     internal fun signupIdOk(text: String?): Boolean = text != null && text.length == 48 && text.all(::idChar)
 
     internal fun codeOk(text: String?): Boolean = text != null && text.length == 6 && text.all { it in '0'..'9' }
+
+    /**
+     * RK23: a check code goes with the sign-up's states only, and no code with the re-key's only: the identity check's
+     * two states never without one, the face check's two never with one.
+     */
+    internal fun fits(code: String?, state: SignupState): Boolean = when (state) {
+        SignupState.PENDING_IDENTITY, SignupState.IDENTITY_CONFIRMED -> codeOk(code)
+        SignupState.FACE_NEEDED, SignupState.FACE_MATCHED -> code == null
+        else -> code == null || codeOk(code)
+    }
 
     /** `2026-12-05T10:00:00Z`, the server's form; null for anything else. */
     internal fun instant(text: String?): Instant? = try {
@@ -225,6 +389,60 @@ object Signup {
         "photo" to form.photo, "install_id" to installId, "confirmation_version" to CONFIRMATION_VERSION, "request_id" to requestId,
     )
 
+    /** The re-key form's problems, one sentence per field, in the order of the screen. Empty: it may be sent. */
+    fun rekeyProblems(form: RekeyForm): Map<String, String> = buildMap {
+        if (!emailOk(form.email)) put("email", "Enter your work mail address, like name@example.com.")
+        if (!mobileOk(form.mobile)) put("mobile", "Enter your mobile number: 10 to 15 digits.")
+        if (form.reason == null) put("reason", REASON_NEEDED)
+    }
+
+    const val REASON_NEEDED = "Choose why you need a new key."
+
+    /** `rekey_request`'s fields, exactly as the contract names them. */
+    fun rekeyArgs(form: RekeyForm, installId: String, requestId: String): Map<String, String?> = linkedMapOf(
+        "email" to form.email.trim(), "mobile" to form.mobile.trim(), "install_id" to installId, "reason" to form.reason?.wire,
+        "confirmation_version" to CONFIRMATION_VERSION, "request_id" to requestId,
+    )
+
+    /** `rekey_cue`'s fields. */
+    fun cueArgs(record: SignupRecord, installId: String): Map<String, String?> = statusArgs(record, installId)
+
+    /** `rekey_face`'s fields: both photos as the camera took them (not mirrored), in memory only. */
+    fun faceArgs(record: SignupRecord, installId: String, cue: RekeyCue, photo: String, cuePhoto: String, requestId: String): Map<String, String?> = linkedMapOf(
+        "signup_id" to record.signupId, "install_id" to installId, "nonce" to cue.nonce, "photo" to photo, "cue_photo" to cuePhoto, "request_id" to requestId,
+    )
+
+    /**
+     * RK-S1 (sir, 6 Dec, confirmed): the server's word to the turn the camera judges. On the unmirrored front-camera
+     * photo `turn_left` is the person's own left, the nose moving toward the picture's right (a higher `turn`), as
+     * `CueJudge.TURN_LEFT` measures; `turn_right` the opposite. Kept in this one place. A blink, or any other word, is
+     * no re-key cue (RK22).
+     */
+    fun rekeyCue(action: String?): Cue? = when (action) {
+        "turn_left" -> Cue.TURN_LEFT
+        "turn_right" -> Cue.TURN_RIGHT
+        else -> null
+    }
+
+    /** RK22, RK-S2 (sir, 6 Dec): the nonce is exactly 24 of A-Z a-z 0-9 - _ (`token_urlsafe(18)`, no padding). */
+    internal fun nonceOk(text: String?): Boolean = text != null && text.length == 24 && text.all(::idChar)
+
+    /** RK-S2 (sir, 6 Dec): the cue's end is UTC in whole seconds, `YYYY-MM-DDTHH:MM:SSZ`, nothing else. */
+    internal fun wholeSeconds(text: String?): Instant? = if (text?.length == 20) instant(text) else null
+
+    /** The longest a cue lives by the contract's default (`rekey_cue_seconds`, 120). */
+    const val CUE_DEFAULT_MS = 120_000L
+
+    /**
+     * RK5: how long the camera may stay open for a cue, from its UTC [expiresAt] by the phone's clock [now]: never
+     * past that end and never past the contract's 120 s. A phone clock so wrong that the cue looks gone already takes
+     * the 120 s; the server decides anyway (`cue_expired`).
+     */
+    fun cueLifeMs(expiresAt: Instant, now: Instant): Long {
+        val left = java.time.Duration.between(now, expiresAt).toMillis()
+        return if (left <= 0) CUE_DEFAULT_MS else minOf(left, CUE_DEFAULT_MS)
+    }
+
     /** SU8. */
     fun statusArgs(record: SignupRecord, installId: String): Map<String, String?> = linkedMapOf("signup_id" to record.signupId, "install_id" to installId)
 
@@ -244,26 +462,83 @@ object Signup {
         else -> SignupAnswer.Refused("The server did not take this. Ask your admin.")
     }
 
-    /**
-     * SU5, SU7, SU9, SU11, SU13, SU14: one answer of `request` or `status`, as the connection hands it on (every field
-     * text). [asked]: the sign-up ID a `status` was for (null for `request`). [erpHost]: the host the invitation link
-     * must be on.
-     */
-    fun answer(reply: Reply, erpHost: String, asked: String? = null): SignupAnswer {
+    /** RK2-RK11: every refusal code of `rekey_request`, `rekey_cue` and `rekey_face` (round 8) to its sentence. */
+    fun rekeyRefusal(code: String?): SignupAnswer.Refused = rekeyWords(code).copy(code = code)
+
+    private fun rekeyWords(code: String?): SignupAnswer.Refused = when (code) {
+        "rekey_reason_needed" -> SignupAnswer.Refused(REASON_NEEDED, newId = true)
+        "not_found" -> SignupAnswer.Refused("The server no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
+        "decided" -> SignupAnswer.Refused("Your face check is already done. Waiting for your project manager.", next = RekeyNext.POLL)
+        "cue_expired" -> SignupAnswer.Refused("Time is up. Tap Take the face check.")
+        "cue_invalid" -> SignupAnswer.Refused("This check was already used. Tap Take the face check.")
+        "photo_invalid" -> SignupAnswer.Refused("The server could not use the photos. Take the face check again.")
+        "no_clear_face" -> SignupAnswer.Refused("Your face was not clear in a photo. Face the light, hold still, and take the face check again.")
+        "not_live" -> SignupAnswer.Refused("The photos did not look like a live person. Use this phone's own camera in good light, with no screen or print in front of it.")
+        "cue_not_followed" -> SignupAnswer.Refused("We did not see your head turn. Turn your head as shown and try again.")
+        "face_not_matched" -> SignupAnswer.Refused(FACE_NOT_MATCHED)
+        "rekey_tries_exceeded" -> SignupAnswer.Refused("Too many face checks today. Try again tomorrow, or ask your project manager or HR.", next = RekeyNext.TOMORROW)
+        "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working on the server right now. Try again later or ask your admin.")
+        else -> refusal(code)
+    }
+
+    const val FACE_NOT_MATCHED = "Your face did not match the face registered for you. Try again in good light."
+
+    /** RK21: added after the second `face_not_matched` (the MD's default until they answer). */
+    const val NEVER_MATCHES = "Ask HR to register your face again in person."
+
+    /** RK15: a re-key refused, in its own words (the project manager confirms a re-key; the admin may refuse it). */
+    const val REKEY_REFUSED = "Your request was refused. Speak to your project manager before you ask again."
+
+    /** RK4, RK22: `rekey_cue`'s answer, read strictly. */
+    fun cueAnswer(reply: Reply): RekeyCueAnswer {
+        failure(reply, rekey = true)?.let { return RekeyCueAnswer(null, it) }
+        val f = (reply as Reply.Answer).fields
+        val cue = rekeyCue(f["action"])
+        val end = wholeSeconds(f["expires_at"])
+        val nonce = f["nonce"]
+        if (cue == null || end == null || !nonceOk(nonce)) return RekeyCueAnswer(null, SignupAnswer.Unreadable)
+        return RekeyCueAnswer(RekeyCue(nonce!!, cue, end), null)
+    }
+
+    /** RK8-RK11: `rekey_face`'s answer `{signup_id, state: "face_matched"}` for [asked] (its end stays the request's). */
+    fun faceAnswer(reply: Reply, asked: SignupRecord): SignupAnswer {
+        failure(reply, rekey = true)?.let { return it }
+        val f = (reply as Reply.Answer).fields
+        if (!asked.rekey || f["signup_id"] != asked.signupId || f["state"] != SignupState.FACE_MATCHED.wire || f["check_code"] != null) return SignupAnswer.Unreadable
+        return SignupAnswer.Got(asked.copy(state = SignupState.FACE_MATCHED), null, repeated = Requests.repeated(f))
+    }
+
+    /** No answer, a gateway's failure, a refusal or a status that is no answer; null: a 2xx answer to read. */
+    private fun failure(reply: Reply, rekey: Boolean): SignupAnswer? {
         if (reply is Reply.NoConnection) return SignupAnswer.Lost(reply.sent)
+        if (reply is Reply.Unsafe) return SignupAnswer.Refused(reply.sentence)
         reply as Reply.Answer
         // A gateway's failure or limit without the server's code (502, 503, 429 from the proxy): no answer, try again.
         if (reply.fields["code"] == null && (reply.status >= 500 || reply.status == 429)) return SignupAnswer.Lost(sent = true)
-        if (reply.status >= 400) return refusal(reply.fields["code"])
+        if (reply.status >= 400) return if (rekey) rekeyRefusal(reply.fields["code"]) else refusal(reply.fields["code"])
         if (reply.status !in 200..299) return SignupAnswer.Unreadable
-        val f = reply.fields
+        return null
+    }
+
+    /**
+     * SU5, SU7, SU9, SU11, SU13, SU14, RK23: one answer of `request`, `rekey_request` or `status`, as the connection
+     * hands it on (every field text). [asked]: the sign-up ID a `status` was for (null for the two requests). [rekey]:
+     * a re-key's (no check code in any of its answers), else a sign-up's (always one). [erpHost]: the host the
+     * invitation link must be on.
+     */
+    fun answer(reply: Reply, erpHost: String, asked: String? = null, rekey: Boolean = false): SignupAnswer {
+        failure(reply, rekey)?.let { return it }
+        val f = (reply as Reply.Answer).fields
         val state = SignupState.of(f["state"]) ?: return SignupAnswer.Unreadable
         val end = instant(f["expires_at"]) ?: return SignupAnswer.Unreadable
         val id = f["signup_id"]
-        if (!signupIdOk(id) || !codeOk(f["check_code"]) || (asked != null && id != asked)) return SignupAnswer.Unreadable
-        // `request` always answers pending_identity (API.md): anything else is not its answer.
-        if (asked == null && state != SignupState.PENDING_IDENTITY) return SignupAnswer.Unreadable
-        val record = SignupRecord(id!!, f["check_code"]!!, state, end)
+        val code = f["check_code"]
+        if (!signupIdOk(id) || (asked != null && id != asked)) return SignupAnswer.Unreadable
+        // RK23: a re-key's answers never carry a code, a sign-up's always do, and each only with its own states.
+        if ((code == null) != rekey || !fits(code, state)) return SignupAnswer.Unreadable
+        // `request` always answers pending_identity, `rekey_request` face_needed: anything else is not their answer.
+        if (asked == null && state != (if (rekey) SignupState.FACE_NEEDED else SignupState.PENDING_IDENTITY)) return SignupAnswer.Unreadable
+        val record = SignupRecord(id!!, code, state, end)
         val link = f["invitation_url"]
         if (link == null || state != SignupState.APPROVED) return SignupAnswer.Got(record, null, repeated = Requests.repeated(f))
         val invitation = invitation(link, erpHost)
@@ -301,13 +576,15 @@ object Signup {
 
     /** SU15: when to ask `status` again; null: never (a closed state, or nothing to ask). */
     fun nextPollMs(answer: SignupAnswer): Long? = when (answer) {
-        is SignupAnswer.Got -> if (answer.record.state.closed) null else POLL_MS
+        // RK14: a re-key waiting for its face check waits for the person, not for the server.
+        is SignupAnswer.Got -> if (answer.record.state.closed || answer.record.state == SignupState.FACE_NEEDED) null else POLL_MS
         is SignupAnswer.Refused -> if (answer.forget) null else POLL_SLOW_MS
         is SignupAnswer.Lost, SignupAnswer.Unreadable -> POLL_SLOW_MS
     }
 
     /** SU10, SU13, SU14: what the waiting screen says for a record. [linkLost], [waitedForLink]: see SU13 and SU14. */
     fun words(record: SignupRecord, linkLost: Boolean = false, waitedForLink: Boolean = false): String = when {
+        record.rekey && record.state == SignupState.REFUSED -> REKEY_REFUSED
         record.state != SignupState.APPROVED -> record.state.words
         linkLost -> "Approved, but the key's link could not be read on this phone. Ask your admin to approve your request again."
         waitedForLink -> "Approved, but the key's link has not come. If this stays, ask your admin to approve your request again."

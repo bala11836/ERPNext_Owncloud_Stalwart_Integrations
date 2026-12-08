@@ -73,7 +73,7 @@ enum class StatusKind(val mark: String, val word: String) {
 }
 
 @Composable
-private fun StatusKind.color(): Color = when (this) {
+internal fun StatusKind.color(): Color = when (this) {
     StatusKind.OK -> Look.Ok
     StatusKind.WARN, StatusKind.WAIT -> Look.Warn
     StatusKind.BAD -> Look.Bad
@@ -139,18 +139,23 @@ fun Notice(kind: StatusKind, text: String, modifier: Modifier = Modifier) {
 const val SIGN_OUT_QUESTION = "Sign out? Your private key and your data on this phone will be erased."
 
 /** The same question where the erased key is the only way to sign in, until re-key exists (second review, S4). */
-const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION An administrator has to remove the old key from your account before this phone can get a new one."
+const val SIGN_OUT_QUESTION_OWN_KEY = "$SIGN_OUT_QUESTION To use a new phone, show your face to the camera and your manager will confirm."
 
 /**
  * The one question before sign-out: "Sign out" or "Cancel". Cancel, Back or a tap beside it change nothing. The same
- * dialog wherever sign-out is offered.
+ * dialog wherever sign-out is offered. It says first what waits on the phone unsent (core `Outbox`, I2), each by what
+ * it is; with [list] false (past the offline hours, rule 7: nothing kept is shown) only how many.
  */
 @Composable
-fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit) {
+fun SignOutDialog(onSignOut: () -> Unit, onCancel: () -> Unit, list: Boolean = true) {
+    val unsent = unsentWords(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, list)
     AlertDialog(
         onDismissRequest = onCancel,
         // A build where the app's own key is the only sign-in (no browser sign-in): sign-out is a one-way door for now.
-        text = { Text(if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) },
+        text = {
+            val question = if (TestParts.browserSignIn) SIGN_OUT_QUESTION else SIGN_OUT_QUESTION_OWN_KEY
+            Text(if (unsent == null) question else "$unsent\n\n$question", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+        },
         // The erasing choice looks different from Cancel, as the erase buttons do everywhere.
         confirmButton = { SmallAction("Sign out", onSignOut, danger = true) },
         dismissButton = { SmallAction("Cancel", onCancel) },
@@ -259,7 +264,7 @@ fun ActionMessage(kind: StatusKind, text: String, actionLabel: String, onAct: ()
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(Look.Corner), border = BorderStroke(Look.LineWidth, Look.Line), color = Look.Surface, contentColor = Look.Ink, shadowElevation = Look.Shadow) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { content() }
     }
 }
 
@@ -498,9 +503,14 @@ fun GroupCard(modifier: Modifier = Modifier, rows: List<@Composable () -> Unit>)
     }
 }
 
-/** A row of a [GroupCard]: the icon tile, the title, one short line and a chevron; 60 dp or more, taller with large text. */
+/**
+ * A row of a [GroupCard]: the icon tile, the title, one short line and a chevron; 60 dp or more, taller with large text.
+ * [count]: how many wait there, in words (AD0: "3 waiting", never a bare number), before the chevron; from a font size
+ * of 1.5 under the line, so the title is never squeezed.
+ */
 @Composable
-fun GroupRow(icon: Int, title: String, text: String, onClick: () -> Unit) {
+fun GroupRow(icon: Int, title: String, text: String, count: String? = null, onClick: () -> Unit) {
+    val countBelow = LocalDensity.current.fontScale >= 1.5f
     Row(
         Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
@@ -509,7 +519,9 @@ fun GroupRow(icon: Int, title: String, text: String, onClick: () -> Unit) {
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            if (count != null && countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         }
+        if (count != null && !countBelow) Text(count, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Look.Ink)
         Icon(painterResource(R.drawable.ic_chevron), contentDescription = null, tint = Look.Muted)
     }
 }

@@ -39,6 +39,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.erp.core.Format
+import com.example.erp.core.RekeyForm
+import com.example.erp.core.RekeyReason
 import com.example.erp.core.SignInFailure
 import com.example.erp.core.Signup
 import com.example.erp.core.SignupForm
@@ -75,6 +77,14 @@ class WelcomeActions(
     val signInBrowser: (() -> Unit)?,
     val tryAgain: () -> Unit,
     val signOut: () -> Unit,
+    /** The re-key's form (P172), with the reason the phone knows (null: the person picks). */
+    val rekey: (RekeyReason?) -> Unit,
+    /** The re-key's form, confirmed with the fingerprint and sent. */
+    val sendRekey: (RekeyForm) -> Unit,
+    /** "Take the face check": a new cue from the server, and the camera for it. Never started in tests. */
+    val faceCheck: () -> Unit,
+    /** RK8: the photos of a lost answer, sent again with the same request ID while their cue lives. */
+    val sendPhotosAgain: () -> Unit,
 )
 
 /** What the Welcome screens show besides the situation itself. */
@@ -114,6 +124,10 @@ data class WelcomeFacts(
     val user: String = "",
     /** Your key is gone: a sign-in key the sign-in service had taken went with it (`PhoneLock.lostEnrolled`). */
     val oldKey: Boolean = false,
+    /** RK11: the server said "too many face checks today"; the face check is not offered again today. */
+    val faceLocked: Boolean = false,
+    /** RK8: the photos of a lost answer wait to be sent again. */
+    val photosWaiting: Boolean = false,
 )
 
 /**
@@ -132,6 +146,7 @@ fun WelcomeScreen(welcome: Welcome, facts: WelcomeFacts, actions: WelcomeActions
     when (welcome) {
         Welcome.RequestAccess -> RequestAccess(facts, actions, openHelp)
         Welcome.SignUp -> SignUpForm(facts, actions)
+        is Welcome.ReKey -> ReKeyForm(welcome, facts, actions)
         is Welcome.Asked -> Asked(welcome, facts, actions, openHelp)
         Welcome.MakeAppKey -> MakeAppKey(facts, actions, openHelp)
         Welcome.MakeKey -> MakeKey(facts, actions, openHelp)
@@ -181,7 +196,8 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
             // Only when this phone's key can never sign in again (facts.newKey), and only after the person said yes:
             // never after a failure the key survives (no connection, suspended), where giving it up locks them out.
             if (facts.canSignIn && facts.newKey && facts.busy == null) OutlineButton("Ask for a new key", { confirm = true }, danger = true)
-            if (confirm && facts.newKey) NewKeyDialog(onGiveUp = { confirm = false; actions.requestAccess() }, onCancel = { confirm = false })
+            // A key that can never sign in again was a key the person had: the re-key, not the full sign-up (P172).
+            if (confirm && facts.newKey) NewKeyDialog(onGiveUp = { confirm = false; actions.rekey(RekeyReason.LOST_KEY) }, onCancel = { confirm = false })
             actions.signInBrowser?.let { OutlineButton("Sign in in the browser (test builds)", it) }
             if (facts.canSignIn && facts.server.isNotBlank()) Small("You sign in to ${facts.server}.", centre = true)
         },
@@ -193,7 +209,7 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
  * "no key" refusal, which says the account has none: the question does not claim the account still holds the old key.
  */
 const val NEW_KEY_QUESTION = "Ask for a new key? The key on this phone is given up and cannot be brought back. " +
-    "If your account still has the old key, an administrator must remove it before a new one can be made. Until then you cannot sign in on this phone."
+    "You then prove it's you with your face, and your project manager confirms. Until then you cannot sign in on this phone."
 
 /** The one question before "Ask for a new key": Cancel, Back or a tap beside it change nothing (as [SignOutDialog]). */
 @Composable
@@ -233,7 +249,8 @@ private fun Stuck(stuck: Welcome.Stuck, actions: WelcomeActions) {
         buttons = {
             if (stuck.retry) MainButton("Try again", actions.tryAgain)
             OutlineButton("Sign out", { confirm = true }, danger = true)
-            if (confirm) SignOutDialog(onSignOut = { confirm = false; actions.signOut() }, onCancel = { confirm = false })
+            // Outside the open app (past the offline hours too): how many wait, never what (rule 7).
+            if (confirm) SignOutDialog(onSignOut = { confirm = false; actions.signOut() }, onCancel = { confirm = false }, list = false)
         },
     )
 }
@@ -302,7 +319,9 @@ private fun RequestAccess(facts: WelcomeFacts, actions: WelcomeActions, onHelp: 
         },
         buttons = {
             if (facts.canSignIn) MainButton("Request access", actions.requestAccess, forward = true)
-            Small("Had access on another phone? Request access here too. Your old phone's key is then removed.", centre = true)
+            // RK-S3 (sir, 6 Dec): the full sign-up stays open to people who had a key (the stricter way); the re-key beside it.
+            if (facts.canSignIn) OutlineButton("I had the app before", { actions.rekey(null) })
+            Small(HAD_THE_APP, centre = true)
             actions.signInBrowser?.let { OutlineButton("Sign in in the browser (test builds)", it) }
         },
     )
@@ -342,6 +361,38 @@ private fun SignUpForm(facts: WelcomeFacts, actions: WelcomeActions) {
     )
 }
 
+/** Under "I had the app before" (P172). */
+const val HAD_THE_APP = "New phone, or your key was lost? Prove it's you with your face instead. Your old key is removed when the new one is made."
+
+/** The re-key's form (P172): mail, mobile, why, and the confirmation with the fingerprint. */
+@Composable
+private fun ReKeyForm(rekey: Welcome.ReKey, facts: WelcomeFacts, actions: WelcomeActions) {
+    // In memory only, as the sign-up's form.
+    var email by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
+    var reason by remember(rekey.preset) { mutableStateOf(rekey.preset) }
+    BackHandler(onBack = actions.closeForm)
+    Page(
+        content = {
+            TopBar(onBack = actions.closeForm)
+            Eyebrow("New key")
+            Title("Prove it's you")
+            Lead("For people who had the app before. Enter the mail address and mobile number on your record. Then you take a face check, and your project manager confirms.")
+            Field("Work mail address", email, { email = it }, facts.problems["email"], KeyboardType.Email)
+            Field("Mobile number", mobile, { mobile = it }, facts.problems["mobile"], KeyboardType.Phone)
+            Text("Why you need a new key", Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+            for (each in RekeyReason.entries) Choice(each.words, reason == each, { reason = each })
+            facts.problems["reason"]?.let { Notice(StatusKind.WARN, it) }
+            Notice(StatusKind.INFO, Signup.CONFIRMATION)
+            facts.busy?.let { Notice(StatusKind.WAIT, it) }
+            facts.trouble?.let { Notice(StatusKind.WARN, it) }
+        },
+        buttons = {
+            MainButton("Confirm with fingerprint and send", { actions.sendRekey(RekeyForm(email, mobile, reason)) }, forward = true, enabled = facts.busy == null)
+        },
+    )
+}
+
 @Composable
 private fun Field(label: String, value: String, onChange: (String) -> Unit, problem: String?, keyboard: KeyboardType = KeyboardType.Text, hint: String? = null) {
     OutlinedTextField(
@@ -358,11 +409,13 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
     var confirm by rememberSaveable { mutableStateOf(false) }
     val record = asked.signup
     val closed = record.state.closed
+    val faceNeeded = record.rekey && record.state == SignupState.FACE_NEEDED
     // SU15: asked again only while this screen is open and in front.
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     val gap by rememberUpdatedState(facts.pollMs)
     val check by rememberUpdatedState(actions.checkAgain)
-    LaunchedEffect(record.signupId, closed) {
+    // Started again when asking begins or ends (a re-key waits for the person while its face check is open, RK14).
+    LaunchedEffect(record.signupId, closed, facts.pollMs == null) {
         while (!closed) {
             val wait = gap ?: break // nothing to ask (the stand-in, a refusal that ends it)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) check()
@@ -372,12 +425,19 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
     Page(
         content = {
             TopBar(onHelp = onHelp)
-            Eyebrow("Access request")
-            Title(if (closed) "Request closed" else "Request sent")
-            if (record.state == SignupState.PENDING_IDENTITY) {
+            Eyebrow(if (record.rekey) "New key" else "Access request")
+            Title(
+                when {
+                    closed -> "Request closed"
+                    faceNeeded -> "Prove it's you"
+                    else -> "Request sent"
+                },
+            )
+            val code = record.checkCode
+            if (record.state == SignupState.PENDING_IDENTITY && code != null) {
                 Small("Show this code to your project manager", centre = true)
                 Text(
-                    record.checkCode.chunked(3).joinToString(" "), Modifier.fillMaxWidth().semantics { contentDescription = "Check code ${record.checkCode.toList().joinToString(" ")}" },
+                    code.chunked(3).joinToString(" "), Modifier.fillMaxWidth().semantics { contentDescription = "Check code ${code.toList().joinToString(" ")}" },
                     style = MaterialTheme.typography.displayMedium, color = Look.Ink, textAlign = TextAlign.Center,
                 )
             }
@@ -389,7 +449,7 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
                 },
                 asked.words,
             )
-            if (!closed) Small("Open until ${Format.dateTime(LocalDateTime.ofInstant(record.expiresAt, ZoneId.systemDefault()), facts.now)}. The app asks the server again by itself while this screen is open.")
+            if (!closed) Small("Open until ${Format.dateTime(LocalDateTime.ofInstant(record.expiresAt, ZoneId.systemDefault()), facts.now)}." + if (faceNeeded) "" else " The app asks the server again by itself while this screen is open.")
             facts.busy?.let { Notice(StatusKind.WAIT, it) }
             facts.trouble?.let { Notice(StatusKind.NONE, it) }
         },
@@ -397,9 +457,20 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
             when {
                 closed -> MainButton("Ask again", actions.startAgain, forward = true)
                 confirm -> {
-                    Notice(StatusKind.WARN, "Start again? This request is forgotten on this phone, and you meet your project manager again with a new code.")
+                    Notice(
+                        StatusKind.WARN,
+                        if (record.rekey) "Start again? This request is forgotten on this phone, and you take the face check again on a new request."
+                        else "Start again? This request is forgotten on this phone, and you meet your project manager again with a new code.",
+                    )
                     OutlineButton("Yes, start again", { confirm = false; actions.startAgain() }, danger = true)
                     MainButton("Keep my request", { confirm = false })
+                }
+                faceNeeded -> {
+                    if (facts.photosWaiting) MainButton("Send the photos again", actions.sendPhotosAgain, enabled = facts.busy == null)
+                    // RK11: not again today once the server said too many.
+                    else if (!facts.faceLocked) MainButton("Take the face check", actions.faceCheck, forward = true, enabled = facts.busy == null)
+                    OutlineButton("Check now", actions.checkAgain)
+                    OutlineButton("Start again", { confirm = true }, danger = true)
                 }
                 else -> {
                     MainButton("Check now", actions.checkAgain)
@@ -462,7 +533,7 @@ private fun Unlock(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> U
             }
             if (facts.trouble != null) Notice(StatusKind.WARN, facts.trouble)
             if (facts.offlineHours != null) {
-                Notice(StatusKind.NONE, "No connection. You can work; it is sent when you are back online. The app opens without a connection for ${facts.offlineHours} more hours.")
+                Notice(StatusKind.NONE, "No connection. What can be saved on this phone is sent by itself when you are back online. The app opens without a connection for ${facts.offlineHours} more hours.")
             }
         },
         buttons = {
@@ -473,7 +544,7 @@ private fun Unlock(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> U
 }
 
 const val KEY_GONE_LEAD = "What you already sent is safe on the server. To use the app on this phone again, ask for a new key."
-const val KEY_GONE_OLD_KEY = "An administrator has to remove the old key from your account before this phone can get a new one."
+const val KEY_GONE_OLD_KEY = "To use a new phone, show your face to the camera and your manager will confirm."
 
 @Composable
 private fun KeyGone(gone: Welcome.KeyGone, facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {
@@ -483,10 +554,18 @@ private fun KeyGone(gone: Welcome.KeyGone, facts: WelcomeFacts, actions: Welcome
             Eyebrow("This phone")
             Title("Your key is gone")
             Notice(StatusKind.BAD, gone.why.sentence)
-            // The administrator's part only when a sign-in key was enrolled: before that the account holds no key to remove.
+            // The re-key only when a sign-in key was enrolled: before that the account had no key, and the server
+            // re-keys only a person who had one.
             Lead(KEY_GONE_LEAD + if (facts.oldKey) " $KEY_GONE_OLD_KEY" else "")
         },
-        buttons = { MainButton("Ask for a new key", actions.requestAgain, forward = true) },
+        buttons = {
+            if (facts.oldKey) {
+                MainButton("Prove it's you with your face", { actions.rekey(RekeyReason.of(gone.why)) }, forward = true)
+                OutlineButton("Ask for a new key", actions.requestAgain)
+            } else {
+                MainButton("Ask for a new key", actions.requestAgain, forward = true)
+            }
+        },
     )
 }
 

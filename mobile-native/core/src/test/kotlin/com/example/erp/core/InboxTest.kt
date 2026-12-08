@@ -167,7 +167,9 @@ class ApprovalsTest {
         assertEquals(Lead.PRESENCE, Approvals.lead(Approvals.PRESENCE))
         assertEquals(Lead.NUMBER, Approvals.lead(Approvals.NUMBER_CHECK))
         assertEquals(Lead.INBOX, Approvals.lead(Approvals.ATTENDANCE))
-        for (type in listOf(Approvals.EXCEPTION, "Payment Entry", "Leave Application", "Team Task", "Presence incident", null)) assertNull(type, Approvals.lead(type))
+        // AD3: an attendance exception opens the Attendance exceptions tool.
+        assertEquals(Lead.EXCEPTIONS, Approvals.lead(Approvals.EXCEPTION))
+        for (type in listOf("Payment Entry", "Leave Application", "Team Task", "Presence incident", null)) assertNull(type, Approvals.lead(type))
     }
 
     @Test

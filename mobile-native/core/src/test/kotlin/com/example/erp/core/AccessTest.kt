@@ -162,6 +162,19 @@ class AccessTest {
     }
 
     @Test
+    fun r18_attendanceExceptionsForTheAdminHrAndAProjectManager() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.exceptions(Access.facts(answer(*extra)))
+        assertEquals("the admin", true, sees("manager" to true))
+        assertEquals("the HR Head", true, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("an HR Exec", true, sees("employee" to "E1", "hr" to true))
+        assertEquals("a project manager", true, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("staff", false, sees("employee" to "E1", "check_in_sites" to listOf(site())))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("an engineer", false, sees("employee" to "E1", "sites" to listOf(site("verifier"))))
+        assertEquals("nobody known", false, Access.exceptions(null))
+    }
+
+    @Test
     fun r14_nobodyRemovesAFace() {
         // P159: `face_withdraw` is refused `no_manual_removal` for everyone; the app has no way to ask it.
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", "x"))

@@ -68,6 +68,17 @@ class HttpTransportTest {
 
     private fun address(scheme: String, rest: String) = "$scheme://$rest"
 
+    /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
+    @Test
+    fun aRefusalsCodeIsReadFromItsHeaders() {
+        assertEquals("account_disabled", headerCode("account_disabled", null))
+        assertEquals("account_disabled", headerCode(null, """Bearer realm="api", error="account_disabled""""))
+        assertEquals("the plain header first", "no_access", headerCode("no_access", """Bearer error="account_disabled""""))
+        assertNull(headerCode(null, null))
+        assertNull(headerCode(null, "Bearer realm=\"api\""))
+        assertNull("only a plain code", headerCode("Account Disabled!", null))
+    }
+
     @Test
     fun aCallCarriesItsTrackingNumberAndTokenAndReadsTheRecordBack() {
         Pretend(200, """{"message": {"name": "FAE-1", "state": "Submitted", "remarks": null, "count": 3}}""").use { server ->

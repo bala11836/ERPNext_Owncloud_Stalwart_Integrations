@@ -143,6 +143,8 @@ fun SignupRequestPage(
     var reason by remember(key) { mutableStateOf("") }
     var refusing by remember(key) { mutableStateOf(false) }
     var sheetTrouble by remember(key) { mutableStateOf<String?>(null) }
+    // Set: sheetTrouble came from the reason's own checks (empty, too long), so typing takes it away; a failed fingerprint's stays.
+    var sheetTroubleFromTyping by remember(key) { mutableStateOf(false) }
     var busy by remember(key) { mutableStateOf(false) }
     var trouble by remember(key) { mutableStateOf<String?>(null) }
     var said by remember(key) { mutableStateOf<Pair<SignupDecision, SignupSaid>?>(null) }
@@ -168,7 +170,12 @@ fun SignupRequestPage(
         val current = item ?: return
         if (busy) return
         SignupChecks.problem(decision, code, document, listSeen, reason)?.let {
-            if (refusing) sheetTrouble = it else trouble = it
+            if (refusing) {
+                sheetTrouble = it
+                sheetTroubleFromTyping = true
+            } else {
+                trouble = it
+            }
             return
         }
         trouble = null
@@ -178,7 +185,12 @@ fun SignupRequestPage(
             if (!shown.get()) return@sign
             if (!signed) {
                 busy = false
-                if (refusing) sheetTrouble = why else trouble = why
+                if (refusing) {
+                    sheetTrouble = why
+                    sheetTroubleFromTyping = false
+                } else {
+                    trouble = why
+                }
                 return@sign
             }
             refusing = false
@@ -277,7 +289,10 @@ fun SignupRequestPage(
                             // typing takes away only "say why" (a fingerprint that failed stays said).
                             reason, {
                                 reason = it
-                                if (sheetTrouble == SignupChecks.problem(SignupDecision.REFUSE, "", null, false, "")) sheetTrouble = null
+                                if (sheetTroubleFromTyping) {
+                                    sheetTrouble = null
+                                    sheetTroubleFromTyping = false
+                                }
                             }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY,
                             trouble = SignupChecks.problem(SignupDecision.REFUSE, "", null, false, reason).takeIf { SignupChecks.reasonLength(reason) > SignupChecks.REASON_MAX } ?: sheetTrouble,
                             onRefuse = { decide(SignupDecision.REFUSE) }, onCancel = { if (!busy) refusing = false },

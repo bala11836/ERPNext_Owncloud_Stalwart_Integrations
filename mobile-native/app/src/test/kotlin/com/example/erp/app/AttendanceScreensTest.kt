@@ -1311,6 +1311,21 @@ class AttendanceScreensTest {
         assertEquals("never sent twice", 1, script.sent.size)
     }
 
+    /** Opus S3: a lost capture is asked by the `capture_id` its payload was sent with, even where the draft's differs. */
+    @Test
+    fun s3_aLostCaptureIsAskedByThePayloadsCaptureIdNotTheDraftsId() {
+        val script = Script(Reply.NoConnection("no signal"), asks = true)
+        script.status = com.example.erp.core.RequestStatus(false, com.example.erp.core.RequestProgress.NOT_RECEIVED, 90)
+        val draft = AttendanceDraft()
+        val key = "EMP-1|SITE-A"
+        val drafts = draft.id("capture|$key")
+        draft.noAnswer(Unsent(key, "req-0000000000000007", "Save", Attendance.SAVE_CAPTURE, mapOf("payload" to """{"capture_id": "cap-0000000000000009"}"""), "Worker One"))
+        showTeam(script, team(one, site = faceSite), draft = draft)
+        compose.waitUntil(30_000) { script.asked.isNotEmpty() }
+        assertEquals(setOf("cap-0000000000000009"), script.asked.toSet())
+        assertNotEquals(drafts, "cap-0000000000000009")
+    }
+
     @Test
     fun p155_k15_aHandMarkSavedThroughTryAgain_countsOnce_andACorrectionNever() {
         val script = Script(Reply.NoConnection("no signal"), drafted)

@@ -152,9 +152,13 @@ class OutboxStore private constructor(private val app: Context) {
         changes++
     }
 
-    /** Signed out by the server's word that the account may not use the app (`no_access`): the outbox goes. How many went. */
+    /**
+     * Signed out by the server's word that the account may not use the app (`no_access`, `account_disabled`): the outbox
+     * goes. How many went; null while locked: nothing is erased uncounted, the caller asks again once it opens (S-b).
+     */
     @Synchronized
-    fun forget(): Int {
+    fun forget(): Int? {
+        if (!Session.isOpen && safe.sealed(NAME) != null) return null
         val count = opened()?.items?.size ?: 0
         safe.remove(NAME)
         forgetMemory()

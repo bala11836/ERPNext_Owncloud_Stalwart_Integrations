@@ -192,6 +192,8 @@ fun ServerInboxScreen(
     onPresence: ((String) -> Unit)? = null,
     /** Opens the Verify my number tool, whose list has the number checks waiting (P184); null when this person has no such tool. */
     onNumber: (() -> Unit)? = null,
+    /** Opens the Attendance exceptions tool on one exception (AD3); null when this person has no such tool. */
+    onException: ((String) -> Unit)? = null,
     /** P173 (other approvals): My attendance to check in, and signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
@@ -319,6 +321,11 @@ fun ServerInboxScreen(
             onNumber()
             return@LaunchedEffect
         }
+        if (found != null && Approvals.lead(found.doctype) == Lead.EXCEPTIONS && onException != null) {
+            onJumped()
+            onException(found.name)
+            return@LaunchedEffect
+        }
         open = found
         openFrom = null
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
@@ -372,6 +379,7 @@ fun ServerInboxScreen(
                             when {
                                 lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
                                 lead == Lead.NUMBER && onNumber != null -> onNumber()
+                                lead == Lead.EXCEPTIONS && onException != null -> onException(row.name)
                                 else -> {
                                     open = row
                                     openFrom = listAsOf

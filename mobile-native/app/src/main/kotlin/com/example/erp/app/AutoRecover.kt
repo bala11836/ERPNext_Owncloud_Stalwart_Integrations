@@ -98,6 +98,13 @@ internal object Recover {
     }
 }
 
+/** b42: one run at a time on [work]'s thread; a call while one runs does nothing (false). */
+internal class OneAtATime(private val work: (() -> Unit) -> Unit) {
+    private val busy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    operator fun invoke(block: () -> Unit): Boolean = busy.compareAndSet(false, true).also { if (it) work { try { block() } finally { busy.set(false) } } }
+}
+
 /**
  * The phone's own network callback (platform API, no library): the default network's "validated" (it reaches the
  * internet) goes to [Recover], and [Recover.tick] runs once a second, from [start] (the activity in front) to [stop].

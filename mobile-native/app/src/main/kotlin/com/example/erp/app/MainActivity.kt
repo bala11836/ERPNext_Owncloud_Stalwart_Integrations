@@ -81,6 +81,7 @@ class MainActivity : FragmentActivity() {
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
+    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer) }
     /** The kill switch (P183) through the signed-in connection; offered only while someone is signed in. */
     private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */
@@ -178,12 +179,8 @@ class MainActivity : FragmentActivity() {
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
 
-    /** b42: one start of the sign-in at a time: a pass never starts a second one beside the unlock's. */
-    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
-
-    private fun starting(block: () -> Unit) {
-        if (started.compareAndSet(false, true)) work { try { block() } finally { started.set(false) } }
-    }
+    /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
+    private val starting by lazy { OneAtATime(::work) }
 
     /** The sign-in moved on, on whichever thread: the screen follows. */
     private val onAccount: () -> Unit = {
@@ -548,6 +545,8 @@ class MainActivity : FragmentActivity() {
                         sessionsAdmin = (now as? Door.In)?.facts?.manager == true,
                         // AD0: the admin and a project manager decide sign-ups (R16); the server decides each item.
                         accessRequests = if (Access.accessRequests((now as? Door.In)?.facts)) serverInbox.signups else null,
+                        // AD3: the admin, HR and a project manager (R18); the server decides who reviews each one.
+                        exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),

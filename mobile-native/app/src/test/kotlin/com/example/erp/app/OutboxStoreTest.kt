@@ -21,6 +21,7 @@ import com.example.erp.core.Transport
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -283,6 +284,18 @@ class OutboxStoreTest {
         flush(store(), back)
         assertTrue(store().waiting.isEmpty())
         assertEquals("Not accepted: Start: Fix the gate. " + Outbox.lateRefusal("too_old_to_save"), store().told.single().sentence)
+    }
+
+    /** S-b (Opus on e94e6986): while locked nothing is erased uncounted; once open, the erase counts what went. */
+    @Test
+    fun sb_forgetWhileLockedErasesNothingAndCountsOnceOpen() {
+        assertTrue(store().keep(checkIn()))
+        Session.lock()
+        assertNull("locked: not erased", store().forget())
+        assertNotNull(Safe(app).sealed(OutboxStore.NAME))
+        Session.open(ByteArray(32) { 7 })
+        assertEquals(1, store().forget())
+        assertNull(Safe(app).sealed(OutboxStore.NAME))
     }
 
     @Test

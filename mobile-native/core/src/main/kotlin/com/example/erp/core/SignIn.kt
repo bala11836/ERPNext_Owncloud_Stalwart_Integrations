@@ -49,7 +49,8 @@ import java.util.Base64
  * |     |                                                            | (The server does not end the older phone today.)                    | |
  * | S19 | the person disabled on the server                          | at sign-in: "may not use the app" (403) or S13; later: S13 or S15   | AccountTest s19, s15 |
  * | S19b| DA-1: 403 `no_access` or 401 `account_disabled`; any other | those two only: the account's data, grants, faces and unsent work   | AccountTest da1 |
- * |     | 403 of the start                                           | go; another 403 keeps everything: "try again later" (S26 path)      | SignInTest s19b |
+ * |     | 403 of the start                                           | go; another 403, a 429 or another 4xx refusal of the start keeps    | SignInTest s19b |
+ * |     |                                                            | everything: "try again later" (S26 path)                            |                 |
  * | S20 | `minimum_app_version` higher than the app                  | "Update the app" and nothing else; equal, lower, or not a version:  | SignInTest s20; AccountTest s20 |
  * |     |                                                            | in                                                                  | |
  * | S21 | a `contract` the app does not know                         | in, with one line that the server is newer; a known one: no line    | SignInTest s21; AccountTest s21 |
@@ -550,8 +551,8 @@ object SignIn {
 
     /** What a person reads when the start call did not answer with a start. */
     fun startTrouble(outcome: Outcome, refused: Boolean = false): SignInFailure = when {
-        // S19b (DA-1): a refusal without `no_access` is no account refusal: nothing goes, try later.
-        refused -> SignInFailure.TRY_LATER
+        // S19b (DA-1): a refusal without `no_access` (a 403, a 429, another 4xx) is no account refusal: nothing goes, try later.
+        refused || outcome == Outcome.REFUSED -> SignInFailure.TRY_LATER
         else -> startTroubleOf(outcome)
     }
 

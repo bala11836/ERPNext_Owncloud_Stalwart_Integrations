@@ -281,6 +281,7 @@ class SignInTest {
     @Test
     fun s19b_aRefusalWithoutNoAccessSaysTryLater() {
         assertEquals(SignInFailure.TRY_LATER, SignIn.startTrouble(Outcome.NOT_ALLOWED, refused = true))
+        assertEquals("a 429 or another 4xx", SignInFailure.TRY_LATER, SignIn.startTrouble(Outcome.REFUSED))
         assertEquals("This did not work just now. Please try again later.", SignInFailure.TRY_LATER.sentence)
     }
 

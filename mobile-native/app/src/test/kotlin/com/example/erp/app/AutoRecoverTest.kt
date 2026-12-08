@@ -27,6 +27,7 @@ import java.time.LocalDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -291,6 +292,21 @@ class AutoRecoverTest {
         compose.waitForIdle()
         compose.waitUntil(WAIT_MS) { asked.size >= 2 }
         waitFor(Recovery.NOT_RECEIVED)
+    }
+
+    /** Opus S1: the start's "Try again", a pass and the unlock go through one guard: never two starts at once. */
+    @Test
+    fun aStartWhileOneRunsIsNotStartedTwice() {
+        val waiting = mutableListOf<() -> Unit>()
+        val starting = OneAtATime { waiting += it }
+        var runs = 0
+        assertTrue(starting { runs++ })
+        assertFalse("a tap while the first runs", starting { runs++ })
+        waiting.removeAt(0)()
+        assertEquals(1, runs)
+        assertTrue("after it ended, a new one", starting { runs++ })
+        waiting.removeAt(0)()
+        assertEquals(2, runs)
     }
 
     /**

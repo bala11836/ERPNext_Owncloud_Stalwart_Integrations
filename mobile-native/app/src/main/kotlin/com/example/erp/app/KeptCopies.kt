@@ -238,8 +238,10 @@ internal object OfflineReads {
     suspend fun <T> read(good: (T) -> Boolean, block: suspend () -> T): KeptRead<T> {
         val batch = Batch()
         val work = loose.async(now.asContextElement(batch)) { block().also { if (good(it) && batch.claim()) batch.commit() } }
-        // Ended in time, or its commit claimed the read first (it ended just as the time ran out): its own answer.
+        // Ended in time, or its commit claimed the read first (it ended just as the time ran out): its own answer. Only
+        // once the timeout holds the claim is the first read cancelled (Opus: a cancelled commit's await would throw).
         if (ended(work) || !batch.claim()) return KeptRead(work.await(), batch.asOf)
+        work.cancel()
         // b55 (Samsung, 8 Dec: "Reading ..." for over a minute on a slow server): past [LIMIT_MS] the screen is answered
         // as without a connection: the read once more, each call [LATE] at once (a kept copy where there is one), so it
         // shows its own no-connection words and reads again by itself (b42). The first read's answer is dropped, never kept.
@@ -256,15 +258,16 @@ internal object OfflineReads {
      */
     suspend fun <T> within(late: () -> T, block: () -> T): T {
         val work = loose.async { block() }
-        return if (ended(work)) work.await() else late()
+        return if (ended(work)) work.await() else late().also { work.cancel() }
     }
 
     /**
-     * Whether [work] ended within [LIMIT_MS]; if not, or the screen went, it is cancelled (it stops at its next pause).
+     * Whether [work] ended within [LIMIT_MS]; the caller cancels it when not. If the screen went, it is cancelled here
+     * (it stops at its next pause).
      * Timed on [Dispatchers.Default], by the real clock, never by the screen's own (a test's frame clock runs ahead).
      */
     private suspend fun ended(work: Deferred<*>): Boolean = try {
-        withContext(Dispatchers.Default) { withTimeoutOrNull(limitMs) { work.join(); true } } ?: false.also { work.cancel() }
+        withContext(Dispatchers.Default) { withTimeoutOrNull(limitMs) { work.join(); true } } ?: false
     } catch (e: CancellationException) {
         work.cancel()
         throw e

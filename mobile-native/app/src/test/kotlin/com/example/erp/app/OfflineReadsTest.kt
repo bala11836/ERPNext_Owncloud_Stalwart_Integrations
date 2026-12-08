@@ -61,6 +61,22 @@ class OfflineReadsTest {
         assertFalse(kept.get())
     }
 
+    /** Opus (6d2d454f): the read's commit claims first and is still writing when the time runs out: its own answer. */
+    @Test
+    fun aCommitThatWonTheClaimIsItsOwnAnswerAndKept() = runBlocking {
+        val writing = CountDownLatch(1)
+        val kept = java.util.concurrent.atomic.AtomicBoolean(false)
+        val got = OfflineReads.read({ _: String -> true }) {
+            // The write waits until the time has run out (300 ms), so the timeout meets a claim already taken.
+            OfflineReads.current()!!.stage { writing.await(30, TimeUnit.SECONDS); kept.set(true) }
+            Thread { Thread.sleep(1_000); writing.countDown() }.start()
+            "mine"
+        }
+        assertEquals("mine", got.value)
+        assertFalse(got.late)
+        assertTrue(kept.get())
+    }
+
     @Test
     fun aReadInTimeIsItsOwnAnswerAndKept() = runBlocking {
         var kept = false

@@ -37,6 +37,8 @@ import java.time.LocalDateTime
  * | R16 | Access requests under More, group Admin (AD0)      | the admin (`manager`) and a project manager (`approver` at any site), who decide |
  * |     |                                                    | sign-ups (`pending`); not the HR Head as such (their few sign-ups, people with no |
  * |     |                                                    | project manager, wait in Inbox); nobody else ([accessRequests])                |
+ * | R17 | Phones and Number-check receivers under More,      | the admin (`manager`) only: both lists are the admin's on the key phone (sir's |
+ * |     | group Admin (AD5, AD6)                             | API.md "The admin's phone"); not the HR Head, a PM or anyone else ([adminLists])|
  * | R18 | Attendance exceptions under More, group Work (AD3) | the admin, HR (the HR Head and an HR Exec) and a project manager, whom the     |
  * |     |                                                    | server lists them to; nobody else (the server answers others `not_allowed`)    |
  * |     |                                                    | ([exceptions]). Who reviews one is the server's `can_review`                   |
@@ -147,6 +149,9 @@ object Access {
 
     /** R16: the Access requests list (AD0, AD1) under More: the admin and a project manager. The server decides each item. */
     fun accessRequests(facts: Facts?): Boolean = facts != null && (facts.manager || facts.approves)
+
+    /** R17: Phones and Number-check receivers under More (AD5, AD6): the admin only. The server decides each call. */
+    fun adminLists(facts: Facts?): Boolean = facts?.manager == true
 
     /** R18: Attendance exceptions (AD3) under More: the admin, HR and a project manager. The server decides who reviews each one. */
     fun exceptions(facts: Facts?): Boolean = facts != null && (facts.manager || facts.hrHead || facts.hr || facts.approves)

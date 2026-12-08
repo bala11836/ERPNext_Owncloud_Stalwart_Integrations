@@ -336,7 +336,7 @@ class CockpitCardsTest {
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()
         shown(Why.NO_CONNECTION.sentence)
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
-        compose.onNode(hasText("Try again") and hasClickAction()).performClick()
+        passNow()
         shown(Why.NOT_ALLOWED.sentence)
         list = Reply.Answer(401)
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()

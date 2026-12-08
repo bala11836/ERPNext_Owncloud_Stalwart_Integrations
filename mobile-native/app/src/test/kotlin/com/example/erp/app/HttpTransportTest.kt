@@ -68,6 +68,33 @@ class HttpTransportTest {
 
     private fun address(scheme: String, rest: String) = "$scheme://$rest"
 
+    /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
+    @Test
+    fun aRefusalsCodeIsReadFromItsHeaders() {
+        assertEquals("account_disabled", headerCode("account_disabled", null))
+        assertEquals("account_disabled", headerCode(null, """Bearer realm="api", error="account_disabled""""))
+        assertEquals("the plain header first", "no_access", headerCode("no_access", """Bearer error="account_disabled""""))
+        assertNull(headerCode(null, null))
+        assertNull(headerCode(null, "Bearer realm=\"api\""))
+        assertNull("only a plain code", headerCode("Account Disabled!", null))
+    }
+
+    /** Opus S-3, S-4: a 401 with `X-Error-Code: account_disabled` and a page for a body; only a 401 reads the header. */
+    @Test
+    fun a401sCodeComesFromItsHeaderEvenWithAPageForABody() {
+        val header = "X-Error-Code: account_disabled\r\n"
+        Pretend(401, "<html>Not allowed</html>", header).use { server ->
+            assertEquals(Reply.Answer(401, null, mapOf("code" to "account_disabled")), (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id, read = true) as Reply.Answer).copy(tookMs = 0))
+        }
+        Pretend(401, "<html>Not allowed</html>", header).use { server ->
+            val part = java.io.File.createTempFile("s3-face", ".part").apply { delete() }
+            assertEquals(Fetched.Refused(401, "account_disabled"), HttpTransport(server.base).fetch("t", "custom_hr.api.face_file", mapOf("name" to "a"), part, 10, id))
+        }
+        Pretend(503, "<html>Busy</html>", header).use { server ->
+            assertEquals("not a 401: as before", Reply.Answer(503), (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id, read = true) as Reply.Answer).copy(tookMs = 0))
+        }
+    }
+
     @Test
     fun aCallCarriesItsTrackingNumberAndTokenAndReadsTheRecordBack() {
         Pretend(200, """{"message": {"name": "FAE-1", "state": "Submitted", "remarks": null, "count": 3}}""").use { server ->

@@ -643,8 +643,9 @@ class MobileNativeTests(unittest.TestCase):
         # And (S34, 3a83b2c49787) the server's `key_unused_days` and the last use (the server's own time, the phone's
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
+        # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
@@ -812,7 +813,7 @@ class MobileNativeTests(unittest.TestCase):
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
         vault = rules.split('fun vault(')[1].split('\n    }')[0]
         self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
-        self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),', screen)
+        self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh).takeIf { retry },', screen)
         self.assertIn('fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)', rules)
         # The QR notice is the owner's fixed sentence (5 Dec, cleanup row 2.15); no other text of the page says "Sign".
         self.assertNotRegex(screen.replace('"Sign in on a computer comes in a later build."', ''), r'"[^"]*\bSign\b[^"]*"')
@@ -1251,7 +1252,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(transport.count('renew(first, mine)'), 1)
         # A call is never sent again once another sign-in began (owner's review, 30 Nov).
         self.assertLess(transport.index('if (generation != mine) return reply'), transport.rindex('http.callAs('))
-        self.assertIn('if (again is Reply.Answer && again.status == 401) ended(mine)', transport)
+        self.assertIn('if (again is Reply.Answer && again.status == 401) if (switchedOff(http, second, again.fields["code"], read)) disabled(mine) else ended(mine)', transport)
         self.assertIn('synchronized(renewing)', account)
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
@@ -1572,7 +1573,9 @@ class MobileNativeTests(unittest.TestCase):
         wipe = account.split('    private fun wipe() {')[1].split('\n    }\n')[0]
         self.assertIn('ChatStore.forget(app)', wipe)
         ended = account.split('    private fun ended(')[1].split('\n    }\n')[0]
-        self.assertIn('if (serverSaid) {\n            com.example.erp.face.FaceKit.withdraw(app)\n            ChatStore.forget(app)', ended)
+        # DA-1 (P172): the faces go only with `account_disabled`; the chat still goes with every server ending.
+        self.assertIn('if (faces) com.example.erp.face.FaceKit.withdraw(app)', ended)
+        self.assertIn('if (serverSaid) ChatStore.forget(app)', ended)
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         for part in ('    private fun erase(why: KeyLoss) {', '    fun forget() {', '            Safe.wipe(app) // a new key starts with an empty safe'):
             self.assertIn('ChatStore.forget(app)', lock.split(part)[1].split('\n    }\n')[0], part)
@@ -1645,6 +1648,23 @@ class MobileNativeTests(unittest.TestCase):
         for host in re.findall(r'<domain[^>]*>([^<]+)</domain>', security):
             self.assertTrue(host.endswith(('.googleapis.com', 'cable.ua5v.com', '.microsoft.com')), host)
 
+
+    def test_automatic_recovery_reads_and_asks_only(self):
+        # b42: one watcher (the platform's callback, validated networks), passes only while the app is unlocked, and a
+        # pass never sends a write, a decision or a signature: it reads, asks `request_status` and looks for the place.
+        auto = (KOTLIN / 'AutoRecover.kt').read_text(encoding='utf-8')
+        self.assertIn('registerDefaultNetworkCallback(callback)', auto)
+        self.assertIn('NetworkCapabilities.NET_CAPABILITY_VALIDATED', auto)
+        self.assertIn('ConnectionWatch(this) { Session.isOpen }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        for word in ('save(', '.sign(', 'decide(', 'confirm(', 'Saver(', 'writer'):
+            self.assertNotIn(word, auto)
+        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Recovery.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!open || now < at) return false', rule)
+        self.assertIn('RequestProgress.NOT_RECEIVED -> LostNext.PERSON', rule)
+        self.assertIn('fun auto(why: Why): Boolean = why == Why.NO_CONNECTION || why == Why.SERVER_FAILED', rule)
+        build = (NATIVE / 'gradle/libs.versions.toml')
+        if build.exists():
+            self.assertNotIn('connectivity', build.read_text(encoding='utf-8').lower())
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -499,7 +499,12 @@ fun AppFrame(
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
     }
+    // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
+    val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
+    val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
+    AutoRecover(inboxLost || tasksLost) { inboxRead = Reading(); tasksRead = Reading(); reload++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
+
     LaunchedEffect(tasksRead, settings.tasksCount) {
         val book = tasksRead.value
         if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)

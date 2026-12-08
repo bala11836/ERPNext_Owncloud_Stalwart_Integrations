@@ -655,21 +655,30 @@ class CockpitFrameTest {
         absent("3 waiting")
     }
 
-    /** S-4: at midnight the tasks are read again (the book is counted on the server's day), so "due today" turns to "overdue". */
+    /**
+     * S-4, b57: after midnight the tasks are read again at the next screen opened (the book is counted on the server's
+     * day), so "due today" turns to "overdue"; never by a timer at midnight, which every open phone would do at once.
+     */
     @Test
-    fun atMidnightTheTasksAreCountedOnTheNewDay() {
+    fun afterMidnightTheTasksAreCountedOnTheNewDayAtTheNextScreen() {
         show()
         waitFor("2 late")
         shown("1 today")
         assertEquals(1, reads("mine"))
-        // A minute passes on the same day: nothing is read.
-        compose.mainClock.advanceTimeBy(61_000)
-        compose.waitForIdle()
+        // A screen opens on the same day: nothing is read.
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
+        waitFor("2 late")
         assertEquals(1, reads("mine"))
-        // The day turns, on the server and on the phone.
+        // The day turns, on the server and on the phone: no reading by the clock alone.
         serverDay = today.plusDays(1)
         phoneDay = today.plusDays(1)
-        compose.mainClock.advanceTimeBy(61_000)
+        compose.mainClock.advanceTimeBy(5 * 60_000)
+        compose.waitForIdle()
+        assertEquals("b57: nothing read at midnight by itself", 1, reads("mine"))
+        // The next screen opened reads them once.
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
         waitFor("3 late")
         absent("1 today")
         compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 3" }

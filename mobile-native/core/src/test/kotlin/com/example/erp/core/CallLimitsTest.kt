@@ -10,7 +10,7 @@ class CallLimitsTest {
     fun l1AReadAFormOrASignInStepHasTheReadLimit() {
         assertEquals(20_000L, CallLimits.READ_MS)
         assertEquals(CallLimits.READ_MS, CallLimits.totalMs(SignIn.BOOTSTRAP, save = false))
-        assertEquals(CallLimits.READ_MS, CallLimits.totalMs(SignIn.TOKEN, save = false))
+        assertEquals(CallLimits.READ_MS, CallLimits.totalMs(SignIn.REVOKE, save = false))
         assertEquals("a step of the app's own sign-in", CallLimits.READ_MS, CallLimits.totalMs("", save = false))
     }
 
@@ -18,6 +18,11 @@ class CallLimitsTest {
     fun l2ASaveHasTheSaveLimit() {
         assertEquals(60_000L, CallLimits.SAVE_MS)
         assertEquals(CallLimits.SAVE_MS, CallLimits.totalMs("custom_hr.api.self_check_in", save = true))
+    }
+
+    @Test
+    fun l4TheTokenEndpointHasTheSaveLimit() {
+        assertEquals(CallLimits.SAVE_MS, CallLimits.totalMs(SignIn.TOKEN, save = false))
     }
 
     @Test

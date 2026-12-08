@@ -690,6 +690,62 @@ class AccountTest {
         assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
     }
 
+    /** b59 review SF3: two calls due at once; the first renews (held at the server), the second waits for it. */
+    private fun renewalWithAWaiter(account: Account, server: Pretend, replies: MutableList<Reply>): Triple<java.util.concurrent.CountDownLatch, Thread, Thread> {
+        server.requests.clear()
+        wall += 3_600_000
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.renewGate = gate
+        val first = thread { account.transport.call(ping, emptyMap(), callId) }
+        until { SignIn.TOKEN in server.asked }
+        val waiter = thread { replies += account.reader.call(ping, emptyMap(), callId) }
+        Thread.sleep(200) // the waiter is waiting for the first call's renewal
+        return Triple(gate, first, waiter)
+    }
+
+    /**
+     * b59 review SF3 (b): the renewal answers after the app locked while a call waits for it: the waiter gets nothing
+     * and sends nothing; the new pair waits in memory under the current key and is sealed at the next opening.
+     */
+    @Test
+    fun aRenewalAnsweringWhileLockedGivesTheWaitingCallNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val replies = CopyOnWriteArrayList<Reply>()
+        val (gate, first, waiter) = renewalWithAWaiter(account, server, replies)
+        Session.lock()
+        gate.countDown()
+        first.join(5_000)
+        waiter.join(5_000)
+        server.renewGate = null
+        assertEquals("the waiter: nothing for nobody", listOf<Reply>(Reply.Answer(401)), replies)
+        assertFalse("never sent with the old or the new pair", server.requests.any { it.path.endsWith(ping) && it.bearer == "access-1" })
+        assertEquals(1, server.asked.count { it == SignIn.TOKEN })
+        assertTrue("the new pair waits in memory", account.waiting)
+        open(account) // the same key
+        assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+        assertFalse(account.waiting)
+    }
+
+    /** b59 review SF3 (c): sign-out during a renewal with a call waiting: nothing is sent, kept or handed out. */
+    @Test
+    fun aSignOutDuringARenewalWithACallWaitingKeepsNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val replies = CopyOnWriteArrayList<Reply>()
+        val (gate, first, waiter) = renewalWithAWaiter(account, server, replies)
+        account.signOut(null)
+        gate.countDown()
+        first.join(5_000)
+        waiter.join(5_000)
+        server.renewGate = null
+        assertEquals(listOf<Reply>(Reply.Answer(401)), replies)
+        assertFalse("no call went out", ping in server.asked)
+        until { server.revoked > 0 }
+        assertEquals("the renewed pair was ended on the server", 1, server.revoked)
+        assertEquals(nothing, storedRaw())
+        assertFalse(account.waiting)
+        assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+    }
+
     /** b59: the account is switched off while a renewal is on its way: its pair is ended, never kept, and nothing comes back. */
     @Test
     fun anAccountSwitchedOffDuringARenewalKeepsNothingOfIt() = Pretend().use { server ->

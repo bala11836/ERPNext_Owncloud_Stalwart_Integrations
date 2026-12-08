@@ -138,8 +138,11 @@ class Account(
      */
     private val renewing = Any()
 
-    /** The one renewal on its way ([renew]): of sign-in [mine], spending the pair whose access token is [from]. */
-    private class Renewal(val mine: Int, val from: String) {
+    /**
+     * The one renewal on its way ([renew]), spending the pair whose access token is [from]. Joined on [from] alone (b59
+     * review L1): a pair belongs to one sign-in, and a waiting call checks its own sign-in again after the wait.
+     */
+    private class Renewal(val from: String) {
         val done = java.util.concurrent.CountDownLatch(1)
 
         @Volatile
@@ -410,13 +413,18 @@ class Account(
             if (kept.access != old.access) return kept // another call of this same sign-in renewed it in the meantime
             now = kept
             refresh = kept.refresh
-            val running = renewal?.takeIf { it.mine == mine && it.from == kept.access }
+            val running = renewal?.takeIf { it.from == kept.access }
             if (running != null || refresh == null) null to running
-            else Renewal(mine, kept.access).also { renewal = it } to null
+            else Renewal(kept.access).also { renewal = it } to null
         }
         if (other != null) {
             // Another call is renewing this pair: never a second renewal beside it (both would spend one renewal token).
-            other.done.await(renewWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            try {
+                other.done.await(renewWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                // b59 review SF2: stopped while waiting: "no answer" as for a wait past its time (the pair only if it changed).
+                Thread.currentThread().interrupt()
+            }
             other.unsafe?.let(unsafe)
             // What it stored, read again as any call reads it (locked, ended, another person: nothing).
             return tokens()?.takeIf { generation == mine && it.access != old.access }
@@ -969,8 +977,11 @@ class Account(
         /** A 401's code when the account is switched off (DA-1, sir's PR #286). */
         private const val ACCOUNT_DISABLED = "account_disabled"
 
-        /** A renewal ends within its own read limit ([CallLimits.READ_MS]); a few seconds more for storing its pair. */
-        private const val RENEW_WAIT_MS = com.example.erp.core.CallLimits.READ_MS + 5_000
+        /**
+         * How long a call waits for a renewal another call has on its way. The renewal itself may take up to
+         * [com.example.erp.core.CallLimits.SAVE_MS] (b59 review SF1); a waiting call gives up sooner, as "no answer".
+         */
+        private const val RENEW_WAIT_MS = 25_000L
         private const val ERASE_DUE = "outbox-erase-due"
         private const val USER = "user"
         private const val NAME = "name"

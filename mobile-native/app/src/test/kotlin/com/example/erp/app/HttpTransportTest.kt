@@ -661,6 +661,43 @@ class HttpTransportTest {
         }
     }
 
+    /**
+     * b59 review SF3 (a): the limit passes before the connection is made (here a handshake the other end never answers):
+     * the gate is closed before the body write, so no body ever leaves the phone, and the reply says nothing was sent.
+     */
+    @Test
+    fun aLimitPassedBeforeTheConnectionSendsNoBody() {
+        val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val received = java.util.concurrent.atomic.AtomicLong()
+        thread(isDaemon = true) {
+            while (!socket.isClosed) {
+                val client = runCatching { socket.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) {
+                    runCatching {
+                        val input = client.getInputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            received.addAndGet(n.toLong())
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val base = URI("https", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+            val photo = "A".repeat(256 * 1024)
+            val (reply, took) = timed { HttpTransport(base, limit = short(400)).call("custom_hr.api.self_check_in", mapOf("photo" to photo), id) }
+            assertEquals(Reply.NoConnection("past the call's time limit", sent = false), (reply as Reply.NoConnection).copy(tookMs = 0))
+            assertTrue("$took ms", took in 350..5_000)
+            Thread.sleep(500) // anything sent late would arrive by now
+            assertTrue("only the handshake's first message arrived, never the body: ${received.get()} bytes", received.get() < 16 * 1024)
+        } finally {
+            socket.close()
+        }
+    }
+
     /** b59: a body the server never reads (the write blocks once the buffers are full) ends at the limit too. */
     @Test
     fun aBodyWriteThatBlocksEndsAtTheLimit() {

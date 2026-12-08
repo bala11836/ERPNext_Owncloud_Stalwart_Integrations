@@ -11,11 +11,13 @@ package com.example.erp.core
  *
  * | #  | Way in                                                         | Expected                                       |
  * |----|----------------------------------------------------------------|------------------------------------------------|
- * | L1 | a read (GET), a sign-in form (a code for tokens, a renewal, a  | [READ_MS] in all                               |
- * |    | revoke) or a step of the app's own sign-in (no method name)    |                                                |
+ * | L1 | a read (GET), a revoke or a step of the app's own sign-in (no  | [READ_MS] in all                               |
+ * |    | method name)                                                   |                                                |
  * | L2 | a save (a POST of the app's own calls), with a photo or not    | [SAVE_MS] in all                               |
  * | L3 | the face download's pages (up to 32 MB), read or save          | none in all: each read keeps its own 30 s, as  |
  * |    |                                                                | the face files do (Range resume)               |
+ * | L4 | the token endpoint (a code for tokens, a renewal)              | [SAVE_MS] in all: a renewal whose answer is    |
+ * |    |                                                                | lost may cost the sign-in (review SF1)         |
  */
 object CallLimits {
     /**
@@ -30,7 +32,7 @@ object CallLimits {
     /** [save]: a POST of the app's own calls (not a sign-in form). Null: no total limit. */
     fun totalMs(method: String, save: Boolean): Long? = when {
         method == FacePhone.DOWNLOAD -> null
-        save -> SAVE_MS
+        save || method == SignIn.TOKEN -> SAVE_MS
         else -> READ_MS
     }
 }

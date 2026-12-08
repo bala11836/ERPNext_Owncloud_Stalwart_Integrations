@@ -186,7 +186,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   exception, for the tests' pretend server; the manifest forbids cleartext as well), sends the tracking number with
   every call (`X-Request-ID`), the app's version on every call (`X-App-Version`, P158: from this client only, never
   from a web page) and the sign-in token only as a header. Every call but a face file has a total time limit (b59,
-  `core` `CallLimits`: 20 s for a read, a sign-in form or step, 60 s for a save), name lookup and request body included;
+  `core` `CallLimits`: 20 s for a read or a sign-in step, 60 s for a save or the token endpoint), name lookup and request body included;
   past it the connection is ended and the call answers as "no answer", as a lost connection does. A token renewal holds
   no lock during its network call: a call that needs the same renewal waits for it at most 25 s. Every write the app makes carries its request ID under
   the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first

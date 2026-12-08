@@ -28,7 +28,9 @@ if (production) {
     val needed = listOf("erpAppId", "erpServer", "erpClientId", "erpSignInHost", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer")
     val empty = needed.filter { value(it).isEmpty() }
     require(empty.isEmpty()) { "A production release needs these private settings, empty now: $empty" }
-    fun host(server: String) = server.removePrefix("https://").substringBefore("/").substringBefore(":").lowercase()
+    // The host as an address reader sees it (any letter case, a port or a path ignored); an address without one is refused.
+    fun host(server: String): String? = try { java.net.URI(server).host?.lowercase() } catch (e: java.net.URISyntaxException) { null }
+    require(host(value("erpServer")) != null && host(value("erpTestServer")) != null) { "A production release needs erpServer and erpTestServer as https addresses" }
     require(host(value("erpServer")) != host(value("erpTestServer"))) { "A production release must not talk to the test site: erpServer has the host of erpTestServer" }
     require(faceModels.isEmpty()) { "A production release is the regular app: erpFaceModels must not be set" }
 }

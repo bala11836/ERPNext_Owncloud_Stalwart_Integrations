@@ -157,8 +157,8 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
     }
     val again: () -> Unit = { version++ }
     val wide = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } >= 840.dp
-    val busy = ExceptionIds.sending
-    BackHandler { if (!busy) { if (opened != null && !wide) { opened = null; again() } else onLeave() } }
+    // Read when Back is pressed, not when the screen was drawn: a review set on its way a moment ago keeps the page.
+    BackHandler { if (!ExceptionIds.sending) { if (opened != null && !wide) { opened = null; again() } else onLeave() } }
     val list = @Composable {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (wide) 20.dp else Look.Gap)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -243,9 +243,12 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     var answer by remember(name) { mutableStateOf<Pair<StatusKind, String>?>(null) }
     var kept by remember(name) { mutableStateOf<ReviewKept?>(null) }
     var asking by remember(name) { mutableStateOf(false) }
+    // Signed and on its way, from the fingerprint's answer until the server's: no second send and Back waits, also in
+    // the moment before the call itself sets [ExceptionIds.sending].
+    var onWay by remember(name) { mutableStateOf(false) }
     val shown = remember(name) { AtomicBoolean(true) }
     DisposableEffect(name) { onDispose { shown.set(false) } }
-    fun busy() = asking || ExceptionIds.sending
+    fun busy() = asking || onWay || ExceptionIds.sending
 
     fun send(page: ExceptionPage, what: ReviewKept) {
         if (busy()) return
@@ -263,7 +266,11 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
             val id = ExceptionIds.of(what.key)
             val args = what.args + ("request_id" to id)
             own = true
+            onWay = true
+            // Said to the whole screen at once (the list's taps and the phone's Back), not only once the call starts.
+            ExceptionIds.sending = true
             scope.launch {
+              try {
                 val (result, code) = withContext(Dispatchers.IO) { server.review(id, what.review, args) }
                 when {
                     result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> {
@@ -285,6 +292,10 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                         if (Exceptions.stale(code)) { onSaved(); version++ }
                     }
                 }
+              } finally {
+                onWay = false
+                ExceptionIds.sending = false
+              }
             }
         }
     }

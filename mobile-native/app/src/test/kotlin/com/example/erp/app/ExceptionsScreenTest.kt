@@ -119,9 +119,24 @@ class ExceptionsScreenTest {
     }
     private val writer = Transport { method, args, id ->
         sent += Call(method, args, id)
+        gate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("name" to "FAX-1", "state" to args["state"], "revision" to "2", "request_id" to args["request_id"]))
     }
     private val server = ServerExceptions(reader, writer, Tracer())
+
+    /** Set: the server's answer to a review waits until the test lets it go. */
+    @Volatile
+    private var gate: java.util.concurrent.CountDownLatch? = null
+
+    /** Run right after the fingerprint answered, in the same moment (before the review is launched). */
+    private var onSigned: (() -> Unit)? = null
+    private var left = 0
+    private var backs: androidx.activity.OnBackPressedDispatcher? = null
+
+    @org.junit.After
+    fun letGo() {
+        gate?.countDown()
+    }
 
     /** The window's width the screen sees, in dp; null: the real window's. */
     private var windowDp by mutableStateOf<Int?>(null)
@@ -140,7 +155,8 @@ class ExceptionsScreenTest {
                 }
             }
             CompositionLocalProvider(LocalWindowInfo provides window) {
-                ExceptionsScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}, open = open)
+                backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+                ExceptionsScreen(server, { what, done -> signed += what; done(true, null); onSigned?.invoke() }, onLeave = { left++ }, open = open)
             }
         }
     }
@@ -250,6 +266,35 @@ class ExceptionsScreenTest {
         // The exception is read again after the save.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Exceptions.DETAIL } >= 2 }
         assertTrue(ExceptionIds.isEmpty())
+    }
+
+    /** Second review of c5a8d859: from the fingerprint's answer until the server's, a second tap and Back do nothing; it is sent once. */
+    @Test
+    fun whileOnItsWay_aSecondTapAndBackDoNothing() {
+        gate = java.util.concurrent.CountDownLatch(1)
+        show(open = "FAX-1")
+        waitFor("Save, keep open with your fingerprint")
+        val save = compose.onNode(hasText("Save, keep open with your fingerprint") and hasClickAction()).fetchSemanticsNode()
+        // In the very moment after the fingerprint: the button's action again, and the phone's Back.
+        onSigned = {
+            onSigned = null
+            save.config[SemanticsActions.OnClick].action?.invoke()
+            backs!!.onBackPressed()
+        }
+        tap("Save, keep open with your fingerprint")
+        waitSent(1)
+        waitFor("Sending. Wait for the answer.")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.runOnUiThread { backs!!.onBackPressed() }
+        compose.waitForIdle()
+        shown("Sending. Wait for the answer.")
+        gate!!.countDown()
+        waitFor("Saved. It stays open for review.")
+        compose.waitForIdle()
+        assertEquals(1, sent.size)
+        assertEquals(1, signed.size)
+        assertEquals(0, left)
+        shown("Day rejected")
     }
 
     @Test

@@ -717,11 +717,15 @@ class ServerInboxTest {
         waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
         shown("Save, keep open with your fingerprint")
         absent("Open it on the web")
-        // The row in Inbox opens the exception as well.
+        // Back leads to the tool's list, the top bar's and the phone's, and the row in Inbox opens the exception as well.
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        waitFor("No exceptions here.")
         goTo = Place.INBOX
         waitFor("Attendance exception to review")
         tap("Attendance exception to review")
         waitFor("Worker Seven: the day of 1 Dec 2026 was rejected.")
+        phoneBack()
+        waitFor("No exceptions here.")
         assertTrue(opened.isEmpty())
     }
 

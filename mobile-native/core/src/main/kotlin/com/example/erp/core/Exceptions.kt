@@ -318,6 +318,9 @@ object Exceptions {
         "action_too_long" -> ACTION_TOO_LONG
         "correction_reason_needed", "correction_reason_too_long", "attendance_not_found", "attendance_cancelled", "attendance_mismatch", "correction_not_for_kind" ->
             LINK_ON_COMPUTER
+        // NP-13: whether a review needs the key phone or the day's check-in is not known; if the server says so, the
+        // same sentences as the other signed decisions (Away-day incidents).
+        "phone_only", "no_check_in", "away_today", "key_suspended" -> Presence.refusal(code)
         else -> Requests.sentence(code)
     }
 }

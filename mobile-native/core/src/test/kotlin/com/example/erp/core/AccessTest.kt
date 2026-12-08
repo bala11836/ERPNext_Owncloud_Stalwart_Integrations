@@ -162,7 +162,7 @@ class AccessTest {
     }
 
     @Test
-    fun r17_attendanceExceptionsForTheAdminHrAndAProjectManager() {
+    fun r18_attendanceExceptionsForTheAdminHrAndAProjectManager() {
         fun sees(vararg extra: Pair<String, Any?>) = Access.exceptions(Access.facts(answer(*extra)))
         assertEquals("the admin", true, sees("manager" to true))
         assertEquals("the HR Head", true, sees("employee" to "E1", "hr" to true, "hr_head" to true))

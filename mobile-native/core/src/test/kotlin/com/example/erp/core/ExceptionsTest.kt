@@ -200,6 +200,9 @@ class ExceptionsTest {
         }
         assertEquals("This changed after you opened it. It has been read again.", Exceptions.refusal("changed"))
         assertEquals(Requests.sentence("request_id_mismatch"), Exceptions.refusal("request_id_mismatch"))
+        // NP-13: the device and check-in refusals have the other signed decisions' sentences.
+        for (code in listOf("phone_only", "no_check_in", "away_today", "key_suspended")) assertEquals(code, Presence.refusal(code), Exceptions.refusal(code))
+        assertEquals("Decide this on your key phone.", Exceptions.refusal("phone_only"))
         assertNull(Exceptions.refusal("something_new"))
         assertNull(Exceptions.refusal(null))
     }

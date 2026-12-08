@@ -126,7 +126,12 @@ and the settings-signing key (it stays on the production host, root-only).
 **Logic.**
 - Administrators only (owner, 7 December 2026); the role is a setting, default System Manager. Every change (approve,
   remove, expire, one-time key) needs the same strong sign-in as an HR approval: the key phone and a check-in today
-  (owner, 7 December 2026); reading the list needs the role only.
+  (owner, 7 December 2026); reading the list needs the role only. **The built-in `Administrator` account is refused for
+  every change** (owner, 7 December 2026): the presence rule treats it as the system's own work and skips it, so an admin
+  signs in with their own account. The server's own console (no web request) is not affected. **Open (found 7 December
+  2026, waiting for the owner):** from a computer the phone check refuses every change, because an approval sent to the
+  phone needs a document and these calls have none; until a phone route for device changes is decided, the page lists
+  devices but cannot change them from a browser.
 - A moved or expired stick waits for an administrator's approval (owner, 7 December 2026); it does not need a new key.
 - An approved stick is always `tag:thinclient` with a fresh expiry of `thinclient_expiry_days` (default 30).
 - Every action needs a typed confirmation and is written to the admin alert inbox with who and when.
@@ -134,7 +139,7 @@ and the settings-signing key (it stays on the production host, root-only).
 
 **In the code.** `erpnext_drive_integrations/private_network/` (`rules.py` settings and checks, `headscale.py` the
 REST calls, register HEADSCALE-1, `api.py` the page's calls, `desk.py` the menu entry); the page in
-`www/private-network.*`. Settings (`cloud_private_network` in the site config):
+`www/private-network.html` and `www/private_network.py`. Settings (`cloud_private_network` in the site config):
 
 | Setting | Default | Range | Who |
 |---|---|---|---|

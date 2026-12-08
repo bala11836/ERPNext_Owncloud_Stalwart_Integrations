@@ -47,13 +47,30 @@ DEFAULTS = {
         'max_session_minutes': 60,       # a support session ends by itself after this
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches this file again
+    # The first screen at every start (owner, 7 December 2026): the logo comes together from small square tiles, then
+    # the Desk opens. The logo is not in the image: it is published next to this file (logo.svg or logo.png) and this
+    # file carries its SHA-256, so it is changed like any other setting. '' = the logo built into the image (ours).
+    'start_screen': {
+        'logo': '',                  # '' (built in), 'logo.svg' or 'logo.png' (next to the settings file)
+        'logo_sha256': '',           # the logo file's SHA-256 (64 hex digits); required with a logo
+        # owner, 8 December 2026: "60 lines, flip left to right" (replaces the 12 by 12 tiles of 7 December)
+        'style': 'flip',             # 'flip': vertical lines flip in from left to right; 'tiles': square tiles
+        'grid': 60,                  # flip: how many lines; tiles: tiles per side (at most 24)
+        'seconds': 4,                # how long the logo takes to come together
+    },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
     'max_session_minutes': (5, 480), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
+    'grid': (4, 120), 'seconds': (1, 10),
 }
-GROUPS = ('tailnet', 'support')
+GROUPS = ('tailnet', 'support', 'start_screen')
+LOGO_NAMES = ('logo.svg', 'logo.png')
+LOGO_MAX_BYTES = 2 * 1024 * 1024
+SHA256 = re.compile(r'^[0-9a-f]{64}$')
+PAGES_DIR = '/usr/share/thinclient/pages'      # the start page, its settings and the logo in force
+START_PAGE = 'file://' + PAGES_DIR + '/start.html'
 TAILNET_RESERVED_PORTS = {41641}
 HOST = re.compile(r'^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$')
 HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
@@ -204,6 +221,19 @@ def check(raw):
     _int(errors, 'support.consent_timeout_seconds', s['support']['consent_timeout_seconds'], 'consent_timeout_seconds')
     _int(errors, 'support.max_session_minutes', s['support']['max_session_minutes'], 'max_session_minutes')
     _int(errors, 'settings_interval_minutes', s['settings_interval_minutes'])
+    ss = s['start_screen']
+    if ss['logo'] not in ('',) + LOGO_NAMES:
+        errors.append('start_screen.logo: "", "logo.svg" or "logo.png"')
+    if ss['logo'] and not (isinstance(ss['logo_sha256'], str) and SHA256.match(ss['logo_sha256'])):
+        errors.append("start_screen.logo_sha256: the logo file's SHA-256, 64 lower-case hex digits")
+    if not ss['logo'] and ss['logo_sha256']:
+        errors.append('start_screen.logo_sha256 without a logo')
+    if ss['style'] not in ('flip', 'tiles'):
+        errors.append('start_screen.style: "flip" or "tiles"')
+    _int(errors, 'start_screen.grid', ss['grid'], 'grid')
+    if ss['style'] == 'tiles' and isinstance(ss['grid'], int) and ss['grid'] > 24:
+        errors.append('start_screen.grid: at most 24 tiles per side')
+    _int(errors, 'start_screen.seconds', ss['seconds'], 'seconds')
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -236,6 +266,7 @@ def chromium_policy(s, wifi=False, consent=True):
         h = h[2:] if h.startswith('*.') else h
         if h not in allow:
             allow.append(h)
+    allow.append('file://' + PAGES_DIR)          # the start page (logo, then the Desk; or why it waits)
     if wifi:
         allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
     allow.append('http://127.0.0.1:8767')       # the administrator-approval page (thinclient-tailnet)
@@ -307,6 +338,14 @@ def files(s, build=None):
         'etc/thinclient/tailnet.json': (json.dumps(
             {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port')}, indent=2) + '\n', 'tailnet'),
         'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
+        # The start page's settings (a script: a page opened from a file cannot read a JSON file).
+        PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
+            {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
+             'seconds': s['start_screen']['seconds']})
+            + ';\n', 'kiosk'),
+        # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
+        # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
+        CONSENT_EXTENSION_DIR.lstrip('/') + '/desk.json': (json.dumps({'desk': s['desk_url']}) + '\n', 'kiosk'),
     }
     if s['update_url']:
         out['etc/thinclient/update.json'] = (json.dumps(
@@ -378,6 +417,19 @@ def load_signed(data, signature, keyring, workdir):
                 os.unlink(path)
             except OSError:
                 pass
+
+
+def logo_ok(blob, s):
+    """True when a fetched or kept logo is the one the signed settings name (size and SHA-256)."""
+    import hashlib
+    ss = s['start_screen']
+    return bool(ss['logo']) and blob is not None and len(blob) <= LOGO_MAX_BYTES and \
+        hashlib.sha256(blob).hexdigest() == ss['logo_sha256']
+
+
+def logo_script(name):
+    """The start page's choice of logo: a file in PAGES_DIR."""
+    return 'window.TC_LOGO = ' + json.dumps(name) + ';\n'
 
 
 def newer(candidate, last):

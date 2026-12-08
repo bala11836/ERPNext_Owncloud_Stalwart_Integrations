@@ -31,7 +31,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 3. **Try** the same commit with the test profile in a virtual PC with Secure Boot on (`qemu_stick_test.sh`), as in
    the SOP.
 4. **Make the stick or the desktop bundle:** `stick_in_container.sh` writes the stick image (with a single-use
-   private-network key per stick), `desktop_in_container.sh` the bundle for an office Windows desktop; the steps are in
+   private-network key per stick), `desktop_in_container.sh` the bundle for an office Windows or Linux desktop; the steps are in
    the SOP.
 5. **The PC:** Secure Boot on, a way to start from the USB stick first (the desktop option adds its own boot entry); a
    wired cable or Wi-Fi; a Bluetooth adapter (built in or USB) for the phone sign-in.
@@ -117,7 +117,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
-| `build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`, `windows/` | An office desktop without a stick: the bundle and the Windows install and uninstall scripts (P195; SOP "Office desktop without a stick") |
+| `build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`, `windows/`, `linux/` | An office desktop without a stick: the bundle and the Windows and Linux install and uninstall scripts (P195; SOP "Office desktop without a stick", and its part "A Linux PC": TC_DATA only in unallocated space, never a shrink) |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc-gate` (+ `thinclient-vnc.service`) | The consent gate on the private-network address only: asks the person, logs, then joins the connection to wayvnc (P194) |
 | `rootfs/usr/local/sbin/thinclient-vnc` | wayvnc as the kiosk user on a private socket, started by the gate only after consent |

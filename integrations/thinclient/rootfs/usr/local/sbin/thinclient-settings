@@ -1,8 +1,9 @@
 #!/usr/bin/python3
 """The thin client's settings from a signed file (P194; owner, 7 December 2026).
 
-  thinclient-settings once   at start, before the kiosk: the last good copy (if any), then one fetch
-  thinclient-settings run    every settings_interval_minutes: fetch, check, apply, restart only what changed
+  thinclient-settings once   at start, before the kiosk: the last good copy (if any); no network needed
+  thinclient-settings run    at once, then every settings_interval_minutes: fetch, check, apply, restart only
+                             what changed
 
 The image carries only the file's address (/etc/thinclient/settings-source.json) and the public key that signs it
 (/etc/thinclient/settings-keyring.gpg). A file is applied only when gpgv accepts its signature, its settings pass
@@ -32,7 +33,8 @@ FETCH_TIMEOUT = 20
 RESTART = {                # what each group of changed files needs
     'kiosk': [['systemctl', 'restart', 'thinclient-kiosk.service']],
     'printers': [['systemctl', 'daemon-reload'], ['systemctl', 'restart', 'thinclient-printers.service']],
-    'tailnet': [['systemctl', 'try-restart', 'thinclient-tailnet.service', 'thinclient-vnc.service']],
+    'tailnet': [['systemctl', 'restart', 'thinclient-tailnet.service'],
+                ['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'update': [],
 }
@@ -107,6 +109,72 @@ def keep(folder, data, signature):
         os.replace(tmp, os.path.join(folder, name))
 
 
+def read_bytes(path):
+    try:
+        with open(path, 'rb') as handle:
+            return handle.read(tcsettings.LOGO_MAX_BYTES + 1)
+    except OSError:
+        return None
+
+
+def fetch_logo(url):
+    try:
+        with urllib.request.urlopen(url, timeout=FETCH_TIMEOUT) as answer:
+            return answer.read(tcsettings.LOGO_MAX_BYTES + 1)
+    except OSError as exc:
+        log('could not fetch the logo (' + type(exc).__name__ + ')')
+        return None
+
+
+def install_logo(source, folder, s, may_fetch=True):
+    """Put the logo the signed settings name into the start page's folder: the kept copy when it matches, else a fresh
+    fetch from next to the settings file, checked against the signed SHA-256. A missing or wrong logo is refused and
+    the built-in one shows. Return True when the logo in force changed (the kiosk then restarts)."""
+    pages = os.path.join(ROOT, tcsettings.PAGES_DIR.lstrip('/'))
+    name = s['start_screen']['logo'] if s else ''
+    blob = None
+    if name:
+        kept = os.path.join(folder, name)
+        blob = read_bytes(kept)
+        if not tcsettings.logo_ok(blob, s) and may_fetch:
+            blob = fetch_logo(source['url'].rsplit('/', 1)[0] + '/' + name)
+            if tcsettings.logo_ok(blob, s):
+                tmp = os.path.join(folder, '.' + name)
+                with open(tmp, 'wb') as handle:
+                    handle.write(blob)
+                os.replace(tmp, kept)
+                log('new logo kept')
+            elif blob is not None:
+                log('the fetched logo does not match the signed settings; refused')
+        if not tcsettings.logo_ok(blob, s):
+            blob, name = None, ''
+    os.makedirs(pages, exist_ok=True)
+    changed = False
+    if blob is not None:
+        target = os.path.join(pages, name)
+        if read_bytes(target) != blob:
+            tmp = os.path.join(pages, '.' + name)
+            with open(tmp, 'wb') as handle:
+                handle.write(blob)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, target)
+            changed = True
+    script = tcsettings.logo_script(name or 'default-logo.svg')
+    path = os.path.join(pages, 'logo.js')
+    try:
+        with open(path, encoding='utf-8') as handle:
+            same = handle.read() == script
+    except OSError:
+        same = False
+    if not same:
+        with open(path + '.tmp', 'w', encoding='utf-8') as handle:
+            handle.write(script)
+        os.chmod(path + '.tmp', 0o644)
+        os.replace(path + '.tmp', path)
+        changed = True
+    return changed
+
+
 def step(source, folder, current, restart=True):
     """One round: fetch, check, keep, apply. Return the settings now in force (or the current ones)."""
     pair = fetch(source['url'])
@@ -122,6 +190,8 @@ def step(source, folder, current, restart=True):
         return current
     keep(folder, pair[0], pair[1])
     changed = tcsettings.apply(candidate, ROOT, read_json(BUILD, {}), previous=current)
+    if install_logo(source, folder, candidate):
+        changed.add('kiosk')
     if changed:
         log(f"applied serial {candidate['serial']}; changed: {', '.join(sorted(changed))}")
         if restart:
@@ -146,16 +216,17 @@ def main(argv):
     if command == 'once':
         if current is not None:
             tcsettings.apply(current, ROOT, read_json(BUILD, {}))
+            install_logo(source, folder, current, may_fetch=False)
             log(f"last good copy applied, serial {current['serial']}")
-        current = step(source, folder, current, restart=False)
         if current is None:
             log('no settings yet: the kiosk shows the waiting page and this keeps trying')
         return 0
     if command == 'run':
+        current = last_good(folder)
         while True:
+            current = step(source, folder, current)
             # No settings yet (no network at start, a Wi-Fi password not typed yet): try again every 30 seconds.
             time.sleep(current['settings_interval_minutes'] * 60 if current else 30)
-            current = step(source, folder, current)
     print(__doc__)
     return 2
 

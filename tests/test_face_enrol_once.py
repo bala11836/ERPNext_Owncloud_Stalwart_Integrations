@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 NOW = datetime(2026, 12, 1, 9)
 RID = 'enrol-request-0001'
-CONSENT = {'accepted': True, 'agreement_version': '2026-12-4', 'language': 'English', 'identity_checked': True}
+CONSENT = {'accepted': True, 'agreement_version': '2026-12-5', 'language': 'English', 'identity_checked': True}
 
 
 class Refused(Exception):

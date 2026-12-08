@@ -89,7 +89,7 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 | Promoters are exempt from check-in, "no check-in, no work" and the absent-day rule (exempt by default); everything else applies. | Owner, 2 December 2026 ([SOP](../sop/promoters-check-in-exemption.md)). |
 | Apple-group members approve from their Apple sign-in until the iPhone app, recorded; an owner switch ends it; payments only up to a limit (default ₹25,000), each one told to the person's devices, the day's list to the owner (AP1 to AP3, owner, 2 December 2026). An Apple Passwords key syncs to the person's iPad and Mac: the rule means "the person's Apple devices". | Owner, 2 December 2026 (the risk accepted for the Apple group on 30 November 2026). |
 | Second devices: one at a time; idle 15–60 minutes (default 30) and a hard cap of 4 hours, enforced by the business system (the sign-in service has no idle time). | Owner, 2 December 2026. |
-| A face is registered only under the agreement in force (version 4, 2026-12-4). | Owner, 2 December 2026 (agreement version 4 approved). |
+| A face is registered only under the agreement in force (version 5, 2026-12-5). | Owner, 7 December 2026 (agreement version 5 approved; version 4 of 2 December before it). |
 | What the phone already made is sent while it is locked or the app is closed, with a send-only token from the key phone's app sign-in; nothing is shown, read or decided that way. | Owner, 6 December 2026 (the developer's BG-1b on #225), replacing "send only when the app is open and unlocked". See "Sending while the phone is locked". |
 
 ## 5. In the code

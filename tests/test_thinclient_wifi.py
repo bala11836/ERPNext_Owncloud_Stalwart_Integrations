@@ -34,8 +34,13 @@ def load(folder):
 
 
 class WifiSettings(unittest.TestCase):
-    def test_off_by_default_and_the_image_stays_as_before(self):
-        s = profile()
+    def test_on_by_default(self):
+        """A stick built without Wi-Fi showed a blank screen on a PC without a cable (owner, 7 December 2026)."""
+        self.assertTrue(profile()['wifi'])
+        self.assertIn('iwd', tc.packages(profile()))
+
+    def test_off_when_asked_and_the_image_stays_as_before(self):
+        s = profile(wifi=False)
         self.assertFalse(s['wifi'])
         self.assertNotIn('iwd', tc.packages(s))
         self.assertIn('kernel/drivers/net/wireless', s['drop_module_dirs'])
@@ -48,17 +53,35 @@ class WifiSettings(unittest.TestCase):
         self.assertIn('wireless-regdb', tc.packages(s))
         self.assertNotIn('kernel/drivers/net/wireless', s['drop_module_dirs'])
         self.assertEqual(tc.build_env(s, 'v').count("TC_DROP_WIFI_FIRMWARE=no"), 1)
-        self.assertIn('thinclient-wifi needed', tc.kiosk_launcher(s))
+        self.assertIn('/run/thinclient/wifi-needed', tc.kiosk_launcher(s))
         self.assertIn('http://127.0.0.1:8766', tc.chromium_policy(s)['URLAllowlist'])
 
     def test_a_wrong_value_is_refused(self):
         with self.assertRaises(tc.ProfileError):
             profile(wifi='yes')
 
-    def test_the_stick_command_line_holds_the_system_in_memory(self):
+    def test_the_stick_reads_its_system_as_it_runs_and_the_desktop_holds_it_in_memory(self):
+        """Copying the whole system into memory first made the stick slow to start (owner, 7 December 2026). The
+        desktop keeps toram: its system is on TC_DATA, which must be free for the vault file."""
         args = tc.kernel_args(profile(), 'v', stick=True)
-        self.assertIn('toram', args)
+        self.assertNotIn('toram', args)
         self.assertNotIn('fetch=', args)
+        self.assertIn('@CMDLINE@ toram', (MODULE / 'templates/desktop-grub.cfg').read_text(encoding='utf-8'))
+
+    def test_the_page_starts_where_debian_13_keeps_iwd(self):
+        """The old /usr/sbin/iwd path left the page off on a Wi-Fi PC (owner, 7 December 2026)."""
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-wifi.service').read_text(encoding='utf-8')
+        self.assertIn('ConditionPathExists=/usr/libexec/iwd', unit)
+        self.assertNotIn('/usr/sbin/iwd', unit)
+
+    def test_the_kiosk_starts_without_waiting_for_the_network_or_the_wifi_check(self):
+        """The logo shows as early as possible (owner, 7 December 2026); the start page waits for the Desk."""
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-kiosk.service').read_text(encoding='utf-8')
+        after = [line for line in unit.splitlines() if line.startswith(('After=', 'Wants='))]
+        self.assertFalse([line for line in after if 'network-online' in line or 'time-sync' in line], after)
+        self.assertNotIn('thinclient-wifi needed', tc.kiosk_launcher(profile()))
+        settings = (MODULE / 'rootfs/etc/systemd/system/thinclient-settings.service').read_text(encoding='utf-8')
+        self.assertNotIn('network-online', settings)
 
 
 class WifiHelper(unittest.TestCase):

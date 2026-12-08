@@ -156,7 +156,7 @@ def run():
         # 3. Face recognition on (stand-in engine): a recognised worker is recorded at once.
         frappe.conf['custom_hr_face'] = {'engine': ENGINE}
         frappe.set_user('Administrator')
-        consent = {'accepted': True, 'agreement_version': '2026-12-4', 'language': 'English', 'identity_checked': True}
+        consent = {'accepted': True, 'agreement_version': '2026-12-5', 'language': 'English', 'identity_checked': True}
         face_service.enrol(second.name, [photo, photo, photo], consent)
         confirmed(second.name)
         frappe.set_user(b)

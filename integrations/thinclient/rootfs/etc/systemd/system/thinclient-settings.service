@@ -1,15 +1,14 @@
 # The thin client's settings from a signed file (P194): applied once at start, before the kiosk and the private
-# network; the last good copy first, then one fetch (never waits more than about a minute).
+# network: the last good copy only, so the kiosk starts at once (7 December 2026); the first fetch is the watcher's
+# first round, which restarts what changed.
 [Unit]
 Description=Thin client settings (signed file, at start)
-After=network-online.target
-Wants=network-online.target
 Before=thinclient-kiosk.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-printers.service thinclient-stick-update.service thinclient-vnc.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-TimeoutStartSec=90
+TimeoutStartSec=20
 ExecStart=/usr/local/sbin/thinclient-settings once
 
 [Install]

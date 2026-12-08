@@ -3,19 +3,26 @@
 # come from the signed settings file (P194: thinclient-settings writes /etc/thinclient/desk-url and browser-flags at
 # start and again when they change, then restarts the kiosk). The browser profile lives in memory and is wiped at
 # every start, so a browser restart or a reboot leaves nothing behind.
+#
+# Every start opens the start page first (owner, 7 December 2026): the logo comes together, then the page this
+# chooses follows (the Desk, the Wi-Fi page or the approval page). The start page waits until the Desk answers and
+# says why it waits, so the screen is never blank: no settings yet, or no network.
 set -eu
 profile_dir="$HOME/.browser"
 rm -rf "$profile_dir"
 mkdir -m 700 "$profile_dir"
 url=$(cat /etc/thinclient/desk-url 2>/dev/null || true)
-# No settings yet (a new thin client without network, or the file cannot be fetched and none was kept): a short page
-# that says so; the kiosk restarts by itself as soon as the settings arrive.
-[ -n "$url" ] || url='data:text/html;charset=utf-8,<body style="font:2em sans-serif;margin:3em">This computer is waiting for its settings. It starts by itself when the network is there.</body>'
 flags=$(cat /etc/thinclient/browser-flags 2>/dev/null || echo --kiosk --ozone-platform=wayland)
 {{wifi_check}}# P194: a stick that waits for an administrator's approval shows its code instead (thinclient-tailnet).
 if [ -e /run/thinclient/approval-needed ]; then url=http://127.0.0.1:8767/; fi
+start=file:///usr/share/thinclient/pages/start.html
+# No settings yet (a new thin client without network, or the file cannot be fetched and none was kept): the start page
+# says so; the kiosk restarts by itself as soon as the settings arrive.
+if [ -n "$url" ]; then
+  start="$start#next=$(printf '%s' "$url" | sed -e 's/%/%25/g' -e 's/#/%23/g' -e 's/ /%20/g')"
+fi
 # shellcheck disable=SC2086  # the flags are checked words without spaces (tcsettings.chromium_flags)
 exec /usr/bin/chromium \
   $flags \
   --user-data-dir="$profile_dir" \
-  "$url"
+  "$start"

@@ -18,7 +18,7 @@ Development of this module is assisted by AI agents (see the repository README).
 power on ──> the PC's firmware (Secure Boot on) ──> Debian's signed shim and grub, from the stick's boot partition
                                                     (or from the desktop option's own EFI folder)
         ▼
-grub: the good system slot, "toram" ──> Linux + live-boot loads filesystem.squashfs whole into memory
+grub: the good system slot ──> Linux + live-boot reads filesystem.squashfs from the stick as it runs (the desktop: into memory)
         ▼
 systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on the Desk address
            thinclient-printers: CUPS queues by fixed address (driverless IPP Everywhere)
@@ -28,7 +28,9 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 - **System:** Debian 13 (trixie), built by `build.sh` with `mmdebstrap` from a pinned snapshot of the Debian
   archive (`snapshot.debian.org`), so one profile and one commit give the same package versions. Packages are
   installed without "recommends"; manuals, documentation (except the copyright files) and translations are left out.
-- **In-memory boot: Debian's `live-boot`** with `toram`. Chosen over mkosi: live-boot's initramfs keeps the
+- **Boot: Debian's `live-boot`.** The stick reads its system as it runs (no `toram` since 7 December 2026: copying
+  the whole system into memory first made the start slow; the stick stays in anyway, it holds TC_DATA). The desktop
+  option keeps `toram`, because its system sits on TC_DATA, which must be free for the vault file. Chosen over mkosi: live-boot's initramfs keeps the
   squashfs **compressed** in memory, with a memory overlay for changes. mkosi's simplest
   in-memory form is one large initrd that the kernel unpacks **uncompressed** into memory (about three times the
   size), which matters on a 4 GB machine; its other forms need a disk or a second boot stage of our own.
@@ -54,7 +56,9 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   a timer retries until it answers. No HP drivers: if driverless printing fails on a printer, that is a question for
   the owner, not something to add here.
 - **Network and time:** systemd-networkd (DHCP on every wired port), systemd-resolved, systemd-timesyncd. The kiosk
-  waits up to `time_wait_seconds` (15) for the clock and up to 30 seconds for the network, never longer.
+  does not wait for either (7 December 2026): it starts at once with the start page, which waits until the Desk
+  answers. The start waits at most `time_wait_seconds` (5) for the clock. On a PC without a cable, the Wi-Fi page's
+  own program sends the kiosk there after 20 seconds without network (it listens first).
 - **Downloads (P190):** the browser downloads into `~/Downloads` in memory (`DownloadDirectory`, no prompt). The helper
   `thinclient-downloads` (service `thinclient-downloads`, user `kiosk`, `127.0.0.1:8765` only) lists finished files and
   serves or removes them for the Desk page, and only for the Desk's own address (`/etc/thinclient/desk-origin`,
@@ -75,6 +79,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 | `build_in_container.sh` | Runs `build.sh` in a pinned `debian:trixie-slim` container; the host needs only Docker. |
 | `profile.example.json` | Example profile, reserved names and addresses only. |
 | `templates/` | The browser launcher and the grub menus of the stick and the desktop option. |
+| `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -118,20 +123,20 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `silent_printing` | `false` | `true` prints straight to the default printer without the print dialog (`--kiosk-printing`). |
 | `bluetooth` | `true` | Installs and enables BlueZ for phone sign-in (QR code). |
 | `stick` | `false` | `true` when the image is made into a USB stick (`build_stick.sh`): the start-up image then also holds the drivers for USB disks, SATA, NVMe and the stick's file systems. Without it the start-up image has network drivers only and a stick is seen as a USB device but never as a disk. |
-| `wifi` | `false` | `true` (the USB stick, see below) keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds: the Wi-Fi password is typed there, kept in memory only and never written to the stick. A PC with a cable never sees it. |
+| `wifi` | `true` | Keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds: the Wi-Fi password is typed there, kept in memory only and never written to the stick. A PC with a cable never sees it. On by default since 7 December 2026 (owner): a stick built without it showed a blank screen on a PC without a cable. `false` leaves it out (a smaller image for cabled PCs only). |
 | `update_url` | `""` = no updates | The stick's update address: a plain `https://` folder holding `latest.json`, `latest.json.sig` and one folder per version (`stick_manifest.py` writes the list). Needs `update_keyring_b64`. A stick looks every six hours, fetches into the idle slot and starts the new system as a trial at the next restart. |
 | `update_max_kbps` | `512` | 0 to 1000000: how fast a stick fetches an update, in kilobytes a second (`0`: no limit), so a branch's internet line is not taken. |
 | `update_keyring_b64` | `""` | Base64 of the public gpg keyring that signs `latest.json` (a public key, not a secret). A stick installs an update only when the list of files carries a signature this keyring accepts and every file matches its listed SHA-256. |
 | `printers` | `[]` | 0 to 8 printers: `name` (letter, then letters, digits, `-`, `_`; up to 32), `address` (host name or IPv4), `path` (default `/ipp/print`), `description` and `location` (up to 80 characters). |
 | `default_printer` | `""` = the first printer | The name of one of the printers. |
 | `printer_retry_seconds` | `60` | 15 to 3600: how often a printer that has not answered yet is tried again. |
-| `time_wait_seconds` | `15` | 0 to 120: how long the kiosk waits for the network clock before it starts (sign-in and HTTPS need a right clock; an old PC's own clock may be wrong). `0` does not wait. |
+| `time_wait_seconds` | `5` | 0 to 120: how long the start waits for the network clock (sign-in and HTTPS need a right clock; an old PC's own clock may be wrong). `0` does not wait. |
 | `debian.suite` | `trixie` | Only `trixie` for now. |
 | `debian.snapshot` | `20261201T000000Z` | The snapshot.debian.org time the packages are taken from (`YYYYMMDDTHHMMSSZ`); `""` uses the live mirror (not reproducible). Move it forward for security updates. |
 | `debian.mirror_base` | `https://snapshot.debian.org/archive` | Where the snapshot is read from (for our own copy later). |
 | `firmware_packages` | `["firmware-realtek", "firmware-iwlwifi", "firmware-mediatek", "firmware-atheros", "firmware-misc-nonfree", "bluez-firmware", "firmware-intel-graphics", "firmware-amd-graphics"]` | 0 to 16 of Debian's firmware packages: those eight, `firmware-intel-misc`, `firmware-brcm80211`, `firmware-bnx2`, `firmware-netxen`, and the processor microcode updates `intel-microcode` and `amd64-microcode` (not in the default: they are loaded early from the start-up image and fix processor flaws; the owner decides). The default covers the screen (Intel `i915`/`xe` display and power firmware; AMD `amdgpu` and `radeon`, which show nothing without it) and Bluetooth for Realtek (`rtl_bt`), Intel (`ibt-*`), MediaTek (`BT_RAM_CODE_*`), Qualcomm/Atheros (`qca/`, `ar3k/`) and the Broadcom chips Debian ships (old BCM203x, BCM43430/4345 and one USB chip, 0a5c:6410). Debian has no firmware for most USB Broadcom dongles (BCM20702, BCM20703): they work on their built-in firmware or not at all. When `kernel/drivers/net/wireless` is dropped (default), the Wi-Fi firmware in these packages is removed again. |
 | `extra_packages` | `[]` | 0 to 20 more Debian packages (for example `fonts-noto-core` for more scripts). Remote-access tools and terminals are refused. |
-| `compression` | `xz` | `xz` (smallest), `zstd` (faster to unpack) or `gzip`. |
+| `compression` | `zstd` | `zstd` (faster to unpack; the default since 7 December 2026, about 15 percent larger), `xz` (smallest) or `gzip`. |
 | `drop_module_dirs` | sound; TV, radio and camera drivers (`media/usb`, `media/pci`, `media/dvb-frontends`, `media/tuners`, `media/radio`, `media/test-drivers`); InfiniBand, wireless, ISDN, staging | 0 to 20 kernel-module folders left out of the image. Network, graphics, input, USB, Bluetooth, ACPI, platform, I2C and video drivers cannot be dropped, nor `media/cec`, `media/rc` and `media/mc` (every real graphics driver needs `cec`). Before dropping, the build reads Debian's module dependency list and stops when a needed driver depends on a dropped module. |
 | `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (on the control server, `/etc/headscale-thinclient.env`) | `30` | 1 to 365: a thin-client node must be approved again after this many days; the hourly job `integrations/headscale/expire_thinclients.py` sets it (owner, 7 December 2026). |
 | `tailnet.login_server` | `""` = the node never joins | The private network's control server (Headscale), a plain `https://` address. The node joins only when this is set **and** it has saved state or a single-use key (see "The private network and the support screen"). |
@@ -142,6 +147,10 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `settings_interval_minutes` | `5` | 1 to 60: how often a running thin client fetches the settings file again (in the file). |
 | `support.consent_timeout_seconds` | `30` | 10 to 120: a support request the person has not answered by then is refused (in the file). |
 | `support.max_session_minutes` | `60` | 5 to 480: a support session ends by itself after this (in the file). |
+| `start_screen.logo_file` | `""` = the built-in logo | The first screen at every start shows a logo coming together from thin vertical lines that flip in from left to right, then the Desk (owner, 7 and 8 December 2026). The logo is **not in the image**: this is a path on the signing computer (relative to the profile) to an `.svg` or `.png` of at most 2 MB. `sign_settings.py` publishes it next to `settings.json` as `logo.svg` or `logo.png` and signs its SHA-256 into the file, so a new logo needs no new image. A logo that does not match is refused and the last good one (or the built-in Unformat logo) shows. Keep a client's logo in the private profile, never here. |
+| `start_screen.style` | `flip` | `flip`: vertical lines flip in from left to right (owner, 8 December 2026: "60 lines, flip left to right"); `tiles`: square tiles in random order (in the file). |
+| `start_screen.grid` | `60` | `flip`: how many lines, 4 to 120; `tiles`: tiles per side, 4 to 24 (in the file). |
+| `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 
 ## The USB stick (P166, decided 6 December 2026)
@@ -150,10 +159,10 @@ The system starts from a USB stick that stays in the PC, so a branch needs no bo
 setting and no cable. `build_stick.sh` (in a container: `stick_in_container.sh`) turns a built version into
 `stick.img`: a GPT disk with a boot partition (Debian's Microsoft-signed shim and signed grub, so Secure Boot stays
 on), slot A (the system), slot B (empty until the first update) and a small data partition (the Wi-Fi name, which is
-not a secret). The PC loads the whole system into memory (`toram`), so a stick that fails later does not stop the
-screen. grub's state file says which slot is good; an update writes the idle slot, sets a trial with two tries, and
+not a secret). The PC reads the system from the stick as it runs, so the stick stays in while the thin client runs;
+pulling it stops the thin client. grub's state file says which slot is good; an update writes the idle slot, sets a trial with two tries, and
 grub falls back to the good slot when the trial slot did not report success. `qemu_stick_test.sh` starts the stick
-in a virtual PC with Secure Boot on. Build the image with `wifi: true` for PCs without a cable.
+in a virtual PC with Secure Boot on. Every image has Wi-Fi (`wifi`, on by default).
 
 Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image, so someone with
 the stick in hand can change it; the protection is the passkey on the person's phone and the stick's custody.
@@ -187,7 +196,14 @@ switch** (owner: "i decided against switchable"). They are off until the profile
 - **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
   system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
   FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
-  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
+  `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. **A Linux PC**
+  (owner, 7 December 2026): the bundle also carries `linux/install-thinclient.sh` and `linux/uninstall-thinclient.sh`
+  (run as root from the bundle folder; `--dry-run` shows every step and changes nothing). They mirror the Windows
+  scripts (the SHA256SUMS check and `--sums-sha256`, the staged record `/var/lib/thinclient/install.json`, the undo on
+  failure, the entry first with `efibootmgr`, a boot-time service that keeps it first) with one difference: `TC_DATA`
+  (ext4) is made **only in unallocated space**; no partition is ever shrunk or moved, so the person frees space first
+  (GParted from a live stick). The menu's second entry starts the PC's own Linux. A PC running Debian itself is
+  refused (its `EFI/debian/grub.cfg` is where our menu goes). Steps: the SOP, "A Linux PC". A stick made before the vault keeps its state on the data partition, as before. So a stick's node is **not ephemeral**: it keeps its
   name and address across restarts, and the administrator removes it from the control server when the stick is
   retired or lost (the admin desk, P196, or by hand).
 - **The tag comes from the key**, never from the PC: the control server's policy decides what a `tag:thinclient`

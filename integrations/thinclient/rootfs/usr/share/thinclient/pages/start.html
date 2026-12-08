@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- The thin client's first screen at every start (owner, 7 December 2026): the logo comes together from thin vertical
+     lines flipping in from left to right (owner, 8 December 2026; square tiles are the other style), then the page the kiosk is to open (the Desk, the Wi-Fi page or the approval page) follows. The Desk opens
+     once it answers; until then the page says why it waits, so the screen is never blank. The logo, the grid and the
+     time come from the signed settings (config.js and logo.js, written by thinclient-settings). Written with AI
+     assistance (Claude). -->
+<meta charset="utf-8">
+<title>Starting</title>
+<style>
+  html,body{margin:0;height:100%;background:#f3f4f6;font:22px sans-serif;color:#444;overflow:hidden;cursor:none}
+  .stage{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5vh}
+  .logo{position:relative;width:min(40vw,52vh)}
+  .tile{position:absolute;background-repeat:no-repeat;opacity:0;transform:scale(.55);
+        transition:opacity .7s ease-out,transform .7s cubic-bezier(.2,1.3,.4,1)}
+  .tile.in{opacity:1;transform:scale(1)}
+  .logo.flipping{perspective:900px}
+  .flip{transform:rotateY(-90deg);transform-origin:left center;
+        transition:opacity .5s ease-out,transform .8s cubic-bezier(.25,.9,.35,1)}
+  .flip.in{transform:rotateY(0deg)}
+  .msg{opacity:0;transition:opacity .8s;text-align:center;max-width:36em;line-height:1.5}
+  .msg.in{opacity:1}
+  .dots::after{content:'';animation:d 1.5s steps(4) infinite}
+  @keyframes d{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+</style>
+<script src="config.js"></script>
+<script src="logo.js"></script>
+<div class="stage">
+  <div class="logo" id="logo"></div>
+  <div class="msg" id="msg"><span class="dots">Starting</span></div>
+</div>
+<script>
+'use strict';
+const cfg = Object.assign({desk: '', style: 'flip', grid: 60, seconds: 4}, window.TC || {});
+const logoFile = window.TC_LOGO || 'default-logo.svg';
+const next = decodeURIComponent((location.hash.match(/^#next=(.*)$/) || [])[1] || '');
+const box = document.getElementById('logo'), msg = document.getElementById('msg');
+const say = (text, dots) => { msg.replaceChildren(); const s = document.createElement('span');
+  if (dots) s.className = 'dots'; s.textContent = text; msg.append(s); msg.classList.add('in'); };
+
+function tiles(img, done) {
+  const flip = cfg.style !== 'tiles';
+  const n = Math.max(4, Math.min(flip ? 120 : 24, cfg.grid | 0)), total = Math.max(1, Math.min(10, cfg.seconds)) * 1000;
+  const w = box.clientWidth, h = Math.round(w * img.naturalHeight / img.naturalWidth) || w;
+  box.style.height = h + 'px';
+  if (flip) box.classList.add('flipping');
+  const order = [], rows = flip ? 1 : n;
+  for (let r = 0; r < rows; r++) for (let c = 0; c < n; c++) {
+    const t = document.createElement('div'); t.className = flip ? 'tile flip' : 'tile';
+    const tw = w / n, th = h / rows;
+    Object.assign(t.style, {left: c * tw + 'px', top: r * th + 'px', width: Math.ceil(tw) + 1 + 'px',
+      height: Math.ceil(th) + 1 + 'px', backgroundImage: 'url("' + logoFile + '")', backgroundSize: w + 'px ' + h + 'px',
+      backgroundPosition: (-c * tw) + 'px ' + (-r * th) + 'px'});
+    box.append(t); order.push(t);
+  }
+  if (!flip) for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  const step = total / order.length;
+  order.forEach((t, i) => setTimeout(() => t.classList.add('in'), 200 + i * step));
+  setTimeout(done, 200 + total + 700);
+}
+
+// The Desk opens when it answers (an opaque answer is enough: only that the network reaches it).
+async function reachable(url) {
+  try { await fetch(url, {mode: 'no-cors', cache: 'no-store'}); return true; } catch (e) { return false; }
+}
+
+async function go() {
+  if (!next) { say('This computer is waiting for its settings. It starts by itself when the network is there.'); return; }
+  // A page on this computer (the Wi-Fi or approval page): its program listens before it sends the kiosk there.
+  if (/^http:\/\/127\.0\.0\.1:/.test(next)) { location.replace(next); return; }
+  say('Starting', true);
+  const started = Date.now();
+  while (!(await reachable(next))) {
+    if (Date.now() - started > 8000) say('Waiting for the network', true);
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  location.replace(next);
+}
+
+const img = new Image();
+img.onload = () => tiles(img, go);
+img.onerror = () => go();
+img.src = logoFile;
+</script>

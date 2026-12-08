@@ -179,6 +179,50 @@ default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to
 the entry, the task, the boot files and `TC_DATA`, and gives the space back to C:. Then delete the PC's node on the
 private network's server.
 
+#### A Linux PC
+
+The owner, 7 December 2026: "in the uefi boot, pl add instructions for linux systems too". The same bundle carries
+`linux/install-thinclient.sh`, `linux/uninstall-thinclient.sh` and `linux/README.txt`. The steps mirror Windows, with
+one difference: **the script never shrinks, resizes or moves a partition.** It makes `TC_DATA` (ext4, 2 GB by
+default) only in space that is already unallocated, because shrinking a mounted Linux file system (ext4, LVM, LUKS,
+btrfs) from a running system is not safe. A PC that runs **Debian** itself is refused (its own `EFI/debian/grub.cfg`
+is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint and others are fine.
+
+**On each Linux PC** (IT, with `sudo`):
+1. Back up anything important. Check the PC starts in UEFI mode (`/sys/firmware/efi` exists) and has `sgdisk`,
+   `efibootmgr` and `mkfs.ext4` (Debian or Ubuntu: `apt install gdisk efibootmgr e2fsprogs`).
+2. Copy the bundle folder to the PC and open a terminal in it. Run
+   `sudo bash linux/install-thinclient.sh --dry-run --sums-sha256 <the value from the release record>`. It runs every
+   check and prints every step it would take, and changes nothing.
+3. **No free space:** the dry run says so and stops. Start the PC from a live USB stick with GParted (GParted Live,
+   or an Ubuntu or Debian live stick), shrink a partition by at least 2048 MB, leave the space **unallocated**, start
+   the PC normally and repeat step 2. An encrypted (LUKS) or LVM disk needs IT's care, or a stick instead. A second
+   disk with free space can be given with `--disk /dev/DISK`.
+4. Run it for real: `sudo bash linux/install-thinclient.sh --sums-sha256 <value>`. It:
+   - makes `TC_DATA` in the free space (GPT attributes 62 and 63 set, as on Windows: hidden, no automount) and copies
+     the system and an empty vault file to it;
+   - copies the boot files to `EFI/thinclient` and the menu to `EFI/debian/grub.cfg`; the menu's second entry starts
+     the PC's own Linux (the loader of the first boot entry before the setup), and Windows too when the PC has it;
+   - adds the "Thin client" boot entry first, the old boot order after it (`efibootmgr`);
+   - enables `thinclient-bootorder.service`, which puts the entry first again when Linux starts, if a system update
+     (`grub-install`) moved it.
+   It writes its record (`/var/lib/thinclient/install.json`, root only) before the disk changes and updates it at
+   every step (started, partition, efi, entry, done). **If a step fails**, it runs the uninstall at once and stops with
+   the error. It keeps a copy of the uninstall script in `/var/lib/thinclient/`.
+5. Restart, then as for Windows: the menu, the approval code, `approve-thinclient.sh 'CODE'`, the device record.
+
+**Undo:** start Linux from the menu ("This PC's system"), then `sudo bash /var/lib/thinclient/uninstall-thinclient.sh`
+(`--dry-run` first to see what it does). It reads the record and undoes only what the setup reached: the boot entry
+(only the recorded one, and only if it points at `EFI\thinclient\shimx64.efi`) and the old boot order, the service,
+the boot files, and `TC_DATA` (only the recorded partition number at the recorded start sector, and only if its label
+is `TC_DATA` or empty). The space stays unallocated; grow a partition back with GParted from a live stick if wanted.
+Then delete the PC's node on the private network's server.
+
+**Tried:** the dry run on the test VM (Ubuntu, UEFI): with no free space it stops with the message above; with free
+space simulated it prints every step and the menu, and nothing on the disk, the EFI partition or the boot entries
+changed. The uninstall's refusals (a partition at another start, a partition labelled otherwise, a boot entry that is
+not ours) were tried there in dry-run mode too. **Not yet tried for real** on a Linux PC or a virtual one.
+
 ### The signed settings file (P194)
 
 The image carries only the settings file's address (`settings.url`) and the public key that signs it. Everything else
@@ -214,6 +258,30 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
 6. **When it goes wrong:** a file with a bad signature, a value out of range or an older serial is refused and the
    thin client keeps its last good copy (journal: "the last good copy stays"). A thin client with no copy and no file
    shows "This computer is waiting for its settings". Never put a network key, a password or a token in the profile.
+7. **The start screen's logo** (owner, 7 December 2026: "build it with an option to add logo later as we supply other
+   parameters"). Every start shows the logo coming together from 60 thin vertical lines flipping in from left to right (owner,
+   8 December 2026), then the Desk. The logo is not in
+   the image, so changing it needs no new image:
+   - put the logo file (`.svg` or `.png`, at most 2 MB) beside the private profile and set
+     `start_screen.logo_file` to its name; `start_screen.style` (`flip` or `tiles`), `start_screen.grid` (lines,
+     4 to 120, default 60; or tiles per side, 4 to 24) and
+     `start_screen.seconds` (1 to 10, default 4) set the look;
+   - sign as in step 3: `sign_settings.py` writes `logo.svg` or `logo.png` next to `settings.json` (the logo first) and
+     signs its SHA-256 into the file; copy all three files to the address, the logo first;
+   - **check:** restart one thin client: the new logo comes together, then the Desk. The journal says `new logo kept`;
+     `the fetched logo does not match the signed settings; refused` means the logo file and the signed file do not
+     belong together (copy both again);
+   - without a logo set, a thin client shows our built-in Unformat logo; a client's logo stays in the private profile
+     and on the settings server, never in a repository;
+   - **images built before 7 December 2026** refuse a settings file that names a logo (they do not know the setting)
+     and keep their last good copy. Set a logo only once every thin client runs an image from this change; a file
+     without a logo, grid or time still reaches the older ones.
+8. **Sign-out** ends on the company website (the ERP's landing page). A thin client does not open it: a page it may
+   not open sends the browser back to the Desk, which shows the sign-in page. The website does not need to be in
+   `allowed_hosts`.
+9. **A PC without a cable:** every image has Wi-Fi (on by default since 7 December 2026). With no network after
+   20 seconds it shows "Connect to Wi-Fi"; the password is kept in memory only. Without settings or network the start
+   page says what it waits for; it is never blank.
 
 ### Support with the person's consent (P194)
 

@@ -194,6 +194,23 @@ class Files(unittest.TestCase):
         self.assertNotIn('<script', html)
         self.assertTrue((ROOT / 'erpnext_drive_integrations/public/app-logos/admin.svg').exists())
 
+    # Frappe looks for a page's Python file under the page's name with hyphens turned into underscores
+    # (`admin-board.html` -> `admin_board.py`); a Python file with a hyphen is never loaded, and the page renders
+    # without its context (the 500 of 7 December 2026). `link-help.py` is older and only sets a title.
+    KNOWN_HYPHENATED = {'link-help.py'}
+
+    def test_a_page_python_file_has_no_hyphen(self):
+        www = ROOT / 'erpnext_drive_integrations/www'
+        bad = sorted(p.name for p in www.glob('*.py') if '-' in p.name and p.name not in self.KNOWN_HYPHENATED)
+        self.assertEqual(bad, [], 'name the Python file with underscores: Frappe does not load a hyphenated one')
+
+    def test_each_page_with_a_context_has_its_python_file_where_frappe_looks(self):
+        www = ROOT / 'erpnext_drive_integrations/www'
+        for page in ('admin-board', 'private-network'):
+            self.assertTrue((www / f'{page}.html').exists(), page)
+            self.assertTrue((www / (page.replace('-', '_') + '.py')).exists(), page)
+            self.assertFalse((www / f'{page}.py').exists(), page)
+
 
 if __name__ == '__main__':
     unittest.main()

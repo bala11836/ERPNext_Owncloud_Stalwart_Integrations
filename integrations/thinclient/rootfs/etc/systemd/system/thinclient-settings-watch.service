@@ -2,7 +2,8 @@
 # changed is applied, and only the services those files belong to are restarted.
 [Unit]
 Description=Thin client settings (signed file, every few minutes)
-After=thinclient-settings.service
+After=thinclient-settings.service network-online.target
+Wants=network-online.target
 Requires=thinclient-settings.service
 
 [Service]

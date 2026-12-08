@@ -1,0 +1,146 @@
+#!/bin/bash
+# Remove the thin client from a Linux office PC (P195): the boot entry (and the old boot order back), the boot-time
+# service, the boot files on the EFI partition and the TC_DATA partition. The Linux counterpart of
+# windows/uninstall-thinclient.ps1. Run as root:   sudo bash uninstall-thinclient.sh [--dry-run]
+# (from the bundle's linux/ folder, or the copy the installer keeps in /var/lib/thinclient/).
+# It reads the record /var/lib/thinclient/install.json and undoes only what the setup reached (its stage):
+# started (nothing on the disk) -> partition -> efi -> entry -> done. The space of TC_DATA is left unallocated; no
+# other partition is grown, moved or touched. Afterwards delete the PC's node on the private network's server.
+# Written with AI assistance (Claude Code).
+set -euo pipefail
+
+say() { printf '[thin client] %s\n' "$*"; }
+die() { say "$*" >&2; exit 1; }
+state_dir=/var/lib/thinclient
+state=$state_dir/install.json
+esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+marker='# thinclient-desktop'
+helper=/usr/local/sbin/thinclient-bootorder
+unit=/etc/systemd/system/thinclient-bootorder.service
+
+dry=0
+case "${1:-}" in
+  --dry-run) dry=1 ;;
+  '') ;;
+  *) die "unknown argument: $1 (usage: sudo bash uninstall-thinclient.sh [--dry-run])" ;;
+esac
+run() {
+  if [ "$dry" = 1 ]; then printf '[dry-run] would run:'; printf ' %q' "$@"; printf '\n'; return 0; fi
+  "$@"
+}
+esp_tmp=''
+cleanup() { if [ -n "$esp_tmp" ]; then umount "$esp_tmp" 2>/dev/null || true; rmdir "$esp_tmp" 2>/dev/null || true; fi; }
+trap cleanup EXIT
+
+[ "$(id -u)" -eq 0 ] || die 'Run as root: sudo bash uninstall-thinclient.sh'
+[ -f "$state" ] || die "No thin client set up by install-thinclient.sh on this PC ($state is missing)."
+get() { sed -n 's/^ *"'"$1"'": *"\([^"]*\)".*/\1/p' "$state" | head -n1; }
+# A record without a stage is a finished setup. A setup that stopped part-way has a stage, and only what that stage
+# reached is undone.
+stage=$(get stage); stage=${stage:-done}
+order='started partition efi entry done'
+index() { local i=0 s; for s in $order; do [ "$s" = "$1" ] && { echo "$i"; return; }; i=$((i + 1)); done; echo -1; }
+reached() { [ "$(index "$stage")" -ge "$(index "$1")" ]; }
+[ "$(index "$stage")" -ge 0 ] || die "The record has an unknown stage '$stage': nothing removed."
+say "Removing the thin client (setup stage: $stage)"
+
+# ---- the boot entry, only if recorded, and the old boot order ----
+entry=$(get entry)
+path_is_ours() { efibootmgr -v | grep -i "^Boot$1" | grep -qi 'EFI\\thinclient\\shimx64\.efi'; }
+remove=''
+if [ -n "$entry" ] && command -v efibootmgr >/dev/null 2>&1; then
+  if efibootmgr | grep -qi "^Boot$entry"; then
+    path_is_ours "$entry" || die "Boot entry $entry does not point at \\EFI\\thinclient\\shimx64.efi: not removed."
+    remove=$entry
+  fi
+elif reached entry && command -v efibootmgr >/dev/null 2>&1; then
+  # The setup stopped between making the entry and recording its number: it is the one pointing at our loader.
+  remove=$(efibootmgr -v | grep -i 'EFI\\thinclient\\shimx64\.efi' | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | paste -sd' ' - || true)
+fi
+for e in $remove; do
+  say "Removing boot entry $e"
+  run efibootmgr -q -b "$e" -B
+done
+before=$(get boot_order_before)
+if [ -n "$remove" ] && [ -n "$before" ]; then
+  # The old order, without entries that no longer exist, then any entry added since.
+  existing=$(efibootmgr | sed -n 's/^Boot\([0-9A-Fa-f]\{4\}\).*/\1/p' | tr 'a-f' 'A-F')
+  for e in $remove; do existing=$(printf '%s\n' "$existing" | grep -vix "$e" || true); done
+  new=''
+  for e in $(printf '%s' "$before" | tr ',' ' '); do
+    if printf '%s\n' "$existing" | grep -qix "$e"; then new=$new${new:+,}$e; fi
+  done
+  current=$(efibootmgr | sed -n 's/^BootOrder: *//p' | tr -d ' ')
+  for e in $(printf '%s' "$current" | tr ',' ' '); do
+    printf '%s\n' "$remove" | tr ' ' '\n' | grep -qix "$e" && continue
+    printf '%s\n' "$new" | tr ',' '\n' | grep -qix "$e" || new=$new${new:+,}$e
+  done
+  if [ -n "$new" ]; then say "Restoring the boot order: $new"; run efibootmgr -q -o "$new"; fi
+fi
+if [ -f "$unit" ] || [ -f "$helper" ]; then
+  say 'Removing the boot-order service'
+  if command -v systemctl >/dev/null 2>&1; then run systemctl disable thinclient-bootorder.service 2>/dev/null || true; fi
+  run rm -f "$unit" "$helper"
+  if command -v systemctl >/dev/null 2>&1; then run systemctl daemon-reload || true; fi
+fi
+
+# ---- the boot files on the EFI partition, from stage efi on ----
+if reached efi; then
+  esp_dev=$(get esp) esp_mnt=''
+  for m in /boot/efi /efi /boot; do
+    src=$(findmnt -nvo SOURCE --mountpoint "$m" 2>/dev/null || true)
+    if [ -n "$src" ] && [ "$(lsblk -ndo PARTTYPE "$src" 2>/dev/null | tr 'A-F' 'a-f')" = "$esp_type" ]; then
+      esp_mnt=$m; break
+    fi
+  done
+  if [ -z "$esp_mnt" ]; then
+    [ -n "$esp_dev" ] && [ -b "$esp_dev" ] || die "The EFI partition ($esp_dev) was not found: boot files not removed; the record is kept."
+    [ "$(lsblk -ndo PARTTYPE "$esp_dev" | tr 'A-F' 'a-f')" = "$esp_type" ] || die "$esp_dev is no longer an EFI system partition: not touched."
+    esp_tmp=$(mktemp -d /run/thinclient-esp.XXXXXX)
+    mount "$esp_dev" "$esp_tmp"; esp_mnt=$esp_tmp
+  fi
+  say "Removing the boot files from the EFI partition ($esp_mnt)"
+  if [ -d "$esp_mnt/EFI/thinclient" ]; then run rm -rf "$esp_mnt/EFI/thinclient"; fi
+  if [ -f "$esp_mnt/EFI/debian/grub.cfg" ] && head -n1 "$esp_mnt/EFI/debian/grub.cfg" | grep -q "^$marker"; then
+    run rm -f "$esp_mnt/EFI/debian/grub.cfg"
+    if [ -z "$(ls -A "$esp_mnt/EFI/debian" 2>/dev/null)" ]; then run rmdir "$esp_mnt/EFI/debian"; fi
+  fi
+  run sync
+fi
+
+# ---- the TC_DATA partition, only if recorded: by its number and start sector, and its label checked ----
+disk=$(get disk) partnum=$(get partition_number) start=$(get partition_start)
+if reached partition && [ -n "$disk" ] && [ -n "$partnum" ] && [ -n "$start" ]; then
+  first=$(sgdisk -i "$partnum" "$disk" 2>/dev/null | sed -n 's/^First sector: *\([0-9]*\).*/\1/p' || true)
+  if [ -z "$first" ]; then
+    say "No partition $partnum on $disk: the setup stopped before making it."
+  elif [ "$first" != "$start" ]; then
+    die "Partition $partnum on $disk starts at sector $first, not at the recorded $start: not removed."
+  else
+    part=''
+    for p in /sys/block/"$(basename "$(readlink -f "$disk")")"/*/partition; do
+      if [ -f "$p" ] && [ "$(cat "$p")" = "$partnum" ]; then part=/dev/$(basename "$(dirname "$p")"); fi
+    done
+    if [ -n "$part" ]; then
+      label=$(blkid -s LABEL -o value "$part" 2>/dev/null || true)
+      # A setup that stopped before the format leaves a partition with no label: still ours, at the recorded place.
+      [ -z "$label" ] || [ "$label" = TC_DATA ] || die "The partition at the recorded place is '$label', not TC_DATA: not removed."
+      for m in $(findmnt -nro TARGET -S "$part" 2>/dev/null || true); do run umount "$m"; done
+    else
+      name=$(sgdisk -i "$partnum" "$disk" 2>/dev/null | sed -n "s/^Partition name: *'\(.*\)'.*/\1/p" || true)
+      [ -z "$name" ] || [ "$name" = TC_DATA ] || die "Partition $partnum on $disk is named '$name', not TC_DATA: not removed."
+    fi
+    say "Removing the TC_DATA partition (partition $partnum on $disk); its space stays unallocated"
+    run sgdisk -d "$partnum" "$disk"
+    run partx -d --nr "$partnum" "$disk" 2>/dev/null || true
+  fi
+fi
+
+if [ "$dry" = 1 ]; then say 'Dry run finished: nothing was changed.'; exit 0; fi
+rm -f "$state" "$state_dir/uninstall-thinclient.sh"
+rmdir "$state_dir" 2>/dev/null || true
+if reached entry; then
+  say 'Done. The PC starts its own system as before. Delete its node on the private network server.'
+else
+  say 'Done. The part-way setup is undone; the PC is as it was.'
+fi

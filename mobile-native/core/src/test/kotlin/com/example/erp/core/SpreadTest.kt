@@ -135,12 +135,12 @@ class SpreadTest {
         assertEquals(Outcome.REFUSED, limit.outcome)
         assertTrue("still kept by the outbox", limit.slowDown)
         assertEquals(Settled.Keep(stop = true), Outbox.settle(item, limit, "limit_reached"))
-        // A 503 is a server failure: kept too. Another 4xx is still a refusal.
+        // A 503 is a server failure: kept too. Another 4xx is a refusal, not "slow down" (kept or cleared by Outbox OB3, OB10).
         val busy = Saver(Tracer()) { _, _, _ -> Reply.Answer(503) }.save("req_0123456789abcdef", "x", "m", emptyMap())
         assertTrue(Outbox.settle(item, busy, null) is Settled.Keep)
         val bad = Saver(Tracer()) { _, _, _ -> Reply.Answer(417) }.save("req_0123456789abcdef", "x", "m", emptyMap())
         assertFalse(bad.slowDown)
-        assertTrue(Outbox.settle(item, bad, null) is Settled.Done)
+        assertEquals(Settled.Keep(stop = false, soon = false), Outbox.settle(item, bad, null))
     }
 
     @Test

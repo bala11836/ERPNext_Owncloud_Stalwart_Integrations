@@ -135,7 +135,12 @@ class ServerTasks(
         val box = outbox ?: return answer
         // Damaged and left as it is (never written over): said in its own words, not as a lost answer.
         if (box.unreadable) return TaskResult.Lost(Outbox.UNREADABLE)
-        val offset = box.clockOffsetS ?: return answer
+        // The server time and the clock check from one reading (OB9). Without a server time yet: the answer as it was
+        // (Try again). A phone clock changed or restarted since the last start answer would stamp `made_at` wrongly, so
+        // nothing is kept and the person is told why.
+        val check = box.checked(Outbox.TASK_CLOCK_RESTARTED, Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED)
+        if (check.noTime) return answer
+        val offset = check.offsetS ?: return TaskResult.Lost(check.trouble ?: Outbox.TASK_CLOCK_RESTARTED)
         val me = box.user() ?: return answer
         val made = clock()
         // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and

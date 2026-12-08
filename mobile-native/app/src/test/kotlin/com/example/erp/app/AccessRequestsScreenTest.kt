@@ -34,6 +34,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Access
+import com.example.erp.core.OtherApprovals
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
@@ -220,13 +221,13 @@ class AccessRequestsScreenTest {
         shown("Worker A")
         // SC15: the design's order; a section without items is left out.
         assertTrue(top("To approve") < top("Waiting for the identity check"))
-        assertTrue(top("Waiting for the identity check") < top("Re-keys"))
+        assertTrue(top("Waiting for the identity check") < top("New phones"))
         absent("Approved, not on their phone yet")
         // Kind, state in mark and words, time left.
         shown("First phone")
         shown("Identity checked, waiting for you")
         shown("Has run out")
-        shown("Re-key check")
+        shown("New phone check")
         shown("Runs out 1 Jan 2030, 18:00")
         if (wide) shown("A request you open is shown here.")
         checkLayout("${palette.name} / the list")
@@ -250,7 +251,7 @@ class AccessRequestsScreenTest {
         if (!wide) {
             reach(compose.onNodeWithContentDescription("Back")).performClick()
             compose.waitForIdle()
-            shown("Re-keys")
+            shown("New phones")
         }
     }
 
@@ -344,12 +345,41 @@ class AccessRequestsScreenTest {
     }
 
     @Test
-    fun aReKeyConfirmationThisAppCannotMakeIsSaid() {
+    fun aReKeyIsConfirmedWithTheFingerprintAndSentOnce() {
         items = listOf(workerC + ("actions" to listOf("confirm_rekey", "refuse")))
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "name" to "PSR-C", "state" to "Approved", "kind" to "Re-key", "confirmer_role" to "project_manager", "version" to "v2"))
         show()
         tap("Worker C")
         shown("Reason: A new phone.")
-        shown(REKEY_NOT_HERE)
+        shown(SignupChecks.WHO_CONFIRMS)
+        shown(SignupChecks.SPEAK_FIRST)
+        tap("Confirm new phone with fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        val one = sent.single()
+        assertEquals(SignupChecks.CONFIRM_REKEY, one.method)
+        assertEquals(mapOf("name" to "PSR-C", "version" to "v1", "request_id" to one.id), one.args)
+        assertTrue(signed.single().startsWith("Confirm the new key for Worker C"))
+        shown("You confirmed the new phone as project manager.")
+    }
+
+    @Test
+    fun aSuspendedKeyConfirmsNothing() {
+        items = listOf(workerC + ("actions" to listOf("confirm_rekey", "refuse")))
+        answers += Reply.Answer(403, fields = mapOf("code" to "key_suspended"))
+        show()
+        tap("Worker C")
+        tap("Confirm new phone with fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown(OtherApprovals.KEY_SUSPENDED)
+    }
+
+    @Test
+    fun theAdminCanOnlyRefuseAReKey() {
+        items = listOf(workerC)
+        show()
+        tap("Worker C")
+        shown("Reason: A new phone.")
+        assertTrue(compose.onAllNodesWithText("Confirm new phone with fingerprint").fetchSemanticsNodes().isEmpty())
     }
 
     @Test

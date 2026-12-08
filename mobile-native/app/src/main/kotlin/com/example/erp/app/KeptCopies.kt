@@ -258,7 +258,9 @@ internal object OfflineReads {
      */
     suspend fun <T> within(late: () -> T, block: () -> T): T {
         val work = loose.async { block() }
-        return if (ended(work)) work.await() else late().also { work.cancel() }
+        if (ended(work)) return work.await()
+        work.cancel()
+        return late()
     }
 
     /**

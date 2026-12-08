@@ -15,7 +15,7 @@ import java.util.concurrent.ConcurrentHashMap
  * | #   | What happens                                                    | What the app does                                     |
  * |-----|-----------------------------------------------------------------|-------------------------------------------------------|
  * | S1  | an automatic wait (recovery 5 s, 15 s, 60 s, 5 min; the outbox's | the wait times a random factor from 0.7 to 1.3        |
- * |     | `in_progress` 5 s; the heartbeat's minutes; the sign-up's check) |                                                       |
+ * |     | `in_progress` 5 s; the heartbeat's minutes)                      | (polls of one status: b57's `PollSpread`, +-20 %)     |
  * | S2  | the factor would make a wait shorter than 1 s                   | 1 s; a wait already under 1 s is left as it is        |
  * | S3  | signal came back                                                | 0 to 10 s more, at random, before the first pass      |
  * | S3b | signal came back and unsent work waits (the outbox)             | 0 to 60 s more, at random, before the first send (a   |

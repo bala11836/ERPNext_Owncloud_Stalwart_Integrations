@@ -4,9 +4,10 @@ The Android app rebuilt in Kotlin with Jetpack Compose (owner and developer deci
 replace the Expo app in `mobile/` when it does everything that app does and passes the same checks; until then
 the Expo app stays the app in use and this one is installed beside it for testing.
 
-**State: Phase 0 (foundation), the first four parts of Phase 1 (the fingerprint lock, the safe, the connection,
-sign-in) and attendance.** Sign-in waits for the server's sign-in client on the test site (P105 part 4); until then
-a test build without a server address runs against stand-ins.
+**State: a test build that signs in against the test site** (the fingerprint lock, the safe, the connection,
+sign-in, the phone's own sign-up and the re-key by face with the project manager's Confirm new phone, attendance with
+the own signed check-in and the outbox, and the parts listed below). A test build without a server address runs
+against stand-ins.
 
 - **Attendance** (`core` `Attendance`, `app` `AttendanceScreen.kt`, `TeamScreen.kt`, `ServerAttendance.kt`,
   `PhoneSenses.kt`), under More, Work: "My attendance" (check in and out at the site with the place and, where the
@@ -49,7 +50,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
     counted from when the thing started waiting), and cutting long text at a word.
   - `Spread` (b56, 8 Dec 2026): so about 200 phones of one site do not all ask in the same second when signal
     returns, every automatic wait (recovery's 5 s, 15 s, 60 s, 5 min; the outbox's `in_progress` 5 s; the heartbeat's
-    minutes; the sign-up's check) is 0.7 to 1.3 times as long, at random (SecureRandom), never under 1 s; after a
+    minutes) is 0.7 to 1.3 times as long, at random (SecureRandom), never under 1 s; after a
     returned network recovery's first pass waits 0 to 10 s more, and the outbox's first send 2 s plus 0 to 60 s (a
     site of 50 phones on one tower). A tap is never spread.
     `SlowDown`: a 429 or 503 with Retry-After (seconds or a date, capped at 30 minutes, bad values ignored) holds that
@@ -245,7 +246,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   not by the time the phone was off. An ending of the sign-in that the phone's clock can decide (too long unused, `key_unused_days`)
   deletes no faces and no unsent work: only the server's word does. EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
-  ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
+  ("Downloading the face files: 12 of 30 MB").
+  Team marking without signal (`core` `TeamOffline`, path table X1-X31; `app` `face/TeamMarks.kt`): without signal,
+  My team (from the kept copy) marks a worker the phone recognises with the server's `match_line` and `match_margin`
+  ("Save on this phone"); each mark is kept sealed with the exact bytes for an identical resend and waits in the one
+  outbox (C12, one item per capture; the outbox asks `request_status` before a resend, keeps the order across
+  restarts and lists it at sign-out). Its answer is read per capture ("Checking: the face is being checked again.",
+  then recorded, with the project manager, or not recorded with a reason, by `face_capture_states`); `limit_reached`
+  goes again later with a new request ID. Every contact with nothing waiting sends one empty `face_sync`
+  (`complete: true`) whose answer starts the 2-day stop anew, kept as a true time, so it survives a restart and a
+  phone clock set wrong; with signal the server decides. Before the server ends the role's face work, an empty probe
+  first: a removed phone uploads nothing (G4); otherwise every waiting mark goes up before the wipe (the wipe waits
+  for the run that got its order). The marks live beside the faces, not with them: a withdrawal of the faces (a bare
+  403, a second 401, the role's end) keeps them; a sign-out, another person, a key erase and `no_access` take them.
+  Too old is judged on the true times only; a write that fails keeps the mark; a mark cut off from its outbox item
+  gets it again at the next run. Only the server's code decides what happens to a kept mark: `phone_revoked` or
+  `face_part_not_granted` refuses it for good (its photo goes and the outbox bar says so); any other refusal keeps it
+  for later; it never holds up another item.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
@@ -538,6 +555,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   person's name (`employee_name`) and the site's label (`site_label`) when the server sends them, else the Employee
   ID and the site. A decision's reason needs five visible characters (spaces, zero-width and control characters do
   not count), else "Give a reason of at least five characters, not counting spaces."; the server's `reason_needed` says the same.
+- **Faces to check** (`core` `FaceRegistration` R16, R17 and `FaceQueue`, `app` `FaceChecksScreen.kt`; piece 2 of the
+  8 Dec plan): under More, Work, for a site's project manager only (`Access.faceChecks`, R19; not the admin, HR or a
+  supervisor as such, P159). Two lists read live, nothing kept: the face registrations to confirm
+  (`face_registrations_pending`: the kind in words, the date, a re-registration's reason, "Confirming replaces the face
+  in use now."; Confirm or Reject with a reason of 1 to 500 characters, only with `may_decide`) and the team photos to
+  check (`face_queue_pending` for each site where the person is `approver`: who took it and when, the shift, "Taken
+  without signal.", the place's accuracy, the note, the face match; Reject with a reason; never a photo the person took).
+  "Yes, it is <name>" (only with `can_approve`, never another worker) is built but off (`FaceQueue.APPROVE_ON_PHONE`)
+  until the photo can be shown in the app (NP-9): the page says "Approving here comes later, when the app can show the
+  photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
+  fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
+  back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
+  the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone
@@ -920,9 +950,16 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (928), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1215, one of them skipped) and a
+runs the rules module's unit tests (965), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1293, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
+
+**The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
+call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the
+attendance cards), in two waves of at most 4 on their way at once each (3 measured); the sign-in's own start answer at an unlock is 1 more (`AccountTest`
+cb0); one signed check-in makes 4 (step, check-in, then the start answer and the days again); three marks waiting
+when the signal returns are sent one at a time. Verify my number and a sign-up's waiting screen ask again only while
+shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.
 
 The screen tests run on the computer (Robolectric). **The robot that walks every link** opens every place in the
 frame and every item on it, in the light, dark and outdoor looks, at phone and tablet width and at normal and

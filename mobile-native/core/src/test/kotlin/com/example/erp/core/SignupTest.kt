@@ -347,6 +347,17 @@ class SignupTest {
         assertFalse(PairShot.turned(Cue.TURN_RIGHT, 1, 0.3))
         assertFalse("two faces", PairShot.turned(Cue.TURN_LEFT, 2, 0.3))
         assertFalse(PairShot.turned(Cue.TURN_LEFT, 1, Double.NaN))
+        // The words while the turn is not seen: never the check-in's "Check in again"; before a straight start the
+        // straight start is asked, after one the turn's own words.
+        val say = Cue.TURN_LEFT.say
+        for (missed in listOf(false, true)) for (started in listOf(false, true)) {
+            val words = PairShot.notSeen(say, missed, started)
+            assertFalse(words, words.contains("Check in again"))
+            assertEquals(missed, words.startsWith(PairShot.NOT_SEEN))
+            assertEquals(if (started) say else "Look straight at the camera first.", words.lines().last())
+        }
+        assertEquals("Look straight at the camera first.", PairShot.notSeen(say, false, false))
+        assertEquals("The turn was not seen. Nothing was sent.\n$say", PairShot.notSeen(say, true, true))
     }
 
     @Test

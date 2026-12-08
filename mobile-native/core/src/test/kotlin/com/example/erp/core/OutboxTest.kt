@@ -206,7 +206,7 @@ class OutboxTest {
 
     @Test
     fun ob6_decisionsAndAnythingUnknownNeedAConnection() {
-        for (decision in listOf(Approvals.REVIEW, Approvals.VERIFY, Approvals.HR_CONFIRM, OtherApprovals.DECIDE, Presence.DECIDE, FaceRegistration.DECIDE, Sessions.END, SignupChecks.APPROVE, "anything.else")) {
+        for (decision in listOf(Approvals.REVIEW, Approvals.VERIFY, Approvals.HR_CONFIRM, OtherApprovals.DECIDE, Presence.DECIDE, FaceRegistration.DECIDE, FaceQueue.RESOLVE, FaceQueue.REJECT, Sessions.END, SignupChecks.APPROVE, "anything.else")) {
             assertEquals(decision, SendClass.NEVER, Outbox.classOf(decision))
             assertFalse(decision, Outbox.keeps(decision))
         }
@@ -253,7 +253,7 @@ class OutboxTest {
     fun c_queue_ownWorkThatTheServerTakesLate() {
         val queue = Outbox.ROUTES.filter { it.sendClass == SendClass.QUEUE }.map { it.row }
         assertEquals((1..12).map { "C$it" }, queue)
-        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7"), Outbox.ROUTES.filter { it.wired }.map { it.row })
+        assertEquals(listOf("C1", "C2", "C4", "C5", "C6", "C7", "C12"), Outbox.ROUTES.filter { it.wired }.map { it.row })
         assertTrue(Outbox.keeps(Attendance.CHECK_IN))
         assertTrue(Outbox.keeps(Attendance.CHECK_OUT))
         // L1 (OUT-1, owner 6 Dec; contract cc5065183fe5): the person's own task writes are late saves.

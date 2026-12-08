@@ -43,7 +43,6 @@ import com.example.erp.core.RekeyForm
 import com.example.erp.core.RekeyReason
 import com.example.erp.core.SignInFailure
 import com.example.erp.core.Signup
-import com.example.erp.core.Spread
 import com.example.erp.core.SignupForm
 import com.example.erp.core.SignupState
 import com.example.erp.core.Welcome
@@ -420,8 +419,8 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
         while (!closed) {
             val wait = gap ?: break // nothing to ask (the stand-in, a refusal that ends it)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) check()
-            // b56 (core `Spread` S1): the automatic check is spread; the person's own "Check now" stays at once.
-            delay(Spread.SHARED.wait(wait))
+            // b57: the gap +-20 % (core PollSpread), so phones that sent their requests together do not ask together.
+            delay(com.example.erp.core.PollSpread.of(wait, kotlin.random.Random.nextDouble()))
         }
     }
     Page(

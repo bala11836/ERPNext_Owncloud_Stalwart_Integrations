@@ -240,6 +240,20 @@ class PairShot {
             Cue.TURN_RIGHT -> turn <= -TURN
             Cue.BLINK -> false
         }
+
+        // S8d (approved 8 Dec).
+        const val LOOK_STRAIGHT_FIRST = "Look straight at the camera first."
+
+        // Approved 8 Dec (the re-key's own "step not seen", never "Check in again").
+        const val NOT_SEEN = "The turn was not seen. Nothing was sent."
+
+        /**
+         * The re-key camera's words while the turn is not seen: [NOT_SEEN] first after a pass that failed ([missed]);
+         * then [say] (the turn asked) once the judge has its straight start ([started]), else [LOOK_STRAIGHT_FIRST].
+         * Never the check-in's "Check in again".
+         */
+        fun notSeen(say: String, missed: Boolean, started: Boolean): String =
+            listOfNotNull(NOT_SEEN.takeIf { missed }, if (started) say else LOOK_STRAIGHT_FIRST).joinToString("\n")
     }
 }
 

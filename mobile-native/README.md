@@ -4,9 +4,10 @@ The Android app rebuilt in Kotlin with Jetpack Compose (owner and developer deci
 replace the Expo app in `mobile/` when it does everything that app does and passes the same checks; until then
 the Expo app stays the app in use and this one is installed beside it for testing.
 
-**State: Phase 0 (foundation), the first four parts of Phase 1 (the fingerprint lock, the safe, the connection,
-sign-in) and attendance.** Sign-in waits for the server's sign-in client on the test site (P105 part 4); until then
-a test build without a server address runs against stand-ins.
+**State: a test build that signs in against the test site** (the fingerprint lock, the safe, the connection,
+sign-in, the phone's own sign-up and the re-key by face with the project manager's Confirm new phone, attendance with
+the own signed check-in and the outbox, and the parts listed below). A test build without a server address runs
+against stand-ins.
 
 - **Attendance** (`core` `Attendance`, `app` `AttendanceScreen.kt`, `TeamScreen.kt`, `ServerAttendance.kt`,
   `PhoneSenses.kt`), under More, Work: "My attendance" (check in and out at the site with the place and, where the

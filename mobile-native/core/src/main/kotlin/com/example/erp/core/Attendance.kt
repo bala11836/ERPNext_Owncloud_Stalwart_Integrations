@@ -258,7 +258,10 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
     private var closed = false
     private var lost = 0
 
-    /** A straight-on start was taken (the step is judged from here on). Read on the judge's own thread. */
+    /**
+     * A straight-on start was taken (the step is judged from here on). Read on the judge's own thread and, by the
+     * camera's photo tap, on the main thread: safe, as [turn0] is @Volatile.
+     */
     val started: Boolean get() = turn0 != null
 
     /**

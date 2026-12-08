@@ -189,14 +189,27 @@ class AutoRecoverTest {
 
     private fun actions() = AttendanceActions(
         sign = { what, done -> signs += what; done(true, null) },
-        save = { id, _, _, _, done -> saves += id; done(SaveResult(com.example.erp.core.Outcome.NO_CONNECTION, "No connection.", com.example.erp.core.Trace("t", "x", 0, emptyList())), null) },
+        save = { id, _, _, _, done ->
+            saves += id
+            val answer = { done(SaveResult(com.example.erp.core.Outcome.NO_CONNECTION, "No connection.", com.example.erp.core.Trace("t", "x", 0, emptyList())), null) }
+            if (holdSave) release = answer else answer()
+        },
         place = { done -> placeReads++; done(places.removeFirstOrNull() ?: inside) },
         photo = { _, done -> done(null) },
         refresh = { refreshed++ },
         phoneSettings = null,
         now = { now },
         status = { key -> asked += key; status },
+        outbox = box,
     )
+
+    /** Set: the person's own send waits in [release] until the test lets it answer. */
+    @Volatile
+    private var holdSave = false
+
+    @Volatile
+    private var release: (() -> Unit)? = null
+    private var box: OutboxStore? = null
 
     private val request = Unsent("check-in|SITE-A", "req-0000000000000001", "Check in", Attendance.CHECK_IN, mapOf("payload" to "{}"), "Check in at Site A")
 
@@ -235,6 +248,83 @@ class AutoRecoverTest {
         assertEquals(listOf(request.id, request.id), asked.toList())
         assertEquals("never a second write, never a fingerprint", listOf(0, 0), listOf(saves.size, signs.size))
         assertEquals(1, refreshed)
+    }
+
+    /** Opus M3: a lost own check-in that the outbox also holds leaves it once `request_status` says it arrived. */
+    @Test
+    fun anArrivedLostCheckInLeavesTheOutbox() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val store = OutboxStore.of(RuntimeEnvironment.getApplication()).also { it.forget() }
+        store.user = { "a@example.com" }
+        try {
+            box = store
+            assertTrue(store.keep(com.example.erp.core.Pending(request.id, request.method, request.args, request.what, "own|SITE-A|x", request.key, "a@example.com", System.currentTimeMillis(), com.example.erp.core.Outbox.ONE_DAY_MS)))
+            assertEquals(1, store.waiting.size)
+            status = RequestStatus(true, RequestProgress.DONE, 90)
+            lost()
+            waitFor(Recovery.arrived("My days"))
+            assertTrue("arrived: no longer in the outbox", store.waiting.none { it.id == request.id })
+        } finally {
+            store.forget()
+            store.user = { null }
+            Session.lock()
+        }
+    }
+
+    /** Opus S2: while the person's own "Try again" sends, no earlier answer is shown; it is asked again once it ended. */
+    @Test
+    fun whileThePersonsTryAgainSendsNoEarlierAnswerIsShownAndItIsAskedAgainAfter() {
+        status = RequestStatus(false, RequestProgress.NOT_RECEIVED, 90)
+        holdSave = true
+        lost()
+        waitFor(Recovery.NOT_RECEIVED)
+        assertEquals(1, asked.size)
+        compose.onAllNodes(hasText("Try again", substring = true) and hasClickAction())[0].performClick()
+        compose.waitUntil(WAIT_MS) { release != null }
+        compose.waitForIdle()
+        absent(Recovery.NOT_RECEIVED)
+        release!!()
+        compose.waitUntil(WAIT_MS) { asked.size == 2 }
+        waitFor(Recovery.NOT_RECEIVED)
+    }
+
+    /**
+     * Opus M2: `face_people` refused (a code, not the connection): re-reads of My team at the passes do not ask it again,
+     * so the face part is withdrawn once, not at every pass.
+     */
+    @Test
+    fun aRefusedFacePartIsNotAskedAgainAtEveryPass() {
+        val shift = """[{"name": "DAY", "label": "Day", "start": "07:00", "end": "19:00", "attendance_date": "${now.toLocalDate()}"}]"""
+        val people = CopyOnWriteArrayList<String>()
+        var withdrawn = 0
+        val reader = Transport { method, _, _ ->
+            when (method.substringAfterLast('.')) {
+                "bootstrap" -> Reply.Answer(200, fields = mapOf(
+                    "user" to "sup@example.com", "employee" to "EMP-SUP", "check_in_sites" to "[]",
+                    "sites" to """[{"name": "S1", "label": "Pretend Site", "supervisor": true, "shifts": $shift, "shift_now": "DAY", "assets": []}]""",
+                ))
+                // The site's team cannot be read: every pass reads My team again.
+                "team" -> Reply.NoConnection("test")
+                "my_records" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+                else -> if (method == com.example.erp.core.FaceRegistration.PEOPLE) {
+                    people += method
+                    Reply.Answer(403, fields = mapOf("code" to "face_part_not_granted"))
+                } else Reply.Answer(404)
+            }
+        }
+        val server = ServerAttendance(reader, Transport { _, _, _ -> Reply.NoConnection("test") }, com.example.erp.core.Tracer(), withdrawFace = { withdrawn++ })
+        val faces = TeamFaces(face = { com.example.erp.core.WorkerFace.REGISTERED })
+        compose.setContent { ErpTheme(Palettes.LIGHT) { ServerTeamScreen(server, { _, done -> done(true, null) }, onLeave = {}, faces = faces) } }
+        compose.waitUntil(WAIT_MS) { people.size == 1 }
+        repeat(3) {
+            clock += 10_000
+            Recover.arrived()
+            tick()
+        }
+        compose.waitForIdle()
+        assertEquals("asked once", 1, people.size)
+        assertEquals("withdrawn once", 1, withdrawn)
     }
 
     @Test

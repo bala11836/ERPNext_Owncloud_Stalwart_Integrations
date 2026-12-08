@@ -350,16 +350,20 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
     var serverPeople by remember { mutableStateOf<List<FacePerson>>(emptyList()) }
+    // b42 (Opus M2): `face_people` refused (not the connection or a server failure, R13): not asked again at the next
+    // re-reads of the team, since each refused ask withdraws the face part again. Opening the screen again asks anew.
+    var peopleRefused by remember { mutableStateOf(false) }
     val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
     val registrar = rememberRegistrar(server, sites, facts?.employee) { answer ->
         serverFaces = answer.list?.filter { it.event != FaceRegistration.REMOVED }?.associate { it.employee to it.face }
         serverPeople = answer.list.orEmpty()
+        peopleRefused = answer.list == null && !answer.retry
     }
     val reregister = { employee: String, reason: String, done: (String) -> Unit ->
         scope.launch { done(withContext(Dispatchers.IO) { server.askReregistration(employee, reason) }) }
         Unit
     }
-    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
+    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty() && !peopleRefused) registrar.people { } }
     Box {
         when (val shown = facts) {
             null -> Reading("your team")

@@ -644,7 +644,7 @@ class MainActivity : FragmentActivity() {
                 signIn = { desk.signIn(keys) },
                 // Test builds only (TestParts): the phone's browser, for a session made the old way.
                 signInBrowser = if (TestParts.browserSignIn && account.config.ready) ::signIn else null,
-                tryAgain = { work { account.retry() } },
+                tryAgain = { starting { account.retry() } },
                 signOut = ::signOut,
                 // P172: from "Your key is gone" the lost key is forgotten first, as for "Ask for a new key".
                 rekey = { reason ->

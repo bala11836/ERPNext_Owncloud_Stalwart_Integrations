@@ -195,8 +195,12 @@ internal fun resolveLost(id: String, sending: Boolean, status: ((String) -> Requ
     var round by remember(id) { mutableIntStateOf(0) }
     val arrived by rememberUpdatedState(onArrived)
     val busy by rememberUpdatedState(sending)
-    LaunchedEffect(id, round) {
-        if (busy) return@LaunchedEffect
+    LaunchedEffect(id, round, sending) {
+        // Opus S2: while the person's own send runs, nothing earlier is shown; asked again once it ended.
+        if (busy) {
+            next = null
+            return@LaunchedEffect
+        }
         asking = true
         val got = Recovery.lost(withContext(Dispatchers.IO) { status(id) })
         asking = false

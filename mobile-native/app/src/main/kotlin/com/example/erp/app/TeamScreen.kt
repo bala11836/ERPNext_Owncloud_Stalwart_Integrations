@@ -286,7 +286,9 @@ fun TeamScreen(
     if (unanswered != null) {
         BackHandler(onBack = onLeave)
         // b42: `request_status` asked by itself (a capture by its capture ID); once it arrived, it is settled, never sent twice.
-        val lost = resolveLost(if (unanswered.method == Attendance.SAVE_CAPTURE) draft.id("capture|${unanswered.key}") else unanswered.id, sending, actions.status) {
+        // Opus S3: a capture is asked by the `capture_id` it was sent with (its payload), else the draft's.
+        val captureId = unanswered.args["payload"]?.let { runCatching { org.json.JSONObject(it).optString("capture_id").ifEmpty { null } }.getOrNull() }
+        val lost = resolveLost(if (unanswered.method == Attendance.SAVE_CAPTURE) captureId ?: draft.id("capture|${unanswered.key}") else unanswered.id, sending, actions.status) {
             if (draft.unanswered === unanswered) {
                 draft.forget("capture|${unanswered.key}")
                 draft.answered(unanswered.key, accepted = true)

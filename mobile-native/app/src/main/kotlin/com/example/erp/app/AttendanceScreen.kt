@@ -687,6 +687,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             // b42: `request_status` asked by itself; once it arrived, it is settled without a second send.
             val lost = resolveLost(unanswered.id, sending, actions.status) {
                 if (draft.unanswered === unanswered) {
+                    // Opus M3: arrived, so the outbox holds it no longer (else it would be asked and told again).
+                    actions.outbox?.remove(unanswered.id)
                     draft.answered(unanswered.key, accepted = true)
                     trouble = null
                     result = Recovery.arrived("My days")

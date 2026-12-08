@@ -57,8 +57,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
     arrived, never sent twice), and looks for the place again (a rough fix or outside the site: every 3 s for 20 s;
     location off: every 3 s; no fix: at the pass). The waits are shared by all screens: one pass serves every screen,
     and while any screen still fails, all wait the same steps. "Try again" shows only after the fast tries, or after a
-    minute of failing (a network the phone never marks validated), as a quiet text button; refusals (any refusal code,
-    signed out, not allowed, not there, a damaged answer) are never read again by themselves and keep their card. Nothing that decides, approves, pays, signs or sends a write is automatic.
+    minute of failing (a network the phone never marks validated), as a quiet text button. Refusals keep their card and
+    are never read again by themselves (core `Recovery` R11, R13) where the screen knows the reason: Cockpit's figures,
+    HR, number checks, away-day incidents, other sign-ins (by `Why`), Tasks' list and the faces' agreement and workers
+    (by the answer's code, R13). Cockpit's attendance, My attendance, My team, Inbox, approvals and sign-up checks do
+    not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row).
+    Nothing that decides, approves, pays, signs or sends a write is automatic.
 
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
   font size (all sizes in sp, none below 15; the design's type of 6 December 2026 on every screen: page titles 24,

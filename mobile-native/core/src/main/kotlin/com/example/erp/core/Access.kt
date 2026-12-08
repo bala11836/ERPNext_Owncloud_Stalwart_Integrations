@@ -145,6 +145,9 @@ object Access {
     /** R16: the Access requests list (AD0, AD1) under More: the admin and a project manager. The server decides each item. */
     fun accessRequests(facts: Facts?): Boolean = facts != null && (facts.manager || facts.approves)
 
+    /** R17: Faces to check (piece 2): a project manager only. The server decides each item. */
+    fun faceChecks(facts: Facts?): Boolean = facts?.approves == true
+
     /** R15: the person is known and has no face work: any face records of workers on this phone go. */
     fun faceWithdrawn(facts: Facts?): Boolean = facts != null && !faceWork(facts)
 

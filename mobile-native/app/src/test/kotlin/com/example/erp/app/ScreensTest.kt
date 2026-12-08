@@ -194,8 +194,9 @@ class ScreensTest {
         // Away-day incidents is listed only with the server's answer for HR or a manager (P173); Verify my number and
         // Sign out other devices only signed in (P184, P183).
         // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt); Access requests
-        // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS) {
+        // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt); Faces to check only
+        // with the server's part for a project manager (FaceChecksScreenTest.kt).
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -730,7 +731,7 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         // Access requests is not listed without the server's part for the admin or a project manager (state.accessRequests).
         absent(Tool.ACCESS.title)
         absent(Tool.FACES.title)
@@ -738,6 +739,8 @@ class ScreensTest {
         absent(Tool.SESSIONS.title)
         // Away-day incidents is not listed without the server's answer for HR or a manager (state.presence).
         absent(Tool.PRESENCE.title)
+        // Faces to check is not listed without the server's part for a project manager (state.faceChecks, FaceChecksScreenTest.kt).
+        absent(Tool.FACE_CHECKS.title)
         // Verify my number is not listed without the server's part (state.numberCheck).
         absent(Tool.NUMBER.title)
         absent(Tool.COMPUTER.title)

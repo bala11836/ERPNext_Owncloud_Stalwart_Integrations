@@ -1,0 +1,168 @@
+package com.example.erp.core
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/*
+ * The face queue for the site's project manager (piece 2b, "Faces to check"; API.md "Face attendance",
+ * `face_queue_pending`, `face_queue_resolve`, `face_queue_reject`, sir's main 651a246e). A team photo sent without
+ * choosing the worker waits here when the server's face match was not sure. The project manager approves the worker
+ * the server suggests (never another worker by name) or rejects the photo with a reason; a rejection opens an
+ * attendance exception and the supervisor marks the worker again. Both decisions go only online (Outbox C21, C22), on
+ * the key phone (`presence.guard('verify')`), one fingerprint and one request ID each. The photo is a private file
+ * address: the app does not fetch it until sir answers NP-9, and says "Open the photo on the web" instead. Plain rules,
+ * free of Android.
+ *
+ * Path table (one test per row in FaceQueueTest, named by its number):
+ *
+ * | #   | Way in                                              | Result                                                      |
+ * |-----|-----------------------------------------------------|-------------------------------------------------------------|
+ * | Q1  | `face_queue_pending(site)` rows, for each site of   | name, state, shift, day, taken by (name only), when, without|
+ * |     | `bootstrap` `sites[]` with `approver`               | signal, accuracy, note, suggestion and `can_approve` read;  |
+ * |     |                                                     | `site` always sent (the server needs it)                    |
+ * | Q2  | a row without `name` or `state`, a time or day that | the whole list unreadable (null): never a part of it        |
+ * |     | is not one, no list                                 |                                                             |
+ * | Q3  | approve                                             | only with `can_approve` and a suggestion, on a waiting      |
+ * |     |                                                     | photo, never one the person took: `name`, `employee` (the   |
+ * |     |                                                     | suggestion), `request_id`; otherwise nothing is sent        |
+ * | Q4  | reject                                              | a waiting photo, never one the person took, a reason of 1 to|
+ * |     |                                                     | 500 characters: `name`, `reason`, `request_id`              |
+ * | Q5  | what the page says                                  | taken by and when, the shift, "Taken without signal", the   |
+ * |     |                                                     | place's accuracy in words, the face match or "No face match"|
+ * | Q6  | refusals                                            | every code of the calls its sentence; the key phone's guard |
+ * |     |                                                     | as Presence; an unknown code: the server's readable words   |
+ * | Q7  | the photo                                           | never fetched, never on the phone: "Open the photo on the   |
+ * |     |                                                     | web" where the row has one                                  |
+ */
+
+/** One photo waiting in the queue (`face_queue_pending`). [capturedBy] is a user ID: only compared, never shown. */
+data class QueuedCapture(
+    val name: String,
+    val state: String,
+    val site: String?,
+    val shift: String?,
+    val attendanceDate: LocalDate?,
+    val capturedBy: String?,
+    val capturedByName: String?,
+    val capturedAt: LocalDateTime?,
+    val capturedOffline: Boolean,
+    val accuracyM: Double?,
+    val hasPhoto: Boolean,
+    val suggested: String?,
+    val suggestedName: String?,
+    val canApprove: Boolean,
+    val note: String?,
+)
+
+object FaceQueue {
+    private const val API = "erpnext_drive_integrations.custom_hr.api."
+    const val PENDING = API + "face_queue_pending"
+    const val RESOLVE = API + "face_queue_resolve"
+    const val REJECT = API + "face_queue_reject"
+
+    /** The state of a photo that still waits for a decision. */
+    const val WAITING = "Needs review"
+    const val REASON_MAX = 500
+
+    const val OPEN_ON_WEB = "Open the photo on the web"
+    const val NO_MATCH = "No face match. You can only reject this photo."
+    const val REJECTED = "Rejected. The supervisor is asked to mark the worker again, and HR is told."
+    const val OWN = "You took this photo, so another approver decides it."
+
+    /**
+     * Q1: `bootstrap` `sites[]` (plain values): the sites where the person is the project manager (`approver`), each
+     * name with its label; null when the list or a row cannot be read. Only these are asked (the server needs the site).
+     */
+    fun approverSites(sites: Any?): Map<String, String>? = (sites as? List<*>)?.mapNotNull { item ->
+        val r = item as? Map<*, *> ?: return null
+        val name = r.text("name") ?: return null
+        if (r["approver"] == true) name to (r.text("label") ?: name) else null
+    }?.toMap()
+
+    /** Q1: the reading's arguments. */
+    fun pendingArgs(site: String): Map<String, String?> = mapOf("site" to site)
+
+    private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
+    private fun yes(v: Any?) = v == true || (v is Number && v.toInt() == 1)
+
+    /** Q1, Q2: the rows (plain values, the answer's list); null when any of it cannot be read. */
+    fun captures(value: Any?): List<QueuedCapture>? = (value as? List<*>)?.map { item ->
+        val r = item as? Map<*, *> ?: return null
+        QueuedCapture(
+            name = r.text("name") ?: return null,
+            state = r.text("state") ?: return null,
+            site = r.text("site"),
+            shift = r.text("shift"),
+            attendanceDate = r.text("attendance_date")?.let { Attendance.day(it) ?: return null },
+            capturedBy = r.text("captured_by"),
+            capturedByName = r.text("captured_by_name"),
+            capturedAt = r.text("captured_at")?.let { Attendance.time(it) ?: return null },
+            capturedOffline = yes(r["captured_offline"]),
+            accuracyM = (r["accuracy_m"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 },
+            hasPhoto = r.text("photo") != null,
+            suggested = r.text("suggested_employee"),
+            suggestedName = r.text("suggested_employee_name"),
+            canApprove = r["can_approve"] == true,
+            note = r.text("note"),
+        )
+    }
+
+    /** Q3, Q4: the person may decide this photo at all: it waits, and they did not take it. */
+    fun open(capture: QueuedCapture, me: String?): Boolean = capture.state == WAITING && me != null && capture.capturedBy != me
+
+    /** Q3: `face_queue_resolve`'s arguments, or null when there is nothing the person may approve. */
+    fun resolveArgs(capture: QueuedCapture, me: String?, requestId: String): Map<String, String?>? {
+        val employee = capture.suggested?.takeIf { capture.canApprove && open(capture, me) } ?: return null
+        return mapOf("name" to capture.name, "employee" to employee, "request_id" to requestId)
+    }
+
+    /** Q4: why a reason cannot go, or null. */
+    fun reasonProblem(reason: String): String? = reason.trim().let {
+        when {
+            it.isEmpty() -> "Write why you reject it."
+            it.codePointCount(0, it.length) > REASON_MAX -> "At most 500 characters."
+            else -> null
+        }
+    }
+
+    /** Q4: `face_queue_reject`'s arguments, or null when it may not go. */
+    fun rejectArgs(capture: QueuedCapture, me: String?, reason: String, requestId: String): Map<String, String?>? {
+        if (!open(capture, me) || reasonProblem(reason) != null) return null
+        return mapOf("name" to capture.name, "reason" to reason.trim(), "request_id" to requestId)
+    }
+
+    /** Q5: who took it and when, and the shift: "Taken by Sam Supervisor, 3 Dec 08:15. Shift: Morning." */
+    fun taken(capture: QueuedCapture): String {
+        val by = capture.capturedByName?.let { "Taken by $it" } ?: "Taken"
+        val at = capture.capturedAt?.let { ", ${Format.dayTime(it)}" } ?: capture.attendanceDate?.let { ", ${Format.date(it)}" }.orEmpty()
+        return "$by$at." + capture.shift?.let { " Shift: $it." }.orEmpty()
+    }
+
+    /** Q5: the place's accuracy in words, or null when none was sent. */
+    fun placeWords(capture: QueuedCapture): String? = capture.accuracyM?.let { "Place measured to within about ${Math.round(it)} m." }
+
+    /** Q5: the server's face match. */
+    fun matchWords(capture: QueuedCapture): String = capture.suggested?.let { "Face match: ${capture.suggestedName ?: it}." } ?: NO_MATCH
+
+    /** Q3: the approve button's words. */
+    fun approveWords(capture: QueuedCapture): String = "Yes, it is ${capture.suggestedName ?: capture.suggested}"
+
+    /** Q3: said once the approval was taken. */
+    fun approved(capture: QueuedCapture): String = "Saved. ${capture.suggestedName ?: capture.suggested} is marked present for this shift."
+
+    /** Q6: the sentence of a refused decision. */
+    fun refusal(code: String?, server: String?): String = when (code) {
+        "no_suggestion" -> "No face match was found. Reject it, and the supervisor marks the worker again."
+        "not_suggested" -> "Only the worker of the face match can be approved. Reject the photo instead."
+        "not_allowed" -> "Only the project manager of this site decides this, and never for a photo they took."
+        "already_marked" -> "Another supervisor already marked this worker for this shift. Reject the photo."
+        "attendance_exists" -> "This worker's attendance for that day and shift is already saved. Nothing was changed."
+        "no_team" -> "This worker has no approved team yet. Ask HR."
+        "other_department", "not_your_team" -> "This worker is not in the team of the supervisor who took the photo. Reject the photo."
+        "employee_inactive" -> "This worker is no longer active."
+        "not_found" -> "This photo is no longer there. The list has been read again."
+        "changed" -> FaceRegistration.CHANGED
+        in FaceRegistration.KEY_PHONE -> Presence.refusal(code) ?: "Decide this on your key phone."
+        else -> Requests.sentence(code) ?: readable(server) ?: "This was not accepted. The list has been read again."
+    }
+}

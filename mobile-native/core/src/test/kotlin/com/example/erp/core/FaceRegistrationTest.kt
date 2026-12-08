@@ -107,9 +107,48 @@ class FaceRegistrationTest {
         val waiting = FaceRegistration.pending(listOf(mapOf("employee" to "W1", "employee_name" to "Worker One", "site" to "S1", "registered_by" to "sup@example.com", "version" to 3, "may_decide" to true)))
         assertEquals(listOf(WaitingRegistration("W1", "Worker One", "S1", "sup@example.com", "3", true)), waiting)
         assertEquals(mapOf("employee" to "W1", "decision" to "Confirm", "version" to "3", "request_id" to "req-000000000000001"), FaceRegistration.decideArgs("W1", true, "ignored", "3", "req-000000000000001"))
-        assertEquals("Not the same person", FaceRegistration.decideArgs("W1", false, " Not the same person ", null, "req-000000000000001")["reason"])
-        assertEquals(500, FaceRegistration.decideArgs("W1", false, "x".repeat(600), null, "r")["reason"]!!.length)
+        assertEquals("Not the same person", FaceRegistration.decideArgs("W1", false, " Not the same person ", null, "req-000000000000001")!!["reason"])
         assertEquals("This worker has no site yet. Ask your admin to assign one.", FaceRegistration.refusal("worker_has_no_site", "x"))
+    }
+
+    @Test
+    fun r16_thePmsListSaysEachKindInWords() {
+        val rows = FaceRegistration.pending(listOf(
+            mapOf("employee" to "W1", "registered_at" to "2026-12-03 08:15:00", "kind" to "reregistration", "replaces_a_face" to true, "request_reason" to " Injury ", "may_decide" to false),
+        ))!!
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 3, 8, 15), rows[0].registeredAt)
+        assertEquals("reregistration", rows[0].kind)
+        assertTrue(rows[0].replacesAFace)
+        assertEquals("Injury", rows[0].requestReason)
+        assertFalse("may_decide false: no buttons", rows[0].mayDecide)
+        assertEquals(
+            listOf("First registration", "Second registration", "Looks like another worker; registered with an override", "Registered again", "Registered again after it was removed",
+                "Registered again after the face system changed; the old face could not be matched", null),
+            listOf("first", "second", "look_alike", "reregistration", "after_deletion", "model_change", "new_kind").map(FaceRegistration::kindWords),
+        )
+        assertNull("a row without its employee: unreadable", FaceRegistration.pending(listOf(mapOf("employee" to "W1"), mapOf("site" to "S1"))))
+        assertNull("a time that is not one", FaceRegistration.pending(listOf(mapOf("employee" to "W1", "registered_at" to "soon"))))
+        assertNull("no list", FaceRegistration.pending("x"))
+    }
+
+    @Test
+    fun r17_aRejectNeedsAReasonOf1To500_andEveryDecideCodeHasItsSentence() {
+        assertNull("none", FaceRegistration.decideArgs("W1", false, "  ", null, "r"))
+        assertEquals("x", FaceRegistration.decideArgs("W1", false, "x", null, "r")!!["reason"])
+        assertEquals(500, FaceRegistration.decideArgs("W1", false, "x".repeat(500), null, "r")!!["reason"]!!.length)
+        assertNull("501", FaceRegistration.decideArgs("W1", false, "x".repeat(501), null, "r"))
+        assertNull("an emoji is one", FaceRegistration.reasonProblem(String(Character.toChars(0x1F600)).repeat(500)))
+        assertEquals(FaceRegistration.CHANGED, FaceRegistration.decideRefusal("changed", null))
+        assertEquals("This registration no longer waits. The list has been read again.", FaceRegistration.decideRefusal("not_registered", "There is no second registration of this worker to confirm."))
+        assertTrue(FaceRegistration.decideRefusal("not_allowed", "x").startsWith("Only the project manager"))
+        assertEquals("This worker has no site yet. Ask your admin to assign one.", FaceRegistration.decideRefusal("worker_has_no_site", null))
+        assertEquals("Decide this on your key phone.", FaceRegistration.decideRefusal("phone_only", null))
+        assertEquals("Check in for today first, then decide.", FaceRegistration.decideRefusal("no_check_in", null))
+        assertEquals(Requests.sentence("request_id_used"), FaceRegistration.decideRefusal("request_id_used", null))
+        assertEquals(Requests.sentence("request_id_mismatch"), FaceRegistration.decideRefusal("request_id_mismatch", null))
+        assertEquals(Requests.sentence("request_id_invalid"), FaceRegistration.decideRefusal("request_id_invalid", null))
+        assertEquals(Requests.sentence("in_progress"), FaceRegistration.decideRefusal("in_progress", null))
+        assertEquals("Not this one.", FaceRegistration.decideRefusal("refused", "Not this one."))
     }
 
     @Test

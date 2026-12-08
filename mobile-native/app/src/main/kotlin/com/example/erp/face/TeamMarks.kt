@@ -63,9 +63,15 @@ object TeamMarks {
     /** Beside PhoneFaces' folder, not in it: a withdrawal of the faces keeps the team's unsent marks (B2). */
     private fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
 
-    /** Every kept mark and row goes (sign-out, another person, a key erase, `no_access`). Under PhoneFaces' lock. */
+    /**
+     * Every kept mark and row goes (sign-out, another person, a key erase, `no_access`). Under PhoneFaces' lock, and it
+     * counts as a wipe there, so a send on its way writes no row or mark afterwards ([PhoneFaces.unlessWiped]).
+     */
     fun wipe(context: Context) {
-        synchronized(PhoneFaces) { dir(context).deleteRecursively() }
+        synchronized(PhoneFaces) {
+            PhoneFaces.countWipe()
+            dir(context).deleteRecursively()
+        }
         changes.value++
     }
 
@@ -178,7 +184,7 @@ object TeamMarks {
      * when kept now; false when not (locked, a wipe since [token], the phone could not write it, or already there).
      */
     fun keep(context: Context, mark: TeamMark, token: Int, limitDays: Int): Boolean {
-        val kept = PhoneFaces.unlessWiped(token) {
+        val written = PhoneFaces.unlessWiped(token) {
             val (marks, rows) = stored(context, token, mark.user)
             if (marks.any { it.key == mark.key } || TeamOffline.open(rows, mark.key) != null) return@unlessWiped false
             try {
@@ -187,9 +193,11 @@ object TeamMarks {
                 Log.e(TAG, "a mark could not be kept", e)
                 return@unlessWiped false
             }
-            // The outbox item: the order, the resend rules and the sign-out list are the outbox's. Not kept: the file goes too.
-            OutboxStore.of(context).keep(item(mark, limitDays * TeamOffline.DAY)).also { if (!it) file(context, mark.captureId).delete() }
+            true
         } == true
+        // The outbox item, after PhoneFaces' lock (the outbox's lock is never taken inside it): the order, the resend
+        // rules and the sign-out list are the outbox's. Not kept: the file goes too (a stop between: [Sender.mend]).
+        val kept = written && OutboxStore.of(context).keep(item(mark, limitDays * TeamOffline.DAY)).also { if (!it) file(context, mark.captureId).delete() }
         if (kept) changes.value++
         return kept
     }
@@ -293,6 +301,8 @@ object TeamMarks {
             val token = PhoneFaces.wipeToken()
             val id = item.args[CAPTURE] ?: return Settled.Replaced(null)
             val mark = find(id, token, item.user) ?: return missing(id)
+            // Face marking was removed from this phone (no registration held): it can never be sent; told, not kept.
+            if (PhoneFaces.held(context) == null) return removed(mark, item, token)
             // X17: too old by the true times only; a clock set ahead, or none proven, never deletes (the server judges).
             val now = PhoneFaces.provenNowMs(context)
             if (now != null && TeamOffline.tooOld(mark.takenAtMs, now, item.limitMs)) return gone(mark, token)
@@ -302,7 +312,8 @@ object TeamMarks {
             if (reply.status !in 200..299) {
                 val code = reply.fields["code"]
                 return when (TeamOffline.whole(reply.status, code)) {
-                    WholeSync.WIPE -> Settled.Keep(stop = true).also { PhoneFaces.refusedFace(context, reply) }
+                    // A refusal for good of this mark (P8's codes): told, its photo deleted; the other items go on.
+                    WholeSync.WIPE -> removed(mark, item, token).also { PhoneFaces.refusedFace(context, reply) }
                     WholeSync.KEEP -> Settled.Keep(stop = false)
                     WholeSync.STOP -> Settled.Keep(stop = true)
                     WholeSync.NEW_ID -> again(mark, item, token).also { Log.e(TAG, "a team mark's request ID was refused: $code") }
@@ -318,9 +329,10 @@ object TeamMarks {
             }
             // Nothing is decided from an answer that cannot be read: kept, and `request_status` is asked next time.
             val answer = TeamOffline.syncAnswer(reply.fields, ::jsonOf) ?: return Settled.Keep(stop = false).also { Log.e(TAG, "a team sync's answer could not be read") }
-            // A wipe the answer orders runs after this run (B1): this item is sent again by the last sync, its answer kept then.
-            if (!PhoneFaces.answered(context, reply.fields)) return Settled.Keep(stop = true)
+            // The captures' answers first, kept whatever the phone's part says; a wipe it orders runs after this run (B1).
             settle(context, answer.captures, token, PhoneFaces.provenNowMs(context))
+            val who = item.user
+            PhoneFaces.answered(context, reply.fields) { OutboxStore.of(context).user() == who }
             // X19, X20: not named in the answer, or `limit_reached`: sent again with a new request ID, the same bytes.
             val left = find(mark.captureId, token, item.user) ?: return missing(mark.captureId)
             return if (left.requestId != item.id) Settled.Replaced(item.copy(id = left.requestId, tried = false)) else again(left, item, token)
@@ -333,9 +345,22 @@ object TeamMarks {
         private fun missing(id: String): Settled = if (file(context, id).exists()) Settled.Keep(stop = !Session.isOpen) else Settled.Replaced(null)
 
         /** X17: too old to send: its file goes, and its row says who records the day (nothing kept past the limits). */
-        private fun gone(mark: TeamMark, token: Int): Settled {
+        private fun gone(mark: TeamMark, token: Int): Settled = told(mark, token, TeamOffline.tooOldWords(mark.name))
+
+        /**
+         * Face marking was removed from this phone: refused for good, its photo deleted, told on the outbox's bar (My
+         * team shows no rows once the faces went: no true time is left).
+         */
+        private fun removed(mark: TeamMark, item: Pending, token: Int): Settled {
+            PhoneFaces.unlessWiped(token) { file(context, mark.captureId).delete() }
+            changes.value++
+            return Settled.Done(com.example.erp.core.Told(item.id, TeamOffline.removedWords(mark.name), ok = false))
+        }
+
+        /** The mark is not recorded: its row says [words], its file goes, its item goes untold. */
+        private fun told(mark: TeamMark, token: Int, words: String): Settled {
             PhoneFaces.unlessWiped(token) {
-                write(context, ROWS, TeamOffline.rowsText(storedRows(context) + TeamOffline.row(mark).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.tooOldWords(mark.name))))
+                write(context, ROWS, TeamOffline.rowsText(storedRows(context) + TeamOffline.row(mark).copy(state = MarkState.NOT_RECORDED, words = words)))
                 file(context, mark.captureId).delete()
             }
             changes.value++
@@ -355,7 +380,8 @@ object TeamMarks {
          */
         override fun mend() {
             try {
-                dir(context).listFiles()?.filter { it.name.endsWith("$SEALED.new") }?.forEach { it.delete() }
+                // Under PhoneFaces' lock: a write on its way holds it, so only the halves of a write cut short go.
+                synchronized(PhoneFaces) { dir(context).listFiles()?.filter { it.name.endsWith("$SEALED.new") }?.forEach { it.delete() } }
                 val store = OutboxStore.of(context)
                 val me = store.user() ?: return
                 if (!Session.isOpen) return

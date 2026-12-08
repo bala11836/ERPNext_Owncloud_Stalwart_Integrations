@@ -1478,8 +1478,47 @@ class PhoneFacesTest {
         t.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
         flush(t)
         assertNull(PhoneFaces.faces(app))
-        assertTrue("B2: a withdrawal keeps the unsent mark", TeamMarks.anyWaiting(app))
-        assertEquals(1, outbox.waiting.size)
+        assertFalse("refused for good: its photo went", TeamMarks.anyWaiting(app))
+        assertTrue(outbox.waiting.isEmpty())
+        assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E2"), outbox.told.single().sentence)
+    }
+
+    @Test
+    fun afterAWithdrawal_aKeptMarkIsToldOnce_andNeverHoldsUpAnOwnCheckIn() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        FaceKit.withdraw(app)
+        assertTrue("kept by the withdrawal", TeamMarks.anyWaiting(app))
+        val id = "own-0000000000000001"
+        val own = com.example.erp.core.Pending(
+            id, com.example.erp.core.Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A, without signal",
+            com.example.erp.core.Outbox.ownDoc("SITE-A", java.time.LocalDate.of(2026, 12, 6)), "in|SITE-A|2026-12-06", me, System.currentTimeMillis(),
+            com.example.erp.core.Outbox.ONE_DAY_MS, false, "eyJ1Ijoi.AQID",
+        )
+        assertTrue(outbox.keep(own))
+        val s = Server()
+        s.on(com.example.erp.core.Attendance.CHECK_IN, { Reply.Answer(200, null, mapOf("name" to "FAE-1")) })
+        flush(s)
+        assertEquals("the own check-in went; nothing was sent for the mark", listOf(com.example.erp.core.Attendance.CHECK_IN), s.calls.toList())
+        assertTrue(outbox.waiting.isEmpty())
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E1"), outbox.told.single { !it.ok }.sentence)
+        flush(s)
+        assertEquals("the mark does not loop", listOf(com.example.erp.core.Attendance.CHECK_IN), s.calls.toList())
+    }
+
+    @Test
+    fun aNoAccessWipe_andAKeepAtTheSameTime_neverWaitForEachOther() {
+        registeredWithFaces()
+        wiredOutbox()
+        val a = kotlin.concurrent.thread {
+            repeat(30) { n -> keep(teamMark(id = "capture-00000000000001%02d".format(n), employee = "E$n").copy(requestId = "request-00000000000001%02d".format(n))) }
+        }
+        val b = kotlin.concurrent.thread { repeat(30) { outbox.forget() } }
+        a.join(30_000)
+        b.join(30_000)
+        assertFalse("no deadlock", a.isAlive || b.isAlive)
     }
 
     @Test
@@ -1533,7 +1572,8 @@ class PhoneFacesTest {
         assertNull("then the wipe", PhoneFaces.faces(app))
         assertFalse(TeamMarks.anyWaiting(app))
         assertTrue(outbox.waiting.isEmpty())
-        assertTrue("each is checking", TeamMarks.shown(app, me).isEmpty() || TeamMarks.shown(app, me).all { it.state == com.example.erp.core.MarkState.CHECKING })
+        val each = s.every.mapNotNull { it["captures"] }.flatMap { c -> JSONArray(c).let { j -> (0 until j.length()).map { j.getJSONObject(it).getString("capture_id") } } }
+        assertEquals("each mark sent once, none twice, none lost", marks.map { it.captureId }.sorted(), each.sorted())
     }
 
     @Test

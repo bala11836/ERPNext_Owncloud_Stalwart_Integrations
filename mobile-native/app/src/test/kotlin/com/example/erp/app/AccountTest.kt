@@ -1281,7 +1281,9 @@ class AccountTest {
         com.example.erp.face.TeamMarks.wipe(app)
         val account = signedInAndOpen(server)
         assertTrue(keepTeamMark())
-        server.bootstrapStatus = 403 // no code: a gateway, a rate limit; the faces go, the unsent marks stay
+        // No code: a gateway, a rate limit. The faces go today (b42's DA-1 keeps them too once it merges); the unsent
+        // marks stay either way.
+        server.bootstrapStatus = 403
         account.start()
         assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
         assertEquals(1, OutboxStore.of(app).waiting.size)

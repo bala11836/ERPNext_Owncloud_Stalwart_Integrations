@@ -239,6 +239,12 @@ object PhoneFaces {
     /** S-b: the wipe count now; a writer that took it may write only while no wipe came since ([unlessWiped]). */
     fun wipeToken(): Int = wipes
 
+    /** A wipe of the team's marks alone (TeamMarks.wipe): no writer that took an older token writes afterwards. */
+    @Synchronized
+    internal fun countWipe() {
+        wipes++
+    }
+
     /** S-b: [write] under the same lock as [wipe], only when no wipe came since [token] was taken; null otherwise. */
     @Synchronized
     fun <T> unlessWiped(token: Int, write: () -> T): T? = if (token == wipes) write() else null
@@ -716,9 +722,10 @@ object PhoneFaces {
 
     /**
      * The phone's part of a team sync's answer (every answer to a phone carries it): kept, or a wipe (G4 first). True
-     * when the phone may go on; false when it is not registered (any more) or the answer said wipe.
+     * when the phone may go on; false when it is not registered (any more) or the answer said wipe. [sameSignIn]: the
+     * sign-in of the run that got the answer; the wipe's last sync sends only while it holds.
      */
-    internal fun answered(app: Context, fields: Map<String, String?>): Boolean {
+    internal fun answered(app: Context, fields: Map<String, String?>, sameSignIn: () -> Boolean): Boolean {
         // B1: the last sync's own answers say wipe too; they never start another one.
         if (wiping) return true
         val phone = held(app)?.phone ?: return false
@@ -729,7 +736,7 @@ object PhoneFaces {
                 // sync sends every mark, this one too. One at a time.
                 if (wipeThread?.isAlive != true) wipeThread = kotlin.concurrent.thread(name = "face-role-wipe") {
                     try {
-                        taken(app, phone, fields)
+                        taken(app, phone, fields, sameSignIn)
                     } catch (e: Exception) {
                         Log.e(TAG, "the wipe a team sync's answer ordered failed; the next contact does it", e)
                     }
@@ -800,13 +807,14 @@ object PhoneFaces {
     }
 
     /** A phone answer that may say wipe (P3, P2a): kept, or wiped. True when faces may come. */
-    private fun taken(app: Context, phone: String, fields: Map<String, String?>): Boolean {
+    private fun taken(app: Context, phone: String, fields: Map<String, String?>, signIn: (() -> Boolean)? = null): Boolean {
         val answer = FacePhone.answer(fields, ::jsonOf)
         if (answer == null || answer.state.mustWipe) {
             if (answer == null && !FacePhone.saysWipe(fields, ::jsonOf)) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
             // G4: the outbox may send its last sync first ([beforeRoleWipe]); the wipe follows whatever the hooks do.
             val token = wipeToken() // N3: one token for all the hooks
-            val sameSignIn = activeLine?.sameSignIn ?: { true }
+            // The sign-in of the run whose answer this is ([signIn], from a team sync), else of the contact on its way.
+            val sameSignIn = signIn ?: activeLine?.sameSignIn ?: { true }
             wiping = true
             try {
                 if (beforeRoleWipe.isNotEmpty()) said(FilesNow.Kind.WORKING, "Sending the last attendance captures before face work is removed from this phone")

@@ -177,12 +177,17 @@ class OutboxStore private constructor(private val app: Context) {
         changes++
     }
 
-    /** Signed out by the server's word that the account may not use the app (`no_access`): the outbox goes. How many went. */
-    @Synchronized
+    /**
+     * Signed out by the server's word that the account may not use the app (`no_access`): the outbox goes, then each
+     * sender's own store, outside this store's lock (a sender's store takes its own lock). How many went.
+     */
     fun forget(): Int {
-        val count = opened()?.items?.size ?: 0
-        safe.remove(NAME)
-        forgetMemory()
+        val count = synchronized(this) {
+            val n = opened()?.items?.size ?: 0
+            safe.remove(NAME)
+            forgetMemory()
+            n
+        }
         for (own in senders.values) own.forget()
         return count
     }
@@ -219,13 +224,15 @@ class OutboxStore private constructor(private val app: Context) {
         writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep,
         progress: () -> Unit = {}, wait: Boolean = false,
     ) {
-        while (!running.compareAndSet(false, true)) {
-            if (!wait) return
-            val seen = passed.get()
-            pause(WAIT_MS)
-            if (passed.get() != seen) progress()
-        }
+        var mine = false
         try {
+            while (!running.compareAndSet(false, true)) {
+                if (!wait) return
+                val seen = passed.get()
+                pause(WAIT_MS)
+                if (passed.get() != seen) progress()
+            }
+            mine = true
             for (owner in senders.values) owner.mend()
             for (round in 1..ROUNDS) {
                 if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
@@ -235,7 +242,7 @@ class OutboxStore private constructor(private val app: Context) {
             // Kept as it was: the next run starts from what is stored (MainActivity runs this on a bare thread).
             Log.e(TAG, "an outbox run failed; what waits stays", e)
         } finally {
-            running.set(false)
+            if (mine) running.set(false)
         }
     }
 
@@ -376,6 +383,8 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier) {
             LineBar(each.sentence, "OK", { outbox.dismiss(each.id) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         }
         if (waiting.isNotEmpty()) Notice(StatusKind.WAIT, Outbox.line(waiting.size), Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        // Team marks wait only for signal (b38): the bar says so.
+        if (waiting.any { it.method == com.example.erp.core.TeamOffline.SYNC }) Notice(StatusKind.WAIT, com.example.erp.core.TeamOffline.MARKS_WAITING, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
     }
 }
 

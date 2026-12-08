@@ -685,6 +685,26 @@ class CockpitFrameTest {
         assertEquals(2, reads("mine"))
     }
 
+    /** b57: past midnight an arrival (a resume, an alert) reads the tasks once, and the next screen opened does not again. */
+    @Test
+    fun pastMidnightAnArrivalReadsTheTasksOnceAndTheNextScreenNotAgain() {
+        show()
+        waitFor("2 late")
+        assertEquals(1, reads("mine"))
+        serverDay = today.plusDays(1)
+        phoneDay = today.plusDays(1)
+        arrives()
+        compose.mainClock.advanceTimeBy(2 * INBOX_BURST_MS)
+        waitFor("3 late")
+        compose.waitForIdle()
+        assertEquals("one reading for the arrival", 2, reads("mine"))
+        place(Place.MORE).performClick()
+        place(Place.COCKPIT).performClick()
+        waitFor("3 late")
+        compose.waitForIdle()
+        assertEquals("the reading counted for the new day: no second one", 2, reads("mine"))
+    }
+
     /** S-2: the page's clock moves on every minute: the date turns, and what is due that day becomes urgent, without a reading. */
     @Test
     fun theDateAndTheUrgentCountFollowTheClock() {

@@ -925,13 +925,13 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (954), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1269, one of them skipped) and a
+runs the rules module's unit tests (955), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1270, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 
 **The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
 call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the
-attendance cards), at most 3 on their way at once; the sign-in's own start answer at an unlock is 1 more (`AccountTest`
+attendance cards), in two waves of at most 4 on their way at once each (3 measured); the sign-in's own start answer at an unlock is 1 more (`AccountTest`
 cb0); one signed check-in makes 4 (step, check-in, then the start answer and the days again); three marks waiting
 when the signal returns are sent one at a time. Verify my number and a sign-up's waiting screen ask again only while
 shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.

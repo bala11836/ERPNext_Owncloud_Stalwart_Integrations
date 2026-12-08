@@ -49,7 +49,7 @@ import org.robolectric.annotation.GraphicsMode
  * and coming back online with waiting marks make against a pretend server, and how many are on their way at once. A
  * change that adds a call fails here and names the call; a change that removes one updates the budget. The frame is
  * wired as MainActivity wires it (the reads through the offline copies), in a real build (no stand-ins). The sign-in's
- * own start answer at an unlock is counted in AccountTest (`cb1`).
+ * own start answer at an unlock is counted in AccountTest (`cb0`).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -116,11 +116,16 @@ class CallBudgetTest {
         val onWay = AtomicInteger()
         val most = AtomicInteger()
 
+        /** Set: the call of this name waits for the latch (counted as on its way), so the waves of an open are told apart. */
+        @Volatile
+        var hold: Pair<String, java.util.concurrent.CountDownLatch>? = null
+
         override fun call(method: String, args: Map<String, String?>, trackingId: String): Reply {
             calls += method.substringAfterLast('.')
             bodies += method.substringAfterLast('.') to args
             most.accumulateAndGet(onWay.incrementAndGet(), ::maxOf)
             try {
+                hold?.let { (name, latch) -> if (name == method.substringAfterLast('.')) latch.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
                 if (answerMs > 0) Thread.sleep(answerMs)
                 return inner.call(method, args, trackingId)
             } finally {
@@ -229,14 +234,25 @@ class CallBudgetTest {
     /** CB1: the first screen of an open (Cockpit): the start answer once, not once for each half of the attendance cards. */
     @Test
     fun cb1_anAppOpenOnCockpit() {
-        val calls = step { showFrame(); waitFor("Tasks Today") }
+        // Two waves: the bar's readings and Cockpit's start answer together, then what follows the start answer. The
+        // start answer is held until the first wave is over, so each wave is measured on its own, whatever the timing.
+        val held = java.util.concurrent.CountDownLatch(1)
+        meter.hold = "bootstrap" to held
+        meter.reset()
+        showFrame()
+        compose.waitUntil(WAIT_MS) { meter.calls.containsAll(listOf("bootstrap", "waiting", "mine")) && meter.onWay.get() == 1 }
+        atOnce("app open, Cockpit, first wave", 4)
+        meter.reset()
+        held.countDown()
+        waitFor("Tasks Today")
+        settle()
+        // Every read of an open goes at once today (no lanes): this is what b58 caps.
+        atOnce("app open, Cockpit, second wave", 4)
         budget(
             "app open, Cockpit", mapOf(
                 "bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "mine" to 1, "cockpit_cards" to 1, "get_result" to 1,
-            ), calls,
+            ), meter.since(0),
         )
-        // Every read of an open goes at once today (no lanes): this is what b58 caps.
-        atOnce("app open, Cockpit", 4)
     }
 
     /** CB2: each place from the bar, after the open: its own reads only. */
@@ -396,7 +412,7 @@ class CallBudgetTest {
         val server = ServerNumberCheck(counted, counted, Tracer()) { _, _ -> true }
         var onScreen by androidx.compose.runtime.mutableStateOf(true)
         try {
-            compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { 1_000_000L }) } }
+            compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { 1_000_000L }) } } }
             row("Verify my number")
             waitFor("left")
             val before = counted.calls.count { it == "number_check_status" }
@@ -409,6 +425,12 @@ class CallBudgetTest {
             val asked = counted.calls.count { it == "number_check_status" } - before
             println("b57 number check: $asked status questions in 120 s")
             assertTrue("Call budget for the number check: $asked status questions in 120 s, at most 7 (every 16 to 24 s)", asked in 4..7)
+            // In the background (CREATED): nothing is asked.
+            compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+            compose.waitForIdle()
+            val hidden = counted.calls.size
+            repeat(60) { compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+            assertEquals("Call budget for the number check: nothing asked while the app is not in front", hidden, counted.calls.size)
             compose.runOnIdle { onScreen = false }
             compose.waitForIdle()
             val left = counted.calls.size
@@ -429,12 +451,19 @@ class CallBudgetTest {
         val actions = WelcomeActions(nothing, {}, nothing, {}, { checks.incrementAndGet() }, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
         val record = com.example.erp.core.SignupRecord("SU-0000000001", "123456", com.example.erp.core.SignupState.PENDING_IDENTITY, java.time.Instant.now().plusSeconds(86_400))
         val facts = WelcomeFacts(account = "Person A", now = LocalDateTime.now(), pollMs = com.example.erp.core.Signup.POLL_MS)
-        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) WelcomeScreen(com.example.erp.core.Welcome.Asked(record, "Waiting."), facts, actions) } }
+        compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) WelcomeScreen(com.example.erp.core.Welcome.Asked(record, "Waiting."), facts, actions) } } }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(120_000)
         compose.waitForIdle()
         println("b57 sign-up: ${checks.get()} status questions in 120 s")
         assertTrue("Call budget for the sign-up: ${checks.get()} questions in 120 s, 6 to 8 expected (one at once, then every 16 to 24 s)", checks.get() in 6..8)
+        // In the background (CREATED): nothing is asked.
+        compose.runOnIdle { owner.registry.currentState = androidx.lifecycle.Lifecycle.State.CREATED }
+        compose.waitForIdle()
+        val hidden = checks.get()
+        compose.mainClock.advanceTimeBy(120_000)
+        compose.waitForIdle()
+        assertEquals("Call budget for the sign-up: nothing asked while the app is not in front", hidden, checks.get())
         compose.runOnIdle { onScreen = false }
         compose.waitForIdle()
         val left = checks.get()
@@ -442,6 +471,18 @@ class CallBudgetTest {
         compose.waitForIdle()
         assertEquals("Call budget for the sign-up: nothing asked once the screen is left", left, checks.get())
     }
+
+    /** The screen's own lifecycle, so a test can send the app to the background (CREATED) without leaving the screen. */
+    private class Owner : androidx.lifecycle.LifecycleOwner {
+        val registry = androidx.lifecycle.LifecycleRegistry.createUnsafe(this).apply { currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
+        override val lifecycle: androidx.lifecycle.Lifecycle get() = registry
+    }
+
+    private val owner = Owner()
+
+    @androidx.compose.runtime.Composable
+    private fun Owned(content: @androidx.compose.runtime.Composable () -> Unit) =
+        androidx.compose.runtime.CompositionLocalProvider(androidx.lifecycle.compose.LocalLifecycleOwner provides owner, content = content)
 
     private val matched = FaceVerdict(true, null, "Recognised. Accepted.", toPm = false, mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.MATCHED, attemptId = "attempt-000000000001"))
 }

@@ -498,11 +498,15 @@ fun AppFrame(
     // b57: the day is looked at when a screen opens, never on a timer, so no phone reads its tasks at midnight on its
     // own (every open phone at once); an arrival ([inboxChanged]) reads them too.
     var day by remember { mutableStateOf(today()) }
-    LaunchedEffect(place, tool) { if (countsTasks) today().let { if (it != day) day = it } }
+    // The day of the last reading (not a key): a reading for any reason (an arrival after a resume past midnight) counts
+    // for the new day, so the next screen opened does not read again.
+    val readOn = remember { java.util.concurrent.atomic.AtomicReference(today()) }
+    LaunchedEffect(place, tool) { if (countsTasks) today().let { if (it != readOn.get()) day = it } }
     LaunchedEffect(state.tasks, tasksShown, onTasks, inboxChanged, reload, day) {
         if (state.tasks == null && !state.testBuild) counts.remove(Place.TASKS)
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
+        readOn.set(today())
         tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).

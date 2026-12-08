@@ -21,4 +21,11 @@ class PollSpreadTest {
         assertEquals(24_000L, PollSpread.of(20_000, 7.0))
         assertEquals(20_000L, PollSpread.of(20_000, Double.NaN))
     }
+
+    @Test
+    fun ps5NeverUnderOneSecond() {
+        assertEquals(1_000L, PollSpread.of(1_000, 0.0))
+        assertEquals(1_000L, PollSpread.of(0, 0.5))
+        assertEquals(1_000L, PollSpread.of(-5_000, 1.0))
+    }
 }

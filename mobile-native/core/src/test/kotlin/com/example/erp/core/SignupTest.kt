@@ -121,6 +121,9 @@ class SignupTest {
     fun su6_noAnswerKeepsTheRequestForTryAgain() {
         assertEquals(SignupAnswer.Lost(sent = true), Signup.answer(Reply.NoConnection("SocketTimeoutException", sent = true), erp))
         assertEquals(SignupAnswer.Lost(sent = false), Signup.answer(Reply.NoConnection("UnknownHostException"), erp))
+        // Refused as not safe: said so; the request ID and the sign-up stay (no new ID, nothing forgotten).
+        assertEquals(SignupAnswer.Refused(UNSAFE, newId = false, forget = false), Signup.answer(Reply.Unsafe("SSLHandshakeException"), erp))
+        assertEquals(SignupAnswer.Refused(CLOCK_WRONG), Signup.answer(Reply.Unsafe("x", clock = true), erp))
     }
 
     @Test

@@ -555,7 +555,7 @@ class Account(
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
-                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(if (result.unsafe) result.sentence else SignIn.startTrouble(result.outcome).sentence, retry = true))
             }
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,

@@ -205,8 +205,8 @@ class OutboxStore private constructor(private val app: Context) {
             if (item.doc in held) continue
             if (item.tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
-                // OB5: no signal, signed out or locked: nothing more this run.
-                if (reply is Reply.NoConnection || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
+                // OB5: no signal, refused as not safe, signed out or locked: nothing more this run.
+                if (reply is Reply.NoConnection || reply is Reply.Unsafe || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
                 // Q14: nothing is decided from an answer that cannot be read.
                 val status = Requests.status(reply)
                 if (status == null) {
@@ -227,6 +227,8 @@ class OutboxStore private constructor(private val app: Context) {
             // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
             val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
             val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
+            // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
+            if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
             when (val settled = Outbox.settle(item, result, codes.take(item.id))) {
                 is Settled.Done -> settle(item, settled.told)
                 is Settled.Keep -> {

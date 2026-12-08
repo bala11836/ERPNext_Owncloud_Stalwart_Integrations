@@ -252,7 +252,7 @@ object FaceFiles {
         if (line.sameSignIn()) now.value = FilesNow(FilesNow.Kind.WORKING, "Checking the face files")
         val reply = line.reader.call(FaceAddon.MANIFEST, emptyMap(), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return stopped("No connection. The face files are checked again at the next start with signal, or tap Try again.")
-        if (reply is Reply.Unsafe) return stopped(com.example.erp.core.UNSAFE)
+        if (reply is Reply.Unsafe) return stopped(reply.sentence)
         reply as Reply.Answer
         if (reply.status !in 200..299) return stopped(said(reply.status, reply.fields["code"]))
         val d = files(app).apply { mkdirs() }
@@ -311,7 +311,7 @@ object FaceFiles {
                     // The server's file is not what the part file began: once from the start, then stop.
                     Fetched.RangeRefused -> if (tries++ > 0) return stopped(FaceAddon.DAMAGED)
                     is Fetched.Refused -> return stopped(said(got.status, got.code))
-                    Fetched.Unsafe -> return stopped(com.example.erp.core.UNSAFE)
+                    is Fetched.Unsafe -> return stopped(got.sentence)
                 }
             }
             // A17: the whole file is used only with the manifest's sum; otherwise deleted and never loaded.

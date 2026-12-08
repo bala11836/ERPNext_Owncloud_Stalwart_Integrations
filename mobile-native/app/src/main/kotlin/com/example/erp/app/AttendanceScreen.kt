@@ -334,7 +334,8 @@ internal fun sendOnce(
                 }
                 Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
                     lost()
-                    onTrouble(NO_ANSWER)
+                    // Refused as not safe: nothing was sent, and the person reads why, never "may have been done".
+                    onTrouble(if (answer.unsafe) answer.sentence else NO_ANSWER)
                 }
                 // P157: the first call with this ID still runs. "Try again" resends this request exactly as it was, since
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).

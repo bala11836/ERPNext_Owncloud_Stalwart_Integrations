@@ -185,11 +185,11 @@ class HttpTransport(
             return answer(status, text, took(), wrapped)
         } catch (e: IOException) {
             // A certificate this app does not trust, or one for another name: not safe, never "no signal".
-            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took())
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             // No signal, a timeout, an unknown host; or, after the request went out whole, an answer that never came.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } catch (e: RuntimeException) {
-            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took())
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             // Some phones' network code throws unchecked errors (a security refusal, a broken socket): the same
             // answer, saying whether the request had gone out.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
@@ -268,11 +268,11 @@ class HttpTransport(
                 }
             }
         } catch (e: IOException) {
-            if (unsafe(e)) return Fetched.Unsafe
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             // What arrived stays in the part file: the next try asks for the rest.
             return Fetched.Lost(e.javaClass.simpleName)
         } catch (e: RuntimeException) {
-            if (unsafe(e)) return Fetched.Unsafe
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
@@ -389,7 +389,9 @@ sealed interface Fetched {
     data class Refused(val status: Int, val code: String?) : Fetched
 
     /** Refused as not safe ([Reply.Unsafe]): what arrived before stays in the part file. */
-    data object Unsafe : Fetched
+    data class Unsafe(val clock: Boolean = false) : Fetched {
+        val sentence: String get() = if (clock) com.example.erp.core.CLOCK_WRONG else com.example.erp.core.UNSAFE
+    }
 }
 
 /**
@@ -399,4 +401,14 @@ sealed interface Fetched {
  */
 internal fun unsafe(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
     it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException || it is javax.net.ssl.SSLPeerUnverifiedException
+}
+
+/**
+ * Of the [unsafe] refusals, those only for the certificate's dates (expired or not yet valid): with the pinned roots and
+ * a server that renews on time, that is almost always the phone's own clock, so the person is told to set it.
+ */
+internal fun clockWrong(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
+    it is java.security.cert.CertificateExpiredException || it is java.security.cert.CertificateNotYetValidException ||
+        (it is java.security.cert.CertPathValidatorException && (it.reason == java.security.cert.CertPathValidatorException.BasicReason.EXPIRED ||
+            it.reason == java.security.cert.CertPathValidatorException.BasicReason.NOT_YET_VALID))
 }

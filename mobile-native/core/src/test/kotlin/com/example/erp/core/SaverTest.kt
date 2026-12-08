@@ -168,5 +168,27 @@ class SaverTest {
         assertEquals(UNSAFE, Why.UNSAFE.sentence)
         assertEquals(UNSAFE, (Tasks.opened(Reply.Unsafe("x"), emptyMap()) as Opened.Failed).sentence)
         assertEquals(TaskResult.Lost(UNSAFE), Tasks.written(result, null, null) { "Saved." })
+        assertTrue(result.unsafe)
+        assertFalse(save(Reply.NoConnection("x", sent = true)).unsafe)
+    }
+
+    @Test
+    fun aWrongPhoneClockHasItsOwnSentenceAndEveryReaderSaysNotSafeNeverNoSignal() {
+        val clock = Reply.Unsafe("SSLHandshakeException", clock = true)
+        val other = Reply.Unsafe("SSLHandshakeException")
+        assertEquals("This phone's date or time is wrong, so it cannot connect safely. Set the date and time to automatic.", clock.sentence)
+        assertEquals(UNSAFE, other.sentence)
+        val saved = save(clock)
+        assertEquals(CLOCK_WRONG, saved.sentence)
+        assertTrue(saved.unsafe)
+        assertEquals(TaskResult.Lost(CLOCK_WRONG), Tasks.written(saved, null, null) { "Saved." })
+        assertEquals(Why.CLOCK_WRONG, HrRead.why(clock))
+        for (reply in listOf(clock, other)) {
+            assertEquals(Identified.Refused(null, reply.sentence), FaceIdentify.read(reply, picked = false))
+            assertEquals(Identified.Refused(null, reply.sentence), FaceIdentify.read(reply, picked = true))
+            assertEquals(CueAnswer(null, AttendanceRefusal(reply.sentence, After.BACK)), Attendance.cueAnswer(reply))
+            assertEquals(Enrolled.TryAgain(reply.sentence), FaceRegistration.answered(reply))
+            assertEquals((Tasks.opened(reply, emptyMap()) as Opened.Failed).sentence, reply.sentence)
+        }
     }
 }

@@ -486,7 +486,7 @@ object Signup {
     /** No answer, a gateway's failure, a refusal or a status that is no answer; null: a 2xx answer to read. */
     private fun failure(reply: Reply, rekey: Boolean): SignupAnswer? {
         if (reply is Reply.NoConnection) return SignupAnswer.Lost(reply.sent)
-        if (reply is Reply.Unsafe) return SignupAnswer.Refused(UNSAFE)
+        if (reply is Reply.Unsafe) return SignupAnswer.Refused(reply.sentence)
         reply as Reply.Answer
         // A gateway's failure or limit without the server's code (502, 503, 429 from the proxy): no answer, try again.
         if (reply.fields["code"] == null && (reply.status >= 500 || reply.status == 429)) return SignupAnswer.Lost(sent = true)

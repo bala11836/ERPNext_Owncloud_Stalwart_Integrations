@@ -11,6 +11,18 @@
 # see docs/production-moves.md.
 http:
   routers:
+    mail-desk-only:
+      # P112: a person's page visit to this address opens it inside the Desk at the same place; programs,
+      # sync clients and share links are not affected. Same rule as tools/prepare_ingress.py (DESK_ONLY).
+      rule: "Host(`mail.example.com`) && (Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`) && (Path(`/`) || PathRegexp(`^(/[a-z]{2}(-[A-Za-z]{2,4})?)?/(mail|calendar|contacts|settings)(/|$)`)))"
+      entryPoints:
+      - https
+      priority: 350
+      service: noop@internal
+      middlewares:
+      - mail-desk-only
+      tls:
+        certResolver: letsencrypt
     mail-jmap:
       rule: Host(`mail.example.com`) && (PathPrefix(`/jmap`) || PathPrefix(`/dav`) || Path(`/.well-known/jmap`) || Path(`/.well-known/caldav`) || Path(`/.well-known/carddav`))
       entryPoints:
@@ -80,6 +92,11 @@ http:
       middlewares:
       - mail-https
   middlewares:
+    mail-desk-only:
+      redirectRegex:
+        regex: '^https://mail\.example\.com(/.*)?$'
+        replacement: 'https://erp.example.com/place_holder#mail:${1}'
+        permanent: false
     mail-public-admin-block:
       ipAllowList:
         sourceRange:

@@ -3104,8 +3104,11 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   redirect to `https://<desk>/place_holder#<application>:<path>` (`redirectRegex`,
   `noop@internal`). Inside the Desk a browser sends `Sec-Fetch-Dest: iframe`, so the frames are not
   touched; programs send no such header.
-- **How:** `tools/prepare_ingress.py` (`desk_only`), profile key `apps_only_inside_desk`
-  (default on).
+- **How:** `tools/prepare_ingress.py` (`DESK_ONLY`, `desk_only_rule`), profile key `apps_only_inside_desk`
+  (default on), for the test site; on production the same routers in `deployment/production/drive.traefik.yaml`,
+  `dms.traefik.yaml` and `mail.traefik.yaml` (8 December 2026: until then the rule was on test only). Production's
+  business-system pages (`/desk`, `/insights` opened on their own) are not covered yet: the ERP's production route is
+  not a repository file.
 - **Relies on:** Traefik v3's `Header` and `PathRegexp` matchers; browsers sending
   `Sec-Fetch-Dest` (all current ones do); each application's page addresses as listed there
   (ownCloud Web 12.5.0, Paperless-ngx 3.4.2, Bulwark Webmail 1.21.2, Frappe 16).
@@ -3113,7 +3116,8 @@ Found on 26 November 2026 and reported to the owner; none of them is changed by 
   that is not listed opens on its own (the rule fails open); an address that became an interface
   for programs must be taken off the list. Check a public share link, a sync client and webmail's
   pop-out window.
-- **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`).
+- **Tests:** `tests/test_desk_top_bar.py` (`OnlyInsideTheDesk`);
+  `tests/test_rebuild_templates.py::test_production_routes_keep_applications_inside_the_desk_like_the_test_routes`.
 
 - **The Desk's own search, focused with "/" (P31; owner, 2 December 2026; made against Frappe 16.60.2):** the earlier
   custom "Command" field was removed; ERPNext's own search bar is unchanged. `public/slash-search-20261202.js` adds a

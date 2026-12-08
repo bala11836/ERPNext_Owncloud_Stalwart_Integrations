@@ -84,9 +84,11 @@ tested.
   21 November 2026): a release missed the website stack.
 - **A route built for test reaches production in the same release** (owner, 8 December 2026): the route builder
   (`tools/prepare_ingress.py`, `tools/signin_pkce.py`) belongs to the production proxy as well as to the test site in
-  `deployment/promotion-map.json`. When it changes, the release renders production's routes from main with the
-  production profile and compares them with the installed files; a route that is on test but not on production is a
-  release item, never skipped. Found when Drive opened outside the Desk on production: the rule that keeps it inside
+  `deployment/promotion-map.json`. Production's routes are not built by it: they are the route files in
+  `deployment/production/*.traefik.yaml` and `deployment/config/proxy/`. So a route built there for an application
+  production runs is written into those files too, in the same pull request (the stay-inside-the-Desk rule is checked
+  by a test); the release renders production's route files from main and compares them with the installed ones. A
+  route that is on test but not on production is a release item, never skipped. Found when Drive opened outside the Desk on production: the rule that keeps it inside
   (P112) was on test only, and the 7 December release left the proxy for a follow-up that was never opened as a work
   item. A step left for later in a release record is opened as a work item the same day.
 - **Deployments move to GitHub Actions (decided, built in part):** a pull request deploys its branch to test and

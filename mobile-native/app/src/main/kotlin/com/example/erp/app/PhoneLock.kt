@@ -97,6 +97,7 @@ class PhoneLock(context: Context) {
         Safe.wipe(app) // what the lost key protected can never be opened again
         Session.lock() // also when the key went while the app was open
         com.example.erp.face.FaceKit.forget(app) // the face files were sealed with it too; after the lock, so none is written again (plan of 1 Dec)
+        ChatStore.forget(app) // the chat store's key was in the safe: the store goes too (chat plan, C19)
         AppKey.forget(app) // the sign-in key too: after 5 misses the person onboards again (owner, 26 Nov, P82)
         // And the sign-up's word that a key is enrolled, here and not only at the person's tap: else a stop of the app
         // in between would leave "Sign in with fingerprint" for a key that is gone, with no way on (second review, K1).
@@ -117,6 +118,7 @@ class PhoneLock(context: Context) {
         Safe.wipe(app)
         Session.lock()
         com.example.erp.face.FaceKit.forget(app) // the face files go with the key (plan of 1 Dec)
+        ChatStore.forget(app) // and the chat store (chat plan, C19)
         // The sign-up's word that a key is enrolled goes before the key itself: a stop of the app in between never
         // leaves "Sign in with fingerprint" for a key that is gone (second review, SF1). Erase has the other order (the
         // key first, then this word) and heals itself: its state() runs the erase again after a stop half-way.
@@ -164,6 +166,7 @@ class PhoneLock(context: Context) {
             val locked = matched.iv + matched.doFinal(dataKey)
             Safe.wipe(app) // a new key starts with an empty safe
             com.example.erp.face.FaceKit.forget(app) // and with no face files (plan of 1 Dec)
+            ChatStore.forget(app) // and with no chat store (chat plan, C19)
             prefs.edit(commit = true) { clear(); putString(WRAPPED, Base64.encodeToString(locked, Base64.NO_WRAP)) }
             LockResult.Opened(dataKey)
         }

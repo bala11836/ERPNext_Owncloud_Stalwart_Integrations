@@ -133,15 +133,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Admin", with one row, Access requests, and its count in words from `pending` ("3 waiting"); the admin also sees one
   recessed note of what is done on a computer. The list (`AccessRequestsScreen.kt`, `pending` read strictly: one
   damaged item makes it unreadable) is in the design's sections (To approve; Approved, not on their phone yet;
-  Waiting for the identity check; Re-keys), each only when it has a request, each request with its kind, its state in
+  Waiting for the identity check; New phones), each only when it has a request, each request with its kind, its state in
   mark and words and "Runs out ..." or "Has run out"; from 840 dp the list is at the left (40%) and the request at the
   right (60%). The request's page shows the header, who asked, the checks done (who checked the identity, by role, never
   their user ID; when; the document; "You confirmed this person's identity, so another admin approves." when the
   reader did; a Replacement; the number verified or not, round 8 `number_verified`; a re-key's reason, face check and
   confirmer) and the history; a refusal goes through its own sheet with the reason counted as the server counts it
   (0 / 280). The photo is kept only for the one who checks the identity: never for the admin, even when an answer
-  carries one. No screenshot of these pages in any build. Confirming a re-key (`confirm_rekey`) is not built yet: the
-  page says so.
+  carries one. No screenshot of these pages in any build. A re-key with `confirm_rekey` (b37 phase 2, SC20-SC22) shows who may
+  confirm (the project manager; the line manager or the HR Head only when there is none or it waited too long), the
+  straight photo for the confirmer only, "Confirm only after you have talked to this person." and "Confirm new phone with
+  fingerprint" (`name`, `version`, `request_id`); done names the role the server recorded; `key_suspended` is said.
   **Re-key by face (P172, round 8, b37 phase 1; path table RK1-RK24 in `Signup.kt`):** a person who had a key ("I had
   the app before" on Request access; "Prove it's you with your face" on "Your key is gone" when an enrolled key was
   lost; "Give up this key" on the sign-in) fills mail, mobile and why (`fingerprint_added`, `new_phone`, `lost_key`;
@@ -365,6 +367,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   view at a time; tablet: lists and conversation side by side. **Not live:** no chat library, chat server or
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
   the signal and for "manager"); nothing is sent or stored.
+  **The real chat's seam, without the library** (b39, `core` `ChatConnect`, `app` `ChatLink.kt`; plan of 6 Dec): the
+  chat connection trusts only ISRG Root YR and X1 (backups X2, YE; `res/raw`, the phone's own store off); chat runs only
+  when the person has it, has a chat name, the phone is 64-bit ARM, the app is open, within the offline hours and the
+  roots are exactly the four; the chat session and the store's key only in the safe; the store in
+  `noBackupFilesDir/chat`, closed on lock, deleted with every wipe; the chat sign-in's address and return checked
+  (PKCE S256; an https return in real builds). The library (`sdk-android` 26.12.02) may be added from 16 Dec 2026;
+  nothing calls `ChatLink` yet (cleanup row 2.80).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -840,6 +849,13 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   (`app/build/intermediates/merged_manifest/debug/.../AndroidManifest.xml`) and check that no `datatransport` backend
   or other statistics service came back under a new name, and look in the libraries for new logging addresses to add
   to `network_security.xml`.
+- **Four trusted roots** (owner, CH3-ERP): the app's own connections (ERP, mail, chat) trust only ISRG Root YR and X1
+  (backups X2 and YE) from `res/raw/chat_root_isrg_*.der`, through the base-config of `network_security.xml`; the
+  phone's built-in store is kept only for Firebase Installations, FCM registrations and the QR relay. If a server of
+  ours moves to another certificate authority, the app cannot reach it until it is updated.
+  A refused certificate (or one for another name) is its own reply, `Reply.Unsafe`: "This app cannot connect
+  safely. Update the app.", never "no signal", so the offline copies and offline rules never see it (sign-in steps:
+  cleanup 2.84).
 
 ## Requirements
 
@@ -877,7 +893,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (883), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1124, one of them skipped) and a
+runs the rules module's unit tests (909), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1183, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

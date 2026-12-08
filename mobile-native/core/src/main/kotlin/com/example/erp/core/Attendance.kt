@@ -237,19 +237,29 @@ data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, 
  * photo itself must show the same face ([still], SF1). Used on one thread; [passedAt] and [holds] may be read from
  * another.
  */
-class CueJudge(val cue: Cue) {
+/**
+ * [centre]: the straight-on turn and [goal]: the turn asked, on the measure fed to [frame]. The check-in's defaults (0.5,
+ * [TURN_GOAL]) are the nose between the face's sides; the re-key passes the server's own measure ([PairShot.judge]).
+ * [absolute]: the start is taken only within it of [centre], and a turn passes at [goal] from [centre] itself, not
+ * from the start position (the re-key, RK-S8).
+ */
+class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal: Double = TURN_GOAL, private val absolute: Double? = null) {
     /** When the step was seen (the frames' clock); null while no pass holds. The camera keeps it as the pass's token. */
     @Volatile
     var passedAt: Long? = null
         private set
     private val start = mutableListOf<Double>()
     private val startBoxes = mutableListOf<FaceBox>()
+    @Volatile
     private var turn0: Double? = null
     private var width0: Double? = null
     private var gap0: Double? = null
     private var last: FaceBox? = null
     private var closed = false
     private var lost = 0
+
+    /** A straight-on start was taken (the step is judged from here on). Read on the judge's own thread. */
+    val started: Boolean get() = turn0 != null
 
     /**
      * The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock).
@@ -276,7 +286,7 @@ class CueJudge(val cue: Cue) {
         last = box
         val straight = turn0
         if (straight == null) {
-            if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) {
+            if (blink < OPEN && kotlin.math.abs(turn - centre) < (absolute ?: goal)) {
                 start += turn
                 startBoxes += box
             } else {
@@ -295,8 +305,9 @@ class CueJudge(val cue: Cue) {
                 if (blink > CLOSED) closed = true
                 closed && blink < OPEN
             }
-            Cue.TURN_LEFT -> turn - straight >= TURN_GOAL
-            Cue.TURN_RIGHT -> straight - turn >= TURN_GOAL
+            // [absolute]: the turn itself, as the photo is judged (RK-S8); otherwise from the start position.
+            Cue.TURN_LEFT -> turn - (if (absolute != null) centre else straight) >= goal
+            Cue.TURN_RIGHT -> (if (absolute != null) centre else straight) - turn >= goal
         }
         if (seen) passedAt = nowMs
         return seen
@@ -1087,6 +1098,7 @@ object Attendance {
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */
     fun cueAnswer(reply: Reply): CueAnswer {
+        if (reply is Reply.Unsafe) return CueAnswer(null, AttendanceRefusal(reply.sentence, After.BACK))
         if (reply !is Reply.Answer) return CueAnswer(null, AttendanceRefusal(NO_STEP, After.BACK))
         // Signed out (401, or the sign-in service's redirect to its login page): sign in again, as everywhere.
         if (reply.status == 401 || reply.status in 300..399) return CueAnswer(null, AttendanceRefusal(Why.SIGNED_OUT.sentence, After.BACK))

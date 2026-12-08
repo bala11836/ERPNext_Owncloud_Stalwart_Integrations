@@ -660,7 +660,7 @@ object Tasks {
         }
         // The Saver says NO_ANSWER only when the request had left the phone whole.
         Outcome.NO_CONNECTION -> if (result.sentence == NO_ANSWER) TaskResult.Lost(NO_ANSWER) else TaskResult.NoConnection
-        Outcome.SERVER_FAILED -> TaskResult.Lost(NO_ANSWER)
+        Outcome.SERVER_FAILED -> TaskResult.Lost(if (result.unsafe) result.sentence else NO_ANSWER)
         Outcome.REFUSED -> when {
             code == "in_progress" -> TaskResult.Lost(Requests.sentence(code)!!)
             Requests.sentence(code) != null -> TaskResult.Refused(Refusal(RefusalCode.UNKNOWN, Requests.sentence(code)!!))
@@ -677,6 +677,7 @@ object Tasks {
     /** R86: `task`'s answer as the task's page, or why it cannot be shown. [fields] are the answer's, nested ones as plain values. */
     fun opened(reply: Reply, fields: Map<String, Any?>): Opened = when {
         reply is Reply.NoConnection -> Opened.Failed("No connection. The task could not be read.", retry = true)
+        reply is Reply.Unsafe -> Opened.Failed(reply.sentence, retry = true)
         reply !is Reply.Answer -> Opened.Failed(UNREADABLE, retry = true)
         reply.status == 401 || reply.status in 300..399 -> Opened.Failed("You are signed out. Sign in again.", retry = false)
         reply.status == 403 -> Opened.Failed(RefusalCode.NOT_ALLOWED.sentence, retry = false)

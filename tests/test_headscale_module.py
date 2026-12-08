@@ -90,6 +90,16 @@ class RenderTest(unittest.TestCase):
         self.assertIn({"action": "accept", "src": ["group:admins"], "dst": ["*:*"]}, policy["acls"])
         self.assertEqual([r for r in policy["acls"] if "tag:phone" in r["src"]][0]["dst"], ["tag:server:443"])
 
+    def test_the_build_vm_is_reached_only_by_the_developer_pc_on_ssh(self):
+        policy = _policy((MODULE / "policy.hujson").read_text(encoding="utf-8"))
+        for tag in ("tag:buildvm", "tag:builddev"):
+            self.assertIn(tag, policy["tagOwners"])
+        dev = [r for r in policy["acls"] if "tag:builddev" in r["src"]]
+        self.assertEqual(dev, [{"action": "accept", "src": ["tag:builddev"], "dst": ["tag:buildvm:22"]}])
+        self.assertFalse([r for r in policy["acls"] if "tag:buildvm" in r["src"]])
+        others = [r for r in policy["acls"] if r["src"] not in (["group:admins"], ["tag:admin"], ["tag:builddev"])]
+        self.assertFalse([d for r in others for d in r["dst"] if d.startswith("tag:buildvm") or d.startswith("*")])
+
     def test_the_repository_policy_names_nobody(self):
         policy = _policy((MODULE / "policy.hujson").read_text(encoding="utf-8"))
         self.assertEqual(policy["groups"]["group:admins"], ["admin@"])

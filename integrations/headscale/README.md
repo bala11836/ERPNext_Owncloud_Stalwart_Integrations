@@ -86,7 +86,8 @@ database in the restore drill; the server's health address is in the outside pro
 
 `python3 -m unittest tests.test_headscale_module` checks, without a container, that the image is pinned by version and
 digest, that the one published port is bound to a required single address, that the template holds no secret, and that
-the policy denies by default and lets phones reach only the servers' web port. The behaviour of the running server
+the policy denies by default and lets phones reach only the servers' web port, and that a build VM (`tag:buildvm`) is reached only by a developer PC (`tag:builddev`) on
+SSH, and reaches nothing itself (owner, 8 December 2026). The behaviour of the running server
 (health, a node joining, the policy applied) is tried on the test VM, not by this test.
 
 **Tried on the test VM, 6 December 2026** (image `v0.29.8`, Tailscale clients `v1.104.4` in userspace containers):

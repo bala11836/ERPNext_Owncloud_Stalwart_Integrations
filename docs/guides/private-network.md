@@ -96,6 +96,10 @@ and the settings-signing key (it stays on the production host, root-only).
   never clash.
 - **Deny by default** (6 December 2026): admins reach everything; phones and thin clients reach only the server tag
   on 443. Each wider rule is a decision of its own.
+- **A build VM, reached only by a developer PC on SSH** (owner, 8 December 2026, "go headscale"): `tag:builddev`
+  reaches `tag:buildvm` on port 22; the VM reaches nothing and the PC reaches nothing else. Decision log, "A build VM
+  on the private network, reached only by a developer PC on SSH (P29)". How to add one: the
+  [devices SOP](../sop/private-network-devices.md), "A build VM or a developer PC joins".
 - **Keys are single-use, expiring and tagged** (6 December 2026): a leaked key is useless after minutes.
 - **The control server stays public** (owner, 7 December 2026, P191): a device enrols, renews and learns its peers
   through it. Everything else can close in stages, after the node release is in every phone.
@@ -108,7 +112,8 @@ and the settings-signing key (it stays on the production host, root-only).
   ephemeral devices expire after 30 minutes of silence; the policy comes from a file; the public relay list is used
   (no own relay yet); the sign-in client secret is read from a file and never written in the template. These are
   deployment settings, set by the operator; they are not admin-panel settings.
-- `integrations/headscale/policy.hujson`: the four tags and the deny-by-default rules.
+- `integrations/headscale/policy.hujson`: the six tags (phone, thin client, server, admin, build VM, developer PC) and
+  the deny-by-default rules.
 - `tests/test_headscale_module.py`: the image is pinned, the port is bound to one address, the template holds no
   secret, the policy is deny-by-default.
 

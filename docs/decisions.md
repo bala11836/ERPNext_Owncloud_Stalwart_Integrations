@@ -7427,3 +7427,18 @@ check themselves in keep their existing workflows.
   two services, `thinclient.py`, `templates/desktop-grub.cfg`, the module README, `tests/test_thinclient_wifi.py`.
   AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/thin-client-image.md`, "The signed settings file", step 9; no other manual step.
+
+### A build VM on the private network, reached only by a developer PC on SSH (P29, 8 December 2026)
+
+- **Why:** a developer's agent needs a VM for app test builds, reachable from outside the office. The VM is fully under
+  that agent's control, so it must not reach anything of ours.
+- **Decision (owner: "go headscale"):** the VM and the developer's PC join our own Headscale, not hosted Tailscale (the
+  PC uses nothing else on hosted Tailscale). Two tags: `tag:buildvm` for the VM, `tag:builddev` for the PC. One rule:
+  `tag:builddev` reaches `tag:buildvm` on port 22. The VM reaches nothing; the PC reaches nothing else. Administrators
+  keep their reach to every node, as before. Tags come from the key or the approval, never from the node.
+- **Alternative set aside:** hosted Tailscale with a tag (needs the hosted console; its default allows everything);
+  a tunnel through the production server (puts a production login on the VM).
+- **Where:** `integrations/headscale/policy.hujson`, the module README, `tests/test_headscale_module.py`.
+  AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/private-network-devices.md`, "A build VM or a developer PC joins";
+  `docs/guides/private-network.md`, section 4.

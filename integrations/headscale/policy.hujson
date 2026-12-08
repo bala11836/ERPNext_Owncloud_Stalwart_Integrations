@@ -10,7 +10,9 @@
     "tag:admin": ["group:admins"],
     "tag:phone": ["group:admins"],
     "tag:thinclient": ["group:admins"],
-    "tag:server": ["group:admins"]
+    "tag:server": ["group:admins"],
+    "tag:buildvm": ["group:admins"],
+    "tag:builddev": ["group:admins"]
   },
   "acls": [
     // Administrators signed in through the sign-in service (group:admins; names from the profile) reach every node
@@ -19,6 +21,9 @@
     // Administrators' devices reach every node (the admin desk's list of clients and its reach).
     {"action": "accept", "src": ["tag:admin"], "dst": ["*:*"]},
     // Phones and thin clients reach only the servers' web ports, never each other or the admin devices.
-    {"action": "accept", "src": ["tag:phone", "tag:thinclient"], "dst": ["tag:server:443"]}
+    {"action": "accept", "src": ["tag:phone", "tag:thinclient"], "dst": ["tag:server:443"]},
+    // A build VM for app test builds (owner, 8 December 2026): only the developer's PC reaches it, only on SSH. The VM
+    // itself reaches nothing, and the developer's PC reaches nothing else.
+    {"action": "accept", "src": ["tag:builddev"], "dst": ["tag:buildvm:22"]}
   ]
 }

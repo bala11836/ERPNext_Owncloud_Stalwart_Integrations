@@ -237,7 +237,11 @@ data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, 
  * photo itself must show the same face ([still], SF1). Used on one thread; [passedAt] and [holds] may be read from
  * another.
  */
-class CueJudge(val cue: Cue) {
+/**
+ * [centre]: the straight-on turn and [goal]: the turn asked, on the measure fed to [frame]. The check-in's defaults (0.5,
+ * [TURN_GOAL]) are the nose between the face's sides; the re-key passes the server's own measure ([PairShot.judge]).
+ */
+class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal: Double = TURN_GOAL) {
     /** When the step was seen (the frames' clock); null while no pass holds. The camera keeps it as the pass's token. */
     @Volatile
     var passedAt: Long? = null
@@ -276,7 +280,7 @@ class CueJudge(val cue: Cue) {
         last = box
         val straight = turn0
         if (straight == null) {
-            if (blink < OPEN && kotlin.math.abs(turn - 0.5) < TURN_GOAL) {
+            if (blink < OPEN && kotlin.math.abs(turn - centre) < goal) {
                 start += turn
                 startBoxes += box
             } else {
@@ -295,8 +299,8 @@ class CueJudge(val cue: Cue) {
                 if (blink > CLOSED) closed = true
                 closed && blink < OPEN
             }
-            Cue.TURN_LEFT -> turn - straight >= TURN_GOAL
-            Cue.TURN_RIGHT -> straight - turn >= TURN_GOAL
+            Cue.TURN_LEFT -> turn - straight >= goal
+            Cue.TURN_RIGHT -> straight - turn >= goal
         }
         if (seen) passedAt = nowMs
         return seen

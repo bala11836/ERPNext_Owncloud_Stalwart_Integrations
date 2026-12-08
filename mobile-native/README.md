@@ -123,8 +123,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   reader did; a Replacement; the number verified or not, round 8 `number_verified`; a re-key's reason, face check and
   confirmer) and the history; a refusal goes through its own sheet with the reason counted as the server counts it
   (0 / 280). The photo is kept only for the one who checks the identity: never for the admin, even when an answer
-  carries one. No screenshot of these pages in any build. Confirming a re-key (`confirm_rekey`) is not built yet: the
-  page says so.
+  carries one. No screenshot of these pages in any build. A re-key with `confirm_rekey` (b37 phase 2, SC20-SC22) shows who may
+  confirm (the project manager; the line manager or the HR Head only when there is none or it waited too long), the
+  straight photo for the confirmer only, "Confirm only after you have spoken to the person." and "Confirm re-key with
+  fingerprint" (`name`, `version`, `request_id`); done names the role the server recorded; `key_suspended` is said.
   **Re-key by face (P172, round 8, b37 phase 1; path table RK1-RK24 in `Signup.kt`):** a person who had a key ("I had
   the app before" on Request access; "Prove it's you with your face" on "Your key is gone" when an enrolled key was
   lost; "Give up this key" on the sign-in) fills mail, mobile and why (`fingerprint_added`, `new_phone`, `lost_key`;
@@ -842,7 +844,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1072, one of them skipped) and a
+runs the rules module's unit tests (848), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1079, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

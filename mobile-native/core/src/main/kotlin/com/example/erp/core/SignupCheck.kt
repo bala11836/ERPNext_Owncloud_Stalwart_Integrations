@@ -51,6 +51,12 @@ import java.time.LocalDateTime
  * | SC19 | a request opened from Access requests (AD2)               | heading by kind, actions and state; `number_verified` from the  |
  * |      |                                                           | list's item when `detail` sends none (round 8 documents it on   |
  * |      |                                                           | `pending` only); from the Inbox with neither: no line           |
+ * | SC20 | a re-key with `confirm_rekey` (round 8 "The re-key" 4,    | "Confirm re-key" signed with the fingerprint: `name`, `version`,|
+ * |      | b37 phase 2)                                              | `request_id` only; the straight photo kept for the confirmer;   |
+ * |      |                                                           | who may confirm is said (the project manager; the line manager  |
+ * |      |                                                           | or the HR Head when there is none or it waited too long)        |
+ * | SC21 | `confirm_rekey` done                                      | said with the role the server recorded (`confirmer_role`)       |
+ * | SC22 | `key_suspended` (403, before the version check; sir RK-S4)| the reader's own key is suspended: said; nothing decided        |
  */
 
 /**
@@ -90,15 +96,16 @@ data class SignupItem(
 enum class SignupDecision(val action: String, val method: String, val word: String) {
     CONFIRM("confirm_identity", SignupChecks.CONFIRM, "Confirm identity"),
     APPROVE("approve", SignupChecks.APPROVE, "Approve"),
+    CONFIRM_REKEY("confirm_rekey", SignupChecks.CONFIRM_REKEY, "Confirm new phone"),
     REFUSE("refuse", SignupChecks.REFUSE, "Refuse"),
 }
 
-/** SC15: the sections of the Access requests list, in the design's order. */
+/** SC15: the sections of the Access requests list, in the design's order (words approved by the MD, 8 Dec). */
 enum class RequestSection(val heading: String) {
     TO_APPROVE("To approve"),
     APPROVED("Approved, not on their phone yet"),
     WAITING("Waiting for the identity check"),
-    REKEYS("Re-keys"),
+    REKEYS("New phones"),
     OTHER("Other requests"),
 }
 
@@ -116,6 +123,7 @@ object SignupChecks {
     const val CONFIRM = API + "confirm_identity"
     const val APPROVE = API + "approve"
     const val REFUSE = API + "refuse"
+    const val CONFIRM_REKEY = API + "confirm_rekey"
 
     /** The server's states (signup_rules: PENDING, CONFIRMED, APPROVED) and the re-key's kind. */
     const val PENDING_IDENTITY = "Pending identity"
@@ -136,7 +144,7 @@ object SignupChecks {
 
     /** SC19: a request's page heading, by the server's fields. */
     fun heading(item: SignupItem): String = when {
-        item.kind == REKEY -> "Re-key request"
+        item.kind == REKEY -> "New phone request"
         "confirm_identity" in item.actions -> "Phone sign-up to check"
         item.state == CONFIRMED -> if ("approve" in item.actions) "Phone sign-up to approve" else "Phone sign-up waiting for the admin"
         item.state == APPROVED -> "Phone sign-up approved"
@@ -162,7 +170,7 @@ object SignupChecks {
         val version = row.text("version") ?: return null
         val actions = (row["actions"] as? List<*>)?.map { it as? String ?: return null }?.toSet() ?: return null
         val person = row.text("person_name") ?: listOfNotNull(row.text("first_name"), row.text("surname")).joinToString(" ").ifEmpty { return null }
-        val photo = row.text("photo")?.takeIf { p -> "confirm_identity" in actions && listOf("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,").any { p.startsWith(it) } }
+        val photo = row.text("photo")?.takeIf { p -> ("confirm_identity" in actions || "confirm_rekey" in actions) && listOf("data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,").any { p.startsWith(it) } }
         val times = listOf("requested_at", "expires_at", "identity_at", "approved_at", "face_passed_at", "rekey_confirmed_at").associateWith { key ->
             row.text(key)?.let { Attendance.time(it) ?: return null }
         }
@@ -201,7 +209,7 @@ object SignupChecks {
 
     /** SC16: the item's state as a mark's tone and words. */
     fun status(item: SignupItem): Pair<Tone, String> = when {
-        item.kind == REKEY -> Tone.CARE to "Re-key check"
+        item.kind == REKEY -> Tone.CARE to "New phone check"
         item.state == CONFIRMED && "approve" in item.actions -> Tone.GOOD to "Identity checked, waiting for you"
         item.state == CONFIRMED -> Tone.CARE to "Another admin approves"
         item.state == APPROVED -> Tone.WAITING to "Approved"
@@ -225,6 +233,9 @@ object SignupChecks {
         else -> "the checker"
     }
 
+    /** The kind as the person reads it: the server's `Re-key` is a "New phone" (MD, 8 Dec); others as sent. */
+    fun kindWords(kind: String): String = if (kind == REKEY) "New phone" else kind
+
     /** The re-key's reason in the server's own words (signup_rules.REKEY_REASONS); one it does not list as sent. */
     private fun rekeyWords(reason: String): String = when (reason) {
         "fingerprint_added" -> "A fingerprint was added"
@@ -246,6 +257,7 @@ object SignupChecks {
             item.rekeyReason?.let { add(CheckLine(Tone.PLAIN, "Reason: ${rekeyWords(it)}.")) }
             item.facePassedAt?.let { add(CheckLine(Tone.GOOD, "Face check passed (${Format.inSentence(it, now)}).")) }
             item.rekeyConfirmedAt?.let { add(CheckLine(Tone.GOOD, "Confirmed by ${roleWords(item.rekeyConfirmerRole)} (${Format.inSentence(it, now)}).")) }
+            if (item.rekeyConfirmedAt == null) add(CheckLine(Tone.PLAIN, WHO_CONFIRMS))
         }
     }
 
@@ -284,7 +296,7 @@ object SignupChecks {
             !listSeen -> "Check the phone's fingerprints and faces with the person first, and tick that only theirs are left."
             else -> null
         }
-        SignupDecision.APPROVE -> null
+        SignupDecision.APPROVE, SignupDecision.CONFIRM_REKEY -> null
         SignupDecision.REFUSE -> when {
             reasonLength(reason) == 0 -> "Say why the request is refused."
             reasonLength(reason) > REASON_MAX -> "Say it in at most $REASON_MAX letters."
@@ -297,7 +309,7 @@ object SignupChecks {
         SignupDecision.CONFIRM -> linkedMapOf(
             "name" to item.name, "check_code" to code.trim(), "id_document" to document, "phone_list_seen" to "1", "version" to item.version, "request_id" to requestId,
         )
-        SignupDecision.APPROVE -> linkedMapOf("name" to item.name, "version" to item.version, "request_id" to requestId)
+        SignupDecision.APPROVE, SignupDecision.CONFIRM_REKEY -> linkedMapOf("name" to item.name, "version" to item.version, "request_id" to requestId)
         SignupDecision.REFUSE -> linkedMapOf("name" to item.name, "reason" to reason.trim(), "version" to item.version, "request_id" to requestId)
     }
 
@@ -309,17 +321,29 @@ object SignupChecks {
     fun question(decision: SignupDecision, item: SignupItem, document: String?): String = when (decision) {
         SignupDecision.CONFIRM -> "Confirm that you met ${item.personName} in person, checked their original ${document ?: "document"}, and that only their fingerprints and face are on their phone."
         SignupDecision.APPROVE -> "Approve ERP Mobile for ${item.personName} on the phone they asked from."
+        SignupDecision.CONFIRM_REKEY -> "Confirm the new key for ${item.personName}: you spoke with them and they asked for it. Their face matched the face registered for them."
         SignupDecision.REFUSE -> "Refuse the phone sign-up of ${item.personName}."
     }
 
-    /** SC7 to SC12: what an answer means. [code] is the refusal's code, or the answered `code` of a saved call. */
-    fun said(decision: SignupDecision, outcome: Outcome, code: String?, fallback: String): SignupSaid {
+    /** SC20: who may confirm a re-key (round 8 "The re-key" 4), said on its page until it is confirmed. */
+    const val WHO_CONFIRMS = "Their project manager confirms. If they have none, or the project manager does not answer in time, their line manager or the HR Head confirms."
+
+    /** SC20: said above "Confirm re-key"; fits a call and a meeting alike. */
+    const val SPEAK_FIRST = "Confirm only after you have talked to this person."
+
+    /**
+     * SC7 to SC12, SC21, SC22: what an answer means. [code] is the refusal's code, or the answered `code` of a saved call;
+     * [role]: a confirmed re-key's `confirmer_role`.
+     */
+    fun said(decision: SignupDecision, outcome: Outcome, code: String?, fallback: String, role: String? = null): SignupSaid {
         if (outcome == Outcome.SAVED || outcome == Outcome.STORED_DIFFERENTLY) return when (code) {
             "check_code_wrong" -> SignupSaid("That was the last wrong code allowed, so the request is refused. The person asks again from their phone.", done = true, reread = true)
+            // Stored differently: the Saver's own warning ("...Please check it."), never a plain "done" sentence.
             else -> SignupSaid(
-                when (decision) {
+                if (outcome == Outcome.STORED_DIFFERENTLY) fallback else when (decision) {
                     SignupDecision.CONFIRM -> "Identity confirmed. An admin approves next."
                     SignupDecision.APPROVE -> "Approved. The person's phone makes its key the next time the app is open."
+                    SignupDecision.CONFIRM_REKEY -> "You confirmed the new phone" + (role?.let { " as ${roleWords(it).removePrefix("the ")}" } ?: "") + "."
                     SignupDecision.REFUSE -> "Refused. The person is told."
                 },
                 done = true, reread = true,
@@ -333,7 +357,11 @@ object SignupChecks {
             "expired" -> SignupSaid("This request waited too long and has run out. The person asks again.", reread = true)
             "person_inactive" -> SignupSaid("This person left or their account is switched off, so nothing was done.")
             "own_request" -> SignupSaid("This is your own request. Someone else decides it.")
-            "not_allowed" -> SignupSaid("This request is not for you to decide.")
+            "not_allowed" -> SignupSaid(
+                if (decision == SignupDecision.CONFIRM_REKEY) "You cannot confirm this new phone. $WHO_CONFIRMS"
+                else "This request is not for you to decide.",
+            )
+            "key_suspended" -> SignupSaid(OtherApprovals.KEY_SUSPENDED)
             "not_found" -> SignupSaid("This request is no longer there.", reread = true)
             "id_document_needed" -> SignupSaid("Choose the original document you checked.")
             "phone_list_needed" -> SignupSaid("Tick that the phone's fingerprints and faces were checked.")

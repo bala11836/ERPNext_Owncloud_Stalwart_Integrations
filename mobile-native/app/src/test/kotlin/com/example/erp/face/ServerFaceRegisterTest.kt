@@ -57,7 +57,7 @@ class ServerFaceRegisterTest {
     private var agreementLoads = 0
     private var currentAgreement = Agreement("v1", "The agreement for the test.")
     private val registrar = FaceRegistrar(
-        agreement = { done -> agreementLoads++; done(currentAgreement) },
+        agreement = { done -> agreementLoads++; done(currentAgreement, false) },
         people = { done -> done(people) },
         save = { method, args, done -> saved += Saved(method, args); done(answers.removeFirst()) },
     )
@@ -209,11 +209,30 @@ class ServerFaceRegisterTest {
     }
 
     @Test
-    fun aListThatCannotBeRead_isReadAgainByItself() {
+    fun aListThatCannotBeRead_offersTryAgain_andARefusalIsNeverReadAgainByItself() {
         val clock = com.example.erp.app.Recover.clock
         com.example.erp.app.Recover.reset()
         try {
             people = People(null)
+            show()
+            shown("The workers could not be loaded.")
+            assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+            people = People(listOf(FacePerson("EMP-1", "Worker One", WorkerFace.NOT_REGISTERED, true)))
+            com.example.erp.app.passNow()
+            compose.waitForIdle()
+            compose.onAllNodes(hasText("Register Worker One")).fetchSemanticsNodes().let { assertEquals("not read again by a pass", 0, it.size) }
+        } finally {
+            com.example.erp.app.Recover.reset()
+            com.example.erp.app.Recover.clock = clock
+        }
+    }
+
+    @Test
+    fun aListThatCannotBeRead_isReadAgainByItself() {
+        val clock = com.example.erp.app.Recover.clock
+        com.example.erp.app.Recover.reset()
+        try {
+            people = People(null, retry = true)
             show()
             shown("The workers could not be loaded.")
             // b42: no tap; the quiet "Try again" shows only after the automatic tries gave up.

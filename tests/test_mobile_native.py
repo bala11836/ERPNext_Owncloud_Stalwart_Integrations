@@ -141,8 +141,10 @@ class MobileNativeTests(unittest.TestCase):
         tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
+        self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
@@ -152,10 +154,10 @@ class MobileNativeTests(unittest.TestCase):
         test_tools = re.findall(r'^    ([A-Z]+)\([^\n]*testOnly = true[,)]', tool_block, re.M)
         self.assertEqual(test_tools, ['MAIL', 'DELEGATION', 'WELCOME', 'SETTINGS'])
         self.assertIn('(it != Tool.HR || state.testBuild || state.hr != null)', frame)
-        # More's three groups; the "Test builds only" group holds nothing a real build shows.
-        self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
+        # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
+        self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -175,11 +177,13 @@ class MobileNativeTests(unittest.TestCase):
         # Verify my number (P184): only with the server's part, never a stand-in; the app never sends the SMS itself.
         self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it != Tool.NUMBER || state.numberCheck != null)', frame)
+        # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
+        self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
         self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8'))
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -424,11 +428,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(decide.index('enrolling -> Welcome.MakeAppKey'), decide.index('hasKey -> signIn'))
         self.assertLess(decide.index('hasKey -> signIn'), decide.index('form -> Welcome.SignUp'))
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertIn('if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words) else it', main)
+        self.assertIn('if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words, desk.rekeyForm) else it', main)
         # Every button of a Welcome screen needs its action: none has a default.
         screen = (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8')
         actions = screen.split('class WelcomeActions(')[1].split(')\n')[0]
-        self.assertEqual(actions.count('() -> Unit,'), 11)
+        self.assertEqual(actions.count('() -> Unit,'), 13)
         self.assertNotIn('= {', actions)
 
     def test_the_sign_up_runs_in_the_apps_own_session_and_keeps_no_invitation(self):
@@ -1139,7 +1143,28 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(theme, r'fontSize = [^,]*\.dp', 'text sizes are in sp so they follow the font size set on the phone')
         sizes = [int(n) for n in re.findall(r'fontSize = \((\d+) \+ more\)\.sp', theme)]
         self.assertTrue(sizes and min(sizes) >= 15, 'no text smaller than 15')
-        self.assertTrue(all(f'{style} = base.copy(' in theme for style in ('labelSmall', 'bodySmall', 'titleLarge', 'headlineSmall')), 'the styles Material uses by default are set too')
+        # All 15 of Material's styles are set, so none of its own defaults (some 11 to 14) can appear (ScreensTest
+        # `everyTypeStyleIsAtLeast15InEveryLook` reads them in every look).
+        for style in ('display', 'headline', 'title', 'body', 'label'):
+            for size in ('Large', 'Medium', 'Small'):
+                self.assertIn(f'{style}{size} = base.copy(', theme, f'{style}{size} is set in the theme')
+
+    def test_no_text_size_below_15_is_written_in_the_code(self):
+        # A size written by hand (`14.sp`) below 15, anywhere in the app or the rules; letter spacing and the step of
+        # an auto-size are not text sizes.
+        small = re.compile(r'(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.sp\b')
+        # The same sizes written another way: `TextUnit(14f, ...)` or `14.dp.toSp()`.
+        other = re.compile(r'TextUnit\(\s*(1[0-4]|[0-9])(\.\d+)?f?\s*,|(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.dp\.toSp\(\)')
+        for root in (APP, NATIVE / 'core/src/main'):
+            for path in root.rglob('*.kt'):
+                for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                    for found in small.finditer(line):
+                        before = line[:found.start()].rstrip()
+                        if before.endswith(('letterSpacing =', 'stepSize =')):
+                            continue
+                        self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
+                    for found in other.finditer(line):
+                        self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
 
     def test_the_robot_walks_every_link_in_every_look_and_size(self):
         robot = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/ScreensTest.kt').read_text(encoding='utf-8')
@@ -1444,6 +1469,85 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(callback.count('onDone('), 1)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
+
+    def test_the_outbox_keeps_only_through_the_safe_and_never_a_decision(self):
+        # b35 (MD, 6 Dec): one outbox, sealed in the Safe (no new crypto, no other file); decisions never enter it.
+        store = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('private val safe = Safe(app)', store)
+        self.assertIn('val done = safe.put(NAME, text(next))', store)
+        # A stored value that cannot be opened (locked, another key) is never written over (Opus review of b35).
+        self.assertIn('val now = opened() ?: return false', store)
+        self.assertIn('safe.get(NAME)', store)
+        self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
+        # Nothing opened stays in memory after the lock.
+        self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
+            self.assertNotIn(banned, store)
+        # The status is asked before a resend of anything that may have left the phone.
+        self.assertLess(store.index('if (item.tried)'), store.index('Requests.STATUS'))
+        self.assertLess(store.index('Requests.STATUS'), store.index('Saver(tracer, codes).save('))
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        queued = re.findall(r'Route\("C\d+", ([\w.+" ]+?), ("?[\w-]*"?|null), SendClass\.QUEUE, true,', rules)
+        # OUT-1 (owner, 6 Dec; contract cc5065183fe5): the own check-in and check-out, and the person's own task writes
+        # (add; start, wait, done) as late saves. confirm and reopen stay online only (`online_only`).
+        self.assertEqual(queued, [
+            ('Attendance.CHECK_IN', 'null'), ('Attendance.CHECK_OUT', 'null'), ('Tasks.ADD', 'null'),
+            ('Tasks.ACT', '"start"'), ('Tasks.ACT', '"wait"'), ('Tasks.ACT', '"done"'),
+        ])
+        # A late save carries when it was made, and only from the outbox (never on a send made now).
+        tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
+        self.assertEqual(tasks.count('Outbox.lateFields('), 1)
+        self.assertLess(tasks.index('private fun later('), tasks.index('Outbox.lateFields('))
+        for decision in ('Approvals.REVIEW', 'Approvals.VERIFY', 'Approvals.HR_CONFIRM', 'OtherApprovals.DECIDE', 'Presence.DECIDE',
+                         'FaceRegistration.DECIDE', 'FaceRegistration.ENROL', 'Signup.REQUEST', 'SignupChecks.APPROVE', 'Sessions.END'):
+            self.assertRegex(rules, r'Route\("C\d+", ' + re.escape(decision) + r', null, SendClass\.NEVER, false,')
+        for step in ('confirm', 'reopen', 'cancel', 'assign', 'move_due'):
+            self.assertRegex(rules, r'Route\("C\d+", Tasks\.ACT, "' + step + r'", SendClass\.NEVER, false,')
+        # Nothing but the outbox's own wiring calls keep(): the approval and sign-up screens never do.
+        for name in ('InboxScreen.kt', 'ServerApprovals.kt', 'ServerInbox.kt', 'SignUpScreen.kt', 'PresenceScreen.kt', 'SessionsScreen.kt'):
+            path = KOTLIN / name
+            if path.exists():
+                self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
+
+    def test_the_three_former_22_sp_titles_follow_the_card_title(self):
+        # Look pass S2: a worker's name on an Inbox entry and an approval's title (still one line: the sender's text must
+        # not pose as the amount) are card titles (17 sp); the person on a sign-up check is the card title a step larger
+        # (b33's request card); none is Material's 22 sp title.
+        app = APP / 'kotlin/com/example/erp/app'
+        for name, line in (
+            ('ServerInbox.kt', 'Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)'),
+            ('ServerApprovals.kt', 'Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)'),
+            # b33's request card (AD2) draws the person's name from the card title (a step larger, the design's).
+            ('SignupChecks.kt', 'Text(item.personName, style = title.copy('),
+        ):
+            source = (app / name).read_text(encoding='utf-8')
+            self.assertIn(line, source, name)
+            self.assertNotIn('typography.titleLarge', source, name)
+
+
+    def test_the_rekey_keeps_its_photos_and_nonce_in_memory_only(self):
+        # P172 (b37): the re-key's cue (its nonce) and both photos are never written, logged or shown; the camera's
+        # pair mode is off by default, so the check-in's camera is as before; the re-key's camera is a secure dialog.
+        signup = (KOTLIN / 'SignUp.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(signup, r'(?i)put\w+\([^\n]*(nonce|photo|cue|shot)')
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        for text in (signup, camera):
+            self.assertNotRegex(text, r'MediaStore|FileOutputStream|openFileOutput|\bLog\.|println')
+        self.assertIn('fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false,', camera)
+        pair = camera.split('fun PairCamera(')[1].split('\n}\n')[0]
+        self.assertIn('securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn', pair)
+        self.assertIn('FaceCamera(selfie = true, cue = cue, pair = true, onPair = onPair)', pair)
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Signup.kt').read_text(encoding='utf-8')
+        self.assertIn('override fun toString(): String = "RekeyCue(${cue.server})"', rules)
+        # Every wipe drops them at once.
+        wiped = signup.split('private fun wiped()')[1].split('\n    }\n')[0]
+        self.assertIn('shot = null', wiped)
+        self.assertIn('drop()', wiped)
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }', main)
+        # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
+        self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
+        self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
 
 
     def test_automatic_recovery_reads_and_asks_only(self):

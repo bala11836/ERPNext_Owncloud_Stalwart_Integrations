@@ -1090,6 +1090,14 @@ class AttendanceTest {
         assertTrue("CI-7: signed since round 8", json.endsWith(",\"clock_offset_s\":120}"))
         // Online the step carries the server's cue_id.
         assertEquals(mapOf("cue_id" to "cue-9", "cue" to "turn_left", "cue_result" to "passed"), Attendance.cueFields(CueSeen(Cue.TURN_LEFT, "cue-9")))
+        // Offline a step the camera did not see goes as it was: `failed`, for the approver (API.md `self_check_in`).
+        assertEquals(Attendance.FAILED, Attendance.offlineCheckInFields("SITE-A", inside, photo, "req-0000000000000001", 0, Cue.BLINK, phone, passed = false)["cue_result"])
+        // A check-out without signal (b35): the same times, no photo, no step.
+        val out = Attendance.offlineCheckOutFields("FAE-1", inside, "req-0000000000000002", -30, phone)
+        assertEquals(
+            mapOf("name" to "FAE-1", "request_id" to "req-0000000000000002", "latitude" to 17.0, "longitude" to 78.0, "accuracy_m" to 12.0, "gps_captured_at" to "2026-11-30 08:57:03", "offline" to true, "device_captured_at" to "2026-12-06 07:30:00", "clock_offset_s" to -30L),
+            out,
+        )
     }
 
     @Test

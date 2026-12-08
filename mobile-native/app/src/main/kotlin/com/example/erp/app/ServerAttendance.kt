@@ -62,6 +62,11 @@ class ServerAttendance(
     private val reader: Transport, private val writer: Transport, tracer: Tracer,
     /** R15: the server said this phone's face part is withdrawn (`face_part_not_granted`): the workers' faces go. */
     private val withdrawFace: () -> Unit = {},
+    /**
+     * The last start answer kept in the safe (`Account.keptStart`): without signal, the sites an own check-in can be
+     * saved for on the phone (core `Outbox`); null: none. Nothing else is shown from it.
+     */
+    private val kept: () -> Map<String, Any?>? = { null },
     // Last, as before, so a trailing lambda is still the clock.
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
@@ -74,22 +79,24 @@ class ServerAttendance(
      */
     fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? = readCode(method, args).first
 
-    /** [read], and the refusal's `code` when there is no answer to read. */
-    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, Any?>?, String?> {
+    /** [read], the refusal's `code` when there is no answer to read, and whether a pass reads it again (b42, Recovery R13). */
+    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Triple<Map<String, Any?>?, String?, Boolean> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
-        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
+        if (reply !is Reply.Answer || reply.status !in 200..299) return Triple(null, (reply as? Reply.Answer)?.fields?.get("code"), com.example.erp.core.Recovery.retries(reply))
+        return Triple(reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }, null, false)
     }
 
     private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
 
     fun own(): OwnFacts {
-        val boot = read(BOOTSTRAP)
-        val days = if (boot == null) null else read(MY_ATTENDANCE)?.get("value")
-        // Without a start answer nothing is known, and the screen says there is no connection.
+        val live = read(BOOTSTRAP)
+        // Without a connection the kept start answer names the sites, so a check-in can be saved on the phone (Outbox).
+        val boot = live ?: kept()
+        val days = if (live == null) null else read(MY_ATTENDANCE)?.get("value")
+        // Without a start answer nothing more is known, and the screen says there is no connection.
         return OwnFacts(
-            boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), boot?.let { Attendance.clockOffset(it, now()) } ?: 0,
-            online = boot != null, user = boot?.get("user") as? String,
+            boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), live?.let { Attendance.clockOffset(it, now()) } ?: 0,
+            online = live != null, user = boot?.get("user") as? String,
         )
     }
 
@@ -119,8 +126,10 @@ class ServerAttendance(
         FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
             .let { withdrawn((it as? Identified.Refused)?.code, it) }
 
-    /** `face_agreement` (P155): its version and English text, or null. */
-    fun agreement(): Agreement? = FaceRegistration.agreement(read(FaceRegistration.AGREEMENT)?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) })
+    /** `face_agreement` (P155): its version and English text, or null; and whether a failure is read again by itself (b42). */
+    fun agreement(): Pair<Agreement?, Boolean> = readCode(FaceRegistration.AGREEMENT).let { (fields, _, retry) ->
+        FaceRegistration.agreement(fields?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) }) to retry
+    }
 
     /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
     fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
@@ -128,10 +137,10 @@ class ServerAttendance(
     /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
     fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off")) }
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code, retry) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off", retry = retry)) }
         for (site in names) {
-            val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off"))
+            val (fields, code, retry) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
+            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off", retry = retry))
         }
         return People(all.distinctBy { it.employee })
     }
@@ -218,7 +227,7 @@ class ServerAttendance(
     }
 }
 
-/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only. */
+/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only (an own one without its answer is also sealed in the outbox, OB8). */
 internal val ServerOwnDraft = AttendanceDraft()
 internal val ServerTeamDraft = AttendanceDraft()
 
@@ -236,6 +245,8 @@ internal fun forgetAttendanceDrafts() {
 @Composable
 private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null): AttendanceActions {
     val scope = rememberCoroutineScope()
+    // The outbox for one's own attendance only (the signed check-in); My team keeps nothing yet (the team piece).
+    val outbox = if (key != null) OutboxStore.of(LocalContext.current) else null
     return AttendanceActions(
         sign = sign,
         save = { id, action, method, args, done ->
@@ -253,7 +264,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
         key = key,
         status = server::requestStatus,
-
+        outbox = outbox,
     )
 }
 
@@ -287,7 +298,8 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
-    // b34: without a connection the kept copy, read-only (nothing can be recorded from it) with its time.
+    // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
+    // kept in the outbox (b35) and is sent when the signal returns.
     var asOf by remember { mutableStateOf<Long?>(null) }
     var reading by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
@@ -369,7 +381,7 @@ private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me
     val scope = rememberCoroutineScope()
     return remember(server, sites, me) {
         FaceRegistrar(
-            agreement = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.agreement() }) } },
+            agreement = { done -> scope.launch { withContext(Dispatchers.IO) { server.agreement() }.let { (agreement, retry) -> done(agreement, retry) } } },
             people = { done -> scope.launch { withContext(Dispatchers.IO) { server.facePeople(sites, me) }.also(onPeople).let(done) } },
             save = { method, args, done -> scope.launch { done(withContext(Dispatchers.IO) { server.saveFace(method, args) }) } },
         )

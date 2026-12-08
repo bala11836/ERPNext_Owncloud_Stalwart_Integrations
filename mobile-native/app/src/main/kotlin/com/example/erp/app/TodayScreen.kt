@@ -434,9 +434,6 @@ fun ServerCockpitScreen(
         return
     }
     val (own, team) = shown
-    // b42: what could not be read is read again by itself (the frame's Inbox and tasks too).
-    val lost = { reading: Reading<*>? -> reading != null && reading.done && reading.value == null }
-    AutoRecover(!own.online || !team.online || lost(inbox) || lost(tasks?.first)) { read = null; quiet = figures == null; version++; onReload() }
 
 
     // The sites in view by their names (never "Site A" from a stand-in): check-in sites, then the sites marked for.
@@ -446,6 +443,9 @@ fun ServerCockpitScreen(
         .let { if (inbox != null) Today.withInbox(it, inbox.value, now) else it }
         // Counted on the server's day of that reading, as the bar's number is.
         .let { if (tasks != null) Today.withTasks(it, book?.lists, book?.today?.atStartOfDay() ?: now, tasks.second) else it }
+    // b42: whatever Cockpit names as not read (attendance, its later reads too, approvals, tasks), or read without a
+    // connection, is read again by itself (the frame's Inbox and tasks with it).
+    AutoRecover(!facts.online || facts.failed.isNotEmpty()) { read = null; quiet = figures == null; version++; onReload() }
     val again = { read = null; quiet = figures == null; version++; onReload() }
     KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true) {
         TodayScreen(

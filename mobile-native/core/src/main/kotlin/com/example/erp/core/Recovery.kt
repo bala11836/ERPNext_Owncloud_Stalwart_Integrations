@@ -26,6 +26,10 @@ package com.example.erp.core
  * | R11 | a reading failed: no connection, or the server failed         | read again by a pass; signed out, not allowed, switched |
  * |     |                                                               | off, not there, unreadable: not (the person or the     |
  * |     |                                                               | admin acts), and its "Try again" stays                 |
+ * | R12 | something has failed for a minute on the steady clock (a      | `slow` too, whatever the step: the quiet "Try again"   |
+ * |     | network the phone never marks validated, say)                 | always shows in the end; an arrival starts again       |
+ * | R13 | a reading's own answer: no connection, or a server failure    | read again by a pass; any refusal code, signed out,    |
+ * |     | without a refusal code                                        | not allowed, not there, a good answer: not             |
  * | L1  | the place is still being read                                 | nothing more is asked                                  |
  * | L2  | a fix inside the site, or found where no fence is set         | done                                                   |
  * | L3  | a fix the phone marks as made up                              | done: the person reads it                              |
@@ -34,8 +38,9 @@ package com.example.erp.core
  * | L6  | the phone's location is switched off                          | asked again every 3 s (a switch check, no satellites)  |
  * | L7  | no fix in the 20 s                                            | asked again at the next pass                           |
  * | L8  | not allowed, or the person chose to go on without a place     | done: the person acts                                  |
- * | L9  | an answer to an automatic ask                                 | a fix replaces what is shown unless it is less exact;   |
- * |     |                                                               | no place never replaces a fix                          |
+ * | L9  | an answer to an automatic ask                                 | a newer fix replaces what is shown, unless it is not    |
+ * |     |                                                               | exact enough and the shown one is; no place never      |
+ * |     |                                                               | replaces a fix                                         |
  * | A1  | a lost answer: `request_status` says `done`                   | it had arrived: settled, nothing is sent               |
  * | A2  | `in_progress`, or an answer that cannot be read               | asked again at the next pass; nothing is sent          |
  * | A3  | `not_received`                                                | nothing is sent by itself: the person's "Try again"    |
@@ -50,9 +55,11 @@ class Recovery {
     private var online: Boolean? = null
     private var failing = false
     private var lastFail: Long? = null
+    private var since: Long? = null
+    private var long = false
 
-    /** R9: the fast tries are used up, so a quiet "Try again" is offered beside the automatic ones. */
-    val slow: Boolean get() = step >= WAITS_MS.size
+    /** R9, R12: the fast tries are used up, or something failed for a minute: a quiet "Try again" beside the automatic ones. */
+    val slow: Boolean get() = step >= WAITS_MS.size || long
 
     /** R8: the network's state as the phone knows it at the start; never a pass by itself. */
     fun known(validated: Boolean) {
@@ -64,7 +71,7 @@ class Recovery {
         val back = validated && online != true
         online = validated
         if (!back) return
-        step = 0
+        restart()
         if (due == null || kind != Kind.NOW) {
             due = now + SETTLE_MS
             kind = Kind.NETWORK
@@ -73,7 +80,7 @@ class Recovery {
 
     /** R2, R10: the app started, was unlocked, or came back to the front. */
     fun arrived(now: Long) {
-        step = 0
+        restart()
         due = now
         kind = Kind.NOW
     }
@@ -90,6 +97,10 @@ class Recovery {
         }
         val calm = listOfNotNull(lastFail, lastPass).all { now - it >= CALM_MS }
         lastFail = now
+        // R12: failing since when (a calm minute starts it again), on the steady clock.
+        val first = since?.takeIf { !calm } ?: now
+        since = first
+        long = now - first >= SLOW_MS
         if (failing) return
         failing = true
         if (calm) step = 0
@@ -98,6 +109,13 @@ class Recovery {
             kind = Kind.RETRY
             step++
         }
+    }
+
+    /** R10: the waits, and R12's minute, start again. */
+    private fun restart() {
+        step = 0
+        since = null
+        long = false
     }
 
     /** R3, R4, R7: whether a pass goes now. [open]: the app is unlocked (the data key exists). */
@@ -127,8 +145,15 @@ class Recovery {
         /** R6: this long without a failure, and the waits start again at the first. */
         const val CALM_MS = 60_000L
 
+        /** R12: this long failing, and the quiet "Try again" shows whatever the step. */
+        const val SLOW_MS = 60_000L
+
         /** R11: whether a reading that failed for [why] is read again by a pass. */
         fun auto(why: Why): Boolean = why == Why.NO_CONNECTION || why == Why.SERVER_FAILED
+
+        /** R13: whether a reading that got [reply] is read again by a pass: never a refusal (any `code`) or a good answer. */
+        fun retries(reply: Reply): Boolean =
+            (reply !is Reply.Answer || reply.fields["code"] == null) && HrRead.why(reply)?.let(::auto) == true
 
         /** Said under a reading that a pass reads again (R11). */
         const val BY_ITSELF = "It is read again by itself when the connection is back."
@@ -153,12 +178,12 @@ class Recovery {
             else -> PlaceNext.DONE
         }
 
-        /** L9: what is shown after an automatic ask answered [new] while [old] was shown. */
-        fun better(old: PlaceRead?, new: PlaceRead): PlaceRead = when {
+        /** L9: what is shown after an automatic ask answered [new] while [old] was shown; [inexact]: the site's "not exact enough". */
+        fun better(old: PlaceRead?, new: PlaceRead, inexact: (PlaceRead.Fix) -> Boolean): PlaceRead = when {
             old !is PlaceRead.Fix -> new
             new !is PlaceRead.Fix -> old
-            new.accuracyM <= old.accuracyM -> new
-            else -> old
+            inexact(new) && !inexact(old) -> old
+            else -> new
         }
 
         /** What the place line adds while the app looks again by itself (L4 to L7); null when nothing is looked for. */
@@ -183,13 +208,13 @@ class Recovery {
         }
 
         /** A1: said once the server had it. [where] is the page that shows it. */
-        fun arrived(where: String): String = "It had arrived: the server has it, recorded once. See $where."
+        fun arrived(where: String): String = "It arrived and is saved once. See $where."
 
         /** A3: said when the server never got it. */
-        const val NOT_RECEIVED = "The server did not get it, so nothing is recorded yet. Try again sends it now, once."
+        const val NOT_RECEIVED = "It did not arrive, so nothing is saved yet. Try again sends it now, once."
 
         /** A2: said while the app asks by itself. */
-        const val ASKING = "The app asks the server by itself whether it arrived."
+        const val ASKING = "Checking by itself whether it arrived."
     }
 }
 

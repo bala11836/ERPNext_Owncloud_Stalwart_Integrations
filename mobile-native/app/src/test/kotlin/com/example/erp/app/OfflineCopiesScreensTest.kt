@@ -255,7 +255,7 @@ class OfflineCopiesScreensTest {
 
     @Test
     fun inboxAndAnItemPageAlreadyOpened() {
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         tap("Attendance to approve")
         shown("Worker Two")
@@ -274,7 +274,7 @@ class OfflineCopiesScreensTest {
     @Test
     fun aRowFromTheCopyDecidesNothingUntilTheLiveListSaysSo() {
         hrDay = true
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         tap("Check-in to confirm")
         shown("PM Nine")
@@ -297,7 +297,7 @@ class OfflineCopiesScreensTest {
     /** Re-check of 4e26dd2c: a row from the kept list decides nothing, also when its entry and sites are read live. */
     @Test
     fun aRowFromTheCopyAloneBlocksTheDecision() {
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         shown("Attendance to approve")
         offline()
@@ -317,7 +317,7 @@ class OfflineCopiesScreensTest {
     @Test
     fun aListWithoutHrsPartKeepsTheRowFromTheCopyOpenAndBlocked() {
         hrDay = true
-        val inbox = ServerInbox(reader, writer, Tracer())
+        val inbox = ServerInbox(reader, writer, Tracer()) { null }
         show { ServerInboxScreen(inbox, { _, done -> done(true, null) }) }
         tap("Attendance to approve")
         shown("Worker Two")
@@ -328,13 +328,17 @@ class OfflineCopiesScreensTest {
         hrAnswers = false
         connected = true
         val before = hrReads.get()
-        tap("Try again")
-        compose.waitUntil(WAIT_MS) { hrReads.get() > before }
-        Thread.sleep(500)
         compose.waitForIdle()
+        tap("Try again")
+        // Waits for the end state itself (the live list read, without HR's part), not for a count and a pause.
+        // The connection is there: the row's line says what could not be read, never "No connection".
+        shown("Check-ins waiting for HR could not be read. Shown as of")
+        assertTrue(hrReads.get() > before)
         absent("already decided")
         shown("Worker Two")
-        shown(NEEDS_CONNECTION_DECIDE)
+        absent(AS_OF_LINE)
+        shown(HR_NOT_READ_DECIDE)
+        absent(NEEDS_CONNECTION_DECIDE)
         assertTrue(writes.isEmpty())
     }
 
@@ -347,7 +351,8 @@ class OfflineCopiesScreensTest {
         offline()
         shown(AS_OF_LINE)
         waitFor("Pretend Site")
-        shown(NO_CONNECTION_NOW)
+        // b35: without signal the own check-in is kept on this phone and sent later (`check_in_offline_allowed`).
+        shown(NO_CONNECTION_KEPT)
         pastTheHours("Pretend Site", "Your check-in sites could not be loaded.")
     }
 

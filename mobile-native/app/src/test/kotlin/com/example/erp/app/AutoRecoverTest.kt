@@ -32,6 +32,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -41,6 +43,8 @@ internal fun passNow() {
     Recover.clock = { at }
     Recover.arrived()
     Recover.tick(open = true)
+    // The pass was written from the test's thread: hand it to Compose at once, as the app's main thread does.
+    androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
 }
 
 /**
@@ -200,6 +204,21 @@ class AutoRecoverTest {
         val draft = AttendanceDraft().apply { id(request.key); noAnswer(request) }
         compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList()), actions(), onLeave = {}, draft = draft) } }
         waitFor("No answer yet")
+    }
+
+    /** b42 (Opus 7): the watcher registers its network callback once, and takes it away at stop (the activity's onStop). */
+    @Test
+    fun theWatchRegistersOnceAndUnregistersAtStop() {
+        val app = RuntimeEnvironment.getApplication()
+        val manager = shadowOf(app.getSystemService(android.net.ConnectivityManager::class.java))
+        val before = manager.networkCallbacks.size
+        val watch = ConnectionWatch(app) { true }
+        watch.start()
+        watch.start()
+        assertEquals(before + 1, manager.networkCallbacks.size)
+        watch.stop()
+        watch.stop()
+        assertEquals(before, manager.networkCallbacks.size)
     }
 
     @Test

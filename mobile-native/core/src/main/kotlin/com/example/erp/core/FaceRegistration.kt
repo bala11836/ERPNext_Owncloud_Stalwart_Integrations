@@ -73,8 +73,11 @@ sealed interface Enrolled {
     data class TryAgain(val sentence: String) : Enrolled
 }
 
-/** `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`. */
-data class People(val list: List<FacePerson>?, val off: Boolean = false)
+/**
+ * `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`;
+ * [retry]: not read for the connection or a server failure, so read again by itself (b42, Recovery R13), never a refusal.
+ */
+data class People(val list: List<FacePerson>?, val off: Boolean = false, val retry: Boolean = false)
 
 /** A face save that got no final answer: sent again exactly, under its own request ID, only by "Send again" (R4). */
 data class Unanswered(val method: String, val employee: String, val args: Map<String, String?>)

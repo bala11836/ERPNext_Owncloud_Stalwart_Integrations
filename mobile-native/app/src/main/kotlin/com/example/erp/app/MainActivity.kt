@@ -10,6 +10,8 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -71,10 +73,10 @@ class MainActivity : FragmentActivity() {
     private val keptReader by lazy { copies.around(account.reader) }
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }) }
+    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
-    private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) }
+    private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }
 
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
@@ -85,7 +87,22 @@ class MainActivity : FragmentActivity() {
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
-    private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer) }
+    private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
+
+    /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
+    private val outbox by lazy { OutboxStore.of(this) }
+
+    /** I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable). */
+    private fun sendWaiting() {
+        if (!Session.isOpen) return
+        val made = account.signInNumber
+        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer) }
+    }
+
+    /** A network came (also at once when one is there): what waits goes. Past the offline hours too (rule 7: sent, not shown). */
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = sendWaiting()
+    }
     private val tracer by lazy { account.tracer }
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
@@ -159,7 +176,14 @@ class MainActivity : FragmentActivity() {
 
     /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
-    private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) work { account.retry() } }
+    private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
+
+    /** b42: one start of the sign-in at a time: a pass never starts a second one beside the unlock's. */
+    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun starting(block: () -> Unit) {
+        if (started.compareAndSet(false, true)) work { try { block() } finally { started.set(false) } }
+    }
 
     /** The sign-in moved on, on whichever thread: the screen follows. */
     private val onAccount: () -> Unit = {
@@ -180,6 +204,7 @@ class MainActivity : FragmentActivity() {
     override fun onDestroy() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
+        getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         super.onDestroy()
     }
 
@@ -359,6 +384,8 @@ class MainActivity : FragmentActivity() {
 
     private fun readLock(trouble: String? = null) {
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
+        // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
+        if (lockView?.key == KeyState.LOST) desk.lockLost()
     }
 
     private fun touch(ask: (FragmentActivity, (LockResult) -> Unit) -> Unit) {
@@ -371,7 +398,8 @@ class MainActivity : FragmentActivity() {
                 Session.open(result.dataKey)
                 Recover.arrived()
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
-                if (account.opened()) work { account.start() }
+                if (account.opened()) starting { account.start() }
+                sendWaiting()
             }
             readSafeNote()
             readLock((result as? LockResult.Trouble)?.sentence)
@@ -410,10 +438,13 @@ class MainActivity : FragmentActivity() {
         // whoever is signed in or not, locked or open (it needs no key and no signal); at every resume, so the time seen
         // is kept often (B1).
         com.example.erp.face.PhoneFaces.checkAge(this)
-        // Back in front with the app still open: what waits may have changed meanwhile.
+        // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
         Recover.arrived()
+        if (Session.isOpen) sendWaiting()
         PhoneBeat.of(this).run()
+        // RK5: a re-key's cue that ended while the phone slept closes now.
+        desk.checkCue()
         // The daily path: arrive, touch the sensor. After the person closed the question it waits for a tap.
         if (!Session.isOpen && Session.askOnArrival && lockView?.key == KeyState.PRESENT && door !is Door.Update) touch(lock::open)
     }
@@ -426,6 +457,7 @@ class MainActivity : FragmentActivity() {
         line = null
         watch.stop()
         Recover.unlisten(onPass)
+        Recover.mark(onPass, false)
         Session.left()
     }
 
@@ -443,6 +475,7 @@ class MainActivity : FragmentActivity() {
         SettingsInUse.start(account.doorSettings())
         account.onChange = onAccount
         door = account.door
+        getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
         val settings = getSharedPreferences("display", Context.MODE_PRIVATE)
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
@@ -483,7 +516,7 @@ class MainActivity : FragmentActivity() {
                 // One rule decides what is in front of the app's own screens: the door, the sign-in, "update the app".
                 val front = view?.let { SignIn.screen(it.key, it.loss, Session.isOpen, now, account.waiting, standIn) }?.let {
                     // Signed out in a build that can sign up (P82): the sign-up's screens decide (core `signedOut`).
-                    if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words) else it
+                    if (it is Welcome.NeedsSignIn && desk.ready) signedOut(it, desk.hasKey, desk.record, desk.enrolling, desk.form, desk.words, desk.rekeyForm) else it
                 }
                 if (!Session.isOpen) {
                     if (view != null && front != null) Box(Modifier.fillMaxSize().background(Look.Ground).safeDrawingPadding()) { LockScreen(view, front) }
@@ -513,6 +546,8 @@ class MainActivity : FragmentActivity() {
                         sessions = if (now is Door.In) serverSessions else null,
                         // P183: `tablet_allow` is the admin's; the start answer has no flag of its own for it, so the admin fact decides (the server refuses anyone else).
                         sessionsAdmin = (now as? Door.In)?.facts?.manager == true,
+                        // AD0: the admin and a project manager decide sign-ups (R16); the server decides each item.
+                        accessRequests = if (Access.accessRequests((now as? Door.In)?.facts)) serverInbox.signups else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),
@@ -592,14 +627,16 @@ class MainActivity : FragmentActivity() {
                 newKey = desk.newKey,
                 oldKey = view.oldKey,
                 checking = account.user != null && PhoneLock.hasKey(this),
+                faceLocked = desk.faceLocked,
+                photosWaiting = desk.photosWaiting,
             ),
             WelcomeActions(
-                requestAccess = desk::startOver,
+                requestAccess = { desk.startOver() },
                 send = { form -> desk.send(form, keys) },
-                closeForm = { desk.form = false; desk.trouble = null },
+                closeForm = { desk.form = false; desk.rekeyForm = null; desk.trouble = null },
                 takePhoto = { done -> senses.photo.take(selfie = true, done) },
                 checkAgain = { desk.poll(keys) },
-                startAgain = desk::startOver,
+                startAgain = { desk.startOver() },
                 requestAgain = { lock.forgetLoss(); desk.keyLost(); readLock() },
                 makeKey = { touch(lock::make) },
                 makeAppKey = { desk.makeAgain(keys) },
@@ -609,9 +646,23 @@ class MainActivity : FragmentActivity() {
                 signInBrowser = if (TestParts.browserSignIn && account.config.ready) ::signIn else null,
                 tryAgain = { work { account.retry() } },
                 signOut = ::signOut,
+                // P172: from "Your key is gone" the lost key is forgotten first, as for "Ask for a new key".
+                rekey = { reason ->
+                    if (view.loss != null) {
+                        lock.forgetLoss()
+                        desk.keyLost()
+                    }
+                    desk.startOver(Welcome.ReKey(reason))
+                    readLock()
+                },
+                sendRekey = { form -> desk.rekey(form, keys) },
+                faceCheck = desk::faceCheck,
+                sendPhotosAgain = desk::sendFace,
             ),
         )
         senses.Camera()
+        // The re-key's camera while its cue lives (P172); the photos go to the server at once, never to a file.
+        desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }
     }
 
     /** Test builds only: one failed and one complete trace, so the screen can be checked before real calls exist (Phase 1). */

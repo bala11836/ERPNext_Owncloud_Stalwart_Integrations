@@ -210,15 +210,17 @@ internal fun resolveLost(id: String, sending: Boolean, status: ((String) -> Requ
 /**
  * The place kept fresh by itself while [active] (L rows): asked again 3 s after a fix not exact enough or outside the
  * site, for the phone's 20 s, then at the passes; every 3 s while location is switched off; at the passes after no fix.
- * An automatic answer goes to [onFound] (the screen keeps the better one, `Recovery.better`); a read the person asked
- * for ([place] null) starts the 20 s again.
+ * An automatic answer goes to [onFound] as `Recovery.better` keeps it (L9: the newer fix, unless it is not exact enough
+ * for the site and the shown one is); a read the person asked for ([place] null) starts the 20 s again. Answers what
+ * comes next, for the place line (`PlacePart`), on the same clock.
  */
 @Composable
-internal fun KeepFindingPlace(place: PlaceRead?, fence: Fence?, siteLabel: String, reader: PlaceReader, active: Boolean, onFound: (PlaceRead) -> Unit) {
+internal fun keepFindingPlace(place: PlaceRead?, fence: Fence?, siteLabel: String, reader: PlaceReader, active: Boolean, onFound: (PlaceRead) -> Unit): PlaceNext {
     var since by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     var asking by remember { mutableStateOf(false) }
     var answers by remember { mutableIntStateOf(0) }
     val found by rememberUpdatedState(onFound)
+    val shown by rememberUpdatedState(place)
     val alive = remember { booleanArrayOf(true) }
     DisposableEffect(Unit) { onDispose { alive[0] = false } }
     LaunchedEffect(place == null) { if (place == null) since = SystemClock.elapsedRealtime() }
@@ -231,7 +233,8 @@ internal fun KeepFindingPlace(place: PlaceRead?, fence: Fence?, siteLabel: Strin
                 asking = false
                 if (alive[0]) {
                     answers++
-                    found(got)
+                    // L9: the newer fix, unless it is not exact enough for the site and the shown one is.
+                    found(Recovery.better(shown, got) { Attendance.placeLine(fence, siteLabel, it).kind == com.example.erp.core.PlaceKind.INEXACT })
                 }
             }
         }
@@ -243,4 +246,5 @@ internal fun KeepFindingPlace(place: PlaceRead?, fence: Fence?, siteLabel: Strin
         }
     }
     AutoRecover(next == PlaceNext.ON_PASS && !asking, ask)
+    return next
 }

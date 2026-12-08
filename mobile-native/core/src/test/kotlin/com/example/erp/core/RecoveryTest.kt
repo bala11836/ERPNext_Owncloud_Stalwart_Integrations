@@ -141,6 +141,35 @@ class RecoveryTest {
     }
 
     @Test
+    fun r12_slowAlsoAfterAMinuteOfFailingWhateverTheStep() {
+        val rule = started()
+        // A network the phone never marks validated: the timed passes wait, so the step never moves on.
+        rule.network(false, 100)
+        rule.failing(true, 1_000)
+        assertFalse(rule.slow)
+        rule.failing(true, 60_999)
+        assertFalse(rule.slow)
+        rule.failing(true, 61_000)
+        assertTrue("a minute of failing: the quiet Try again", rule.slow)
+        rule.arrived(62_000)
+        assertFalse("an arrival starts again", rule.slow)
+    }
+
+    @Test
+    fun r13_onlyTheConnectionOrAServerFailureIsReadAgain() {
+        assertTrue(Recovery.retries(Reply.NoConnection("timeout")))
+        assertTrue(Recovery.retries(Reply.Answer(500)))
+        assertTrue(Recovery.retries(Reply.Answer(502, message = "Bad gateway")))
+        assertFalse("a refusal with its code", Recovery.retries(Reply.Answer(417, fields = mapOf("code" to "face_part_not_granted"))))
+        assertFalse(Recovery.retries(Reply.Answer(403, fields = mapOf("code" to "not_allowed"))))
+        assertFalse(Recovery.retries(Reply.Answer(403)))
+        assertFalse(Recovery.retries(Reply.Answer(404)))
+        assertFalse(Recovery.retries(Reply.Answer(401)))
+        assertFalse(Recovery.retries(Reply.Answer(503, fields = mapOf("code" to "not_available"))))
+        assertFalse("a good answer", Recovery.retries(Reply.Answer(200, fields = mapOf("ok" to "false"))))
+    }
+
+    @Test
     fun r10_aReturnOrAnArrivalStartsTheWaitsAgain() {
         for (fresh in listOf<(Recovery, Long) -> Unit>({ rule, at -> rule.network(false, at); rule.network(true, at + 1) }, { rule, at -> rule.arrived(at) })) {
             val rule = started()
@@ -219,21 +248,28 @@ class RecoveryTest {
     }
 
     @Test
-    fun l9_anAutomaticAnswerNeverMakesThePlaceWorse() {
+    fun l9_aNewerFixReplacesTheShownOneUnlessItIsNotExactEnoughAndTheShownOneIs() {
+        val inexact = { fix: PlaceRead.Fix -> fix.accuracyM > 50.0 }
+        // Walking up to the site: outside at 6 m, then inside at 10 m is the newer place, so inside.
+        val outside = fix(6.0)
+        val inside = fix(10.0)
+        assertSame(inside, Recovery.better(outside, inside, inexact))
         val rough = fix(80.0)
         val fine = fix(8.0)
-        assertSame(fine, Recovery.better(rough, fine))
-        assertSame(rough, Recovery.better(rough, fix(120.0)))
-        assertSame(rough, Recovery.better(rough, PlaceRead.Missing(NoPlace.NO_FIX)))
+        assertSame(fine, Recovery.better(rough, fine, inexact))
+        assertSame("a rough fix never replaces an exact one", fine, Recovery.better(fine, rough, inexact))
+        val rougher = fix(120.0)
+        assertSame("both rough: the newer", rougher, Recovery.better(rough, rougher, inexact))
+        assertSame(rough, Recovery.better(rough, PlaceRead.Missing(NoPlace.NO_FIX), inexact))
         val off = PlaceRead.Missing(NoPlace.LOCATION_OFF)
-        assertSame(rough, Recovery.better(off, rough))
-        assertSame(off, Recovery.better(null, off))
+        assertSame(rough, Recovery.better(off, rough, inexact))
+        assertSame(off, Recovery.better(null, off, inexact))
     }
 
     @Test
     fun a1_doneMeansItArrived() {
         assertEquals(LostNext.ARRIVED, Recovery.lost(RequestStatus(true, RequestProgress.DONE, 90)))
-        assertEquals("It had arrived: the server has it, recorded once. See My days.", Recovery.arrived("My days"))
+        assertEquals("It arrived and is saved once. See My days.", Recovery.arrived("My days"))
     }
 
     @Test

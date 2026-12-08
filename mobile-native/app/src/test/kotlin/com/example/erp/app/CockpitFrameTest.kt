@@ -121,6 +121,10 @@ class CockpitFrameTest {
 
     private val shift = """[{"name": "DAY", "label": "Day", "start": "07:00", "end": "19:00", "attendance_date": "$today"}]"""
 
+    /** b42 (Opus B1): the start answer reads, `my_attendance` does not. */
+    @Volatile
+    private var attendanceFails = false
+
     private val reader = Transport { method, _, _ ->
         val name = method.substringAfterLast('.')
         calls += name
@@ -132,7 +136,7 @@ class CockpitFrameTest {
                 "check_in_sites" to """[{"name": "S1", "label": "Pretend Site", "shifts": $shift, "shift_now": "DAY"}]""",
                 "sites" to """[{"name": "S1", "label": "Pretend Site", "supervisor": true, "shifts": $shift, "shift_now": "DAY", "assets": []}]""",
             ))
-            "my_attendance" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            "my_attendance" -> if (attendanceFails) Reply.NoConnection("test") else Reply.Answer(200, fields = mapOf("value" to "[]"))
             "my_records" -> Reply.Answer(200, fields = mapOf("value" to (1..rejected).joinToString(",", "[", "]") {
                 """{"name": "R$it", "employee": "W$it", "employee_name": "fake-staff$it", "site": "S1", "shift": "DAY", "attendance_date": "${today.minusDays(2)}", "state": "Rejected"}"""
             }))
@@ -177,9 +181,9 @@ class CockpitFrameTest {
     private fun show(screens: Set<Screen>? = null, settings: AppSettings = AppSettings.DEFAULTS, signInScope: com.example.erp.core.KeyScope? = AppKey.scope()) {
         forgetServerTasks()
         val attendance = ServerAttendance(reader, none, Tracer())
-        val inbox = ServerInbox(reader, none, Tracer())
+        val inbox = ServerInbox(reader, none, Tracer()) { null }
         val tasks = ServerTasks(reader, none, Tracer())
-        val otherInbox = ServerInbox(otherReader, none, Tracer())
+        val otherInbox = ServerInbox(otherReader, none, Tracer()) { null }
         val otherTasks = ServerTasks(otherReader, none, Tracer())
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
@@ -688,6 +692,20 @@ class CockpitFrameTest {
         waitFor("1 urgent")
         shown(unbrokenDate(today.plusDays(1)))
         assertEquals(before, calls.size)
+    }
+
+    /** b42 (Opus B1): the start answer read but `my_attendance` not: Cockpit names it, and a pass reads it again. */
+    @Test
+    fun attendanceNotReadAfterAGoodStartIsReadAgainByAPass() {
+        attendanceFails = true
+        cockpit()
+        waitFor("could not be checked")
+        attendanceFails = false
+        calls.clear()
+        passNow()
+        compose.waitForIdle()
+        compose.waitUntil(WAIT_MS) { "my_attendance" in calls }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("could not be checked", substring = true).fetchSemanticsNodes().isEmpty() }
     }
 
     /** The count beside "Tasks Today" says what it counts to a screen reader. */

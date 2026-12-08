@@ -55,8 +55,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     numbers, Inbox, Tasks, HR, attendance and team, away-day incidents, number checks, other sign-ins, sign-up
     checks, faces of the team), asks `request_status` for a check-in or mark whose answer was lost (settled once it
     arrived, never sent twice), and looks for the place again (a rough fix or outside the site: every 3 s for 20 s;
-    location off: every 3 s; no fix: at the pass). "Try again" shows only after the fast tries, as a quiet text
-    button; refusals keep their card. Nothing that decides, approves, pays, signs or sends a write is automatic.
+    location off: every 3 s; no fix: at the pass). The waits are shared by all screens: one pass serves every screen,
+    and while any screen still fails, all wait the same steps. "Try again" shows only after the fast tries, or after a
+    minute of failing (a network the phone never marks validated), as a quiet text button; refusals (any refusal code,
+    signed out, not allowed, not there, a damaged answer) are never read again by themselves and keep their card. Nothing that decides, approves, pays, signs or sends a write is automatic.
 
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
   font size (all sizes in sp, none below 15; the design's type of 6 December 2026 on every screen: page titles 24,
@@ -77,7 +79,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   always one line (it shrinks to 15 before it is cut), so the five places and a number fit a small phone at double font
   size (tested). A stated exception to "every text follows the phone's font size": the bar's labels and badge follow
   the phone's font size up to 1.15 only; the owner, 5 December 2026. More is in three groups: Work (HR, real while signed in; Mail, test builds only; More shows the unread mail in words),
-  This phone and the app, and Test builds only. Since the delta of 5 December each group is one card of rows (60 dp or
+  This phone and the app, and Test builds only, and a fourth, Admin, for the admin and a project manager (AD0, below). Since the delta of 5 December each group is one card of rows (60 dp or
   more, an inset hairline between them, a 44 dp tile with the row's own icon, the title, our own line of what it is for, a chevron), with
   its heading in words, not capitals; rows grow and the page scrolls at a large font size. The design's "Handover" group
   is not shown: its one row, Delegation, is a stand-in and stays under Test builds only until the server keeps
@@ -106,7 +108,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   one short "no" buzz when it first shows: the screen's own touch feedback, so **no VIBRATE permission**; nothing
   when the phone is on silent without vibration or touch vibration is off (Android 9-10: a long-press buzz instead).
 - **The Welcome screens** (`core` `Welcome`, `Signup`, `app` `WelcomeScreen.kt`, `SignUp.kt`): the app's first screen is
-  decided by a rule, never by the person (`signedOut`, path table W1-W6): an invitation in memory makes the key, an
+  decided by a rule, never by the person (`signedOut`, path table W1-W9): an invitation in memory makes the key, an
   enrolled key signs in, otherwise the request's own screens. **Sign-up (P82, sir's API.md 06100d2):** "Request
   access" (work mail, mobile, first name and optional surname as on the ID, in English letters only: A to Z first,
   then A to Z, spaces and . ' -, up to 60, with the hint "As on your identity document, in English letters." under
@@ -121,7 +123,37 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `SignupCheck`, `app` `SignupChecks.kt`): a `Phone Sign-up Request` in the Inbox opens its own page (`detail`: the
   person's details and photo), with exactly the server's decisions: confirm the identity (the 6-digit code typed from
   the person's phone, the document's type, the phone's fingerprints and faces checked), approve, refuse with a reason,
-  each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID).
+  each signed with the fingerprint and sent once per request ID (`busy` 409: Try again, the same ID). **Access
+  requests (AD0 to AD3, the designer's spec of 6 December 2026):** for the admin and a project manager (core
+  `Access.accessRequests`, R16; not the HR Head as such, whose few sign-ups wait in Inbox) More has a fourth group,
+  "Admin", with one row, Access requests, and its count in words from `pending` ("3 waiting"); the admin also sees one
+  recessed note of what is done on a computer. The list (`AccessRequestsScreen.kt`, `pending` read strictly: one
+  damaged item makes it unreadable) is in the design's sections (To approve; Approved, not on their phone yet;
+  Waiting for the identity check; Re-keys), each only when it has a request, each request with its kind, its state in
+  mark and words and "Runs out ..." or "Has run out"; from 840 dp the list is at the left (40%) and the request at the
+  right (60%). The request's page shows the header, who asked, the checks done (who checked the identity, by role, never
+  their user ID; when; the document; "You confirmed this person's identity, so another admin approves." when the
+  reader did; a Replacement; the number verified or not, round 8 `number_verified`; a re-key's reason, face check and
+  confirmer) and the history; a refusal goes through its own sheet with the reason counted as the server counts it
+  (0 / 280). The photo is kept only for the one who checks the identity: never for the admin, even when an answer
+  carries one. No screenshot of these pages in any build. Confirming a re-key (`confirm_rekey`) is not built yet: the
+  page says so.
+  **Re-key by face (P172, round 8, b37 phase 1; path table RK1-RK24 in `Signup.kt`):** a person who had a key ("I had
+  the app before" on Request access; "Prove it's you with your face" on "Your key is gone" when an enrolled key was
+  lost; "Give up this key" on the sign-in) fills mail, mobile and why (`fingerprint_added`, `new_phone`, `lost_key`;
+  preset from what the phone knows), confirms the SOP text with the fingerprint and sends `rekey_request` (no token,
+  once per request ID). The record has no check code (kept as "-"; a code with the face states, or none with the
+  identity states, is unreadable). "Take the face check" asks `rekey_cue` (only `turn_left` / `turn_right`, the
+  person's own side, mapped in one function `Signup.rekeyCue`) and opens `FaceCamera`'s pair mode (default off; the
+  check-in's camera is unchanged) in a secure dialog: the straight photo by tap while one face looks straight on,
+  the turned one by itself once per `CueJudge` pass and only if the photo itself is turned past the goal to the side
+  asked; both go at once to `rekey_face`, unmirrored. Cue and photos are in memory only, dropped at the answer, at
+  the cue's end (at most 120 s, checked again on every resume), when the phone erases its lock key and with every
+  wipe (a late answer after a wipe changes nothing); a lost answer sends the same photos
+  with the same request ID while the cue lives. Every refusal code has its sentence; "too many today" hides the face
+  check until the phone's next date; after two non-matches (by the code `face_not_matched`) "Ask HR to register your face again in person." is added;
+  while a `status` runs, the face buttons say "Still checking. Please wait a moment and try again."
+  Then `status` every 20 s until the project manager confirms, and the invitation runs the sign-up's own key path.
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
   match. A key is made inside the phone's secure chip (StrongBox where the phone has one) that can be used only
@@ -151,7 +183,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the key the server's API.md names (P157), the same value as the tracking number; a repeat answers the first
   answer (`repeated: true`, said as "done only once"), and `request_id_mismatch`, `request_id_needed`,
   `request_id_used` and `attempt_id_needed` have plain sentences (`core` `Requests`, which also reads
-  `request_status` and asks `face_capture_states` for the outbox and the offline face work, not built yet). It reads ERPNext's answers: the record's
+  `request_status`, asked by the outbox before every resend, and `face_capture_states` for the offline face work, not built yet). It reads ERPNext's answers: the record's
   fields, the server's own refusal sentence, 401 as signed out, 403 as not allowed; a page where an answer should
   be (a hotspot's or a sign-in page) is never taken for "saved". Numbers are written out in full (never "1.25E7"),
   so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
@@ -214,10 +246,29 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (CI-7) also `mock_location`, `gps_captured_at` and `clock_offset_s` as sent; an absent one is left out). The selfie
   stays in memory only. A lost
   answer is tried again exactly, with no new step or fingerprint. Each new refusal code has its sentence. A check-out is
-  unchanged (no photo, no signature). **Not yet:** a check-in without signal (the app keeps nothing to send later;
-  `offlineCheckInFields` and the app's own step are ready, the `X-Unformat-Pending-Check-In` header waits for the
-  outbox), and `check_in_cue_seconds` / `check_in_offline_allowed` are not read (the server's `expires_in_s` and
-  refusals decide; it is not shown as a countdown). Cleanup row 2.76. Only a phone shows the camera's step and the
+  unchanged (no photo, no signature). **Not yet:** `check_in_cue_seconds` is not read (the server's `expires_in_s` and
+  refusals decide; it is not shown as a countdown). Cleanup row 2.76.
+
+- **The outbox** (b35, MD 6 Dec: "when signal returns, send anything the app could send safely"; `core` `Outbox`, path
+  table I1-I8 and OB1-OB7; `OutboxStore`): every save is classed QUEUE, NEVER or ASK (rows C1-C55; decisions, sign-up,
+  registration and money never: "Needs a connection."). A QUEUE save without signal, or whose answer was lost, is kept
+  sealed in the safe with its request ID and exactly what it sends: the own check-in and check-out, and as late saves
+  (OUT-1, owner 6 Dec; contract cc5065183fe5) a new task and a step on one's own task, with `made_at` (the phone's clock
+  with its zone) and `clock_offset_s`, within `late_save_max_days` (B68, 7 by default); `confirm`, `reopen` and every
+  decision stay online only, and `too_old_to_save`, `time_invalid`, `time_future`, `clock_invalid` and `online_only`
+  have their sentences. It is sent by itself when the network returns, at start and at unlock, oldest first per
+  document, `request_status` first for anything that may have left already (`in_progress` waits), never past the
+  server's limit (an offline check-in: one day after its capture (OF-1); a late save: `late_save_max_days`; each shown
+  as "Send by ..."; the person is told what to do). The own check-in without signal
+  (round 8; owner's switch `check_in_offline_allowed`, B67) takes the app's own random step (passed or failed, no
+  `cue_id`), the selfie and the key's signature after one fingerprint, with `offline`, `device_captured_at` and
+  `clock_offset_s` from the last start answer; while it waits every call carries `X-Unformat-Pending-Check-In`. The
+  person sees "Saved on this phone, N waiting to send." over the app, "Waiting to send: ..." on the screen, and each
+  answer once with OK. Only the signed-in person's items are shown or sent; the sign-out question lists them before
+  they are erased; a key erase, another person and `no_access` erase them too. **Not yet:** team face marking without
+  signal (the next piece), sending while the app is closed, an offline check-out without the offline copies (b34),
+  the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
+  manager's done on someone else's task) until the owner decides. Cleanup row 2.78; classes in the private plan `native-app-outbox-classes-2026-12-06.md`. Only a phone shows the camera's step and the
   fingerprint question.
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
@@ -674,9 +725,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   through the same checks and token exchange as before. `APP_KEY_SIGNIN_REFUSED` offers the sign-up again. "Ask for a
   new key" is offered only when the phone's key can never sign in again (its count or record is lost), or the sign-in
   service says the account has no key or asks for other keys than this phone's (the key is kept until the person
-  says yes), never after no connection, a suspension or an ended session, and it asks once first: until re-key
-  exists, an administrator must remove an old key the account still has before a new one can be made ("your key is
-  gone" says so only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
+  says yes), never after no connection, a suspension or an ended session, and it asks once first; giving it up leads to
+  the re-key ("your key is gone" offers the re-key only when an enrolled key went with the lock's key). Besides a sign-in the key signs only a payload under one of two fixed first lines (PK35). Test
   builds keep "Sign in in the browser" beside it (`TestParts.browserSignIn`; cleanup list). **Open:** the ERP's
   token for the app's own sign-in (see the handbook, P82 point Q1).
 
@@ -805,7 +855,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (816), Android lint with warnings as errors, the app's screen, connection and sign-in tests (980, one of them skipped) and a
+runs the rules module's unit tests (868), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1086, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

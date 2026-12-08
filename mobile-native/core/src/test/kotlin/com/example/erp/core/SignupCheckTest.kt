@@ -131,5 +131,105 @@ class SignupCheckTest {
         assertTrue(SignupChecks.problem(SignupDecision.REFUSE, "", null, false, "a".repeat(281))!!.contains("280"))
         assertNull(SignupChecks.problem(SignupDecision.REFUSE, "", null, false, "Not our employee"))
         assertNull(SignupChecks.problem(SignupDecision.APPROVE, "", null, false, ""))
+        // Counted as the server counts (signup_rules.reason): runs of spaces are one, the ends do not count.
+        assertEquals(0, SignupChecks.reasonLength(" \n\t "))
+        assertEquals(16, SignupChecks.reasonLength("  Not   our\nemployee "))
+        assertNull(SignupChecks.problem(SignupDecision.REFUSE, "", null, false, "a".repeat(140) + "    " + "b".repeat(139)))
+    }
+
+    private val admin = row("state" to "Identity confirmed", "kind" to "First phone", "actions" to listOf("approve", "refuse"), "identity_by" to "pm@example.com",
+        "identity_at" to "2026-12-06 11:20:00", "id_document" to "Driving licence", "number_verified" to true)
+    private val now = java.time.LocalDateTime.of(2026, 12, 6, 12, 0)
+
+    @Test
+    fun sc14_thePendingListIsReadStrictly() {
+        val list = SignupChecks.pending(listOf(row(), admin))!!
+        assertEquals(listOf("PSR-0001", "PSR-0001"), list.map { it.name })
+        assertEquals(true, list[1].numberVerified)
+        assertNull("not sent: nothing is claimed", list[0].numberVerified)
+        assertEquals(false, SignupChecks.item(row("number_verified" to "false"))!!.numberVerified)
+        assertEquals(java.time.LocalDateTime.of(2026, 12, 6, 11, 20), list[1].identityAt)
+        assertNull("one damaged item: the whole list is unreadable", SignupChecks.pending(listOf(row(), row("name" to null))))
+        for (bad in listOf("number_verified" to "yes", "number_verified" to 1, "link_handed" to "no", "expires_at" to "tomorrow", "identity_at" to "6 Dec")) {
+            assertNull(bad.toString(), SignupChecks.item(row(bad)))
+        }
+        assertNull("not a list", SignupChecks.pending(mapOf("items" to emptyList<Any>())))
+        assertEquals(emptyList<SignupItem>(), SignupChecks.pending(emptyList<Any>()))
+    }
+
+    @Test
+    fun sc15_theSectionsAreInTheDesignsOrderAndOnlyWhenNotEmpty() {
+        val items = listOf(
+            row("name" to "W", "state" to "Pending identity"), admin + ("name" to "A"), row("name" to "R", "kind" to "Re-key", "state" to "Face matched", "actions" to listOf("refuse")),
+            row("name" to "P", "state" to "Approved", "actions" to listOf("approve", "refuse")), row("name" to "N", "state" to "Something new", "actions" to listOf("refuse")),
+        ).map { SignupChecks.item(it)!! }
+        assertEquals(
+            listOf(RequestSection.TO_APPROVE to listOf("A"), RequestSection.APPROVED to listOf("P"), RequestSection.WAITING to listOf("W"), RequestSection.REKEYS to listOf("R"), RequestSection.OTHER to listOf("N")),
+            SignupChecks.sections(items).map { (section, rows) -> section to rows.map { it.name } },
+        )
+        assertEquals(listOf(RequestSection.WAITING), SignupChecks.sections(items.take(1)).map { it.first })
+        assertEquals(emptyList<Any>(), SignupChecks.sections(emptyList()))
+    }
+
+    @Test
+    fun sc16_aRowSaysItsStateAndTimeInWords() {
+        val waiting = SignupChecks.item(admin)!!
+        assertEquals(Tone.GOOD to "Identity checked, waiting for you", SignupChecks.status(waiting))
+        assertEquals(Tone.CARE to "Another admin approves", SignupChecks.status(waiting.copy(actions = setOf("refuse"))))
+        assertEquals(Tone.WAITING to "Waiting", SignupChecks.status(item))
+        assertEquals(Tone.CARE to "Re-key check", SignupChecks.status(item.copy(kind = "Re-key")))
+        assertEquals(false to "Runs out 5 Dec, 10:00", SignupChecks.timeLeft(item, java.time.LocalDateTime.of(2026, 12, 4, 9, 0)))
+        assertEquals(true to "Has run out", SignupChecks.timeLeft(item, java.time.LocalDateTime.of(2026, 12, 5, 10, 0)))
+        assertNull(SignupChecks.timeLeft(item.copy(expiresAt = null), now))
+        assertEquals(listOf("None", "1 waiting", "3 waiting"), listOf(0, 1, 3).map(SignupChecks::waitingWords))
+    }
+
+    @Test
+    fun sc17_theChecksBeforeTheDecision() {
+        val one = SignupChecks.item(admin)!!
+        val words = SignupChecks.checklist(one, "admin@example.com", now).map { it.words }
+        assertEquals(
+            listOf("Identity checked by the project manager (today, 11:20). Document seen: Driving licence.", "Their number is verified.", "Mail and mobile matched one person on record."),
+            words,
+        )
+        // Never the checker's user ID (a mail address).
+        assertFalse(words.any { "@" in it })
+        val mine = SignupChecks.checklist(one, "pm@example.com", now)
+        assertTrue(mine.single { it.warning }.words.contains("another admin approves"))
+        assertTrue("not known who reads: nothing is claimed", SignupChecks.checklist(one, null, now).none { it.warning })
+        assertEquals("Their number is not verified yet.", SignupChecks.checklist(one.copy(numberVerified = false), null, now).single { it.tone == Tone.CARE }.words)
+        assertTrue("not sent: no line", SignupChecks.checklist(one.copy(numberVerified = null), null, now).none { "number" in it.words })
+        assertTrue(SignupChecks.checklist(one.copy(kind = "Replacement"), null, now).any { it.words.startsWith("Kind: Replacement.") })
+        assertEquals("the HR Head checks a person with no project manager", true, SignupChecks.checklist(one.copy(checkerRole = "hr_head"), null, now).first().words.contains("by the HR Head"))
+        val rekey = SignupChecks.item(row("kind" to "Re-key", "state" to "Face matched", "rekey_reason" to "new_phone", "face_passed_at" to "2026-12-06 09:00:00",
+            "rekey_confirmer_role" to "project_manager", "rekey_confirmed_at" to "2026-12-06 10:00:00", "employee" to "EMP-1"))!!
+        assertEquals(listOf("Reason: A new phone.", "Face check passed (today, 09:00).", "Confirmed by the project manager (today, 10:00)."), SignupChecks.checklist(rekey, "x", now).map { it.words })
+        assertEquals(listOf("Requested at" to "2 Dec, 10:00", "Identity checked at" to "Today, 11:20"), SignupChecks.history(one, now))
+        assertEquals("Yes", SignupChecks.history(one.copy(state = "Approved", linkHanded = true), now).toMap()["Link handed"])
+    }
+
+    @Test
+    fun sc18_thePhotoIsNeverKeptForTheAdmin() {
+        assertEquals("data:image/jpeg;base64,AAAA", item.photo)
+        assertNull("the admin's answer carries one: dropped", SignupChecks.item(admin + ("photo" to "data:image/jpeg;base64,AAAA"))!!.photo)
+        assertNull(SignupChecks.item(row("actions" to listOf("refuse")))!!.photo)
+    }
+
+    @Test
+    fun sc19_aRequestFromTheListHasItsHeadingAndTheListsNumberCheck() {
+        val one = SignupChecks.item(admin)!!
+        assertEquals("Phone sign-up to check", SignupChecks.heading(item))
+        assertEquals("Phone sign-up to approve", SignupChecks.heading(one))
+        assertEquals("checked, but not this reader's to approve", "Phone sign-up waiting for the admin", SignupChecks.heading(one.copy(actions = setOf("refuse"))))
+        assertEquals("Phone sign-up approved", SignupChecks.heading(one.copy(state = "Approved")))
+        assertEquals("Phone sign-up waiting for the identity check", SignupChecks.heading(item.copy(actions = setOf("refuse"))))
+        assertEquals("Re-key request", SignupChecks.heading(one.copy(kind = "Re-key")))
+        assertEquals("Phone sign-up waiting", SignupChecks.heading(one.copy(state = "Something new")))
+        // number_verified: the detail's own when sent, otherwise the list's for the same request, otherwise none.
+        val bare = one.copy(numberVerified = null)
+        assertEquals(true, SignupChecks.withList(bare, one).numberVerified)
+        assertEquals(false, SignupChecks.withList(one.copy(numberVerified = false), one).numberVerified)
+        assertNull("another request's says nothing", SignupChecks.withList(bare, one.copy(name = "PSR-0002")).numberVerified)
+        assertNull("from the Inbox: no list item", SignupChecks.withList(bare, null).numberVerified)
     }
 }

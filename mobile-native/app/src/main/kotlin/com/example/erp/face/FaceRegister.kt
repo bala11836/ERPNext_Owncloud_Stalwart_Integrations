@@ -231,7 +231,7 @@ fun FaceRegister(
                     Rules.reregisterHint(p.employee, failures, now)?.let { hint ->
                         val open = Rules.reregistrationOpen(Rules.recentFailures(p.employee, failures, now))
                         OutlinedButton(onClick = { start(p.employee) }, enabled = open && ready) { Text("Re-register", fontSize = 15.sp) }
-                        Text(hint, fontSize = 14.sp, color = if (open) GREEN else Color.DarkGray)
+                        Text(hint, fontSize = 15.sp, color = if (open) GREEN else Color.DarkGray)
                     }
                     // Nobody removes a face by hand (P159): it goes when the worker leaves.
                 }
@@ -276,6 +276,9 @@ internal fun ServerFaceRegister(
 ) {
     var agreement by remember { mutableStateOf<Agreement?>(null) }
     var agreementFailed by remember { mutableStateOf(false) }
+    // b42: the failure was the connection's or the server's (read again by itself), never a refusal.
+    var agreementRetry by remember { mutableStateOf(false) }
+    var peopleRetry by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf<List<FacePerson>?>(null) }
     var peopleFailed by remember { mutableStateOf(false) }
     var faceOff by remember { mutableStateOf(false) }
@@ -286,13 +289,14 @@ internal fun ServerFaceRegister(
     var reason by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val said = remember { mutableStateMapOf<String, String>() }
-    fun loadAgreement() { agreementFailed = false; registrar.agreement { agreement = it; agreementFailed = it == null } }
+    fun loadAgreement() { agreementFailed = false; registrar.agreement { got, retry -> agreement = got; agreementFailed = got == null; agreementRetry = retry } }
     fun loadPeople() {
         peopleFailed = false
         registrar.people { answer ->
             people = answer.list?.filter { p -> FaceRegistration.blocked(me, p.employee, false, true) != FaceRegistration.OWN_FACE }
             faceOff = answer.off
             peopleFailed = answer.list == null && !answer.off
+            peopleRetry = answer.retry
         }
     }
     LaunchedEffect(registrar) { loadAgreement(); loadPeople() }
@@ -346,12 +350,14 @@ internal fun ServerFaceRegister(
         if (broken != null) Text(if (com.example.erp.app.BuildConfig.DEBUG) "⚠ $broken" else "Sign out and sign in again; this deletes the face data on this phone.", fontSize = 16.sp, color = RED)
         else if (status != null) Text(status, fontSize = 16.sp, color = RED)
         if (!online) Text(FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
-        // b42: the agreement and the workers are read again by itself; "Try again" once the automatic tries slowed down.
-        com.example.erp.app.AutoRecover(agreementFailed) { loadAgreement() }
-        com.example.erp.app.AutoRecover(peopleFailed) { loadPeople() }
+        // b42: the agreement and the workers are read again by itself after no connection or a server failure, with
+        // "Try again" once the automatic tries slowed down; a refusal keeps its "Try again" and is never read again by
+        // itself (each read of a withdrawn face part withdraws it again).
+        com.example.erp.app.AutoRecover(agreementFailed && agreementRetry) { loadAgreement() }
+        com.example.erp.app.AutoRecover(peopleFailed && peopleRetry) { loadPeople() }
         if (agreementFailed) {
             Text(FaceRegistration.NO_AGREEMENT, fontSize = 16.sp, color = RED)
-            if (com.example.erp.app.Recover.slow) OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
+            if (!agreementRetry || com.example.erp.app.Recover.slow) OutlinedButton(onClick = { loadAgreement() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
         }
         val list = people
         when {
@@ -359,7 +365,7 @@ internal fun ServerFaceRegister(
             faceOff -> Text(FaceRegistration.FACE_OFF, fontSize = 16.sp, color = RED)
             peopleFailed -> {
                 Text("The workers could not be loaded. " + FaceRegistration.NEEDS_SERVER, fontSize = 16.sp, color = RED)
-                if (com.example.erp.app.Recover.slow) OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
+                if (!peopleRetry || com.example.erp.app.Recover.slow) OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
 
             }
             list == null -> Text("Reading the workers from the server.", fontSize = 16.sp, color = Color.Black)

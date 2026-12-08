@@ -262,7 +262,7 @@ class ServerInboxTest {
 
     private fun show(signedIn: Boolean = true, hr: Boolean = false, presence: Boolean = false, number: Boolean = false) {
         InboxIds.clear()
-        val server = ServerInbox(reader, writer, Tracer())
+        val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(Palettes.LIGHT) {

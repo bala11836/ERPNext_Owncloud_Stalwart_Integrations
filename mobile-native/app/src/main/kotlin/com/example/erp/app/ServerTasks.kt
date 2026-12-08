@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.NewTask
 import com.example.erp.core.Opened
+import com.example.erp.core.Outbox
+import com.example.erp.core.Pending
 import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
@@ -28,6 +30,7 @@ import com.example.erp.core.Saver
 import com.example.erp.core.TaskAction
 import com.example.erp.core.TaskBook
 import com.example.erp.core.TaskInput
+import com.example.erp.core.TaskLists
 import com.example.erp.core.TaskPerson
 import com.example.erp.core.TaskResult
 import com.example.erp.core.Tasks
@@ -35,6 +38,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -48,7 +52,16 @@ import kotlinx.coroutines.withContext
  * with its trace and one request ID. Every function blocks: call it off the main thread. The screen's reads are kept for
  * reading offline (b34, core OfflineCopies); nothing else is kept beyond the screen that shows it.
  */
-class ServerTasks(private val reader: Transport, writer: Transport, tracer: Tracer) {
+class ServerTasks(
+    private val reader: Transport,
+    writer: Transport,
+    tracer: Tracer,
+    /** L1 (core `Outbox`): a write without an answer is kept here as a late save and sent by itself; null: never kept. */
+    private val outbox: OutboxStore? = null,
+    /** `late_save_max_days` (B68). */
+    private val lateDays: () -> Int = { AppSettings.DEFAULTS.lateSaveMaxDays },
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     // A refusal by the rules comes as HTTP 200 `ok: false`: read as a refusal before anything counts as saved (R78).
     private val codes = RefusalCodes(Tasks.okFirst(writer))
     private val saver = Saver(tracer, codes)
@@ -64,7 +77,7 @@ class ServerTasks(private val reader: Transport, writer: Transport, tracer: Trac
      * `mine`, then `board` for supervisors and above, then `people`: the book, or null with why it cannot be read
      * (R85, `Tasks.unread`).
      */
-    fun book(): Pair<TaskBook?, String> {
+    fun book(): Triple<TaskBook?, String, Boolean> {
         val replies = mutableListOf<Pair<Reply, Map<String, Any?>>>()
         fun take(method: String) = read(method).also { replies += it }.second
         val mine = take(Tasks.MINE)
@@ -72,7 +85,10 @@ class ServerTasks(private val reader: Transport, writer: Transport, tracer: Trac
         // ponytail: `board` has no limit or paging argument (#218 ead47fb); a board over HttpTransport's 1 MB answer cap is
         // unreadable (cleanup row). Use one when sir adds it.
         val book = if (leads == null) null else Tasks.book(mine, if (leads) take(Tasks.BOARD) else null, take(Tasks.PEOPLE))
-        return book to if (book == null) Tasks.unread(replies) else ""
+        if (book != null) return Triple(book, "", false)
+        // b42 (R13): the third says whether a pass reads it again: no connection or a server failure, never a refusal.
+        val bad = replies.firstOrNull { (reply, fields) -> reply !is Reply.Answer || reply.status !in 200..299 || fields["ok"] != "true" }?.first
+        return Triple(null, Tasks.unread(replies), bad != null && Recovery.retries(bad))
     }
 
     /**
@@ -89,19 +105,55 @@ class ServerTasks(private val reader: Transport, writer: Transport, tracer: Trac
      * `act`: one request ID per request (the same task, version, action and input), kept while the answer is missing,
      * so Try again is the same request and the server does it once (R80, R81).
      */
-    fun act(name: String, revision: Int, action: TaskAction, input: TaskInput, names: Map<String, String>): TaskResult {
+    fun act(name: String, revision: Int, action: TaskAction, input: TaskInput, names: Map<String, String>, own: Boolean = true, title: String? = null): TaskResult {
         val key = Tasks.actKey(name, revision, action, input)
+        // Kept already: the outbox sends it, never a second content under its ID (I3).
+        if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
         val id = TaskIds.of(key)
-        val result = saver.save(id, action.label, Tasks.ACT, Tasks.actArgs(name, revision, action, input, id))
+        val args = Tasks.actArgs(name, revision, action, input, id)
+        val result = saver.save(id, action.label, Tasks.ACT, args)
         val nested = ServerAttendance.nested(result.fields["task"])
-        return Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }.also { if (!keeps(it)) TaskIds.forget(key) }
+        val answer = Tasks.written(result, codes.take(id), nested) { Tasks.saved(action, it, names + it?.names.orEmpty()) }
+        val late = if (Outbox.keeps(Tasks.ACT, action.wire, own)) later(answer, Tasks.ACT, id, args, "${action.label}: ${title ?: name}", Outbox.taskDoc(name), key, own) else answer
+        return late.also { if (!keeps(it)) TaskIds.forget(key) }
     }
 
     /** `add`: the task's own request ID, the same for every try of it (the draft keeps it). */
     fun add(task: NewTask, names: Map<String, String>): TaskResult {
-        val result = saver.save(task.requestId, "Add a task", Tasks.ADD, Tasks.addArgs(task))
-        return Tasks.written(result, codes.take(task.requestId), null) { Tasks.added(task, names) }
+        val key = "add|${task.requestId}"
+        if (outbox?.idOf(key) != null) return TaskResult.Lost(Outbox.KEPT, kept = true)
+        val args = Tasks.addArgs(task)
+        val result = saver.save(task.requestId, "Add a task", Tasks.ADD, args)
+        val answer = Tasks.written(result, codes.take(task.requestId), null) { Tasks.added(task, names) }
+        return later(answer, Tasks.ADD, task.requestId, args, "New task: ${task.title}", Outbox.taskDoc("new|${task.requestId}"), key)
     }
+
+    /**
+     * L1: no answer (no signal, or lost on the way): kept in the outbox as a late save, with when it was made and the
+     * last start answer's clock offset, so it is sent by itself and the server counts it at the time it was made.
+     * Asked `request_status` first (`tried`): it may have arrived. Without an outbox, a server time or a sign-in: the
+     * answer as it was (Try again).
+     */
+    private fun later(answer: TaskResult, method: String, id: String, args: Map<String, String?>, what: String, doc: String, key: String, own: Boolean = true): TaskResult {
+        if (!keeps(answer)) return answer
+        val box = outbox ?: return answer
+        // Damaged and left as it is (never written over): said in its own words, not as a lost answer.
+        if (box.unreadable) return TaskResult.Lost(Outbox.UNREADABLE)
+        val offset = box.clockOffsetS ?: return answer
+        val me = box.user() ?: return answer
+        val made = clock()
+        // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and
+        // `clock_offset_s` under the same ID, sent only after `request_status` said it never arrived (`tried`).
+        val late = args + Outbox.lateFields(made, ZoneId.systemDefault(), offset)
+        val item = Pending(id, method, late, what, doc, key, me, made, lateDays() * Outbox.ONE_DAY_MS, tried = true, own = own, offsetS = offset)
+        return if (box.keep(item)) TaskResult.Lost(Outbox.KEPT, kept = true) else answer
+    }
+
+    /** I6: the task writes waiting on this phone. */
+    fun waiting(): List<Pending> = outbox?.waiting.orEmpty().filter { it.method == Tasks.ADD || it.method == Tasks.ACT }
+
+    /** The server's clock minus the phone's at the last start answer: "Send by" is said on the corrected time (I8). */
+    fun clockOffsetS(): Long? = outbox?.clockOffsetS
 
     private fun keeps(result: TaskResult) = result is TaskResult.Lost || result == TaskResult.NoConnection
 }
@@ -155,11 +207,14 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // b34: the book (or a task's page) came from the copy kept on the phone: its time; read-only, the actions need a connection.
     var asOf by remember { mutableStateOf<Long?>(null) }
     var reading by remember { mutableStateOf(false) }
+    // b42: the last reading failed for the connection or the server (read again by itself), not for a refusal.
+    var retry by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         reading = true
         val kept = OfflineReads.read({ it.first != null }) { server.book() }
         reading = false
         val (read, failed) = kept.value
+        retry = kept.value.third
         why = failed
         if (read != null) {
             book = read
@@ -190,10 +245,16 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         shown == null -> CockpitType {
             Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Tasks", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                // b42: read again by itself (a reading only), with the quiet "Try again" once the tries slowed down.
-                AutoRecover(true) { loaded = false; version++ }
-                Notice(StatusKind.NONE, "$why ${Recovery.BY_ITSELF}")
-                QuietRetry { loaded = false; version++ }
+                // b42: no connection or a server failure is read again by itself, with the quiet "Try again" once the
+                // tries slowed down; a refusal or a damaged answer keeps its own sentence and its "Try again".
+                if (retry) {
+                    AutoRecover(true) { loaded = false; version++ }
+                    Notice(StatusKind.NONE, "$why ${Recovery.BY_ITSELF}")
+                    QuietRetry { loaded = false; version++ }
+                } else {
+                    Notice(StatusKind.NONE, why)
+                    MainButton("Try again", { loaded = false; version++ })
+                }
 
             }
         }
@@ -202,8 +263,9 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
             val actions = TasksActions(
                 sign = sign,
                 act = { name, revision, action, input, done ->
+                    val task = shown.lists.all().firstOrNull { it.name == name }
                     scope.launch {
-                        val answer = withContext(Dispatchers.IO) { server.act(name, revision, action, input, names) }
+                        val answer = withContext(Dispatchers.IO) { server.act(name, revision, action, input, names, own = ownTask(shown.lists, name, user), title = task?.title) }
                         done(answer)
                         // Saved or refused: the lists and the task's version may have changed.
                         if (answer is TaskResult.Saved || answer is TaskResult.Refused) version++
@@ -228,9 +290,11 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                         if (done(kept.value)) kept.asOf?.let { at -> online = false; asOf = minOf(asOf ?: at, at) }
                     }
                 },
+                waiting = server::waiting,
+                clockOffsetS = server::clockOffsetS,
             )
             // b42: the lists on screen are from an earlier reading (the last one failed): read again by itself.
-            AutoRecover(!online && !reading) { version++ }
+            AutoRecover(!online && !reading && (retry || asOf != null)) { version++ }
             KeptCopy(asOf, { version++ }, fill = true) {
                 TasksScreen(
                     TaskPerson(user, shown.level, shown.projects, shown.departments), shown.lists, names, shown.people, now, online, actions,
@@ -240,3 +304,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         }
     }
 }
+
+/** I1 (re-review 4): a step is on one's own task only when the signed-in person is the task's responsible. Unknown: not own. */
+internal fun ownTask(lists: TaskLists, name: String, user: String?): Boolean =
+    user != null && lists.all().firstOrNull { it.name == name }?.responsible == user

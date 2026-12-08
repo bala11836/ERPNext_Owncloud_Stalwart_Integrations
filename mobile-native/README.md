@@ -234,7 +234,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   not by the time the phone was off. An ending of the sign-in that the phone's clock can decide (too long unused, `key_unused_days`)
   deletes no faces and no unsent work: only the server's word does. EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
-  ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
+  ("Downloading the face files: 12 of 30 MB").
+  Team marking without signal (`core` `TeamOffline`, path table X1-X31; `app` `face/TeamMarks.kt`): without signal,
+  My team (from the kept copy) marks a worker the phone recognises with the server's `match_line` and `match_margin`
+  ("Save on this phone"); each mark is kept sealed with the exact bytes for an identical resend and waits in the one
+  outbox (C12, one item per capture; the outbox asks `request_status` before a resend, keeps the order across
+  restarts and lists it at sign-out). Its answer is read per capture ("Checking: the face is being checked again.",
+  then recorded, with the project manager, or not recorded with a reason, by `face_capture_states`); `limit_reached`
+  goes again later with a new request ID. Every contact with nothing waiting sends one empty `face_sync`
+  (`complete: true`) whose answer starts the 2-day stop anew, kept as a true time, so it survives a restart and a
+  phone clock set wrong; with signal the server decides. Before the server ends the role's face work, an empty probe
+  first: a removed phone uploads nothing (G4); otherwise every waiting mark goes up before the wipe (the wipe waits
+  for the run that got its order). The marks live beside the faces, not with them: a withdrawal of the faces (a bare
+  403, a second 401, the role's end) keeps them; a sign-out, another person, a key erase and `no_access` take them.
+  Too old is judged on the true times only; a write that fails keeps the mark; a mark cut off from its outbox item
+  gets it again at the next run. Only the server's code decides what happens to a kept mark: `phone_revoked` or
+  `face_part_not_granted` refuses it for good (its photo goes and the outbox bar says so); any other refusal keeps it
+  for later; it never holds up another item.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
@@ -372,8 +388,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   when the person has it, has a chat name, the phone is 64-bit ARM, the app is open, within the offline hours and the
   roots are exactly the four; the chat session and the store's key only in the safe; the store in
   `noBackupFilesDir/chat`, closed on lock, deleted with every wipe; the chat sign-in's address and return checked
-  (PKCE S256; an https return in real builds). The library (`sdk-android` 26.12.02) may be added from 16 Dec 2026;
-  nothing calls `ChatLink` yet (cleanup row 2.80).
+  (PKCE S256; an https return in real builds). **The library** (`sdk-android` 26.11.17, MD 8 Dec; arm64 only;
+  `MatrixChat.kt`, the one file that may use it, with the uniffi workaround, cleanup 2.85): sign-in through its own
+  PKCE round (`MatrixSignIn`), then reading only (phase 1, cleanup 2.86); its own TLS with the four roots; a refused
+  certificate says "Chat cannot connect safely. Update the app." (or the wrong-clock sentence, C22). The chat server,
+  issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
+  default: chat shut. Nothing calls `ChatLink` yet (cleanup row 2.80).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -905,7 +925,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (927), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1215, one of them skipped) and a
+runs the rules module's unit tests (928), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1215, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

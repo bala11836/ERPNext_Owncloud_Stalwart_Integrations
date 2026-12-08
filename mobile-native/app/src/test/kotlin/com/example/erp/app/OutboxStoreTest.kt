@@ -532,6 +532,22 @@ class OutboxStoreTest {
         compose.onNodeWithText("Saved on this phone, 1 waiting to send.").assertIsDisplayed()
     }
 
+    private fun teamMark() = Pending("req-team-0000000001", com.example.erp.core.TeamOffline.SYNC, mapOf("capture_id" to "capture-1"), "Mark Worker E1 present, without signal", "k", "k", "a@example.com", T0, null)
+
+    @Test
+    fun aWaitingTeamMark_offline_saysItGoesWhenOnline() {
+        assertTrue(store().keep(teamMark()))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store(), online = { false }) } }
+        compose.onNodeWithText(com.example.erp.core.TeamOffline.MARKS_WAITING).assertIsDisplayed()
+    }
+
+    @Test
+    fun aWaitingTeamMark_online_saysItIsSentAgainSoon() {
+        assertTrue(store().keep(teamMark()))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store(), online = { true }) } }
+        compose.onNodeWithText(com.example.erp.core.TeamOffline.MARKS_AGAIN).assertIsDisplayed()
+    }
+
     companion object {
         /** Robolectric gives every test a new application: the one store is made again from it, as in a new process. */
         fun newStore() = OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -111,10 +112,8 @@ class ServerAttendance(
             site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
-        // b34: a start answer from a kept copy is no sync with the server (T26 counts from a real one).
-        if (boot != null && !OfflineReads.fromCopy) lastSync = android.os.SystemClock.elapsedRealtime()
         return TeamFacts(
-            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync,
+            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null,
             // T30 (G1): a project manager at any site marks nobody.
             marks = sites.orEmpty().none { it.approver },
             user = boot?.get("user") as? String,
@@ -190,14 +189,6 @@ class ServerAttendance(
         saver.save(id, action, method, args) to codes.take(id)
 
     companion object {
-        /**
-         * The phone's last sync (T26). ponytail: a sync is `face_sync` with `complete: true` (P155); until the app calls
-         * it (#218), the last full `bootstrap` answer stands for it. In memory only, so a restarted app without signal
-         * counts as never synced and marks nobody (the safe side).
-         */
-        @Volatile
-        private var lastSync: Long? = null
-
         private const val API = "erpnext_drive_integrations.custom_hr.api."
         const val BOOTSTRAP = API + "bootstrap"
         const val MY_ATTENDANCE = API + "my_attendance"
@@ -366,6 +357,28 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         Unit
     }
     LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty() && !peopleRefused) registrar.people { } }
+    // Team marks without signal (b38, X rows): the phone's part, read off the main thread, again at every change.
+    val context = LocalContext.current.applicationContext
+    val marksChanged by com.example.erp.face.TeamMarks.changes.collectAsState()
+    var offline by remember { mutableStateOf<OfflineMarks?>(null) }
+    LaunchedEffect(facts, marksChanged) {
+        val user = facts?.user
+        // With signal: whether this person marks a team, for the phone's closing sync (PhoneFaces.marksTeam).
+        facts?.takeIf { it.online && it.sites != null }?.let { f ->
+            withContext(Dispatchers.IO) { com.example.erp.face.PhoneFaces.marksTeam(context, f.marks && f.sites.orEmpty().any { it.supervisor || it.verifier }) }
+        }
+        offline = if (faces == null || user == null) null else withContext(Dispatchers.IO) {
+            OfflineMarks(
+                fresh = com.example.erp.face.PhoneFaces.syncFresh(context),
+                stop = com.example.erp.face.PhoneFaces.stopWords(context),
+                closed = com.example.erp.face.PhoneFaces.closedWords(context),
+                phone = com.example.erp.face.TeamMarks.heldMatch(context),
+                rows = com.example.erp.face.TeamMarks.shown(context, user),
+                keep = { mark, done -> scope.launch { val (kept, words) = withContext(Dispatchers.IO) { com.example.erp.face.TeamMarks.keepOffline(context, user, mark) }; done(kept, words) } },
+                dismiss = { id -> scope.launch(Dispatchers.IO) { com.example.erp.face.TeamMarks.dismiss(context, id) } },
+            )
+        }
+    }
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
@@ -373,7 +386,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
             else -> KeptCopy(asOf, { version++ }, fill = true) {
                 TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                     val known = serverFaces
-                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
+                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister, offline = offline)
                 }, openFaces = openFaces, records = records)
             }
         }

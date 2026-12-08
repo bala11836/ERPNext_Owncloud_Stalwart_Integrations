@@ -42,6 +42,9 @@ import java.time.LocalDateTime
  * | R18 | Attendance exceptions under More, group Work (AD3) | the admin, HR (the HR Head and an HR Exec) and a project manager, whom the     |
  * |     |                                                    | server lists them to; nobody else (the server answers others `not_allowed`)    |
  * |     |                                                    | ([exceptions]). Who reviews one is the server's `can_review`                   |
+ * | R19 | Faces to check under More, group Work (piece 2)    | a project manager (`approver` at any site) only: never the admin as such, nor  |
+ * |     |                                                    | HR (P159: the PM of the worker's site decides) ([faceChecks]). Who decides     |
+ * |     |                                                    | each one is the server's (`may_decide`, `can_approve`)                         |
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
  * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces
@@ -155,6 +158,9 @@ object Access {
 
     /** R18: Attendance exceptions (AD3) under More: the admin, HR and a project manager. The server decides who reviews each one. */
     fun exceptions(facts: Facts?): Boolean = facts != null && (facts.manager || facts.hrHead || facts.hr || facts.approves)
+
+    /** R19: Faces to check (piece 2): a project manager only. The server decides each item. */
+    fun faceChecks(facts: Facts?): Boolean = facts?.approves == true
 
     /** R15: the person is known and has no face work: any face records of workers on this phone go. */
     fun faceWithdrawn(facts: Facts?): Boolean = facts != null && !faceWork(facts)

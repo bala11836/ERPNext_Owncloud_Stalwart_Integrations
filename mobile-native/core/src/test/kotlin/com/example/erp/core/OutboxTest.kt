@@ -181,7 +181,7 @@ class OutboxTest {
 
     @Test
     fun ob6_decisionsAndAnythingUnknownNeedAConnection() {
-        for (decision in listOf(Approvals.REVIEW, Approvals.VERIFY, Approvals.HR_CONFIRM, OtherApprovals.DECIDE, Presence.DECIDE, FaceRegistration.DECIDE, Sessions.END, SignupChecks.APPROVE, "anything.else")) {
+        for (decision in listOf(Approvals.REVIEW, Approvals.VERIFY, Approvals.HR_CONFIRM, OtherApprovals.DECIDE, Presence.DECIDE, FaceRegistration.DECIDE, FaceQueue.RESOLVE, FaceQueue.REJECT, Sessions.END, SignupChecks.APPROVE, "anything.else")) {
             assertEquals(decision, SendClass.NEVER, Outbox.classOf(decision))
             assertFalse(decision, Outbox.keeps(decision))
         }

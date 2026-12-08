@@ -160,6 +160,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
         self.assertIn('(it != Tool.EXCEPTIONS || state.exceptions != null)', frame)
+        # R19 (b51, b53): Faces to check only with the server's part for a project manager, never a stand-in; read live
+        # (never a kept copy), no screenshot, never a face photo drawn.
+        self.assertIn('(it != Tool.FACE_CHECKS || state.faceChecks != null)', frame)
+        face_checks = (KOTLIN / 'FaceChecksScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('KeepOffScreenshots()', face_checks)
+        self.assertNotRegex(face_checks, r'Image\(|Bitmap')
+        self.assertIn('ServerFaceChecks(account.reader, ', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)

@@ -485,8 +485,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`face_registrations_pending`: the kind in words, the date, a re-registration's reason, "Confirming replaces the face
   in use now."; Confirm or Reject with a reason of 1 to 500 characters, only with `may_decide`) and the team photos to
   check (`face_queue_pending` for each site where the person is `approver`: who took it and when, the shift, "Taken
-  without signal.", the place's accuracy, the note, the face match; "Yes, it is <name>" only with `can_approve`, never
-  another worker; Reject with a reason; never a photo the person took). Each decision is signed with the fingerprint and
+  without signal.", the place's accuracy, the note, the face match; Reject with a reason; never a photo the person took).
+  "Yes, it is <name>" (only with `can_approve`, never another worker) is built but off (`FaceQueue.APPROVE_ON_PHONE`)
+  until the photo can be shown in the app (NP-9): the page says "Look at the photo on a computer before you approve
+  it. You can reject it here." Each decision is signed with the fingerprint and
   sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
   back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
   the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).

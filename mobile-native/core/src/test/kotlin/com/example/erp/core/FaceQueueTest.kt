@@ -54,6 +54,10 @@ class FaceQueueTest {
         assertNull("a time that is not one", FaceQueue.captures(listOf(row + ("captured_at" to "soon"))))
         assertNull("a day that is not one", FaceQueue.captures(listOf(row + ("attendance_date" to "3/12"))))
         assertNull("not a row", FaceQueue.captures(listOf(row, "x")))
+        assertNull("a yes/no that is neither", FaceQueue.captures(listOf(row + ("can_approve" to "maybe"))))
+        assertNull("a yes/no that is neither (offline)", FaceQueue.captures(listOf(row + ("captured_offline" to 2))))
+        assertNull("an accuracy that is no number", FaceQueue.captures(listOf(row + ("accuracy_m" to "near"))))
+        assertFalse("can_approve missing: no", FaceQueue.captures(listOf(row - "can_approve"))!!.single().canApprove)
         assertNull("no list", FaceQueue.captures(mapOf("x" to 1)))
         assertEquals(emptyList<QueuedCapture>(), FaceQueue.captures(emptyList<Any>()))
     }
@@ -93,7 +97,7 @@ class FaceQueueTest {
 
     @Test
     fun q6_everyCodeHasItsSentence() {
-        for (code in listOf("no_suggestion", "not_suggested", "not_allowed", "already_marked", "attendance_exists", "no_team", "other_department", "not_your_team", "employee_inactive", "not_found")) {
+        for (code in listOf("no_suggestion", "not_suggested", "not_allowed", "already_marked", "attendance_exists", "no_team", "other_department", "not_your_team", "employee_inactive", "not_found", "decided", "already_decided", "reason_needed")) {
             val said = FaceQueue.refusal(code, "server words")
             assertTrue(code, said != "server words" && !said.contains("server"))
         }

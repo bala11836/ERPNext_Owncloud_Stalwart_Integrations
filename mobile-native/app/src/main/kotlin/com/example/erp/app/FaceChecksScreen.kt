@@ -34,6 +34,7 @@ import com.example.erp.core.FaceQueue
 import com.example.erp.core.FaceRegistration
 import com.example.erp.core.Format
 import com.example.erp.core.HrRead
+import com.example.erp.core.Inbox
 import com.example.erp.core.Outcome
 import com.example.erp.core.Part
 import com.example.erp.core.QueuedCapture
@@ -282,7 +283,8 @@ private fun DecisionPage(
                         }
                         else -> {
                             FaceCheckIds.forget(what.key)
-                            val sentence = if (result.outcome == Outcome.NOT_SIGNED_IN) result.sentence
+                            // The key phone's guard (`away_today`, `key_suspended` come as 401) before "signed out".
+                            val sentence = if (code !in FaceRegistration.KEY_PHONE && result.outcome == Outcome.NOT_SIGNED_IN) result.sentence
                                 else if (reg != null) FaceRegistration.decideRefusal(code, result.sentence) else FaceQueue.refusal(code, result.sentence)
                             onRefused(sentence)
                         }
@@ -314,7 +316,7 @@ private fun DecisionPage(
                     val word = if (confirm) "Confirm" else "Reject"
                     val key = listOf(FaceRegistration.DECIDE, reg.employee, reg.version, word, args["reason"]).joinToString("\n")
                     send(Decision(FaceRegistration.DECIDE, "$word face registration", key, args - "request_id", if (confirm) FaceRegistration.CONFIRMED else FaceRegistration.REJECTED,
-                        "$word the face of ${regTitle(reg)}" + args["reason"]?.let { ". Reason: $it" }.orEmpty()))
+                        "$word the face of ${regTitle(reg)}" + args["reason"]?.let { ". Reason: ${Inbox.short(it)}" }.orEmpty()))
                 }
             }
             cap != null -> CaptureButtons(cap, checks.me, reason, { reason = it }, onApprove = {
@@ -326,7 +328,7 @@ private fun DecisionPage(
                 val args = FaceQueue.rejectArgs(cap, checks.me, reason, "")
                 if (args == null) answer = StatusKind.WARN to (FaceQueue.reasonProblem(reason) ?: "Nothing to decide.")
                 else send(Decision(FaceQueue.REJECT, "Reject team photo", listOf(FaceQueue.REJECT, cap.name, args["reason"]).joinToString("\n"), args - "request_id",
-                    FaceQueue.REJECTED, "Reject the team photo. Reason: ${args["reason"]}"))
+                    FaceQueue.REJECTED, "Reject the team photo. Reason: ${Inbox.short(args["reason"].orEmpty())}"))
             })
         }
     }
@@ -369,7 +371,11 @@ private fun CaptureButtons(c: QueuedCapture, me: String?, reason: String, onReas
         Notice(StatusKind.INFO, if (me != null && c.capturedBy == me) FaceQueue.OWN else "Nothing to decide.")
         return
     }
-    if (FaceQueue.resolveArgs(c, me, "") != null) MainButton(FaceQueue.approveWords(c), onApprove)
+    if (FaceQueue.APPROVE_ON_PHONE) {
+        if (FaceQueue.resolveArgs(c, me, "") != null) MainButton(FaceQueue.approveWords(c), onApprove)
+    } else if (c.suggested != null) {
+        Notice(StatusKind.INFO, FaceQueue.APPROVE_ON_COMPUTER)
+    }
     ReasonField(reason, onReason, "Reason to reject (up to 500 characters)")
     OutlineButton("Reject", onReject, danger = true)
 }

@@ -129,6 +129,9 @@ class FaceRegistrationTest {
         assertNull("a row without its employee: unreadable", FaceRegistration.pending(listOf(mapOf("employee" to "W1"), mapOf("site" to "S1"))))
         assertNull("a time that is not one", FaceRegistration.pending(listOf(mapOf("employee" to "W1", "registered_at" to "soon"))))
         assertNull("no list", FaceRegistration.pending("x"))
+        assertNull("a yes/no that is neither", FaceRegistration.pending(listOf(mapOf("employee" to "W1", "may_decide" to "maybe"))))
+        assertNull("a yes/no that is neither (replaces)", FaceRegistration.pending(listOf(mapOf("employee" to "W1", "replaces_a_face" to 2))))
+        assertFalse("may_decide missing: no buttons", FaceRegistration.pending(listOf(mapOf("employee" to "W1")))!!.single().mayDecide)
     }
 
     @Test
@@ -139,6 +142,8 @@ class FaceRegistrationTest {
         assertNull("501", FaceRegistration.decideArgs("W1", false, "x".repeat(501), null, "r"))
         assertNull("an emoji is one", FaceRegistration.reasonProblem(String(Character.toChars(0x1F600)).repeat(500)))
         assertEquals(FaceRegistration.CHANGED, FaceRegistration.decideRefusal("changed", null))
+        for (code in listOf("decided", "already_decided")) assertEquals("This registration no longer waits. The list has been read again.", FaceRegistration.decideRefusal(code, null))
+        assertEquals("Write why you reject it.", FaceRegistration.decideRefusal("reason_needed", null))
         assertEquals("This registration no longer waits. The list has been read again.", FaceRegistration.decideRefusal("not_registered", "There is no second registration of this worker to confirm."))
         assertTrue(FaceRegistration.decideRefusal("not_allowed", "x").startsWith("Only the project manager"))
         assertEquals("This worker has no site yet. Ask your admin to assign one.", FaceRegistration.decideRefusal("worker_has_no_site", null))

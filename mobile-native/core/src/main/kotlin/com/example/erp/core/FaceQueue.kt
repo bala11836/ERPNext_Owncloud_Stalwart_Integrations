@@ -21,7 +21,8 @@ import java.time.LocalDateTime
  * |     | `bootstrap` `sites[]` with `approver`               | signal, accuracy, note, suggestion and `can_approve` read;  |
  * |     |                                                     | `site` always sent (the server needs it)                    |
  * | Q2  | a row without `name` or `state`, a time or day that | the whole list unreadable (null): never a part of it        |
- * |     | is not one, no list                                 |                                                             |
+ * |     | is not one, a yes/no that is neither, an accuracy   |                                                             |
+ * |     | that is no number, no list                          |                                                             |
  * | Q3  | approve                                             | only with `can_approve` and a suggestion, on a waiting      |
  * |     |                                                     | photo, never one the person took: `name`, `employee` (the   |
  * |     |                                                     | suggestion), `request_id`; otherwise nothing is sent        |
@@ -54,6 +55,17 @@ data class QueuedCapture(
     val note: String?,
 )
 
+/**
+ * A yes/no as the server sends it (`true`/`false`, 1/0, or those words); missing is no, so nothing is offered on a
+ * guess; anything else is damaged (null), and the list that holds it is unreadable (Q2, FaceRegistration R16).
+ */
+internal fun yesNo(value: Any?): Boolean? = when (value) {
+    null, false, "false", "0" -> false
+    true, "true", "1" -> true
+    is Number -> when (value.toDouble()) { 1.0 -> true; 0.0 -> false; else -> null }
+    else -> null
+}
+
 object FaceQueue {
     private const val API = "erpnext_drive_integrations.custom_hr.api."
     const val PENDING = API + "face_queue_pending"
@@ -63,6 +75,14 @@ object FaceQueue {
     /** The state of a photo that still waits for a decision. */
     const val WAITING = "Needs review"
     const val REASON_MAX = 500
+
+    /**
+     * Q3: "Yes, it is <name>" on the phone. Off until the PM can see the photo in the app (NP-9; coordinator, 8 Dec):
+     * approving a worker without seeing the face is done on a computer meanwhile; Reject stays on the phone.
+     * ponytail: one switch; turn on when the photo can be shown (NP-9, cleanup 3.42).
+     */
+    const val APPROVE_ON_PHONE = false
+    const val APPROVE_ON_COMPUTER = "Look at the photo on a computer before you approve it. You can reject it here."
 
     const val OPEN_ON_WEB = "Open the photo on the web"
     const val NO_MATCH = "No face match. You can only reject this photo."
@@ -83,7 +103,6 @@ object FaceQueue {
     fun pendingArgs(site: String): Map<String, String?> = mapOf("site" to site)
 
     private fun Map<*, *>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }
-    private fun yes(v: Any?) = v == true || (v is Number && v.toInt() == 1)
 
     /** Q1, Q2: the rows (plain values, the answer's list); null when any of it cannot be read. */
     fun captures(value: Any?): List<QueuedCapture>? = (value as? List<*>)?.map { item ->
@@ -97,12 +116,12 @@ object FaceQueue {
             capturedBy = r.text("captured_by"),
             capturedByName = r.text("captured_by_name"),
             capturedAt = r.text("captured_at")?.let { Attendance.time(it) ?: return null },
-            capturedOffline = yes(r["captured_offline"]),
-            accuracyM = (r["accuracy_m"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 },
+            capturedOffline = yesNo(r["captured_offline"]) ?: return null,
+            accuracyM = r["accuracy_m"]?.let { v -> (v as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 } ?: return null },
             hasPhoto = r.text("photo") != null,
             suggested = r.text("suggested_employee"),
             suggestedName = r.text("suggested_employee_name"),
-            canApprove = r["can_approve"] == true,
+            canApprove = yesNo(r["can_approve"]) ?: return null,
             note = r.text("note"),
         )
     }
@@ -161,6 +180,8 @@ object FaceQueue {
         "other_department", "not_your_team" -> "This worker is not in the team of the supervisor who took the photo. Reject the photo."
         "employee_inactive" -> "This worker is no longer active."
         "not_found" -> "This photo is no longer there. The list has been read again."
+        "decided", "already_decided" -> "This photo was decided already. The list has been read again."
+        "reason_needed" -> "Write why you reject it."
         "changed" -> FaceRegistration.CHANGED
         in FaceRegistration.KEY_PHONE -> Presence.refusal(code) ?: "Decide this on your key phone."
         else -> Requests.sentence(code) ?: readable(server) ?: "This was not accepted. The list has been read again."

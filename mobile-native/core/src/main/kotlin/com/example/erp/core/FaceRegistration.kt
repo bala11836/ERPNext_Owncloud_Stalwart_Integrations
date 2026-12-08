@@ -47,8 +47,10 @@ package com.example.erp.core
  * |     |                                                               | and does not mark attendance or register faces, ...") |
  * | R15 | `face_part_not_granted`, `engine_off`                         | their plain sentences (`Attendance`)                  |
  * | R16 | the PM's list (piece 2a, Faces to check): `kind`,             | each kind in words; `replaces_a_face` and a re-       |
- * |     | `replaces_a_face`, `request_reason`, `registered_at`,         | registration's reason said; `may_decide` false: no    |
- * |     | `may_decide`                                                  | buttons; a row without `employee`: the list unreadable|
+ * |     | `replaces_a_face`, `request_reason`, `registered_at`,         | registration's reason said; `may_decide` false or     |
+ * |     | `may_decide`                                                  | missing: no buttons; a row without `employee`, a time |
+ * |     |                                                               | or a yes/no that is not one: the list unreadable; an  |
+ * |     |                                                               | unknown kind: no words (never guessed)                |
  * | R17 | the decision's reason (Reject) and its refusals               | Reject needs 1 to 500 characters (none, 501: not sent);|
  * |     |                                                               | every code of `face_registration_decide` its sentence |
  */
@@ -272,8 +274,9 @@ object FaceRegistration {
         val r = item as? Map<*, *> ?: return null
         val at = r["registered_at"] as? String
         WaitingRegistration(
-            r["employee"] as? String ?: return null, r["employee_name"] as? String, r["site"] as? String, r["registered_by"] as? String, r["version"]?.toString(), r["may_decide"] == true,
-            registeredAt = at?.let { Attendance.time(it) ?: return null }, kind = r["kind"] as? String, replacesAFace = r["replaces_a_face"] == true,
+            r["employee"] as? String ?: return null, r["employee_name"] as? String, r["site"] as? String, r["registered_by"] as? String, r["version"]?.toString(),
+            yesNo(r["may_decide"]) ?: return null,
+            registeredAt = at?.let { Attendance.time(it) ?: return null }, kind = r["kind"] as? String, replacesAFace = yesNo(r["replaces_a_face"]) ?: return null,
             requestReason = (r["request_reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
@@ -316,7 +319,8 @@ object FaceRegistration {
     fun decideRefusal(code: String?, server: String?): String = when (code) {
         "not_allowed" -> "Only the project manager of this worker's site decides this, and not the person who registered the face."
         "changed" -> CHANGED
-        "not_registered", "not_found" -> "This registration no longer waits. The list has been read again."
+        "not_registered", "not_found", "decided", "already_decided" -> "This registration no longer waits. The list has been read again."
+        "reason_needed" -> "Write why you reject it."
         "decision_invalid" -> "Choose Confirm or Reject."
         else -> Presence.refusal(code)?.takeIf { code in KEY_PHONE } ?: refusal(code, server)
     }

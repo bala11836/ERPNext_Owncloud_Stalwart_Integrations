@@ -29,6 +29,7 @@ import com.example.erp.core.Why
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -207,7 +208,8 @@ class FaceChecksScreenTest {
     }
 
     @Test
-    fun aPhotoIsApproved_onlyForTheFaceMatch_andThePhotoIsOnlyNamed() {
+    fun aPhotoWithAFaceMatch_isApprovedOnAComputerUntilThePhotoCanBeShown_andThePhotoIsOnlyNamed() {
+        assertFalse("NP-9: approve stays off on the phone", FaceQueue.APPROVE_ON_PHONE)
         show()
         tap("Taken by Sam Supervisor")
         shown("Taken without signal.")
@@ -215,11 +217,13 @@ class FaceChecksScreenTest {
         shown("Note: Two faces in the photo.")
         shown(FaceQueue.OPEN_ON_WEB)
         shown("Face match: Worker Two.")
-        tap("Yes, it is Worker Two")
-        shown("Saved. Worker Two is marked present for this shift.")
-        val one = sent.single()
-        assertEquals(FaceQueue.RESOLVE, one.method)
-        assertEquals(mapOf("name" to "FFC-1", "employee" to "EMP-2", "request_id" to one.id), one.args)
+        shown(FaceQueue.APPROVE_ON_COMPUTER)
+        absent("Yes, it is")
+        // Reject stays on the phone.
+        reason("Not our worker.")
+        tap("Reject")
+        shown(FaceQueue.REJECTED)
+        assertEquals(FaceQueue.REJECT, sent.single().method)
         // Nothing but the lists was read: never the photo.
         assertTrue(reads.none { it.second.values.any { v -> v?.contains("/private/") == true } })
     }
@@ -257,18 +261,51 @@ class FaceChecksScreenTest {
         assertEquals(2, sent.size)
         assertEquals(sent[0].args, sent[1].args)
         assertEquals(sent[0].id, sent[1].id)
+        // Try again asks the fingerprint again, for the same words.
+        assertEquals(2, signed.size)
+        assertEquals(signed[0], signed[1])
     }
 
     @Test
     fun stillBeingCarriedOut_isSentAgainUnderTheSameId() {
         answers += Reply.Answer(409, fields = mapOf("code" to "in_progress"))
         show()
-        tap("Taken by Sam Supervisor")
-        tap("Yes, it is Worker Two")
+        tap("Taken by Eve Engineer")
+        reason("Nobody of ours.")
+        tap("Reject")
         compose.waitUntil(WAIT_MS) { sent.size == 1 }
         tap("Try again")
-        shown("Saved. Worker Two is marked present for this shift.")
+        shown(FaceQueue.REJECTED)
         assertEquals(sent[0].id, sent[1].args["request_id"])
+        assertEquals(sent[0].args, sent[1].args)
+    }
+
+    @Test
+    fun aPhotoDecidedMeanwhile_withoutACode_saysTheServersWords_andReadsTheListAgain() {
+        answers += Reply.Answer(417, message = "This capture has already been decided.")
+        show()
+        tap("Taken by Eve Engineer")
+        reason("Nobody of ours.")
+        tap("Reject")
+        shown("This capture has already been decided.")
+        shown("Team photos to check")
+        compose.waitUntil(WAIT_MS) { reads.count { it.first == FaceQueue.PENDING } >= 2 }
+    }
+
+    @Test
+    fun awayTodayOrAKeySuspended_cameAs401_saysSoNotSignedOut() {
+        answers += Reply.Answer(401, fields = mapOf("code" to "away_today"))
+        answers += Reply.Answer(401, fields = mapOf("code" to "key_suspended"))
+        show()
+        tap("Worker One")
+        tap("Confirm with your fingerprint")
+        shown("You are absent or on leave today, so you cannot decide this.")
+        absent("signed out")
+        tap("Taken by Eve Engineer")
+        reason("Nobody of ours.")
+        tap("Reject")
+        shown("Your own key is suspended. Ask HR or the admin.")
+        absent("signed out")
     }
 
     @Test

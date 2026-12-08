@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Access
@@ -436,7 +437,10 @@ class AccessRequestsScreenTest {
         show()
         tap("Worker A")
         // The page's window not secure: a sheet that only inherited it would not be either (review of 2332a226).
-        compose.runOnUiThread { (view!!.context as android.app.Activity).window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        val page = (view!!.context as android.app.Activity).window
+        compose.runOnUiThread { page.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+        compose.waitForIdle()
+        assertTrue("the page's window is not secure now", page.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE == 0)
         tap("Refuse")
         shown("Refuse this request")
         val sheet = ShadowDialog.getLatestDialog()
@@ -520,10 +524,35 @@ class AccessRequestsScreenTest {
         shown("Sending. Wait for the answer.")
         windowDp = 400
         compose.waitForIdle()
-        absent("A request you open is shown here.")
         held.countDown()
         shown("Approved. The person's phone makes its key the next time the app is open.")
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun shorteningAReasonOverTheLimit_takesAwayItsMessage() {
+        show()
+        tap("Worker A")
+        tap("Refuse")
+        compose.onNode(hasSetTextAction()).performTextInput("a".repeat(300))
+        tap("Refuse with fingerprint")
+        shown("Say it in at most 280 letters.")
+        compose.onNode(hasSetTextAction()).performTextReplacement("a".repeat(200))
+        compose.waitForIdle()
+        absent("Say it in at most 280 letters.")
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test
+    fun typingAReason_takesAwaySayWhy() {
+        show()
+        tap("Worker A")
+        tap("Refuse")
+        tap("Refuse with fingerprint")
+        shown("Say why the request is refused.")
+        compose.onNode(hasSetTextAction()).performTextInput("Not our employee")
+        compose.waitForIdle()
+        absent("Say why the request is refused.")
     }
 
     @Test

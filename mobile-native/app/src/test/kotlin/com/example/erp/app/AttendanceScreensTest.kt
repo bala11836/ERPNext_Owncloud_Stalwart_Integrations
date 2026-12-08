@@ -13,9 +13,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -1136,6 +1139,32 @@ class AttendanceScreensTest {
         absent("Faces of the team")
     }
 
+    /** b35 follow-up 3, item 2: a face mark that recorded nothing is said as a warning (the notice's mark), never as OK. */
+    @Test
+    fun p155_aFaceNotRecognisedIsAWarning() =
+        faceMarksNothing(FaceVerdict(false, null, "Not recognised. Take it again.", toPm = false), "Not recognised. Take it again.", one)
+
+    @Test
+    fun p155_aFaceRecognisedButNotToMarkNowIsAWarning() =
+        faceMarksNothing(FaceVerdict(true, "EMP-1", "Recognised. Accepted.", toPm = false), "cannot be marked here now", worker("EMP-1", "Worker One", "Draft", "FAE-1"), worker("EMP-2", "Worker Two"))
+
+    @Test
+    fun p155_aFaceNotOnTheTeamsListIsAWarning() =
+        faceMarksNothing(FaceVerdict(true, "EMP-9", "Recognised. Accepted.", toPm = false), "not on this team's list for this shift. Nothing was marked.", one)
+
+    /** [workers]: the team's list (one still to mark, so "Mark by face" is there). */
+    private fun faceMarksNothing(verdict: FaceVerdict, says: String, vararg workers: TeamWorker) {
+        val script = Script().apply { this.verdict = verdict }
+        showTeam(script, team(*workers, site = faceSite), faces = faces())
+        tap("Mark by face")
+        saidAs(StatusKind.WARN, says)
+        assertTrue("nothing was saved", script.sent.isEmpty())
+    }
+
+    /** The notice that says [text] carries [kind]'s mark beside it (status is icon + words, never colour alone). */
+    private fun saidAs(kind: StatusKind, text: String) =
+        compose.onNodeWithText(text, substring = true, useUnmergedTree = true).onParent().onChildren().filterToOne(hasText(kind.mark)).assertExists()
+
     /** P159: the site's HR Exec who also supervises registers there; the button opens the server's Faces screen (walk F1). */
     @Test
     fun p159_anHrExecWhoSupervises_opensTheServersFacesScreen() {
@@ -1958,6 +1987,29 @@ class AttendanceScreensTest {
             absent("The place is too old. Read the place again.")
             assertTrue(box.waiting.isEmpty())
         } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 3, item 3: a check-out says a changed clock before a place grown too old during the fingerprint. */
+    @Test
+    fun ob9_aChangedClockIsSaidBeforeAPlaceTooOldOnCheckOut() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+            onFingerprint = {
+                script.at = now.plusMinutes(3) // the place is now seven minutes old
+                box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) }
+            }
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            absent("The place is too old. Read the place again.")
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
             box.forget()
             Session.lock()
         }

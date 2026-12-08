@@ -331,17 +331,15 @@ fun TeamScreen(
                         faceMark = verdict.mark
                         noteKind = StatusKind.OK
                         note = verdict.words
-                    } else if (verdict != null && verdict.accepted && target != null) {
-                        // Recognised, but not one to mark here now (already marked, or oneself): nothing opens.
-                        noteKind = StatusKind.OK
-                        note = "${target.employeeName} cannot be marked here now: already marked, or not yours to mark."
-                    } else if (verdict != null && verdict.accepted) {
-                        noteKind = StatusKind.OK
-                        note = "The person recognised is not on this team's list for this shift. Nothing was marked."
                     } else if (verdict != null) {
-                        // Not recognised: a warning, not a recorded result.
+                        // Nothing was recorded, so each of these is a warning, never OK.
                         noteKind = StatusKind.WARN
-                        note = verdict.words
+                        note = when {
+                            // Recognised, but not one to mark here now (already marked, or oneself): nothing opens.
+                            verdict.accepted && target != null -> "${target.employeeName} cannot be marked here now: already marked, or not yours to mark."
+                            verdict.accepted -> "The person recognised is not on this team's list for this shift. Nothing was marked."
+                            else -> verdict.words
+                        }
                     }
                 }
             }) else null,

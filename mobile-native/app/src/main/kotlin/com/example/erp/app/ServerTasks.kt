@@ -139,8 +139,8 @@ class ServerTasks(
         // (OB9): a phone clock changed or restarted since the last start answer would stamp `made_at` wrongly, so nothing
         // is kept and the person is told why.
         if (box.clockOffsetS == null) return answer
-        val check = box.checked(Outbox.CLOCK_RESTARTED)
-        val offset = check.offsetS ?: return TaskResult.Lost(check.trouble ?: Outbox.CLOCK_RESTARTED)
+        val check = box.checked(Outbox.TASK_CLOCK_RESTARTED, Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED)
+        val offset = check.offsetS ?: return TaskResult.Lost(check.trouble ?: Outbox.TASK_CLOCK_RESTARTED)
         val me = box.user() ?: return answer
         val made = clock()
         // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and

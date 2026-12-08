@@ -449,7 +449,18 @@ class OutboxStoreTest {
         store().keepClock(-3)
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 3_600_000, 50_000 + 60_000, 3) }
         val task = NewTask("Fix the gate", null, null, requestId = "req-0000000000000009")
-        assertEquals(TaskResult.Lost(Outbox.CLOCK_CHANGED), tasks().add(task, emptyMap()))
+        assertEquals("a task's own words, not the check-in's", TaskResult.Lost(Outbox.TASK_CLOCK_CHANGED), tasks().add(task, emptyMap()))
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** b35 follow-up 3, item 1: a restart since the last start answer keeps no task step either, said in a task's words. */
+    @Test
+    fun l1_aTaskLateSaveAfterARestartIsNotKept() {
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        store().keepClock(-3)
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 60_000, 10_000, 4) }
+        val task = NewTask("Fix the gate", null, null, requestId = "req-0000000000000009")
+        assertEquals(TaskResult.Lost(Outbox.TASK_CLOCK_RESTARTED), tasks().add(task, emptyMap()))
         assertTrue(store().waiting.isEmpty())
     }
 

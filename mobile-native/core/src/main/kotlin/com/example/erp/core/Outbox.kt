@@ -270,16 +270,19 @@ object Outbox {
      * ([at]): the wall clock moved against the time since boot by more than 2 minutes, or the phone restarted (the time
      * since boot then says nothing). Null: the clock is good.
      */
-    fun clockTrouble(at: ClockMark?, now: ClockMark): String? = when {
+    fun clockTrouble(at: ClockMark?, now: ClockMark, changed: String = CLOCK_CHANGED, restarted: String = CLOCK_RESTARTED): String? = when {
         // No mark of the last start answer: nothing to check against, so the clock is not trusted (fail closed).
-        at == null -> CLOCK_RESTARTED
-        at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs -> CLOCK_RESTARTED
-        kotlin.math.abs((now.wallMs - at.wallMs) - (now.sinceBootMs - at.sinceBootMs)) > CLOCK_SLACK_MS -> CLOCK_CHANGED
+        at == null -> restarted
+        at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs -> restarted
+        kotlin.math.abs((now.wallMs - at.wallMs) - (now.sinceBootMs - at.sinceBootMs)) > CLOCK_SLACK_MS -> changed
         else -> null
     }
 
     const val CLOCK_CHANGED = "The phone's clock was changed. Check in or out when you have signal."
     const val CLOCK_RESTARTED = "The phone restarted since its last connection, so its clock cannot be checked. Check in or out when you have signal."
+    /** The same two checks for a task step kept to send later: a task is not a check-in, so its own words. */
+    const val TASK_CLOCK_CHANGED = "The phone's clock was changed, so this step was not kept to send later. Try again when you have signal."
+    const val TASK_CLOCK_RESTARTED = "The phone was restarted, so this step was not kept to send later. Try again when you have signal."
     private const val CLOCK_SLACK_MS = 120_000L
 
     /** `no_access`: what the Stuck page adds when unsent items were erased with the account's access. */

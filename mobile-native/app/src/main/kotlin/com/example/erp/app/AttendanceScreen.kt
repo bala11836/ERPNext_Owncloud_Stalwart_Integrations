@@ -611,12 +611,12 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             key, id, "Check out", Attendance.CHECK_OUT, Attendance.payload(Attendance.offlineCheckOutFields(entry.name, at, id, offset, taken)),
             "Check out at ${target.label}, without signal", noLocation = at is PlaceRead.Missing, doc = Outbox.ownDoc(target.name, entry.attendanceDate),
         )
-        val keep = {
-            // OB9 again after the fingerprint, just before it is kept with the time read above.
-            if (sameClock(box, offset)) pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) }
-        }
+        val keep = { pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) } }
         trouble = null
-        if (fingerprint) actions.sign(request.what) { ok, why -> if (ok && !tooOld(at)) keep() else if (!ok) trouble = why ?: NOT_SIGNED } else keep()
+        // OB9 again after the fingerprint, just before it is kept with the time read above; before the place's age, as for
+        // a check-in, so a changed clock is said as such.
+        if (fingerprint) actions.sign(request.what) { ok, why -> if (!ok) trouble = why ?: NOT_SIGNED else if (sameClock(box, offset) && !tooOld(at)) keep() }
+        else if (sameClock(box, offset)) keep()
     }
 
     fun checkIn(target: CheckInSite, at: PlaceRead) {

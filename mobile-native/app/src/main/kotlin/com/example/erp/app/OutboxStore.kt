@@ -107,12 +107,13 @@ class OutboxStore private constructor(private val app: Context) {
 
     /**
      * OB9 with the offset from the same reading of what is kept, so a start answer that came meanwhile never pairs its new
-     * mark with an older offset. [Checked.offsetS] when the clock can be trusted, else [Checked.trouble] in words.
+     * mark with an older offset. [Checked.offsetS] when the clock can be trusted, else [Checked.trouble] in words: the
+     * caller's own words for a changed clock and a restart ([changed], [restarted]), picked by which check failed.
      */
-    fun checked(noServerTime: String): Checked {
+    fun checked(noServerTime: String, changed: String = Outbox.CLOCK_CHANGED, restarted: String = Outbox.CLOCK_RESTARTED): Checked {
         val now = opened() ?: return Checked(null, if (unreadable) Outbox.UNREADABLE else Outbox.NOT_KEPT)
         val offset = now.clock ?: return Checked(null, noServerTime)
-        return Outbox.clockTrouble(now.clockAt, phoneClock())?.let { Checked(null, it) } ?: Checked(offset, null)
+        return Outbox.clockTrouble(now.clockAt, phoneClock(), changed, restarted)?.let { Checked(null, it) } ?: Checked(offset, null)
     }
 
     /** One clock check: the offset to send, or why nothing can be kept now. */

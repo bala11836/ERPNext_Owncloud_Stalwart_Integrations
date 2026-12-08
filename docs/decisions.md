@@ -20,6 +20,38 @@ discussion that led to a decision is not repeated here.
 - **Not checked:** advisories (no new dependency or software); whether Frappe's own token check or the proxy refuses a
   disabled user's token before the call reaches this code (not read), so the app may meet a 401 without the code there.
 
+### Face attendance agreement, version 5: who holds a copy, who registers, hide and lock, re-registration (P172, P158, P159)
+
+- **Decision (owner, 7 December 2026: "approve the wording"):** the agreement becomes **version 5, `2026-12-5`**. It carries the five sentences of the developer's #212 (the locked copy is also on the phones of those who register faces; HR or the admin register; the registration template is not replaced by the self-update photos; a wrong face is put right by re-registration; no removal by hand) and the P158 rule (a phone out of contact for some days hides and locks its copy, it does not wipe it; owner, 6 December 2026).
+- **What it replaced:** version 4 (`2026-12-4`, 2 December 2026), which let a project manager, supervisor or engineer register and said the copy is wiped for days without contact. Version 4 applies until version 5 is released.
+- **Effect:** `face.AGREEMENT_VERSION` moves to `2026-12-5`. The version is checked only when an acceptance is recorded at a registration or re-registration (`face_service.py`), so workers already registered are not blocked; they accept version 5 at their next registration or when HR asks. Translations (private companion) are updated separately.
+- **Why separate from #212:** an approved agreement is not changed inside a feature pull request; its version number must change with its text.
+- **Where:** `docs/sop/face-attendance-agreement.md` (the text and its notes); `docs/guides/device-and-presence.md` (the rule line); `custom_hr/face.py`, `custom_hr/API.md`, `public/custom_hr/face_trial.js` and the tests that pin the version.
+### The Devices page refuses the built-in Administrator account for every change (P196)
+
+- **Decision (owner, 7 December 2026: "go, both"):** a change on the Devices page (approve, remove, expire, one-time key) is refused in a web request when the signed-in user is the built-in `Administrator`.
+- **Why:** the presence rule (key phone, check-in today) treats that account as the system's own work and skips it, so signing in as it bypassed the rule the owner set for these changes. Found when the page was switched on at the test site.
+- **What it did not change:** reading the list; named admin accounts; the server's own console (no web request).
+- **Open, not decided:** from a computer the key-phone check refuses every change, because the phone route ("Sent to your phone") needs a document and a device change has none; building that route also needs the phone app to show and confirm a device change.
+- **Where:** `docs/guides/private-network.md` (guide; no manual step); `private_network/api.py` (`_settings_for_a_change`), `private_network/README.md`, `tests/test_private_network.py`.
+
+### A page's Python file is named with underscores: the Admin board and the Devices page did not load their code (P196)
+
+- **Found (7 December 2026, on the test site):** the owner opened the Admin board and got a 500, "'counts' is undefined". Frappe
+  looks for a page's Python file under the page's name with hyphens turned into underscores (`admin-board.html` needs
+  `admin_board.py`). Ours were named `admin-board.py` and `private-network.py`, so Frappe never loaded them and rendered
+  the pages with no context. Unit tests on a fake site could not see it. The Devices page had the same fault.
+- **Decision (owner's report, "admin page is not working"):** the two files are renamed (`www/admin_board.py`,
+  `www/private_network.py`; the HTML files and the addresses `/admin-board` and `/private-network` stay as they are), and a test
+  fails when a page's Python file has a hyphen. Also: the gear of the Admin board is drawn as a plain outline, like the
+  other icons in the top bar, instead of a grey tile (owner: "i was expecting the icon similar to the one showing on right
+  side").
+- **Where:** `erpnext_drive_integrations/www/admin_board.py`, `www/private_network.py`, `public/app-logos/admin.svg`,
+  `modules.json`, the two module READMEs; guides `docs/guides/admin-board.md` and `docs/guides/private-network.md`; test `tests/test_admin_board.py` (two new tests).
+- **Not decided:** `www/link-help.py` is older and has the same hyphen, so its title and no-cache setting are not applied; it
+  is listed in the test as a known case. Whether to rename it is for the owner.
+- **Not checked:** advisories (no new dependency or software); the pages on the test site after this change.
+
 ### The thin client on a Linux office PC: the same bundle, a partition only in free space (P195)
 
 - **Owner (7 December 2026):** "in the uefi boot, pl add instructions for linux systems too".
@@ -58,7 +90,7 @@ discussion that led to a decision is not repeated here.
   already collects the checks, so the board builds on it and measures nothing itself: a backup job, the drift check or
   a monitoring check appears once it reports there. Changes stay on the page that owns them, with the strong sign-in
   that page already applies (Devices, an HR approval's presence rule).
-- **Where:** `erpnext_drive_integrations/admin_board/`, `www/admin-board.{py,html}`, `public/app-logos/admin.svg`, the
+- **Where:** `erpnext_drive_integrations/admin_board/`, `www/admin_board.py`, `www/admin-board.html`, `public/app-logos/admin.svg`, the
   entry in `www/place_holder.py`; guide `docs/guides/admin-board.md`; test `tests/test_admin_board.py`.
 - **Not decided:** rows for backups and the drift report that do not yet report to the inbox (each is wired to the
   inbox first); a board for people without the admin role.
@@ -7260,3 +7292,28 @@ check themselves in keep their existing workflows.
   extension, `integrations/headscale/settings-nginx.conf`, the module README, and
   `tests/test_thinclient_start_screen.py`. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/thin-client-image.md`, "The signed settings file", steps 7 to 9.
+
+### Thin client: the Wi-Fi page on Debian 13, and a faster start (P194, 7 December 2026)
+
+- **Found (owner's trial on an office PC, 7 December 2026):** "didn't get wifi selection page" (the screen said
+  "127.0.0.1 refused to connect"), "booting took very long time. feels much slower than pxe boot", and "splash screen is
+  loading much later ... almost at the finish stage".
+- **Causes:**
+  - The Wi-Fi page's service started only if `/usr/sbin/iwd` existed. Debian 13 keeps iwd in `/usr/libexec`, so the
+    page never started; a virtual PC has no Wi-Fi card, so the test did not show it.
+  - The stick copied its whole system (about 590 MB) into memory before starting, and unpacked xz.
+  - The kiosk waited for the network, the clock (up to 15 seconds) and a settings fetch, and on a PC without a cable
+    for 20 more seconds of the Wi-Fi check, before it showed anything.
+- **Decision (owner: "go"):**
+  - the page's service looks for `/usr/libexec/iwd`; the Wi-Fi program decides after it listens and then sends the
+    kiosk to its page, so the page is never opened before it answers;
+  - the kiosk starts at once with the start page; the settings at start apply only the last good copy, and the first
+    fetch is the watcher's first round, which restarts what changed;
+  - the stick reads its system as it runs (no `toram`); the desktop keeps `toram`, because its system sits on TC_DATA;
+  - zstd instead of xz; the clock wait is 5 seconds.
+- **Trade-off:** pulling the stick out while the thin client runs stops it (the stick holds TC_DATA, so it stays in
+  anyway). The image is about 15 percent larger.
+- **Where:** `thinclient-wifi`, `thinclient-wifi.service`, `thinclient-kiosk.service`, `thinclient-settings` and its
+  two services, `thinclient.py`, `templates/desktop-grub.cfg`, the module README, `tests/test_thinclient_wifi.py`.
+  AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/thin-client-image.md`, "The signed settings file", step 9; no other manual step.

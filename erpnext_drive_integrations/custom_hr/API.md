@@ -1609,7 +1609,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `duplicate_face` | the face is registered as another employee |
 | `face_blocked` | a face found wrong before; blocked under every name |
 | `agreement_not_accepted`, `identity_not_checked` | the agreement was not accepted, or the identity not checked |
-| `agreement_outdated` | the worker accepted an older version of the face attendance agreement (P172: version 4, 2026-12-4, is in force from 2 December 2026): show the current one and record the acceptance again |
+| `agreement_outdated` | the worker accepted an older version of the face attendance agreement (P172: version 5, 2026-12-5, is in force from its release; version 4, 2026-12-4, applied from 2 December 2026): show the current one and record the acceptance again |
 | `not_allowed`, `not_your_worker` | the person may not do this, or not for this worker |
 | `not_active_employee`, `not_registered` | the worker is not active, or has no registered face |
 | `limit_reached` | the hourly limit (429), or the sync's captures in the last hour |

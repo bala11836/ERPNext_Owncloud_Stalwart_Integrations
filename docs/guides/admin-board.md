@@ -38,7 +38,7 @@ missing has not reported to the inbox. For devices, follow "Devices". For the fu
 
 - `erpnext_drive_integrations/admin_board/rules.py`: counts, sources, newest open, device totals, shortcuts.
 - `erpnext_drive_integrations/admin_board/api.py`: `allowed`, `collect`, and the call `board`.
-- `erpnext_drive_integrations/admin_board/desk.py`: the menu entry. `www/admin-board.py` and `.html`: the page.
+- `erpnext_drive_integrations/admin_board/desk.py`: the menu entry. `www/admin_board.py` and `www/admin-board.html`: the page (Frappe finds a page's Python file under the same name with underscores).
 - Settings: none of its own (see the module README).
 
 ## 6. SOPs and related guides

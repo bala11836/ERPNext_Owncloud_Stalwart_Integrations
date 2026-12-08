@@ -234,6 +234,8 @@ class Page(unittest.TestCase):
             if self.guard_refuses:
                 raise Refused('presence')
         presence.guard = guard
+        self.in_request = True
+        presence.in_request = lambda: self.in_request
         import erpnext_drive_integrations.custom_hr as custom_hr
         sys.modules['erpnext_drive_integrations.custom_hr.presence'] = presence
         self.addCleanup(sys.modules.pop, 'erpnext_drive_integrations.custom_hr.presence', None)
@@ -261,6 +263,27 @@ class Page(unittest.TestCase):
         self.assertEqual(self.guard_calls, [], 'reading the list needs the role only')
         api = self.load()
         calls[1](api)
+        self.assertEqual(self.guard_calls, ['approve'])
+
+    def test_the_built_in_administrator_changes_nothing_in_a_web_request(self):
+        # The presence rule skips that account as system work; the page must not let it through (owner, 7 December).
+        calls = (lambda api: api.approve('ABCD EFGH IJKL', 'ABCDEFGHIJKL'), lambda api: api.remove('1', 'thinclient-aaaaaa'),
+                 lambda api: api.expire('2', 'phone-bbbbbb'), lambda api: api.one_time_key('tag:thinclient', 1, 'tag:thinclient'))
+        for call in calls:
+            api = self.load()
+            self.frappe.session.user = 'Administrator'
+            with self.assertRaises(self.frappe.PermissionError):
+                call(api)
+            self.assertEqual(self.server.calls, [], 'nothing reaches the control server')
+        api = self.load()
+        self.frappe.session.user = 'Administrator'
+        api.devices()  # reading the list is still allowed
+
+    def test_the_server_console_is_not_a_web_request(self):
+        api = self.load()
+        self.frappe.session.user = 'Administrator'
+        self.in_request = False
+        api.remove('1', 'thinclient-aaaaaa')
         self.assertEqual(self.guard_calls, ['approve'])
 
     def test_the_role_is_checked_before_the_presence_rule(self):

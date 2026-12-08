@@ -53,7 +53,9 @@ DEFAULTS = {
     'start_screen': {
         'logo': '',                  # '' (built in), 'logo.svg' or 'logo.png' (next to the settings file)
         'logo_sha256': '',           # the logo file's SHA-256 (64 hex digits); required with a logo
-        'grid': 12,                  # tiles per side
+        # owner, 8 December 2026: "60 lines, flip left to right" (replaces the 12 by 12 tiles of 7 December)
+        'style': 'flip',             # 'flip': vertical lines flip in from left to right; 'tiles': square tiles
+        'grid': 60,                  # flip: how many lines; tiles: tiles per side (at most 24)
         'seconds': 4,                # how long the logo takes to come together
     },
 }
@@ -61,7 +63,7 @@ LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
     'max_session_minutes': (5, 480), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
-    'grid': (4, 24), 'seconds': (1, 10),
+    'grid': (4, 120), 'seconds': (1, 10),
 }
 GROUPS = ('tailnet', 'support', 'start_screen')
 LOGO_NAMES = ('logo.svg', 'logo.png')
@@ -226,7 +228,11 @@ def check(raw):
         errors.append("start_screen.logo_sha256: the logo file's SHA-256, 64 lower-case hex digits")
     if not ss['logo'] and ss['logo_sha256']:
         errors.append('start_screen.logo_sha256 without a logo')
+    if ss['style'] not in ('flip', 'tiles'):
+        errors.append('start_screen.style: "flip" or "tiles"')
     _int(errors, 'start_screen.grid', ss['grid'], 'grid')
+    if ss['style'] == 'tiles' and isinstance(ss['grid'], int) and ss['grid'] > 24:
+        errors.append('start_screen.grid: at most 24 tiles per side')
     _int(errors, 'start_screen.seconds', ss['seconds'], 'seconds')
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
@@ -334,7 +340,8 @@ def files(s, build=None):
         'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
-            {'desk': s['desk_url'], 'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds']})
+            {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
+             'seconds': s['start_screen']['seconds']})
             + ';\n', 'kiosk'),
         # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).

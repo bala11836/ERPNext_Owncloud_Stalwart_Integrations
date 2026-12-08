@@ -812,7 +812,7 @@
       "paths": [
         "erpnext_drive_integrations/private_network/**",
         "erpnext_drive_integrations/www/private-network.html",
-        "erpnext_drive_integrations/www/private-network.py",
+        "erpnext_drive_integrations/www/private_network.py",
         "erpnext_drive_integrations/public/private_network/**",
         "tests/test_private_network.py"
       ],
@@ -840,7 +840,7 @@
       "paths": [
         "erpnext_drive_integrations/admin_board/**",
         "erpnext_drive_integrations/www/admin-board.html",
-        "erpnext_drive_integrations/www/admin-board.py",
+        "erpnext_drive_integrations/www/admin_board.py",
           "docs/guides/admin-board.md",
         "tests/test_admin_board.py"
       ],

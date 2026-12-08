@@ -479,7 +479,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun newJar(): CookieManager = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)', flow)
         self.assertIn('private val jar: CookieManager = newJar(),', flow)
         transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
-        hop = transport.split('fun hop(')[1].split('\n    }\n')[0]
+        # b59: the step itself runs in hopOn, within its time limit.
+        hop = transport.split('fun hop(')[1].split('\n    override fun call(')[0]
         self.assertIn('connection.instanceFollowRedirects = false', hop)
         self.assertIn('"X-authentik-CSRF"', hop)
         self.assertNotIn('X-App-Version', hop)
@@ -1286,6 +1287,22 @@ class MobileNativeTests(unittest.TestCase):
         # "Nothing was sent" only when nothing left the phone (review, 1 Dec).
         self.assertIn('if (reply.sent) NO_ANSWER else "No connection. Nothing was sent.', saver)
         self.assertIn('connection.setFixedLengthStreamingMode(bytes.size)', (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8'))
+
+    def test_every_call_has_a_total_time_limit_and_no_renewal_holds_the_others(self):
+        # b59: a total limit per call (core CallLimits), name lookup and body write included; past it, "no answer".
+        limits = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CallLimits.kt').read_text(encoding='utf-8')
+        self.assertIn('const val READ_MS = 20_000L', limits)
+        self.assertIn('const val SAVE_MS = 60_000L', limits)
+        self.assertIn('method == FacePhone.DOWNLOAD -> null', limits)
+        net = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertIn('task.get(ms, TimeUnit.MILLISECONDS)', net)
+        self.assertIn('Reply.NoConnection(PAST_LIMIT, took(), sent = began)', net)
+        # Nothing more of a call leaves the phone once its limit passed: the body only after the gate.
+        self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 2)
+        # The renewal's network call holds no lock; a waiting call waits for it only its own time.
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        self.assertNotIn('Tokens? = synchronized(renewing) {', account)
+        self.assertIn('other.done.await(renewWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)', account)
 
     def test_the_app_reaches_one_server_encrypted_and_follows_no_redirect(self):
         net = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')

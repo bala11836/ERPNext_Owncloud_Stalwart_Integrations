@@ -1733,5 +1733,35 @@ class MobileNativeTests(unittest.TestCase):
         if build.exists():
             self.assertNotIn('connectivity', build.read_text(encoding='utf-8').lower())
 
+    def test_sentences_use_plain_words(self):
+        """b63 (MD, 8 Dec): a sentence a person reads never says server, sync, token, re-key, ERP or sign-in service."""
+        forbidden = re.compile(r'\b(servers?|sync\w*|tokens?|re-?key\w*)\b|\bERP\b|sign-in service', re.I)
+        literal = re.compile(r'"((?:[^"\\$]|\\.|\$\{[^}]*\}|\$\w+|\$)*)"')
+        # Not read by a person: logs, programming checks, the reason inside a no-connection reply, the outbox table.
+        not_shown = re.compile(r'Log\.\w\(|require\(|NoConnection\(|Fetched\.Lost\(|Route\("C|^\s*(//|\*|/\*)')
+        # The app's name "ERP Mobile" stays until the MD names the app (listed for him, b63).
+        app_name = re.compile(r'\bERP Mobile\b')
+        # ponytail: security files left out of a words-only piece (b63 report lists their sentences); empty this set when changed.
+        later = {'AppKey.kt', 'KeyFlow.kt', 'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
+        roots = [APP / 'kotlin', NATIVE / 'app/src/debug/kotlin', NATIVE / 'core/src/main/kotlin']
+        found = []
+        for path in sorted(p for r in roots for p in r.rglob('*.kt')):
+            if path.name in later:
+                continue
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                if not_shown.search(line):
+                    continue
+                # b55 changes the "Reading ..." lines and has its own check for them.
+                if 'StatusKind.WAIT, "Reading' in line or 'Text("Reading' in line:
+                    continue
+                for m in literal.finditer(line):
+                    words = app_name.sub('', re.sub(r'\$\{[^}]*\}|\$\w+', '', m.group(1)))
+                    if ' ' in words.strip() and forbidden.search(words):
+                        found.append(f'{path.name}:{number}: {m.group(1)}')
+        self.assertEqual([], found)
+        # The words that replace them.
+        self.assertIn('"The login service could not do it. Nothing was changed. Try again later."', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Presence.kt').read_text(encoding='utf-8'))
+        self.assertIn('It counts only when the company system answers.', (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8'))
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

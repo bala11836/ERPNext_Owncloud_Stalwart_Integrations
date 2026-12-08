@@ -51,7 +51,7 @@ class PhoneFacesTest {
     private val day = 86_400_000L
     private val min = 60_000L
     private val clockLocked = "Connect once after the restart to check the time for face matching. Marking by hand stays open."
-    private val pastDays = "No answer from the server for too long, so face matching is locked. Connect to the internet to open it again."
+    private val pastDays = "No answer for too long, so face matching is locked. Connect to the internet to open it again."
 
     /** The server's own clock against the phone's (0: the phone's clock is right), and whether its answers carry `server_now_utc`. */
     private var serverAhead = 0L

@@ -229,8 +229,8 @@ private fun Working(checking: Boolean) {
             TopBar()
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
             // A signed-in person opening the app (after a restart, past the offline hours) is checked, not signed in.
-            Title(if (checking) "Checking with the server…" else "Signing you in", centre = true)
-            Lead("The server is asked who you are and what you may do. This takes a few seconds.", centre = true)
+            Title(if (checking) "Checking who you are…" else "Signing you in", centre = true)
+            Lead("The company system is asked who you are and what you may do. This takes a few seconds.", centre = true)
         },
         buttons = {},
     )
@@ -263,8 +263,8 @@ private fun UpdateApp(update: Welcome.UpdateApp) {
             TopBar()
             Eyebrow("This app")
             Title("Update the app")
-            Notice(StatusKind.BAD, "This copy of the app (version ${update.have}) is too old for the server, which accepts version ${update.need} or newer.")
-            Lead("Get the new version from whoever gave you the app. What you already sent is safe on the server.")
+            Notice(StatusKind.BAD, "This copy of the app (version ${update.have}) is too old for the company system, which accepts version ${update.need} or newer.")
+            Lead("Get the new version from whoever gave you the app. What you already sent is safe in the company system.")
         },
         buttons = {},
     )
@@ -449,7 +449,7 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
                 },
                 asked.words,
             )
-            if (!closed) Small("Open until ${Format.dateTime(LocalDateTime.ofInstant(record.expiresAt, ZoneId.systemDefault()), facts.now)}." + if (faceNeeded) "" else " The app asks the server again by itself while this screen is open.")
+            if (!closed) Small("Open until ${Format.dateTime(LocalDateTime.ofInstant(record.expiresAt, ZoneId.systemDefault()), facts.now)}." + if (faceNeeded) "" else " The app asks again by itself while this screen is open.")
             facts.busy?.let { Notice(StatusKind.WAIT, it) }
             facts.trouble?.let { Notice(StatusKind.NONE, it) }
         },
@@ -510,7 +510,7 @@ private fun MakeKey(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> 
             Lead("Touch the fingerprint sensor once. The key is made in this phone's secure chip and never leaves it.")
             FingerprintMark(Modifier.align(Alignment.CenterHorizontally).padding(vertical = 8.dp))
             RowCard(R.drawable.ic_lock, "Stays in this phone", "It cannot be copied, backed up or moved.")
-            if (facts.standIn) Notice(StatusKind.INFO, "Test build without a server: nobody signs in, and everything inside is made up.")
+            if (facts.standIn) Notice(StatusKind.INFO, "Test build without the company system: nobody signs in, and everything inside is made up.")
             else if (facts.account.isNotBlank()) Small("Signed in as ${facts.account}.")
             if (facts.keyProblem != null) Notice(StatusKind.BAD, "This phone cannot protect a key: ${facts.keyProblem} No key was made.")
             else if (facts.trouble != null) Notice(StatusKind.WARN, facts.trouble)
@@ -543,7 +543,7 @@ private fun Unlock(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> U
     )
 }
 
-const val KEY_GONE_LEAD = "What you already sent is safe on the server. To use the app on this phone again, ask for a new key."
+const val KEY_GONE_LEAD = "What you already sent is safe in the company system. To use the app on this phone again, ask for a new key."
 const val KEY_GONE_OLD_KEY = "To use a new phone, show your face to the camera and your manager will confirm."
 
 @Composable

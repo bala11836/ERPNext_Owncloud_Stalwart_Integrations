@@ -116,7 +116,7 @@ class SignupCheckTest {
 
     @Test
     fun sc21_storedDifferentlyKeepsTheSaversWarning() {
-        val warning = "Saved, but the server stored something different from what you entered. Please check it."
+        val warning = "Saved, but the company system stored something different from what you entered. Please check it."
         for (decision in SignupDecision.entries) {
             val said = SignupChecks.said(decision, Outcome.STORED_DIFFERENTLY, "done", warning, "project_manager")
             assertEquals(decision.name, warning, said.sentence)

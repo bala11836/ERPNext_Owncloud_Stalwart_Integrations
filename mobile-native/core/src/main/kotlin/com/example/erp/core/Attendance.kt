@@ -649,7 +649,7 @@ object Attendance {
     const val NOT_APPLICABLE = "Not applicable"
 
     /** T32: `engine_off`. A capture the server already holds waits for the project manager (API.md). */
-    const val ENGINE_OFF = "The server's face check is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
+    const val ENGINE_OFF = "The face check is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
 
     /** T30: the server's own words for a project manager (G1). */
     const val PM_WORDS = "A project manager approves and does not mark attendance or register faces, at any site."
@@ -847,7 +847,7 @@ object Attendance {
             val limit = fence?.maximumAccuracyM
             val radius = fence?.radiusM ?: 0.0
             when {
-                place.mock -> PlaceLine(PlaceKind.MADE_UP, "Your phone says this location is made up. It is sent with that mark, and the server refuses it.")
+                place.mock -> PlaceLine(PlaceKind.MADE_UP, "Your phone says this location is made up. It is sent with that mark, and the company system refuses it.")
                 limit != null && limit > 0 && place.accuracyM > limit -> PlaceLine(PlaceKind.INEXACT, "Location not exact enough (about ${metres(place.accuracyM)} m).")
                 // O38: no fence on an approved day of work from home; the place is still sent and recorded.
                 workFromHome -> PlaceLine(PlaceKind.WORK_FROM_HOME, WORK_FROM_HOME_TODAY)
@@ -907,7 +907,7 @@ object Attendance {
                 if (out != null) OwnNow(null, entry, "Checked in$checkedIn, checked out at ${clock(out)}${method(entry.checkoutMethod)}. $word.", Tone.PLAIN)
                 else OwnNow(OwnAction.CHECK_OUT, entry, "Checked in$checkedIn. $word.", tone)
             }
-            EntryState.UNKNOWN -> OwnNow(null, entry, "The server gave a state this app does not know. Nothing can be done with it here.", Tone.CARE)
+            EntryState.UNKNOWN -> OwnNow(null, entry, "The answer has a state this app does not know. Nothing can be done with it here.", Tone.CARE)
             // The server's own check-in makes none of these; shown as they are, with nothing to do.
             else -> OwnNow(null, entry, "Checked in$checkedIn. ${state.word}.", Tone.WAITING)
         }
@@ -952,7 +952,7 @@ object Attendance {
         // O24 (ead47fb): without a location only at a Poor GPS site; anywhere else the location must be on. O27: sent
         // without one and refused all the same, the site is no longer a Poor GPS site: never offered again.
         "location_needed", "location_invalid" -> if (noLocation && !sentWithout) {
-            AttendanceRefusal("No usable location reached the server. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
+            AttendanceRefusal("No usable location arrived. Read the place again, or go on without a location: then the approver decides.", After.WITHOUT_LOCATION)
         } else {
             AttendanceRefusal(turnOnLocation(doing), After.PHONE_SETTINGS)
         }
@@ -984,18 +984,18 @@ object Attendance {
         // P157: the request ID itself (Requests, Q2 to Q6); the screens make a new ID for a mismatch or a used one.
         "request_id_needed", "request_id_used", "request_id_mismatch", "request_id_invalid", "attempt_id_needed", "in_progress" ->
             AttendanceRefusal(Requests.sentence(code)!!, After.BACK)
-        "payload_invalid" -> AttendanceRefusal("The server could not read this request. Nothing was changed. Update the app.", After.BACK)
+        "payload_invalid" -> AttendanceRefusal("The company system could not read this request. Nothing was changed. Update the app.", After.BACK)
         // A plain 417 with `code` (#218 API.md): at one's own check-in with `own_face_required`, and a team capture.
         "face_not_registered" -> AttendanceRefusal("The face is not registered, or the project manager has not approved it yet. Nobody is marked present by face until then.", After.REFRESH)
         // P155 (API.md on p155/field-face-rules). The hourly limit only means wait: it never opens marking by hand.
         "limit_reached" -> AttendanceRefusal("The face checks of this hour are used up. Wait, then take the face again. A limit never opens marking by hand.", After.BACK)
-        "mark_by_hand_not_open" -> AttendanceRefusal("Marking by hand is not open yet: the server did not count enough failed face checks in this capture session. Take the face check again.", After.BACK)
-        "match_not_confirmed" -> AttendanceRefusal("The server has not recognised this worker in this capture. Take the face check again.", After.BACK)
-        "phone_sync_too_old" -> AttendanceRefusal("This phone had not synced for too long when the photo was taken. Go where there is signal, let the phone sync, then mark again.", After.REFRESH)
+        "mark_by_hand_not_open" -> AttendanceRefusal("Marking by hand is not open yet: the company system did not count enough failed face checks in this capture session. Take the face check again.", After.BACK)
+        "match_not_confirmed" -> AttendanceRefusal("The company system has not recognised this worker in this capture. Take the face check again.", After.BACK)
+        "phone_sync_too_old" -> AttendanceRefusal("This phone had not been online for too long when the photo was taken. Go where there is signal, let the phone connect, then mark again.", After.REFRESH)
         "face_needed" -> AttendanceRefusal("At this site a present worker is marked by face. Take the face check.", After.BACK)
         // T32 (#218 c27242c1): no face engine on the server. Nothing is counted or marked here; tell the admin.
         "engine_off" -> AttendanceRefusal(ENGINE_OFF, After.BACK)
-        "engine_failed" -> AttendanceRefusal("The server could not read the face in this photo. Take it again.", After.BACK)
+        "engine_failed" -> AttendanceRefusal("The company system could not read the face in this photo. Take it again.", After.BACK)
         // T30 (G1): a phone whose face part was withdrawn, for example of a person who is now a project manager.
         "face_part_not_granted" -> AttendanceRefusal(NO_FACE_PART, After.BACK)
         // P159 (API.md at 39177a27): teams by department.
@@ -1021,16 +1021,16 @@ object Attendance {
         "phone_only" -> AttendanceRefusal("Check in only from the phone that holds your sign-in key. Nothing was recorded.", After.BACK)
         // CI-2: also a check-in signed the old way (before the decoded bytes were signed) and tried again: the unanswered
         // request is let go, so a new check-in (a new step, a new signature) is the next tap.
-        "signature_needed", "signature_invalid" -> AttendanceRefusal("The server did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.", After.BACK)
-        "signature_mismatch" -> AttendanceRefusal("What was signed is not what reached the server. Nothing was recorded. Check in again.", After.BACK)
-        "key_check_unavailable" -> AttendanceRefusal("The server could not check your sign-in key just now. Nothing was recorded. Try again in a moment.", After.BACK)
+        "signature_needed", "signature_invalid" -> AttendanceRefusal("The company system did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.", After.BACK)
+        "signature_mismatch" -> AttendanceRefusal("What was signed is not what arrived. Nothing was recorded. Check in again.", After.BACK)
+        "key_check_unavailable" -> AttendanceRefusal("The company system could not check your sign-in key just now. Nothing was recorded. Try again in a moment.", After.BACK)
         "cue_invalid" -> AttendanceRefusal("The step was not accepted. Nothing was recorded. Check in again: you get a new step.", After.BACK)
         "cue_expired" -> AttendanceRefusal("The step took too long. Nothing was recorded. Check in again: you get a new step.", After.BACK)
         "cue_failed", "cue_needed" -> AttendanceRefusal("The step was not done. Nothing was recorded. Check in again and do the step shown.", After.BACK)
         "offline_check_in_off" -> AttendanceRefusal("Check-ins saved without signal are switched off. Check in where there is signal.", After.BACK)
         // P172: the selfie against one's own registered face, at the server.
         "own_face_not_matched" -> AttendanceRefusal("The selfie does not match your registered face. Nothing was recorded. Take it again in good light; if it happens again, tell HR.", After.BACK)
-        "not_live" -> AttendanceRefusal("The server could not see a live face in the selfie. Nothing was recorded. Take it again, facing the camera.", After.BACK)
+        "not_live" -> AttendanceRefusal("The company system could not see a live face in the selfie. Nothing was recorded. Take it again, facing the camera.", After.BACK)
         "no_clear_face" -> AttendanceRefusal("The selfie shows no clear face. Nothing was recorded. Take it again in good light.", After.BACK)
         // O41 (P174): a supervisor has no work from home, also one who became a supervisor after it was approved.
         "wfh_not_for_supervisors" -> AttendanceRefusal("Work from home is not for supervisors. Check in at your site.", After.BACK)
@@ -1092,7 +1092,7 @@ object Attendance {
         "cue_id", "cue", "cue_result", "mock_location", "gps_captured_at", "clock_offset_s",
     )
 
-    const val NO_STEP = "The server did not give the check-in step. Nothing was sent. Try again."
+    const val NO_STEP = "The company system did not give the check-in step. Nothing was sent. Try again."
     const val STEP_NOT_SEEN = "The step was not seen. Nothing was sent. Check in again and do the step shown."
     const val NOT_SIGNABLE = "This check-in could not be signed. Nothing was sent. Refresh, then check in again."
 
@@ -1221,7 +1221,7 @@ object Attendance {
         EntryState.SUBMITTED, EntryState.VERIFIED -> if (unapprovedWaiting) "Waiting for approval." else "Present."
         EntryState.WITH_ENGINEER -> "With the engineer."
         EntryState.RETURNED, EntryState.REJECTED -> Approvals.REJECTED
-        else -> "The server answered a state this app does not know."
+        else -> "The answer has a state this app does not know."
     }
 
     /** After `self_check_in`. A repeated request answers the name and the state only. */
@@ -1253,7 +1253,7 @@ object Attendance {
         EntryState.WITH_ENGINEER -> Tone.WAITING to "with the engineer, who checks it first"
         EntryState.SUBMITTED, EntryState.VERIFIED -> Tone.WAITING to "waiting for approval"
         EntryState.APPROVED -> Tone.GOOD to "approved"
-        EntryState.UNKNOWN -> Tone.CARE to "sent; the server answered a state this app does not know"
+        EntryState.UNKNOWN -> Tone.CARE to "sent; the answer has a state this app does not know"
         else -> known.tone to known.word.lowercase()
     }
 
@@ -1267,7 +1267,7 @@ object Attendance {
         val state = EntryState.of(worker.state)
         return when {
             me != null && worker.employee == me -> null to "This is you. Use your own check-in."
-            state == EntryState.UNKNOWN -> null to "The server gave a state this app does not know."
+            state == EntryState.UNKNOWN -> null to "The answer has a state this app does not know."
             state == EntryState.REJECTED || state == EntryState.RETURNED -> (if (worker.entry != null) WorkerAction.OPEN else null) to "Rejected: final. The day is not counted. The project manager reviews it."
             state == EntryState.NOT_RECORDED -> if (worker.canCapture) WorkerAction.MARK to OTHER_TEAM_ROW.takeIf { worker.otherTeam } else null to "Not on your team: another supervisor marks this worker."
             worker.entry != null && worker.canEdit -> WorkerAction.CHANGE to null
@@ -1285,7 +1285,7 @@ object Attendance {
         val (action, why) = workerAction(worker, me)
         if (action != WorkerAction.MARK && action != WorkerAction.CHANGE) return action to why
         if (!marks) return (if (worker.entry != null) WorkerAction.OPEN else null) to PM_WORDS
-        if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone syncs."
+        if (stopped) return (if (worker.entry != null) WorkerAction.OPEN else null) to "Nobody can be marked until this phone is online again."
         return action to (presentBlocked(face) ?: why)
     }
 

@@ -120,7 +120,7 @@ object Outbox {
     const val WAITING = "Waiting to send"
 
     /** I5, I6: said when an item is kept. */
-    const val KEPT = "Saved on this phone. It is sent by itself when there is signal, and done only once. It counts only when the server answers."
+    const val KEPT = "Saved on this phone. It is sent by itself when there is signal, and done only once. It counts only when the company system answers."
 
     /** The safe could not take it: locked, or the phone's storage is full. */
     const val NOT_KEPT = "This could not be saved on this phone, so nothing was kept or sent. Try again when you have signal."
@@ -301,15 +301,15 @@ object Outbox {
 
     /** L2: a late save's refusals (API.md "A late save"); null for any other code. */
     fun lateRefusal(code: String?): String? = when (code) {
-        "too_old_to_save" -> "It waited on this phone longer than the server takes late saves, so it was not done. Do it again."
-        "time_invalid" -> "The server could not read when it was made, so it was not done. Do it again."
+        "too_old_to_save" -> "It waited on this phone longer than the company system takes late saves, so it was not done. Do it again."
+        "time_invalid" -> "The company system could not read when it was made, so it was not done. Do it again."
         "time_future", "clock_invalid" -> "The phone's clock is wrong, so it was not done. Set the phone to automatic time and do it again."
         "online_only" -> "A decision is made only with a connection, so it was not done. Do it again with signal."
         else -> null
     }
 
     /** I4: what `request_status` said `done` means. */
-    fun doneWords(item: Pending): String = "Sent: ${item.what}. The server already had it."
+    fun doneWords(item: Pending): String = "Sent: ${item.what}. The company system already had it."
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {

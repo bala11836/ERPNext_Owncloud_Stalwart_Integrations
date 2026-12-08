@@ -128,7 +128,7 @@ const val WEB_FOR_NOW = "Open this on the web for now."
 const val NOT_FOR_YOU = "This is not available for you."
 
 /** Over a stand-in screen while someone is signed in to a real server (walk R3): its numbers are not the server's. */
-const val MADE_UP = "Made-up data (test build). Nothing on this screen comes from the server."
+const val MADE_UP = "Made-up data (test build). Nothing on this screen comes from the company system."
 
 /** A stand-in screen, with [MADE_UP] over it when [on] (someone is signed in, so real screens are beside it). */
 @Composable
@@ -226,7 +226,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     FACE_TEST("Face trial", "The face trial's screen in this app: register, check, results. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
 
     /** Registering faces kept on this phone only (test mode), for the stand-in's workers (walk F1). Test builds only. */
-    FACE_PHONE("Face test (this phone only)", "Register faces on this phone only, without the server. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
+    FACE_PHONE("Face test (this phone only)", "Register faces on this phone only, without the company system. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
 
     /** AD0, AD1: the sign-up requests this person may decide (core `Access.accessRequests`: the admin, a project manager); only with the server's part. */
     ACCESS("Access requests", "Phone sign-ups waiting for your check or approval.", R.drawable.ic_access_key_person, Group.ADMIN),

@@ -448,18 +448,18 @@ object Signup {
 
     /** SU7: every refusal code of `request` and `status` (API.md) to its sentence. */
     fun refusal(code: String?): SignupAnswer.Refused = when (code) {
-        "not_available" -> SignupAnswer.Refused("Sign-up from the app is switched off on the server. Ask your admin.")
+        "not_available" -> SignupAnswer.Refused("Sign-up from the app is switched off in the company system. Ask your admin.")
         "install_id_invalid" -> SignupAnswer.Refused("This copy of the app could not identify itself. Update the app.")
         "request_id_needed", "request_id_invalid" -> SignupAnswer.Refused(Requests.sentence(code)!!, newId = true)
         "request_id_mismatch" -> SignupAnswer.Refused(Requests.sentence(code)!!, newId = true)
         "rate_limited" -> SignupAnswer.Refused("Too many requests from this phone or network just now. Wait a while, then try again.")
-        "email_invalid" -> SignupAnswer.Refused("The server could not use this mail address. Enter your work mail address.", newId = true)
-        "mobile_invalid" -> SignupAnswer.Refused("The server could not use this mobile number. Enter your mobile number.", newId = true)
-        "name_invalid" -> SignupAnswer.Refused("The server could not use this name. Enter it as on your identity document, in English letters (A to Z).", newId = true)
+        "email_invalid" -> SignupAnswer.Refused("The company system could not use this mail address. Enter your work mail address.", newId = true)
+        "mobile_invalid" -> SignupAnswer.Refused("The company system could not use this mobile number. Enter your mobile number.", newId = true)
+        "name_invalid" -> SignupAnswer.Refused("The company system could not use this name. Enter it as on your identity document, in English letters (A to Z).", newId = true)
         "confirmation_needed" -> SignupAnswer.Refused("Confirm with your fingerprint that only your own fingerprints and face are on this phone.", newId = true)
-        "photo_invalid" -> SignupAnswer.Refused("The server could not use this photo. Take the photo of your face again.", newId = true)
-        "not_found" -> SignupAnswer.Refused("The server no longer knows this request. Ask for access again.", forget = true)
-        else -> SignupAnswer.Refused("The server did not take this. Ask your admin.")
+        "photo_invalid" -> SignupAnswer.Refused("The company system could not use this photo. Take the photo of your face again.", newId = true)
+        "not_found" -> SignupAnswer.Refused("The company system no longer knows this request. Ask for access again.", forget = true)
+        else -> SignupAnswer.Refused("The company system did not take this. Ask your admin.")
     }
 
     /** RK2-RK11: every refusal code of `rekey_request`, `rekey_cue` and `rekey_face` (round 8) to its sentence. */
@@ -467,17 +467,17 @@ object Signup {
 
     private fun rekeyWords(code: String?): SignupAnswer.Refused = when (code) {
         "rekey_reason_needed" -> SignupAnswer.Refused(REASON_NEEDED, newId = true)
-        "not_found" -> SignupAnswer.Refused("The server no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
+        "not_found" -> SignupAnswer.Refused("The company system no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
         "decided" -> SignupAnswer.Refused("Your face check is already done. Waiting for your project manager.", next = RekeyNext.POLL)
         "cue_expired" -> SignupAnswer.Refused("Time is up. Tap Take the face check.")
         "cue_invalid" -> SignupAnswer.Refused("This check was already used. Tap Take the face check.")
-        "photo_invalid" -> SignupAnswer.Refused("The server could not use the photos. Take the face check again.")
+        "photo_invalid" -> SignupAnswer.Refused("The company system could not use the photos. Take the face check again.")
         "no_clear_face" -> SignupAnswer.Refused("Your face was not clear in a photo. Face the light, hold still, and take the face check again.")
         "not_live" -> SignupAnswer.Refused("The photos did not look like a live person. Use this phone's own camera in good light, with no screen or print in front of it.")
         "cue_not_followed" -> SignupAnswer.Refused("We did not see your head turn. Turn your head as shown and try again.")
         "face_not_matched" -> SignupAnswer.Refused(FACE_NOT_MATCHED)
         "rekey_tries_exceeded" -> SignupAnswer.Refused("Too many face checks today. Try again tomorrow, or ask your project manager or HR.", next = RekeyNext.TOMORROW)
-        "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working on the server right now. Try again later or ask your admin.")
+        "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working in the company system right now. Try again later or ask your admin.")
         else -> refusal(code)
     }
 

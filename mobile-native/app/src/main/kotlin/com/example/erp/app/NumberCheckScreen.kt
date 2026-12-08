@@ -266,7 +266,7 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
                 }
                 trouble?.let { RefusalNotice(it) }
                 when {
-                    starting -> Status(StatusKind.WAIT, "Asking the server for a code.")
+                    starting -> Status(StatusKind.WAIT, "Getting a code.")
                     // Verified, the manager calls, no try left, or a code still waits with time left (a new start would spend
                     // a try and end the waiting code): no code is asked for.
                     state.verified || state.inPerson || state.triesLeft == 0 || codeLives -> Unit
@@ -330,7 +330,7 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
                             NumberCheckIds.forget(what.key)
                             kept = null
                             done = true
-                            answer = if (NumberCheck.inPersonDone(result.fields)) StatusKind.OK to NumberCheck.DONE_IN_PERSON else StatusKind.WARN to "The server took it, but did not say the number is verified. Refresh the list."
+                            answer = if (NumberCheck.inPersonDone(result.fields)) StatusKind.OK to NumberCheck.DONE_IN_PERSON else StatusKind.WARN to "It arrived, but the answer did not say the number is verified. Refresh the list."
                         }
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
                             kept = what

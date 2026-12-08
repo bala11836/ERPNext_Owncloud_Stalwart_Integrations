@@ -82,7 +82,7 @@ class TraceTest {
         tracer.mark(id, Point.SERVER, false, "Refused: outside the site", detail = "distance_m=180")
         val safe = tracer.find(id)!!.report()
         assertTrue(safe.contains("3. Network: ok (420 ms)"))
-        assertTrue(safe.contains("5. Server function: FAILED - Refused: outside the site"))
+        assertTrue(safe.contains("5. Company system: FAILED - Refused: outside the site"))
         assertTrue(safe.contains("6. Read-back: not reached"))
         assertFalse(safe.contains("distance_m"))
         assertTrue(tracer.find(id)!!.report(withValues = true).contains("distance_m=180"))
@@ -148,7 +148,7 @@ class ReadBackTest {
         val stored = mapOf("site" to "SITE-0002", "amount" to "150000.49", "check_in_time" to "yesterday", "captured_offline" to "0")
         val found = ReadBack.differences(sent, stored, kinds).associateBy { it.field }
         assertEquals(setOf("site", "amount", "check_in_time", "revision"), found.keys)
-        assertEquals("missing on the server", found.getValue("revision").why)
+        assertEquals("missing in the company system", found.getValue("revision").why)
         assertEquals("cannot be read as datetime", found.getValue("check_in_time").why)
     }
 

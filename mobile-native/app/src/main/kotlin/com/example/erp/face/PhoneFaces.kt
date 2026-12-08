@@ -571,7 +571,7 @@ object PhoneFaces {
         words?.let { said(FilesNow.Kind.STOPPED, it) }
     }
 
-    private const val OLD = "No answer from the server for too long, so face matching is locked. Connect to the internet to open it again."
+    private const val OLD = "No answer for too long, so face matching is locked. Connect to the internet to open it again."
     private const val LOCKED = "The app locked, so the phone check stopped. Open the app with your fingerprint: it continues then."
 
     // ---------- the contact ----------
@@ -828,7 +828,7 @@ object PhoneFaces {
             val set = FacePhone.apply(before, pages)
             if (set == null) {
                 // P17: another model, not a full download: the next download asks for everything.
-                said(FilesNow.Kind.STOPPED, "The faces changed on the server. They download again at the next start.")
+                said(FilesNow.Kind.STOPPED, "The faces changed in the company system. They download again at the next start.")
                 return
             }
             keepFaces(app, set)

@@ -443,7 +443,7 @@ class ScreensTest {
         tap("Sign in with fingerprint")
         shown("Signing you in")
         go(Situation.SIGN_IN_ENDED)
-        shown("The server ended your sign-in on this phone.")
+        shown("The company system ended your sign-in on this phone.")
         tap("Sign in with fingerprint")
         shown("Signing you in")
         go(Situation.STUCK)
@@ -476,7 +476,7 @@ class ScreensTest {
         tool(Tool.PHONE)
         shown("Signed in")
         shown("Person A (Supervisor), on erp.example.com")
-        shown("The server is newer than this app.")
+        shown("The company system is newer than this app.")
         shown(update)
         assertEquals("the address is text, never a button", 0, compose.onAllNodes(hasText(update, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         tap("Sign out")
@@ -516,9 +516,9 @@ class ScreensTest {
     fun aTestBuildWithoutAServerSaysThatNobodyIsSignedInAndOffersNoSignOut() {
         show(Palettes.LIGHT)
         tool(Tool.PHONE)
-        shown("Nobody: this test build has no server to sign in to")
+        shown("Nobody: this test build has nothing to sign in to")
         absent("Sign out")
-        absent("The server is newer")
+        absent("The company system is newer")
     }
 
     @Test
@@ -651,11 +651,11 @@ class ScreensTest {
         show(Palettes.LIGHT, testBuild = true)
         tool(Tool.TRACE)
         // The row card says the state in words (a pill) and where it stopped, before anything is opened.
-        compose.onNode(hasText("Sample: check-out refused", substring = true) and hasText("Failed") and hasText("Stopped at 5. Server function") and hasClickAction()).assertIsDisplayed()
+        compose.onNode(hasText("Sample: check-out refused", substring = true) and hasText("Failed") and hasText("Stopped at 5. Company system") and hasClickAction()).assertIsDisplayed()
         compose.onNode(hasText("Sample: check-in saved", substring = true) and hasText("Saved") and hasClickAction()).performScrollTo().assertIsDisplayed()
         compose.onNode(hasText("Sample: check-out refused", substring = true) and hasClickAction()).performScrollTo().performClick()
-        compose.onNodeWithText("5. Server function: Failed").assertIsDisplayed()
-        compose.onNodeWithText("Usually means: a server rule said no, or the server failed.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("5. Company system: Failed").assertIsDisplayed()
+        compose.onNodeWithText("Usually means: a rule of the company system said no, or it failed.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("6. Read-back: Not reached").performScrollTo().assertIsDisplayed() // below the first screenful: scrolled to, as a person would
         assertEquals(1, compose.onAllNodesWithText("sample values", substring = true).fetchSemanticsNodes().size)
     }
@@ -1744,7 +1744,7 @@ class ScreensTest {
         checkLayout("settings preview")
         for (setting in AppSettings.ALL) shown(setting.title)
         // The stand-in server sent the mail domains; everything else is the default.
-        shown("Now: example.com. From: server.")
+        shown("Now: example.com. From: company system.")
         shown("Now: 3 minutes. From: default.")
         // B46 (offline lock) and B61 (`auto_check_out_hours`) both read "12 hours" by default.
         assertEquals(2, compose.onAllNodesWithText("Now: 12 hours. From: default.", substring = true).fetchSemanticsNodes().size)

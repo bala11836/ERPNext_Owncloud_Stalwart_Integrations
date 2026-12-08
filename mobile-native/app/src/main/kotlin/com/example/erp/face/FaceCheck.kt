@@ -207,7 +207,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             FaceOutcome.ACCEPTED -> if (check.own || shown == null) "Recognised" else "Recognised: $shown"
             FaceOutcome.ACCEPTED_FAILED_ATTEMPT -> "Sent"
             FaceOutcome.HAND_MARK, FaceOutcome.BLOCKED_BY_HAND -> "Marked by hand: ${shown ?: "this worker"}"
-            FaceOutcome.NOT_REGISTERED -> if (check.own) "Sent for the server's check" else "Not registered"
+            FaceOutcome.NOT_REGISTERED -> if (check.own) "Sent to be checked" else "Not registered"
             FaceOutcome.FAILED_CHECK -> if (check.notSure) "Not sure who this is" else "Not recognised"
             FaceOutcome.TO_PM, FaceOutcome.TO_PM_AND_HR -> "Not accepted"
             FaceOutcome.TAKE_AGAIN -> "Take it again"
@@ -311,11 +311,11 @@ private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: Ca
     when {
         !check.live -> Text("No good live face was seen. Take it again.", fontSize = 17.sp, color = Color.Black)
         !face -> Text("The photo goes with the save.", fontSize = 17.sp, color = Color.Black)
-        check.asking || d == null -> Text("Checking with the server.", fontSize = 17.sp, color = Color.Black)
+        check.asking || d == null -> Text("Checking the face.", fontSize = 17.sp, color = Color.Black)
         namesOpen(check, run) -> {
             // After the failed checks of this session (P155 (b)): the supervisor picks the name, the server checks the
             // photo against that worker, and an accepted pick is a hand mark that waits for the project manager.
-            Text("Pick the worker's name. The server checks the photo against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
+            Text("Pick the worker's name. The company system checks the photo against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (p in people) OutlinedButton(onClick = { check.picked = p.employee }, modifier = Modifier.height(56.dp)) { Text(p.name ?: p.employee, fontSize = 16.sp) }
             }

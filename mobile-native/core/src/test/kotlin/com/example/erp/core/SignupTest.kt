@@ -79,7 +79,7 @@ class SignupTest {
         assertTrue("60 after the spaces are made one", Signup.nameOk("A" + "b".repeat(29) + "     " + "c".repeat(29), required = true))
         assertFalse("61 after the spaces are made one", Signup.nameOk("A" + "b".repeat(30) + "  " + "c".repeat(29), required = true))
         assertEquals("Enter your first name as on your identity document, in English letters.", Signup.problems(form.copy(firstName = "José"), 640, 480)["first_name"])
-        assertEquals("The server could not use this name. Enter it as on your identity document, in English letters (A to Z).", Signup.refusal("name_invalid").sentence)
+        assertEquals("The company system could not use this name. Enter it as on your identity document, in English letters (A to Z).", Signup.refusal("name_invalid").sentence)
         assertEquals("As on your identity document, in English letters.", Signup.NAME_HINT)
     }
 

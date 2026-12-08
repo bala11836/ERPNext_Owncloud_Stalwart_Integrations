@@ -259,7 +259,7 @@ private fun HomeParts(server: ServerHr, home: HrHome, settings: AppSettings, tod
     }
 
     Eyebrow("My pay")
-    if (settings.payslips) RowCard(R.drawable.ic_lock, "Payslips", "Read from the server when you open them. Amounts stay hidden until you show them.", onClick = onSlips)
+    if (settings.payslips) RowCard(R.drawable.ic_lock, "Payslips", "Read from the company system when you open them. Amounts stay hidden until you show them.", onClick = onSlips)
     RowCard(R.drawable.ic_lock, "Pay and bank details", "Your salary package and bank account, hidden until you show them.", onClick = onPay)
 }
 

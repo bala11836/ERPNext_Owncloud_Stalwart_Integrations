@@ -89,4 +89,4 @@ fun signedOut(
 }
 
 /** W6. */
-const val NOT_HERE = "The server says your key was made, but this phone does not hold it. Ask for access again."
+const val NOT_HERE = "The company system says your key was made, but this phone does not hold it. Ask for access again."

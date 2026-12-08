@@ -105,9 +105,6 @@ class OutboxStore private constructor(private val app: Context) {
     /** The server's clock minus the phone's, in seconds, at the last start answer; null before one (API.md "A time"). */
     val clockOffsetS: Long? get() = kept().clock
 
-    /** OB9: why an offline check-in cannot trust the phone's clock now; null when it can. */
-    fun clockTrouble(): String? = Outbox.clockTrouble(kept().clockAt, phoneClock())
-
     /**
      * OB9 with the offset from the same reading of what is kept, so a start answer that came meanwhile never pairs its new
      * mark with an older offset. [Checked.offsetS] when the clock can be trusted, else [Checked.trouble] in words.

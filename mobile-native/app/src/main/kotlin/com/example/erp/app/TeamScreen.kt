@@ -339,7 +339,8 @@ fun TeamScreen(
                         noteKind = StatusKind.OK
                         note = "The person recognised is not on this team's list for this shift. Nothing was marked."
                     } else if (verdict != null) {
-                        noteKind = StatusKind.OK
+                        // Not recognised: a warning, not a recorded result.
+                        noteKind = StatusKind.WARN
                         note = verdict.words
                     }
                 }

@@ -83,6 +83,7 @@ class OutboxStoreTest {
         newStore()
         Session.open(ByteArray(32) { 7 })
         store().forget()
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, 3) } // a steady clock: Robolectric has no boot count, which OB9 treats as a restart
     }
 
     @After
@@ -430,14 +431,26 @@ class OutboxStoreTest {
     @Test
     fun ob9_aClockChangedOrARestartSinceTheLastStartAnswerIsSeen() {
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        assertEquals("no server time yet", OutboxStore.Checked(null, "no time"), store().checked("no time"))
         store().keepClock(-3)
-        assertNull(store().clockTrouble())
+        assertEquals(OutboxStore.Checked(-3, null), store().checked("no time"))
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 600_000 + 60_000, 50_000 + 600_000, 3) }
-        assertNull("a minute's drift is fine", store().clockTrouble())
+        assertEquals("a minute's drift is fine", OutboxStore.Checked(-3, null), store().checked("no time"))
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 600_000 + 180_000, 50_000 + 600_000, 3) }
-        assertEquals(Outbox.CLOCK_CHANGED, store().clockTrouble())
+        assertEquals(OutboxStore.Checked(null, Outbox.CLOCK_CHANGED), store().checked("no time"))
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 5_000, 4) }
-        assertEquals(Outbox.CLOCK_RESTARTED, store().clockTrouble())
+        assertEquals(OutboxStore.Checked(null, Outbox.CLOCK_RESTARTED), store().checked("no time"))
+    }
+
+    /** b35 follow-up2 6: a task's late save checks the phone's clock too: a changed clock keeps nothing and says why. */
+    @Test
+    fun l1_aTaskLateSaveWithAChangedClockIsNotKept() {
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        store().keepClock(-3)
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 3_600_000, 50_000 + 60_000, 3) }
+        val task = NewTask("Fix the gate", null, null, requestId = "req-0000000000000009")
+        assertEquals(TaskResult.Lost(Outbox.CLOCK_CHANGED), tasks().add(task, emptyMap()))
+        assertTrue(store().waiting.isEmpty())
     }
 
     @Test

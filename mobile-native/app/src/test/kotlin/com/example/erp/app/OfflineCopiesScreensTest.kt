@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Cockpit
+import com.example.erp.core.Outbox
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
@@ -222,15 +223,16 @@ class OfflineCopiesScreensTest {
 
     /** b35 follow-up 5: the screen's own-task decision reaches the outbox: a step on one's own task is kept. */
     @Test
-    fun aStepWithoutAnAnswerOnOnesOwnTaskIsKept() = stepKept(ME, 1)
+    fun aStepWithoutAnAnswerOnOnesOwnTaskIsKept() = stepKept(ME, 1, Outbox.KEPT)
 
     /** b35 follow-up 5: a step on another person's task is never kept to send later. */
     @Test
-    fun aStepWithoutAnAnswerOnAnotherPersonsTaskIsNotKept() = stepKept("other@example.com", 0)
+    fun aStepWithoutAnAnswerOnAnotherPersonsTaskIsNotKept() = stepKept("other@example.com", 0, "No connection, so it was not sent.")
 
-    private fun stepKept(whose: String, expected: Int) {
+    /** [says]: the screen's result, waited for before counting (the keep runs off the main thread). */
+    private fun stepKept(whose: String, expected: Int, says: String) {
         OutboxStoreTest.newStore()
-        val box = OutboxStore.of(app).apply { forget(); user = { ME }; keepClock(0) }
+        val box = OutboxStore.of(app).apply { forget(); user = { ME }; phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }; keepClock(0) }
         try {
             responsible = whose
             val tasks = ServerTasks(reader, writer, Tracer(), box, lateDays = { 7 })
@@ -242,8 +244,7 @@ class OfflineCopiesScreensTest {
             val startButton = (hasText("Start") or hasText("Start with your fingerprint")) and hasClickAction()
             compose.waitUntil(WAIT_MS) { writes.isNotEmpty() || compose.onAllNodes(startButton).fetchSemanticsNodes().isNotEmpty() }
             if (writes.isEmpty()) compose.onNode(startButton).performClick()
-            compose.waitUntil(WAIT_MS) { writes.isNotEmpty() }
-            compose.waitForIdle()
+            shown(says)
             assertEquals(expected, box.waiting.size)
         } finally {
             box.forget()

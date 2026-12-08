@@ -128,6 +128,8 @@ class AttendanceScreensTest {
         var cuesAsked = 0
         /** What happens while the camera is open for the step (a clock changed meanwhile, in a test). */
         var onCamera: () -> Unit = {}
+        /** The phone's time the screen reads; a test may move it on (while the camera is open). */
+        var at = now
         var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
         val keySigned = mutableListOf<String>()
         val answers = ArrayDeque(replies.toList())
@@ -186,7 +188,7 @@ class AttendanceScreensTest {
             refresh = { refreshed++ },
             phoneSettings = { settingsOpened++ },
             identify = { _, _, _, _, _, done -> done(identified) },
-            now = { now },
+            now = { at },
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
                 sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
@@ -1914,6 +1916,82 @@ class AttendanceScreensTest {
             assertTrue(box.waiting.isEmpty())
         } finally {
             onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 4: a start answer that came during the key's fingerprint: no check-in is kept with the old offset. */
+    @Test
+    fun ob9_aNewStartAnswerDuringTheFingerprintKeepsNoCheckIn() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.keepClock(40) }
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(SERVER_TIME_CHANGED)
+            assertEquals("the fingerprint was asked", 1, script.keySigned.size)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 2: a place grown too old and a clock changed while the camera was open: the clock is said first. */
+    @Test
+    fun ob9_aChangedClockIsSaidBeforeAPlaceTooOld() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+            script.onCamera = {
+                script.at = now.plusMinutes(3) // the place is now seven minutes old
+                box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) }
+            }
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            absent("The place is too old. Read the place again.")
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 3: without the server's time (no start answer yet) no check-in is kept, and the person is told. */
+    @Test
+    fun ob9_withoutTheServersTimeNoCheckInIsKept() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(NO_SERVER_TIME)
+            assertEquals("no selfie taken", 0, script.photos)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 3: without the server's time no check-out is kept either. */
+    @Test
+    fun ob9_withoutTheServersTimeNoCheckOutIsKept() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            showOwn(Script(signing = true, outbox = box), me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(NO_SERVER_TIME)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
             box.forget()
             Session.lock()
         }

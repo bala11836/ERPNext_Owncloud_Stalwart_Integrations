@@ -1460,7 +1460,10 @@ class MobileNativeTests(unittest.TestCase):
         for photo in ('ImageCapture', 'takePicture', 'MediaStore', 'FileOutputStream', 'compress('):
             self.assertNotIn(photo, reader)
         self.assertIn('alive.compareAndSet(true, false) -> onRead(text)', reader)
-        self.assertIn('!isSignInCode(text) -> if (alive.get()) refusedCode = true', reader)
+        self.assertIn('!isSignInCode(text) -> if (alive.get()) refused = if (text == TWO_SIGN_IN_CODES) QrWords.ONE_CODE else HybridWords.NOT_A_CODE', reader)
+        # Two sign-in codes are never handed on: the marker is not a sign-in code (S6 said instead).
+        self.assertIn('internal const val TWO_SIGN_IN_CODES = "two sign-in codes"', reader)
+        self.assertIn('multi: MultipleBarcodeReader = QRCodeMultiReader()', reader)
         # A computer's sign-in counts even (sir's P173, AppKey PK34); a tablet is refused (K15c, not answered by the owner).
         self.assertIn('key.getAssertion(request, ask, AppKey.SIGN_ON_COMPUTER, AppKey.Route.COMPUTER, done)', app['HybridRun.kt'])
         self.assertIn('context.resources.configuration.smallestScreenWidthDp >= 600 -> ComputerWords.TABLET', app['HybridRun.kt'])
@@ -1481,7 +1484,7 @@ class MobileNativeTests(unittest.TestCase):
         # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
         self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
         self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
-        said = 'line = notSeen(true, true)'
+        said = 'line = notSeen(true, judge.started)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
         # hands it on (`CueJudge.photoFits`, tested in core).
         self.assertIn('judge.still(', callback)

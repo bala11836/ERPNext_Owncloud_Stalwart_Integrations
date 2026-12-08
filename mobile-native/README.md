@@ -116,15 +116,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Admin", with one row, Access requests, and its count in words from `pending` ("3 waiting"); the admin also sees one
   recessed note of what is done on a computer. The list (`AccessRequestsScreen.kt`, `pending` read strictly: one
   damaged item makes it unreadable) is in the design's sections (To approve; Approved, not on their phone yet;
-  Waiting for the identity check; Re-keys), each only when it has a request, each request with its kind, its state in
+  Waiting for the identity check; New phones), each only when it has a request, each request with its kind, its state in
   mark and words and "Runs out ..." or "Has run out"; from 840 dp the list is at the left (40%) and the request at the
   right (60%). The request's page shows the header, who asked, the checks done (who checked the identity, by role, never
   their user ID; when; the document; "You confirmed this person's identity, so another admin approves." when the
   reader did; a Replacement; the number verified or not, round 8 `number_verified`; a re-key's reason, face check and
   confirmer) and the history; a refusal goes through its own sheet with the reason counted as the server counts it
   (0 / 280). The photo is kept only for the one who checks the identity: never for the admin, even when an answer
-  carries one. No screenshot of these pages in any build. Confirming a re-key (`confirm_rekey`) is not built yet: the
-  page says so.
+  carries one. No screenshot of these pages in any build. A re-key with `confirm_rekey` (b37 phase 2, SC20-SC22) shows who may
+  confirm (the project manager; the line manager or the HR Head only when there is none or it waited too long), the
+  straight photo for the confirmer only, "Confirm only after you have talked to this person." and "Confirm new phone with
+  fingerprint" (`name`, `version`, `request_id`); done names the role the server recorded; `key_suspended` is said.
   **Re-key by face (P172, round 8, b37 phase 1; path table RK1-RK24 in `Signup.kt`):** a person who had a key ("I had
   the app before" on Request access; "Prove it's you with your face" on "Your key is gone" when an enrolled key was
   lost; "Give up this key" on the sign-in) fills mail, mobile and why (`fingerprint_added`, `new_phone`, `lost_key`;
@@ -139,7 +141,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   wipe (a late answer after a wipe changes nothing); a lost answer sends the same photos
   with the same request ID while the cue lives. Every refusal code has its sentence; "too many today" hides the face
   check until the phone's next date; after two non-matches (by the code `face_not_matched`) "Ask HR to register your face again in person." is added;
-  while a `status` runs, the face buttons say "The app is checking your request with the server. Try again in a moment."
+  while a `status` runs, the face buttons say "Still checking. Please wait a moment and try again."
   Then `status` every 20 s until the project manager confirms, and the invitation runs the sign-up's own key path.
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
@@ -344,6 +346,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   view at a time; tablet: lists and conversation side by side. **Not live:** no chat library, chat server or
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
   the signal and for "manager"); nothing is sent or stored.
+  **The real chat's seam, without the library** (b39, `core` `ChatConnect`, `app` `ChatLink.kt`; plan of 6 Dec): the
+  chat connection trusts only ISRG Root YR and X1 (backups X2, YE; `res/raw`, the phone's own store off); chat runs only
+  when the person has it, has a chat name, the phone is 64-bit ARM, the app is open, within the offline hours and the
+  roots are exactly the four; the chat session and the store's key only in the safe; the store in
+  `noBackupFilesDir/chat`, closed on lock, deleted with every wipe; the chat sign-in's address and return checked
+  (PKCE S256; an https return in real builds). The library (`sdk-android` 26.12.02) may be added from 16 Dec 2026;
+  nothing calls `ChatLink` yet (cleanup row 2.80).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -474,7 +483,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   money as money) with a chevron, opens what its card opens, and says so in words when that is the web. A real build has Cockpit only while someone is signed in. One rule
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
-  a person without it gets the web line).
+  a person without it gets the web line), a Field Attendance Exception in the Attendance exceptions tool likewise.
+- **Attendance exceptions** (`core` `Exceptions`, `app` `ExceptionsScreen.kt`; AD3, sir's API.md "Attendance
+  exceptions"): under More (group Work) for the admin, HR and a project manager (core `Access.exceptions`, R18), only
+  with the server's part (never a stand-in); an Inbox row or alert of a `Field Attendance Exception` opens it. The
+  list (`attendance_exceptions`, read strictly: one damaged row makes it unreadable) has chips for the state (Not
+  closed, the server's default; Open; Being reviewed; Closed), the kind and the sites seen, each sent to the server;
+  a row shows the kind in words ("Day rejected", "Supervisor review", "No location"), the person (never the
+  supervisor's user ID), the site, "Open 4 days" and the state in mark and words. The page
+  (`attendance_exception_detail`) says what it is about in one sentence, the rejected entry or capture in words, an
+  earlier review, and, only with the server's `can_review` on an exception not closed, the cause (the server's
+  `causes`, in its order), "What was done" counted to 2,000 as the server counts, "Save, keep open" and "Close it"
+  (asked once more: "A closed exception cannot be opened again."), each signed with the fingerprint and sent once
+  (`attendance_exception_review` with `revision` and one request ID; Try again sends the same; `changed`,
+  `not_found`, `exception_closed` read it again). Every refusal code has its sentence. Linking HR's attendance record
+  and the entry's photo stay on a computer for now. From 840 dp: list 40 %, page 60 %. No screenshot; nothing kept.
 - **Away-day incidents** (`core` `Presence`, `app` `PresenceScreen.kt`; P173): each row and its page show the
   person's name (`employee_name`) and the site's label (`site_label`) when the server sends them, else the Employee
   ID and the site. A decision's reason needs five visible characters (spaces, zero-width and control characters do
@@ -817,6 +840,13 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   (`app/build/intermediates/merged_manifest/debug/.../AndroidManifest.xml`) and check that no `datatransport` backend
   or other statistics service came back under a new name, and look in the libraries for new logging addresses to add
   to `network_security.xml`.
+- **Four trusted roots** (owner, CH3-ERP): the app's own connections (ERP, mail, chat) trust only ISRG Root YR and X1
+  (backups X2 and YE) from `res/raw/chat_root_isrg_*.der`, through the base-config of `network_security.xml`; the
+  phone's built-in store is kept only for Firebase Installations, FCM registrations and the QR relay. If a server of
+  ours moves to another certificate authority, the app cannot reach it until it is updated.
+  A refused certificate (or one for another name) is its own reply, `Reply.Unsafe`: "This app cannot connect
+  safely. Update the app.", never "no signal", so the offline copies and offline rules never see it (sign-in steps:
+  cleanup 2.84).
 
 ## Requirements
 
@@ -854,7 +884,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (861), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1103, one of them skipped) and a
+runs the rules module's unit tests (901), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1182, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -74,6 +74,11 @@ android {
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(linkPath)) { "erpAppLinkPath must be a plain path" }
         buildConfigField("String", "APP_LINK_HOST", "\"$linkHost\"")
         buildConfigField("String", "APP_LINK_PATH", "\"$linkPath\"")
+        // The chat sign-in's return (sir, C2, 6 Dec 2026): an https App Link on the same host, path `/chat-signed-in` by
+        // default; no private scheme in any build. The manifest's filter takes the same value (chatLinkPath).
+        val chatLinkPath = providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")
+        require(Regex("(/[A-Za-z0-9._-]+)+").matches(chatLinkPath) && chatLinkPath != linkPath) { "erpChatLinkPath must be a plain path of its own" }
+        buildConfigField("String", "CHAT_LINK_PATH", "\"$chatLinkPath\"")
         // The app's own sign-in key (P82): the one relying party its keys are for, this deployment's sign-in host. Set
         // privately (erpSignInHost), never in this repository. Empty: no sign-in key is made or used.
         val signInHost = providers.gradleProperty("erpSignInHost").getOrElse("")
@@ -85,6 +90,7 @@ android {
         buildConfigField("String", "SIGN_IN_HOST", "\"$signInHost\"")
         manifestPlaceholders["appLinkHost"] = linkHost
         manifestPlaceholders["appLinkPath"] = linkPath
+        manifestPlaceholders["chatLinkPath"] = chatLinkPath
         // Alerts: the four values Google's messaging needs to know this app. Set privately like the server address
         // (erpAlertsApp, erpAlertsKey, erpAlertsProject, erpAlertsSender), never in this repository; there is no
         // settings file in the project and no build plug-in for it. Empty: the build receives no alerts.

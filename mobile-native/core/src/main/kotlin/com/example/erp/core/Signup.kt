@@ -100,7 +100,7 @@ enum class SignupState(val wire: String, val words: String) {
     /** A re-key waiting for its face check. */
     FACE_NEEDED("face_needed", "Prove it's you with the face check: look straight at the camera, then turn your head as asked."),
     /** RK16: a re-key whose face matched, waiting for the project manager (or, after 24 hours, the line manager or HR). */
-    FACE_MATCHED("face_matched", "Your face matched. Your project manager, or HR, confirms next. Then this phone makes your new key."),
+    FACE_MATCHED("face_matched", "Your face matched. Your manager must confirm this. Then this phone makes your new key."),
     APPROVED("approved", "Approved. The app makes your sign-in key now."),
     ENROLLED("enrolled", "Your key is made. Sign in with your fingerprint."),
     REFUSED("refused", "Your request was refused after the identity check. Speak to your admin before you ask again."),
@@ -199,20 +199,45 @@ class PairShot {
         return true
     }
 
+    /*
+     * RK-S8 (sir, 8 Dec): the server's turn, the app's too for the re-key. The nose's distance from the middle of the
+     * eyes, along the line of the eyes, in eye distances, on the photo as the camera took it (never mirrored): positive
+     * is the nose towards the picture's right, which is the person turning to their own left. The server's default
+     * `rekey_turn_percent` 15: `turn_left` at least +0.15, `turn_right` at most -0.15, the straight photo within half
+     * of it, 0.075. No app margin: a pair that misses is answered `cue_not_followed`, which costs no daily try, and a
+     * margin would only make honest turns harder. Both photos are judged absolutely, as the server judges them.
+     */
     companion object {
-        /**
-         * One face, looking straight on: the nose within half of the turn the judge asks for, as the server takes the
-         * front photo as straight when the nose is within half of its own turn line.
-         */
-        fun straight(faces: Int, turn: Double): Boolean = faces == 1 && kotlin.math.abs(turn - 0.5) < CueJudge.TURN_GOAL / 2
+        const val TURN = 0.15
+        const val STRAIGHT = TURN / 2
 
         /**
-         * The turned photo itself (review of 4216f569): one face, turned at least the judge's goal from straight on, to
-         * the side [cue] asks (`turn` above 0.5 is the person's own left). A turn that came back straight is not sent.
+         * The re-key's judge of the frames, on [measure]'s scale, as the photos are judged: it starts only within
+         * [STRAIGHT] and passes only where [turned] holds (never measured from the start position).
          */
+        fun judge(cue: Cue): CueJudge = CueJudge(cue, centre = 0.0, goal = TURN, absolute = STRAIGHT)
+
+        /**
+         * RK-S8: the turn of a face from three points of the photo as taken: the centres of the two eyes and the nose
+         * tip. NaN when the eyes are not apart (then nothing is straight or turned).
+         */
+        fun measure(eyeX1: Double, eyeY1: Double, eyeX2: Double, eyeY2: Double, noseX: Double, noseY: Double): Double {
+            // The eye line, pointing to the picture's right.
+            val (ax, ay, bx, by) = if (eyeX1 <= eyeX2) listOf(eyeX1, eyeY1, eyeX2, eyeY2) else listOf(eyeX2, eyeY2, eyeX1, eyeY1)
+            val dx = bx - ax
+            val dy = by - ay
+            val gap2 = dx * dx + dy * dy
+            if (gap2 < 1e-12) return Double.NaN
+            return ((noseX - (ax + bx) / 2) * dx + (noseY - (ay + by) / 2) * dy) / gap2
+        }
+
+        /** One face, straight on: within [STRAIGHT] (RK-S8). */
+        fun straight(faces: Int, turn: Double): Boolean = faces == 1 && kotlin.math.abs(turn) < STRAIGHT
+
+        /** The turned photo itself: one face, turned at least [TURN] to the side [cue] asks (RK-S8). */
         fun turned(cue: Cue, faces: Int, turn: Double): Boolean = faces == 1 && when (cue) {
-            Cue.TURN_LEFT -> turn - 0.5 >= CueJudge.TURN_GOAL
-            Cue.TURN_RIGHT -> 0.5 - turn >= CueJudge.TURN_GOAL
+            Cue.TURN_LEFT -> turn >= TURN
+            Cue.TURN_RIGHT -> turn <= -TURN
             Cue.BLINK -> false
         }
     }
@@ -444,12 +469,12 @@ object Signup {
         "rekey_reason_needed" -> SignupAnswer.Refused(REASON_NEEDED, newId = true)
         "not_found" -> SignupAnswer.Refused("The server no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
         "decided" -> SignupAnswer.Refused("Your face check is already done. Waiting for your project manager.", next = RekeyNext.POLL)
-        "cue_expired" -> SignupAnswer.Refused("The time for the face check ran out. Tap Take the face check for a new one.")
-        "cue_invalid" -> SignupAnswer.Refused("That head turn was replaced by a newer one. Tap Take the face check again.")
+        "cue_expired" -> SignupAnswer.Refused("Time is up. Tap Take the face check.")
+        "cue_invalid" -> SignupAnswer.Refused("This check was already used. Tap Take the face check.")
         "photo_invalid" -> SignupAnswer.Refused("The server could not use the photos. Take the face check again.")
         "no_clear_face" -> SignupAnswer.Refused("Your face was not clear in a photo. Face the light, hold still, and take the face check again.")
         "not_live" -> SignupAnswer.Refused("The photos did not look like a live person. Use this phone's own camera in good light, with no screen or print in front of it.")
-        "cue_not_followed" -> SignupAnswer.Refused("Look straight at the camera for the first photo, then turn your head clearly to the side asked.")
+        "cue_not_followed" -> SignupAnswer.Refused("We did not see your head turn. Turn your head as shown and try again.")
         "face_not_matched" -> SignupAnswer.Refused(FACE_NOT_MATCHED)
         "rekey_tries_exceeded" -> SignupAnswer.Refused("Too many face checks today. Try again tomorrow, or ask your project manager or HR.", next = RekeyNext.TOMORROW)
         "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working on the server right now. Try again later or ask your admin.")
@@ -486,6 +511,7 @@ object Signup {
     /** No answer, a gateway's failure, a refusal or a status that is no answer; null: a 2xx answer to read. */
     private fun failure(reply: Reply, rekey: Boolean): SignupAnswer? {
         if (reply is Reply.NoConnection) return SignupAnswer.Lost(reply.sent)
+        if (reply is Reply.Unsafe) return SignupAnswer.Refused(reply.sentence)
         reply as Reply.Answer
         // A gateway's failure or limit without the server's code (502, 503, 429 from the proxy): no answer, try again.
         if (reply.fields["code"] == null && (reply.status >= 500 || reply.status == 429)) return SignupAnswer.Lost(sent = true)

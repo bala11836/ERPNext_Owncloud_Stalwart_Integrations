@@ -32,6 +32,19 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('<data android:path="${appLinkPath}" />', manifest)
         self.assertNotIn('/app/signed-in', manifest)
+        # Sir, C2 (6 Dec): the chat client returns to /chat-signed-in on the same host, a verified App Link, and no
+        # private scheme in any build (every <data android:scheme> is https).
+        self.assertIn('providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")', build)
+        self.assertIn('manifestPlaceholders["chatLinkPath"] = chatLinkPath', build)
+        chat = manifest.split('<data android:path="${chatLinkPath}" />')[0].rsplit('<intent-filter', 1)[1]
+        self.assertIn('android:autoVerify="true"', chat)
+        self.assertIn('<data android:scheme="https" />', chat)
+        self.assertIn('<data android:host="${appLinkHost}" />', chat)
+        self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> ChatAttempt.returned('), activity.index('work { account.returned(link) }'))
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
+        self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
     def test_the_apps_own_client_alone_sends_its_version_and_every_write_its_id(self):
         # P158, P157: X-App-Version from HttpTransport only (never from web content: the app shows no web page).
@@ -94,7 +107,7 @@ class MobileNativeTests(unittest.TestCase):
         # And Google's logging addresses are refused outright, for MediaPipe's own uploader in its engine (MD, 30 Nov).
         self.assertIn('android:networkSecurityConfig="@xml/network_security"', manifest)
         security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
-        self.assertIn('<base-config cleartextTrafficPermitted="false" />', security)
+        self.assertIn('<base-config cleartextTrafficPermitted="false">', security)
         # ONNX Runtime's usage statistics to Microsoft (the voice engine, 1 Dec) are refused the same way.
         for host in ('play.googleapis.com', 'firebaselogging.googleapis.com', 'firebaselogging-pa.googleapis.com', 'events.data.microsoft.com'):
             self.assertIn(f'<domain includeSubdomains="true">{host}</domain>', security)
@@ -142,9 +155,11 @@ class MobileNativeTests(unittest.TestCase):
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
         # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'SETTINGS'])
+        # EXCEPTIONS (AD3: Attendance exceptions, the admin, HR and a project manager) only with `state.exceptions`.
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
+        self.assertIn('(it != Tool.EXCEPTIONS || state.exceptions != null)', frame)
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
@@ -157,7 +172,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -183,13 +198,20 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
+        # Attendance exceptions (AD3): only with the server's part, never a stand-in; no screenshot; every review signed.
+        self.assertIn('if (tool == Tool.EXCEPTIONS) {\n        state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }', frame)
+        exceptions_screen = (KOTLIN / 'ExceptionsScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('KeepOffScreenshots()', exceptions_screen)
+        self.assertIn('saver.save(id, ', exceptions_screen)
+        self.assertIn('sign("${what.review.button}: ', exceptions_screen)
+        self.assertIn('ExceptionIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
         self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8') + (KOTLIN / 'ReceiversScreen.kt').read_text(encoding='utf-8'))
         self.assertIn('adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,', activity)
         self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user })', activity)
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS', 'PHONES', 'RECEIVERS'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS', 'EXCEPTIONS', 'PHONES', 'RECEIVERS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -197,7 +219,7 @@ class MobileNativeTests(unittest.TestCase):
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         known = re.findall(r'"(\w+)"', settings.split('val MODULE_NAMES = listOf(')[1].split(')')[0])
         modules = dict(re.findall(r'^    ([A-Z]+)\([^\n]*module = "(\w+)"', block + tool_block, re.M))
-        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'PRESENCE': 'hr'})
+        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'PRESENCE': 'hr', 'EXCEPTIONS': 'hr'})
         self.assertLessEqual(set(modules.values()), set(known))
         self.assertIn('MORE("More", "More", R.drawable.ic_more, screen = Screen.MORE),', block)
 
@@ -1194,10 +1216,11 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        # Two verified App Links: the sign-in's return and the sign-up's invitation (P82, L9).
-        self.assertEqual(manifest.count('android:autoVerify='), 2)
+        # Three verified App Links: the sign-in's return, the chat sign-in's return (sir, C2) and the sign-up's
+        # invitation (P82, L9).
+        self.assertEqual(manifest.count('android:autoVerify='), 3)
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
-        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https'])
+        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):
@@ -1279,10 +1302,9 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('android:usesCleartextTraffic="false"', manifest)
         self.assertIn('android:windowSoftInputMode="adjustResize"', manifest)
-        # The one network setting refuses Google's logging addresses and changes nothing else: no own trust anchors,
-        # no debug overrides, encrypted only (MD, 30 Nov 2026).
+        # The one network setting: no debug overrides, encrypted only (MD, 30 Nov 2026); its trust anchors are the four
+        # ISRG roots (owner, CH3-ERP; test_the_apps_own_connections_trust_only_the_four_roots).
         security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
-        self.assertNotIn('trust-anchors', security)
         self.assertNotIn('debug-overrides', security)
         self.assertNotIn('cleartextTrafficPermitted="true"', security)
         # The server's address is set privately, never here.
@@ -1462,8 +1484,10 @@ class MobileNativeTests(unittest.TestCase):
         before, callback = take.split('shot.takePicture(')
         self.assertIn('val token = judge?.passedAt', before)
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
-        said = 'line = Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say'
-        self.assertIn(said + chr(10) + '            return' + chr(10), before)
+        # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
+        self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
+        self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
+        said = 'line = notSeen(true, true)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
         # hands it on (`CueJudge.photoFits`, tested in core).
         self.assertIn('judge.still(', callback)
@@ -1534,6 +1558,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('const val BLOCK = "erpnext_drive_integrations.custom_hr.api.person_block"', rules)
         self.assertNotIn('person_block', receivers)
         self.assertIn('phone.user != null && phone.user != server.user()', phones)
+        # A connection refused as not safe offers no Try again of the same request (main's Reply.Unsafe).
+        self.assertIn('Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (result.unsafe) {', phones)
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C35", AdminLists.BLOCK, null, SendClass.NEVER, false,', outbox)
         for step in ('face_phone_revoke', 'face_phone_lift'):
@@ -1558,6 +1584,42 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotIn('typography.titleLarge', source, name)
 
 
+    def test_chat_trusts_only_the_four_roots_and_goes_with_every_wipe(self):
+        import hashlib
+        # CH3 (owner, 6 Dec 2026): ISRG Root YR and X1, backups X2 and YE, as published in the ISRG CP/CPS.
+        roots = {
+            'chat_root_isrg_yr.der': 'e57b7e6f150c419102e8d5c055729ff967b9d1a829bf00cec89ca604ebf4a86f',
+            'chat_root_isrg_x1.der': '96bcec06264976f37460779acf28c5a7cfe8a3c0aae11a8ffcee05c0bddf08c6',
+            'chat_root_isrg_x2.der': '69729b8e15a86efc177a57afb7171dfc64add28c2fca8cf1507e34453ccb1470',
+            'chat_root_isrg_ye.der': 'e14ffcad5b0025731006caa43a121a22d8e9700f4fb9cf852f02a708aa5d5666',
+        }
+        raw = APP / 'res/raw'
+        self.assertEqual(sorted(p.name for p in raw.glob('chat_root*')), sorted(roots))
+        for name, digest in roots.items():
+            self.assertEqual(hashlib.sha256((raw / name).read_bytes()).hexdigest(), digest, name)
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
+        self.assertIn('const val BUILT_IN_ROOTS_OFF = true', core)
+        for digest in roots.values():
+            self.assertIn(digest, core)
+        # The chat store goes with every wipe: sign-out and another person, the key erased, forgotten or made anew,
+        # the server ending the sign-in (not an ending the phone's clock decided).
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        wipe = account.split('    private fun wipe() {')[1].split('\n    }\n')[0]
+        self.assertIn('ChatStore.forget(app)', wipe)
+        ended = account.split('    private fun ended(')[1].split('\n    }\n')[0]
+        self.assertIn('if (serverSaid) {\n            com.example.erp.face.FaceKit.withdraw(app)\n            ChatStore.forget(app)', ended)
+        lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
+        for part in ('    private fun erase(why: KeyLoss) {', '    fun forget() {', '            Safe.wipe(app) // a new key starts with an empty safe'):
+            self.assertIn('ChatStore.forget(app)', lock.split(part)[1].split('\n    }\n')[0], part)
+        link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
+        self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', link)
+        self.assertIn('Safe(context).remove(SESSION)', link)
+        self.assertIn('Safe(context).remove(STORE_KEY)', link)
+        # The chat library's TLS helper is never fetched from a repository other than Google's and Maven Central.
+        settings = (NATIVE / 'settings.gradle.kts').read_text(encoding='utf-8')
+        self.assertNotIn('maven(', settings)
+        self.assertNotIn('github', settings.lower())
+
     def test_the_rekey_keeps_its_photos_and_nonce_in_memory_only(self):
         # P172 (b37): the re-key's cue (its nonce) and both photos are never written, logged or shown; the camera's
         # pair mode is off by default, so the check-in's camera is as before; the re-key's camera is a secure dialog.
@@ -1581,6 +1643,42 @@ class MobileNativeTests(unittest.TestCase):
         # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
         self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
         self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
+        self.assertIn('desk.left()', main.split('override fun onStop()')[1].split('\n    }\n')[0])
+
+    def test_the_apps_own_connections_trust_only_the_four_roots(self):
+        # CH3-ERP (owner, 6 Dec 2026): the ERP and mail connections trust only ISRG Root YR and X1, backups X2 and YE,
+        # the same files as chat's; no host name of ours in the file; cleartext off everywhere.
+        security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
+        base = security.split('<base-config')[1].split('</base-config>')[0]
+        self.assertIn('cleartextTrafficPermitted="false"', base)
+        self.assertEqual(sorted(re.findall(r'<certificates src="([^"]+)"', base)),
+                         ['@raw/chat_root_isrg_x1', '@raw/chat_root_isrg_x2', '@raw/chat_root_isrg_ye', '@raw/chat_root_isrg_yr'])
+        self.assertNotIn('overridePins', security)
+        self.assertNotIn('src="user"', security)
+        self.assertNotIn('debug-overrides', security)
+        self.assertEqual(security.count('cleartextTrafficPermitted="true"'), 0)
+        self.assertEqual(security.count('<domain-config'), security.count('<domain-config cleartextTrafficPermitted="false">'))
+        # The phone's built-in store only for Google's own services the app reaches itself: the alert address
+        # (Firebase Installations, FCM registrations) and the QR route's relay; each host exactly, no subdomains.
+        system = [part for part in security.split('<domain-config')[1:] if 'src="system"' in part]
+        self.assertEqual(len(system), 1)
+        self.assertEqual(re.findall(r'<domain includeSubdomains="(\w+)">([^<]+)</domain>', system[0]),
+                         [('false', 'firebaseinstallations.googleapis.com'), ('false', 'fcmregistrations.googleapis.com'), ('false', 'cable.ua5v.com')])
+        block = system[0].split('</domain-config>')[0]
+        self.assertEqual(block.count('<domain'), 3)
+        self.assertEqual(re.findall(r'<certificates src="([^"]+)"', block), ['system'])
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/hybrid/Hybrid.kt').read_text(encoding='utf-8')
+        relay = re.findall(r'const val RELAY_HOST = "([^"]*)"', core)
+        self.assertEqual(relay, ['cable.ua5v.com'])
+        self.assertEqual(re.findall(r'<domain includeSubdomains="\w+">([^<]+)</domain>', block)[2], relay[0])
+        # The logging addresses stay refused: their own domain-config with the pins no certificate matches.
+        blocked = [part for part in security.split('<domain-config')[1:] if '<pin-set>' in part]
+        self.assertEqual(len(blocked), 1)
+        for host in ('play.googleapis.com', 'firebaselogging.googleapis.com', 'firebaselogging-pa.googleapis.com', 'events.data.microsoft.com'):
+            self.assertIn(f'<domain includeSubdomains="true">{host}</domain>', blocked[0])
+        # Every other domain named in the file is Google's or Microsoft's, never one of ours.
+        for host in re.findall(r'<domain[^>]*>([^<]+)</domain>', security):
+            self.assertTrue(host.endswith(('.googleapis.com', 'cable.ua5v.com', '.microsoft.com')), host)
 
 
 if __name__ == '__main__':

@@ -235,6 +235,7 @@ internal fun forgetAttendanceDrafts() {
     ServerTeamDraft.clear()
     ServerFaceUnanswered.clear()
     PresenceIds.clear()
+    ExceptionIds.clear()
     NumberCheckIds.clear()
     AdminListIds.clear()
     TestParts.forgetDrafts()

@@ -123,6 +123,27 @@ class TasksScreensTest {
         }
     }
 
+    /** b35 follow-up 1: a new task kept on this phone says "Send by" on the server's time (the offset moves the date). */
+    @Test
+    fun l1_sendByMovesWithTheServersTime() {
+        val made = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val item = com.example.erp.core.Pending(
+            "req-0000000000000009", com.example.erp.core.Tasks.ADD, emptyMap(), "New task: Fix the gate", com.example.erp.core.Outbox.taskDoc("new|req-0000000000000009"),
+            "add|req-0000000000000009", "worker-a", made, 7 * com.example.erp.core.Outbox.ONE_DAY_MS, tried = true, offsetS = 0,
+        )
+        // The server's clock is a day ahead of the phone's now: the phone's clock was set back after the task was made.
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                TasksScreen(
+                    TaskPerson("worker-a", Level.MEMBER), TaskLists(emptyList(), emptyList(), emptyList(), null), mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online = true,
+                    TasksActions(sign = { _, done -> done(true, null) }, act = { _, _, _, _, _ -> }, add = { _, _ -> }, open = { _, _ -> }, waiting = { listOf(item) }, clockOffsetS = { 86_400L }),
+                    TaskDraft(), smallStepsSigned,
+                )
+            }
+        }
+        shown("Waiting to send: New task: Fix the gate. Send by " + com.example.erp.core.Format.dateTime(now.plusDays(6), now) + ".")
+    }
+
     private fun sequenced(): TaskDraft {
         var next = 0
         return TaskDraft { "request-id-${next++}" }

@@ -154,7 +154,16 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
     val worker = remember { Executors.newSingleThreadExecutor() }
     val finder = remember { FaceFinder(context) }
     // O30: judged on the face finder's thread; read on the main thread. In [pair] mode none until the straight photo.
-    val judges = remember(cue) { AtomicReference(if (pair) null else cue?.let(::CueJudge)) }
+    val judges = remember(cue) { AtomicReference(if (pair) null else cue?.let { CueJudge(it) }) }
+    /**
+     * The step not seen ([missed]: after a pass that failed). The words by the mode, never by text: the re-key has no
+     * "check in", and while its judge has no straight start ([started] false) it first asks for one.
+     */
+    fun notSeen(missed: Boolean, started: Boolean): String = when {
+        !pair -> if (missed) Attendance.STEP_NOT_SEEN + "\n" + cue!!.say else cue!!.say
+        else -> listOfNotNull(REKEY_NOT_SEEN.takeIf { missed }, if (started) cue!!.say else LOOK_STRAIGHT_FIRST).joinToString("\n")
+    }
+
     // The re-key's straight photo (memory only), and one automatic shot per pass.
     var first by remember { mutableStateOf<String?>(null) }
     val shots = remember { PairShot() }
@@ -206,8 +215,10 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                     return@setAnalyzer
                 }
                 val (facts, overall) = frame.facts to frame.overall
-                val stepSeen = judge?.frame(facts.faces, frame.blink, frame.turn, SystemClock.elapsedRealtime(), frame.box) ?: true
-                val straightNow = PairShot.straight(facts.faces, frame.turn)
+                // RK-S8: the re-key judges on the server's own measure; the check-in keeps its own.
+                val stepSeen = judge?.frame(facts.faces, frame.blink, if (pair) frame.rekeyTurn else frame.turn, SystemClock.elapsedRealtime(), frame.box) ?: true
+                val started = judge?.started ?: true
+                val straightNow = PairShot.straight(facts.faces, frame.rekeyTurn)
                 // No light to put on (a rear camera without a torch): the darker limit never applies.
                 steady = steady.next(facts, overall, canLight)
                 val problem = PhotoCheck.problem(facts, steady.lit)
@@ -221,7 +232,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                     ready = now.ready && stepSeen && (!straightPhase || straightNow)
                     if (stepSeen) missed = false
                     line = when {
-                        !stepSeen -> if (missed) Attendance.STEP_NOT_SEEN + "\n" + cue!!.say else cue!!.say
+                        !stepSeen -> notSeen(missed, started)
                         problem != null -> problem
                         straightPhase && !straightNow -> LOOK_STRAIGHT
                         now.ready -> when {
@@ -253,6 +264,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
         }, ContextCompat.getMainExecutor(context))
         onDispose {
             alive.set(false)
+            first = null // the re-key's straight photo goes with the camera
             if (future.isDone) runCatching { future.get().unbindAll() }
             worker.execute { finder.close() }
             worker.shutdown()
@@ -269,7 +281,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
         val token = judge?.passedAt
         if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {
             missed = true
-            line = Attendance.STEP_NOT_SEEN + "\n" + cue!!.say
+            line = notSeen(true, judge.started)
             return
         }
         taking = true
@@ -287,8 +299,8 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                 // The re-key's photos read once more on the photo itself: the straight one straight on, the turned one
                 // turned to the side asked (a turn that came back straight is never sent and costs no daily try).
                 val again = if (pair && picture != null) stillCopy(picture)?.let { small -> runCatching { finder.look(small) }.onFailure { small.recycle() }.getOrNull() } else null
-                val straightSeen = !straightShot || again != null && PairShot.straight(again.facts.faces, again.turn)
-                val turnedSeen = !pair || straightShot || again != null && PairShot.turned(cue!!, again.facts.faces, again.turn)
+                val straightSeen = !straightShot || again != null && PairShot.straight(again.facts.faces, again.rekeyTurn)
+                val turnedSeen = !pair || straightShot || again != null && PairShot.turned(cue!!, again.facts.faces, again.rekeyTurn)
                 val photo = picture?.let { runCatching { dataUrl(it) }.getOrNull() }
                 main.post {
                     if (!alive.get()) return@post // left meanwhile: the photo goes nowhere
@@ -297,20 +309,20 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                         // O30: another face, a swap, or the pass ended or was replaced while the photo was taken.
                         judge != null && !judge.photoFits(stillSeen, token, SystemClock.elapsedRealtime()) -> {
                             missed = true
-                            line = Attendance.STEP_NOT_SEEN + "\n" + cue!!.say
+                            line = notSeen(true, true)
                         }
                         photo == null -> line = "The photo could not be used. Take it again."
                         straightShot && !straightSeen -> line = NOT_STRAIGHT
                         // Not turned on the photo itself: the step starts again and waits for a new pass.
                         !turnedSeen -> {
                             missed = true
-                            judges.set(CueJudge(cue!!))
-                            line = Attendance.STEP_NOT_SEEN + "\n" + cue.say
+                            judges.set(PairShot.judge(cue!!))
+                            line = notSeen(true, false)
                         }
                         straightShot -> {
                             first = photo
                             ready = false
-                            judges.set(CueJudge(cue!!))
+                            judges.set(PairShot.judge(cue!!))
                             line = cue.say
                         }
                         pair -> first?.let { onPair(it, photo) }
@@ -364,6 +376,11 @@ fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
 }
 
 private const val LOOK_STRAIGHT = "Look straight at the camera."
+
+// S8d (approved 8 Dec).
+private const val LOOK_STRAIGHT_FIRST = "Look straight at the camera first."
+// Approved 8 Dec (the re-key's own "step not seen", never "Check in again").
+private const val REKEY_NOT_SEEN = "The turn was not seen. Nothing was sent."
 private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera and take it again."
 
 /** A copy of [picture] at the analysis frames' width, to read the photo itself again; null when it cannot be made. */
@@ -422,7 +439,7 @@ private class FaceFinder(context: Context) {
     )
 
     /** One frame: its facts, its overall brightness, and for the step (O30) the blink score and the head's turn. */
-    class Seen(val facts: FrameFacts, val overall: Double, val blink: Double = 0.0, val turn: Double = 0.5, val box: FaceBox? = null)
+    class Seen(val facts: FrameFacts, val overall: Double, val blink: Double = 0.0, val turn: Double = 0.5, val box: FaceBox? = null, val rekeyTurn: Double = Double.NaN)
 
     /** The frame's facts and its overall brightness (for the light). The frame is recycled. */
     fun look(frame: Bitmap): Seen {
@@ -466,7 +483,9 @@ private class FaceFinder(context: Context) {
         val turn = if (kotlin.math.abs(sides) > 1) (xs[1] - xs[234]) / sides else 0.5
         // O30: the face's box and eye gap, all in fractions of the frame's width, so a jump is measured alike both ways.
         val box = FaceBox((left + right) / 2.0 / w, (top + bottom) / 2.0 / w, (right - left).toDouble() / w, facts.eyeGap)
-        return Seen(facts, overall, blink, turn, box)
+        // RK-S8: the server's measure for the re-key: the eyes' centres (corners 33 and 133, 263 and 362) and the nose tip (1).
+        val rekeyTurn = PairShot.measure((xs[33] + xs[133]) / 2.0, (ys[33] + ys[133]) / 2.0, (xs[263] + xs[362]) / 2.0, (ys[263] + ys[362]) / 2.0, xs[1].toDouble(), ys[1].toDouble())
+        return Seen(facts, overall, blink, turn, box, rekeyTurn)
     }
 
     fun close() {

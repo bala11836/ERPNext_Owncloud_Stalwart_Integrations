@@ -83,6 +83,7 @@ class OutboxStoreTest {
         newStore()
         Session.open(ByteArray(32) { 7 })
         store().forget()
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, 3) } // a steady clock: Robolectric has no boot count, which OB9 treats as a restart
     }
 
     @After
@@ -335,6 +336,27 @@ class OutboxStoreTest {
     }
 
     @Test
+    fun ob5_aStatusReadRefusedAsNotSafeSendsNothingAndStopsTheRun() {
+        store().keep(checkIn(tried = true))
+        store().keep(checkIn(id = "req-0000000000000002", at = T0 + 1, tried = true).copy(doc = "own|SITE-B|2026-12-06", key = "in|SITE-B"))
+        val server = Server(Requests.STATUS to Reply.Unsafe("SSLHandshakeException"), Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("nothing after the refusal, nothing sent", listOf(Requests.STATUS), server.calls.map { it.first })
+        assertEquals(2, store().waiting.size)
+    }
+
+    @Test
+    fun ob5_aSendRefusedAsNotSafeKeepsItUntriedAndStopsTheRun() {
+        store().keep(checkIn())
+        store().keep(checkIn(id = "req-0000000000000002", at = T0 + 1).copy(doc = "own|SITE-B|2026-12-06", key = "in|SITE-B"))
+        val server = Server(Attendance.CHECK_IN to Reply.Unsafe("SSLHandshakeException"))
+        flush(store(), server)
+        assertEquals("the pass stops at the first refusal", 1, server.count(Attendance.CHECK_IN))
+        assertEquals(2, store().waiting.size)
+        assertFalse("nothing left the phone: not tried, so the next pass sends without asking first", store().waiting.any { it.tried })
+    }
+
+    @Test
     fun ob6_aStepOnAnotherPersonsTaskIsNeverKept() {
         for (step in listOf("start", "wait", "done")) {
             val other = checkIn(id = "req-00000000000000$step".take(20)).copy(method = Tasks.ACT, args = mapOf("action" to step), own = false)
@@ -430,14 +452,46 @@ class OutboxStoreTest {
     @Test
     fun ob9_aClockChangedOrARestartSinceTheLastStartAnswerIsSeen() {
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        assertEquals("no server time yet", OutboxStore.Checked(null, "no time", noTime = true), store().checked("no time"))
         store().keepClock(-3)
-        assertNull(store().clockTrouble())
+        assertEquals(OutboxStore.Checked(-3, null), store().checked("no time"))
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 600_000 + 60_000, 50_000 + 600_000, 3) }
-        assertNull("a minute's drift is fine", store().clockTrouble())
+        assertEquals("a minute's drift is fine", OutboxStore.Checked(-3, null), store().checked("no time"))
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 600_000 + 180_000, 50_000 + 600_000, 3) }
-        assertEquals(Outbox.CLOCK_CHANGED, store().clockTrouble())
+        assertEquals(OutboxStore.Checked(null, Outbox.CLOCK_CHANGED), store().checked("no time"))
         store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 5_000, 4) }
-        assertEquals(Outbox.CLOCK_RESTARTED, store().clockTrouble())
+        assertEquals(OutboxStore.Checked(null, Outbox.CLOCK_RESTARTED), store().checked("no time"))
+    }
+
+    /** b35 follow-up2 6: a task's late save checks the phone's clock too: a changed clock keeps nothing and says why. */
+    @Test
+    fun l1_aTaskLateSaveWithAChangedClockIsNotKept() {
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        store().keepClock(-3)
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 3_600_000, 50_000 + 60_000, 3) }
+        val task = NewTask("Fix the gate", null, null, requestId = "req-0000000000000009")
+        assertEquals("a task's own words, not the check-in's", TaskResult.Lost(Outbox.TASK_CLOCK_CHANGED), tasks().add(task, emptyMap()))
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** b35 follow-up 4: without a server time yet a task step is not kept and the answer stays as it was (never "restarted"). */
+    @Test
+    fun l1_aTaskLateSaveWithoutAServerTimeKeepsTheAnswer() {
+        val task = NewTask("Fix the gate", null, null, requestId = "req-0000000000000009")
+        val result = tasks().add(task, emptyMap())
+        assertTrue("$result", result != TaskResult.Lost(Outbox.KEPT, kept = true) && result != TaskResult.Lost(Outbox.TASK_CLOCK_RESTARTED))
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** b35 follow-up 3, item 1: a restart since the last start answer keeps no task step either, said in a task's words. */
+    @Test
+    fun l1_aTaskLateSaveAfterARestartIsNotKept() {
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }
+        store().keepClock(-3)
+        store().phoneClock = { com.example.erp.core.ClockMark(1_000_000 + 60_000, 10_000, 4) }
+        val task = NewTask("Fix the gate", null, null, requestId = "req-0000000000000009")
+        assertEquals(TaskResult.Lost(Outbox.TASK_CLOCK_RESTARTED), tasks().add(task, emptyMap()))
+        assertTrue(store().waiting.isEmpty())
     }
 
     @Test

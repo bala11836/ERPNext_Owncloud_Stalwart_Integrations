@@ -274,7 +274,13 @@ private fun PhonePage(
                                 answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.step.done)
                             }
                         }
-                        Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
+                        // Refused as not safe (certificate, or the phone's clock): nothing left the phone, and the same
+                        // request would be refused again, so no Try again; the step can be started afresh later.
+                        Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (result.unsafe) {
+                            AdminListIds.forget(what.key)
+                            kept = null
+                            answer = StatusKind.BAD to result.sentence
+                        } else {
                             kept = what
                             answer = StatusKind.NONE to result.sentence
                         }

@@ -447,6 +447,26 @@ class AdminListsScreensTest {
         shown("You are absent or on leave today, so you cannot do this.")
     }
 
+    /** Main's certificate refusal: the lists and the steps say so, and no Try again repeats the same request. */
+    @Test
+    fun aConnectionRefusedAsNotSafe_saysSo_andOffersNoTryAgainOfTheSameRequest() {
+        answers += Reply.Unsafe("SSLHandshakeException")
+        showPhones()
+        tap("Supervisor One")
+        reason("Phone lost on site")
+        tap("Remove the face part with your fingerprint")
+        shown(com.example.erp.core.UNSAFE)
+        absent("Try again")
+        shown("Remove the face part with your fingerprint")
+    }
+
+    @Test
+    fun aListRefusedAsNotSafe_saysTheClockSentence() {
+        receivers = Reply.Unsafe("CertificateExpiredException", clock = true)
+        showReceivers()
+        shown(com.example.erp.core.CLOCK_WRONG)
+    }
+
     @Test
     fun theTestMessageOpensTheMessagingApp_thenReadAgain() {
         showReceivers()

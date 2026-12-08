@@ -142,6 +142,7 @@ object FaceRegistration {
 
     /** R2-R4: the answer of a face call that saves. */
     fun answered(reply: Reply): Enrolled {
+        if (reply is Reply.Unsafe) return Enrolled.TryAgain(reply.sentence)
         if (reply !is Reply.Answer) return Enrolled.TryAgain(NEEDS_SERVER)
         val s = reply.status
         return when {

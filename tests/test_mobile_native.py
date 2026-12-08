@@ -1617,8 +1617,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(len(system), 1)
         self.assertEqual(re.findall(r'<domain includeSubdomains="(\w+)">([^<]+)</domain>', system[0]),
                          [('false', 'firebaseinstallations.googleapis.com'), ('false', 'fcmregistrations.googleapis.com'), ('false', 'cable.ua5v.com')])
+        block = system[0].split('</domain-config>')[0]
+        self.assertEqual(block.count('<domain'), 3)
+        self.assertEqual(re.findall(r'<certificates src="([^"]+)"', block), ['system'])
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/hybrid/Hybrid.kt').read_text(encoding='utf-8')
-        self.assertIn('const val RELAY_HOST = "cable.ua5v.com"', core)
+        relay = re.findall(r'const val RELAY_HOST = "([^"]*)"', core)
+        self.assertEqual(relay, ['cable.ua5v.com'])
+        self.assertEqual(re.findall(r'<domain includeSubdomains="\w+">([^<]+)</domain>', block)[2], relay[0])
         # The logging addresses stay refused: their own domain-config with the pins no certificate matches.
         blocked = [part for part in security.split('<domain-config')[1:] if '<pin-set>' in part]
         self.assertEqual(len(blocked), 1)

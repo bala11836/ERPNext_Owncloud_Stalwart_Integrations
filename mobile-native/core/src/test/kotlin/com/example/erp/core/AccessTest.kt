@@ -162,6 +162,16 @@ class AccessTest {
     }
 
     @Test
+    fun r17_phonesAndReceiversForTheAdminOnly() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.adminLists(Access.facts(answer(*extra)))
+        assertEquals("the admin", true, sees("manager" to true))
+        assertEquals("a project manager", false, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("the HR Head", false, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("nobody known", false, Access.adminLists(null))
+    }
+
+    @Test
     fun r14_nobodyRemovesAFace() {
         // P159: `face_withdraw` is refused `no_manual_removal` for everyone; the app has no way to ask it.
         assertEquals("A face cannot be removed by hand. It goes when the worker leaves the company.", FaceRegistration.refusal("no_manual_removal", "x"))

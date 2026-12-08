@@ -142,7 +142,7 @@ class MobileNativeTests(unittest.TestCase):
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
         # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
@@ -157,7 +157,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -179,11 +179,17 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('(it != Tool.NUMBER || state.numberCheck != null)', frame)
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
+        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
-        self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8'))
+        self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8') + (KOTLIN / 'ReceiversScreen.kt').read_text(encoding='utf-8'))
+        self.assertIn('adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,', activity)
+        self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms)', activity)
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS', 'PHONES', 'RECEIVERS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -1508,6 +1514,31 @@ class MobileNativeTests(unittest.TestCase):
             path = KOTLIN / name
             if path.exists():
                 self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
+
+    def test_the_admin_lists_keep_their_protections(self):
+        # AD5, AD6 (b52): no screenshot on either list; only the number's last four digits; the test message through
+        # the messaging app (no SMS permission); Remove and Lift never wait in the outbox; "Block this person now" waits
+        # for the MD (MD-3), so no screen calls it; request IDs wiped at sign-out.
+        app = APP / 'kotlin/com/example/erp/app'
+        phones = (app / 'PhonesScreen.kt').read_text(encoding='utf-8')
+        receivers = (app / 'ReceiversScreen.kt').read_text(encoding='utf-8')
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AdminLists.kt').read_text(encoding='utf-8')
+        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots()', phones)
+        self.assertIn('AdminPage(onLeave, "Number-check receivers")', receivers)
+        self.assertIn('"Number ending ${digits.takeLast(4)}"', rules)
+        self.assertNotIn('row.number}', receivers)
+        self.assertIn('server.openSms(message.to, message.text)', receivers)
+        for source in (phones, receivers, rules):
+            self.assertNotIn('OutboxStore', source)
+        for source in (phones, receivers):
+            self.assertNotIn('person_block', source)
+        self.assertNotIn('const val BLOCK', rules)
+        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        for step in ('face_phone_revoke', 'face_phone_lift'):
+            self.assertRegex(outbox, r'Route\("C\d+", FACE \+ "' + step + r'", null, SendClass\.NEVER, false,')
+        self.assertIn('AdminListIds.clear()', (app / 'ServerAttendance.kt').read_text(encoding='utf-8'))
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertNotIn('SEND_SMS', manifest)
 
     def test_the_three_former_22_sp_titles_follow_the_card_title(self):
         # Look pass S2: a worker's name on an Inbox entry and an approval's title (still one line: the sender's text must

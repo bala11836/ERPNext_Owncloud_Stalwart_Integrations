@@ -85,6 +85,8 @@ class MainActivity : FragmentActivity() {
     private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
+    /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
+    private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms) }
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
@@ -530,6 +532,8 @@ class MainActivity : FragmentActivity() {
                         // AD0: the admin and a project manager decide sign-ups (R16); the server decides each item.
                         accessRequests = if (Access.accessRequests((now as? Door.In)?.facts)) serverInbox.signups else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
+                        // AD5, AD6 (R17): the admin only; the server refuses anyone else and anything but the key phone.
+                        adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,

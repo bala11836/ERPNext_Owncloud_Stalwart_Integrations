@@ -1,0 +1,382 @@
+package com.example.erp.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import com.example.erp.core.Access
+import com.example.erp.core.AdminLists
+import com.example.erp.core.Palette
+import com.example.erp.core.Palettes
+import com.example.erp.core.Reply
+import com.example.erp.core.Tracer
+import com.example.erp.core.Transport
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Admin: Phones and Number-check receivers (AD5, AD6) against a pretend server: every look, a step signed with the
+ * fingerprint and sent once under one request ID, Try again with the same fields and ID, refusals by their code, the
+ * list kept "as of" a time without signal, only the number's last four digits, the test message opening the
+ * messaging app, and the Admin rows in More for the admin only (R17).
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class AdminListsScreensTest {
+    private companion object {
+        const val WAIT_MS = 30_000L
+    }
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private class Sent(val method: String, val args: Map<String, String?>, val id: String)
+
+    private val sent = CopyOnWriteArrayList<Sent>()
+    private val answers = ConcurrentLinkedQueue<Reply>()
+    private val signed = CopyOnWriteArrayList<String>()
+    private val reads = AtomicInteger()
+    private val sms = CopyOnWriteArrayList<Pair<String, String>>()
+
+    @Volatile
+    private var gate: CountDownLatch? = null
+
+    @Volatile
+    private var phones: Reply = Reply.Answer(
+        200,
+        fields = mapOf(
+            "items" to """[{"name": "FFP-1", "user": "sup@example.com", "full_name": "Supervisor One", "state": "Active", "face_granted": true, "attested_at": "2026-12-01 09:00:00",
+                "last_contact": "2026-12-01 10:42:00", "revoked_at": null, "revoked_by": null, "revoked_reason": null, "revoked_kind": null, "lifted": false, "lifted_by": null, "lifted_at": null, "lift_reason": null},
+                {"name": "FFP-2", "user": "eng@example.com", "full_name": "Engineer Two", "state": "Revoked", "face_granted": false, "attested_at": "2026-11-20 09:00:00",
+                "last_contact": "2026-11-30 08:00:00", "revoked_at": "2026-11-30 09:00:00", "revoked_by": "admin@example.com", "revoked_reason": "Phone lost on site", "revoked_kind": "manual", "lifted": false, "lifted_by": null, "lifted_at": null, "lift_reason": null}]""",
+            "count" to "2",
+        ),
+    )
+
+    @Volatile
+    private var receivers: Reply = Reply.Answer(
+        200,
+        fields = mapOf(
+            "items" to """[{"name": "NCR-1", "user": "rec@example.com", "full_name": "Receiver One", "number": "+919876504321", "enabled": true, "state": "Confirmed",
+                "battery_pct": 45, "charging": true, "last_heard": "2026-12-01 10:40:00", "last_used_at": null},
+                {"name": "NCR-2", "user": "rec2@example.com", "full_name": "Receiver Two", "number": "+919811107777", "enabled": true, "state": "Waiting for its test message",
+                "battery_pct": null, "charging": null, "last_heard": null, "last_used_at": null}]""",
+            "count" to "2", "limit" to "5",
+        ),
+    )
+
+    @Volatile
+    private var test: Reply = Reply.Answer(200, fields = mapOf("to" to "+919811107777", "text" to "VERIFY AB12CD34"))
+
+    private val reader = Transport { method, args, _ ->
+        reads.incrementAndGet()
+        when (method) {
+            AdminLists.PHONES -> phones
+            AdminLists.RECEIVERS -> receivers
+            AdminLists.RECEIVER_TEST -> test.also { sent += Sent(method, args, "") }
+            else -> Reply.Answer(404)
+        }
+    }
+    private val writer = Transport { method, args, id ->
+        sent += Sent(method, args, id)
+        gate?.await(20, TimeUnit.SECONDS)
+        answers.poll() ?: Reply.Answer(200, fields = mapOf("phone" to args["name"], "state" to "Revoked"))
+    }
+    private val server = ServerAdminLists(reader, writer, Tracer(), openSms = { to, text -> sms += to to text; true })
+
+    @Before
+    fun forget() = AdminListIds.clear()
+
+    @After
+    fun letGo() {
+        gate?.countDown()
+    }
+
+    private fun showPhones(palette: Palette = Palettes.LIGHT) = compose.setContent {
+        ErpTheme(palette) { PhonesScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}) }
+    }
+
+    private fun showReceivers(palette: Palette = Palettes.LIGHT) = compose.setContent {
+        ErpTheme(palette) { ReceiversScreen(server, onLeave = {}) }
+    }
+
+    private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
+    private fun tap(label: String) {
+        waitFor(label)
+        reach(compose.onNode(hasText(label, substring = true) and hasClickAction())).performClick()
+        compose.waitForIdle()
+    }
+    private fun shown(text: String) {
+        waitFor(text)
+        reach(compose.onAllNodesWithText(text, substring = true)[0]).assertIsDisplayed()
+    }
+    private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
+    private fun reason(text: String) = compose.onNode(hasSetTextAction()).performTextInput(text)
+
+    /** Everything that can be tapped is at least 48 dp tall, and no text reaches past the window's side. */
+    private fun checkLayout(where: String) {
+        val roots = compose.onAllNodes(isRoot()).fetchSemanticsNodes()
+        val min = with(roots.first().layoutInfo.density) { 48.dp.toPx() }
+        val tappable = SemanticsMatcher("can be tapped") { it.config.getOrNull(SemanticsActions.OnClick) != null }
+        for (node in compose.onAllNodes(tappable).fetchSemanticsNodes()) {
+            assertTrue("$where: a tap target is only ${node.size.height} px tall (needs $min)", node.size.height >= min - 1)
+        }
+        val width = roots.maxOf { it.size.width }
+        val text = SemanticsMatcher("has text") { it.config.getOrNull(SemanticsProperties.Text) != null }
+        for (node in compose.onAllNodes(text).fetchSemanticsNodes()) {
+            val words = node.config[SemanticsProperties.Text].joinToString()
+            assertTrue("$where: \"$words\" runs off the side", node.boundsInRoot.left >= -1 && node.boundsInRoot.right <= width + 1)
+        }
+    }
+
+    private fun walkPhones(palette: Palette) {
+        showPhones(palette)
+        shown("Supervisor One")
+        shown("Face part on")
+        shown("Face part removed")
+        shown("Last contact: 1 Dec")
+        absent("@example.com")
+        checkLayout("${palette.name} / phones")
+        tap("Engineer Two")
+        shown("Removed: 30 Nov")
+        shown("Removed by HR or the admin. Reason: Phone lost on site.")
+        shown("Lift the removal with your fingerprint")
+        absent("Remove the face part")
+        checkLayout("${palette.name} / a removed phone")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitForIdle()
+        tap("Supervisor One")
+        shown(AdminLists.REMOVE_WARNING)
+        shown("Remove the face part with your fingerprint")
+        absent("Lift the removal")
+        checkLayout("${palette.name} / a phone in use")
+    }
+
+    private fun walkReceivers(palette: Palette) {
+        showReceivers(palette)
+        shown("1 of 5 receiver phone is in use.")
+        shown("Receiver One")
+        shown("Number ending 4321")
+        shown("Battery 45 %, charging")
+        shown("In use")
+        shown("Testing: send the test message")
+        shown("Send the test message to Receiver Two")
+        absent("Send the test message to Receiver One")
+        absent("98765")
+        absent("@example.com")
+        checkLayout("${palette.name} / receivers")
+    }
+
+    @Test fun phonesLight() = walkPhones(Palettes.LIGHT)
+
+    @Test fun phonesDark() = walkPhones(Palettes.DARK)
+
+    @Test fun phonesOutdoor() = walkPhones(Palettes.OUTDOOR)
+
+    @Test @Config(fontScale = 2.0f) fun phonesAtDoubleFontSize() = walkPhones(Palettes.LIGHT)
+
+    @Test @Config(qualifiers = "w1100dp-h800dp") fun phonesOnATablet() = walkPhones(Palettes.LIGHT)
+
+    @Test fun receiversLight() = walkReceivers(Palettes.LIGHT)
+
+    @Test fun receiversDark() = walkReceivers(Palettes.DARK)
+
+    @Test fun receiversOutdoor() = walkReceivers(Palettes.OUTDOOR)
+
+    @Test @Config(fontScale = 2.0f) fun receiversAtDoubleFontSize() = walkReceivers(Palettes.LIGHT)
+
+    @Test @Config(qualifiers = "w1100dp-h800dp") fun receiversOnATablet() = walkReceivers(Palettes.LIGHT)
+
+    @Test
+    fun removeIsSignedAndSentOnce_withItsReasonAndRequestId() {
+        showPhones()
+        tap("Supervisor One")
+        reason("Phone lost on site")
+        tap("Remove the face part with your fingerprint")
+        shown("Removed. The phone deletes the workers' faces at its next contact.")
+        val one = sent.single()
+        assertEquals(AdminLists.REMOVE, one.method)
+        assertEquals(mapOf("name" to "FFP-1", "reason" to "Phone lost on site", "request_id" to one.id), one.args)
+        assertEquals("Remove the face part: Supervisor One. Reason: Phone lost on site", signed.single())
+    }
+
+    @Test
+    fun aShortReasonIsNotSent() {
+        showPhones()
+        tap("Engineer Two")
+        reason("Found")
+        shown("Give a reason of at least ten characters.")
+        tap("Lift the removal with your fingerprint")
+        assertEquals(0, sent.size)
+        assertEquals(0, signed.size)
+    }
+
+    @Test
+    fun aLostAnswerOffersTryAgain_withTheSameFieldsAndId() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        showPhones()
+        tap("Engineer Two")
+        reason("Found it in the site office")
+        tap("Lift the removal with your fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        shown("Reason: Found it in the site office")
+        assertEquals(0, compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
+        tap("Try again")
+        shown("Lifted. The person can register this phone again.")
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].args, sent[1].args)
+        assertEquals(sent[0].id, sent[1].id)
+        assertEquals(AdminLists.LIFT, sent[0].method)
+    }
+
+    @Test
+    fun aRepeatSaysItWasDoneOnce() {
+        answers += Reply.Answer(200, fields = mapOf("phone" to "FFP-1", "state" to "Revoked", "repeated" to "true"))
+        showPhones()
+        tap("Supervisor One")
+        reason("Phone lost on site")
+        tap("Remove the face part with your fingerprint")
+        shown("Saved. The server already had this request, so it was done only once.")
+    }
+
+    @Test
+    fun refusalsByTheirCode_aLiftNotPossibleReadsTheListAgain() {
+        answers += Reply.Answer(417, fields = mapOf("code" to "no_check_in"))
+        answers += Reply.Answer(417, fields = mapOf("code" to "refused"))
+        showPhones()
+        tap("Engineer Two")
+        reason("Found it in the site office")
+        tap("Lift the removal with your fingerprint")
+        shown("Check in for today first, then do this.")
+        // The ID of a refused step is not kept: the next try is a new request.
+        tap("Lift the removal with your fingerprint")
+        shown("This phone's face part is not removed now. Read the list again.")
+        assertTrue(sent[0].id != sent[1].id)
+        val before = reads.get()
+        tap("Read the list again")
+        compose.waitUntil(WAIT_MS) { reads.get() > before }
+        shown("Supervisor One")
+    }
+
+    @Test
+    fun withoutSignal_theListReadBeforeIsShownAsOfItsTime_andOpensNothing() {
+        answers += Reply.Answer(417, fields = mapOf("code" to "refused"))
+        showPhones()
+        tap("Engineer Two")
+        reason("Found it in the site office")
+        tap("Lift the removal with your fingerprint")
+        shown("Read the list again")
+        phones = Reply.NoConnection("offline")
+        tap("Read the list again")
+        shown(", no connection.")
+        shown("Supervisor One")
+        // Kept from before: shown, but no phone opens until the list is read again.
+        assertEquals(0, compose.onAllNodes(hasText("Supervisor One") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun theTestMessageOpensTheMessagingApp_thenReadAgain() {
+        showReceivers()
+        tap("Send the test message to Receiver Two")
+        shown("Your messaging app opens with the text ready.")
+        assertEquals(listOf("+919811107777" to "VERIFY AB12CD34"), sms.toList())
+        assertEquals(mapOf("receiver" to "NCR-2"), sent.single().args)
+        val before = reads.get()
+        tap("Read again")
+        compose.waitUntil(WAIT_MS) { reads.get() > before }
+    }
+
+    @Test
+    fun aConfirmedReceiverRefusesTheTestMessage() {
+        test = Reply.Answer(417, fields = mapOf("code" to "receiver_confirmed"))
+        showReceivers()
+        tap("Send the test message to Receiver Two")
+        shown("This receiver is already in use. Read the list again.")
+        assertEquals(0, sms.size)
+    }
+
+    @Test
+    fun numberChecksSwitchedOff_andNotOnTheKeyPhone() {
+        receivers = Reply.Answer(417, fields = mapOf("code" to "not_available"))
+        showReceivers()
+        shown("Number checks are not switched on.")
+        receivers = Reply.Answer(417, fields = mapOf("code" to "phone_only"))
+        tap("Try again")
+        shown("Open this on your key phone.")
+    }
+
+    @Test
+    fun nobodyInUse_saysNobodyCanVerify() {
+        receivers = Reply.Answer(200, fields = mapOf("items" to "[]", "count" to "0", "limit" to "5"))
+        showReceivers()
+        shown(AdminLists.NOBODY_CAN_VERIFY)
+    }
+
+    private val phoneCheck = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
+
+    /** R17: Phones and Number-check receivers under More, group Admin, for the admin only. */
+    @Test
+    fun theAdminRowsInMore_forTheAdminOnly() {
+        fun facts(vararg answer: Pair<String, Any?>) = Access.facts(mapOf("user" to "a@example.com", *answer))
+        val admin = facts("manager" to true)
+        val pm = facts("employee" to "E1", "sites" to listOf(mapOf("name" to "S1", "approver" to true)))
+        val hrHead = facts("employee" to "E2", "hr" to true, "hr_head" to true)
+        var who by mutableStateOf(admin)
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                val state = FrameState(
+                    Palettes.LIGHT, testBuild = false, emptyList(), phoneCheck, "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                    adminLists = if (Access.adminLists(who)) server else null,
+                )
+                AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.onNode(hasText("More") and isSelectable()).performClick()
+        compose.waitForIdle()
+        shown(Tool.PHONES.title)
+        shown(Tool.RECEIVERS.title)
+        tap(Tool.RECEIVERS.title)
+        shown("Number ending 4321")
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitForIdle()
+        compose.waitForIdle()
+        for (other in listOf(pm, hrHead)) {
+            who = other
+            compose.waitForIdle()
+            absent(Tool.PHONES.title)
+            absent(Tool.RECEIVERS.title)
+        }
+    }
+}

@@ -479,6 +479,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   person's name (`employee_name`) and the site's label (`site_label`) when the server sends them, else the Employee
   ID and the site. A decision's reason needs five visible characters (spaces, zero-width and control characters do
   not count), else "Give a reason of at least five characters, not counting spaces."; the server's `reason_needed` says the same.
+- **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
+  R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
+  its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone
+  after the day's check-in), each signed with the fingerprint and sent once per request ID. The receivers
+  (`admin_number_check_receivers`), read only: on or off, in use or waiting for the test message, battery, last
+  check-in, only the number's last four digits; "Send the test message" opens the messaging app with the text ready
+  (`number_check_receiver_test`, no SMS permission). Without signal a list read before stays on screen "As of 10:42,
+  no connection". "Block this person now" waits for the MD.
 
 - **Inbox** (`core` `Inbox`, `app` `InboxScreen.kt`): what waits for the person's decision, what they decided, and
   where what they sent is now (three views). Waiting: what was rejected back to me first, then what is due today,
@@ -842,7 +850,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1073, one of them skipped) and a
+runs the rules module's unit tests (858), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1094, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

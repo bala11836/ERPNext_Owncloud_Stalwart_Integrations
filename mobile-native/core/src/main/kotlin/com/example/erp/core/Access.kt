@@ -37,6 +37,8 @@ import java.time.LocalDateTime
  * | R16 | Access requests under More, group Admin (AD0)      | the admin (`manager`) and a project manager (`approver` at any site), who decide |
  * |     |                                                    | sign-ups (`pending`); not the HR Head as such (their few sign-ups, people with no |
  * |     |                                                    | project manager, wait in Inbox); nobody else ([accessRequests])                |
+ * | R17 | Phones and Number-check receivers under More,      | the admin (`manager`) only: both lists are the admin's on the key phone (sir's |
+ * |     | group Admin (AD5, AD6)                             | API.md "The admin's phone"); not the HR Head, a PM or anyone else ([adminLists])|
  *
  * Faces of the team (FACES) has its own entry under More for everyone who may register faces (`sites[].may_register`,
  * P159); inside My team, "Mark by face" shows at a site where the person is the supervisor or the engineer, and "Faces
@@ -144,6 +146,9 @@ object Access {
 
     /** R16: the Access requests list (AD0, AD1) under More: the admin and a project manager. The server decides each item. */
     fun accessRequests(facts: Facts?): Boolean = facts != null && (facts.manager || facts.approves)
+
+    /** R17: Phones and Number-check receivers under More (AD5, AD6): the admin only. The server decides each call. */
+    fun adminLists(facts: Facts?): Boolean = facts?.manager == true
 
     /** R15: the person is known and has no face work: any face records of workers on this phone go. */
     fun faceWithdrawn(facts: Facts?): Boolean = facts != null && !faceWork(facts)

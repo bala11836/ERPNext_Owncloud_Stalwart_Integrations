@@ -898,27 +898,35 @@ Decided by Claude under the project rule "decide tooling yourself" (recorded in 
   published. `checkReleaseContents` checks that name and number agree.
 - **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
   readable without a mapping file), file names and line numbers kept, `Log.v/d/i` removed (`app/proguard-rules.pro`).
+  R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
+  `app/build/outputs/mapping/release/mapping.txt` is kept privately with each production release to read reports
+  with `retrace` (R8 ignores `-optimizations`; its no-merging options are test-only). Protocol buffer messages keep
+  their fields (read by name).
   ONNX Runtime and MediaPipe ship no keep rules and their native code finds Java classes by name: both are kept whole;
   `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
 - **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
   signs it with `apksigner` (v2 and v3); the signed file is checked again with
-  `gradle :app:checkSignedApk -PsignedApk=<path>` (RC13: apksigner's signature present, no test material, the notices,
-  16 KB pages). The signing certificate's digest is compared privately with `apksigner verify --print-certs`.
+  `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path>` (RC13: apksigner's signature present, the same
+  file as the frozen unsigned one apart from the signature, every entry with its name and CRC; no test material, the
+  notices, 16 KB pages). The signing certificate's digest is compared privately with `apksigner verify --print-certs`.
 - **Certificate trust** is not changed here: `network_security.xml`'s roots are a separate piece. Checked here (RC6):
   no cleartext, no user-added certificates, no debug overrides.
 
 **A production release** (plan step 5) is built with `gradle :app:checkReleaseContents -PerpProduction=true` and the
 production values in the private `gradle.properties`, plus `erpTestServer` (the test site's address, private too).
 It refuses to build (RC5) when `erpAppId`, `erpServer`, `erpClientId`, `erpSignInHost`, one of the four alert values
-or `erpTestServer` is empty, when `erpServer` has the test site's host, or when `erpFaceModels` is set (RC16: the
-regular app only). The messages name the setting, never its value. `gradle checkAll` builds the same release without
+or `erpTestServer` is empty (or spaces only), when one of `erpServer`, `erpSignInHost` and `erpAppLinkHost` (the
+server's when not set) has no host or has the test site's host (compared in any letter case, a port, a path or a final
+dot ignored), or when `erpFaceModels` is set (RC16: the regular app only). `checkProductionGuard` (part of `checkAll`)
+runs the guard over made-up cases. The messages name the setting, never its value. `gradle checkAll` builds the same release without
 the switch, with the building PC's values and a `-test` version.
 
 `checkReleaseContents` (part of `checkAll`) checks the unsigned release APK: no signature (RC1), no test material
 (RC3, RC4), the version rule, the notices against the release libraries (RC10), the native libraries' Java classes
 (RC2), 16 KB alignment (RC13), and on the **merged** release manifest (the app's and every library's): not debuggable
 (RC4), only `MainActivity` open to other apps besides Google's alerts receiver and AndroidX's profile installer, each
-behind its permission (RC8), and every permission with its reason below (RC9).
+behind its permission (RC8), and every permission (`uses-permission` and `uses-permission-sdk-23`) with its reason
+below (RC9). It also tries `checkSignedApk`'s comparison on copies of the APK.
 
 **Size (RC16), 8 Dec 2026, b44 (main f795f70c merged):** the unsigned release APK is 109,618,947 bytes (104.5 MiB), without face models;
 nearly all of it is the native engines for two phone kinds (64-bit and 32-bit ARM), stored uncompressed and 16 KB-aligned

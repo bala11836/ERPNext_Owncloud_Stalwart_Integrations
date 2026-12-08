@@ -2,7 +2,9 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 
 plugins {
     id("com.android.application")
@@ -21,20 +23,75 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
 }
 
 // A release for the download page (release plan, step 5) is built with -PerpProduction=true (RC5, RC16). It refuses to
-// build without every private value, when its server is the test site (erpTestServer, also private: the test site's
-// address, compared by host) and with the face models inside. Any other build says "-test" after its version, so a
-// file without it went through these checks. The messages name the settings, never their values.
+// build without every private value, when a host it talks to or links to is the test site's (erpTestServer, also
+// private: the test site's address, compared by host) and with the face models inside. Any other build says "-test"
+// after its version, so a file without it went through these checks. The messages name the settings, never values.
 val production = providers.gradleProperty("erpProduction").getOrElse("") == "true"
-if (production) {
-    fun value(name: String) = providers.gradleProperty(name).getOrElse("").trim()
+
+/** A host as an address reader sees it: any letter case, a port, a path or a final dot ignored; null when it has none. */
+fun hostOf(address: String): String? = try {
+    URI(if ("://" in address) address else "https://$address").host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }
+} catch (e: URISyntaxException) { null }
+
+/**
+ * Why a production release must not be built with these private values (read through [value], trimmed), or null.
+ * Every host the app talks to or links to (erpServer, erpSignInHost, erpAppLinkHost, which is erpServer's when not set)
+ * is compared with the test site's. checkProductionGuard runs it over made-up cases.
+ */
+fun productionProblem(value: (String) -> String, faceModels: String): String? {
     val needed = listOf("erpAppId", "erpServer", "erpClientId", "erpSignInHost", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer")
     val empty = needed.filter { value(it).isEmpty() }
-    require(empty.isEmpty()) { "A production release needs these private settings, empty now: $empty" }
-    // The host as an address reader sees it (any letter case, a port or a path ignored); an address without one is refused.
-    fun host(server: String): String? = try { URI(server).host?.lowercase() } catch (e: URISyntaxException) { null }
-    require(host(value("erpServer")) != null && host(value("erpTestServer")) != null) { "A production release needs erpServer and erpTestServer as https addresses" }
-    require(host(value("erpServer")) != host(value("erpTestServer"))) { "A production release must not talk to the test site: erpServer has the host of erpTestServer" }
-    require(faceModels.isEmpty()) { "A production release is the regular app: erpFaceModels must not be set" }
+    if (empty.isNotEmpty()) return "A production release needs these private settings, empty now: $empty"
+    val hosts = mapOf(
+        "erpServer" to hostOf(value("erpServer")),
+        "erpSignInHost" to hostOf(value("erpSignInHost")),
+        "erpAppLinkHost" to hostOf(value("erpAppLinkHost").ifEmpty { value("erpServer") }),
+    )
+    val test = hostOf(value("erpTestServer"))
+    val missing = (hosts + ("erpTestServer" to test)).filterValues { it == null }.keys
+    if (missing.isNotEmpty()) return "A production release needs a host name in these settings: $missing"
+    val onTest = hosts.filterValues { it == test }.keys
+    if (onTest.isNotEmpty()) return "A production release must not talk to the test site: these settings have its host: $onTest"
+    if (faceModels.isNotEmpty()) return "A production release is the regular app: erpFaceModels must not be set"
+    return null
+}
+
+if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }
+
+// The guard run over made-up values (example.com only), as the production build reads them (trimmed): part of checkAll.
+tasks.register("checkProductionGuard") {
+    group = "verification"
+    description = "Runs the production release guard (RC5) over made-up cases."
+    doLast {
+        // Addresses written in two parts, so no address appears in the source.
+        fun web(rest: String, scheme: String = "https") = scheme + "://" + rest
+        val good = mapOf(
+            "erpAppId" to "com.example.erp.next", "erpServer" to web("erp.example.com"), "erpClientId" to "client",
+            "erpSignInHost" to "sso.example.com", "erpAlertsApp" to "app", "erpAlertsKey" to "key", "erpAlertsProject" to "project",
+            "erpAlertsSender" to "1", "erpTestServer" to web("test.example.com"),
+        )
+        val empty = "needs these private settings"
+        val test = "must not talk to the test site"
+        val noHost = "needs a host name"
+        val cases = listOf(
+            Triple("all set", good, null),
+            Triple("nothing set", emptyMap(), empty),
+            Triple("a value of spaces only", good + ("erpClientId" to "   "), empty),
+            Triple("test site in capitals with port and path", good + ("erpTestServer" to web("ERP.EXAMPLE.COM:443/x", "HTTPS")), test),
+            Triple("test site with a final dot", good + ("erpTestServer" to web("erp.example.com.")), test),
+            Triple("server with a final dot", good + ("erpServer" to web("test.example.com.")), test),
+            Triple("sign-in host on the test site", good + ("erpSignInHost" to "TEST.example.com"), test),
+            Triple("link host on the test site", good + ("erpAppLinkHost" to "test.example.com"), test),
+            Triple("link host set elsewhere", good + ("erpAppLinkHost" to "link.example.com"), null),
+            Triple("test site without a host", good + ("erpTestServer" to web("/x")), noHost),
+            Triple("test site that is no address", good + ("erpTestServer" to web("")), noHost),
+        )
+        for ((name, values, want) in cases) {
+            val got = productionProblem({ values[it].orEmpty().trim() }, "")
+            check(if (want == null) got == null else got?.contains(want) == true) { "Production guard, case \"$name\": wanted ${want ?: "no refusal"}, got ${got ?: "no refusal"}" }
+        }
+        check(productionProblem({ good[it].orEmpty() }, "models")?.contains("regular app") == true) { "Production guard: face models must be refused" }
+    }
 }
 
 /** Copies mobile-native/THIRD-PARTY-NOTICES.md into a generated assets folder: the app shows it under More → Licences. */
@@ -80,7 +137,7 @@ android {
         // The one server this build talks to. Set privately (erpServer=... in the user's own gradle.properties),
         // never in this repository. Empty: the build reaches no server.
         val server = providers.gradleProperty("erpServer").getOrElse("")
-        require(server.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?").matches(server)) { "erpServer must be https, a host and nothing else" }
+        require(server.isEmpty() || Regex("https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?").matches(server)) { "erpServer must be https, a host (no empty part, no final dot) and nothing else" }
         buildConfigField("String", "SERVER", "\"$server\"")
         // Sign-in: the server's public client ID for this app, and the https App Link through which the browser
         // hands the person back (its host and path, as registered on the server for that client). Set privately like
@@ -346,6 +403,26 @@ tasks.register("checkReleaseContents") {
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
         check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk)) { "The release APK is signed: the release build must have no signing setting" }
         checkApk(apk, notices)
+        // checkSignedApk's comparison, tried on copies of this APK: a jar signature's files are let through, a changed
+        // or an added entry is caught.
+        fun copy(extra: String, change: Boolean): File = File(temporaryDir, "copy.apk").also { out ->
+            ZipFile(apk).use { zip ->
+                ZipOutputStream(out.outputStream()).use { o ->
+                    o.setLevel(0)
+                    for (e in zip.entries()) {
+                        o.putNextEntry(ZipEntry(e.name))
+                        val bytes = zip.getInputStream(e).readBytes()
+                        o.write(if (change && e.name == "AndroidManifest.xml") bytes + 0 else bytes)
+                        o.closeEntry()
+                    }
+                    o.putNextEntry(ZipEntry(extra))
+                    o.closeEntry()
+                }
+            }
+        }
+        check(sameContents(copy("META-INF/CERT.SF", false), apk)) { "checkSignedApk's comparison refuses a signature's own file" }
+        check(!sameContents(copy("META-INF/CERT.SF", true), apk)) { "checkSignedApk's comparison misses a changed entry" }
+        check(!sameContents(copy("assets/added.txt", false), apk)) { "checkSignedApk's comparison misses an added entry" }
         // Release plan section 1: MAJOR.MINOR.PATCH (each part two digits at most) and versionCode by the formula; "-test"
         // after it unless built with -PerpProduction=true.
         val name = versionName.get()
@@ -373,7 +450,7 @@ tasks.register("checkReleaseContents") {
         // RC9: every permission of the merged manifest has its reason in README.md ("Permissions in the release"), and
         // the list names no other. The app's own ID is written as APP there (it is set privately).
         val own = doc.documentElement.getAttribute("package") + "."
-        val asked = elements("uses-permission").map { it.getAttributeNS(android, "name").replace(Regex("^" + Regex.escape(own)), "APP.") }.toSortedSet()
+        val asked = (elements("uses-permission") + elements("uses-permission-sdk-23")).map { it.getAttributeNS(android, "name").replace(Regex("^" + Regex.escape(own)), "APP.") }.toSortedSet()
         val reasons = Regex("""^\| `([\w.]+)` \| [^|]*\w[^|]* \|$""", RegexOption.MULTILINE)
             .findAll(readme.readText().substringAfter("### Permissions in the release").substringBefore("\n#")).map { it.groupValues[1] }.toSortedSet()
         check(asked == reasons) { "Permissions without their reason in README.md: ${asked - reasons}; reasons for permissions the release does not ask: ${reasons - asked}" }
@@ -381,17 +458,33 @@ tasks.register("checkReleaseContents") {
 }
 
 // RC13: the file the key holder signed and sent back, checked again before it is published: signed with apksigner
-// (scheme v2 or later; jarsigner alone would not do), and everything checkApk checks (signing must not move the
-// libraries off their 16 KB boundaries). `gradle :app:checkSignedApk -PsignedApk=<path>`.
+// (scheme v2 or later; jarsigner alone would not do), the same file as the frozen unsigned one apart from the signature
+// (every entry with the same name and CRC), and everything checkApk checks (signing must not move the libraries off
+// their 16 KB boundaries). `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path>`.
 tasks.register("checkSignedApk") {
     group = "verification"
-    description = "Checks a signed release APK (-PsignedApk=<path>): apksigner's signature, no test material, notices, 16 KB pages."
-    val path = providers.gradleProperty("signedApk")
+    description = "Checks a signed release APK against its unsigned file: apksigner's signature, same entries, no test material, notices, 16 KB pages."
+    val signedPath = providers.gradleProperty("signedApk")
+    val unsignedPath = providers.gradleProperty("unsignedApk")
     val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
     doLast {
-        val apk = File(path.orNull ?: error("Name the signed APK: -PsignedApk=<path>"))
+        val apk = File(signedPath.orNull ?: error("Name the signed APK: -PsignedApk=<path>"))
+        val unsigned = File(unsignedPath.orNull ?: error("Name the frozen unsigned APK it was made from: -PunsignedApk=<path>"))
         check(apk.isFile) { "No such file: $apk" }
+        check(unsigned.isFile) { "No such file: $unsigned" }
         check(hasSigningBlock(apk)) { "Not signed with apksigner (no signature of scheme v2 or later)" }
+        check(!hasSigningBlock(unsigned) && !hasJarSignature(unsigned)) { "The file named as unsigned is signed" }
+        check(sameContents(apk, unsigned)) { "The signed APK is not the unsigned one: their entries differ (names or CRC)" }
         checkApk(apk, notices)
     }
+}
+
+/** Every entry of [a] and [b] by name and CRC, apart from a jar signature's own files (scheme v1). */
+fun sameContents(a: File, b: File): Boolean {
+    fun entries(f: File) = ZipFile(f).use { zip ->
+        zip.entries().asSequence().filterNot { Regex("""META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))""").matches(it.name) }
+            .map { it.name to it.crc }.toList()
+    }
+    val one = entries(a)
+    return one.map { it.first }.toSet().size == one.size && one.toSet() == entries(b).toSet()
 }

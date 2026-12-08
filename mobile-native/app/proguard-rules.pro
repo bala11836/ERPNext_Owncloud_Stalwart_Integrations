@@ -26,3 +26,7 @@
 -dontwarn com.google.ai.edge.litertlm.**
 -dontwarn com.google.mediapipe.proto.CalculatorProfileProto$CalculatorProfile
 -dontwarn com.google.mediapipe.proto.GraphTemplateProto$CalculatorGraphTemplate
+
+# Protocol buffers in their small (lite) form read each message's fields by name through reflection: keep the fields
+# of every generated message (MediaPipe's settings and any other library's).
+-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }

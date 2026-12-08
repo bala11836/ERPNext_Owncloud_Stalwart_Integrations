@@ -1660,6 +1660,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('tasks.register("checkSignedApk")', build)
         self.assertIn('check(hasSigningBlock(apk)) { "Not signed with apksigner', build)
         self.assertEqual(build.count('checkApk(apk, notices)'), 2, 'the same checks before and after signing')
+        # M1: the signed file is tied to the frozen unsigned one (every entry's name and CRC, the signature's files apart).
+        self.assertIn('Name the frozen unsigned APK it was made from: -PunsignedApk=<path>', build)
+        self.assertIn('check(sameContents(apk, unsigned))', build)
+        self.assertIn('.map { it.name to it.crc }', build)
         # RC2: R8 shrinks, renames nothing, drops debug logs, and keeps the engines' JNI classes (checked in the APK).
         self.assertIn('isMinifyEnabled = true', release)
         self.assertIn('isShrinkResources = true', release)
@@ -1668,6 +1672,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertRegex(rules, r'-assumenosideeffects class android\.util\.Log \{\s+public static int v\(\.\.\.\);\s+public static int d\(\.\.\.\);\s+public static int i\(\.\.\.\);\s+\}')
         self.assertNotRegex(rules, r'-dontshrink|-dontoptimize|-keep class \*\*|-keep class com\.example')
         self.assertIn('Native libraries name Java classes that R8 left out', build)
+        self.assertIn('-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }', rules)
         # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
         code = int(re.search(r'versionCode = (\d+)', build)[1])
         major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))
@@ -1676,14 +1681,26 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('debug { versionNameSuffix = "-test" }', build)
         # RC5: a production release refuses empty private values, the test site's host and the face models; the
         # messages name settings, never values, and the switch and the test site's address are never in the repository.
-        guard = build.split('if (production) {')[1].split('\n}\n')[0]
+        guard = build.split('fun productionProblem(')[1].split('\n}\n')[0]
         for name in ('erpAppId', 'erpServer', 'erpClientId', 'erpSignInHost', 'erpAlertsApp', 'erpAlertsKey', 'erpAlertsProject', 'erpAlertsSender', 'erpTestServer'):
             self.assertIn(f'"{name}"', guard)
-        self.assertIn('require(host(value("erpServer")) != host(value("erpTestServer")))', guard)
-        self.assertIn('URI(server).host?.lowercase()', guard, 'hosts compared as an address reader sees them, any letter case')
-        self.assertIn('host(value("erpTestServer")) != null', guard, 'an address without a host is refused, not passed')
-        self.assertIn('require(faceModels.isEmpty())', guard)
+        # Every host the app talks to or links to against the test site's, read as an address reader does (S1, S2).
+        for name in ('erpServer', 'erpSignInHost', 'erpAppLinkHost'):
+            self.assertIn(f'"{name}" to hostOf(', guard)
+        self.assertIn('val onTest = hosts.filterValues { it == test }.keys', guard)
+        self.assertIn('host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }', build)
+        self.assertIn('if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }', build)
+        self.assertIn(r'Regex("https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?")', build, 'no empty label, no final dot in erpServer')
         self.assertNotRegex(guard, r'\$\{?value|\$\{?host')
+        # S4: the guard is RUN over made-up cases in checkAll (example.com only).
+        self.assertIn('":app:checkProductionGuard"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
+        cases = build.split('tasks.register("checkProductionGuard")')[1].split('\n}\n')[0]
+        for case in ('nothing set', 'a value of spaces only', 'test site in capitals with port and path', 'test site with a final dot', 'sign-in host on the test site', 'link host on the test site', 'test site without a host'):
+            self.assertIn(f'Triple("{case}"', cases)
+        hosts = re.findall(r'"([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\.?[:/"]', cases)
+        self.assertIn('TEST.example.com', hosts, 'the scan finds the made-up hosts')
+        for host in hosts:
+            self.assertTrue(host.lower().endswith('.example.com') or host == 'com.example.erp.next', host)
         for name in ('erpProduction', 'erpTestServer'):
             self.assertNotIn(name, (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
         # RC4 and RC8 on the merged release manifest; RC9 every permission with its reason in the README.
@@ -1693,8 +1710,9 @@ class MobileNativeTests(unittest.TestCase):
         readme = (NATIVE / 'README.md').read_text(encoding='utf-8')
         self.assertIn('### Permissions in the release', readme)
         self.assertIn('check(asked == reasons)', build)
-        # RC8: every PendingIntent immutable.
-        for path in KOTLIN.rglob('*.kt'):
+        self.assertIn('elements("uses-permission-sdk-23")', build)
+        # RC8: every PendingIntent immutable (the app's and the face part's code).
+        for path in (APP / 'kotlin').rglob('*.kt'):
             text = path.read_text(encoding='utf-8')
             self.assertNotIn('FLAG_MUTABLE', text, path.name)
             for call in re.findall(r'PendingIntent\.get\w+\([^\n]*', text):

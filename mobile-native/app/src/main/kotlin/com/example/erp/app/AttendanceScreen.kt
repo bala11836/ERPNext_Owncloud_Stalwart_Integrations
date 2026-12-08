@@ -261,6 +261,9 @@ internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
     else -> NO_CONNECTION_NOW
 }
 
+/** A start answer came while the check-in or check-out was being made: its time no longer matches the server's. */
+internal const val SERVER_TIME_CHANGED = "The time was checked again just now, so nothing was saved. Please check in or out again."
+
 /** No start answer ever gave the server's time, so an offline time could not be corrected (API.md "A time"). */
 internal const val NO_SERVER_TIME = "The phone does not know the server's time yet, so nothing can be saved to send later. Check in once where there is signal."
 
@@ -523,6 +526,20 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         }
     }
 
+    /** OB9: the offset an offline time sends, from the same reading as the clock check; null (and said) when it cannot be trusted. */
+    fun offsetNow(box: OutboxStore): Long? {
+        val check = box.checked(NO_SERVER_TIME)
+        check.trouble?.let { trouble = it }
+        return check.offsetS
+    }
+
+    /** OB9 after the fingerprint: the clock still good and the offset still the one the item carries (no new start answer). */
+    fun sameClock(box: OutboxStore, offset: Long): Boolean {
+        val now = offsetNow(box) ?: return false
+        if (now != offset) trouble = SERVER_TIME_CHANGED
+        return now == offset
+    }
+
     /** I2, I6: [item] kept in the outbox and said so; the draft gives its ID up, as the outbox holds it now (I1). */
     fun kept(box: OutboxStore, item: Pending) {
         if (box.keep(item)) {
@@ -541,9 +558,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
      */
     fun offlineCheckIn(target: CheckInSite, at: PlaceRead, key: CheckInKey, box: OutboxStore) {
         val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
-        val offset = box.clockOffsetS ?: run { trouble = if (box.unreadable) Outbox.UNREADABLE else NO_SERVER_TIME; return }
         // OB9: a clock changed (or a restart) since the last start answer would put the check-in at the wrong time.
-        box.clockTrouble()?.let { trouble = it; return }
+        offsetNow(box) ?: return
         trouble = null
         refusal = null
         val step = Cue.random(java.security.SecureRandom())
@@ -552,10 +568,11 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             when {
                 shot == null -> trouble = NO_SELFIE
                 shot.verdict?.accepted == false -> trouble = shot.verdict.words + " Nothing was sent."
-                tooOld(at) -> Unit
                 else -> {
-                    // OB9 again where the time is read: the clock may have been changed while the camera was open.
-                    box.clockTrouble()?.let { trouble = it; return@cued }
+                    // OB9 again where the time is read, the offset from the same check: the clock may have been changed
+                    // while the camera was open. Before the place's age, so a changed clock is said as such.
+                    val offset = offsetNow(box) ?: return@cued
+                    if (tooOld(at)) return@cued
                     val taken = actions.now()
                     val day = taken.toLocalDate()
                     val keyName = "in|${target.name}|$day"
@@ -569,7 +586,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                             return@sign
                         }
                         // OB9 once more after the fingerprint, just before it is kept with the time read above.
-                        box.clockTrouble()?.let { trouble = it; return@sign }
+                        if (!sameClock(box, offset)) return@sign
                         val sent = Attendance.signedFields(fields, signed, outcome.value)
                         val request = Unsent(
                             keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent), "Check in at ${target.label}, without signal",
@@ -585,9 +602,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     /** O33 (b35): an own check-out without signal: the phone's times, kept in the outbox; the fingerprint as online (B33). */
     fun offlineCheckOut(target: CheckInSite, entry: OwnEntry, at: PlaceRead, box: OutboxStore) {
         val user = facts.user ?: run { trouble = Attendance.NOT_SIGNABLE; return }
-        val offset = box.clockOffsetS ?: run { trouble = if (box.unreadable) Outbox.UNREADABLE else NO_SERVER_TIME; return }
         // OB9: the phone's time is what the check-out says, so a changed clock (or a restart) keeps nothing.
-        box.clockTrouble()?.let { trouble = it; return }
+        val offset = offsetNow(box) ?: return
         val taken = actions.now()
         val key = "out|${entry.name}"
         val id = draft.id(key)
@@ -597,10 +613,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         )
         val keep = {
             // OB9 again after the fingerprint, just before it is kept with the time read above.
-            when (val changed = box.clockTrouble()) {
-                null -> pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) }
-                else -> trouble = changed
-            }
+            if (sameClock(box, offset)) pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) }
         }
         trouble = null
         if (fingerprint) actions.sign(request.what) { ok, why -> if (ok && !tooOld(at)) keep() else if (!ok) trouble = why ?: NOT_SIGNED } else keep()

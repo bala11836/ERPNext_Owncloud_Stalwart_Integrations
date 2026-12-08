@@ -68,12 +68,13 @@ class PhoneBeat(
      * thread and must never wait for a slow network.
      */
     fun beat(): Int? {
+        // Read before the checks: a sign-out or a newer start answer landing between the check and the call drops the answer.
+        val sentFor = generation
         val now = settings()
         if (stopped || !Heartbeat.sends(now.sameNetworkRule, keyPhone(), signedIn())) return null
         if (!inFlight.compareAndSet(false, true)) return 0
         // The answer is written before the mark is cleared: a loop that waited for it then sees this send, never the one before.
         try {
-            val sentFor = generation
             val beat = Heartbeat.after(transport.call(Heartbeat.CALL, Heartbeat.ARGS, UUID.randomUUID().toString()), now.sameNetworkCheckMinutes)
             // The answer is written under the lock that follow() and run() use; never held during the call itself.
             synchronized(this) {

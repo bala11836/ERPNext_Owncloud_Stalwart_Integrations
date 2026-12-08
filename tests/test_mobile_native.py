@@ -1143,7 +1143,28 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(theme, r'fontSize = [^,]*\.dp', 'text sizes are in sp so they follow the font size set on the phone')
         sizes = [int(n) for n in re.findall(r'fontSize = \((\d+) \+ more\)\.sp', theme)]
         self.assertTrue(sizes and min(sizes) >= 15, 'no text smaller than 15')
-        self.assertTrue(all(f'{style} = base.copy(' in theme for style in ('labelSmall', 'bodySmall', 'titleLarge', 'headlineSmall')), 'the styles Material uses by default are set too')
+        # All 15 of Material's styles are set, so none of its own defaults (some 11 to 14) can appear (ScreensTest
+        # `everyTypeStyleIsAtLeast15InEveryLook` reads them in every look).
+        for style in ('display', 'headline', 'title', 'body', 'label'):
+            for size in ('Large', 'Medium', 'Small'):
+                self.assertIn(f'{style}{size} = base.copy(', theme, f'{style}{size} is set in the theme')
+
+    def test_no_text_size_below_15_is_written_in_the_code(self):
+        # A size written by hand (`14.sp`) below 15, anywhere in the app or the rules; letter spacing and the step of
+        # an auto-size are not text sizes.
+        small = re.compile(r'(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.sp\b')
+        # The same sizes written another way: `TextUnit(14f, ...)` or `14.dp.toSp()`.
+        other = re.compile(r'TextUnit\(\s*(1[0-4]|[0-9])(\.\d+)?f?\s*,|(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.dp\.toSp\(\)')
+        for root in (APP, NATIVE / 'core/src/main'):
+            for path in root.rglob('*.kt'):
+                for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                    for found in small.finditer(line):
+                        before = line[:found.start()].rstrip()
+                        if before.endswith(('letterSpacing =', 'stepSize =')):
+                            continue
+                        self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
+                    for found in other.finditer(line):
+                        self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
 
     def test_the_robot_walks_every_link_in_every_look_and_size(self):
         robot = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/ScreensTest.kt').read_text(encoding='utf-8')
@@ -1487,6 +1508,21 @@ class MobileNativeTests(unittest.TestCase):
             path = KOTLIN / name
             if path.exists():
                 self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
+
+    def test_the_three_former_22_sp_titles_follow_the_card_title(self):
+        # Look pass S2: a worker's name on an Inbox entry and an approval's title (still one line: the sender's text must
+        # not pose as the amount) are card titles (17 sp); the person on a sign-up check is the card title a step larger
+        # (b33's request card); none is Material's 22 sp title.
+        app = APP / 'kotlin/com/example/erp/app'
+        for name, line in (
+            ('ServerInbox.kt', 'Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)'),
+            ('ServerApprovals.kt', 'Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)'),
+            # b33's request card (AD2) draws the person's name from the card title (a step larger, the design's).
+            ('SignupChecks.kt', 'Text(item.personName, style = title.copy('),
+        ):
+            source = (app / name).read_text(encoding='utf-8')
+            self.assertIn(line, source, name)
+            self.assertNotIn('typography.titleLarge', source, name)
 
 
     def test_the_rekey_keeps_its_photos_and_nonce_in_memory_only(self):

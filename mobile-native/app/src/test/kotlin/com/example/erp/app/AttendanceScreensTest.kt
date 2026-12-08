@@ -84,7 +84,9 @@ class AttendanceScreensTest {
     private var left = 0
     private var settingsNow by mutableStateOf(AppSettings.DEFAULTS)
     private val fingerprintOn = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
-    private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.") }
+    /** What happens while the fingerprint is asked (a clock changed meanwhile, in a test). */
+    private var onFingerprint: () -> Unit = {}
+    private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; onFingerprint(); done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.") }
 
     // ---- The stand-in, as the test build shows it.
 
@@ -187,7 +189,7 @@ class AttendanceScreensTest {
             now = { now },
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
-                sign = { text, done -> keySigned += text; done(keyOutcome) },
+                sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
             ),
             outbox = outbox,
         )
@@ -1854,6 +1856,79 @@ class AttendanceScreensTest {
             assertEquals("the camera was open", 1, script.photos)
             assertTrue("nothing signed", script.keySigned.isEmpty())
             assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 2: a clock changed during the key's fingerprint is seen just before the check-in is kept. */
+    @Test
+    fun ob9_aClockChangedDuringTheFingerprintKeepsNoCheckIn() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) } }
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            assertEquals("the fingerprint was asked", 1, script.keySigned.size)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 2: a clock changed during the fingerprint is seen just before the check-out is kept. */
+    @Test
+    fun ob9_aClockChangedDuringTheFingerprintKeepsNoCheckOut() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) } }
+            showOwn(Script(signing = true, outbox = box), me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            assertEquals("the fingerprint was asked", 1, signed.size)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 4: a start answer that came during the fingerprint gives a new offset: nothing is kept with the old one. */
+    @Test
+    fun ob9_aNewStartAnswerDuringTheFingerprintKeepsNothing() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.keepClock(40) }
+            showOwn(Script(signing = true, outbox = box), me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(SERVER_TIME_CHANGED)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 5: a stored outbox that cannot be read is said in its own words on the attendance screen. */
+    @Test
+    fun ob10_anUnreadableOutboxIsSaidOnTheAttendanceScreen() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            Safe(org.robolectric.RuntimeEnvironment.getApplication()).put(OutboxStore.NAME, "not an outbox")
+            showOwn(Script(signing = true, outbox = box), me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.UNREADABLE)
         } finally {
             box.forget()
             Session.lock()

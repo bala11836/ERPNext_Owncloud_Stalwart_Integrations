@@ -135,6 +135,8 @@ fun TeamScreen(
     // What the person types stays in memory only.
     var search by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
+    // How [note] is shown: WARN after a discard, else OK. Set with every note, never read from its words.
+    var noteKind by remember { mutableStateOf(StatusKind.OK) }
     var sentLines by remember { mutableStateOf(emptyList<Pair<StatusKind, String>>()) }
     var refusal by remember { mutableStateOf<AttendanceRefusal?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
@@ -222,6 +224,7 @@ fun TeamScreen(
         send(Unsent(key, id, "Mark attendance", Attendance.SAVE_CAPTURE, Attendance.payload(fields), what)) {
             // K15 counts saved hand marks only (counted in send(), T31).
             val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration)
+            noteKind = StatusKind.OK
             note = "Saved for ${target.employeeName} as a draft." + (if (byHand) " Marked by hand: waiting for the project manager." else "") + " Not sent yet." +
                 (if (reregister) " ${target.employeeName} has had ${settings.handMarksBeforeReregistration} or more hand marks in 7 days: the face must be registered again." else "")
             val next = Attendance.nextToMark(team, target.employee, facts.employee)?.takeIf { markAction(it).first == WorkerAction.MARK }
@@ -284,10 +287,11 @@ fun TeamScreen(
         BackHandler(onBack = onLeave)
         UnansweredView(
             unanswered, trouble, sending, facts.online, signed = false, checkWhere = "the team list", onBack = onLeave,
-            onRetry = { send(unanswered) { note = "Saved as a draft. Not sent yet."; list() } },
+            onRetry = { send(unanswered) { noteKind = StatusKind.OK; note = "Saved as a draft. Not sent yet."; list() } },
             onDiscard = {
                 draft.forget("capture|${unanswered.key}")
                 draft.discard()
+                noteKind = StatusKind.WARN
                 note = "Discarded on this phone. The first save may already be on the server: the team list shows it after a refresh."
                 actions.refresh()
                 list()
@@ -300,7 +304,7 @@ fun TeamScreen(
     val team = sheet?.workers.orEmpty().filter { markAction(it).first == WorkerAction.MARK && presentBlocked(it) == null }.map { FaceWho(it.employee, it.employeeName) }
     val listPage = @Composable { showNote: Boolean ->
         TeamList(
-            facts, site, sheet, onlyOpen, search, note.takeIf { showNote }, markAction, FacePicks.stopWords(settings.daysWithoutSyncStop).takeIf { stopped }, onBack = onLeave, onSite = { siteName = it; note = null }, onOnlyOpen = { onlyOpen = it }, onSearch = { search = it },
+            facts, site, sheet, onlyOpen, search, note.takeIf { showNote }, noteKind, markAction, FacePicks.stopWords(settings.daysWithoutSyncStop).takeIf { stopped }, onBack = onLeave, onSite = { siteName = it; note = null }, onOnlyOpen = { onlyOpen = it }, onSearch = { search = it },
             onRefresh = { note = null; actions.refresh() },
             onWorker = { target, action ->
                 note = null
@@ -325,13 +329,19 @@ fun TeamScreen(
                         form = MarkForm(present = true)
                         photo = shot.photo
                         faceMark = verdict.mark
+                        noteKind = StatusKind.OK
                         note = verdict.words
                     } else if (verdict != null && verdict.accepted && target != null) {
                         // Recognised, but not one to mark here now (already marked, or oneself): nothing opens.
+                        noteKind = StatusKind.OK
                         note = "${target.employeeName} cannot be marked here now: already marked, or not yours to mark."
                     } else if (verdict != null && verdict.accepted) {
+                        noteKind = StatusKind.OK
                         note = "The person recognised is not on this team's list for this shift. Nothing was marked."
-                    } else if (verdict != null) note = verdict.words
+                    } else if (verdict != null) {
+                        noteKind = StatusKind.OK
+                        note = verdict.words
+                    }
                 }
             }) else null,
             // P159: only where the person also registers faces (the site's HR Exec); supervisors and engineers mark.
@@ -424,7 +434,7 @@ private fun entries(count: Int) = if (count == 1) "1 entry" else "$count entries
 
 @Composable
 private fun TeamList(
-    facts: TeamFacts, site: TeamSite?, sheet: TeamSheet?, onlyOpen: Boolean, search: String, note: String?,
+    facts: TeamFacts, site: TeamSite?, sheet: TeamSheet?, onlyOpen: Boolean, search: String, note: String?, noteKind: StatusKind,
     markAction: (TeamWorker) -> Pair<WorkerAction?, String?>, stopped: String?, onBack: () -> Unit, onSite: (String) -> Unit, onSearch: (String) -> Unit,
     onOnlyOpen: (Boolean) -> Unit, onRefresh: () -> Unit, onWorker: (TeamWorker, WorkerAction) -> Unit, onSend: () -> Unit, onRecords: () -> Unit,
     onFace: (() -> Unit)? = null,
@@ -435,7 +445,7 @@ private fun TeamList(
     TopBar(onBack = onBack)
     Text("My team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     if (!facts.online) Notice(StatusKind.NONE, NO_CONNECTION_NOW)
-    if (note != null) Notice(if (note.startsWith("Discarded")) StatusKind.WARN else StatusKind.OK, note)
+    if (note != null) Notice(noteKind, note)
     if (stopped != null) Notice(StatusKind.BAD, stopped)
     val sites = facts.sites
     when {

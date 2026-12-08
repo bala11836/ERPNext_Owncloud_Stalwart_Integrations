@@ -109,6 +109,19 @@ class OutboxStore private constructor(private val app: Context) {
     fun clockTrouble(): String? = Outbox.clockTrouble(kept().clockAt, phoneClock())
 
     /**
+     * OB9 with the offset from the same reading of what is kept, so a start answer that came meanwhile never pairs its new
+     * mark with an older offset. [Checked.offsetS] when the clock can be trusted, else [Checked.trouble] in words.
+     */
+    fun checked(noServerTime: String): Checked {
+        val now = opened() ?: return Checked(null, if (unreadable) Outbox.UNREADABLE else Outbox.NOT_KEPT)
+        val offset = now.clock ?: return Checked(null, noServerTime)
+        return Outbox.clockTrouble(now.clockAt, phoneClock())?.let { Checked(null, it) } ?: Checked(offset, null)
+    }
+
+    /** One clock check: the offset to send, or why nothing can be kept now. */
+    data class Checked(val offsetS: Long?, val trouble: String?)
+
+    /**
      * I1, I2: keeps [item] (once: an ID kept already stays as it is). False: the safe could not take it, or it is not a
      * save this outbox keeps (a decision, a sign-up, a registration, money, a step on another person's task: core
      * `Outbox.ROUTES`), checked here as well.

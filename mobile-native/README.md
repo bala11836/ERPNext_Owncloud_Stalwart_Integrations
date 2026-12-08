@@ -139,7 +139,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   wipe (a late answer after a wipe changes nothing); a lost answer sends the same photos
   with the same request ID while the cue lives. Every refusal code has its sentence; "too many today" hides the face
   check until the phone's next date; after two non-matches (by the code `face_not_matched`) "Ask HR to register your face again in person." is added;
-  while a `status` runs, the face buttons say "The app is checking your request with the server. Try again in a moment."
+  while a `status` runs, the face buttons say "Still checking. Please wait a moment and try again."
   Then `status` every 20 s until the project manager confirms, and the invitation runs the sign-up's own key path.
 
 - **The fingerprint lock** (`core` `Lock`, `app` `PhoneLock.kt`): the app opens only after a strong fingerprint
@@ -842,7 +842,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1065, one of them skipped) and a
+runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1079, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

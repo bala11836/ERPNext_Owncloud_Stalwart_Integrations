@@ -105,6 +105,8 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
             // The server's length was shorter than the file's: other bytes than `details` described.
             is Fetched.Lost -> DriveGot.No(if (got.reason == "cut short") DriveFiles.DAMAGED else DriveFiles.LOST)
             is Fetched.Refused -> DriveFiles.refused(got.status, got.code, null)
+            // DF21: not safe (or the phone's date wrong); the part goes with its folder like any other failure.
+            is Fetched.Unsafe -> DriveGot.No(got.sentence)
         }
         if (result !is DriveGot.Yes) folder.deleteRecursively()
         return result
@@ -286,7 +288,7 @@ private fun PlacesPage(server: ServerFiles, back: () -> Unit, open: (FilesPage) 
             }
         }
         SectionHeader("Links")
-        GroupCard(rows = listOf { GroupRow(R.drawable.ic_link, "My links", "Links you made for people outside: open, ended or withdrawn.", links) })
+        GroupCard(rows = listOf { GroupRow(R.drawable.ic_link, "My links", "Links you made for people outside: open, ended or withdrawn.", onClick = links) })
     }
 }
 

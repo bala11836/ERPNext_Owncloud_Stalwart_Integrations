@@ -38,15 +38,13 @@ import com.example.erp.core.Transport
 import com.example.erp.core.Why
 import java.math.BigDecimal
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
  * Cockpit's figures against the real server (P150; rules and path table in core `Cockpit`): `cockpit_cards` (GET) for
- * which cards exist for the person, then each card's own call (GET) as the person. Nothing is kept: the figures live
- * only on the screen that shows them. [openWeb] opens a path of the server in the phone's browser. Blocks: off the
+ * which cards exist for the person, then each card's own call (GET) as the person. The figures are kept for reading
+ * offline (b34, core OfflineCopies; Cockpit says their time); nothing else is. [openWeb] opens a path of the server in the phone's browser. Blocks: off the
  * main thread.
  */
 class ServerCockpit(private val reader: Transport, val openWeb: (String) -> Boolean) {
@@ -99,24 +97,31 @@ internal fun OpenWebButton(open: () -> Boolean, label: String = "Open the web") 
  * a list that cannot be read is never "nothing for you".
  */
 @Composable
-fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open: Set<Lead> = emptySet(), onLead: (Lead) -> Unit = {}) {
+fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open: Set<Lead> = emptySet(), onLead: (Lead) -> Unit = {}, onAsOf: (Long?) -> Unit = {}) {
     var version by remember { mutableIntStateOf(0) }
     var list by remember { mutableStateOf<Part<CockpitList>?>(null) }
     var figures by remember { mutableStateOf<Map<String, Part<BigDecimal>>>(emptyMap()) }
+    // b34: the cards or a figure from the copies kept on the phone (no connection): the oldest one's time.
+    var asOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
-        val read = withContext(Dispatchers.IO) { server.cards() }
+        val kept = OfflineReads.read({ it is Part.Shown }) { server.cards() }
+        val read = kept.value
         list = read
+        asOf = kept.asOf
         figures = emptyMap()
         for (card in (read as? Part.Shown)?.value?.cards.orEmpty()) {
-            val one = withContext(Dispatchers.IO) { server.figure(card) }
-            figures = figures + (card.name to one)
+            val one = OfflineReads.read({ it is Part.Shown }) { server.figure(card) }
+            one.asOf?.let { at -> asOf = minOf(asOf ?: at, at) }
+            figures = figures + (card.name to one.value)
         }
     }
     val again: () -> Unit = { list = null; figures = emptyMap(); version++ }
-    // Quiet: every figure was read and there is none, nothing hidden; anything else keeps "nothing is waiting" unsaid.
+    // Quiet: every figure was read now and there is none, nothing hidden; anything else keeps "nothing is waiting" unsaid.
     val known = list
-    val quiet = known is Part.Shown && known.value.cards.isEmpty() && known.value.notShown == 0
+    val quiet = known is Part.Shown && known.value.cards.isEmpty() && known.value.notShown == 0 && asOf == null
     LaunchedEffect(quiet) { onQuiet(quiet) }
+    // b34: Cockpit says the copies' time once, in its one line at the top (ServerCockpitScreen).
+    LaunchedEffect(asOf) { onAsOf(asOf) }
     // N4: a tap that no browser took is said, never dropped.
     var noBrowser by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -166,6 +171,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         lead == Lead.INBOX -> "Opens Inbox."
         lead == Lead.PRESENCE -> "Opens Away-day incidents."
         lead == Lead.NUMBER -> "Opens Verify my number."
+        lead == Lead.EXCEPTIONS -> "Opens Attendance exceptions."
         Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
         else -> WEB_FOR_NOW
     }

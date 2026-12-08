@@ -53,11 +53,14 @@ import com.example.erp.core.TaskLists
 import com.example.erp.core.TaskPerson
 import com.example.erp.core.TaskResult
 import com.example.erp.core.TaskState
+import com.example.erp.core.Outbox
+import com.example.erp.core.Pending
 import com.example.erp.core.Tasks
 import com.example.erp.core.TeamTask
 import com.example.erp.core.Tone
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.UUID
 
 /** Every tap in Tasks that reaches outside the screen. All are required; each answers through its `done`, on the main thread. */
@@ -72,7 +75,11 @@ class TasksActions(
     /** `add`: the task carries its request ID; Try again sends the same task with the same ID. */
     val add: (NewTask, done: (TaskResult) -> Unit) -> Unit,
     /** `task`: the task's own page, with its history and the actions the server allows now. */
-    val open: (name: String, done: (Opened) -> Unit) -> Unit,
+    val open: (name: String, done: (Opened) -> Boolean) -> Unit,
+    /** I6 (core `Outbox`): the task writes kept on this phone, waiting to send (a late save, L1). */
+    val waiting: () -> List<Pending> = { emptyList() },
+    /** The server's clock minus the phone's at the last start answer, for "Send by" (core `Outbox.deadline`). */
+    val clockOffsetS: () -> Long? = { null },
 )
 
 /**
@@ -220,13 +227,24 @@ fun TasksScreen(
     val forMe = { new: NewTask -> me.user.isNotEmpty() && new.responsible != null && new.responsible == me.user }
     val smallStep = { target: TeamTask, step: TaskAction -> step in SMALL_STEPS && me.user.isNotEmpty() && target.responsible != null && target.responsible == me.user }
 
-    val task = (detail as? Opened.Task)?.task?.takeIf { it.name == openName }
+    // b34 (second review of ff253f9a): a page read without a connection (a kept copy) offers what the copy said. Once
+    // the screen is live again it is not shown (from the first frame) and is read again: no button works before that answer.
+    var wasOnline by remember { mutableStateOf(online) }
+    LaunchedEffect(online) {
+        if (online && !wasOnline) {
+            detail = null
+            detailVersion++
+        }
+        wasOnline = online
+    }
+    val task = (detail as? Opened.Task)?.task?.takeIf { it.name == openName && online == wasOnline }
     LaunchedEffect(openName, detailVersion) {
         val name = openName ?: return@LaunchedEffect
         detail = null
         // Opened twice quickly: only the answer to the last reading is shown, never an older one that came later.
         val asked = detailVersion
-        actions.open(name) { if (openName == name && detailVersion == asked) detail = it }
+        // [done] says whether the answer was taken: an older one changes nothing on the screen (b34: nor its as-of).
+        actions.open(name) { opened -> (openName == name && detailVersion == asked).also { if (it) detail = opened } }
     }
     // On a tablet the list stays beside the open page, so these are reachable while a request is on its way or the
     // fingerprint is asked: then they do nothing, so the answer always lands on the page it was sent from.
@@ -240,6 +258,8 @@ fun TasksScreen(
     // "Try again" of a request without its answer: a second tap close to the last one, or to the lost answer, is the same
     // tap twice, also when no fingerprint is asked (B50 off), so it is never sent twice (second review, 30 Nov).
     val gap = remember { RetryGap() }
+    // What waits on this phone to be sent (read here, so the pages are drawn again when the outbox changes).
+    val waiting = actions.waiting()
 
     fun go(each: Sent) {
         sent = each
@@ -299,7 +319,15 @@ fun TasksScreen(
                         trouble = nothingDone(answer.refusal.sentence, "Nothing was added.")
                     }
                     // No answer (a timeout too): it may exist. The page locks it as sent until it is tried again or discarded.
-                    is TaskResult.Lost -> { draft.lost(new, answer.sentence); gap.mark(); trouble = null }
+                    // Kept on this phone (a late save): it is sent by itself, so nothing is locked here.
+                    is TaskResult.Lost -> if (answer.kept) {
+                        draft.done()
+                        resultTitle = new.title
+                        result = answer
+                        step = TasksStep.RESULT
+                    } else {
+                        draft.lost(new, answer.sentence); gap.mark(); trouble = null
+                    }
                     TaskResult.NoConnection -> { draft.lost(new, NOT_SENT); gap.mark(); trouble = null }
                 }
             }
@@ -337,7 +365,7 @@ fun TasksScreen(
         })
         (step == TasksStep.TASK || step == TasksStep.ACTION) && openName != null -> ({
             BackHandler(onBack = toList)
-            when (val opened = detail) {
+            when (val opened = detail.takeIf { online == wasOnline }) {
                 null -> TasksPage {
                     TopBar(onBack = toList)
                     Status(StatusKind.WAIT, "Reading the task.")
@@ -348,7 +376,10 @@ fun TasksScreen(
                     if (opened.retry) MainButton("Try again", { detailVersion++ })
                     OutlineButton("Back to the list", toList)
                 }
-                is Opened.Task -> TaskPage(opened.task, names + opened.task.names, now, online, onBack = toList) { trouble = null; action = it; step = TasksStep.ACTION }
+                is Opened.Task -> TaskPage(
+                    opened.task, names + opened.task.names, now, online, onBack = toList,
+                    waiting = waiting.filter { it.doc == Outbox.taskDoc(opened.task.name) }.map { Outbox.waitingWords(it, ZoneId.systemDefault(), now, actions.clockOffsetS()) },
+                ) { trouble = null; action = it; step = TasksStep.ACTION }
             }
         })
         else -> null
@@ -372,6 +403,7 @@ fun TasksScreen(
                 }
             }
             if (!online) Notice(StatusKind.NONE, NO_CONNECTION)
+            for (each in waiting.filter { it.method == Tasks.ADD }) Status(StatusKind.WAIT, Outbox.waitingWords(each, ZoneId.systemDefault(), now, actions.clockOffsetS()))
             val kept = chip.cut(lists, today)
             if (view == TasksView.TEAM && team != null) {
                 Notice(StatusKind.INFO, "As ${me.level.label.lowercase()} you see ${me.level.sees}, besides your own.")
@@ -469,7 +501,7 @@ internal fun Fact(label: String, value: String) {
 }
 
 @Composable
-private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateTime, online: Boolean, onBack: () -> Unit, onAction: (TaskAction) -> Unit) = TasksPage {
+private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateTime, online: Boolean, onBack: () -> Unit, waiting: List<String> = emptyList(), onAction: (TaskAction) -> Unit) = TasksPage {
     val today = now.toLocalDate()
     TopBar(onBack = onBack)
     val (tone, word) = Tasks.badge(task, today)
@@ -496,6 +528,7 @@ private fun TaskPage(task: TeamTask, names: Map<String, String>, now: LocalDateT
         task.completedBy?.let { Text("Finished by " + Tasks.name(it, names) + task.completionNote?.let { note -> ": $note" }.orEmpty(), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
         task.checkedBy?.let { Text("Confirmed by ${Tasks.name(it, names)}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     }
+    for (line in waiting) Status(StatusKind.WAIT, line)
     SectionHeader("What happened so far")
     Panel {
         Tasks.historyNote(task)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
@@ -660,10 +693,10 @@ private fun ResultPage(title: String, result: TaskResult, signs: Boolean, busy: 
         is TaskResult.Saved -> Notice(StatusKind.OK, result.sentence)
         // "Changed" may follow a step taken again after a lost answer, so it never claims that nothing was saved.
         is TaskResult.Refused -> if (changed) Notice(StatusKind.WARN, result.refusal.sentence) else RefusalNotice(nothingDone(result.refusal.sentence))
-        is TaskResult.Lost -> Notice(StatusKind.WARN, result.sentence)
+        is TaskResult.Lost -> Notice(if (result.kept) StatusKind.WAIT else StatusKind.WARN, result.sentence)
         TaskResult.NoConnection -> Notice(StatusKind.NONE, "No connection, so it was not sent. Try again when you have signal: it is the same request, so it is done once.")
     }
-    if (result is TaskResult.Lost || result == TaskResult.NoConnection) {
+    if ((result is TaskResult.Lost && !result.kept) || result == TaskResult.NoConnection) {
         if (busy) Status(StatusKind.WAIT, TASK_SENDING)
         if (online) MainButton(if (signs) "Try again with your fingerprint" else "Try again", onRetry, enabled = !busy)
     }

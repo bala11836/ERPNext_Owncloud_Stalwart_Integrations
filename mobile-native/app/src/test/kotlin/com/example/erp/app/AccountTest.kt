@@ -70,6 +70,9 @@ class AccountTest {
         @Volatile var settings: String? = null
         @Volatile var bootstrapStatus = 200
 
+        /** The refusal code of a `bootstrap` that is not 200 (`no_access`, P134); null: none. */
+        @Volatile var bootstrapCode: String? = null
+
         /** How `report_crash` answers (P150): its status and refusal code. */
         @Volatile var crashStatus = 200
         @Volatile var crashCode: String? = null
@@ -88,6 +91,9 @@ class AccountTest {
 
         /** Holds the answer to one function until opened, to play a call that is still on its way. */
         @Volatile var gate: Pair<String, java.util.concurrent.CountDownLatch>? = null
+
+        /** How many calls waited at [gate]: a test proves its call was really held. */
+        val gateWaits = java.util.concurrent.atomic.AtomicInteger()
 
         /** False: the server hands out tokens and then accepts none of them (an account switched off). */
         @Volatile var acceptsWhatItIssues = true
@@ -143,11 +149,11 @@ class AccountTest {
             if (method == "frappe.ping") pingGate?.await(5, java.util.concurrent.TimeUnit.SECONDS)
             // A held call was accepted when it arrived; it is answered when the gate opens.
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
-            gate?.let { (held, latch) -> if (method == held) latch.await(5, java.util.concurrent.TimeUnit.SECONDS) }
+            gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
             return when (method) {
-                SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
+                SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
                     "contract": ${contract?.let { "\"$it\"" }}, "minimum_app_version": "$minimum"${settings?.let { ", \"settings\": $it" }.orEmpty()}${serverNow?.let { ", \"server_now_utc\": \"${java.time.Instant.ofEpochMilli(it())}\"" }.orEmpty()}}}"""
                 SignIn.REVOKE -> {
@@ -236,8 +242,16 @@ class AccountTest {
     /** B46: the phone's automatic time (`Settings.Global.AUTO_TIME`). */
     private var autoTime = true
 
+    /** Set: the sign-in's token endpoint is refused as not safe, as a certificate the app does not trust would be. */
+    @Volatile private var tokenUnsafe: Reply.Unsafe? = null
+
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime })
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }) { base, v ->
+            object : HttpTransport(base, v) {
+                override fun form(method: String, fields: String, trackingId: String, bearer: String?): Reply =
+                    tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer)
+            }
+        }
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -504,6 +518,30 @@ class AccountTest {
         assertTrue(account.transport.call(ping, emptyMap(), callId) is Reply.NoConnection)
         assertEquals("a@example.com", person(account.door))
         assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+    }
+
+    @Test
+    fun aRenewalRefusedAsNotSafeSaysSoKeepsTheSignInAndWipesNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.valid.clear()
+        for (refusal in listOf(Reply.Unsafe("SSLHandshakeException"), Reply.Unsafe("SSLHandshakeException", clock = true))) {
+            tokenUnsafe = refusal
+            server.requests.clear()
+            // The call: not "no connection", not "signed out"; the person reads the not-safe (or wrong-clock) sentence.
+            val reply = account.transport.call(ping, emptyMap(), callId)
+            assertEquals(refusal, reply)
+            assertEquals(refusal.sentence, Saver(Tracer(), account.transport).save(callId, "Check-in", ping, emptyMap()).sentence)
+            val part = java.io.File(app.cacheDir, "unsafe.part").apply { delete() }
+            assertEquals(Fetched.Unsafe(refusal.clock), account.fetch(ping, emptyMap(), part, 1, {}))
+            // Kept: the person, the tokens; one try each, never a loop.
+            assertEquals("a@example.com", person(account.door))
+            assertEquals("access-1", Tokens.parse(stored(Account.TOKENS))?.access)
+            assertTrue(PhoneLock.hasKey(app))
+            assertEquals(3, server.requests.count { it.path.contains(ping) })
+        }
+        tokenUnsafe = null
+        // Safe again: the same tokens renew.
+        assertEquals(200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
     }
 
     @Test
@@ -1228,6 +1266,55 @@ class AccountTest {
         assertEquals(Door.Out(Account.SIGNED_OUT), nobody.door)
     }
 
+    /** One own check-in waiting in the outbox for the person signed in (core `Outbox`). */
+    private fun waitingCheckIn(user: String = "a@example.com") = com.example.erp.core.Pending(
+        "req-0000000000000001", com.example.erp.core.Attendance.CHECK_IN, mapOf("payload" to "{}"), "Check in at Site A, without signal",
+        "own|SITE-1|2026-12-06", "in|SITE-1|2026-12-06", user, System.currentTimeMillis(), com.example.erp.core.Outbox.ONE_DAY_MS,
+    )
+
+    @Test
+    fun s19bNoAccessErasesTheUnsentWorkAndSaysHowMuch() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val box = OutboxStore.of(app)
+        assertTrue(box.keep(waitingCheckIn()))
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
+        assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
+    }
+
+    @Test
+    fun s19cAnyOtherRefusalOfTheStartKeepsTheUnsentWork() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val box = OutboxStore.of(app)
+        assertTrue(box.keep(waitingCheckIn()))
+        server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertNotNull("kept", Safe(app).sealed(OutboxStore.NAME))
+    }
+
+    @Test
+    fun ob_signOutWipesTheOutboxAndTheStartAnswerKeepsTheClock() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        server.boot = serverBoot("a@example.com", hr = false, sites = "[]")
+        server.user = "a@example.com"
+        val account = signedInAndOpen(server)
+        account.start() // as the app does at unlock: the safe can be written now
+        until("the start answer is used") { account.door is Door.In }
+        val box = OutboxStore.of(app)
+        val expected = java.time.Duration.between(java.time.LocalDateTime.now(), java.time.LocalDateTime.of(2026, 12, 1, 9, 0)).seconds
+        assertTrue("the offset from `server_now`: ${box.clockOffsetS}", kotlin.math.abs(box.clockOffsetS!! - expected) <= 5)
+        assertTrue(box.keep(waitingCheckIn()))
+        assertEquals(1, box.waiting.size)
+        account.signOut(null)()
+        assertNull(Safe(app).sealed(OutboxStore.NAME))
+        assertTrue(box.waiting.isEmpty())
+    }
+
     @Test
     fun s19ASignedInPersonTheServerDoesNotAllowIsToldSoAndNothingIsKept() = Pretend().use { server ->
         val account = account(server)
@@ -1241,6 +1328,146 @@ class AccountTest {
         account.signOut(null)()
         assertEquals(1, server.revoked)
         assertFalse(account.waiting)
+    }
+
+    private fun copiesRaw(): Map<String, *> = app.getSharedPreferences(Safe.COPIES, Context.MODE_PRIVATE).all
+
+    /** b34 (OC7, second review of ff253f9a): a screen's read answered after the server refused the account writes no copy. */
+    @Test
+    fun oc7_aReadAnsweredAfterTheServerRefusedTheAccountKeepsNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
+        // The refusal comes while the screen's read is on its way; the read's own answer comes after it.
+        val late = com.example.erp.core.Transport { _, _, _ ->
+            server.bootstrapStatus = 403
+            account.start()
+            Reply.Answer(200, fields = mapOf("ok" to "true"))
+        }
+        kotlinx.coroutines.runBlocking { OfflineReads.read({ _: Reply -> true }) { copies.around(late).call(com.example.erp.core.Tasks.MINE, emptyMap(), callId) } }
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyMap<String, Any>(), copiesRaw())
+    }
+
+    /**
+     * b34 (OC7, re-check of 4e26dd2c): one screen's read spans the refusal: a call before it and one after it (the
+     * sign-in's number moved between them). Neither is kept, and the next unlock does not show the kept start.
+     */
+    @Test
+    fun oc7_aReadSpanningTheRefusalKeepsNothingAndTheNextUnlockAsksTheServer() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
+        val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
+        kotlinx.coroutines.runBlocking {
+            OfflineReads.read({ _: Reply -> true }) {
+                val reader = copies.around(answer)
+                reader.call(com.example.erp.core.Tasks.MINE, emptyMap(), callId)
+                server.bootstrapStatus = 403
+                account.start()
+                reader.call(com.example.erp.core.Tasks.BOARD, emptyMap(), callId)
+            }
+        }
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyMap<String, Any>(), copiesRaw())
+        Session.lock()
+        open(account)
+        assertFalse("the kept start is not shown after the refusal", account.door is Door.In)
+    }
+
+    /** A's start answer that comes after A signed out and B signed in: held at the server until B is in. */
+    private fun lateStartOfA(server: Pretend, account: Account, then: () -> Unit) {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val before = server.gateWaits.get()
+        server.gate = SignIn.BOOTSTRAP to gate
+        val late = thread { account.start() }
+        val until = System.currentTimeMillis() + 5_000
+        while (server.gateWaits.get() == before && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertEquals("A's start waits at the server", before + 1, server.gateWaits.get())
+        account.signOut(null)
+        server.gate = null
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", person(account.door))
+        then()
+        gate.countDown()
+        late.join(5_000)
+        assertFalse("A's start has ended", late.isAlive)
+        assertEquals("only A's start was held", before + 1, server.gateWaits.get())
+    }
+
+    /** Re-check of 5faf1f44: a refusal that answers A's start late never changes B's door. */
+    @Test
+    fun aLateRefusalOfAnEarlierSignInChangesNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        lateStartOfA(server, account) { server.bootstrapStatus = 403 }
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("b@example.com", account.user)
+    }
+
+    /** Re-review 2 of ee9a48be: a late `no_access` of A's earlier sign-in never erases B's unsent work. */
+    @Test
+    fun aLateNoAccessOfAnEarlierSignInKeepsTheNextPersonsOutbox() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        lateStartOfA(server, account) {
+            open(account)
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn("b@example.com")))
+            server.bootstrapStatus = 403
+            server.bootstrapCode = "no_access"
+        }
+        assertEquals("b@example.com", person(account.door))
+        assertNotNull("B's outbox stays", Safe(app).sealed(OutboxStore.NAME))
+        assertEquals(1, OutboxStore.of(app).waiting.size)
+    }
+
+    /** Re-check of 5faf1f44: A's start answer that comes late is never used for B (no wipe of B, no door of A). */
+    @Test
+    fun aLateStartAnswerOfAnEarlierSignInIsNotUsed() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val faces = com.example.erp.face.FaceFiles.dir(app)
+        lateStartOfA(server, account) {
+            server.user = "a@example.com"
+            // Put after B's own start: only something done for A's late answer could take it.
+            faces.mkdirs()
+            java.io.File(faces, "kept").writeText("x")
+        }
+        assertEquals("b@example.com", person(account.door))
+        assertEquals("b@example.com", account.user)
+        assertTrue("B's sign-in stays", account.signedIn)
+        // Nothing follows from the dropped answer (alerts, crash reports, the face files' decision).
+        assertTrue("the face files were not decided again", java.io.File(faces, "kept").exists())
+    }
+
+    /** Re-check of 5faf1f44 (rule 7): an account refusal takes what was granted and the workers' faces at once. */
+    @Test
+    fun aRefusedAccountKeepsNoGrantsAndNoFaces() = Pretend().use { server ->
+        server.boot = serverBoot("sup@example.com", hr = false, sites = "[]").dropLast(1) + """, "granted": [{"module": "number_receiver", "state": "testing"}]}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        java.io.File(held, "faces.sealed").writeText("x")
+        server.boot = null
+        server.bootstrapStatus = 403
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+        assertFalse("the downloaded faces are gone", held.exists())
+    }
+
+    /** b34 (OC7, second review of ff253f9a): the server ends the sign-in while a copy is being written: none is left. */
+    @Test
+    fun oc7_aCopyBeingWrittenWhenTheSignInEndsIsNotLeft() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        var asked = 0
+        var ending: Thread? = null
+        // The second question (the write's own check of the sign-in) is where the ending comes, on another thread.
+        val copies = KeptCopies(app, { account.user }, {
+            account.signInNumber.also { if (++asked == 2) ending = thread { serverEndsIt(server, account) }.also { it.join(2_000) } }
+        }, { account.signedIn }, { false }, { wall })
+        val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
+        kotlinx.coroutines.runBlocking { OfflineReads.read({ _: Reply -> true }) { copies.around(answer).call(com.example.erp.core.Tasks.MINE, emptyMap(), callId) } }
+        ending!!.join()
+        assertTrue(account.door is Door.Out)
+        assertEquals(emptyMap<String, Any>(), copiesRaw())
     }
 
     @Test
@@ -1465,6 +1692,66 @@ class AccountTest {
         serverEndsIt(server, account)
         assertTrue(account.door is Door.Out)
         assertFalse(held.exists())
+    }
+
+    /** Chat C19: a chat store, its key and the chat session on the phone, as a chat sign-in leaves them. */
+    private fun chatHeld(): java.io.File {
+        assertTrue(Safe(app).put(ChatStore.SESSION, "a chat session"))
+        assertTrue(Safe(app).put(ChatStore.STORE_KEY, "a store key"))
+        return java.io.File(ChatStore.dir(app).apply { mkdirs() }, "store.sqlite3").apply { writeText("x") }
+    }
+
+    private fun chatGone(store: java.io.File) {
+        assertFalse(store.exists())
+        assertFalse(ChatStore.dir(app).exists())
+        val kept = storedRaw().keys
+        assertFalse(ChatStore.SESSION in kept || ChatStore.STORE_KEY in kept)
+    }
+
+    @Test
+    fun chatSignOutWipesTheChatStore() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val store = chatHeld()
+        account.signOut()
+        chatGone(store)
+    }
+
+    /** S24: chat held by an earlier person (left after an ending that kept it) goes before the next person is in. */
+    @Test
+    fun chatAnotherPersonWipesTheChatStoreFirst() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        serverEndsIt(server, account)
+        val store = chatHeld()
+        server.user = "b@example.com"
+        signIn(account, server)
+        assertEquals("b@example.com", account.user)
+        chatGone(store)
+    }
+
+    @Test
+    fun chatTheServerEndingTheSignInWipesChat() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val store = chatHeld()
+        serverEndsIt(server, account)
+        assertTrue(account.door is Door.Out)
+        chatGone(store)
+    }
+
+    /** Rule 7: an ending the phone's clock decided (too long unused) deletes nothing of chat; the next sign-in decides. */
+    @Test
+    fun chatTheUnusedEndingKeepsChat() = Pretend().use { server ->
+        server.settings = """{"key_unused_days": 3}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val store = chatHeld()
+        Session.lock()
+        wall += 3 * 86_400_000L + 1
+        assertTrue(open(account))
+        account.start()
+        assertEquals(Door.Out(SignInFailure.UNUSED.sentence), account.door)
+        assertTrue(store.exists())
+        assertEquals("a chat session", stored(ChatStore.SESSION))
+        ChatStore.forget(app)
     }
 
     /** P135 (MD, 2 Dec): the downloaded face files go at sign-out; the next person downloads them if given face work. */

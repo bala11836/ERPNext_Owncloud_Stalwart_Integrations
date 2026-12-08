@@ -123,12 +123,67 @@ class TasksScreensTest {
         }
     }
 
+    /** b35 follow-up 1: a new task kept on this phone says "Send by" on the server's time (the offset moves the date). */
+    @Test
+    fun l1_sendByMovesWithTheServersTime() {
+        val made = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val item = com.example.erp.core.Pending(
+            "req-0000000000000009", com.example.erp.core.Tasks.ADD, emptyMap(), "New task: Fix the gate", com.example.erp.core.Outbox.taskDoc("new|req-0000000000000009"),
+            "add|req-0000000000000009", "worker-a", made, 7 * com.example.erp.core.Outbox.ONE_DAY_MS, tried = true, offsetS = 0,
+        )
+        // The server's clock is a day ahead of the phone's now: the phone's clock was set back after the task was made.
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                TasksScreen(
+                    TaskPerson("worker-a", Level.MEMBER), TaskLists(emptyList(), emptyList(), emptyList(), null), mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online = true,
+                    TasksActions(sign = { _, done -> done(true, null) }, act = { _, _, _, _, _ -> }, add = { _, _ -> }, open = { _, _ -> }, waiting = { listOf(item) }, clockOffsetS = { 86_400L }),
+                    TaskDraft(), smallStepsSigned,
+                )
+            }
+        }
+        shown("Waiting to send: New task: Fix the gate. Send by " + com.example.erp.core.Format.dateTime(now.plusDays(6), now) + ".")
+    }
+
     private fun sequenced(): TaskDraft {
         var next = 0
         return TaskDraft { "request-id-${next++}" }
     }
 
     private val oneTask = com.example.erp.core.TeamTask("TASK-A", "Clear the drain", com.example.erp.core.TaskState.OPEN, now.toLocalDate(), responsible = "worker-a", assignedBy = "worker-a", can = setOf(TaskAction.START))
+
+    /**
+     * b34 (re-check of 4e26dd2c): a page's answer that comes after a newer reading began is not taken, and says so to
+     * the caller ([TasksActions.open]'s done is false), so a slow answer from a kept copy cannot mark a live page.
+     */
+    @Test
+    fun anOlderPageAnswerThatComesLateIsNotTaken() {
+        var online by mutableStateOf(true)
+        val asked = mutableListOf<(Opened) -> Boolean>()
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                TasksScreen(
+                    TaskPerson("worker-a", Level.MEMBER), TaskLists(listOf(oneTask), emptyList(), emptyList(), null), mapOf("worker-a" to "Worker A"), listOf("worker-a"), shownNow, online,
+                    TasksActions(sign = { _, done -> done(true, null) }, act = { _, _, _, _, _ -> }, add = { _, _ -> }, open = { _, done -> asked += done }),
+                    TaskDraft { "request-id" }, smallStepsSigned, onReload = null,
+                )
+            }
+        }
+        tap("Clear the drain")
+        compose.waitForIdle()
+        assertEquals("one reading of the page", 1, asked.size)
+        // Off and on again: the page is read anew while the first answer is still on its way.
+        compose.runOnIdle { online = false }
+        compose.runOnIdle { online = true }
+        compose.waitForIdle()
+        assertEquals("a second reading of the page", 2, asked.size)
+        var first = true
+        var second = false
+        compose.runOnIdle {
+            first = asked[0](Opened.Task(oneTask))
+            second = asked[1](Opened.Task(oneTask))
+        }
+        assertEquals(listOf(false, true), listOf(first, second))
+    }
 
     /** The delta of 5 Dec: the filter chips go when they could not narrow anything (every task is in one bucket). */
     @Test

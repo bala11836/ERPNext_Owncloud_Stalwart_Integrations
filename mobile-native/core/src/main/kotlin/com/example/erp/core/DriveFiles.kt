@@ -38,6 +38,7 @@ import java.util.Locale
  * | DF18 | My links: Withdraw                                            | `revoke` with a request ID; the row then says "Withdrawn"      |
  * | DF19 | a big file (over 20 MB) on mobile data                        | asked first; nothing is fetched until the person says so      |
  * | DF20 | a damaged answer (a field missing or of the wrong kind)       | "unreadable" + Try again, never an empty list                  |
+ * | DF21 | a certificate refused (`Reply.Unsafe`, `Fetched.Unsafe`)      | UNSAFE, or CLOCK_WRONG when only its dates failed; never DF4   |
  *
  * DF16 and DF17 are the rules only: chat's screens (b39) and the outbox (b35) use them when they are built.
  */
@@ -179,6 +180,8 @@ object DriveFiles {
     /** DF4, DF20: any reading, parsed by [parse] (null: damaged). */
     fun <T> read(reply: Reply, parse: (Map<String, String?>) -> T?): DriveGot<T> = when (reply) {
         is Reply.NoConnection -> DriveGot.No(OFFLINE)
+        // DF21: a certificate refused, or the phone's date wrong: never "no signal".
+        is Reply.Unsafe -> DriveGot.No(reply.sentence)
         is Reply.Answer -> if (reply.status in 200..299) parse(reply.fields)?.let { DriveGot.Yes(it) } ?: DriveGot.No(UNREADABLE)
         else refused(reply.status, reply.fields["code"], reply.message)
     }

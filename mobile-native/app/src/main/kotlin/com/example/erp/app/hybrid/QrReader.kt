@@ -54,6 +54,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.Reader
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import com.google.zxing.qrcode.QRCodeReader
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
@@ -75,9 +76,30 @@ internal object QrWords {
  * the frame holds none, or a damaged one. ZXing core's QR reader only ([reader]: the tests hand in their own): no other
  * kind of code is read. A fault inside the reader on a crafted code (a runtime exception) gives null too and is logged
  * by its class name only: the analysis thread must never take the app down.
+ *
+ * For about one code in a hundred the reader's finder takes a wrong three of the corner marks (a look-alike in the
+ * code's own pattern, at any size: the same code fails in every frame), so every frame is read once more by ZXing's
+ * multi-code QR reader, which tries every three it found ([QrReaderTest]: such codes, read back). Of all the codes
+ * read, a sign-in code is handed on only when it is the one sign-in code in the frame: two different ones are
+ * refused (null), never guessed between; a sign-in code beside another code still counts. Without a sign-in code,
+ * the other code is handed on (so the screen can say it is not one).
  */
 internal fun readQr(luminance: ByteArray, rowStride: Int, width: Int, height: Int, reader: Reader = QRCodeReader()): String? = try {
-    reader.decode(BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)))).text
+    val frame = BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)))
+    val first = try {
+        reader.decode(frame).text
+    } catch (e: ReaderException) {
+        null
+    }
+    // ponytail: two passes on every frame; one pass of the multi reader alone if the phone runs hot.
+    val more = try {
+        QRCodeMultiReader().decodeMultiple(frame).map { it.text }
+    } catch (e: ReaderException) {
+        emptyList()
+    }
+    val read = (listOfNotNull(first) + more).distinct()
+    val signIn = read.filter(::isSignInCode)
+    if (signIn.isEmpty()) read.firstOrNull() else signIn.singleOrNull()
 } catch (e: ReaderException) {
     null // no code in this frame, or one that does not decode: the next frame is read
 } catch (e: RuntimeException) {

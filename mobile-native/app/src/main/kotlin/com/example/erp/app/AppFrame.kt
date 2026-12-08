@@ -118,6 +118,7 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.FACES -> Place.MORE to Tool.FACES
     Lead.PRESENCE -> Place.MORE to Tool.PRESENCE
     Lead.NUMBER -> Place.MORE to Tool.NUMBER
+    Lead.EXCEPTIONS -> Place.MORE to Tool.EXCEPTIONS
 }
 
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
@@ -173,8 +174,8 @@ class ReadOrder<T>(private val use: (T?) -> Unit) {
 internal fun barWhileTyping(typing: Boolean, usual: NavigationSuiteType): NavigationSuiteType =
     if (typing && usual in setOf(NavigationSuiteType.NavigationBar, NavigationSuiteType.ShortNavigationBarCompact, NavigationSuiteType.ShortNavigationBarMedium)) NavigationSuiteType.None else usual
 
-/** The three groups of More (owner, 29 Nov: "More in three groups"). */
-enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }
+/** The groups of More (owner, 29 Nov: "More in three groups"; the admin's group AD0, shown only with a row in it). */
+enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }
 
 /** What "More" leads to. Each opens a finished screen and leads back. */
 enum class Tool(val title: String, val text: String, val icon: Int, val group: Group, val testOnly: Boolean = false, val module: String? = null, val needsServer: Boolean = false, val screen: Screen? = null) {
@@ -200,6 +201,8 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     FILES("Files", "Project files of your sites. Nothing is kept on this phone.", R.drawable.ic_folder, Group.WORK, module = "drive"),
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
+    /** AD3: rejected days and the server's reviews (core `Access.exceptions`: the admin, HR, a project manager); only with the server's part. */
+    EXCEPTIONS("Attendance exceptions", "Rejected days, and workers marked by hand or without a location: look into them and close them.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
 
     /** The kill switch (P183): the person's other sign-ins, ended in one signed step; shown only while signed in. */
@@ -227,6 +230,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** Registering faces kept on this phone only (test mode), for the stand-in's workers (walk F1). Test builds only. */
     FACE_PHONE("Face test (this phone only)", "Register faces on this phone only, without the server. Test builds.", R.drawable.ic_person, Group.TEST, testOnly = true),
+
+    /** AD0, AD1: the sign-up requests this person may decide (core `Access.accessRequests`: the admin, a project manager); only with the server's part. */
+    ACCESS("Access requests", "Phone sign-ups waiting for your check or approval.", R.drawable.ic_access_key_person, Group.ADMIN),
 
     /** Every setting, where it came from, and a way to change it for the stand-ins. Test builds only. */
     SETTINGS("Settings preview", "Every setting, its value and where it came from. Change them for the stand-ins. Test builds.", R.drawable.ic_display, Group.TEST, testOnly = true),
@@ -294,8 +300,12 @@ class FrameState(
     val presence: ServerPresence? = null,
     /** The kill switch (P183) against the server, while someone is signed in; null otherwise (never a stand-in). */
     val sessions: ServerSessions? = null,
-    /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen. */
+    /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen, and the computer note under Admin (AD0). */
     val sessionsAdmin: Boolean = false,
+    /** AD0, AD1: the sign-up requests against the server, for the admin and a project manager (core `Access.accessRequests`); null otherwise (never a stand-in). */
+    val accessRequests: ServerSignups? = null,
+    /** AD3: attendance exceptions against the server, for the admin, HR and a project manager (core `Access.exceptions`); null otherwise (never a stand-in). */
+    val exceptions: ServerExceptions? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
@@ -387,7 +397,8 @@ fun AppFrame(
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.SESSIONS || state.sessions != null) &&
-            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null)
+            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
+            (it != Tool.EXCEPTIONS || state.exceptions != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -400,7 +411,7 @@ fun AppFrame(
     val place = chosen.takeIf { it in places } ?: places.first()
     val tool = chosenTool?.takeIf { it in tools }
     fun go(to: Place) { chosen = to }
-    // The away-day incident an Inbox row or an alert asked for (P173); forgotten when anything else behind More opens.
+    // The away-day incident (P173) or attendance exception (AD3) an Inbox row or an alert asked for; forgotten when anything else behind More opens.
     var incident by remember { mutableStateOf<String?>(null) }
     fun open(to: Tool?, records: Boolean = false, from: Tool? = null, about: String? = null) { chosenTool = to; teamRecords = records; facesFrom = from; incident = about }
     // Where a Cockpit card may lead: only to a place that is shown (B43).
@@ -408,6 +419,7 @@ fun AppFrame(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
         Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools }, Lead.NUMBER.takeIf { Tool.NUMBER in tools },
+        Lead.EXCEPTIONS.takeIf { Tool.EXCEPTIONS in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -560,7 +572,9 @@ fun AppFrame(
         // The line's height, so the screen under it ends above it and it never covers a bottom button (second review).
         var lineHeight by remember { mutableStateOf(0.dp) }
         val density = LocalDensity.current
-        val lineShown = line != null || missing != null
+        // What waits on this phone to be sent, and what the server answered to it (core `Outbox`, I6).
+        val outbox = OutboxStore.of(LocalContext.current)
+        val lineShown = line != null || missing != null || outbox.waiting.isNotEmpty() || outbox.told.isNotEmpty()
         Box(Modifier.statusBarsPadding()) {
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
@@ -584,6 +598,7 @@ fun AppFrame(
                     Lead.TASKS -> { fromCockpit = true; go(Place.TASKS) }
                     Lead.PRESENCE -> open(Tool.PRESENCE)
                     Lead.NUMBER -> open(Tool.NUMBER)
+                    Lead.EXCEPTIONS -> open(Tool.EXCEPTIONS)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.
@@ -616,6 +631,7 @@ fun AppFrame(
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
+                        onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
@@ -631,6 +647,7 @@ fun AppFrame(
                     val web = onOpenWeb?.takeIf { words == WEB_FOR_NOW }
                     LineBar(words, "OK", { missing = null }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp), second = web?.let { open -> "Open the web" to { missing = if (open()) null else NO_BROWSER; missingTap++ } })
                 }
+                OutboxLines(outbox)
             }
             // The thin line along the top of the bottom bar.
             if (barType != NavigationSuiteType.None && barType != NavigationSuiteType.NavigationRail) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(Look.LineWidth).background(Look.Line))
@@ -737,6 +754,12 @@ private fun MoreScreen(
     madeUp: Boolean = false,
     incident: String? = null,
 ) {
+    // AD0: how many requests wait, in words, read from the server's own list each time More is shown; unreadable: no count.
+    val accessCount = if (tool == null && Tool.ACCESS in shown) state.accessRequests?.let { server ->
+        androidx.compose.runtime.produceState<String?>(null, server) {
+            value = (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { server.pending() } as? com.example.erp.core.Part.Shown)?.value?.size?.let(com.example.erp.core.SignupChecks::waitingWords)
+        }.value
+    } else null
     if (tool == null) CockpitType {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -751,9 +774,11 @@ private fun MoreScreen(
                         {
                             // More shows the unread mail (owner, 29 Nov), as words, never as a bare number.
                             val text = if (item == Tool.MAIL && unreadMail > 0) "$unreadMail unread. ${item.text}" else item.text
-                            GroupRow(item.icon, item.title, text) { onTool(item) }
+                            GroupRow(item.icon, item.title, text, count = if (item == Tool.ACCESS) accessCount else null) { onTool(item) }
                         }
                     })
+                    // AD0: what the admin does on a computer, said once under their group; no button, no chevron.
+                    if (group == Group.ADMIN && state.sessionsAdmin) ComputerNote()
                 }
             }
         }
@@ -777,6 +802,14 @@ private fun MoreScreen(
     }
     if (tool == Tool.SESSIONS) {
         state.sessions?.let { SessionsScreen(it, sign, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.ACCESS) {
+        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.EXCEPTIONS) {
+        state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.NUMBER) {
@@ -817,7 +850,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

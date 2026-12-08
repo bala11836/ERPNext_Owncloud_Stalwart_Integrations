@@ -101,6 +101,7 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
     /** P21: one item, read live. */
     fun open(doctype: String, name: String): OtherOpen {
         val reply = get(OtherApprovals.ONE, mapOf("doctype" to doctype, "name" to name))
+        if (reply is Reply.Unsafe) return OtherOpen.Unreadable(reply.sentence)
         if (reply !is Reply.Answer) return OtherOpen.Unreadable(OtherApprovals.UNREADABLE)
         if (reply.status !in 200..299) return OtherApprovals.refusal(reply.status, reply.fields["code"])
         val map = reply.fields.mapValues { (key, value) -> if (key in NESTED) ServerAttendance.nested(value) else value }
@@ -315,7 +316,7 @@ private fun Shown(
     // The amount first and named; the sender's title after it, one short line that cannot pose as the amount.
     if (OtherApprovals.amountHidden(item)) Status(StatusKind.INFO, "Amount hidden from you")
     else OtherApprovals.amount(item)?.let { Text("Amount: $it", style = MaterialTheme.typography.headlineMedium, color = Look.Ink) }
-    Text(Inbox.short(item.title), style = MaterialTheme.typography.titleLarge, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Panel {
         item.sentBy?.shown?.let { Text("From $it", style = MaterialTheme.typography.bodyLarge) }
         item.since?.let { Text("Waiting for you since ${Format.inSentence(it, now)}", style = MaterialTheme.typography.bodyLarge) }

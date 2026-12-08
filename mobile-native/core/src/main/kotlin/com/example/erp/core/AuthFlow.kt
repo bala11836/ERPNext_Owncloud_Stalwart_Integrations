@@ -64,7 +64,7 @@ const val EXPIRED_APPROVAL = "The approval has expired. Ask your admin to approv
 /** A refusal of the flow (contract section 4), with what the app does about it. */
 enum class FlowRefusal(val sentence: String) {
     /** `APP_KEY_INVITATION_REFUSED`: stop; the person asks their admin for a new approval. */
-    INVITATION("The sign-in service did not take this approval: it has run out, or your account already has a phone key (a new phone then needs a re-key, not a new sign-up). Ask your admin."),
+    INVITATION("The sign-in service did not take this approval: it has run out, or your account already has a phone key (a new phone then needs the new-phone check, not a new sign-up). Ask your admin."),
 
     /** `APP_KEY_REFUSED`: the local key is deleted; the service deleted its copy; the invitation is spent. */
     KEY("The sign-in service did not accept this phone's key, so it was deleted. Ask your admin to approve your request again. If it happens again, this phone cannot hold the key."),

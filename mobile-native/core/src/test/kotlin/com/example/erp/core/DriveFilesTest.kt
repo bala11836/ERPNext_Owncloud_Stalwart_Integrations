@@ -47,6 +47,12 @@ class DriveFilesTest {
     }
 
     @Test
+    fun df21ACertificateRefusedIsNotNoSignal() {
+        assertEquals(DriveGot.No(UNSAFE), DriveFiles.read(Reply.Unsafe("SSLPeerUnverifiedException")) { it })
+        assertEquals(DriveGot.No(CLOCK_WRONG), DriveFiles.read(Reply.Unsafe("CertificateExpiredException", clock = true)) { it })
+    }
+
+    @Test
     fun df5TooLargeIsSaidBeforeAndAfterTheFetch() {
         assertTrue(DriveFiles.details(details + ("too_large" to "true"))!!.tooLarge)
         assertEquals("Too big to open on the phone. Open it on a computer.", DriveFiles.sentence("file_too_large"))

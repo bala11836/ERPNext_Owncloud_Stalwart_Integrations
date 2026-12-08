@@ -110,6 +110,10 @@ class ServerFilesTest {
     @Volatile
     private var saidSha: String? = null
 
+    /** What the pretend fetch answers instead of its own check (DF21); null: Whole or Damaged by the length. */
+    @Volatile
+    private var fetchAnswer: Fetched? = null
+
     /** Files written while a test looked (each one's path), to check they are gone. */
     private val written = CopyOnWriteArrayList<File>()
 
@@ -118,7 +122,7 @@ class ServerFilesTest {
         seen(saidSha ?: sha(bytes), bytes.size.toLong())
         part.writeBytes(bytes)
         written += part
-        if (part.length() == size) Fetched.Whole else Fetched.Damaged
+        fetchAnswer ?: if (part.length() == size) Fetched.Whole else Fetched.Damaged
     }
 
     private fun sha(data: ByteArray) = MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
@@ -234,6 +238,22 @@ class ServerFilesTest {
         shown(DriveFiles.TOO_BIG)
         noButton("Open")
         assertTrue(fetched.isEmpty())
+    }
+
+    @Test
+    fun df21ACertificateRefusedIsNeverNoSignalAndTheFileGoes() {
+        replies[DriveFiles.PLACES] = Reply.Unsafe("SSLHandshakeException", clock = true)
+        show()
+        tap("Files")
+        shown(com.example.erp.core.CLOCK_WRONG)
+        replies.remove(DriveFiles.PLACES)
+        fetchAnswer = Fetched.Unsafe()
+        openFile("site.png", details("site.png", "image/png", 5000, image = true))
+        tap("Open")
+        shown(com.example.erp.core.UNSAFE)
+        assertTrue(written.isNotEmpty())
+        assertTrue(written.none { it.exists() })
+        assertTrue(kept().isEmpty())
     }
 
     @Test

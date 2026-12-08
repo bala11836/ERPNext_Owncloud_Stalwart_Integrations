@@ -177,7 +177,9 @@ def verify_recording(spki_b64, signed, signature):
         key = serialization.load_der_public_key(base64.b64decode(spki_b64, validate=True))
         if not isinstance(key, ec.EllipticCurvePublicKey) or key.curve.name != 'secp256r1':
             raise ValueError('not a P-256 key')
-        if len(raw_sig) == 64 and raw_sig[0] != 0x30:  # r||s
+        # r||s is always 64 bytes and a DER signature on this curve never is, so the length alone tells them apart.
+        # (Testing the first byte too refused one raw signature in 256: those whose r starts with 0x30.)
+        if len(raw_sig) == 64:  # r||s
             raw_sig = encode_dss_signature(int.from_bytes(raw_sig[:32], 'big'), int.from_bytes(raw_sig[32:], 'big'))
         key.verify(raw_sig, SIGNATURE_CONTEXT + b'\n' + raw_signed, ec.ECDSA(hashes.SHA256()))
         payload = json.loads(raw_signed.decode('utf-8'))

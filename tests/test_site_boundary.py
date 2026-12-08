@@ -126,6 +126,23 @@ class Signature(unittest.TestCase):
             got = site_boundary.verify_recording(self.spki, signed, sig)
             site_boundary.matches_signed(got, 'eng@test', 'S1', 'abc', self.stored)
 
+    def test_a_raw_signature_whose_first_byte_is_0x30_verifies(self):
+        """One raw r||s signature in 256 starts with 0x30, the byte a DER signature starts with; it was refused."""
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+        body = json.dumps(self.payload).encode()
+        for _ in range(5000):
+            der = self.key.sign(site_boundary.SIGNATURE_CONTEXT + b'\n' + body, self.ec.ECDSA(hashes.SHA256()))
+            r, s = decode_dss_signature(der)
+            raw = r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
+            if raw[0] == 0x30:
+                break
+        else:
+            self.fail('no signature starting with 0x30 in 5000 tries')
+        enc = lambda x: self.b64.urlsafe_b64encode(x).decode().rstrip('=')
+        got = site_boundary.verify_recording(self.spki, enc(body), enc(raw))
+        site_boundary.matches_signed(got, 'eng@test', 'S1', 'abc', self.stored)
+
     def test_missing_wrong_key_and_tampered_are_refused(self):
         signed, sig = self.sign(self.payload)
         with self.assertRaises(RuleError) as caught:

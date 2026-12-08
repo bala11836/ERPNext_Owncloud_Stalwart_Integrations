@@ -335,6 +335,27 @@ class OutboxStoreTest {
     }
 
     @Test
+    fun ob5_aStatusReadRefusedAsNotSafeSendsNothingAndStopsTheRun() {
+        store().keep(checkIn(tried = true))
+        store().keep(checkIn(id = "req-0000000000000002", at = T0 + 1, tried = true).copy(doc = "own|SITE-B|2026-12-06", key = "in|SITE-B"))
+        val server = Server(Requests.STATUS to Reply.Unsafe("SSLHandshakeException"), Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("nothing after the refusal, nothing sent", listOf(Requests.STATUS), server.calls.map { it.first })
+        assertEquals(2, store().waiting.size)
+    }
+
+    @Test
+    fun ob5_aSendRefusedAsNotSafeKeepsItUntriedAndStopsTheRun() {
+        store().keep(checkIn())
+        store().keep(checkIn(id = "req-0000000000000002", at = T0 + 1).copy(doc = "own|SITE-B|2026-12-06", key = "in|SITE-B"))
+        val server = Server(Attendance.CHECK_IN to Reply.Unsafe("SSLHandshakeException"))
+        flush(store(), server)
+        assertEquals("the pass stops at the first refusal", 1, server.count(Attendance.CHECK_IN))
+        assertEquals(2, store().waiting.size)
+        assertFalse("nothing left the phone: not tried, so the next pass sends without asking first", store().waiting.any { it.tried })
+    }
+
+    @Test
     fun ob6_aStepOnAnotherPersonsTaskIsNeverKept() {
         for (step in listOf("start", "wait", "done")) {
             val other = checkIn(id = "req-00000000000000$step".take(20)).copy(method = Tasks.ACT, args = mapOf("action" to step), own = false)

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Access
@@ -556,6 +557,20 @@ class AccessRequestsScreenTest {
         held.countDown()
         shown("Approved. The person's phone makes its key the next time the app is open.")
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun shorteningAReasonOverTheLimit_takesAwayItsMessage() {
+        show()
+        tap("Worker A")
+        tap("Refuse")
+        compose.onNode(hasSetTextAction()).performTextInput("a".repeat(300))
+        tap("Refuse with fingerprint")
+        shown("Say it in at most 280 letters.")
+        compose.onNode(hasSetTextAction()).performTextReplacement("a".repeat(200))
+        compose.waitForIdle()
+        absent("Say it in at most 280 letters.")
+        assertTrue(sent.isEmpty())
     }
 
     @Test

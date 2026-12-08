@@ -346,6 +346,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   view at a time; tablet: lists and conversation side by side. **Not live:** no chat library, chat server or
   sign-in yet, so the screens run against a stand-in (`ChatPreview.kt`, test builds only, with test switches for
   the signal and for "manager"); nothing is sent or stored.
+  **The real chat's seam, without the library** (b39, `core` `ChatConnect`, `app` `ChatLink.kt`; plan of 6 Dec): the
+  chat connection trusts only ISRG Root YR and X1 (backups X2, YE; `res/raw`, the phone's own store off); chat runs only
+  when the person has it, has a chat name, the phone is 64-bit ARM, the app is open, within the offline hours and the
+  roots are exactly the four; the chat session and the store's key only in the safe; the store in
+  `noBackupFilesDir/chat`, closed on lock, deleted with every wipe; the chat sign-in's address and return checked
+  (PKCE S256; an https return in real builds). The library (`sdk-android` 26.12.02) may be added from 16 Dec 2026;
+  nothing calls `ChatLink` yet (cleanup row 2.80).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -476,7 +483,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   money as money) with a chevron, opens what its card opens, and says so in words when that is the web. A real build has Cockpit only while someone is signed in. One rule
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
-  a person without it gets the web line).
+  a person without it gets the web line), a Field Attendance Exception in the Attendance exceptions tool likewise.
+- **Attendance exceptions** (`core` `Exceptions`, `app` `ExceptionsScreen.kt`; AD3, sir's API.md "Attendance
+  exceptions"): under More (group Work) for the admin, HR and a project manager (core `Access.exceptions`, R18), only
+  with the server's part (never a stand-in); an Inbox row or alert of a `Field Attendance Exception` opens it. The
+  list (`attendance_exceptions`, read strictly: one damaged row makes it unreadable) has chips for the state (Not
+  closed, the server's default; Open; Being reviewed; Closed), the kind and the sites seen, each sent to the server;
+  a row shows the kind in words ("Day rejected", "Supervisor review", "No location"), the person (never the
+  supervisor's user ID), the site, "Open 4 days" and the state in mark and words. The page
+  (`attendance_exception_detail`) says what it is about in one sentence, the rejected entry or capture in words, an
+  earlier review, and, only with the server's `can_review` on an exception not closed, the cause (the server's
+  `causes`, in its order), "What was done" counted to 2,000 as the server counts, "Save, keep open" and "Close it"
+  (asked once more: "A closed exception cannot be opened again."), each signed with the fingerprint and sent once
+  (`attendance_exception_review` with `revision` and one request ID; Try again sends the same; `changed`,
+  `not_found`, `exception_closed` read it again). Every refusal code has its sentence. Linking HR's attendance record
+  and the entry's photo stay on a computer for now. From 840 dp: list 40 %, page 60 %. No screenshot; nothing kept.
 - **Away-day incidents** (`core` `Presence`, `app` `PresenceScreen.kt`; P173): each row and its page show the
   person's name (`employee_name`) and the site's label (`site_label`) when the server sends them, else the Employee
   ID and the site. A decision's reason needs five visible characters (spaces, zero-width and control characters do
@@ -807,6 +828,13 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   (`app/build/intermediates/merged_manifest/debug/.../AndroidManifest.xml`) and check that no `datatransport` backend
   or other statistics service came back under a new name, and look in the libraries for new logging addresses to add
   to `network_security.xml`.
+- **Four trusted roots** (owner, CH3-ERP): the app's own connections (ERP, mail, chat) trust only ISRG Root YR and X1
+  (backups X2 and YE) from `res/raw/chat_root_isrg_*.der`, through the base-config of `network_security.xml`; the
+  phone's built-in store is kept only for Firebase Installations, FCM registrations and the QR relay. If a server of
+  ours moves to another certificate authority, the app cannot reach it until it is updated.
+  A refused certificate (or one for another name) is its own reply, `Reply.Unsafe`: "This app cannot connect
+  safely. Update the app.", never "no signal", so the offline copies and offline rules never see it (sign-in steps:
+  cleanup 2.84).
 
 ## Requirements
 
@@ -844,7 +872,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (849), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1084, one of them skipped) and a
+runs the rules module's unit tests (883), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1132, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

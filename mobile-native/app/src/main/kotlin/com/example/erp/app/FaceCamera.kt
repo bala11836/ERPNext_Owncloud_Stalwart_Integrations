@@ -379,7 +379,7 @@ private const val LOOK_STRAIGHT = "Look straight at the camera."
 
 // S8d (approved 8 Dec).
 private const val LOOK_STRAIGHT_FIRST = "Look straight at the camera first."
-// ponytail: interim words, not in the approved list; see docs/CLEANUP-AND-TEMPORARY.md.
+// Approved 8 Dec (the re-key's own "step not seen", never "Check in again").
 private const val REKEY_NOT_SEEN = "The turn was not seen. Nothing was sent."
 private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera and take it again."
 

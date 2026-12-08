@@ -54,6 +54,9 @@ class OfflineCopiesTest {
         assertEquals(none to null, OfflineCopies.answer(none, null, hidden = false))
         // A live answer: the live answer, and no time.
         assertEquals(good to null, OfflineCopies.answer(good, copy, hidden = false))
+        // Refused as not safe: the live answer, never the kept copy (that is no "no connection").
+        val unsafe = Reply.Unsafe("SSLHandshakeException")
+        assertEquals(unsafe to null, OfflineCopies.answer(unsafe, copy, hidden = false))
     }
 
     @Test

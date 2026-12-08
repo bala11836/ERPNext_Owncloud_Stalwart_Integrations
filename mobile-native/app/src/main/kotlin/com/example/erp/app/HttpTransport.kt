@@ -28,7 +28,7 @@ import org.json.JSONObject
  * - the sign-in token, when there is one, goes only into the Authorization header, never into an address.
  * It must be called off the main thread.
  */
-class HttpTransport(
+open class HttpTransport(
     base: String,
     private val appVersion: String = BuildConfig.VERSION_NAME,
     /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
@@ -140,7 +140,7 @@ class HttpTransport(
      * answer whose fields are the JSON itself, not under "message". [fields] is `name=value&...`, already encoded.
      * [bearer] only where the gateway lets nothing through without it (the revoke).
      */
-    fun form(method: String, fields: String, trackingId: String, bearer: String? = null): Reply =
+    open fun form(method: String, fields: String, trackingId: String, bearer: String? = null): Reply =
         send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false)
 
     /** A POST of [body] (of [type]), or a GET when there is no body; [query] is already encoded. */
@@ -184,10 +184,12 @@ class HttpTransport(
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, cap) }.orEmpty()
             return answer(status, text, took(), wrapped)
         } catch (e: IOException) {
-            // No signal, a timeout, an unknown host, a certificate that is not the server's; or, after the request
-            // went out whole, an answer that never came.
+            // A certificate this app does not trust, or one for another name: not safe, never "no signal".
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
+            // No signal, a timeout, an unknown host; or, after the request went out whole, an answer that never came.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } catch (e: RuntimeException) {
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             // Some phones' network code throws unchecked errors (a security refusal, a broken socket): the same
             // answer, saying whether the request had gone out.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
@@ -266,9 +268,11 @@ class HttpTransport(
                 }
             }
         } catch (e: IOException) {
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             // What arrived stays in the part file: the next try asks for the rest.
             return Fetched.Lost(e.javaClass.simpleName)
         } catch (e: RuntimeException) {
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
@@ -383,4 +387,28 @@ sealed interface Fetched {
 
     /** The server refused: [code] from its answer, when it sent one (`file_not_found`). */
     data class Refused(val status: Int, val code: String?) : Fetched
+
+    /** Refused as not safe ([Reply.Unsafe]): what arrived before stays in the part file. */
+    data class Unsafe(val clock: Boolean = false) : Fetched {
+        val sentence: String get() = if (clock) com.example.erp.core.CLOCK_WRONG else com.example.erp.core.UNSAFE
+    }
+}
+
+/**
+ * Whether [e] is the phone refusing the other end's certificate (CH3-ERP: a chain that does not end at one of the
+ * four roots, an expired or broken one) or its name: not "no signal". A handshake cut by a bad network (a reset, an
+ * end of stream) carries no certificate cause and stays a lost connection.
+ */
+internal fun unsafe(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
+    it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException || it is javax.net.ssl.SSLPeerUnverifiedException
+}
+
+/**
+ * Of the [unsafe] refusals, those only for the certificate's dates (expired or not yet valid): with the pinned roots and
+ * a server that renews on time, that is almost always the phone's own clock, so the person is told to set it.
+ */
+internal fun clockWrong(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
+    it is java.security.cert.CertificateExpiredException || it is java.security.cert.CertificateNotYetValidException ||
+        (it is java.security.cert.CertPathValidatorException && (it.reason == java.security.cert.CertPathValidatorException.BasicReason.EXPIRED ||
+            it.reason == java.security.cert.CertPathValidatorException.BasicReason.NOT_YET_VALID))
 }

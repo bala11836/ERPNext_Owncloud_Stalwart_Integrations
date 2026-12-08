@@ -133,6 +133,9 @@ class OutboxTest {
         assertEquals(Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 40_000, 3)))
         assertEquals("a boot count the phone does not give", Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(at.copy(boot = -1), ClockMark(1_000_000, 60_000, -1)))
         assertEquals("no mark of the last answer: not trusted", Outbox.CLOCK_RESTARTED, Outbox.clockTrouble(null, ClockMark(1_000_000, 60_000, 3)))
+        // The caller's own words, picked by which check failed (a task's late save says its own).
+        assertEquals(Outbox.TASK_CLOCK_CHANGED, Outbox.clockTrouble(at, ClockMark(1_000_000 + 3_600_000 + 120_001, 50_000 + 3_600_000, 3), Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED))
+        assertEquals(Outbox.TASK_CLOCK_RESTARTED, Outbox.clockTrouble(at, ClockMark(1_000_000, 50_000, 4), Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED))
         assertEquals("1 thing saved on this phone and not sent was erased.", Outbox.erasedWords(1))
         assertEquals("3 things saved on this phone and not sent were erased.", Outbox.erasedWords(3))
     }

@@ -159,7 +159,10 @@ class OutboxTest {
         val refused = Outbox.settle(item(), result(Outcome.REFUSED, "server words"), "offline_too_old") as Settled.Done
         assertFalse(refused.told.ok)
         assertEquals("Not accepted: Check in at Site A. This was saved too long ago and is no longer accepted. Ask your approver to record the day.", refused.told.sentence)
-        assertFalse((Outbox.settle(item(), result(Outcome.NOT_ALLOWED, "You are not allowed to do this."), null) as Settled.Done).told.ok)
+        assertFalse((Outbox.settle(item(), result(Outcome.NOT_ALLOWED, "You are not allowed to do this."), "not_allowed") as Settled.Done).told.ok)
+        assertTrue("a task's known code", Outbox.settle(item(method = Tasks.ACT), result(Outcome.REFUSED), "changed") is Settled.Done)
+        assertTrue("a late save's code", Outbox.settle(item(method = Tasks.ADD), result(Outcome.REFUSED), "too_old_to_save") is Settled.Done)
+        assertTrue("a request ID code", Outbox.settle(item(), result(Outcome.REFUSED), "request_id_mismatch") is Settled.Done)
         assertEquals(RefusalCode.CHANGED.sentence, Outbox.refusalWords(Tasks.ACT, "changed", "x"))
         assertEquals("The step took too long. Nothing was recorded. Check in again: you get a new step.", Outbox.refusalWords(Attendance.CHECK_IN, "cue_expired", "x"))
         assertEquals("the Saver's own sentence elsewhere", "x", Outbox.refusalWords(Attendance.SUBMIT, "anything", "x"))
@@ -171,6 +174,28 @@ class OutboxTest {
         assertEquals(Settled.Keep(stop = false), Outbox.settle(item(), result(Outcome.SERVER_FAILED), null))
         // Refused as not safe: kept, and the pass stops (every other item would be refused the same way).
         assertEquals(Settled.Keep(stop = true), Outbox.settle(item(), result(Outcome.SERVER_FAILED, UNSAFE).copy(unsafe = true), null))
+    }
+
+    @Test
+    fun ob10_aRefusalWithoutTheServersLastingCodeKeepsIt() {
+        val waits = Settled.Keep(stop = false, soon = false)
+        // A gateway's answer without a code: a 404 during a deploy, 408, 413 (a large selfie), 425, a 403 page.
+        for (outcome in listOf(Outcome.REFUSED, Outcome.NOT_ALLOWED)) assertEquals(waits, Outbox.settle(item(), result(outcome), null))
+        assertEquals("a code this app does not know", waits, Outbox.settle(item(), result(Outcome.REFUSED), "something_new"))
+        assertEquals("an unknown code for a task", waits, Outbox.settle(item(method = Tasks.ACT), result(Outcome.REFUSED), "outside_fence"))
+        for (code in listOf("rate_limited", "limit_reached", "key_check_unavailable", "engine_off", "engine_failed", "not_signed_in")) {
+            assertEquals("passing: $code", waits, Outbox.settle(item(), result(Outcome.REFUSED), code))
+        }
+        assertFalse(Outbox.lasting(Attendance.CHECK_IN, null))
+        assertTrue(Outbox.lasting(Attendance.CHECK_IN, "already_checked_in"))
+        assertFalse("another method: kept until its age limit", Outbox.lasting(Attendance.SUBMIT, "already_checked_in"))
+    }
+
+    @Test
+    fun ob11_a429KeepsItAndStopsTheRun() {
+        for (code in listOf(null, "limit_reached")) {
+            assertEquals(Settled.Keep(stop = true), Outbox.settle(item(), result(Outcome.REFUSED, SlowDown.SLOW_DOWN).copy(slowDown = true), code))
+        }
     }
 
     @Test

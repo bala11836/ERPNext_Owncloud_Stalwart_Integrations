@@ -175,6 +175,20 @@ class OutboxStoreTest {
         }
     }
 
+    /** OB10 (opus B2): a gateway's refusal without a code (404 in a deploy, 408, 413, 425, a 403 page) keeps the item. */
+    @Test
+    fun ob10_aCodelessRefusalKeepsTheSignedCheckIn() {
+        for (status in listOf(404, 408, 413, 425, 403)) {
+            store().forget()
+            store().keep(checkIn())
+            val server = Server(Attendance.CHECK_IN to Reply.Answer(status))
+            flush(store(), server)
+            assertEquals("kept after $status", ID, store().waiting.single().id)
+            assertTrue(store().told.isEmpty())
+            assertEquals("not sent again in the same run", 1, server.count(Attendance.CHECK_IN))
+        }
+    }
+
     /** b56: a held item is never marked as tried (nothing left the phone), so its first send asks nothing first. */
     @Test
     fun b56_aHeldItemIsNotMarkedTried() {

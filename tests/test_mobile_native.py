@@ -1747,7 +1747,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Recovery(Spread.SHARED)', (KOTLIN / 'AutoRecover.kt').read_text(encoding='utf-8'))
         self.assertIn('later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.firstSend())', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
-        self.assertIn('if (result.slowDown) Settled.Keep(stop = true)', outbox)
+        self.assertIn('result.slowDown -> Settled.Keep(stop = true)', outbox)
+        # opus B2: only a lasting code the server named clears an item; a codeless or unknown refusal keeps it.
+        self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
+        self.assertIn('if (code == null || code in PASSING) return false', outbox)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

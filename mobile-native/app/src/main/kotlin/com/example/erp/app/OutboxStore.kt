@@ -258,7 +258,8 @@ class OutboxStore private constructor(private val app: Context) {
                 is Settled.Keep -> {
                     if (settled.stop) return again
                     held += item.doc
-                    again = true
+                    // OB10: a refusal without a lasting code waits for the next chance, not this run's rounds.
+                    if (settled.soon) again = true
                 }
             }
         }

@@ -54,7 +54,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     site of 50 phones on one tower). A tap is never spread.
     `SlowDown`: a 429 or 503 with Retry-After (seconds or a date, capped at 30 minutes, bad values ignored) holds that
     call: `HttpTransport` reads it from the answer and sends nothing for that call until then, by itself or at a tap
-    (answered at once; a save says "Please try again later."). A 429 without a code never drops unsent work.
+    (answered at once; a save says "Please try again later."). The outbox clears an item only for a lasting refusal
+    the server named with a code this app knows (Outbox OB3, OB10, as the team marks' rule): a gateway's answer without
+    a code (a 404 during a deploy, 408, 413, 425, a 403 page), an unknown or passing code, and any 429 keep it waiting
+    until its age limit; it is asked `request_status` first at the next chance.
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after

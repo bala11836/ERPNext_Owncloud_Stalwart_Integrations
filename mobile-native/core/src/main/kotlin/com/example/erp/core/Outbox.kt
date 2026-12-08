@@ -32,7 +32,14 @@ package com.example.erp.core
  * |      |                                          | is not sent; the person is told what to do                            |
  * | OB1  | another person's item                    | never sent and never shown                                            |
  * | OB2  | the answer: saved (or a repeat)          | told "Sent", cleared                                                  |
- * | OB3  | the answer: refused (a rule, 403)        | told the refusal's own sentence, cleared; nothing is sent again       |
+ * | OB3  | the answer: refused (a rule, 403) with a | told the refusal's own sentence, cleared; nothing is sent again       |
+ * |      | lasting code the server named and this   |                                                                       |
+ * |      | app knows ([lasting])                    |                                                                       |
+ * | OB10 | refused without the server's code (a     | kept (as tried): asked `request_status` first at the next chance, not |
+ * |      | gateway's 404 during a deploy, 408, 413, | again in this run; cleared only by I8's age limit (opus B2, 8 Dec, as |
+ * |      | 425, a 403 page), or a code this app does| `TeamOffline.whole`)                                                  |
+ * |      | not know, or a passing one               |                                                                       |
+ * | OB11 | a 429 (with or without a code)           | kept; the run stops; Retry-After holds the call (core `Spread` S6-S10)|
  * | OB4  | the answer: `in_progress`, a server      | kept (as tried); its document waits; asked again later                |
  * |      | failure, no answer after it left         |                                                                       |
  * | OB5  | no connection, or signed out / locked    | kept; the run stops; sent at the next chance                          |
@@ -104,8 +111,8 @@ data class Told(val id: String, val sentence: String, val ok: Boolean)
 sealed interface Settled {
     data class Done(val told: Told) : Settled
 
-    /** Kept; its document waits ([stop]: nothing more can be sent this run). */
-    data class Keep(val stop: Boolean) : Settled
+    /** Kept; its document waits ([stop]: nothing more can be sent this run; [soon]: asked again in this run). */
+    data class Keep(val stop: Boolean, val soon: Boolean = true) : Settled
 }
 
 object Outbox {
@@ -314,12 +321,37 @@ object Outbox {
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, "Sent: ${item.what}.", ok = true))
-        // b56: asked to slow down (any 429): kept, never cleared, and nothing more this run.
-        Outcome.REFUSED -> if (result.slowDown) Settled.Keep(stop = true) else if (code == "in_progress") Settled.Keep(stop = false) else Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
-        Outcome.NOT_ALLOWED -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + result.sentence, ok = false))
+        // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
+        Outcome.REFUSED -> when {
+            result.slowDown -> Settled.Keep(stop = true)
+            code == "in_progress" -> Settled.Keep(stop = false)
+            // OB10: only a lasting refusal the server named clears the item; anything else waits.
+            !lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)
+            else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
+        }
+        Outcome.NOT_ALLOWED -> if (lasting(item.method, code)) Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + result.sentence, ok = false)) else Settled.Keep(stop = false, soon = false)
         // Refused as not safe: every other item would be refused the same way, so the pass stops there.
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe)
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
+    }
+
+    /** Codes that pass: sending the same again later may be taken (never a reason to clear an item). */
+    private val PASSING = setOf("in_progress", "rate_limited", "limit_reached", "key_check_unavailable", "engine_off", "engine_failed", "not_signed_in")
+
+    /**
+     * OB3, OB10: whether [code], from the server's own answer to [method], is a lasting refusal: one this app knows
+     * (the item's own screen has words for it, or it is about the request ID, a late save or `not_allowed`) and not a
+     * passing one. No code (a gateway's answer) or an unknown one: not lasting, the item waits.
+     */
+    fun lasting(method: String, code: String?): Boolean {
+        if (code == null || code in PASSING) return false
+        if (code == "not_allowed" || Requests.sentence(code) != null || lateRefusal(code) != null) return true
+        return when (method) {
+            // Attendance's own refusal falls back to the server's sentence only for a code it does not know.
+            Attendance.CHECK_IN, Attendance.CHECK_OUT -> Attendance.refusal(code, "").sentence.isNotEmpty()
+            Tasks.ADD, Tasks.ACT -> Tasks.refusal(code).code != RefusalCode.UNKNOWN
+            else -> false
+        }
     }
 
     /** OB3: the sentence its own screen gives a refusal (attendance's, tasks'); the Saver's otherwise. */

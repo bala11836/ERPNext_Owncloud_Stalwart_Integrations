@@ -107,6 +107,8 @@ open class HttpTransport(
                 settingsMap(JSONObject(text))
             } catch (e: org.json.JSONException) {
                 null // a page, not an answer of the flow API: the rules read it as such
+            } catch (e: StackOverflowError) {
+                null // nested too deep to read (b64, L3): an unreadable answer, never a crash of the app
             }
             return Page(status, connection.getHeaderField("Location"), body)
         } catch (e: IOException) {

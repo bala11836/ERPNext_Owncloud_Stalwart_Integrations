@@ -1775,6 +1775,36 @@ class MobileNativeTests(unittest.TestCase):
             if ' ' in text:
                 self.assertNotIn('server', text.lower(), text)
 
+    def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
+        # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these
+        # values, and a JSON error (its message holds the text it read) is logged by its kind only.
+        face = NATIVE / 'app/src/main/kotlin/com/example/erp/face'
+        sources = list((NATIVE / 'app/src/main/kotlin').rglob('*.kt')) + list((NATIVE / 'core/src/main/kotlin').rglob('*.kt'))
+        for path in sources:
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if re.search(r'\bLog\.[vdiwe]\(|println\(', line):
+                    self.assertNotRegex(line, r'\$\{?(token|label|text|employee|title|fields|reply|body|name\(|person|sayAs|spoken)\b', f'{path.name}: {line.strip()}')
+        kokoro = (face / 'Kokoro.kt').read_text(encoding='utf-8')
+        self.assertIn('word(s) not in the dictionary, left out")', kokoro)
+        self.assertNotIn('no sounds for: $text', kokoro)
+        phone = (face / 'PhoneFaces.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(phone, r'JSONException\) \{\s*Log\.e\([^\n]*, e\)')
+        # L2: a kept sentence (it can say a name) is sealed with the data key, never written in the clear, and goes
+        # with the face data at every wipe; the version moved so the clear ones of before are emptied.
+        self.assertIn('Seal.seal(it, SEAL + file.name, plain)', kokoro)
+        self.assertIn('Seal.open(it, SEAL + file.name, sealed)', kokoro)
+        self.assertNotIn('o.write(ByteBuffer', kokoro)
+        self.assertNotIn('const val VERSION = "5.12"', kokoro)
+        self.assertIn('File(context.filesDir, "voice").listFiles()', (face / 'FaceStore.kt').read_text(encoding='utf-8'))
+        # L3: a sign-in step's answer nested too deep is an unreadable answer, not a crash.
+        hop = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8').split('fun hop(')[1].split('override fun call(')[0]
+        self.assertIn('catch (e: StackOverflowError)', hop)
+        # L4: the exported main screen has no task affinity (task hijacking), as the ring page.
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        main = manifest.split('android:name=".MainActivity"')[1].split('>')[0]
+        self.assertIn('android:launchMode="singleTask"', main)
+        self.assertIn('android:taskAffinity=""', main)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

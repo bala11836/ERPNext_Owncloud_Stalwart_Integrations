@@ -943,6 +943,15 @@ class SignUpTest {
         assertNull("only the two hosts", http.hop(jar, "${WEB}evil.example.com/x"))
     }
 
+    @Test
+    fun aHopAnswerNestedTooDeepIsUnreadableNotACrash() {
+        // b64, L3: deep enough to overflow the reader's stack, still under the size limit.
+        server.route = { Answer(200, "[".repeat(500_000)) }
+        val page = HttpTransport(server.base, "0.1.0", sso.base).hop(CookieManager(), server.base + "/api/v3/flows/executor/x/")!!
+        assertEquals(200, page.status)
+        assertNull("read as a page, not an answer of the flow", page.body)
+    }
+
     // ---- The re-key (P172): rows RK1-RK24 of core Signup.kt that are the app's ----
 
     private val rekeyForm = RekeyForm("name@example.com", "+91 90000 00000", RekeyReason.NEW_PHONE)

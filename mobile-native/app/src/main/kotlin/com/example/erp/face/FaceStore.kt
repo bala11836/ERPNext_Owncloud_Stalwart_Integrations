@@ -82,7 +82,7 @@ class Store(context: Context, name: String = APP) {
             val bad = File(f.baseFile.path + ".bad-" + System.currentTimeMillis())
             // Copied, not moved: every start stops again until "Delete everything" (review F4).
             runCatching { f.baseFile.copyTo(bad) }.onFailure { Log.e(TAG, "could not copy the damaged file", it) }
-            Log.e(TAG, "$what: the file could not be read; kept as ${bad.name}", t)
+            Log.e(TAG, "$what: the file could not be read (${t.javaClass.simpleName}); kept as ${bad.name}")
             broken.value = "The file of $what could not be read (kept aside as ${bad.name}). Registering, checking and " +
                 "approving are stopped. Copy the file to the PC, then use Delete everything."
             emptyList()

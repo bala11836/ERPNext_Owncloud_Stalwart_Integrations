@@ -54,12 +54,15 @@
         android:supportsRtl="true"
         android:theme="@style/AppStart">
         <!-- The screen redraws itself on these changes and is not rebuilt, so the answer to a fingerprint question
-             always reaches the screen that asked. -->
+             always reaches the screen that asked. No task affinity (b64, L4): another app's screen can never be
+             placed in this app's task (task hijacking); the sign-in returns and the alerts still find this screen,
+             as the root of its own task. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment|colorMode|grammaticalGender"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

@@ -68,6 +68,8 @@ object FaceIdentify {
 
     /** The answer, read. A pick's `pick` object comes as JSON text; it is read with plain string steps (no JSON here). */
     fun read(reply: Reply, picked: Boolean): Identified {
+        // Refused as not safe: nothing was sent, and it is never "no signal".
+        if (reply is Reply.Unsafe) return Identified.Refused(null, reply.sentence)
         if (reply !is Reply.Answer) return Identified.NoConnection
         if (reply.status >= 500) return Identified.Refused(reply.fields["code"], "The server has a problem right now. Nothing was counted. Try again in a few minutes.")
         if (reply.status !in 200..299) return Identified.Refused(reply.fields["code"], readable(reply.message) ?: "The server did not accept this face check.")

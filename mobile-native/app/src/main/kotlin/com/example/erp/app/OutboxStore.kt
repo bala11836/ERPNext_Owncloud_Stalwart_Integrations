@@ -131,8 +131,20 @@ class OutboxStore private constructor(private val app: Context) {
     /** The server's clock minus the phone's, in seconds, at the last start answer; null before one (API.md "A time"). */
     val clockOffsetS: Long? get() = kept().clock
 
-    /** OB9: why an offline check-in cannot trust the phone's clock now; null when it can. */
-    fun clockTrouble(): String? = Outbox.clockTrouble(kept().clockAt, phoneClock())
+    /**
+     * OB9 with the offset from the same reading of what is kept, so a start answer that came meanwhile never pairs its new
+     * mark with an older offset. [Checked.offsetS] when the clock can be trusted, else [Checked.trouble] in words: the
+     * caller's own words for a changed clock and a restart ([changed], [restarted]), picked by which check failed.
+     */
+    fun checked(noServerTime: String, changed: String = Outbox.CLOCK_CHANGED, restarted: String = Outbox.CLOCK_RESTARTED): Checked {
+        val now = opened() ?: return Checked(null, if (unreadable) Outbox.UNREADABLE else Outbox.NOT_KEPT, noTime = !unreadable)
+        val offset = now.clock ?: return Checked(null, noServerTime, noTime = true)
+        return Outbox.clockTrouble(now.clockAt, phoneClock(), changed, restarted)?.let { Checked(null, it) } ?: Checked(offset, null)
+    }
+
+    /** One clock check: the offset to send, or why nothing can be kept now. */
+    /** [noTime]: no server time could be read (none yet, or the safe is not open), as opposed to a clock not trusted. */
+    data class Checked(val offsetS: Long?, val trouble: String?, val noTime: Boolean = false)
 
     /**
      * I1, I2: keeps [item] (once: an ID kept already stays as it is). False: the safe could not take it, or it is not a
@@ -179,18 +191,20 @@ class OutboxStore private constructor(private val app: Context) {
     }
 
     /**
-     * Signed out by the server's word that the account may not use the app (`no_access`): each sender's own store goes
-     * first, outside this store's lock (a sender's store takes its own lock), then the outbox. So an item a sender keeps
-     * meanwhile is either here before the outbox goes, or its sender sees its own store gone and takes it back. How
-     * many went.
+     * Signed out by the server's word that the account may not use the app (`no_access`, `account_disabled`): the outbox
+     * goes. How many went; null while locked: nothing is erased uncounted, the caller asks again once it opens (S-b).
+     * Each sender's own store goes before the outbox, outside this store's lock (a sender's store takes its own lock):
+     * an item a sender keeps meanwhile is either here when the outbox goes, or its sender sees its store gone and takes
+     * it back (b38).
      */
-    fun forget(): Int {
+    fun forget(): Int? {
+        // Opus S-1: something kept is counted first; a lock in between (nothing opens) erases nothing.
+        val count = synchronized(this) { if (safe.sealed(NAME) == null) 0 else opened()?.items?.size } ?: return null
         for (own in senders.values) own.forget()
         return synchronized(this) {
-            val n = opened()?.items?.size ?: 0
             safe.remove(NAME)
             forgetMemory()
-            n
+            count
         }
     }
 
@@ -265,8 +279,8 @@ class OutboxStore private constructor(private val app: Context) {
             val own = senders[item.method]
             if (item.tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
-                // OB5: no signal, signed out or locked: nothing more this run.
-                if (reply is Reply.NoConnection || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
+                // OB5: no signal, refused as not safe, signed out or locked: nothing more this run.
+                if (reply is Reply.NoConnection || reply is Reply.Unsafe || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
                 // Q14: nothing is decided from an answer that cannot be read.
                 val status = Requests.status(reply)
                 if (status == null) {
@@ -293,6 +307,8 @@ class OutboxStore private constructor(private val app: Context) {
                 // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
                 val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
                 val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
+                // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
+                if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 Outbox.settle(item, result, codes.take(item.id))
             }
             when (settled) {

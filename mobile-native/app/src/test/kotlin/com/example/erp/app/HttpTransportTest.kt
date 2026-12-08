@@ -68,6 +68,33 @@ class HttpTransportTest {
 
     private fun address(scheme: String, rest: String) = "$scheme://$rest"
 
+    /** DA-1 (Opus M1): a refusal's code read from a header when the server sends it there; harmless without one. */
+    @Test
+    fun aRefusalsCodeIsReadFromItsHeaders() {
+        assertEquals("account_disabled", headerCode("account_disabled", null))
+        assertEquals("account_disabled", headerCode(null, """Bearer realm="api", error="account_disabled""""))
+        assertEquals("the plain header first", "no_access", headerCode("no_access", """Bearer error="account_disabled""""))
+        assertNull(headerCode(null, null))
+        assertNull(headerCode(null, "Bearer realm=\"api\""))
+        assertNull("only a plain code", headerCode("Account Disabled!", null))
+    }
+
+    /** Opus S-3, S-4: a 401 with `X-Error-Code: account_disabled` and a page for a body; only a 401 reads the header. */
+    @Test
+    fun a401sCodeComesFromItsHeaderEvenWithAPageForABody() {
+        val header = "X-Error-Code: account_disabled\r\n"
+        Pretend(401, "<html>Not allowed</html>", header).use { server ->
+            assertEquals(Reply.Answer(401, null, mapOf("code" to "account_disabled")), (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id, read = true) as Reply.Answer).copy(tookMs = 0))
+        }
+        Pretend(401, "<html>Not allowed</html>", header).use { server ->
+            val part = java.io.File.createTempFile("s3-face", ".part").apply { delete() }
+            assertEquals(Fetched.Refused(401, "account_disabled"), HttpTransport(server.base).fetch("t", "custom_hr.api.face_file", mapOf("name" to "a"), part, 10, id))
+        }
+        Pretend(503, "<html>Busy</html>", header).use { server ->
+            assertEquals("not a 401: as before", Reply.Answer(503), (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id, read = true) as Reply.Answer).copy(tookMs = 0))
+        }
+    }
+
     @Test
     fun aCallCarriesItsTrackingNumberAndTokenAndReadsTheRecordBack() {
         Pretend(200, """{"message": {"name": "FAE-1", "state": "Submitted", "remarks": null, "count": 3}}""").use { server ->
@@ -472,6 +499,95 @@ class HttpTransportTest {
             assertEquals(Outcome.REFUSED, result.outcome)
             assertEquals("outside_fence", code)
             assertEquals(1, tracer.all().size)
+        }
+    }
+
+    @Test
+    fun aCertificateRefusalIsNotSafeAndABrokenNetworkIsNoSignal() {
+        // Android's "trust anchor not found": a handshake failure caused by the certificate path.
+        val path = java.security.cert.CertPathValidatorException("Trust anchor for certification path not found.")
+        assertTrue(unsafe(javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(java.security.cert.CertificateException(path)) }))
+        assertTrue(unsafe(javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(path) }))
+        assertTrue(unsafe(javax.net.ssl.SSLPeerUnverifiedException("Hostname not verified")))
+        assertTrue(unsafe(RuntimeException(java.security.cert.CertificateException("expired"))))
+        // A handshake cut by the network, a timeout, no route: no signal, as before.
+        assertFalse(unsafe(javax.net.ssl.SSLHandshakeException("Connection closed by peer").apply { initCause(java.io.EOFException()) }))
+        assertFalse(unsafe(javax.net.ssl.SSLHandshakeException("Read error")))
+        assertFalse(unsafe(java.net.SocketTimeoutException()))
+        assertFalse(unsafe(java.net.UnknownHostException()))
+    }
+
+    @Test
+    fun onlyACertificateRefusedForItsDatesSaysThePhoneClockIsWrong() {
+        val expired = java.security.cert.CertificateExpiredException("NotAfter")
+        assertTrue(clockWrong(javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(expired) }))
+        assertTrue(clockWrong(java.security.cert.CertificateNotYetValidException("NotBefore")))
+        for (reason in listOf(java.security.cert.CertPathValidatorException.BasicReason.EXPIRED, java.security.cert.CertPathValidatorException.BasicReason.NOT_YET_VALID)) {
+            assertTrue(clockWrong(javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(java.security.cert.CertPathValidatorException("dates", null, null, -1, reason)) }))
+        }
+        assertFalse(clockWrong(javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(java.security.cert.CertPathValidatorException("Trust anchor for certification path not found.")) }))
+        assertFalse(clockWrong(java.security.cert.CertPathValidatorException("revoked", null, null, -1, java.security.cert.CertPathValidatorException.BasicReason.REVOKED)))
+        assertFalse(clockWrong(javax.net.ssl.SSLPeerUnverifiedException("Hostname not verified")))
+        assertEquals(com.example.erp.core.CLOCK_WRONG, Reply.Unsafe("x", clock = true).sentence)
+        assertEquals(com.example.erp.core.CLOCK_WRONG, Fetched.Unsafe(clock = true).sentence)
+        assertEquals(com.example.erp.core.UNSAFE, Fetched.Unsafe().sentence)
+    }
+
+    /** A TLS server on this computer whose certificate (made for this test only) nobody trusts: every handshake fails. */
+    private class Untrusted : AutoCloseable {
+        private val dir = java.nio.file.Files.createTempDirectory("tls").toFile()
+        private val pass = java.util.UUID.randomUUID().toString()
+        private lateinit var socket: javax.net.ssl.SSLServerSocket
+
+        init {
+            try {
+                start()
+            } catch (e: Throwable) {
+                dir.deleteRecursively() // also when keytool fails: no key left behind
+                throw e
+            }
+        }
+
+        private fun start() {
+            val store = java.io.File(dir, "k.p12")
+            val keytool = java.io.File(System.getProperty("java.home"), "bin/keytool").path
+            val made = ProcessBuilder(
+                keytool, "-genkeypair", "-alias", "t", "-keyalg", "EC", "-groupname", "secp256r1", "-dname", "CN=127.0.0.1",
+                "-ext", "SAN=ip:127.0.0.1", "-validity", "2", "-storetype", "PKCS12", "-keystore", store.path, "-storepass", pass, "-keypass", pass,
+            ).redirectErrorStream(true).start()
+            made.inputStream.readBytes()
+            check(made.waitFor() == 0) { "keytool failed" }
+            val keys = java.security.KeyStore.getInstance("PKCS12").apply { store.inputStream().use { load(it, pass.toCharArray()) } }
+            val factory = javax.net.ssl.KeyManagerFactory.getInstance(javax.net.ssl.KeyManagerFactory.getDefaultAlgorithm()).apply { init(keys, pass.toCharArray()) }
+            val context = javax.net.ssl.SSLContext.getInstance("TLS").apply { init(factory.keyManagers, null, null) }
+            socket = context.serverSocketFactory.createServerSocket(0, 4, InetAddress.getByName("127.0.0.1")) as javax.net.ssl.SSLServerSocket
+            thread(isDaemon = true) {
+                while (!socket.isClosed) runCatching { socket.accept().use { (it as javax.net.ssl.SSLSocket).startHandshake() } }
+            }
+        }
+
+        val base: String get() = URI("https", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+
+        override fun close() {
+            socket.close()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aServerWithACertificateNobodyTrustsIsNotSafeForSavesAndDownloads() {
+        Untrusted().use { server ->
+            val transport = HttpTransport(server.base)
+            val reply = transport.call("custom_hr.api.self_check_in", mapOf("site" to "SITE-0001"), id)
+            assertTrue("$reply", reply is Reply.Unsafe)
+            assertFalse((reply as Reply.Unsafe).clock)
+            val part = java.io.File.createTempFile("part", ".bin")
+            try {
+                assertEquals(Fetched.Unsafe(clock = false), transport.fetch(null, "custom_hr.api.face_file", mapOf("name" to "a"), part, 10, id))
+                assertEquals(0L, part.length())
+            } finally {
+                part.delete()
+            }
         }
     }
 }

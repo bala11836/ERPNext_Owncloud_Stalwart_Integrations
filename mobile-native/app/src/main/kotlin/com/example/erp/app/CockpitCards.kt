@@ -33,6 +33,7 @@ import com.example.erp.core.HrRead
 import com.example.erp.core.Lead
 import com.example.erp.core.NumberCard
 import com.example.erp.core.Part
+import com.example.erp.core.Recovery
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
@@ -128,7 +129,7 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
         SectionHeader("My figures")
         when (val read = list) {
             null -> Status(StatusKind.WAIT, "Reading your figures from the server.")
-            is Part.Missing -> ActionMessage(if (read.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, read.why.sentence, "Try again", onAct = again)
+            is Part.Missing -> MissingRead(read.why, again)
             is Part.Shown -> {
                 val cards = read.value.cards
                 if (cards.isEmpty()) Text("No figures are set up for you. Your admin chooses them on the web.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
@@ -145,7 +146,11 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
                         style = MaterialTheme.typography.bodyMedium, color = Look.Muted,
                     )
                 }
-                if (figures.values.any { it is Part.Missing }) OutlineButton("Read the figures again", again)
+                // b42: a figure lost to the connection is read again by itself once all were read; a refusal keeps the button.
+                val lost = figures.size == cards.size && figures.values.any { it is Part.Missing && Recovery.auto(it.why) }
+                AutoRecover(lost, again)
+                if (figures.values.any { it is Part.Missing } && (!lost || Recover.slow)) OutlineButton("Read the figures again", again)
+
             }
         }
     }
@@ -171,6 +176,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         lead == Lead.INBOX -> "Opens Inbox."
         lead == Lead.PRESENCE -> "Opens Away-day incidents."
         lead == Lead.NUMBER -> "Opens Verify my number."
+        lead == Lead.EXCEPTIONS -> "Opens Attendance exceptions."
         Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
         else -> WEB_FOR_NOW
     }

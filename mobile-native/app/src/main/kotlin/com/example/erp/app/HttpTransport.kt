@@ -28,7 +28,7 @@ import org.json.JSONObject
  * - the sign-in token, when there is one, goes only into the Authorization header, never into an address.
  * It must be called off the main thread.
  */
-class HttpTransport(
+open class HttpTransport(
     base: String,
     private val appVersion: String = BuildConfig.VERSION_NAME,
     /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
@@ -125,7 +125,7 @@ class HttpTransport(
      * [read]: a call that only reads, sent as GET with its arguments in the address (some reading calls of the
      * server accept nothing else). The token still goes only into the header.
      */
-    fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean = false): Reply {
+    open fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean = false): Reply {
         if (read) {
             val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
             return send(method, query, trackingId, null, null, bearer, wrapped = true)
@@ -140,7 +140,7 @@ class HttpTransport(
      * answer whose fields are the JSON itself, not under "message". [fields] is `name=value&...`, already encoded.
      * [bearer] only where the gateway lets nothing through without it (the revoke).
      */
-    fun form(method: String, fields: String, trackingId: String, bearer: String? = null): Reply =
+    open fun form(method: String, fields: String, trackingId: String, bearer: String? = null): Reply =
         send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false)
 
     /** A POST of [body] (of [type]), or a GET when there is no body; [query] is already encoded. */
@@ -182,12 +182,18 @@ class HttpTransport(
             // The face download's pages carry many workers' face numbers (up to 200 a page, P135): a larger cap.
             val cap = if (method == com.example.erp.core.FacePhone.DOWNLOAD) FACE_PAGE_BYTES else MAX_BYTES
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, cap) }.orEmpty()
-            return answer(status, text, took(), wrapped)
+            val got = answer(status, text, took(), wrapped)
+            // DA-1 (Opus M1): a 401's code may also come in a header; the body's code wins. Only a 401: every other
+            // refusal is read as before (a gateway's 5xx or 429 without a code means "no answer", Signup, Recovery).
+            val header = if (status == 401 && wrapped) headerCode(connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null
+            return if (header != null && got is Reply.Answer && got.fields["code"] == null) got.copy(fields = got.fields + ("code" to header)) else got
         } catch (e: IOException) {
-            // No signal, a timeout, an unknown host, a certificate that is not the server's; or, after the request
-            // went out whole, an answer that never came.
+            // A certificate this app does not trust, or one for another name: not safe, never "no signal".
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
+            // No signal, a timeout, an unknown host; or, after the request went out whole, an answer that never came.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } catch (e: RuntimeException) {
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
             // Some phones' network code throws unchecked errors (a security refusal, a broken socket): the same
             // answer, saying whether the request had gone out.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
@@ -202,7 +208,7 @@ class HttpTransport(
      * call: the one server, encrypted, no redirect, the token in the header only. [progress] gets the part file's
      * length as it grows. The caller checks the whole file's SHA-256 before anything uses it.
      */
-    fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}): Fetched {
+    open fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}): Fetched {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val from = part.length()
@@ -231,6 +237,7 @@ class HttpTransport(
                 }
                 val text = connection.errorStream?.use(::readCapped).orEmpty()
                 val code = runCatching { JSONObject(text).optString("code").ifEmpty { null } }.getOrNull()
+                    ?: (if (status == 401) headerCode(connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null)
                 return Fetched.Refused(status, code)
             }
             val start = when (FaceAddon.piece(status, connection.getHeaderField("Content-Range"), from, size)) {
@@ -266,9 +273,11 @@ class HttpTransport(
                 }
             }
         } catch (e: IOException) {
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             // What arrived stays in the part file: the next try asks for the rest.
             return Fetched.Lost(e.javaClass.simpleName)
         } catch (e: RuntimeException) {
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
@@ -277,6 +286,7 @@ class HttpTransport(
 
     private companion object {
         const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"
+        const val ERROR_CODE = "X-Error-Code"
 
         /** Only base64url and the dot between its two parts ever go into that header: never a line break. */
         fun headerText(value: String) = value.isNotEmpty() && value.length < 8_000 && value.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' }
@@ -383,4 +393,35 @@ sealed interface Fetched {
 
     /** The server refused: [code] from its answer, when it sent one (`file_not_found`). */
     data class Refused(val status: Int, val code: String?) : Fetched
+
+    /** Refused as not safe ([Reply.Unsafe]): what arrived before stays in the part file. */
+    data class Unsafe(val clock: Boolean = false) : Fetched {
+        val sentence: String get() = if (clock) com.example.erp.core.CLOCK_WRONG else com.example.erp.core.UNSAFE
+    }
 }
+
+/**
+ * Whether [e] is the phone refusing the other end's certificate (CH3-ERP: a chain that does not end at one of the
+ * four roots, an expired or broken one) or its name: not "no signal". A handshake cut by a bad network (a reset, an
+ * end of stream) carries no certificate cause and stays a lost connection.
+ */
+internal fun unsafe(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
+    it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException || it is javax.net.ssl.SSLPeerUnverifiedException
+}
+
+/**
+ * Of the [unsafe] refusals, those only for the certificate's dates (expired or not yet valid): with the pinned roots and
+ * a server that renews on time, that is almost always the phone's own clock, so the person is told to set it.
+ */
+internal fun clockWrong(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
+    it is java.security.cert.CertificateExpiredException || it is java.security.cert.CertificateNotYetValidException ||
+        (it is java.security.cert.CertPathValidatorException && (it.reason == java.security.cert.CertPathValidatorException.BasicReason.EXPIRED ||
+            it.reason == java.security.cert.CertPathValidatorException.BasicReason.NOT_YET_VALID))
+}
+
+/**
+ * DA-1 (Opus M1): a refusal's code from the answer's headers, when the server sends it there: `X-Error-Code`, or
+ * `WWW-Authenticate: Bearer error="..."`. Only a plain code (`a-z`, `_`) counts; null without one.
+ */
+internal fun headerCode(errorCode: String?, authenticate: String?): String? =
+    (errorCode?.trim() ?: authenticate?.let { Regex("error=\"([^\"]*)\"").find(it)?.groupValues?.get(1) })?.takeIf { Regex("[a-z_]{1,64}").matches(it) }

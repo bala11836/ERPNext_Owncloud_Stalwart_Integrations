@@ -167,7 +167,8 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
             KeptCopy(asOf.takeIf { part != null }, { version++ }) {
                 when (part) {
                     null -> Status(StatusKind.WAIT, "Reading your other sign-ins.")
-                    is Part.Missing -> ActionMessage(if (part.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, if (read?.phoneOnly == true) Sessions.PHONE_ONLY else part.why.sentence, "Try again", onAct = { version++ })
+                    is Part.Missing -> if (read?.phoneOnly == true) MissingRead(part.why, { read = null; version++ }, Sessions.PHONE_ONLY, auto = false)
+                        else MissingRead(part.why, { read = null; version++ })
                     is Part.Shown -> {
                         if (part.value.isEmpty()) Notice(StatusKind.OK, Sessions.NONE_OPEN)
                         for (row in part.value) RowCard(R.drawable.ic_computer, row.device.words, Sessions.line(row, now(), zone))

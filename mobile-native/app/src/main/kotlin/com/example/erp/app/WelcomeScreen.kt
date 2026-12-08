@@ -544,7 +544,7 @@ private fun Unlock(facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> U
 }
 
 const val KEY_GONE_LEAD = "What you already sent is safe on the server. To use the app on this phone again, ask for a new key."
-const val KEY_GONE_OLD_KEY = "You had a sign-in key, so you can prove it's you with your face on this phone, and your project manager confirms. The old key is removed when the new one is made."
+const val KEY_GONE_OLD_KEY = "To use a new phone, show your face to the camera and your manager will confirm."
 
 @Composable
 private fun KeyGone(gone: Welcome.KeyGone, facts: WelcomeFacts, actions: WelcomeActions, onHelp: () -> Unit) {

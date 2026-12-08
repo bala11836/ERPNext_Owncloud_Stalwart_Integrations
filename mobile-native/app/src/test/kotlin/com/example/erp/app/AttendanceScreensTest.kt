@@ -13,9 +13,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -56,6 +59,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,7 +88,9 @@ class AttendanceScreensTest {
     private var left = 0
     private var settingsNow by mutableStateOf(AppSettings.DEFAULTS)
     private val fingerprintOn = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
-    private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.") }
+    /** What happens while the fingerprint is asked (a clock changed meanwhile, in a test). */
+    private var onFingerprint: () -> Unit = {}
+    private val sign: (String, (Boolean, String?) -> Unit) -> Unit = { what, done -> signed += what; onFingerprint(); done(fingerprintMatches, if (fingerprintMatches) null else "Not recognised. 4 tries left.") }
 
     // ---- The stand-in, as the test build shows it.
 
@@ -119,13 +125,18 @@ class AttendanceScreensTest {
         val payload: JSONObject get() = JSONObject(args.getValue("payload")!!)
     }
 
-    private inner class Script(vararg replies: Reply, signing: Boolean = false, outbox: OutboxStore? = null) {
+    private inner class Script(vararg replies: Reply, signing: Boolean = false, outbox: OutboxStore? = null, asks: Boolean = false) {
+        /** b42: what `request_status` answers ([asks]), and the keys it was asked for. */
+        var status: com.example.erp.core.RequestStatus? = null
+        val asked = mutableListOf<String>()
         /** P172: the server's step, whether the camera saw it done, and what the key answers. */
         var cueReply = CueAnswer(ServerCue("cue-1", Cue.BLINK, 30), null)
         var cueDone = true
         var cuesAsked = 0
         /** What happens while the camera is open for the step (a clock changed meanwhile, in a test). */
         var onCamera: () -> Unit = {}
+        /** The phone's time the screen reads; a test may move it on (while the camera is open). */
+        var at = now
         var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
         val keySigned = mutableListOf<String>()
         val answers = ArrayDeque(replies.toList())
@@ -184,11 +195,12 @@ class AttendanceScreensTest {
             refresh = { refreshed++ },
             phoneSettings = { settingsOpened++ },
             identify = { _, _, _, _, _, done -> done(identified) },
-            now = { now },
+            now = { at },
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
-                sign = { text, done -> keySigned += text; done(keyOutcome) },
+                sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
             ),
+            status = if (!asks) null else { key -> asked += key; status },
             outbox = outbox,
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
@@ -520,13 +532,13 @@ class AttendanceScreensTest {
         assertEquals(1, script.settingsOpened)
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
         tap("Read the place again")
-        // Walk R7: allowed and on, just no fix in time: "Try again", and no blame on the phone's settings.
+        // Walk R7: allowed and on, just no fix in time: no blame on the phone's settings; b42: looked for again by itself.
         shown("No location yet. Go outside or near a window, then try again.")
         absent("Phone settings for location")
-        tap("Try again")
+        tap("Read the place again")
         shown("No location yet.")
         script.place = PlaceRead.Missing(NoPlace.LOCATION_OFF)
-        tap("Try again")
+        tap("Read the place again")
         shown("No location: the phone's location is switched off.")
         canBeTapped("Phone settings for location")
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
@@ -902,6 +914,21 @@ class AttendanceScreensTest {
     }
 
     @Test
+    fun aCheckInRefusedAsNotSafeSaysSoAndIsNeverAnAnswerThatMayHaveArrived() {
+        val script = Script(Reply.Unsafe("SSLHandshakeException"), checkedIn)
+        val draft = AttendanceDraft()
+        showOwn(script, draft = draft)
+        tap("Check in")
+        shown(com.example.erp.core.UNSAFE)
+        absent("No answer yet")
+        absent("may already have arrived")
+        assertNull("nothing left the phone: no unanswered request", draft.unanswered)
+        tap("Check in")
+        shown("Checked in at 08:57.")
+        assertEquals("the same request", script.sent[0].id, script.sent[1].id)
+    }
+
+    @Test
     fun o10_afterALostAnswer_theRequestIsLockedAndTriedAgainUnderTheSameIdOrDiscarded() {
         val lost = Reply.NoConnection("test", sent = true) // the request went out; its answer was lost
         val script = Script(lost, checkedIn, lost, checkedIn)
@@ -1146,6 +1173,32 @@ class AttendanceScreensTest {
         absent("Faces of the team")
     }
 
+    /** b35 follow-up 3, item 2: a face mark that recorded nothing is said as a warning (the notice's mark), never as OK. */
+    @Test
+    fun p155_aFaceNotRecognisedIsAWarning() =
+        faceMarksNothing(FaceVerdict(false, null, "Not recognised. Take it again.", toPm = false), "Not recognised. Take it again.", one)
+
+    @Test
+    fun p155_aFaceRecognisedButNotToMarkNowIsAWarning() =
+        faceMarksNothing(FaceVerdict(true, "EMP-1", "Recognised. Accepted.", toPm = false), "cannot be marked here now", worker("EMP-1", "Worker One", "Draft", "FAE-1"), worker("EMP-2", "Worker Two"))
+
+    @Test
+    fun p155_aFaceNotOnTheTeamsListIsAWarning() =
+        faceMarksNothing(FaceVerdict(true, "EMP-9", "Recognised. Accepted.", toPm = false), "not on this team's list for this shift. Nothing was marked.", one)
+
+    /** [workers]: the team's list (one still to mark, so "Mark by face" is there). */
+    private fun faceMarksNothing(verdict: FaceVerdict, says: String, vararg workers: TeamWorker) {
+        val script = Script().apply { this.verdict = verdict }
+        showTeam(script, team(*workers, site = faceSite), faces = faces())
+        tap("Mark by face")
+        saidAs(StatusKind.WARN, says)
+        assertTrue("nothing was saved", script.sent.isEmpty())
+    }
+
+    /** The notice that says [text] carries [kind]'s mark beside it (status is icon + words, never colour alone). */
+    private fun saidAs(kind: StatusKind, text: String) =
+        compose.onNodeWithText(text, substring = true, useUnmergedTree = true).onParent().onChildren().filterToOne(hasText(kind.mark)).assertExists()
+
     /** P159: the site's HR Exec who also supervises registers there; the button opens the server's Faces screen (walk F1). */
     @Test
     fun p159_anHrExecWhoSupervises_opensTheServersFacesScreen() {
@@ -1300,6 +1353,40 @@ class AttendanceScreensTest {
         compose.waitForIdle()
         absent("Photo taken")
         shown("Take the worker's photo.")
+    }
+
+    /** b42: a team mark whose answer was lost is asked by its capture ID; arrived, it counts its hand mark once, sent once. */
+    @Test
+    fun aLostTeamMarkIsSettledByItsCaptureId_andItsHandMarkCountsOnce() {
+        val script = Script(Reply.NoConnection("no signal"), asks = true)
+        script.status = com.example.erp.core.RequestStatus(true, com.example.erp.core.RequestProgress.DONE, 90)
+        showTeam(script, team(one, site = faceSite))
+        tap("Worker One")
+        tap("Present")
+        script.verdict = FaceVerdict(true, "EMP-1", "Marked by hand: waiting for the project manager.", toPm = true,
+            mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.BY_HAND, sessionAttempts = listOf("attempt-a")))
+        tap("Take the worker's photo")
+        tap("Save as a draft")
+        compose.waitUntil(30_000) { compose.onAllNodesWithText(com.example.erp.core.Recovery.arrived("the team list"), substring = true).fetchSemanticsNodes().isNotEmpty() }
+        val capture = org.json.JSONObject(script.sent.single().args["payload"]!!).getString("capture_id")
+        assertEquals("asked by the capture ID, never the entry's request ID", listOf(capture), script.asked.toList())
+        assertEquals(listOf("EMP-1"), handMarked)
+        assertEquals("never sent twice", 1, script.sent.size)
+    }
+
+    /** Opus S3: a lost capture is asked by the `capture_id` its payload was sent with, even where the draft's differs. */
+    @Test
+    fun s3_aLostCaptureIsAskedByThePayloadsCaptureIdNotTheDraftsId() {
+        val script = Script(Reply.NoConnection("no signal"), asks = true)
+        script.status = com.example.erp.core.RequestStatus(false, com.example.erp.core.RequestProgress.NOT_RECEIVED, 90)
+        val draft = AttendanceDraft()
+        val key = "EMP-1|SITE-A"
+        val drafts = draft.id("capture|$key")
+        draft.noAnswer(Unsent(key, "req-0000000000000007", "Save", Attendance.SAVE_CAPTURE, mapOf("payload" to """{"capture_id": "cap-0000000000000009"}"""), "Worker One"))
+        showTeam(script, team(one, site = faceSite), draft = draft)
+        compose.waitUntil(30_000) { script.asked.isNotEmpty() }
+        assertEquals(setOf("cap-0000000000000009"), script.asked.toSet())
+        assertNotEquals(drafts, "cap-0000000000000009")
     }
 
     @Test
@@ -1940,6 +2027,178 @@ class AttendanceScreensTest {
             assertEquals("the camera was open", 1, script.photos)
             assertTrue("nothing signed", script.keySigned.isEmpty())
             assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 2: a clock changed during the key's fingerprint is seen just before the check-in is kept. */
+    @Test
+    fun ob9_aClockChangedDuringTheFingerprintKeepsNoCheckIn() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) } }
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            assertEquals("the fingerprint was asked", 1, script.keySigned.size)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 2: a clock changed during the fingerprint is seen just before the check-out is kept. */
+    @Test
+    fun ob9_aClockChangedDuringTheFingerprintKeepsNoCheckOut() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) } }
+            showOwn(Script(signing = true, outbox = box), me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            assertEquals("the fingerprint was asked", 1, signed.size)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 4: a start answer that came during the fingerprint gives a new offset: nothing is kept with the old one. */
+    @Test
+    fun ob9_aNewStartAnswerDuringTheFingerprintKeepsNothing() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.keepClock(40) }
+            showOwn(Script(signing = true, outbox = box), me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(SERVER_TIME_CHANGED)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 4: a start answer that came during the key's fingerprint: no check-in is kept with the old offset. */
+    @Test
+    fun ob9_aNewStartAnswerDuringTheFingerprintKeepsNoCheckIn() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            onFingerprint = { box.keepClock(40) }
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(SERVER_TIME_CHANGED)
+            assertEquals("the fingerprint was asked", 1, script.keySigned.size)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 2: a place grown too old and a clock changed while the camera was open: the clock is said first. */
+    @Test
+    fun ob9_aChangedClockIsSaidBeforeAPlaceTooOld() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+            script.onCamera = {
+                script.at = now.plusMinutes(3) // the place is now seven minutes old
+                box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) }
+            }
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            absent("The place is too old. Read the place again.")
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 3, item 3: a check-out says a changed clock before a place grown too old during the fingerprint. */
+    @Test
+    fun ob9_aChangedClockIsSaidBeforeAPlaceTooOldOnCheckOut() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        try {
+            val script = Script(signing = true, outbox = box).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now.minusMinutes(4)) }
+            onFingerprint = {
+                script.at = now.plusMinutes(3) // the place is now seven minutes old
+                box.phoneClock = { steady.copy(wallMs = steady.wallMs + 3_600_000) }
+            }
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(Outbox.CLOCK_CHANGED)
+            absent("The place is too old. Read the place again.")
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            onFingerprint = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 3: without the server's time (no start answer yet) no check-in is kept, and the person is told. */
+    @Test
+    fun ob9_withoutTheServersTimeNoCheckInIsKept() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val script = Script(signing = true, outbox = box)
+            showOwn(script, me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(NO_SERVER_TIME)
+            assertEquals("no selfie taken", 0, script.photos)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up2 3: without the server's time no check-out is kept either. */
+    @Test
+    fun ob9_withoutTheServersTimeNoCheckOutIsKept() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            showOwn(Script(signing = true, outbox = box), me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now)), online = false), settings = fingerprintOn)
+            tap("Check out without signal, with your fingerprint")
+            shown(NO_SERVER_TIME)
+            assertTrue(box.waiting.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b35 follow-up 5: a stored outbox that cannot be read is said in its own words on the attendance screen. */
+    @Test
+    fun ob10_anUnreadableOutboxIsSaidOnTheAttendanceScreen() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            Safe(org.robolectric.RuntimeEnvironment.getApplication()).put(OutboxStore.NAME, "not an outbox")
+            showOwn(Script(signing = true, outbox = box), me.copy(days = null, online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            shown(Outbox.UNREADABLE)
         } finally {
             box.forget()
             Session.lock()

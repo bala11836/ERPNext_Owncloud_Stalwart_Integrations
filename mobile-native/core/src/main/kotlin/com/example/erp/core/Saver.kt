@@ -15,6 +15,16 @@ sealed interface Reply {
      * phone whole before the answer was lost (a read timeout, a dropped connection), so it may have been done.
      */
     data class NoConnection(val reason: String, val tookMs: Long = 0, val sent: Boolean = false) : Reply
+
+    /**
+     * The connection was refused as not safe: the other end showed a certificate this app does not trust, or one made
+     * out to another name (a server moved to another authority, or someone in between). Nothing was sent, since the
+     * check comes before the request. Never "no signal": the offline rules and the offline copies never see it.
+     */
+    data class Unsafe(val reason: String, val tookMs: Long = 0, val clock: Boolean = false) : Reply {
+        /** [clock]: the certificate was refused only as expired or not yet valid, so most likely the phone's date is wrong. */
+        val sentence: String get() = if (clock) CLOCK_WRONG else UNSAFE
+    }
 }
 
 fun interface Transport {
@@ -24,7 +34,8 @@ fun interface Transport {
 enum class Outcome { SAVED, STORED_DIFFERENTLY, REFUSED, NOT_ALLOWED, NOT_SIGNED_IN, NO_CONNECTION, SERVER_FAILED }
 
 /** [sentence] is what the person reads: what happened and, where there is one, what to do. Never a code. */
-data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap())
+/** [unsafe]: the connection was refused as not safe ([Reply.Unsafe]); nothing was sent. */
+data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap(), val unsafe: Boolean = false)
 
 class Saver(private val tracer: Tracer, private val transport: Transport) {
     /**
@@ -50,6 +61,11 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
             transport.call(method, args, id)
         } catch (e: RuntimeException) {
             Reply.NoConnection(e.javaClass.simpleName)
+        }
+        if (reply is Reply.Unsafe) {
+            tracer.mark(id, Point.NETWORK, false, "not safe", reply.tookMs, detail = reply.reason)
+            // Not NO_CONNECTION: no "try when you have signal". The outbox keeps the item (SERVER_FAILED).
+            return SaveResult(Outcome.SERVER_FAILED, reply.sentence, tracer.find(started.id) ?: started, unsafe = true)
         }
         if (reply is Reply.NoConnection) {
             tracer.mark(id, Point.NETWORK, false, "no answer", reply.tookMs, detail = reply.reason)
@@ -118,6 +134,12 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
 
 /** What a person reads when the server answered a repeat with its first answer (P157). */
 const val SAVED_BEFORE = "Saved. The server already had this request, so it was done only once."
+
+/** What a person reads when the app refused a connection as not safe ([Reply.Unsafe]); nothing was sent. */
+const val UNSAFE = "This app cannot connect safely. Update the app."
+
+/** [UNSAFE] when the certificate was refused only for its dates: most likely the phone's clock (approved by the MD, 8 Dec). */
+const val CLOCK_WRONG = "This phone's date or time is wrong, so it cannot connect safely. Set the date and time to automatic."
 
 /** What a person reads when the request may have been done: an answer was lost, or the server failed. */
 const val NO_ANSWER = "No answer came back, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."

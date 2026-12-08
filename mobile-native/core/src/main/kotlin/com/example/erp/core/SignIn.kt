@@ -48,6 +48,9 @@ import java.util.Base64
  * | S18 | a second phone signs in for the same person                | this phone learns it only when the server refuses its token: S13.   | AccountTest s13 (app side) |
  * |     |                                                            | (The server does not end the older phone today.)                    | |
  * | S19 | the person disabled on the server                          | at sign-in: "may not use the app" (403) or S13; later: S13 or S15   | AccountTest s19, s15 |
+ * | S19b| DA-1: 403 `no_access` or 401 `account_disabled`; any other | those two only: the account's data, grants, faces and unsent work   | AccountTest da1 |
+ * |     | 403 of the start                                           | go; another 403, a 429 or another 4xx refusal of the start keeps    | SignInTest s19b |
+ * |     |                                                            | everything: "try again later" (S26 path)                            |                 |
  * | S20 | `minimum_app_version` higher than the app                  | "Update the app" and nothing else; equal, lower, or not a version:  | SignInTest s20; AccountTest s20 |
  * |     |                                                            | in                                                                  | |
  * | S21 | a `contract` the app does not know                         | in, with one line that the server is newer; a known one: no line    | SignInTest s21; AccountTest s21 |
@@ -108,8 +111,11 @@ enum class SignInFailure(val sentence: String) {
     REFUSED("The server did not accept this sign-in. Sign in again."),
     NO_CONNECTION("No connection, so the sign-in could not be finished. Sign in again when you have signal."),
     SERVER_FAILED("The server has a problem right now, so you are not signed in. Sign in again in a few minutes."),
+    UNSAFE(com.example.erp.core.UNSAFE),
+    CLOCK_WRONG(com.example.erp.core.CLOCK_WRONG),
     ENDED("The server ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
+    TRY_LATER("This did not work just now. Please try again later."),
     WHO_UNKNOWN("You signed in, but the server could not be asked who you are, so nothing was kept on this phone."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
     OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the server is reached. Connect, then try again."),
@@ -145,8 +151,11 @@ sealed interface TokenAnswer {
     /** The server said no: the code or the renewal is worthless. */
     data object Refused : TokenAnswer
 
-    /** Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own. */
-    data class NoAnswer(val failed: Boolean) : TokenAnswer
+    /**
+     * Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own.
+     * [unsafe]: the connection was refused as not safe ([Reply.Unsafe]), never "no connection"; the sign-in is kept.
+     */
+    data class NoAnswer(val failed: Boolean, val unsafe: Reply.Unsafe? = null) : TokenAnswer
 }
 
 /** The three lock numbers the door needs before the fingerprint (B44 to B46). */
@@ -366,6 +375,7 @@ object SignIn {
      * sends no new renewal token means the old one stays.
      */
     fun tokens(reply: Reply, now: Long, before: Tokens? = null): TokenAnswer {
+        if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
         if (reply.status in 400..499) return TokenAnswer.Refused
         if (reply.status !in 200..299) return TokenAnswer.NoAnswer(failed = true)
@@ -382,7 +392,11 @@ object SignIn {
     fun failure(answer: TokenAnswer): SignInFailure? = when (answer) {
         is TokenAnswer.Got -> null
         TokenAnswer.Refused -> SignInFailure.REFUSED
-        is TokenAnswer.NoAnswer -> if (answer.failed) SignInFailure.SERVER_FAILED else SignInFailure.NO_CONNECTION
+        is TokenAnswer.NoAnswer -> when {
+            answer.unsafe != null -> if (answer.unsafe.clock) SignInFailure.CLOCK_WRONG else SignInFailure.UNSAFE
+            answer.failed -> SignInFailure.SERVER_FAILED
+            else -> SignInFailure.NO_CONNECTION
+        }
     }
 
     /**
@@ -546,7 +560,13 @@ object SignIn {
     }
 
     /** What a person reads when the start call did not answer with a start. */
-    fun startTrouble(outcome: Outcome): SignInFailure = when (outcome) {
+    fun startTrouble(outcome: Outcome, refused: Boolean = false): SignInFailure = when {
+        // S19b (DA-1): a refusal without `no_access` (a 403, a 429, another 4xx) is no account refusal: nothing goes, try later.
+        refused || outcome == Outcome.REFUSED -> SignInFailure.TRY_LATER
+        else -> startTroubleOf(outcome)
+    }
+
+    private fun startTroubleOf(outcome: Outcome): SignInFailure = when (outcome) {
         Outcome.NOT_ALLOWED -> SignInFailure.NOT_ALLOWED
         Outcome.NO_CONNECTION -> SignInFailure.NO_CONNECTION
         else -> SignInFailure.WHO_UNKNOWN

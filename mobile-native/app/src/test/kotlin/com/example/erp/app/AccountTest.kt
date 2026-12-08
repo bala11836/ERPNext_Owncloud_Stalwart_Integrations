@@ -1521,6 +1521,46 @@ class AccountTest {
         assertTrue("still in", account.door is Door.In)
     }
 
+    /** One team mark kept without signal (b38), as My team keeps it. */
+    private fun keepTeamMark(): Boolean = com.example.erp.face.TeamMarks.keep(
+        app,
+        com.example.erp.core.TeamMark(
+            "capture-0000000000000001", "request-0000000000000001", "a@example.com", "E1", "Worker E1", "SITE-1", "SHIFT-DAY",
+            java.time.LocalDate.of(2026, 12, 6), System.currentTimeMillis(), false, "[]", "[]",
+        ),
+        com.example.erp.face.PhoneFaces.wipeToken(), 3,
+    )
+
+    @Test
+    fun b2_aRefusalOfTheStartWithoutACode_keepsTheTeamsUnsentMarks() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        assertTrue(keepTeamMark())
+        // No code: a gateway, a rate limit. The faces go today (b42's DA-1 keeps them too once it merges); the unsent
+        // marks stay either way.
+        server.bootstrapStatus = 403
+        account.start()
+        assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertEquals(1, OutboxStore.of(app).waiting.size)
+        // Past the next run too: sent without a registration, a 403 without a code keeps it for later.
+        val refusing = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.Answer(403, "x", emptyMap()) }
+        OutboxStore.of(app).flush(refusing, refusing, Tracer(), pause = {})
+        assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertEquals(1, OutboxStore.of(app).waiting.size)
+        com.example.erp.face.TeamMarks.wipe(app)
+    }
+
+    @Test
+    fun anAccount_wiresTheTeamsSenderAndItsLastSync() = Pretend().use { server ->
+        com.example.erp.face.PhoneFaces.beforeRoleWipe.clear()
+        account(server)
+        assertTrue(OutboxStore.of(app).senders[com.example.erp.core.TeamOffline.SYNC] is com.example.erp.face.TeamMarks.Sender)
+        assertEquals(listOf(Account.teamLastSync), com.example.erp.face.PhoneFaces.beforeRoleWipe.toList())
+        account(server)
+        assertEquals("never twice", 1, com.example.erp.face.PhoneFaces.beforeRoleWipe.size)
+    }
+
     @Test
     fun ob_signOutWipesTheOutboxAndTheStartAnswerKeepsTheClock() = Pretend().use { server ->
         OutboxStoreTest.newStore()

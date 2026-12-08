@@ -1524,6 +1524,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(queued, [
             ('Attendance.CHECK_IN', 'null'), ('Attendance.CHECK_OUT', 'null'), ('Tasks.ADD', 'null'),
             ('Tasks.ACT', '"start"'), ('Tasks.ACT', '"wait"'), ('Tasks.ACT', '"done"'),
+            # C12 (b38): a team mark taken without signal, sent later by its capture ID only.
+            ('FACE + "face_sync"', 'null'),
         ])
         # A late save carries when it was made, and only from the outbox (never on a send made now).
         tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
@@ -1732,6 +1734,47 @@ class MobileNativeTests(unittest.TestCase):
         build = (NATIVE / 'gradle/libs.versions.toml')
         if build.exists():
             self.assertNotIn('connectivity', build.read_text(encoding='utf-8').lower())
+
+    def test_team_marks_without_signal_are_sealed_wiped_and_every_x_row_has_a_test(self):
+        core = NATIVE / 'core' / 'src'
+        offline = (core / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'core' / 'TeamOffline.kt').read_text(encoding='utf-8')
+        rows = sorted(set(re.findall(r'^ \* \| (X\d+) ', offline, re.M)), key=lambda r: int(r[1:]))
+        self.assertEqual(rows, [f'X{n}' for n in range(1, 32)])
+        tests = ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'core' / 'src' / 'test').rglob('*.kt'))
+        tests += ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'app' / 'src' / 'test').rglob('*.kt'))
+        for row in rows:
+            self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
+        marks = (KOTLIN.parent / 'face' / 'TeamMarks.kt').read_text(encoding='utf-8')
+        # In the no-backup folder beside PhoneFaces' (a withdrawal keeps the unsent marks; sign-out, another person and a
+        # key erase take them: B2), sealed with the data key, never readable locked.
+        self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', marks)
+        faces = (KOTLIN.parent / 'face' / 'PhoneFaces.kt').read_text(encoding='utf-8')
+        self.assertIn('if (files) TeamMarks.wipe(app)', faces)
+        self.assertIn('override fun forget() = wipe(context)', marks)
+        self.assertIn('Seal.seal(key, "$DIR/$name"', marks)
+        self.assertIn('if (user == null || !Session.isOpen || !PhoneFaces.inTime(context)) return emptyList()', marks)
+        self.assertNotIn('runCatching', marks)
+        # The phone matches with the server's numbers only, never the trial's own.
+        self.assertNotIn('MATCH_AURA', offline)
+        self.assertIn('top.second >= limits.matchLine', offline)
+        self.assertIn('>= limits.matchMargin', offline)
+        # Phase 2: one queue for the app: each mark is an outbox item (C12) holding only its capture's ID; the bytes
+        # stay sealed in their own folder. The sender and the last sync are registered by the Account (once); a
+        # withdrawal of the faces never drops the marks (B2: no onWipe hook).
+        self.assertIn('val next = item(mark, limitDays * TeamOffline.DAY)', marks)
+        self.assertIn('store.keep(next)', marks)
+        self.assertIn('mapOf(CAPTURE to mark.captureId)', marks)
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        self.assertIn('TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app)', account)
+        self.assertIn('if (teamLastSync !in com.example.erp.face.PhoneFaces.beforeRoleWipe)', account)
+        self.assertNotIn('PhoneFaces.onWipe', account)
+        # Simple words (MD, 8 Dec): the team-mark sentences never say "server" or "sync".
+        code = [line for line in offline.split('object TeamOffline')[1].splitlines() if not line.strip().startswith(('*', '/'))]
+        said = [t for line in code for t in re.findall(r'"([^"]*)"', line)]
+        for text in said:
+            if ' ' in text:
+                self.assertNotIn('server', text.lower(), text)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -35,7 +35,7 @@ class TeamCheckTest {
         run.session = Capture("W1", listOf("x1", "x2"))
         var got: CaptureStep? = null
         val check = TeamCheck(run, "W1")
-        assertTrue(check.capture("data:x", after, bands) { step, _ -> got = step })
+        assertTrue(check.capture("data:x", null, true, after, bands) { step, _ -> got = step })
         val call = sent.single()
         assertEquals(check.attempt, call.attemptId)
         assertNull("a capture names nobody", call.employee)
@@ -51,13 +51,13 @@ class TeamCheckTest {
         run.session = Capture(null, listOf("a1", "a2", "a3", "a4"))
         val check = TeamCheck(run, null)
         var step: CaptureStep? = null
-        check.capture("data:x", after, bands) { s, _ -> step = s }
+        check.capture("data:x", null, true, after, bands) { s, _ -> step = s }
         sent.single().answer(Identified.NoMatch)
         assertEquals(FaceOutcome.FAILED_CHECK, step!!.decision.outcome)
         assertEquals(listOf("a1", "a2", "a3", "a4", check.attempt), run.session.failedAttempts)
         // The pick: its own attempt ID, the worker, and the session's five failed checks.
         var picked: CaptureStep? = null
-        assertTrue(check.pick("data:x", "W7") { picked = it })
+        assertTrue(check.pick("data:x", null, "W7") { picked = it })
         val pick = sent.last()
         assertEquals("W7", pick.employee)
         assertEquals(run.session.failedAttempts, pick.sessionAttempts)
@@ -71,7 +71,7 @@ class TeamCheckTest {
         val run = run()
         val first = TeamCheck(run, "W1")
         var landed = false
-        first.capture("data:x", after, bands) { _, _ -> landed = true }
+        first.capture("data:x", null, true, after, bands) { _, _ -> landed = true }
         // Back, then the next worker opened before the answer came.
         run.session = Capture("W2")
         val next = run.session
@@ -86,7 +86,7 @@ class TeamCheckTest {
         val run = run()
         val check = TeamCheck(run, "W1")
         var landed = false
-        check.capture("data:x", after, bands) { _, _ -> landed = true }
+        check.capture("data:x", null, true, after, bands) { _, _ -> landed = true }
         val before = run.session
         check.gone = true // Back, Again or the screen left
         sent.single().answer(Identified.NoMatch)
@@ -98,7 +98,7 @@ class TeamCheckTest {
     fun anotherWorkerThanTheSessions_startsANewSession() {
         val run = run()
         run.session = Capture("W1", listOf("a1"))
-        TeamCheck(run, "W2").capture("data:x", after, bands) { _, _ -> }
+        TeamCheck(run, "W2").capture("data:x", null, true, after, bands) { _, _ -> }
         assertEquals(Capture("W2"), run.session)
     }
 
@@ -106,8 +106,47 @@ class TeamCheckTest {
     fun i10_withoutTheServerPath_nothingIsSent() {
         val check = TeamCheck(run(withServer = false), "W1")
         assertFalse(check.wired)
-        assertFalse(check.capture("data:x", after, bands) { _, _ -> })
-        assertFalse(check.pick("data:x", "W1") { })
+        assertFalse(check.capture("data:x", null, true, after, bands) { _, _ -> })
+        assertFalse(check.pick("data:x", null, "W1") { })
         assertEquals(0, sent.size)
+    }
+
+    // ---------- without signal (X1-X4 of core TeamOffline.kt): the faces held on this phone answer ----------
+
+    private val limits = com.example.erp.core.FaceLimits(0.45, 0.05, 0.3, 0.8, 0.3, 3, 7, 1, 10, 5, 5, 3, 2, 7, 120, 120)
+    private fun face(i: Int) = FloatArray(512).also { it[i] = 1f }
+    private fun offline() = CaptureRun().also {
+        it.site = "SITE-A"
+        it.phone = com.example.erp.core.HeldMatch(mapOf("W1" to listOf(face(1)), "W2" to listOf(face(2))), listOf(face(9)), limits, "model-1")
+    }
+
+    @Test
+    fun withoutSignal_thePhoneRecognises_withItsScore_andAFailedCheckKeepsItsTime() {
+        val run = offline()
+        val check = TeamCheck(run, null)
+        assertTrue(check.wired)
+        var got: Pair<CaptureStep, String?>? = null
+        assertTrue(check.capture("data:x", face(1), true, after, bands) { step, who -> got = step to who })
+        assertEquals("W1", got!!.second)
+        assertEquals(FaceMark(FaceMark.MATCHED, attemptId = check.attempt, score = 1.0), got!!.first.mark)
+        assertTrue("nothing went to the server", sent.isEmpty())
+        // A face nobody's: a failed check, with its time for the hand mark's attempts.
+        val again = TeamCheck(run, null)
+        again.capture("data:x", face(3), true, after, bands) { step, _ -> got = step to null }
+        assertEquals(FaceOutcome.FAILED_CHECK, got!!.first.decision.outcome)
+        assertTrue(again.attempt in run.failedAt)
+        // Not a live face: not recognised (X5).
+        TeamCheck(run, null).capture("data:x", face(1), false, after, bands) { step, _ -> got = step to null }
+        assertEquals(FaceOutcome.FAILED_CHECK, got!!.first.decision.outcome)
+    }
+
+    @Test
+    fun withoutSignal_aPickIsJudgedOnThePhone() {
+        val run = offline()
+        run.session = Capture(null, listOf("a1", "a2", "a3", "a4", "a5"))
+        var picked: CaptureStep? = null
+        assertTrue(TeamCheck(run, null).pick("data:x", face(2), "W1") { picked = it })
+        assertFalse("another worker recognised: not accepted", picked!!.mark != null)
+        assertTrue(sent.isEmpty())
     }
 }

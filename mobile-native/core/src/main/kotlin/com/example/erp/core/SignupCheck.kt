@@ -225,6 +225,8 @@ object SignupChecks {
     /** The list's count in words for More (never a bare number). */
     fun waitingWords(count: Int): String = if (count == 0) "None" else "$count waiting"
 
+    private val KNOWN_ROLES = setOf("project_manager", "hr_head", "line_manager")
+
     /** Who checked or confirmed, by the role the server names; never their user ID. */
     fun roleWords(role: String?): String = when (role) {
         "project_manager" -> "the project manager"
@@ -343,7 +345,9 @@ object SignupChecks {
                 if (outcome == Outcome.STORED_DIFFERENTLY) fallback else when (decision) {
                     SignupDecision.CONFIRM -> "Identity confirmed. An admin approves next."
                     SignupDecision.APPROVE -> "Approved. The person's phone makes its key the next time the app is open."
-                    SignupDecision.CONFIRM_REKEY -> "You confirmed the new phone" + (role?.let { " as ${roleWords(it).removePrefix("the ")}" } ?: "") + "."
+                    // A role the app does not know: no "as ..." part (never "as checker").
+                    SignupDecision.CONFIRM_REKEY -> "You confirmed the new phone" +
+                        (role?.takeIf { it in KNOWN_ROLES }?.let { " as ${roleWords(it).removePrefix("the ")}" } ?: "") + "."
                     SignupDecision.REFUSE -> "Refused. The person is told."
                 },
                 done = true, reread = true,

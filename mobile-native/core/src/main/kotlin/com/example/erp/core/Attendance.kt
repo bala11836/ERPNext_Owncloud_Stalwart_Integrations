@@ -240,8 +240,10 @@ data class FaceBox(val centreX: Double, val centreY: Double, val width: Double, 
 /**
  * [centre]: the straight-on turn and [goal]: the turn asked, on the measure fed to [frame]. The check-in's defaults (0.5,
  * [TURN_GOAL]) are the nose between the face's sides; the re-key passes the server's own measure ([PairShot.judge]).
+ * [absolute]: the start is taken only within it of [centre], and a turn passes at [goal] from [centre] itself, not
+ * from the start position (the re-key, RK-S8).
  */
-class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal: Double = TURN_GOAL) {
+class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal: Double = TURN_GOAL, private val absolute: Double? = null) {
     /** When the step was seen (the frames' clock); null while no pass holds. The camera keeps it as the pass's token. */
     @Volatile
     var passedAt: Long? = null
@@ -280,7 +282,7 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
         last = box
         val straight = turn0
         if (straight == null) {
-            if (blink < OPEN && kotlin.math.abs(turn - centre) < goal) {
+            if (blink < OPEN && kotlin.math.abs(turn - centre) < (absolute ?: goal)) {
                 start += turn
                 startBoxes += box
             } else {
@@ -299,8 +301,9 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
                 if (blink > CLOSED) closed = true
                 closed && blink < OPEN
             }
-            Cue.TURN_LEFT -> turn - straight >= goal
-            Cue.TURN_RIGHT -> straight - turn >= goal
+            // [absolute]: the turn itself, as the photo is judged (RK-S8); otherwise from the start position.
+            Cue.TURN_LEFT -> turn - (if (absolute != null) centre else straight) >= goal
+            Cue.TURN_RIGHT -> (if (absolute != null) centre else straight) - turn >= goal
         }
         if (seen) passedAt = nowMs
         return seen

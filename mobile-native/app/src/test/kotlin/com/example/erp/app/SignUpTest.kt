@@ -1386,4 +1386,49 @@ class SignUpTest {
         assertEquals("the record of the answer", SignupState.FACE_MATCHED, desk.record?.state)
         assertNull(desk.cue)
     }
+
+    @Test
+    fun aSecondMissAfterTheBackgroundStillNamesHr() {
+        rekeyed()
+        desk = deferredDesk()
+        faceRoute = { Answer(403, """{"code": "face_not_matched"}""") }
+        repeat(2) {
+            desk.faceCheck()
+            runJobs()
+            desk.face(straight, turned)
+            desk.left()
+            runJobs()
+        }
+        assertEquals("${Signup.FACE_NOT_MATCHED} ${Signup.NEVER_MATCHES}", desk.trouble)
+    }
+
+    @Test
+    fun tooManyTriesAfterAStopStillLocksTheFaceCheckToday() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(429, """{"code": "rekey_tries_exceeded"}""") }
+        desk.face(straight, turned)
+        desk.lockLost()
+        runJobs()
+        assertEquals(Signup.rekeyRefusal("rekey_tries_exceeded").sentence, desk.trouble)
+        assertTrue("the tries-over date is set", desk.faceLocked)
+    }
+
+    @Test
+    fun aLostFaceAnswerAfterTheBackgroundIsSaid_andNothingIsKept() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(502, "<html>") }
+        desk.face(straight, turned)
+        desk.left()
+        runJobs()
+        assertEquals(SignupDesk.FACE_LOST, desk.trouble)
+        assertFalse(desk.photosWaiting)
+        desk.sendFace()
+        assertEquals("nothing kept to send again", 1, sent(Signup.REKEY_FACE).size)
+    }
 }

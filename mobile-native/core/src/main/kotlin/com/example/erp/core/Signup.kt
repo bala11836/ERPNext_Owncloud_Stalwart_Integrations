@@ -211,8 +211,11 @@ class PairShot {
         const val TURN = 0.15
         const val STRAIGHT = TURN / 2
 
-        /** The re-key's judge of the frames, on [measure]'s scale (straight 0, the server's turn). */
-        fun judge(cue: Cue): CueJudge = CueJudge(cue, centre = 0.0, goal = TURN)
+        /**
+         * The re-key's judge of the frames, on [measure]'s scale, as the photos are judged: it starts only within
+         * [STRAIGHT] and passes only where [turned] holds (never measured from the start position).
+         */
+        fun judge(cue: Cue): CueJudge = CueJudge(cue, centre = 0.0, goal = TURN, absolute = STRAIGHT)
 
         /**
          * RK-S8: the turn of a face from three points of the photo as taken: the centres of the two eyes and the nose

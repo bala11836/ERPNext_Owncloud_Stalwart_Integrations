@@ -108,6 +108,8 @@ class SignupCheckTest {
         assertEquals("You confirmed the new phone as line manager.",
             SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x", "line_manager").sentence)
         assertEquals("You confirmed the new phone.", SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x").sentence)
+        assertEquals("an unknown role: no \"as ...\"", "You confirmed the new phone.",
+            SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.SAVED, "done", "x", "site_engineer").sentence)
         assertTrue(SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "not_allowed", "x").sentence.contains(SignupChecks.WHO_CONFIRMS))
         assertTrue(SignupChecks.said(SignupDecision.CONFIRM_REKEY, Outcome.REFUSED, "changed", "x").reread)
     }

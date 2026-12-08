@@ -274,8 +274,11 @@ fun SignupRequestPage(
                     if (refusing) {
                         RefuseSheet(
                             // Counted and limited as the server counts (SC13): over the limit it is said at once, and nothing is sent;
-                            // typing never wipes another message (a fingerprint that failed).
-                            reason, { reason = it }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY,
+                            // typing takes away only "say why" (a fingerprint that failed stays said).
+                            reason, {
+                                reason = it
+                                if (sheetTrouble == SignupChecks.problem(SignupDecision.REFUSE, "", null, false, "")) sheetTrouble = null
+                            }, beforeCheck = current.state == SignupChecks.PENDING_IDENTITY,
                             trouble = SignupChecks.problem(SignupDecision.REFUSE, "", null, false, reason).takeIf { SignupChecks.reasonLength(reason) > SignupChecks.REASON_MAX } ?: sheetTrouble,
                             onRefuse = { decide(SignupDecision.REFUSE) }, onCancel = { if (!busy) refusing = false },
                         )

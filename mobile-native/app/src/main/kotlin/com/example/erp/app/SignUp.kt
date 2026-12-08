@@ -398,6 +398,7 @@ class SignupDesk internal constructor(
         trouble = null
         busy = SENDING_FACE
         val at = wipes
+        val stops = faceStops
         later {
             val install = installId() ?: return@later main { busy = null; photosWaiting = shot === now }
             val answer = Signup.faceAnswer(http.callAs(null, Signup.REKEY_FACE, Signup.faceArgs(asked, install, now.cue, now.photo, now.cuePhoto, now.id), now.id), asked)
@@ -415,6 +416,9 @@ class SignupDesk internal constructor(
                     // RK8: kept for the same request ID while the cue lives (and while nothing dropped them meanwhile).
                     is SignupAnswer.Lost -> if (shot === now && android.os.SystemClock.elapsedRealtime() <= cueEnds) {
                         photosWaiting = true
+                        trouble = FACE_LOST
+                    } else if (stops != faceStops) {
+                        // A stop meanwhile dropped the photos: still say that no answer came back.
                         trouble = FACE_LOST
                     } else {
                         ranOut(now.cue)

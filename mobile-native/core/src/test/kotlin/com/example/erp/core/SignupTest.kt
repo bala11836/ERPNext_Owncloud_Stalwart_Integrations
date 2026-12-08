@@ -284,6 +284,39 @@ class SignupTest {
     }
 
     @Test
+    fun rkS8_theFramesAreJudgedAbsolutely_asThePhotos() {
+        val box = FaceBox(0.5, 0.6, 0.4, 0.15)
+        for ((word, sign) in listOf("turn_left" to 1.0, "turn_right" to -1.0)) {
+            for (held in listOf(0.1, -0.1)) {
+                val judge = PairShot.judge(Signup.rekeyCue(word)!!)
+                var ms = 0L
+                fun next(turn: Double): Boolean {
+                    ms += 33
+                    return judge.frame(1, 0.0, turn, ms, box)
+                }
+                // Held at about 0.1 to one side: not straight, so no start, and no turn passes from there.
+                repeat(CueJudge.START_FRAMES * 2) { assertFalse("$word from $held", next(held)) }
+                assertFalse("$word from $held", next(sign * 0.3))
+                // Straightened: the start is taken, and the turn passes where the photo would.
+                repeat(CueJudge.START_FRAMES) { assertFalse(next(0.0)) }
+                assertTrue("$word from $held", next(sign * 0.16))
+                assertTrue(PairShot.turned(judge.cue, 1, sign * 0.16))
+            }
+            // A start just inside the window (0.07 the other way): the turn is still measured from 0, never from it.
+            val judge = PairShot.judge(Signup.rekeyCue(word)!!)
+            var ms = 0L
+            fun next(turn: Double): Boolean {
+                ms += 33
+                return judge.frame(1, 0.0, turn, ms, box)
+            }
+            repeat(CueJudge.START_FRAMES) { assertFalse(next(-sign * 0.07)) }
+            assertFalse("0.17 from the start, 0.10 absolutely", next(sign * 0.1))
+            assertFalse(PairShot.turned(judge.cue, 1, sign * 0.1))
+            assertTrue(next(sign * 0.15))
+        }
+    }
+
+    @Test
     fun rk6_onlyTheTurnAskedIsSeenAndTheFirstPhotoMustBeStraight() {
         // RK-S8: the frames on the server's measure (0 straight, +0.15 own left).
         val judge = PairShot.judge(Signup.rekeyCue("turn_left")!!)

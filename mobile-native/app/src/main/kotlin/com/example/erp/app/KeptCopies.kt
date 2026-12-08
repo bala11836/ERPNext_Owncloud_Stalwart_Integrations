@@ -177,7 +177,7 @@ internal class KeptCopies(
 }
 
 /** A screen's read and the server's time of the oldest kept copy in it; null: all of it came from the server now. */
-class KeptRead<T>(val value: T, val asOf: Long?)
+class KeptRead<T>(val value: T, val asOf: Long?, val late: Boolean = false)
 
 /**
  * One screen's read (b34): the copies kept and handed back during it. Its good answers are written only when the screen's
@@ -190,6 +190,11 @@ internal object OfflineReads {
         /** b55: the screen stopped waiting for this read; its calls not yet made answer [LATE] without going out. */
         @Volatile
         var late = false
+
+        /** b55 (Opus): one claim per read, by its commit or by the timeout: whichever comes first decides. */
+        private val claimed = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun claim(): Boolean = claimed.compareAndSet(false, true)
 
         /** The server's time of the oldest copy handed back in this read; null: none. */
         @Volatile
@@ -232,14 +237,15 @@ internal object OfflineReads {
      */
     suspend fun <T> read(good: (T) -> Boolean, block: suspend () -> T): KeptRead<T> {
         val batch = Batch()
-        val work = loose.async(now.asContextElement(batch)) { block().also { if (!batch.late && good(it)) batch.commit() } }
-        if (ended(work)) return KeptRead(work.await(), batch.asOf)
+        val work = loose.async(now.asContextElement(batch)) { block().also { if (good(it) && batch.claim()) batch.commit() } }
+        // Ended in time, or its commit claimed the read first (it ended just as the time ran out): its own answer.
+        if (ended(work) || !batch.claim()) return KeptRead(work.await(), batch.asOf)
         // b55 (Samsung, 8 Dec: "Reading ..." for over a minute on a slow server): past [LIMIT_MS] the screen is answered
         // as without a connection: the read once more, each call [LATE] at once (a kept copy where there is one), so it
         // shows its own no-connection words and reads again by itself (b42). The first read's answer is dropped, never kept.
         batch.late = true
         val rest = Batch().apply { late = true }
-        return withContext(Dispatchers.IO + now.asContextElement(rest)) { KeptRead(block(), rest.asOf) }
+        return withContext(Dispatchers.IO + now.asContextElement(rest)) { KeptRead(block(), rest.asOf, late = true) }
     }
 
     /**
@@ -284,7 +290,7 @@ internal object OfflineReads {
  * [fill]: [content] takes the whole screen (a screen with its own scrolling); else it follows inside the caller's column.
  */
 @Composable
-internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, why: OfflineCopies.Why = OfflineCopies.Why.NO_CONNECTION, content: @Composable () -> Unit) {
+internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, why: OfflineCopies.Why = OfflineCopies.Why.NO_CONNECTION, late: Boolean = false, content: @Composable () -> Unit) {
     // The same layout with or without a copy, so [content] keeps its state (and its readings) when a copy comes or goes.
     val hidden by produceState(asOf != null && OfflineReads.hidden(), asOf) {
         while (asOf != null) {
@@ -295,10 +301,12 @@ internal fun KeptCopy(asOf: Long?, onAgain: () -> Unit, fill: Boolean = false, w
     }
     val line = @Composable { modifier: Modifier ->
         when {
-            asOf == null -> Unit
-            hidden -> ActionMessage(StatusKind.NONE, OfflineCopies.HIDDEN, "Try again", onAgain, modifier)
+            // b55 (OC12): a read past its time ([KeptRead.late]) says so, also without a copy: the phone may have signal.
+            asOf == null && !late -> Unit
+            asOf != null && hidden -> ActionMessage(StatusKind.NONE, OfflineCopies.HIDDEN, "Try again", onAgain, modifier)
             else -> Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Status(StatusKind.NONE, OfflineCopies.line(asOfTime(asOf), LocalDateTime.now(), why), Modifier.weight(1f))
+                val words = if (asOf == null) OfflineCopies.LATE else OfflineCopies.line(asOfTime(asOf), LocalDateTime.now(), if (late) OfflineCopies.Why.LATE else why)
+                Status(StatusKind.NONE, words, Modifier.weight(1f))
                 SmallAction("Try again", onAgain)
             }
         }

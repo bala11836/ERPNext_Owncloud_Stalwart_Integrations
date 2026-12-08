@@ -38,11 +38,35 @@ class OfflineReadsTest {
         assertFalse(kept)
     }
 
+    /** Opus: the first read answers after "late" was returned, with a keepable answer: it is never kept. */
+    @Test
+    fun aLateAnswerIsNeverKept() = runBlocking {
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val kept = java.util.concurrent.atomic.AtomicBoolean(false)
+        val got = OfflineReads.read({ _: String -> true }) {
+            if (OfflineReads.current()?.late == true) "late"
+            else {
+                OfflineReads.current()!!.stage { kept.set(true) }
+                release.await(30, TimeUnit.SECONDS)
+                "keepable".also { finished.countDown() }
+            }
+        }
+        assertEquals("late", got.value)
+        assertTrue(got.late)
+        release.countDown()
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        // The commit would follow the first read's return at once: given time, it never comes.
+        Thread.sleep(500)
+        assertFalse(kept.get())
+    }
+
     @Test
     fun aReadInTimeIsItsOwnAnswerAndKept() = runBlocking {
         var kept = false
         val got = OfflineReads.read({ _: String -> true }) { OfflineReads.current()!!.stage { kept = true }; "now" }
         assertEquals("now", got.value)
+        assertFalse(got.late)
         assertTrue(kept)
     }
 

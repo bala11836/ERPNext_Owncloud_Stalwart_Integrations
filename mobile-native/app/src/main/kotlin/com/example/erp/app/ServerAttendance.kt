@@ -304,10 +304,12 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     // kept in the outbox (b35) and is sent when the signal returns.
     var asOf by remember { mutableStateOf<Long?>(null) }
     var reading by remember { mutableStateOf(false) }
+    var late by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         reading = true
         val kept = OfflineReads.read({ it.online && it.days != null }) { server.own() }
         asOf = kept.asOf
+        late = kept.late
         facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
         reading = false
     }
@@ -318,7 +320,7 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     Box {
         when (val shown = facts) {
             null -> Reading("your attendance")
-            else -> KeptCopy(asOf, { version++ }, fill = true) { AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings) }
+            else -> KeptCopy(asOf, { version++ }, fill = true, late = late) { AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings) }
         }
         senses.Camera()
     }
@@ -331,10 +333,12 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     var asOf by remember { mutableStateOf<Long?>(null) }
     var reading by remember { mutableStateOf(false) }
+    var late by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         reading = true
         val kept = OfflineReads.read({ it.online }) { server.team() }
         asOf = kept.asOf
+        late = kept.late
         facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
         reading = false
     }
@@ -370,7 +374,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         when (val shown = facts) {
             null -> Reading("your team")
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
-            else -> KeptCopy(asOf, { version++ }, fill = true) {
+            else -> KeptCopy(asOf, { version++ }, fill = true, late = late) {
                 TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                     val known = serverFaces
                     TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)

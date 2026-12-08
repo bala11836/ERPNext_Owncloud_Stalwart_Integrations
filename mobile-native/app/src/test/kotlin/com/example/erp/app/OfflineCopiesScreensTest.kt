@@ -476,6 +476,23 @@ class OfflineCopiesScreensTest {
         shown("Reading your attendance.")
         shown("Your check-in sites could not be loaded.")
         absent("Reading your attendance.")
+        // b55 follow-up (OC12): why, in words that fit a phone with signal.
+        shown(com.example.erp.core.OfflineCopies.LATE)
+        absent(AS_OF_LINE)
+    }
+
+    /** b55 follow-up (OC12): a late read with a kept copy: "No answer in time. Shown as of ...". */
+    @Test
+    fun myAttendanceLateWithAKeptCopySaysNoAnswerInTimeWithItsTime() {
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
+        waitFor("Pretend Site")
+        hang = true
+        OfflineReads.limitMs = 1_000
+        again()
+        shown("No answer in time. Shown as of")
+        absent(AS_OF_LINE)
+        waitFor("Pretend Site")
     }
 
     @Test
@@ -485,6 +502,16 @@ class OfflineCopiesScreensTest {
         show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
         shown("Your check-in sites could not be loaded.")
         absent("Reading your attendance.")
+    }
+
+    @Test
+    fun aRealNoConnectionStillSaysNoConnection() {
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
+        waitFor("Pretend Site")
+        offline()
+        shown(AS_OF_LINE)
+        absent(com.example.erp.core.OfflineCopies.LATE)
     }
 
     @Test
@@ -506,6 +533,7 @@ class OfflineCopiesScreensTest {
         shown("Reading your day.")
         shown("Offline")
         shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        shown(com.example.erp.core.OfflineCopies.LATE)
     }
 
     @Test

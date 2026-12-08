@@ -400,6 +400,7 @@ fun ServerCockpitScreen(
     // b34: the attendance cards from the copies kept on the phone (no connection): their time; the page says Offline.
     var asOf by remember { mutableStateOf<Long?>(null) }
     var figuresAsOf by remember { mutableStateOf<Long?>(null) }
+    var late by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         val kept = OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
             coroutineScope {
@@ -409,6 +410,7 @@ fun ServerCockpitScreen(
             }
         }
         asOf = kept.asOf
+        late = kept.late
         read = kept.value.let { (own, team) -> if (kept.asOf != null) own.copy(online = false) to team.copy(online = false) else own to team }
     }
     // The clock moves on while the page is open: the date turns at midnight, and what is due today becomes urgent, without a new reading.
@@ -447,7 +449,7 @@ fun ServerCockpitScreen(
     // connection, is read again by itself (the frame's Inbox and tasks with it).
     AutoRecover(!facts.online || facts.failed.isNotEmpty()) { read = null; quiet = figures == null; version++; onReload() }
     val again = { read = null; quiet = figures == null; version++; onReload() }
-    KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true) {
+    KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true, late = late) {
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
             figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }) } }, figuresQuiet = quiet,

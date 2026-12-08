@@ -660,7 +660,7 @@ class CockpitFrameTest {
     fun cockpitEndsWhenTheFramesReadingsNeverAnswer() {
         val held = CountDownLatch(1)
         gate = held
-        OfflineReads.limitMs = 1_000
+        OfflineReads.limitMs = 2_500
         try {
             show()
             waitFor("Your tasks could not be read just now.")

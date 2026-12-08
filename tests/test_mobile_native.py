@@ -273,6 +273,8 @@ class MobileNativeTests(unittest.TestCase):
         """b55 (Samsung, 8 Dec): a read never shows "Reading ..." for ever, and its line never says "server"."""
         kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
         self.assertIn('const val LIMIT_MS = 40_000L', kept)
+        self.assertIn('if (good(it) && batch.claim()) batch.commit()', kept)
+        self.assertIn('if (ended(work) || !batch.claim()) return KeptRead(work.await(), batch.asOf)', kept)
         self.assertIn('withContext(Dispatchers.Default) { withTimeoutOrNull(limitMs) { work.join(); true } }', kept)
         self.assertIn("val call = { if (batch?.late == true) OfflineReads.LATE else reader.call(method, args, id) }", kept)
         for path in KOTLIN.parent.rglob('*.kt'):

@@ -189,4 +189,51 @@ class AdminListsTest {
         assertEquals("This receiver is already in use. Read the list again.", AdminLists.testRefusal("receiver_confirmed"))
         assertNull(AdminLists.testRefusal("something_new"))
     }
+
+    @Test
+    fun al15TheBlock() {
+        assertEquals(mapOf("user" to "sup@example.com", "reason" to "Left the company today", "request_id" to "R-1"), AdminLists.args(phone(), PhoneStep.BLOCK, " Left the company today ", "R-1"))
+        assertNull("no person named", AdminLists.args(phone("user" to null), PhoneStep.BLOCK, "Left the company today", "R-1"))
+        assertNull("four visible characters", AdminLists.args(phone(), PhoneStep.BLOCK, "a b c d", "R-1"))
+        assertEquals(Presence.REASON_SHORT, AdminLists.reasonProblem(PhoneStep.BLOCK, "abcd"))
+        assertNull(AdminLists.reasonProblem(PhoneStep.BLOCK, "a".repeat(1000)))
+        assertEquals("At most 1,000 characters.", AdminLists.reasonProblem(PhoneStep.BLOCK, "a".repeat(1001)))
+        assertTrue(AdminLists.idKey(phone(), PhoneStep.BLOCK, "Left") != AdminLists.idKey(phone(), PhoneStep.REMOVE, "Left"))
+        // Block is never one of a phone's own steps: it has its own button.
+        for (state in listOf("Active", "Refused", "Revoked", "Pending")) assertFalse(PhoneStep.BLOCK in AdminLists.steps(phone("state" to state)))
+    }
+
+    @Test
+    fun al16TheBlocksAnswer() {
+        val all = mapOf("face_phones" to mapOf("outcome" to "done", "phones" to listOf("FFP-1")), "phone_key" to mapOf("outcome" to "done"), "sessions" to mapOf("outcome" to "done", "ended_here" to true))
+        val done = AdminLists.blockResult("done", all)
+        assertFalse(done.partly)
+        assertEquals("Blocked. Each step is listed below.", done.headline)
+        assertEquals(listOf("The face part is removed from their phones.", "Their phone key is stopped.", "They are signed out everywhere."), done.lines.map { it.words })
+        assertEquals("None of their phones had the face part.", AdminLists.blockResult("done", all + ("face_phones" to mapOf("outcome" to "nothing_to_do"))).lines[0].words)
+        val partly = AdminLists.blockResult("partly", all + ("phone_key" to mapOf("outcome" to "failed", "code" to "signin_service_error")) + ("sessions" to mapOf("outcome" to "failed", "code" to "signin_service_error", "ended_here" to true)))
+        assertTrue(partly.partly)
+        assertEquals("Partly done. See what failed below.", partly.headline)
+        assertEquals(listOf(true, false, false), partly.lines.map { it.ok })
+        assertEquals("They are signed out of the ERP, but the sign-in service did not answer. Tell the technical team.", partly.lines[2].words)
+        // A step that cannot be read is never "done", even when the top says done.
+        val missing = AdminLists.blockResult("done", all - "phone_key")
+        assertTrue(missing.partly)
+        assertEquals("The result of one step could not be read. Check it on a computer.", missing.lines[1].words)
+        assertTrue(AdminLists.blockResult("done", "not a map").lines.none { it.ok })
+        assertTrue(AdminLists.blockResult("done", all + ("sessions" to mapOf("outcome" to "maybe"))).partly)
+    }
+
+    @Test
+    fun al17BlockRefusals() {
+        assertEquals("They are the last admin with the app. Add another admin first.", AdminLists.refusal(PhoneStep.BLOCK, "last_admin"))
+        assertEquals("You cannot block yourself. Another admin must do it.", AdminLists.refusal(PhoneStep.BLOCK, "own_request"))
+        assertEquals(Presence.REASON_SHORT, AdminLists.refusal(PhoneStep.BLOCK, "reason_needed"))
+        assertEquals("The sign-in service could not be checked, so nothing was changed. Try again later.", AdminLists.refusal(PhoneStep.BLOCK, "signin_service_error"))
+        for (code in listOf("not_allowed", "not_found", "phone_only", "no_check_in", "away_today", "key_suspended")) assertNotNull(code, AdminLists.refusal(PhoneStep.BLOCK, code))
+        assertEquals(Requests.sentence("in_progress"), AdminLists.refusal(PhoneStep.BLOCK, "in_progress"))
+        assertEquals(Requests.sentence("request_id_mismatch"), AdminLists.refusal(PhoneStep.BLOCK, "request_id_mismatch"))
+        assertNull(AdminLists.refusal(PhoneStep.BLOCK, "something_new"))
+        assertTrue(AdminLists.stale(PhoneStep.BLOCK, "not_found"))
+    }
 }

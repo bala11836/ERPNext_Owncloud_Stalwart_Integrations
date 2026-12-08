@@ -167,7 +167,7 @@ object Outbox {
         Route("C32", Presence.DECIDE, null, SendClass.NEVER, false, "a decision (suspend, clear, lift)"),
         Route("C33", Sessions.END, null, SendClass.NEVER, false, "ends other sign-ins now"),
         Route("C34", Sessions.TABLET_ALLOW, null, SendClass.NEVER, false, "an admin's decision"),
-        Route("C35", PHONE + "person_block", null, SendClass.NEVER, false, "an admin's decision"),
+        Route("C35", AdminLists.BLOCK, null, SendClass.NEVER, false, "an admin's decision"),
         Route("C36", NumberCheck.START, null, SendClass.NEVER, false, "the text message is sent now, from the messaging app"),
         Route("C37", NumberCheck.IN_PERSON, null, SendClass.NEVER, false, "a manager's decision"),
         Route("C38", Signup.REQUEST, null, SendClass.NEVER, false, "sign-up needs a connection (MD, 30 Nov)"),

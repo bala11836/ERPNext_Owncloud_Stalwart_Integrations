@@ -306,6 +306,61 @@ class AdminListsScreensTest {
         assertEquals(0, compose.onAllNodes(hasText("Supervisor One") and hasClickAction()).fetchSemanticsNodes().size)
     }
 
+    private val blockDone = Reply.Answer(
+        200,
+        fields = mapOf("code" to "done", "user" to "sup@example.com", "steps" to """{"face_phones": {"outcome": "done", "phones": ["FFP-1"]}, "phone_key": {"outcome": "done"}, "sessions": {"outcome": "done", "ended_here": true}}"""),
+    )
+
+    @Test
+    fun blockThisPersonNow_isSignedAndSentOnce_andEachStepIsSaid() {
+        answers += blockDone
+        showPhones()
+        tap("Supervisor One")
+        tap("Block this person now")
+        shown(AdminLists.BLOCK_WARNING)
+        checkLayout("block")
+        reason("Left the company today")
+        tap("Block Supervisor One now with your fingerprint")
+        shown("Blocked. Each step is listed below.")
+        shown("Their phone key is stopped.")
+        shown("They are signed out everywhere.")
+        val one = sent.single()
+        assertEquals(AdminLists.BLOCK, one.method)
+        assertEquals(mapOf("user" to "sup@example.com", "reason" to "Left the company today", "request_id" to one.id), one.args)
+        assertEquals("Block this person now: Supervisor One. Reason: Left the company today", signed.single())
+        absent("@example.com")
+    }
+
+    @Test
+    fun aPartlyDoneBlockSaysWhatFailed() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "partly", "user" to "sup@example.com", "steps" to """{"face_phones": {"outcome": "nothing_to_do", "phones": []}, "phone_key": {"outcome": "failed", "code": "signin_service_error"}, "sessions": {"outcome": "done", "ended_here": true}}"""))
+        showPhones()
+        tap("Supervisor One")
+        tap("Block this person now")
+        reason("Left the company today")
+        tap("Block Supervisor One now with your fingerprint")
+        shown("Partly done. See what failed below.")
+        shown("None of their phones had the face part.")
+        shown("Their phone key could not be stopped")
+    }
+
+    @Test
+    fun theLastAdminIsNotBlocked_andAShortReasonIsNotSent() {
+        answers += Reply.Answer(417, fields = mapOf("code" to "last_admin"))
+        showPhones()
+        tap("Supervisor One")
+        tap("Block this person now")
+        reason("abcd")
+        shown(com.example.erp.core.Presence.REASON_SHORT)
+        tap("Block Supervisor One now with your fingerprint")
+        assertEquals(0, sent.size)
+        reason(" more")
+        tap("Block Supervisor One now with your fingerprint")
+        shown("They are the last admin with the app. Add another admin first.")
+        tap("Do not block")
+        shown("Remove the face part with your fingerprint")
+    }
+
     @Test
     fun theTestMessageOpensTheMessagingApp_thenReadAgain() {
         showReceivers()

@@ -1530,10 +1530,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('server.openSms(message.to, message.text)', receivers)
         for source in (phones, receivers, rules):
             self.assertNotIn('OutboxStore', source)
-        for source in (phones, receivers):
-            self.assertNotIn('person_block', source)
-        self.assertNotIn('const val BLOCK', rules)
+        # MD-3 (8 Dec 2026): Block this person now, at its real path, never waiting in the outbox.
+        self.assertIn('const val BLOCK = "erpnext_drive_integrations.custom_hr.api.person_block"', rules)
+        self.assertNotIn('person_block', receivers)
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        self.assertIn('Route("C35", AdminLists.BLOCK, null, SendClass.NEVER, false,', outbox)
         for step in ('face_phone_revoke', 'face_phone_lift'):
             self.assertRegex(outbox, r'Route\("C\d+", FACE \+ "' + step + r'", null, SendClass\.NEVER, false,')
         self.assertIn('AdminListIds.clear()', (app / 'ServerAttendance.kt').read_text(encoding='utf-8'))

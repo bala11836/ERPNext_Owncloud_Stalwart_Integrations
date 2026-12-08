@@ -7,7 +7,8 @@ import java.time.LocalDateTime
  * check"; plan native-app-unplanned-pieces-2026-12-08, 4a and 5). Phones: every phone with the face part
  * (`admin_face_phones`), with "Remove the face part" (`face_phone_revoke`, reason 3 to 300) and "Lift the removal"
  * (`face_phone_lift`, reason 10 to 300, on the key phone after the day's check-in), each signed with the fingerprint
- * and sent once under one request ID. "Block this person now" (`person_block`) waits for the MD (MD-3). Receivers: the
+ * and sent once under one request ID; "Block this person now" (`custom_hr.api.person_block`, MD-3 = yes, 8 Dec 2026):
+ * all their face phones removed, their phone key stopped and all their sign-ins ended, one step each. Receivers: the
  * number-check receiver phones (`admin_number_check_receivers`), read only, with "Send the test message" for one that
  * waits for it (`number_check_receiver_test`: the messaging app opens with the text ready; no SMS permission). Only the
  * number's last four digits are ever shown. The server decides again on every call; these rules only read its answers.
@@ -37,6 +38,12 @@ import java.time.LocalDateTime
  * | AL13 | list refusals       | not_available, phone_only, not_allowed, signed out, no       | anything else: the server could not answer             |
  * |      |                     | connection: each its sentence                                |                                                       |
  * | AL14 | receiver refusals   | not_allowed, not_found, receiver_confirmed: their sentences  | an unknown code: null                                  |
+ * | AL15 | the block           | user, reason (5 visible to 1,000, as Presence counts it),    | no user, a reason problem, a phone without its        |
+ * |      |                     | request_id; offered for a phone with its `user`              | person: not offered / not sent                        |
+ * | AL16 | the block's answer  | done / partly; each step's outcome in words (done,           | an unknown outcome or a step missing: "could not be   |
+ * |      |                     | nothing_to_do, failed with its code); partly says so first   | read" for that step, and never "done"                  |
+ * | AL17 | block refusals      | each code of API.md its sentence (last_admin, own_request,   | an unknown code: the request-ID sentences, else null  |
+ * |      |                     | reason_needed, not_found, signin_service_error, key phone)   |                                                       |
  */
 
 enum class FacePhoneState(val word: String, val tone: Tone) {
@@ -78,6 +85,17 @@ data class FacePhoneRow(
 enum class PhoneStep(val button: String, val min: Int, val done: String) {
     REMOVE("Remove the face part", 3, "Removed. The phone deletes the workers' faces at its next contact."),
     LIFT("Lift the removal", 10, "Lifted. The person can register this phone again."),
+
+    /** AL15: the whole person at once (`person_block`); its answer is said step by step ([AdminLists.blockResult]). */
+    BLOCK("Block this person now", Presence.REASON_MIN, "Blocked. Each step is listed below."),
+}
+
+/** One step of `person_block`'s answer, in words; [ok] false: it failed or could not be read. */
+data class BlockLine(val ok: Boolean, val words: String)
+
+/** `person_block`'s answer: [partly] some step failed (or could not be read); [lines] the three steps in words. */
+data class BlockResult(val partly: Boolean, val lines: List<BlockLine>) {
+    val headline: String get() = if (partly) "Partly done. See what failed below." else "Blocked. Each step is listed below."
 }
 
 enum class ReceiverState { TESTING, CONFIRMED, UNKNOWN }
@@ -108,7 +126,9 @@ object AdminLists {
     const val LIFT = "erpnext_drive_integrations.custom_hr.face_api.face_phone_lift"
     const val RECEIVERS = "erpnext_drive_integrations.phone_app.api.admin_number_check_receivers"
     const val RECEIVER_TEST = "erpnext_drive_integrations.phone_app.api.number_check_receiver_test"
+    const val BLOCK = "erpnext_drive_integrations.custom_hr.api.person_block"
     const val REASON_MAX = 300
+    const val BLOCK_WARNING = "This removes the face part from all their phones, stops their phone key and signs them out everywhere, at once. They cannot use the app until HR or the admin lifts it."
 
     const val NOBODY_CAN_VERIFY = "Nobody can verify a number until one receiver is in use."
     const val REMOVE_WARNING = "It deletes the workers' faces on that phone at its next contact. The person and the phone cannot register again until you lift it."
@@ -178,6 +198,7 @@ object AdminLists {
 
     /** AL4: why the reason cannot go, or null. Counted as the server counts it: trimmed, one per character (an emoji is one). */
     fun reasonProblem(step: PhoneStep, reason: String): String? {
+        if (step == PhoneStep.BLOCK) return Presence.reasonProblem(reason)
         val n = reason.trim().let { it.codePointCount(0, it.length) }
         return when {
             n < step.min -> "Give a reason of at least ${if (step.min == 3) "three" else "ten"} characters."
@@ -187,20 +208,23 @@ object AdminLists {
     }
 
     /** What the reason field keeps of what was typed: one character over the most, so the problem is said; never half an emoji. */
+    fun limit(step: PhoneStep, typed: String): String = if (step == PhoneStep.BLOCK) Presence.limit(typed) else limit(typed)
+
     fun limit(typed: String): String =
         if (typed.codePointCount(0, typed.length) <= REASON_MAX + 1) typed else typed.substring(0, typed.offsetByCodePoints(0, REASON_MAX + 1))
 
     /** AL5: the fields of one step, or null when it may not be sent. */
     fun args(phone: FacePhoneRow, step: PhoneStep, reason: String, requestId: String): Map<String, String?>? {
+        if (step == PhoneStep.BLOCK) return blockArgs(phone, reason, requestId)
         if (step !in steps(phone) || reasonProblem(step, reason) != null) return null
         return mapOf("name" to phone.name, "reason" to reason.trim(), "request_id" to requestId)
     }
 
     /** One request ID per phone, step and reason: a retry is the same request. */
-    fun idKey(phone: FacePhoneRow, step: PhoneStep, reason: String): String = listOf(phone.name, step.name, reason.trim()).joinToString("\n")
+    fun idKey(phone: FacePhoneRow, step: PhoneStep, reason: String): String = if (step == PhoneStep.BLOCK) blockKey(phone, reason) else listOf(phone.name, step.name, reason.trim()).joinToString("\n")
 
     /** AL6: the plain sentence for a refused step. */
-    fun refusal(step: PhoneStep, code: String?): String? = when (code) {
+    fun refusal(step: PhoneStep, code: String?): String? = if (step == PhoneStep.BLOCK) blockRefusal(code) else when (code) {
         "not_allowed" -> "Only HR or the admin can do this."
         "lift_reason" -> reasonProblem(PhoneStep.LIFT, "")
         "refused" -> if (step == PhoneStep.LIFT) "This phone's face part is not removed now. Read the list again." else "The reason was not taken. Write 3 to 300 characters."
@@ -316,5 +340,52 @@ object AdminLists {
         "receiver_confirmed" -> "This receiver is already in use. Read the list again."
         "not_available" -> "Number checks are not switched on."
         else -> null
+    }
+
+    /** AL15: the fields of a block, or null when it may not be sent. The reason is counted as for an away-day decision. */
+    fun blockArgs(phone: FacePhoneRow, reason: String, requestId: String): Map<String, String?>? {
+        val user = phone.user ?: return null
+        if (Presence.reasonProblem(reason) != null) return null
+        return mapOf("user" to user, "reason" to reason.trim(), "request_id" to requestId)
+    }
+
+    /** One request ID per person and reason: a retry is the same request. */
+    fun blockKey(phone: FacePhoneRow, reason: String): String = listOf("block", phone.user.orEmpty(), reason.trim()).joinToString("\n")
+
+    private fun stepLine(name: String, step: Map<String, Any?>?): BlockLine {
+        val outcome = step?.get("outcome") as? String
+        return when (name to outcome) {
+            "face_phones" to "done" -> BlockLine(true, "The face part is removed from their phones.")
+            "face_phones" to "nothing_to_do" -> BlockLine(true, "None of their phones had the face part.")
+            "face_phones" to "failed" -> BlockLine(false, "Some of their phones could not be changed. Remove them one by one in this list.")
+            "phone_key" to "done" -> BlockLine(true, "Their phone key is stopped.")
+            "phone_key" to "nothing_to_do" -> BlockLine(true, "Their phone key was already stopped.")
+            "phone_key" to "failed" -> BlockLine(false, "Their phone key could not be stopped: the sign-in service did not answer. Tell the technical team.")
+            "sessions" to "done" -> BlockLine(true, "They are signed out everywhere.")
+            "sessions" to "nothing_to_do" -> BlockLine(true, "They were not signed in anywhere.")
+            "sessions" to "failed" -> BlockLine(false, if (step?.get("ended_here") == true) "They are signed out of the ERP, but the sign-in service did not answer. Tell the technical team." else "They could not be signed out. Tell the technical team.")
+            else -> BlockLine(false, "The result of one step could not be read. Check it on a computer.")
+        }
+    }
+
+    /** AL16: `person_block`'s answer ([steps] nested); a step that cannot be read counts as failed, never as done. */
+    fun blockResult(code: String?, steps: Any?): BlockResult {
+        val map = (steps as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }
+        val lines = listOf("face_phones", "phone_key", "sessions").map { name ->
+            stepLine(name, (map?.get(name) as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value })
+        }
+        return BlockResult(code != "done" || lines.any { !it.ok }, lines)
+    }
+
+    /** AL17: the plain sentence for a refused block. */
+    fun blockRefusal(code: String?): String? = when (code) {
+        "not_allowed" -> "Only the admin can do this."
+        "own_request" -> "You cannot block yourself. Another admin must do it."
+        "reason_needed" -> Presence.REASON_SHORT
+        "not_found" -> "This person was not found. Read the list again."
+        "last_admin" -> "They are the last admin with the app. Add another admin first."
+        "signin_service_error" -> "The sign-in service could not be checked, so nothing was changed. Try again later."
+        "phone_only", "apple_pay_limit", "no_check_in", "away_today", "key_suspended", "in_progress" -> refusal(PhoneStep.LIFT, code)
+        else -> Requests.sentence(code)
     }
 }

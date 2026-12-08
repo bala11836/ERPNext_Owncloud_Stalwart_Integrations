@@ -486,7 +486,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`admin_number_check_receivers`), read only: on or off, in use or waiting for the test message, battery, last
   check-in, only the number's last four digits; "Send the test message" opens the messaging app with the text ready
   (`number_check_receiver_test`, no SMS permission). Without signal a list read before stays on screen "As of 10:42,
-  no connection". "Block this person now" waits for the MD.
+  no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
+  characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
+  failed below." when one failed.
 
 - **Inbox** (`core` `Inbox`, `app` `InboxScreen.kt`): what waits for the person's decision, what they decided, and
   where what they sent is now (three views). Waiting: what was rejected back to me first, then what is due today,
@@ -850,7 +852,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (858), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1094, one of them skipped) and a
+runs the rules module's unit tests (861), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1097, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AdminLists
+import com.example.erp.core.BlockResult
+import com.example.erp.core.Presence
 import com.example.erp.core.FacePhoneRow
 import com.example.erp.core.Format
 import com.example.erp.core.Outcome
@@ -81,7 +83,12 @@ class ServerAdminLists(private val reader: Transport, writer: Transport, tracer:
     fun send(id: String, step: PhoneStep, args: Map<String, String?>): Pair<SaveResult, String?> {
         AdminListIds.sending = true
         try {
-            return saver.save(id, step.button, if (step == PhoneStep.REMOVE) AdminLists.REMOVE else AdminLists.LIFT, args) to codes.take(id)
+            val method = when (step) {
+                PhoneStep.REMOVE -> AdminLists.REMOVE
+                PhoneStep.LIFT -> AdminLists.LIFT
+                PhoneStep.BLOCK -> AdminLists.BLOCK
+            }
+            return saver.save(id, step.button, method, args) to codes.take(id)
         } finally {
             AdminListIds.sending = false
         }
@@ -217,6 +224,10 @@ private fun PhonePage(
     var onWay by remember(phone.name) { mutableStateOf(false) }
     fun busy() = asking || onWay || AdminListIds.sending
     var kept by remember(phone.name) { mutableStateOf<KeptStep?>(null) }
+    // "Block this person now" was chosen: its reason field and button instead of Remove or Lift.
+    var blocking by remember(phone.name) { mutableStateOf(false) }
+    // The block's answer, step by step (`person_block`'s `steps`).
+    var blocked by remember(phone.name) { mutableStateOf<BlockResult?>(null) }
     var sent by remember(phone.name) { mutableStateOf(false) }
     val shown = remember(phone.name) { AtomicBoolean(true) }
     DisposableEffect(phone.name) { onDispose { shown.set(false) } }
@@ -246,7 +257,13 @@ private fun PhonePage(
                             AdminListIds.forget(what.key)
                             kept = null
                             done = true
-                            answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.step.done)
+                            if (what.step == PhoneStep.BLOCK) {
+                                val read = AdminLists.blockResult(result.fields["code"], ServerAttendance.nested(result.fields["steps"]))
+                                blocked = read
+                                answer = (if (read.partly) StatusKind.WARN else StatusKind.OK) to (if (Requests.repeated(result.fields)) SAVED_BEFORE else read.headline)
+                            } else {
+                                answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.step.done)
+                            }
                         }
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
                             kept = what
@@ -284,6 +301,7 @@ private fun PhonePage(
         val steps = AdminLists.steps(phone)
         val again = kept
         answer?.let { (kind, words) -> Notice(kind, words) }
+        blocked?.lines?.forEach { Status(if (it.ok) StatusKind.OK else StatusKind.BAD, it.words) }
         when {
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
@@ -292,20 +310,39 @@ private fun PhonePage(
                 Text("Reason: ${again.args["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
                 MainButton("Try again", { send(again) })
             }
-            steps.isEmpty() -> Text("Nothing to do here on the phone.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-            else -> {
-                val step = steps.single()
-                if (step == PhoneStep.REMOVE) Notice(StatusKind.WARN, AdminLists.REMOVE_WARNING)
-                ReasonField(reason, { reason = AdminLists.limit(it) }, if (step == PhoneStep.REMOVE) "Reason (3 to 300 characters)" else "Reason (10 to 300 characters)")
+            blocking -> {
+                val step = PhoneStep.BLOCK
+                Notice(StatusKind.WARN, AdminLists.BLOCK_WARNING)
+                ReasonField(reason, { reason = AdminLists.limit(step, it) }, "Reason (5 to 1,000 characters)")
                 AdminLists.reasonProblem(step, reason)?.let { if (reason.isNotEmpty()) Status(StatusKind.WARN, it) }
-                OutlineButton("${step.button} with your fingerprint", {
+                OutlineButton("Block ${phone.person} now with your fingerprint", {
                     val args = AdminLists.args(phone, step, reason, "")
                     if (args == null) {
-                        if (reason.isEmpty()) answer = StatusKind.WARN to (AdminLists.reasonProblem(step, reason) ?: "Nothing to do here on the phone.")
+                        if (reason.isEmpty()) answer = StatusKind.WARN to (AdminLists.reasonProblem(step, reason) ?: Presence.REASON_SHORT)
                     } else {
                         send(KeptStep(step, AdminLists.idKey(phone, step, reason), args))
                     }
-                }, danger = step == PhoneStep.REMOVE)
+                }, danger = true)
+                OutlineButton("Do not block", { blocking = false; reason = ""; answer = null })
+            }
+            else -> {
+                val step = steps.singleOrNull()
+                if (step == null) Text("Nothing to do here on the phone.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+                else {
+                    if (step == PhoneStep.REMOVE) Notice(StatusKind.WARN, AdminLists.REMOVE_WARNING)
+                    ReasonField(reason, { reason = AdminLists.limit(step, it) }, if (step == PhoneStep.REMOVE) "Reason (3 to 300 characters)" else "Reason (10 to 300 characters)")
+                    AdminLists.reasonProblem(step, reason)?.let { if (reason.isNotEmpty()) Status(StatusKind.WARN, it) }
+                    OutlineButton("${step.button} with your fingerprint", {
+                        val args = AdminLists.args(phone, step, reason, "")
+                        if (args == null) {
+                            if (reason.isEmpty()) answer = StatusKind.WARN to (AdminLists.reasonProblem(step, reason) ?: "Nothing to do here on the phone.")
+                        } else {
+                            send(KeptStep(step, AdminLists.idKey(phone, step, reason), args))
+                        }
+                    }, danger = step == PhoneStep.REMOVE)
+                }
+                // MD-3 (8 Dec 2026): the whole person at once; only for a phone whose person the server named.
+                if (phone.user != null) OutlineButton("Block this person now", { blocking = true; reason = ""; answer = null }, danger = true)
             }
         }
     }

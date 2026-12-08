@@ -1,0 +1,286 @@
+package com.example.erp.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+
+/** One test per row of the path table in Recovery.kt (R, L and A rows). Times are on the steady clock, in ms. */
+class RecoveryTest {
+    private val open = true
+
+    /** The passes [rule] gives at each of [times]. */
+    private fun passes(rule: Recovery, vararg times: Long): List<Long> = times.filter { rule.pass(it, open) }
+
+    /** A pass now, so the next ones are timed from here. */
+    private fun started(): Recovery = Recovery().apply { known(true); arrived(0); assertTrue(pass(0, open)) }
+
+    @Test
+    fun r1_aReturnedNetworkIsOnePassTwoSecondsLaterAndAFlappingOneIsOne() {
+        val rule = Recovery().apply { known(false) }
+        rule.network(true, 10_000)
+        assertEquals(listOf(12_000L), passes(rule, 11_000, 12_000, 13_000))
+        // Back, lost, back again within the 2 s: one pass, 2 s after the last return.
+        rule.network(false, 20_000)
+        rule.network(true, 20_500)
+        rule.network(false, 21_000)
+        rule.network(true, 21_500)
+        assertEquals(listOf(23_500L), passes(rule, 22_500, 23_000, 23_500, 24_000, 30_000))
+    }
+
+    @Test
+    fun r2_startUnlockOrReturnIsAPassNow() {
+        val rule = Recovery()
+        assertFalse("nothing due, nothing goes", rule.pass(0, open))
+        rule.arrived(5_000)
+        assertTrue(rule.pass(5_000, open))
+        assertFalse("one pass, not two", rule.pass(5_000, open))
+    }
+
+    @Test
+    fun r3_aLockedAppPassesNothingAndTheUnlockFires() {
+        val rule = Recovery().apply { known(false) }
+        rule.network(true, 0)
+        assertFalse(rule.pass(2_000, open = false))
+        assertFalse(rule.pass(60_000, open = false))
+        // Unlocked: what was due goes now.
+        assertTrue(rule.pass(60_001, open))
+    }
+
+    @Test
+    fun r4_neverMoreThanOnePassEveryTwoSeconds() {
+        val rule = started()
+        rule.arrived(500)
+        assertFalse(rule.pass(500, open))
+        assertFalse(rule.pass(1_999, open))
+        assertTrue("held, then sent once the gap is over", rule.pass(2_000, open))
+        // A screen failing at once after each pass: never a tight loop.
+        rule.failing(true, 2_100)
+        assertFalse(rule.pass(2_100, open))
+        assertFalse(rule.pass(6_999, open))
+    }
+
+    @Test
+    fun r5_aScreenStillFailingWaitsFiveFifteenSixtyThenFiveMinutes() {
+        val rule = started()
+        var now = 0L
+        val waits = mutableListOf<Long>()
+        repeat(6) {
+            rule.failing(true, now)
+            val failedAt = now
+            while (!rule.pass(now, open)) now += 100
+            waits += now - failedAt
+        }
+        assertEquals(listOf(5_000L, 15_000L, 60_000L, 300_000L, 300_000L, 300_000L), waits)
+        // Failing all along (not told again) is one failure: no second wait is added.
+        rule.failing(true, now)
+        rule.failing(true, now + 1)
+        assertFalse(rule.pass(now + 299_999, open))
+        assertTrue(rule.pass(now + 300_000, open))
+    }
+
+    @Test
+    fun r6_aMinuteWithoutFailuresStartsTheWaitsAgain() {
+        val rule = started()
+        rule.failing(true, 0)
+        assertTrue(rule.pass(5_000, open))
+        rule.failing(true, 5_100)
+        assertTrue(rule.pass(20_100, open))
+        // Fixed for a short while (a reading on its way): the waits go on.
+        rule.failing(false, 20_200)
+        rule.failing(true, 21_000)
+        assertFalse(rule.pass(80_999, open))
+        assertTrue("60 s, the third wait", rule.pass(81_000, open))
+        // Fixed for a minute: 5 s again.
+        rule.failing(false, 82_000)
+        rule.failing(true, 142_000)
+        assertTrue(rule.pass(147_000, open))
+    }
+
+    @Test
+    fun r7_timedPassesWaitForTheNetworkButArrivingStillFires() {
+        val rule = started()
+        rule.network(false, 100)
+        rule.failing(true, 1_000)
+        assertFalse("no network: the retry waits", rule.pass(10_000, open))
+        assertFalse(rule.pass(400_000, open))
+        rule.arrived(400_100)
+        assertTrue("an arrival is the person's: it fires", rule.pass(400_100, open))
+        rule.failing(true, 400_200)
+        rule.network(true, 401_000)
+        assertTrue("the return fires 2 s later", rule.pass(403_000, open))
+    }
+
+    @Test
+    fun r8_theStateAtTheStartOrToldAgainIsNoPass() {
+        val rule = Recovery()
+        rule.known(true)
+        rule.network(true, 0)
+        rule.network(true, 5_000)
+        assertFalse(rule.pass(10_000, open))
+        // Unknown at the start, then validated: no pass either way when it was known validated already.
+        val fresh = Recovery().apply { known(true) }
+        fresh.network(true, 0)
+        assertFalse(fresh.pass(3_000, open))
+    }
+
+    @Test
+    fun r9_slowOnceTheFastTriesAreUsedUp() {
+        val rule = started()
+        var now = 0L
+        val slow = mutableListOf<Boolean>()
+        repeat(4) {
+            rule.failing(true, now)
+            slow += rule.slow
+            while (!rule.pass(now, open)) now += 1_000
+        }
+        assertEquals(listOf(false, false, false, true), slow)
+    }
+
+    @Test
+    fun r12_slowAlsoAfterAMinuteOfFailingWhateverTheStep() {
+        val rule = started()
+        // A network the phone never marks validated: the timed passes wait, so the step never moves on.
+        rule.network(false, 100)
+        rule.failing(true, 1_000)
+        assertFalse(rule.slow)
+        rule.failing(true, 60_999)
+        assertFalse(rule.slow)
+        rule.failing(true, 61_000)
+        assertTrue("a minute of failing: the quiet Try again", rule.slow)
+        rule.arrived(62_000)
+        assertFalse("an arrival starts again", rule.slow)
+    }
+
+    @Test
+    fun r13_onlyTheConnectionOrAServerFailureIsReadAgain() {
+        assertTrue(Recovery.retries(Reply.NoConnection("timeout")))
+        assertTrue(Recovery.retries(Reply.Answer(500)))
+        assertTrue(Recovery.retries(Reply.Answer(502, message = "Bad gateway")))
+        assertFalse("a refusal with its code", Recovery.retries(Reply.Answer(417, fields = mapOf("code" to "face_part_not_granted"))))
+        assertFalse(Recovery.retries(Reply.Answer(403, fields = mapOf("code" to "not_allowed"))))
+        assertFalse(Recovery.retries(Reply.Answer(403)))
+        assertFalse(Recovery.retries(Reply.Answer(404)))
+        assertFalse(Recovery.retries(Reply.Answer(401)))
+        assertFalse(Recovery.retries(Reply.Answer(503, fields = mapOf("code" to "not_available"))))
+        assertFalse("a good answer", Recovery.retries(Reply.Answer(200, fields = mapOf("ok" to "false"))))
+    }
+
+    @Test
+    fun r10_aReturnOrAnArrivalStartsTheWaitsAgain() {
+        for (fresh in listOf<(Recovery, Long) -> Unit>({ rule, at -> rule.network(false, at); rule.network(true, at + 1) }, { rule, at -> rule.arrived(at) })) {
+            val rule = started()
+            var now = 0L
+            repeat(4) {
+                rule.failing(true, now)
+                while (!rule.pass(now, open)) now += 1_000
+            }
+            assertTrue(rule.slow)
+            fresh(rule, now + 10_000)
+            assertFalse(rule.slow)
+            while (!rule.pass(now, open)) now += 1_000
+            rule.failing(true, now)
+            assertFalse("5 s again", rule.pass(now + 4_999, open))
+            assertTrue(rule.pass(now + 5_000, open))
+        }
+    }
+
+    @Test
+    fun r11_onlyNoConnectionAndServerFailuresAreReadAgainByThemselves() {
+        assertEquals(setOf(Why.NO_CONNECTION, Why.SERVER_FAILED), Why.entries.filter(Recovery::auto).toSet())
+    }
+
+    private val now = LocalDateTime.of(2026, 12, 6, 9, 0)
+    private fun fix(accuracy: Double) = PlaceRead.Fix(17.0, 78.0, accuracy, now)
+
+    @Test
+    fun l1_aPlaceBeingReadAsksNothingMore() {
+        assertEquals(PlaceNext.WAIT, Recovery.placeNext(null, null, 0))
+        assertNull(Recovery.placeWaiting(PlaceNext.WAIT, null))
+        assertEquals("Finding your location…", Recovery.FINDING)
+    }
+
+    @Test
+    fun l2_aGoodFixIsDone() {
+        for (kind in listOf(PlaceKind.INSIDE, PlaceKind.NO_FENCE)) assertEquals(PlaceNext.DONE, Recovery.placeNext(fix(5.0), kind, 1_000))
+    }
+
+    @Test
+    fun l3_aMadeUpFixIsDone() {
+        assertEquals(PlaceNext.DONE, Recovery.placeNext(fix(5.0).copy(mock = true), PlaceKind.MADE_UP, 1_000))
+    }
+
+    @Test
+    fun l4_inexactOrOutsideWithinTheWindowIsAskedSoon() {
+        for (kind in listOf(PlaceKind.INEXACT, PlaceKind.OUTSIDE)) assertEquals(PlaceNext.SOON, Recovery.placeNext(fix(80.0), kind, 19_999))
+        assertEquals("Still finding your location…", Recovery.placeWaiting(PlaceNext.SOON, fix(80.0)))
+    }
+
+    @Test
+    fun l5_inexactOrOutsideAfterTheWindowWaitsForAPass() {
+        for (kind in listOf(PlaceKind.INEXACT, PlaceKind.OUTSIDE)) assertEquals(PlaceNext.ON_PASS, Recovery.placeNext(fix(80.0), kind, 20_000))
+        assertEquals(Recovery.STILL_FINDING, Recovery.placeWaiting(PlaceNext.ON_PASS, fix(80.0)))
+    }
+
+    @Test
+    fun l6_locationSwitchedOffIsCheckedAgainSoon() {
+        val off = PlaceRead.Missing(NoPlace.LOCATION_OFF)
+        assertEquals(PlaceNext.SOON, Recovery.placeNext(off, PlaceKind.MISSING, 600_000))
+        assertEquals("It is read by itself once location is switched on.", Recovery.placeWaiting(PlaceNext.SOON, off))
+    }
+
+    @Test
+    fun l7_noFixInTheWindowWaitsForAPass() {
+        val none = PlaceRead.Missing(NoPlace.NO_FIX)
+        assertEquals(PlaceNext.ON_PASS, Recovery.placeNext(none, PlaceKind.MISSING, 20_000))
+        assertEquals("The app keeps looking by itself.", Recovery.placeWaiting(PlaceNext.ON_PASS, none))
+    }
+
+    @Test
+    fun l8_notAllowedOrChosenWithoutIsThePersons() {
+        for (why in listOf(NoPlace.PERMISSION_REFUSED, NoPlace.CHOSEN)) {
+            assertEquals(PlaceNext.DONE, Recovery.placeNext(PlaceRead.Missing(why), PlaceKind.MISSING, 0))
+            assertNull(Recovery.placeWaiting(PlaceNext.DONE, PlaceRead.Missing(why)))
+        }
+    }
+
+    @Test
+    fun l9_aNewerFixReplacesTheShownOneUnlessItIsNotExactEnoughAndTheShownOneIs() {
+        val inexact = { fix: PlaceRead.Fix -> fix.accuracyM > 50.0 }
+        // Walking up to the site: outside at 6 m, then inside at 10 m is the newer place, so inside.
+        val outside = fix(6.0)
+        val inside = fix(10.0)
+        assertSame(inside, Recovery.better(outside, inside, inexact))
+        val rough = fix(80.0)
+        val fine = fix(8.0)
+        assertSame(fine, Recovery.better(rough, fine, inexact))
+        assertSame("a rough fix never replaces an exact one", fine, Recovery.better(fine, rough, inexact))
+        val rougher = fix(120.0)
+        assertSame("both rough: the newer", rougher, Recovery.better(rough, rougher, inexact))
+        assertSame(rough, Recovery.better(rough, PlaceRead.Missing(NoPlace.NO_FIX), inexact))
+        val off = PlaceRead.Missing(NoPlace.LOCATION_OFF)
+        assertSame(rough, Recovery.better(off, rough, inexact))
+        assertSame(off, Recovery.better(null, off, inexact))
+    }
+
+    @Test
+    fun a1_doneMeansItArrived() {
+        assertEquals(LostNext.ARRIVED, Recovery.lost(RequestStatus(true, RequestProgress.DONE, 90)))
+        assertEquals("It arrived and is saved once. See My days.", Recovery.arrived("My days"))
+    }
+
+    @Test
+    fun a2_stillRunningOrUnreadableIsAskedAgain() {
+        assertEquals(LostNext.ASK_AGAIN, Recovery.lost(RequestStatus(true, RequestProgress.IN_PROGRESS, 90)))
+        assertEquals(LostNext.ASK_AGAIN, Recovery.lost(null))
+    }
+
+    @Test
+    fun a3_notReceivedIsLeftToThePerson() {
+        assertEquals(LostNext.PERSON, Recovery.lost(RequestStatus(false, RequestProgress.NOT_RECEIVED, 90)))
+        assertTrue(Recovery.NOT_RECEIVED.contains("Try again"))
+    }
+}

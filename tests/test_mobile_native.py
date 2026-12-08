@@ -1642,6 +1642,38 @@ class MobileNativeTests(unittest.TestCase):
         for host in re.findall(r'<domain[^>]*>([^<]+)</domain>', security):
             self.assertTrue(host.endswith(('.googleapis.com', 'cable.ua5v.com', '.microsoft.com')), host)
 
+    def test_the_chat_library_is_used_in_one_file_with_the_uniffi_workaround(self):
+        # uniffi GHSA-mrxp-mvfr-53r7 (MD, 8 Dec 2026): every call of the bindings in MatrixChat.kt alone, objects held
+        # and fenced; arm64 only; the library's own TLS with the four roots and nothing else; no Sentry, no DSN.
+        users = sorted(p.relative_to(NATIVE).as_posix() for p in NATIVE.rglob('*.kt')
+                       if 'build' not in p.parts and re.search(r'^import (org\.matrix\.rustcomponents|uniffi\.)', p.read_text(encoding='utf-8'), re.M))
+        self.assertEqual(users, ['app/src/main/kotlin/com/example/erp/app/MatrixChat.kt'])
+        chat = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
+        self.assertIn('Reference.reachabilityFence(o)', chat)
+        self.assertIn('b.addRootCertificates(roots)', chat)
+        self.assertIn('b.disableBuiltInRootCertificates()', chat)
+        for never in ('disableSslVerification', 'enableSentryLogging', 'Sentry', 'dsn', 'proxy(', 'inMemoryStore', 'autoEnableBackups(true)', 'autoEnableCrossSigning(true)'):
+            self.assertNotIn(never, chat, never)
+        gradle = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        self.assertIn('implementation("org.matrix.rustcomponents:sdk-android:26.11.17")', gradle)
+        self.assertIn('excludes += setOf("lib/armeabi-v7a/libmatrix_sdk_ffi.so", "lib/armeabi-v7a/libjnidispatch.so")', gradle)
+        metadata = (NATIVE / 'gradle/verification-metadata.xml').read_text(encoding='utf-8')
+        for digest in ('b969a936ad29bb9cd2deff31cb0fa9a404bcc357460db03ae6278b58468dae12', '15ef9eeafa362afd29799fbd9b39cf8991269afbe08aa9660896f1483fb715a2',
+                       '7f053e3ec99e14dd71259c82c1c8a02738d64a13c31226b2acc170f3060951e0'):
+            self.assertIn(digest, metadata)
+        # Chat's addresses and client are private build values, empty by default (chat shut then).
+        self.assertIn('listOf("CHAT_SERVER" to "erpChatServer", "CHAT_ISSUER" to "erpChatIssuer")', gradle)
+        self.assertIn('providers.gradleProperty(property).getOrElse("")', gradle)
+        self.assertIn('providers.gradleProperty("erpChatClientId").getOrElse("")', gradle)
+
+    def test_the_app_never_replaces_its_own_connection(self):
+        # cc41a423: Account takes the maker of its HttpTransport and HttpTransport is open, for AccountTest only. In
+        # the app nothing extends it and no Account is made with another transport.
+        for path in APP.rglob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            self.assertNotRegex(text, r'(:|object\s*:)\s*HttpTransport\(', path.name)
+            self.assertNotRegex(text, r'transport\s*=\s*\{', path.name)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

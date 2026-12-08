@@ -79,6 +79,17 @@ android {
         val chatLinkPath = providers.gradleProperty("erpChatLinkPath").getOrElse("/chat-signed-in")
         require(Regex("(/[A-Za-z0-9._-]+)+").matches(chatLinkPath) && chatLinkPath != linkPath) { "erpChatLinkPath must be a plain path of its own" }
         buildConfigField("String", "CHAT_LINK_PATH", "\"$chatLinkPath\"")
+        // The chat server, the chat sign-in service (its issuer) and this app's public client ID there. Set privately
+        // (erpChatServer, erpChatIssuer, erpChatClientId), never in this repository. Any of them empty: chat stays shut
+        // (the Chat place says "Open this on the web for now.").
+        for ((field, property) in listOf("CHAT_SERVER" to "erpChatServer", "CHAT_ISSUER" to "erpChatIssuer")) {
+            val value = providers.gradleProperty(property).getOrElse("")
+            require(value.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?(/[A-Za-z0-9._~/-]*)?").matches(value)) { "$property must be https, a host and at most a plain path" }
+            buildConfigField("String", field, "\"$value\"")
+        }
+        val chatClient = providers.gradleProperty("erpChatClientId").getOrElse("")
+        require(Regex("[A-Za-z0-9_-]*").matches(chatClient)) { "erpChatClientId holds a character that does not belong in it" }
+        buildConfigField("String", "CHAT_CLIENT_ID", "\"$chatClient\"")
         // The app's own sign-in key (P82): the one relying party its keys are for, this deployment's sign-in host. Set
         // privately (erpSignInHost), never in this repository. Empty: no sign-in key is made or used.
         val signInHost = providers.gradleProperty("erpSignInHost").getOrElse("")
@@ -106,6 +117,9 @@ android {
         release { signingConfig = signingConfigs.getByName("debug") }
     }
     if (faceModels.isNotEmpty()) sourceSets["main"].assets.srcDir(faceModels)
+    // Chat's library is for 64-bit ARM only (plan, Q4: 32-bit phones are left out first; core ChatConnect.ABI): its
+    // 32-bit part (35 MB) is not packed, so a 32-bit phone has no chat engine and its Chat place says so.
+    packaging { jniLibs { excludes += setOf("lib/armeabi-v7a/libmatrix_sdk_ffi.so", "lib/armeabi-v7a/libjnidispatch.so") } }
     // The models are read straight from the APK: never squeezed.
     androidResources { noCompress += listOf("task", "onnx", "bin", "tflite") }
     buildFeatures {
@@ -168,6 +182,11 @@ dependencies {
     // core only, read for QR codes only. Apache-2.0; no dependencies (its POM names only JUnit, for its own tests);
     // OSV and GitHub advisories: none (5 Dec 2026). Never ZXing's Android wrapper, ML Kit or Play services.
     implementation("com.google.zxing:core:3.5.4")
+    // Chat (MD, 8 Dec 2026: 26.11.17 now, with the uniffi workaround, cleanup row 2.85): matrix-rust-sdk's Kotlin
+    // bindings, Apache-2.0, with JNA 5.18.1 (taken under Apache-2.0). Vetted in the chat library vetting plan (V1-V8;
+    // SHA-256 in verification-metadata.xml). Only MatrixChat.kt may use it (a repository test), every call there
+    // through `held`. Its own TLS trusts only the four bundled roots (ChatTrust); Sentry is never given a DSN.
+    implementation("org.matrix.rustcomponents:sdk-android:26.11.17")
     // MediaPipe brings older helpers with known advisories: the fixed versions are used instead (MD, 30 Nov 2026;
     // OSV: none for these). protobuf-javalite 4.26.1 (GHSA-735f-pc8j-v9w8), guava 27.0.1 (GHSA-5mg8-w23w-74h3,
     // GHSA-7g45-4rm6-3mm3, GHSA-xxph-c9ww-hj94).

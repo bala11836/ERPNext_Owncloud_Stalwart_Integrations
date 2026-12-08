@@ -124,6 +124,13 @@ class SpreadTest {
         hold.note("m", 429, "10", wall)
         assertEquals(60_000L, hold.leftMs("m"))
         assertEquals("Please try again later.", SlowDown.SLOW_DOWN)
+        // Reads say the same words, and a pass reads them again (the hold keeps it from sending early).
+        assertEquals(Why.SLOW_DOWN, HrRead.why(Reply.Answer(429)))
+        assertEquals(SlowDown.SLOW_DOWN, Why.SLOW_DOWN.sentence)
+        assertTrue(Recovery.retries(Reply.Answer(429)))
+        // A task step: refused for now in the same words (review S5); it is no new request.
+        val step = Saver(Tracer()) { _, _, _ -> Reply.Answer(429) }.save("req_0123456789abcdef", "Start", Tasks.ACT, emptyMap())
+        assertEquals(TaskResult.Refused(Refusal(RefusalCode.UNKNOWN, SlowDown.SLOW_DOWN)), Tasks.written(step, null, null) { "Saved." })
         // A save answered "slow down" without a code is not a refusal for good: the outbox keeps it and stops the run.
         val saved = Saver(Tracer()) { _, _, _ -> Reply.Answer(429) }.save("req_0123456789abcdef", "Check-in", "m", emptyMap())
         assertTrue(saved.slowDown)

@@ -662,6 +662,8 @@ object Tasks {
         Outcome.NO_CONNECTION -> if (result.sentence == NO_ANSWER) TaskResult.Lost(NO_ANSWER) else TaskResult.NoConnection
         Outcome.SERVER_FAILED -> TaskResult.Lost(if (result.unsafe) result.sentence else NO_ANSWER)
         Outcome.REFUSED -> when {
+            // b56 S5: asked to slow down: nothing was done; the request keeps its ID for the next try.
+            result.slowDown -> TaskResult.Refused(Refusal(RefusalCode.UNKNOWN, SlowDown.SLOW_DOWN))
             code == "in_progress" -> TaskResult.Lost(Requests.sentence(code)!!)
             Requests.sentence(code) != null -> TaskResult.Refused(Refusal(RefusalCode.UNKNOWN, Requests.sentence(code)!!))
             else -> TaskResult.Refused(refusal(code))

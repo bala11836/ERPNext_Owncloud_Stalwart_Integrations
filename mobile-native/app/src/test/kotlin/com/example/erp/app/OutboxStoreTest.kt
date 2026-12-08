@@ -181,11 +181,39 @@ class OutboxStoreTest {
         for (status in listOf(404, 408, 413, 425, 403)) {
             store().forget()
             store().keep(checkIn())
-            val server = Server(Attendance.CHECK_IN to Reply.Answer(status))
+            val server = Server(
+                Attendance.CHECK_IN to Reply.Answer(status),
+                Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
+            )
             flush(store(), server)
             assertEquals("kept after $status", ID, store().waiting.single().id)
-            assertTrue(store().told.isEmpty())
+            assertEquals("told once why it waits", listOf(Outbox.notTakenYet(checkIn())), store().told)
             assertEquals("not sent again in the same run", 1, server.count(Attendance.CHECK_IN))
+            flush(store(), server)
+            assertEquals("nor at the next resume", 1, server.count(Attendance.CHECK_IN))
+            assertEquals("still told once", 1, store().told.size)
+            store().unpark()
+            flush(store(), server)
+            assertEquals("sent again after the next start answer, asked first", 2, server.count(Attendance.CHECK_IN))
+            assertEquals(1, server.count(Requests.STATUS))
+        }
+    }
+
+    /** Review S4: a held call holds only its own document; another call's items still go (I7). */
+    @Test
+    fun b56_aHeldCallHoldsOnlyItsOwnDocument() {
+        store().keep(checkIn())
+        val task = checkIn(id = "req-0000000000000002").copy(method = Tasks.ACT, doc = Outbox.taskDoc("T-1"), key = "task|T-1", what = "Start: Fix the gate")
+        store().keep(task)
+        var now = 0L
+        store().slowDown = com.example.erp.core.SlowDown { now }.also { it.note(Attendance.CHECK_IN, 429, "60", T0) }
+        try {
+            val server = Server(Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true")))
+            flush(store(), server)
+            assertEquals(listOf(Tasks.ACT), server.calls.map { it.first })
+            assertEquals(ID, store().waiting.single().id)
+        } finally {
+            store().slowDown = com.example.erp.core.SlowDown.SHARED
         }
     }
 

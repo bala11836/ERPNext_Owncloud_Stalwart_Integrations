@@ -329,10 +329,13 @@ internal fun sendOnce(
             onSending(false)
             // I2, I4, OB8: an own check-in or check-out without its answer is kept in the outbox for its place's minutes,
             // asked `request_status` and sent again by itself; a final answer here takes it out again.
-            val lost = {
+            // [tried] false: nothing reached the server (b56: asked to slow down), so its first send asks nothing first.
+            val lost = { tried: Boolean ->
                 draft.noAnswer(request)
-                actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = true, limitMs = onlineLimitMs, online = true)?.let(box::keep) } }
+                actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } }
             }
+            // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits.
+            val waits = Outbox.keeps(request.method) && !Outbox.lasting(request.method, code)
             when (answer.outcome) {
                 Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                     actions.outbox?.remove(request.id)
@@ -343,19 +346,34 @@ internal fun sendOnce(
                 // Refused as not safe: nothing left the phone, so it is no unanswered request ("may already have arrived"):
                 // the person reads why; the request keeps its ID for the next try.
                 Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (answer.unsafe) onTrouble(answer.sentence) else {
-                    lost()
+                    lost(true)
                     onTrouble(NO_ANSWER)
                 }
                 // P157: the first call with this ID still runs. "Try again" resends this request exactly as it was, since
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
-                Outcome.REFUSED -> if (code == "in_progress") {
-                    lost()
-                    onTrouble(com.example.erp.core.Requests.sentence(code))
-                } else {
-                    actions.outbox?.remove(request.id)
-                    refused(draft, request, answer, code, onRefused)
+                Outcome.REFUSED -> when {
+                    // b56 (review B1, S2): asked to slow down (a 429, or the phone's own hold): kept as waiting, sent later.
+                    answer.slowDown -> {
+                        lost(false)
+                        onTrouble(answer.sentence)
+                    }
+                    code == "in_progress" -> {
+                        lost(true)
+                        onTrouble(com.example.erp.core.Requests.sentence(code))
+                    }
+                    waits -> {
+                        lost(true)
+                        onTrouble(Outbox.NOT_TAKEN_YET)
+                    }
+                    else -> {
+                        actions.outbox?.remove(request.id)
+                        refused(draft, request, answer, code, onRefused)
+                    }
                 }
-                Outcome.NOT_ALLOWED -> {
+                Outcome.NOT_ALLOWED -> if (waits) {
+                    lost(true)
+                    onTrouble(Outbox.NOT_TAKEN_YET)
+                } else {
                     actions.outbox?.remove(request.id)
                     refused(draft, request, answer, code, onRefused)
                 }

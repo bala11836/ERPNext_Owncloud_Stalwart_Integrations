@@ -196,6 +196,9 @@ class MainActivity : FragmentActivity() {
     /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
     private val starting by lazy { OneAtATime(::work) }
 
+    /** The last start answer the outbox saw (OB10). */
+    private var startSeen: Door.In? = null
+
     /** The sign-in moved on, on whichever thread: the screen follows. */
     private val onAccount: () -> Unit = {
         runOnUiThread {
@@ -203,6 +206,8 @@ class MainActivity : FragmentActivity() {
             Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)
+            // OB10 (b56): a new start answer sends what was refused without a lasting code again, once.
+            (door as? Door.In)?.takeIf { it !== startSeen }?.let { startSeen = it; outbox.unpark() }
             traces = tracer.all()
             if (!asking) readLock()
             alerts = alerts.copy(registered = registered())

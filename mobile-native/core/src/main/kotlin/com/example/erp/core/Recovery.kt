@@ -25,7 +25,8 @@ package com.example.erp.core
  * | R10 | a network return or an arrival                                | the waits start again at 5 s                           |
  * | R11 | a reading failed: no connection, or the server failed         | read again by a pass; signed out, not allowed, switched |
  * |     |                                                               | off, not there, unreadable: not (the person or the     |
- * |     |                                                               | admin acts), and its "Try again" stays                 |
+ * |     | (b56: or it was asked to slow down, a 429; the hold of        | admin acts), and its "Try again" stays                 |
+ * |     | `SlowDown` keeps the pass from sending it early)              |                                                        |
  * | R12 | something has failed for a minute on the steady clock (a      | `slow` too, whatever the step: the quiet "Try again"   |
  * |     | network the phone never marks validated, say)                 | always shows in the end; an arrival starts again       |
  * | R13 | a reading's own answer: no connection, or a server failure    | read again by a pass; any refusal code, signed out,    |
@@ -153,7 +154,7 @@ class Recovery(private val spread: Spread = Spread.NONE) {
         const val SLOW_MS = 60_000L
 
         /** R11: whether a reading that failed for [why] is read again by a pass. */
-        fun auto(why: Why): Boolean = why == Why.NO_CONNECTION || why == Why.SERVER_FAILED
+        fun auto(why: Why): Boolean = why == Why.NO_CONNECTION || why == Why.SERVER_FAILED || why == Why.SLOW_DOWN
 
         /** R13: whether a reading that got [reply] is read again by a pass: never a refusal (any `code`) or a good answer. */
         fun retries(reply: Reply): Boolean =

@@ -58,6 +58,9 @@ enum class Why(val sentence: String) {
     SWITCHED_OFF("This is switched off on the server. Ask your admin."),
     NOT_THERE("The server does not offer this yet. Ask your admin."),
     SERVER_FAILED("The server could not answer just now. Try again later."),
+
+    /** b56: asked to slow down (a 429): the same words as a save that got it. */
+    SLOW_DOWN(SlowDown.SLOW_DOWN),
     UNREADABLE("The server's answer could not be read, so nothing is shown. Ask your admin."),
     UNSAFE(com.example.erp.core.UNSAFE),
     CLOCK_WRONG(com.example.erp.core.CLOCK_WRONG),
@@ -119,6 +122,7 @@ object HrRead {
             reply.status == 401 || reply.status in 300..399 || reply.fields["code"] == "not_signed_in" -> Why.SIGNED_OUT
             reply.status == 403 -> Why.NOT_ALLOWED
             reply.status == 404 -> Why.NOT_THERE
+            reply.status == 429 -> Why.SLOW_DOWN
             else -> Why.SERVER_FAILED
         }
     }

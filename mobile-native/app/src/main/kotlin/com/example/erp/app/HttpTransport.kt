@@ -151,8 +151,9 @@ open class HttpTransport(
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         // b56 S10: the server asked to slow this call down: nothing leaves the phone until then, by itself or at a tap,
-        // and the answer is the server's own "slow down" again, at once (a save says "Please try again later.").
-        if (slowDown.held(method)) return Reply.Answer(429)
+        // and the answer is the server's own "slow down" again, at once, before any timer (a save says "Please try again
+        // later."). Not the sign-in's own forms (the token, the revoke): never held, never holding (review S1).
+        if (wrapped && slowDown.held(method)) return Reply.Answer(429)
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
         val connection = try {
@@ -187,7 +188,7 @@ open class HttpTransport(
             val status = connection.responseCode
             // b56 S6 to S9: a 429 or 503 with Retry-After holds this call. Only here, after the answer came through the
             // connection's TLS check (https; plain http only to this phone's own loopback, for tests).
-            slowDown.note(method, status, connection.getHeaderField("Retry-After"), System.currentTimeMillis())
+            if (wrapped) slowDown.note(method, status, connection.getHeaderField("Retry-After"), System.currentTimeMillis())
             // The face download's pages carry many workers' face numbers (up to 200 a page, P135): a larger cap.
             val cap = if (method == com.example.erp.core.FacePhone.DOWNLOAD) FACE_PAGE_BYTES else MAX_BYTES
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, cap) }.orEmpty()

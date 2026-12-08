@@ -2148,6 +2148,53 @@ class AttendanceScreensTest {
         }
     }
 
+    /** b56 review B1: "Try again" on a waiting check-in that gets "slow down" (429) or a codeless 404 never deletes it. */
+    @Test
+    fun b56_aWaitingCheckInStaysAfterSlowDownOrACodelessRefusal() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val draft = AttendanceDraft()
+            val script = Script(Reply.NoConnection("lost", sent = true), Reply.Answer(429), Reply.Answer(404), signing = true, outbox = box)
+            showOwn(script, me, settings = fingerprintOn, draft = draft)
+            tap("Take a selfie and check in, with your fingerprint")
+            shown("No answer yet")
+            val id = box.waiting.single().id
+            tap("Try again")
+            shown(com.example.erp.core.SlowDown.SLOW_DOWN)
+            assertEquals("kept after a 429", id, box.waiting.single().id)
+            assertTrue(box.waiting.single().tried)
+            assertTrue(draft.unanswered != null)
+            tap("Try again")
+            shown(Outbox.NOT_TAKEN_YET)
+            assertEquals("kept after a codeless 404", id, box.waiting.single().id)
+            assertTrue(draft.unanswered != null)
+            assertEquals("the same request each time", setOf(id), script.sent.map { it.id }.toSet())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b56 review S2: a new check-in tapped while the call is held is kept as waiting (nothing reached the server). */
+    @Test
+    fun b56_aNewCheckInDuringSlowDownWaitsOnThePhone() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val draft = AttendanceDraft()
+            showOwn(Script(Reply.Answer(429), signing = true, outbox = box), me, settings = fingerprintOn, draft = draft)
+            tap("Take a selfie and check in, with your fingerprint")
+            shown(com.example.erp.core.SlowDown.SLOW_DOWN)
+            val kept = box.waiting.single()
+            assertFalse("nothing reached the server: its first send asks nothing first", kept.tried)
+            assertTrue(draft.unanswered != null)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     @Test
     fun ob_whileACheckInWaitsOnThePhoneNoOtherIsOfferedOnline() {
         Session.open(ByteArray(32) { 5 })

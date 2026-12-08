@@ -36,8 +36,8 @@ package com.example.erp.core
  * |      | lasting code the server named and this   |                                                                       |
  * |      | app knows ([lasting])                    |                                                                       |
  * | OB10 | refused without the server's code (a     | kept (as tried): asked `request_status` first at the next chance, not |
- * |      | gateway's 404 during a deploy, 408, 413, | again in this run; cleared only by I8's age limit (opus B2, 8 Dec, as |
- * |      | 425, a 403 page), or a code this app does| `TeamOffline.whole`)                                                  |
+ * |      | gateway's 404 during a deploy, 408, 413, | again until the next start answer; told once (not cleared); cleared   |
+ * |      | 425, a 403 page), or a code this app does| only by I8's age limit (opus B2, 8 Dec, as `TeamOffline.whole`)       |
  * |      | not know, or a passing one               |                                                                       |
  * | OB11 | a 429 (with or without a code)           | kept; the run stops; Retry-After holds the call (core `Spread` S6-S10)|
  * | OB4  | the answer: `in_progress`, a server      | kept (as tried); its document waits; asked again later                |
@@ -334,6 +334,12 @@ object Outbox {
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe)
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
     }
+
+    /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
+    fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
+
+    /** OB10: why an item still waits after such a refusal; also said on the screen where it was tapped. */
+    const val NOT_TAKEN_YET = "The company system did not take this yet. It is kept and tried again."
 
     /** Codes that pass: sending the same again later may be taken (never a reason to clear an item). */
     private val PASSING = setOf("in_progress", "rate_limited", "limit_reached", "key_check_unavailable", "engine_off", "engine_failed", "not_signed_in")

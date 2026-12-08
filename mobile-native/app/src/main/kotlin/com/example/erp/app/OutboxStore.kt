@@ -69,6 +69,9 @@ class OutboxStore private constructor(private val app: Context) {
 
     private val running = AtomicBoolean(false)
 
+    /** OB10: the IDs (no content) of items refused without a lasting code, in memory until the next start answer. */
+    private val parked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** b56: what the server asked to wait for (`HttpTransport` notes it); a test holds its own. */
     internal var slowDown = SlowDown.SHARED
 
@@ -178,9 +181,22 @@ class OutboxStore private constructor(private val app: Context) {
         // Opus S-1: something kept is counted first; a lock in between (nothing opens) erases nothing.
         val count = if (safe.sealed(NAME) == null) 0 else opened()?.items?.size ?: return null
         safe.remove(NAME)
+        parked.clear()
         forgetMemory()
         return count
     }
+
+    /**
+     * OB10: refused without a lasting code: not sent again until the next start answer ([unpark]); the person is told
+     * once why it still waits (the item stays).
+     */
+    private fun park(item: Pending) {
+        parked += item.id
+        change { now -> if (now.items.none { it.id == item.id } || now.told.any { it.id == item.id }) null else now.copy(told = now.told + Outbox.notTakenYet(item)) }
+    }
+
+    /** OB10: a new start answer: what was parked is sent again at the next pass (a new process starts unparked). */
+    fun unpark() = parked.clear()
 
     /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
     private fun settle(item: Pending, told: Told) {
@@ -225,8 +241,12 @@ class OutboxStore private constructor(private val app: Context) {
         for (item in Outbox.order(kept().items, me)) {
             // I7: a document's later items wait for the one before them.
             if (item.doc in held) continue
-            // b56 S10: the server asked to slow down this call: nothing more this run; it waits, never dropped.
-            if (slowDown.held(item.method)) return again
+            // b56 S10: the server asked to slow down this call: its document waits (other calls still go, I7); never dropped.
+            // OB10: an item refused without a lasting code waits for the next start answer ([unpark]).
+            if (slowDown.held(item.method) || item.id in parked) {
+                held += item.doc
+                continue
+            }
             if (item.tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
                 // OB5: no signal, refused as not safe, signed out or locked: nothing more this run.
@@ -258,8 +278,7 @@ class OutboxStore private constructor(private val app: Context) {
                 is Settled.Keep -> {
                     if (settled.stop) return again
                     held += item.doc
-                    // OB10: a refusal without a lasting code waits for the next chance, not this run's rounds.
-                    if (settled.soon) again = true
+                    if (settled.soon) again = true else park(item)
                 }
             }
         }

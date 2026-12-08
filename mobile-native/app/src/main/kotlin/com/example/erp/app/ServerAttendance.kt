@@ -79,11 +79,11 @@ class ServerAttendance(
      */
     fun read(method: String, args: Map<String, String?> = emptyMap()): Map<String, Any?>? = readCode(method, args).first
 
-    /** [read], and the refusal's `code` when there is no answer to read. */
-    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, Any?>?, String?> {
+    /** [read], the refusal's `code` when there is no answer to read, and whether a pass reads it again (b42, Recovery R13). */
+    private fun readCode(method: String, args: Map<String, String?> = emptyMap()): Triple<Map<String, Any?>?, String?, Boolean> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
-        if (reply !is Reply.Answer || reply.status !in 200..299) return null to (reply as? Reply.Answer)?.fields?.get("code")
-        return reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value } to null
+        if (reply !is Reply.Answer || reply.status !in 200..299) return Triple(null, (reply as? Reply.Answer)?.fields?.get("code"), com.example.erp.core.Recovery.retries(reply))
+        return Triple(reply.fields.mapValues { (name, value) -> if (name in LISTS) nested(value) else value }, null, false)
     }
 
     private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
@@ -126,8 +126,10 @@ class ServerAttendance(
         FaceIdentify.read(writer.call(FaceIdentify.METHOD, FaceIdentify.args(site, photo, attemptId, employee, sessionAttempts), UUID.randomUUID().toString()), picked = employee != null)
             .let { withdrawn((it as? Identified.Refused)?.code, it) }
 
-    /** `face_agreement` (P155): its version and English text, or null. */
-    fun agreement(): Agreement? = FaceRegistration.agreement(read(FaceRegistration.AGREEMENT)?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) })
+    /** `face_agreement` (P155): its version and English text, or null; and whether a failure is read again by itself (b42). */
+    fun agreement(): Pair<Agreement?, Boolean> = readCode(FaceRegistration.AGREEMENT).let { (fields, _, retry) ->
+        FaceRegistration.agreement(fields?.let { f -> f + ("texts" to nested(f["texts"]?.toString())) }) to retry
+    }
 
     /** `face_sites` (P155): the sites the person may use for faces; null when not readable. */
     fun faceSites(): List<String>? = read(FaceRegistration.SITES)?.let { FaceRegistration.sites(it["sites"]) }
@@ -135,10 +137,10 @@ class ServerAttendance(
     /** `face_people` for each of [sites] (or every site of `face_sites` when null), never [me] (R5, R13). */
     fun facePeople(sites: List<String>?, me: String?): People {
         val all = mutableListOf<FacePerson>()
-        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off")) }
+        val names = sites ?: readCode(FaceRegistration.SITES).let { (f, code, retry) -> f?.let { FaceRegistration.sites(it["sites"]) } ?: return withdrawn(code, People(null, off = code == "face_off", retry = retry)) }
         for (site in names) {
-            val (fields, code) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
-            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off"))
+            val (fields, code, retry) = readCode(FaceRegistration.PEOPLE, mapOf("site" to site))
+            all += fields?.let { f -> FaceRegistration.people(f["workers"], me)?.let { it + FaceRegistration.removed(f["removed"], me) } } ?: return withdrawn(code, People(null, off = code == "face_off", retry = retry))
         }
         return People(all.distinctBy { it.employee })
     }
@@ -262,6 +264,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         phoneSettings = senses.settings,
         identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
         key = key,
+        status = server::requestStatus,
         outbox = outbox,
     )
 }
@@ -299,11 +302,16 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
     // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
     // kept in the outbox (b35) and is sent when the signal returns.
     var asOf by remember { mutableStateOf<Long?>(null) }
+    var reading by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
+        reading = true
         val kept = OfflineReads.read({ it.online && it.days != null }) { server.own() }
         asOf = kept.asOf
         facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+        reading = false
     }
+    // b42: no connection, or the sites or days not read: read again by itself, never beside a reading on its way.
+    AutoRecover(!reading && facts?.let { !it.online || it.sites == null || it.days == null } == true) { version++ }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server))
     Box {
@@ -321,11 +329,17 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
     var asOf by remember { mutableStateOf<Long?>(null) }
+    var reading by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
+        reading = true
         val kept = OfflineReads.read({ it.online }) { server.team() }
         asOf = kept.asOf
         facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+        reading = false
     }
+    // b42: no connection, or a site's team not read: read again by itself, never beside a reading on its way.
+    AutoRecover(!reading && facts?.let { team -> !team.online || team.sites == null || team.sites.orEmpty().any {
+ it.shiftNow != null && team.teams[it.name] == null } } == true) { version++ }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ })
     val scope = rememberCoroutineScope()
@@ -337,16 +351,20 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
     var serverPeople by remember { mutableStateOf<List<FacePerson>>(emptyList()) }
+    // b42 (Opus M2): `face_people` refused (not the connection or a server failure, R13): not asked again at the next
+    // re-reads of the team, since each refused ask withdraws the face part again. Opening the screen again asks anew.
+    var peopleRefused by remember { mutableStateOf(false) }
     val sites = facts?.sites.orEmpty().filter { it.supervisor || it.verifier }.map { it.name }
     val registrar = rememberRegistrar(server, sites, facts?.employee) { answer ->
         serverFaces = answer.list?.filter { it.event != FaceRegistration.REMOVED }?.associate { it.employee to it.face }
         serverPeople = answer.list.orEmpty()
+        peopleRefused = answer.list == null && !answer.retry
     }
     val reregister = { employee: String, reason: String, done: (String) -> Unit ->
         scope.launch { done(withContext(Dispatchers.IO) { server.askReregistration(employee, reason) }) }
         Unit
     }
-    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
+    LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty() && !peopleRefused) registrar.people { } }
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
@@ -368,7 +386,7 @@ private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me
     val scope = rememberCoroutineScope()
     return remember(server, sites, me) {
         FaceRegistrar(
-            agreement = { done -> scope.launch { done(withContext(Dispatchers.IO) { server.agreement() }) } },
+            agreement = { done -> scope.launch { withContext(Dispatchers.IO) { server.agreement() }.let { (agreement, retry) -> done(agreement, retry) } } },
             people = { done -> scope.launch { withContext(Dispatchers.IO) { server.facePeople(sites, me) }.also(onPeople).let(done) } },
             save = { method, args, done -> scope.launch { done(withContext(Dispatchers.IO) { server.saveFace(method, args) }) } },
         )

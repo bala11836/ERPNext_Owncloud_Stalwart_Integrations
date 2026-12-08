@@ -73,6 +73,15 @@ class AccountTest {
         /** The refusal code of a `bootstrap` that is not 200 (`no_access`, P134); null: none. */
         @Volatile var bootstrapCode: String? = null
 
+        /** DA-1: the code of a refused token's 401 (`account_disabled`, sir's PR #286); null: none. */
+        @Volatile var tokenCode: String? = null
+
+        /** One header line sent with every 401 (Opus M-1: `WWW-Authenticate: Bearer error="invalid_token"`); null: none. */
+        @Volatile var refusalHeader: String? = null
+
+        /** Runs after each renewal was handed out (Opus B1: the account switched off just after it). */
+        @Volatile var onRenew: () -> Unit = {}
+
         /** How `report_crash` answers (P150): its status and refusal code. */
         @Volatile var crashStatus = 200
         @Volatile var crashCode: String? = null
@@ -140,7 +149,7 @@ class AccountTest {
                     "refresh_token" -> when {
                         renewGate?.await(5, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
                         renewStatus != 200 -> renewStatus to refused
-                        form["refresh_token"] == "refresh-$issued" -> 200 to issue()
+                        form["refresh_token"] == "refresh-$issued" -> 200 to issue().also { onRenew() }
                         else -> 400 to refused
                     }
                     else -> 400 to """{"error": "unsupported_grant_type"}"""
@@ -151,7 +160,7 @@ class AccountTest {
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
             gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
-            if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
+            if (!accepted) return 401 to """{"exc_type": "AuthenticationError"${tokenCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}"""
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
@@ -213,7 +222,8 @@ class AccountTest {
                     requests += request
                     val (status, body) = answer(request)
                     val bytes = body.toByteArray()
-                    client.getOutputStream().apply { write("HTTP/1.1 $status Answer\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n".toByteArray() + bytes); flush() }
+                    val extra = refusalHeader?.takeIf { status == 401 }?.let { "$it\r\n" }.orEmpty()
+                    client.getOutputStream().apply { write("HTTP/1.1 $status Answer\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n$extra\r\n".toByteArray() + bytes); flush() }
                 } }
             }
         }
@@ -245,11 +255,20 @@ class AccountTest {
     /** Set: the sign-in's token endpoint is refused as not safe, as a certificate the app does not trust would be. */
     @Volatile private var tokenUnsafe: Reply.Unsafe? = null
 
+    /** True for a call (method, token) refused as not safe, as a certificate the app does not trust would be. */
+    @Volatile private var callUnsafe: (String, String?) -> Boolean = { _, _ -> false }
+
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
         Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }) { base, v ->
             object : HttpTransport(base, v) {
                 override fun form(method: String, fields: String, trackingId: String, bearer: String?): Reply =
                     tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer)
+
+                override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply =
+                    if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read)
+
+                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit): Fetched =
+                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress)
             }
         }
 
@@ -468,10 +487,11 @@ class AccountTest {
         server.valid.clear() // the server no longer accepts it, though the clock says it is good
         val reply = account.transport.call(ping, mapOf("a" to "b"), callId) as Reply.Answer
         assertEquals(200, reply.status)
-        assertEquals(listOf(ping, SignIn.TOKEN, ping), server.asked)
-        assertEquals(listOf("access-1", null, "access-2"), server.requests.map { it.bearer })
-        assertEquals("the same call again", server.requests[0].body, server.requests[2].body)
-        assertTrue("with the same tracking number", server.requests[2].head.contains("X-Request-ID: $callId"))
+        // Opus M1: the write's bare 401 is checked once with a read of the start under the same token.
+        assertEquals(listOf(ping, SignIn.BOOTSTRAP, SignIn.TOKEN, ping), server.asked)
+        assertEquals(listOf("access-1", "access-1", null, "access-2"), server.requests.map { it.bearer })
+        assertEquals("the same call again", server.requests[0].body, server.requests[3].body)
+        assertTrue("with the same tracking number", server.requests[3].head.contains("X-Request-ID: $callId"))
         assertEquals("a@example.com", person(account.door))
     }
 
@@ -485,7 +505,7 @@ class AccountTest {
         server.renewStatus = 400 // signed out in the browser, a second phone took over, or the account was switched off
         val result = Saver(tracer, account.transport).save(callId, "Check-in", ping, emptyMap())
         assertEquals(Outcome.NOT_SIGNED_IN, result.outcome)
-        assertEquals(listOf(ping, SignIn.TOKEN), server.asked)
+        assertEquals(listOf(ping, SignIn.BOOTSTRAP, SignIn.TOKEN), server.asked) // Opus M1: the read of the start
         assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
         assertEquals("the tokens and the start answer are gone", nothing, storedRaw())
         assertFalse(account.waiting)
@@ -496,7 +516,7 @@ class AccountTest {
         assertEquals(leave, StandInDraft.requestId)
         // Nothing more is sent for nobody.
         assertEquals(Reply.Answer(401), account.transport.call(ping, emptyMap(), callId))
-        assertEquals(2, server.asked.size)
+        assertEquals(3, server.asked.size)
     }
 
     @Test
@@ -552,7 +572,8 @@ class AccountTest {
         server.valid.clear()
         server.acceptsWhatItIssues = false
         assertEquals(401, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
-        assertEquals("one renewal, the call once more, and no further", listOf(ping, SignIn.TOKEN, ping), server.asked)
+        // Opus M1: a write's 401 without a code is checked once with a read of the start, each time.
+        assertEquals("one renewal, the call once more, and no further", listOf(ping, SignIn.BOOTSTRAP, SignIn.TOKEN, ping, SignIn.BOOTSTRAP), server.asked)
         assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
         assertEquals(nothing, storedRaw())
     }
@@ -1285,16 +1306,219 @@ class AccountTest {
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
     }
 
+    /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
     @Test
-    fun s19cAnyOtherRefusalOfTheStartKeepsTheUnsentWork() = Pretend().use { server ->
+    fun s19cAnyOtherRefusalOfTheStartKeepsEverything() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        server.boot = serverBoot("sup@example.com", hr = false, sites = "[]").dropLast(1) + """, "granted": [{"module": "number_receiver", "state": "testing"}]}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            val box = OutboxStore.of(app)
+            assertTrue(box.keep(waitingCheckIn("sup@example.com")))
+            server.boot = null
+            server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
+            account.start()
+            assertTrue("still in, from the last start", account.door is Door.In)
+            assertTrue("the grants stay", account.granted.isNotEmpty())
+            assertTrue("the downloaded faces stay", faces.exists())
+            assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+        } finally {
+            held.deleteRecursively()
+        }
+    }
+
+    /** DA-1 (sir's PR #286): a 401 with `account_disabled`: no renewal; copies, grants, faces and unsent work go. */
+    @Test
+    fun da1_anAccountSwitchedOffTakesEverythingAndAsksNoRenewal() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
-        val box = OutboxStore.of(app)
-        assertTrue(box.keep(waitingCheckIn()))
-        server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
-        account.start()
-        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
-        assertNotNull("kept", Safe(app).sealed(OutboxStore.NAME))
+        until("the start answer is used") { account.door is Door.In }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            server.requests.clear()
+            // A read (GET), as the start answer is: a POST's 401 comes without its body through the platform's connection.
+            assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+            assertFalse("the downloaded faces go", faces.exists())
+            assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
+            assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+            assertNull("the tokens go", stored(Account.TOKENS))
+        } finally {
+            held.deleteRecursively()
+        }
+    }
+
+    /**
+     * A signed-in person with a waiting check-in and held faces; [call] gets the account, then the test checks that the
+     * account was switched off: copies, grants, faces, unsent work and tokens all went, and the person was told how much.
+     */
+    private fun switchedOff(server: Pretend, call: (Account) -> Unit) {
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            call(account)
+            assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
+            assertFalse("the downloaded faces go", faces.exists())
+            assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
+            assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+            assertNull("the tokens go", stored(Account.TOKENS))
+        } finally {
+            held.deleteRecursively()
+        }
+    }
+
+    /** Opus B1: the first 401 is bare, the renewal works, the call's second 401 says `account_disabled`: switched off. */
+    @Test
+    fun b1_theSecond401AfterARenewalIsReadForTheCodeToo() = Pretend().use { server ->
+        switchedOff(server) { account ->
+            server.valid.clear()
+            server.onRenew = { server.valid.clear(); server.tokenCode = "account_disabled" }
+            assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertEquals("one renewal", 1, server.requests.count { it.path.endsWith(SignIn.TOKEN) && it.form["grant_type"] == "refresh_token" })
+        }
+    }
+
+    /** Opus B1, a face file download: the same, through [Account.fetch]. */
+    @Test
+    fun b1_aFaceFilesSecond401AfterARenewalIsReadForTheCodeToo() = Pretend().use { server ->
+        switchedOff(server) { account ->
+            server.valid.clear()
+            server.onRenew = { server.valid.clear(); server.tokenCode = "account_disabled" }
+            val part = java.io.File(app.cacheDir, "b1.part").apply { delete() }
+            assertEquals(Fetched.Refused(401, "account_disabled"), account.fetch(ping, emptyMap(), part, 10, {}))
+        }
+    }
+
+    /** DA-1: a face file download refused with `account_disabled` at once: no renewal, switched off. */
+    @Test
+    fun da1_aFaceFileRefusedWithAccountDisabledSwitchesTheAccountOff() = Pretend().use { server ->
+        switchedOff(server) { account ->
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            server.requests.clear()
+            val part = java.io.File(app.cacheDir, "da1.part").apply { delete() }
+            assertEquals(Fetched.Refused(401, "account_disabled"), account.fetch(ping, emptyMap(), part, 10, {}))
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+        }
+    }
+
+    /** Opus M1: a write's 401 without a code is followed by one GET of the start with the same token; its code decides. */
+    @Test
+    fun m1_aWritesBare401IsCheckedOnceWithARead() = Pretend().use { server ->
+        switchedOff(server) { account ->
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            server.requests.clear()
+            account.transport.call(ping, emptyMap(), callId)
+            assertEquals("one GET of the start", 1, server.requests.count { it.path.endsWith(SignIn.BOOTSTRAP) })
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+        }
+    }
+
+    /** Opus M-1: a write's 401 with another code in a header (`invalid_token`) is read once as well: switched off. */
+    @Test
+    fun m1_aWrites401WithAnotherHeaderCodeIsCheckedOnceWithARead() = Pretend().use { server ->
+        switchedOff(server) { account ->
+            server.valid.clear()
+            server.refusalHeader = """WWW-Authenticate: Bearer error="invalid_token""""
+            server.tokenCode = "account_disabled"
+            server.requests.clear()
+            account.transport.call(ping, emptyMap(), callId)
+            assertEquals("one GET of the start", 1, server.requests.count { it.path.endsWith(SignIn.BOOTSTRAP) })
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+        }
+    }
+
+    /**
+     * Main 6dbe62c9: a refusal as not safe (a certificate) on the M1 read, on the call after the renewal and on a face
+     * file after the renewal never switches the account off, never signs out and wipes nothing.
+     */
+    @Test
+    fun unsafe_answersInTheNewPathsNeverSwitchOffOrSignOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        val unsafe = Reply.Unsafe("SSLHandshakeException")
+        try {
+            // The M1 read is refused as not safe: the renewal follows as before, the call is made again.
+            callUnsafe = { method, _ -> method == SignIn.BOOTSTRAP }
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            assertEquals(200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertTrue("still in", account.door is Door.In)
+            // The call after the renewal is refused as not safe: said so, nothing ends.
+            callUnsafe = { method, bearer -> method == SignIn.BOOTSTRAP || (method == ping && bearer == "access-3") }
+            server.tokenCode = null
+            server.valid.clear()
+            assertEquals(unsafe, account.reader.call(ping, emptyMap(), callId))
+            // A face file after the renewal is refused as not safe: the same.
+            callUnsafe = { method, bearer -> method == ping && bearer == "access-4" }
+            server.valid.clear()
+            val part = java.io.File(app.cacheDir, "unsafe-new.part").apply { delete() }
+            assertEquals(Fetched.Unsafe(false), account.fetch(ping, emptyMap(), part, 1, {}))
+            assertEquals("a@example.com", person(account.door))
+            assertTrue("the faces stay", faces.exists())
+            assertNotNull("the tokens stay", stored(Account.TOKENS))
+        } finally {
+            callUnsafe = { _, _ -> false }
+            held.deleteRecursively()
+        }
+    }
+
+    /** Opus S-2: switched off while locked: the unsent work is erased at the next opening, counted and told; sign-out clears the mark. */
+    @Test
+    fun sb_switchedOffWhileLockedErasesTheUnsentWorkAtTheNextOpening() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        // The answer comes back after the app locked: the outbox cannot be counted now.
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        server.gate = ping to java.util.concurrent.CountDownLatch(1)
+        val call = thread { account.reader.call(ping, emptyMap(), callId) }
+        until("the call is held") { server.gateWaits.get() == 1 }
+        Session.lock()
+        server.gate!!.second.countDown()
+        call.join(5_000)
+        assertTrue("the erase is due", prefs.getBoolean("outbox-erase-due", false))
+        assertNotNull("nothing erased uncounted", Safe(app).sealed(OutboxStore.NAME))
+        // The next opening erases it, clears the mark and says how much went.
+        Session.open(ByteArray(32) { 7 })
+        account.opened()
+        assertNull(Safe(app).sealed(OutboxStore.NAME))
+        assertFalse(prefs.getBoolean("outbox-erase-due", false))
+        assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
+        // Sign-out clears a mark still due.
+        prefs.edit().putBoolean("outbox-erase-due", true).commit()
+        account.signOut(null)()
+        assertFalse(prefs.getBoolean("outbox-erase-due", false))
+    }
+
+    /** Opus M1: a write's bare 401 whose read says no code: the usual renewal, one read only, never a loop. */
+    @Test
+    fun m1_aWritesBare401WithoutTheCodeIsRenewedAsBefore() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        server.valid.clear()
+        server.requests.clear()
+        assertEquals(200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertEquals("one GET of the start", 1, server.requests.count { it.path.endsWith(SignIn.BOOTSTRAP) })
+        assertTrue("still in", account.door is Door.In)
     }
 
     @Test
@@ -1315,10 +1539,38 @@ class AccountTest {
         assertTrue(box.waiting.isEmpty())
     }
 
+    /** DA-1: a 403 without `no_access` at the first sign-in: nothing is written, and "try again later" (as S26). */
+    @Test
+    fun da1_aPlainRefusalAtTheFirstSignInSaysTryLaterAndKeepsNothing() = Pretend().use { server ->
+        val account = account(server)
+        server.bootstrapStatus = 403
+        signIn(account, server)
+        assertEquals(Door.Stuck(SignInFailure.TRY_LATER.sentence, retry = true), account.door)
+        assertNull(account.user)
+        assertEquals(nothing, storedRaw())
+        // Opus: no loop: the start was asked once, and each "Try again" asks once more.
+        assertEquals(1, server.requests.count { it.path.endsWith(SignIn.BOOTSTRAP) })
+        account.retry()
+        assertEquals(2, server.requests.count { it.path.endsWith(SignIn.BOOTSTRAP) })
+        assertEquals(Door.Stuck(SignInFailure.TRY_LATER.sentence, retry = true), account.door)
+    }
+
+    /** S-c (Opus): a 429 (a rate limit) at the start: the same "try again later", nothing kept. */
+    @Test
+    fun da1_aRateLimitAtTheStartSaysTryLater() = Pretend().use { server ->
+        val account = account(server)
+        server.bootstrapStatus = 429
+        signIn(account, server)
+        assertEquals(Door.Stuck(SignInFailure.TRY_LATER.sentence, retry = true), account.door)
+        assertNull(account.user)
+        assertEquals(nothing, storedRaw())
+    }
+
     @Test
     fun s19ASignedInPersonTheServerDoesNotAllowIsToldSoAndNothingIsKept() = Pretend().use { server ->
         val account = account(server)
         server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
         signIn(account, server)
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         assertEquals(Welcome.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), screen(KeyState.NONE, false, account))
@@ -1335,11 +1587,13 @@ class AccountTest {
     /** b34 (OC7, second review of ff253f9a): a screen's read answered after the server refused the account writes no copy. */
     @Test
     fun oc7_aReadAnsweredAfterTheServerRefusedTheAccountKeepsNothing() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
         // The refusal comes while the screen's read is on its way; the read's own answer comes after it.
         val late = com.example.erp.core.Transport { _, _, _ ->
             server.bootstrapStatus = 403
+            server.bootstrapCode = "no_access"
             account.start()
             Reply.Answer(200, fields = mapOf("ok" to "true"))
         }
@@ -1354,6 +1608,7 @@ class AccountTest {
      */
     @Test
     fun oc7_aReadSpanningTheRefusalKeepsNothingAndTheNextUnlockAsksTheServer() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
         val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
@@ -1362,6 +1617,7 @@ class AccountTest {
                 val reader = copies.around(answer)
                 reader.call(com.example.erp.core.Tasks.MINE, emptyMap(), callId)
                 server.bootstrapStatus = 403
+                server.bootstrapCode = "no_access"
                 account.start()
                 reader.call(com.example.erp.core.Tasks.BOARD, emptyMap(), callId)
             }
@@ -1440,6 +1696,7 @@ class AccountTest {
     /** Re-check of 5faf1f44 (rule 7): an account refusal takes what was granted and the workers' faces at once. */
     @Test
     fun aRefusedAccountKeepsNoGrantsAndNoFaces() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
         server.boot = serverBoot("sup@example.com", hr = false, sites = "[]").dropLast(1) + """, "granted": [{"module": "number_receiver", "state": "testing"}]}"""
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
@@ -1447,6 +1704,7 @@ class AccountTest {
         java.io.File(held, "faces.sealed").writeText("x")
         server.boot = null
         server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
@@ -1683,15 +1941,22 @@ class AccountTest {
         assertFalse(files.exists())
     }
 
-    /** P135: when the server ends the sign-in, no worker's face numbers, face key or registration stay on the phone. */
+    /**
+     * DA-1 (sir, PR #286; P172): a bare 401 and a refused renewal (a gateway, a token refusal) end the sign-in but keep
+     * the workers' faces: only `account_disabled` takes them (da1_anAccountSwitchedOff...).
+     */
     @Test
-    fun p135_theEndOfASignInTakesTheFaces() = Pretend().use { server ->
+    fun da1_theEndOfASignInWithoutTheCodeKeepsTheFaces() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
-        java.io.File(held, "faces.sealed").writeText("x")
-        serverEndsIt(server, account)
-        assertTrue(account.door is Door.Out)
-        assertFalse(held.exists())
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            serverEndsIt(server, account)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertTrue("the downloaded faces stay", faces.exists())
+        } finally {
+            held.deleteRecursively()
+        }
     }
 
     /** Chat C19: a chat store, its key and the chat session on the phone, as a chat sign-in leaves them. */
@@ -1895,15 +2160,16 @@ class AccountTest {
         }
     }
 
-    /** P135: the server refuses the token (401) and there is nothing to renew it: the server's word, the faces go. */
+    /** DA-1 (P172): a bare 401 with nothing to renew the token with ends the sign-in; the faces and their work stay. */
     @Test
-    fun aServerRefusalWithoutARenewalTokenEndsTheSignInAndTakesTheFaces() = Pretend().use { server ->
-        withFacesAndNoRenewalToken(server) { account, _, faces, outbox ->
+    fun aBare401WithoutARenewalTokenEndsTheSignInAndKeepsTheFaces() = Pretend().use { server ->
+        withFacesAndNoRenewalToken(server) { account, people, faces, outbox ->
             server.valid.clear()
             account.transport.call(ping, emptyMap(), callId)
             assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
-            assertFalse("the downloaded faces go", faces.exists())
-            assertTrue("the wipe hooks ran", outbox())
+            assertEquals("the local face store stays", "the team's local store", people.readText())
+            assertTrue("the downloaded faces stay", faces.exists())
+            assertFalse("no face wipe ran", outbox())
         }
     }
 

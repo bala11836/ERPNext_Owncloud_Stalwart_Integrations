@@ -209,8 +209,10 @@ class RelaySocketTest {
             Relay({ upgraded(it) }) { _, output -> output.write(bytes); output.flush(); read.await(10, TimeUnit.SECONDS) }.use { relay ->
                 val socket = RelaySocket.open(relay.connect(), "relay.example", "/cable/new/00")
                 assertEquals(message, assertThrows(IOException::class.java) { socket.receive() }.message)
-                read.countDown()
+                // The close frame goes while the relay still listens. Released first, the relay closes with the pongs
+                // unread, which Linux answers with a reset, and this close then fails (on the phone closeQuietly).
                 socket.close()
+                read.countDown()
             }
         }
     }

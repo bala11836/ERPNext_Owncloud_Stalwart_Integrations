@@ -89,8 +89,8 @@ class ServerAttendance(
 
     private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
 
-    fun own(): OwnFacts {
-        val live = read(BOOTSTRAP)
+    /** [live]: the start answer, read here unless the caller read it for this same reading (b57: Cockpit reads it once). */
+    fun own(live: Map<String, Any?>? = read(BOOTSTRAP)): OwnFacts {
         // Without a connection the kept start answer names the sites, so a check-in can be saved on the phone (Outbox).
         val boot = live ?: kept()
         val days = if (live == null) null else read(MY_ATTENDANCE)?.get("value")
@@ -104,8 +104,8 @@ class ServerAttendance(
     /** P172 (O29): `check_in_cue` (POST): the step of the next own check-in, or why there is none. */
     fun cue(): CueAnswer = Attendance.cueAnswer(writer.call(Attendance.CHECK_IN_CUE, emptyMap(), UUID.randomUUID().toString()))
 
-    fun team(): TeamFacts {
-        val boot = read(BOOTSTRAP)
+    /** [boot]: the start answer, read here unless the caller read it for this same reading (b57: Cockpit reads it once). */
+    fun team(boot: Map<String, Any?>? = read(BOOTSTRAP)): TeamFacts {
         val sites = boot?.let(Attendance::teamSites)
         // Each site's team for the shift the server names now; a site without a shift now has no sheet to mark.
         val teams = sites.orEmpty().associate { site ->

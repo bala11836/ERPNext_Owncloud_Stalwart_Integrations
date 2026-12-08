@@ -387,7 +387,7 @@ fun AppFrame(
     onOpenWeb: (() -> Boolean)? = null,
     /** Opens one Inbox item's own page on the server's web; null for a build without a server. */
     onOpenItem: ((com.example.erp.core.WaitingItem) -> Boolean)? = null,
-    /** The phone's day, asked once a minute: when it changes, the tasks are read again so "due today" turns to "overdue". */
+    /** The phone's day, asked when a screen opens (b57: never on a timer): when it changed, the tasks are read again so "due today" turns to "overdue". */
     today: () -> LocalDate = LocalDate::now,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
@@ -492,24 +492,25 @@ fun AppFrame(
     LaunchedEffect(settings.tasksCount) { if (state.testBuild && state.tasks == null) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
     // With the server's Tasks the bar's number is counted from the person's own tasks (`mine` alone, never the team's
     // board): read once here, again when Tasks was left (a task may have been done there), when something arrived or
-    // the app came back ([inboxChanged]), when the day changes (the book is counted on the server's day of its
+    // the app came back ([inboxChanged]), when a screen opens on a new day (the book is counted on the server's day of its
     // reading, so "due today" turns to "overdue" only with a new one) and at "Try again"; not on every return to
     // Cockpit. While Tasks is on screen its own reading says the number. The same reading goes to Cockpit's "Tasks
     // Today": one reading, one number. Kept for one sign-in only, as the Inbox list is.
     var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }
     val onTasks = place == Place.TASKS
     val countsTasks = state.tasks != null && tasksShown
+    // b57: the day is looked at when a screen opens, never on a timer, so no phone reads its tasks at midnight on its
+    // own (every open phone at once); an arrival ([inboxChanged]) reads them too.
     var day by remember { mutableStateOf(today()) }
-    LaunchedEffect(countsTasks) {
-        while (countsTasks) {
-            delay(60_000)
-            day = today()
-        }
-    }
+    // The day of the last reading (not a key): a reading for any reason (an arrival after a resume past midnight) counts
+    // for the new day, so the next screen opened does not read again.
+    val readOn = remember { java.util.concurrent.atomic.AtomicReference(today()) }
+    LaunchedEffect(place, tool) { if (countsTasks) today().let { if (it != readOn.get()) day = it } }
     LaunchedEffect(state.tasks, tasksShown, onTasks, inboxChanged, reload, day) {
         if (state.tasks == null && !state.testBuild) counts.remove(Place.TASKS)
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
+        readOn.set(today())
         tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).

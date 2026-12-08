@@ -838,6 +838,32 @@ class AccountTest {
         assertEquals("accepted once: not again", 2, server.asked.count { it == SignIn.REGISTER_PHONE })
     }
 
+    /**
+     * b57 call budget (CallBudgetTest has the screens'): an unlock of a signed-in app asks the start answer once and
+     * nothing else; a new process (a cold open) tells the alert address once more, since only the process remembers it
+     * was told. A change that adds a call here fails with the calls it made.
+     */
+    @Test
+    fun cb0_anUnlockAsksTheStartOnceAndAColdOpenTellsTheAlertsOnce() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        account.alertsAt("delivery-address-1")
+        until("the start answer is used") { account.door is Door.In }
+        server.requests.clear()
+        // The next unlock in the same process, as MainActivity does it: opened(), then start().
+        Session.lock()
+        assertTrue(open(account))
+        account.start()
+        assertEquals("Call budget for an unlock changed", listOf(SignIn.BOOTSTRAP), server.asked)
+        // A new process (the app was closed): the same, and the alert address once (Google hands it again).
+        server.requests.clear()
+        Session.lock()
+        val cold = account(server)
+        assertTrue(open(cold))
+        cold.alertsAt("delivery-address-1")
+        cold.start()
+        assertEquals("Call budget for a cold open changed", mapOf(SignIn.BOOTSTRAP to 1, SignIn.REGISTER_PHONE to 1), server.asked.groupingBy { it }.eachCount())
+    }
+
     private fun registrations(server: Pretend) = server.asked.count { it == SignIn.REGISTER_PHONE }
 
     /** Second review of b87ff11: "This phone gets your alerts." only for the address this run has. */

@@ -374,7 +374,7 @@ private fun CaptureButtons(c: QueuedCapture, me: String?, reason: String, onReas
     if (FaceQueue.APPROVE_ON_PHONE) {
         if (FaceQueue.resolveArgs(c, me, "") != null) MainButton(FaceQueue.approveWords(c), onApprove)
     } else if (c.suggested != null) {
-        Notice(StatusKind.INFO, FaceQueue.APPROVE_ON_COMPUTER)
+        Notice(StatusKind.INFO, FaceQueue.APPROVE_LATER)
     }
     ReasonField(reason, onReason, "Reason to reject (up to 500 characters)")
     OutlineButton("Reject", onReject, danger = true)

@@ -531,9 +531,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   check (`face_queue_pending` for each site where the person is `approver`: who took it and when, the shift, "Taken
   without signal.", the place's accuracy, the note, the face match; Reject with a reason; never a photo the person took).
   "Yes, it is <name>" (only with `can_approve`, never another worker) is built but off (`FaceQueue.APPROVE_ON_PHONE`)
-  until the photo can be shown in the app (NP-9): the page says "Look at the photo on a computer before you approve
-  it. You can reject it here." Each decision is signed with the fingerprint and
-  sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
+  until the photo can be shown in the app (NP-9): the page says "Approving here comes later, when the app can show the
+  photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
+  fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
   back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
   the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,

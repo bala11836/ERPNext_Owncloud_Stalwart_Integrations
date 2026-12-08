@@ -196,9 +196,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
     HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
-    /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     /** Piece 2: a site's project manager confirms face registrations and decides team photos; shown only with the server's lists. */
     FACE_CHECKS("Faces to check", "Confirm new faces and check team photos the face match was not sure about.", R.drawable.ic_person, Group.WORK, module = "hr"),
+    /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
     /** AD3: rejected days and the server's reviews (core `Access.exceptions`: the admin, HR, a project manager); only with the server's part. */
     EXCEPTIONS("Attendance exceptions", "Rejected days, and workers marked by hand or without a location: look into them and close them.", R.drawable.ic_fact_check, Group.WORK, module = "hr"),

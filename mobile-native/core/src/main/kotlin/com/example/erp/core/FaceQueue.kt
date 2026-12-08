@@ -78,11 +78,11 @@ object FaceQueue {
 
     /**
      * Q3: "Yes, it is <name>" on the phone. Off until the PM can see the photo in the app (NP-9; coordinator, 8 Dec):
-     * approving a worker without seeing the face is done on a computer meanwhile; Reject stays on the phone.
+     * nobody approves meanwhile (`face_queue_resolve` is `phone_only`, so a computer cannot either); Reject stays on the phone.
      * ponytail: one switch; turn on when the photo can be shown (NP-9, cleanup 3.42).
      */
     const val APPROVE_ON_PHONE = false
-    const val APPROVE_ON_COMPUTER = "Look at the photo on a computer before you approve it. You can reject it here."
+    const val APPROVE_LATER = "Approving here comes later, when the app can show the photo. Look at the photo on a computer. If it is not this worker, reject it here."
 
     const val OPEN_ON_WEB = "Open the photo on the web"
     const val NO_MATCH = "No face match. You can only reject this photo."

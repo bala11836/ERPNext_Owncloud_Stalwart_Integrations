@@ -208,7 +208,7 @@ class FaceChecksScreenTest {
     }
 
     @Test
-    fun aPhotoWithAFaceMatch_isApprovedOnAComputerUntilThePhotoCanBeShown_andThePhotoIsOnlyNamed() {
+    fun aPhotoWithAFaceMatch_isNotApprovedHereUntilThePhotoCanBeShown_andThePhotoIsOnlyNamed() {
         assertFalse("NP-9: approve stays off on the phone", FaceQueue.APPROVE_ON_PHONE)
         show()
         tap("Taken by Sam Supervisor")
@@ -217,7 +217,7 @@ class FaceChecksScreenTest {
         shown("Note: Two faces in the photo.")
         shown(FaceQueue.OPEN_ON_WEB)
         shown("Face match: Worker Two.")
-        shown(FaceQueue.APPROVE_ON_COMPUTER)
+        shown(FaceQueue.APPROVE_LATER)
         absent("Yes, it is")
         // Reject stays on the phone.
         reason("Not our worker.")
@@ -375,7 +375,7 @@ class FaceChecksScreenTest {
 
     private val phone = PhoneCheck(listOf(PhoneLine(StatusKind.OK, R.drawable.ic_fingerprint, "Fingerprint sensor", "Ready to use.")), usable = true)
 
-    /** Access R17: "Faces to check" under More for a project manager; not the admin, HR or a supervisor as such. */
+    /** Access R19: "Faces to check" under More for a project manager; not the admin, HR or a supervisor as such. */
     @Test
     fun theMoreRow_forAProjectManagerOnly() {
         fun facts(vararg answer: Pair<String, Any?>) = Access.facts(mapOf("user" to "a@example.com", *answer))

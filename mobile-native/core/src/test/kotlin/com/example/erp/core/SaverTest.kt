@@ -157,4 +157,16 @@ class SaverTest {
         assertNull(result.trace.fault)
         assertNull(result.trace.marks.firstOrNull { it.point == Point.READ_BACK })
     }
+
+    @Test
+    fun aConnectionRefusedAsNotSafeIsNeverNoSignalAndTheOutboxKeepsTheWork() {
+        val result = save(Reply.Unsafe("SSLHandshakeException"))
+        assertEquals(Outcome.SERVER_FAILED, result.outcome)
+        assertEquals("This app cannot connect safely. Update the app.", result.sentence)
+        assertEquals(Point.NETWORK, result.trace.fault?.point)
+        assertEquals(Why.UNSAFE, HrRead.why(Reply.Unsafe("SSLPeerUnverifiedException")))
+        assertEquals(UNSAFE, Why.UNSAFE.sentence)
+        assertEquals(UNSAFE, (Tasks.opened(Reply.Unsafe("x"), emptyMap()) as Opened.Failed).sentence)
+        assertEquals(TaskResult.Lost(UNSAFE), Tasks.written(result, null, null) { "Saved." })
+    }
 }

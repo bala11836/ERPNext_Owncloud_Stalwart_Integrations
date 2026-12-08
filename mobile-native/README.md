@@ -816,6 +816,9 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   (backups X2 and YE) from `res/raw/chat_root_isrg_*.der`, through the base-config of `network_security.xml`; the
   phone's built-in store is kept only for Firebase Installations, FCM registrations and the QR relay. If a server of
   ours moves to another certificate authority, the app cannot reach it until it is updated.
+  A refused certificate (or one for another name) is its own reply, `Reply.Unsafe`: "This app cannot connect
+  safely. Update the app.", never "no signal", so the offline copies and offline rules never see it (sign-in steps:
+  cleanup 2.84).
 
 ## Requirements
 
@@ -853,7 +856,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (861), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1092, one of them skipped) and a
+runs the rules module's unit tests (862), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1093, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

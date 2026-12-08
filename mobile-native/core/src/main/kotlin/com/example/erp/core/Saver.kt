@@ -15,6 +15,13 @@ sealed interface Reply {
      * phone whole before the answer was lost (a read timeout, a dropped connection), so it may have been done.
      */
     data class NoConnection(val reason: String, val tookMs: Long = 0, val sent: Boolean = false) : Reply
+
+    /**
+     * The connection was refused as not safe: the other end showed a certificate this app does not trust, or one made
+     * out to another name (a server moved to another authority, or someone in between). Nothing was sent, since the
+     * check comes before the request. Never "no signal": the offline rules and the offline copies never see it.
+     */
+    data class Unsafe(val reason: String, val tookMs: Long = 0) : Reply
 }
 
 fun interface Transport {
@@ -50,6 +57,11 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
             transport.call(method, args, id)
         } catch (e: RuntimeException) {
             Reply.NoConnection(e.javaClass.simpleName)
+        }
+        if (reply is Reply.Unsafe) {
+            tracer.mark(id, Point.NETWORK, false, "not safe", reply.tookMs, detail = reply.reason)
+            // Not NO_CONNECTION: no "try when you have signal". The outbox keeps the item (SERVER_FAILED).
+            return done(started, Outcome.SERVER_FAILED, UNSAFE)
         }
         if (reply is Reply.NoConnection) {
             tracer.mark(id, Point.NETWORK, false, "no answer", reply.tookMs, detail = reply.reason)
@@ -118,6 +130,9 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
 
 /** What a person reads when the server answered a repeat with its first answer (P157). */
 const val SAVED_BEFORE = "Saved. The server already had this request, so it was done only once."
+
+/** What a person reads when the app refused a connection as not safe ([Reply.Unsafe]); nothing was sent. */
+const val UNSAFE = "This app cannot connect safely. Update the app."
 
 /** What a person reads when the request may have been done: an answer was lost, or the server failed. */
 const val NO_ANSWER = "No answer came back, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."

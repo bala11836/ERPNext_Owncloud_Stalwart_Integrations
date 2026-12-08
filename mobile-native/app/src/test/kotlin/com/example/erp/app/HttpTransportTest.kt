@@ -474,4 +474,19 @@ class HttpTransportTest {
             assertEquals(1, tracer.all().size)
         }
     }
+
+    @Test
+    fun aCertificateRefusalIsNotSafeAndABrokenNetworkIsNoSignal() {
+        // Android's "trust anchor not found": a handshake failure caused by the certificate path.
+        val path = java.security.cert.CertPathValidatorException("Trust anchor for certification path not found.")
+        assertTrue(unsafe(javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(java.security.cert.CertificateException(path)) }))
+        assertTrue(unsafe(javax.net.ssl.SSLHandshakeException("handshake").apply { initCause(path) }))
+        assertTrue(unsafe(javax.net.ssl.SSLPeerUnverifiedException("Hostname not verified")))
+        assertTrue(unsafe(RuntimeException(java.security.cert.CertificateException("expired"))))
+        // A handshake cut by the network, a timeout, no route: no signal, as before.
+        assertFalse(unsafe(javax.net.ssl.SSLHandshakeException("Connection closed by peer").apply { initCause(java.io.EOFException()) }))
+        assertFalse(unsafe(javax.net.ssl.SSLHandshakeException("Read error")))
+        assertFalse(unsafe(java.net.SocketTimeoutException()))
+        assertFalse(unsafe(java.net.UnknownHostException()))
+    }
 }

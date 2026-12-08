@@ -184,10 +184,12 @@ class HttpTransport(
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, cap) }.orEmpty()
             return answer(status, text, took(), wrapped)
         } catch (e: IOException) {
-            // No signal, a timeout, an unknown host, a certificate that is not the server's; or, after the request
-            // went out whole, an answer that never came.
+            // A certificate this app does not trust, or one for another name: not safe, never "no signal".
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took())
+            // No signal, a timeout, an unknown host; or, after the request went out whole, an answer that never came.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
         } catch (e: RuntimeException) {
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took())
             // Some phones' network code throws unchecked errors (a security refusal, a broken socket): the same
             // answer, saying whether the request had gone out.
             return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
@@ -266,9 +268,11 @@ class HttpTransport(
                 }
             }
         } catch (e: IOException) {
+            if (unsafe(e)) return Fetched.Unsafe
             // What arrived stays in the part file: the next try asks for the rest.
             return Fetched.Lost(e.javaClass.simpleName)
         } catch (e: RuntimeException) {
+            if (unsafe(e)) return Fetched.Unsafe
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
@@ -383,4 +387,16 @@ sealed interface Fetched {
 
     /** The server refused: [code] from its answer, when it sent one (`file_not_found`). */
     data class Refused(val status: Int, val code: String?) : Fetched
+
+    /** Refused as not safe ([Reply.Unsafe]): what arrived before stays in the part file. */
+    data object Unsafe : Fetched
+}
+
+/**
+ * Whether [e] is the phone refusing the other end's certificate (CH3-ERP: a chain that does not end at one of the
+ * four roots, an expired or broken one) or its name: not "no signal". A handshake cut by a bad network (a reset, an
+ * end of stream) carries no certificate cause and stays a lost connection.
+ */
+internal fun unsafe(e: Throwable): Boolean = generateSequence(e) { it.cause }.take(10).any {
+    it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException || it is javax.net.ssl.SSLPeerUnverifiedException
 }

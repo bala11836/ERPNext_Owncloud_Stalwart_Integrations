@@ -59,6 +59,7 @@ enum class Why(val sentence: String) {
     NOT_THERE("The server does not offer this yet. Ask your admin."),
     SERVER_FAILED("The server could not answer just now. Try again later."),
     UNREADABLE("The server's answer could not be read, so nothing is shown. Ask your admin."),
+    UNSAFE(com.example.erp.core.UNSAFE),
 }
 
 /** One part of a page as read from the server: what it says, or why it cannot be shown. */
@@ -110,6 +111,7 @@ object HrRead {
     /** W1: why there is nothing to read in [reply], or null when it is an answer to read. */
     fun why(reply: Reply): Why? = when (reply) {
         is Reply.NoConnection -> Why.NO_CONNECTION
+        is Reply.Unsafe -> Why.UNSAFE
         is Reply.Answer -> when {
             reply.status in 200..299 -> null
             reply.fields["code"] == "not_available" -> Why.SWITCHED_OFF

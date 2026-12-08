@@ -656,6 +656,7 @@ object PhoneFaces {
         if (!line.sameSignIn()) return false
         val reply = line.reader.call(FacePhone.STATUS, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        if (reply is Reply.Unsafe) return false.also { said(FilesNow.Kind.STOPPED, com.example.erp.core.UNSAFE) }
         reply as Reply.Answer
         if (reply.status !in 200..299) {
             // The server forgot this phone: register again now.
@@ -732,6 +733,7 @@ object PhoneFaces {
         if (!line.sameSignIn()) return false
         val challenge = line.transport.call(FacePhone.CHALLENGE, FacePhone.deviceArgs(device), UUID.randomUUID().toString())
         if (challenge is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        if (challenge is Reply.Unsafe) return false.also { said(FilesNow.Kind.STOPPED, com.example.erp.core.UNSAFE) }
         challenge as Reply.Answer
         if (challenge.status !in 200..299) return false.also { refused(app, challenge) }
         val bytes = FacePhone.challenge(challenge.fields) ?: return false.also { said(FilesNow.Kind.STOPPED, FacePhone.UNREADABLE) }
@@ -746,6 +748,7 @@ object PhoneFaces {
         var reply = line.transport.call(FacePhone.REGISTER, args, request)
         if (reply is Reply.NoConnection && reply.sent) reply = line.transport.call(FacePhone.REGISTER, args, request)
         if (reply is Reply.NoConnection) return false.also { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION) }
+        if (reply is Reply.Unsafe) return false.also { said(FilesNow.Kind.STOPPED, com.example.erp.core.UNSAFE) }
         reply as Reply.Answer
         if (reply.status !in 200..299) {
             // S3: the EC key cannot receive faces on this chip: once more with RSA.
@@ -796,6 +799,7 @@ object PhoneFaces {
                 if (!line.sameSignIn()) return
                 val reply = line.transport.call(FacePhone.DOWNLOAD, FacePhone.downloadArgs(device, before?.version ?: 0, after, version), UUID.randomUUID().toString())
                 if (reply is Reply.NoConnection) { said(FilesNow.Kind.STOPPED, FacePhone.NO_CONNECTION); return }
+                if (reply is Reply.Unsafe) { said(FilesNow.Kind.STOPPED, com.example.erp.core.UNSAFE); return }
                 reply as Reply.Answer
                 if (reply.status !in 200..299) {
                     // "Register the phone again" (the server's sentence): the key cannot receive faces; RSA from now on.

@@ -548,13 +548,6 @@ data class TeamFacts(
     val records: List<SentRecord>?,
     val clockOffsetS: Long = 0,
     val online: Boolean = true,
-    /**
-     * When this phone last synced, on the phone's time since start (`SystemClock.elapsedRealtime`); null: never. Past
-     * `days_without_sync_stop` nobody is marked (T26).
-     * ponytail: a sync is `face_sync` with `complete: true`; until the app calls it (#218), the last full `bootstrap`
-     * answer stands for it.
-     */
-    val syncedAt: Long? = null,
     /** T30: false for a project manager at any site (`sites[].approver`), who marks nobody (G1). */
     val marks: Boolean = true,
     /** `bootstrap` `user`: the person's sign-in ID, to compare with a team row's `supervisor`. */
@@ -567,7 +560,11 @@ data class TeamFacts(
  * [sessionAttempts]: for a hand mark, the attempt IDs of its capture session's failed checks. A hand mark always waits
  * for the PM.
  */
-data class FaceMark(val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList()) {
+data class FaceMark(
+    val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList(),
+    /** Without signal only (`face_sync` `phone`): the phone's own score of the photo against the chosen worker. */
+    val score: Double? = null,
+) {
     val handMark: Boolean get() = chosenBy != MATCHED
 
     companion object {
@@ -1142,15 +1139,19 @@ object Attendance {
     /** The one argument of a payload call. */
     fun payload(fields: Map<String, Any?>): Map<String, String?> = mapOf("payload" to json(fields))
 
-    /** A flat JSON object of texts, numbers and yes/no. Written here because the rules module has no JSON library. */
-    fun json(fields: Map<String, Any?>): String = fields.entries.joinToString(",", "{", "}") { (key, value) ->
-        quote(key) + ":" + when (value) {
-            null -> "null"
-            is Boolean, is Int, is Long -> value.toString()
-            is Double -> BigDecimal.valueOf(value).toPlainString()
-            is List<*> -> value.joinToString(",", "[", "]") { quote(it.toString()) }
-            else -> quote(value.toString())
-        }
+    /**
+     * A JSON object of texts, numbers, yes/no, lists and objects inside it (a team capture without signal nests its
+     * `phone` and its lists). Written here because the rules module has no JSON library.
+     */
+    fun json(fields: Map<String, Any?>): String = fields.entries.joinToString(",", "{", "}") { (key, value) -> quote(key) + ":" + value(value) }
+
+    private fun value(value: Any?): String = when (value) {
+        null -> "null"
+        is Boolean, is Int, is Long -> value.toString()
+        is Double -> BigDecimal.valueOf(value).toPlainString()
+        is List<*> -> value.joinToString(",", "[", "]", transform = ::value)
+        is Map<*, *> -> json(value.entries.associate { it.key.toString() to it.value })
+        else -> quote(value.toString())
     }
 
     private fun quote(text: String): String = buildString(text.length + 2) {

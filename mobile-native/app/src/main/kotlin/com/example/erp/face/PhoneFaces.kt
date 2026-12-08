@@ -137,6 +137,11 @@ object PhoneFaces {
     private const val SEEN_UP = "seen_up"
     /** Committed first and cleared last by [wipe]: a wipe cut short (the app killed) is done again (N-1). */
     private const val WIPE_PENDING = "wipe_pending"
+    /**
+     * X8, X29: the true time ([ANCHOR]) of the answer to the last complete `face_sync`; the sync limit counts from it.
+     * Plain, as [ANCHOR]: a time says nothing about a person.
+     */
+    private const val SYNCED = "synced_true"
 
     /**
      * S-c: a last-sync hook goes on while it reports progress at least every [hookQuietMs] (60 s), at most [hookCapMs]
@@ -414,7 +419,7 @@ object PhoneFaces {
 
     /**
      * Marking from the held faces may go on: faces are held, the phone did not have to wipe, the time since the last
-     * answer can be trusted (P5, D1) and is less than `wipe_after_days` (P4). The sync limit is the next piece's.
+     * answer can be trusted (P5, D1) and is less than `wipe_after_days` (P4). The sync limit is [syncFresh]'s (X8).
      *
      * Call it off the main thread: it reads and decrypts the held faces while holding this object's lock (the one
      * [keep] and [wipe] hold), so it may wait for a contact's write or a wipe.
@@ -424,6 +429,54 @@ object PhoneFaces {
         usableAge(context) ?: return false
         val h = held(context) ?: return false
         return !h.answer.state.mustWipe && heldFaces(context) != null
+    }
+
+    /**
+     * X7, X27: the time since the last answer may be trusted now and is within `wipe_after_days`: the waiting team marks
+     * may be shown (TeamMarks). Off the main thread, as [markable].
+     */
+    @Synchronized
+    fun inTime(context: Context): Boolean = usableAge(context) != null
+
+    /**
+     * X6: now as a true time (the answer's true time plus the proven time since it), or null when it cannot be proven:
+     * no answer kept, no true time of it, past `wipe_after_days`, or after a restart without the network's time. Never
+     * the phone's clock. Off the main thread.
+     */
+    @Synchronized
+    fun provenNowMs(context: Context): Long? {
+        val age = usableAge(context) ?: return null
+        val p = prefs(context)
+        return if (p.contains(ANCHOR)) p.getLong(ANCHOR, 0) + age.since else null
+    }
+
+    /**
+     * The server's clock now (its `time_zone`, by [provenNowMs]), for an offline capture's `clock_offset_s` (API.md
+     * "A time"): a wrong phone clock never moves the capture's time. Null when either is not known.
+     */
+    fun serverNow(context: Context): java.time.LocalDateTime? {
+        val now = provenNowMs(context) ?: return null
+        val zone = held(context)?.answer?.state?.timeZone ?: return null
+        return try {
+            java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneId.of(zone))
+        } catch (e: java.time.DateTimeException) {
+            Log.e(TAG, "the server's time zone is not one", e)
+            null
+        }
+    }
+
+    /**
+     * X8 (T26, the second fix of the plan): this phone completed a sync within `days_without_sync_stop`, by true times
+     * only: the server's time of the last complete sync's answer against the proven now ([provenNowMs]). So the limit
+     * survives a restart and a phone clock set back or ahead; a phone that cannot prove the time marks nobody.
+     */
+    @Synchronized
+    fun syncFresh(context: Context): Boolean {
+        val now = provenNowMs(context) ?: return false
+        val p = prefs(context)
+        if (!p.contains(SYNCED)) return false
+        val days = held(context)?.answer?.limits?.daysWithoutSyncStop ?: return false
+        return com.example.erp.core.FacePicks.synced(p.getLong(SYNCED, 0), now, days)
     }
 
     /**
@@ -466,7 +519,7 @@ object PhoneFaces {
                 Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
             }
         }
-        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS)
+        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED)
             .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
     }
@@ -615,7 +668,10 @@ object PhoneFaces {
             if (lockIfTooOld(app)) said(FilesNow.Kind.STOPPED, OLD)
             if (!Session.isOpen) return
             synchronized(this) { contactOf = wipes }
-            if (phoneStep(app, line)) facesStep(app, line)
+            if (phoneStep(app, line)) {
+                facesStep(app, line)
+                syncStep(app, line)
+            }
             // Still locked and no connection (or the faces came, on a phone that cannot prove the time): the cause and
             // the step. A refusal or an unreadable answer keeps its own sentence (S2).
             if (now.value.words == FacePhone.NO_CONNECTION || now.value.kind == FilesNow.Kind.READY) sayLocked(app)
@@ -763,6 +819,39 @@ object PhoneFaces {
         if (prefs(app).getBoolean(RSA_ONLY, false)) return false
         prefs(app).edit(commit = true) { putBoolean(RSA_ONLY, true) }
         return true
+    }
+
+    /**
+     * X13, X28, X29 (after the phone's state and the faces): the checking marks are asked `face_capture_states`; then,
+     * when no mark of this phone waits to be sent, one empty `face_sync` with `complete: true` (a fresh request ID, not
+     * kept) closes the sync, and its readable answer is the new start of the sync limit ([SYNCED]). Its answer carries
+     * the phone's state as every answer to a phone does ([taken]: a wipe in it wipes). No connection or a refusal says
+     * nothing on the card (the phone check's own line stays); `phone_revoked` and `face_part_not_granted` wipe (P8).
+     */
+    private fun syncStep(app: Context, line: FaceLine) {
+        val phone = held(app)?.phone ?: return
+        if (!Session.isOpen || !line.sameSignIn()) return
+        TeamMarks.check(app, line, wipeToken(), provenNowMs(app) ?: return)
+        if (TeamMarks.anyWaiting(app) || !line.sameSignIn()) return
+        val id = UUID.randomUUID().toString()
+        val reply = line.transport.call(com.example.erp.core.TeamOffline.SYNC, com.example.erp.core.TeamOffline.emptySync(deviceId(app), id), id)
+        if (reply !is Reply.Answer) return
+        if (reply.status !in 200..299) {
+            val code = reply.fields["code"]
+            if (FacePhone.wipeCode(code)) refused(app, reply) else Log.i(TAG, "the closing sync was refused: $code")
+            return
+        }
+        if (com.example.erp.core.TeamOffline.syncAnswer(reply.fields, ::jsonOf) == null && !FacePhone.saysWipe(reply.fields, ::jsonOf)) {
+            Log.e(TAG, "the closing sync's answer could not be read")
+            return
+        }
+        if (!taken(app, phone, reply.fields)) return
+        synchronized(this) {
+            val p = prefs(app)
+            // Only with the answer's true time, and never after a wipe since the contact began. A write that fails keeps
+            // the older time: the stop comes sooner, never later (the safe side).
+            if (contactOf == wipes && p.contains(ANCHOR)) p.edit(commit = true) { putLong(SYNCED, p.getLong(ANCHOR, 0)) }
+        }
     }
 
     /**

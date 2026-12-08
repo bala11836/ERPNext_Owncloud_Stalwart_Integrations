@@ -205,7 +205,6 @@ class AttendanceScreensTest {
 
     private fun team(vararg workers: TeamWorker, site: TeamSite = teamSite, total: Int = workers.size, online: Boolean = true, records: List<SentRecord> = emptyList()) = TeamFacts(
         "EMP-ME", listOf(site), mapOf(site.name to TeamSheet(workers.toList(), total, total > workers.size, today, workers.count { it.state in listOf(Attendance.NOT_RECORDED, "Draft", "Returned") })), records, 0, online,
-        syncedAt = android.os.SystemClock.elapsedRealtime(),
     )
 
     private fun showTeam(script: Script, facts: TeamFacts, draft: AttendanceDraft = AttendanceDraft(), faces: TeamFaces? = faces(), records: Boolean = false) {
@@ -219,6 +218,21 @@ class AttendanceScreensTest {
     private val handMarked = mutableListOf<String>()
     private fun faces(vararg not: Pair<String, com.example.erp.core.WorkerFace>) =
         TeamFaces(face = { id -> not.toMap()[id] ?: com.example.erp.core.WorkerFace.REGISTERED }, handMarked = { handMarked += it })
+
+    // ---- Team marking without signal (X rows of TeamOffline.kt).
+
+    private val kept = mutableListOf<OfflineMark>()
+    private val dismissed = mutableListOf<String>()
+    private val limits = com.example.erp.core.FaceLimits(0.45, 0.05, 0.3, 0.8, 0.3, 3, 7, 1, 10, 5, 5, 3, 2, 7, 120, 120)
+
+    /** The face part with marking without signal: [fresh] synced within the limit, [closed] the lock's sentence. */
+    private fun offlineFaces(fresh: Boolean = true, closed: String? = null, rows: List<com.example.erp.core.MarkRow> = emptyList(), keep: Pair<Boolean, String> = true to "Saved on this phone: Worker One.") = TeamFaces(
+        face = { com.example.erp.core.WorkerFace.REGISTERED }, handMarked = { handMarked += it },
+        offline = OfflineMarks(fresh, closed, com.example.erp.core.HeldMatch(emptyMap(), emptyList(), limits, "model-1"), rows, keep = { m, done -> kept += m; done(keep.first, keep.second) }, dismiss = { dismissed += it }),
+    )
+
+    private fun savedRow(state: com.example.erp.core.MarkState, words: String, employee: String = "EMP-1") =
+        com.example.erp.core.MarkRow("capture-000000000000000$state".take(40), "me@example.com", employee, "Worker One", teamSite.name, "SHIFT-DAY", today, 0L, state, words)
 
     /** A site (P155: every site is face-only; the server sends no face switch since #218 c27242c1). */
     private val faceSite = teamSite
@@ -1291,28 +1305,95 @@ class AttendanceScreensTest {
     }
 
     @Test
-    fun p155_pastTheSyncLimit_nobodyIsMarkedByFaceOrByHand() {
-        val old = team(one, site = faceSite).copy(syncedAt = android.os.SystemClock.elapsedRealtime() - 3 * 86_400_000L)
-        showTeam(Script(), old, faces = faces())
+    fun x8_pastTheSyncLimit_nobodyIsMarkedByFaceOrByHand() {
+        showTeam(Script(), team(one, site = faceSite, online = false), faces = offlineFaces(fresh = false))
         shown("so nobody can be marked, by face or by hand. Go where there is signal and let the phone sync.")
         cannotBeTapped("Worker One")
         absent("Mark by face")
     }
 
+    /** X8: with signal the server decides; the phone's sync age stops nothing (`save_capture` has no such rule). */
     @Test
-    fun p155_neverSynced_nobodyIsMarked() {
-        showTeam(Script(), team(one, site = faceSite).copy(syncedAt = null), faces = faces())
-        cannotBeTapped("Worker One")
-        shown("Go where there is signal and let the phone sync.")
+    fun p155_withSignal_theSyncAgeStopsNothing() {
+        showTeam(Script(), team(one, site = faceSite), faces = offlineFaces(fresh = false))
+        canBeTapped("Worker One")
+        canBeTapped("Mark by face")
+        absent("let the phone sync")
     }
 
     @Test
-    fun p155_everySiteIsFaceOnly() {
-        // Any site (no switch turns face off for the team; MD, 1 Dec; #218 c27242c1): never synced marks nobody, and
-        // without the face part nobody is marked present.
-        showTeam(Script(), team(one).copy(syncedAt = null))
-        shown("Go where there is signal and let the phone sync.")
+    fun p155_withoutSignal_andNotWiredHere_nobodyIsMarked() {
+        // Without signal and without marking on this phone (the face part has none): nobody is marked.
+        showTeam(Script(), team(one, site = faceSite, online = false), faces = faces())
         cannotBeTapped("Worker One")
+        absent("Mark by face")
+    }
+
+    @Test
+    fun x1_withoutSignal_theRecognisedWorkerIsSavedOnThisPhone_nothingSent() {
+        val script = Script()
+        showTeam(script, team(one, worker("EMP-2", "Worker Two"), site = faceSite, online = false), faces = offlineFaces())
+        canBeTapped("Mark by face")
+        tap("Worker One")
+        tap("Present")
+        tap("Take the worker's photo")
+        absent("Save as a draft")
+        absent("Remarks")
+        tap("Save on this phone")
+        val m = kept.single()
+        assertEquals(listOf("EMP-1", "SITE-A", "SHIFT-DAY"), listOf(m.worker.employee, m.site, m.shift))
+        assertEquals("data:image/jpeg;base64,AAAA", m.photo)
+        assertEquals(com.example.erp.core.FaceMark.MATCHED, m.mark.chosenBy)
+        assertTrue("nothing is sent now", script.sent.isEmpty())
+        // The next worker to mark opens.
+        heading("Worker Two")
+    }
+
+    @Test
+    fun x1_notKept_saysWhy_andStays() {
+        showTeam(Script(), team(one, site = faceSite, online = false), faces = offlineFaces(keep = false to com.example.erp.core.TeamOffline.alreadyWords("Worker One")))
+        tap("Worker One")
+        tap("Present")
+        tap("Take the worker's photo")
+        tap("Save on this phone")
+        shown("Worker One is already saved on this phone for this shift.")
+        canBeTapped("Save on this phone")
+    }
+
+    @Test
+    fun x10_aWorkerSavedOnThisPhone_isNotOfferedAgain_andTheRowsShowWithIconAndWords() {
+        val rows = listOf(savedRow(com.example.erp.core.MarkState.WAITING, com.example.erp.core.TeamOffline.WAITING), savedRow(com.example.erp.core.MarkState.RECORDED, "Recorded for Worker Three.", "EMP-3"))
+        showTeam(Script(), team(one, worker("EMP-2", "Worker Two"), site = faceSite, online = false), faces = offlineFaces(rows = rows))
+        cannotBeTapped("Worker One")
+        canBeTapped("Worker Two")
+        shown("Saved on this phone: 1 waiting to send, 0 checking.")
+        shown("Worker One: Waiting to send")
+        shown("Recorded for Worker Three.")
+        tap("OK")
+        assertEquals(listOf(rows[1].captureId), dismissed)
+    }
+
+    @Test
+    fun x11_absentWithoutSignal_isNotOffered() {
+        showTeam(Script(), team(one, site = faceSite, online = false), faces = offlineFaces())
+        tap("Worker One")
+        shown(com.example.erp.core.TeamOffline.ABSENT_NEEDS_SIGNAL)
+        cannotBeTapped("Absent")
+        canBeTapped("Present")
+    }
+
+    @Test
+    fun x6_theFacesLocked_nobodyIsMarked_andTheLockSays() {
+        showTeam(Script(), team(one, site = faceSite, online = false), faces = offlineFaces(closed = "The faces on this phone are locked."))
+        shown("The faces on this phone are locked.")
+        cannotBeTapped("Worker One")
+    }
+
+    @Test
+    fun x30_aProjectManager_marksNobodyWithoutSignalEither() {
+        showTeam(Script(), team(one, site = faceSite, online = false).copy(marks = false), faces = offlineFaces())
+        cannotBeTapped("Worker One")
+        absent("Mark by face")
     }
 
     @Test

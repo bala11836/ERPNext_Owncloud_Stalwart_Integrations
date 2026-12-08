@@ -104,9 +104,8 @@ class ServerAttendance(
             site.name to site.shiftNow?.let { shift -> read(TEAM, mapOf("site" to site.name, "shift" to shift))?.let(Attendance::teamSheet) }
         }
         val records = if (boot == null) null else read(MY_RECORDS)?.get("value")
-        if (boot != null) lastSync = android.os.SystemClock.elapsedRealtime()
         return TeamFacts(
-            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null, syncedAt = lastSync,
+            boot?.get("employee") as? String, sites, teams, Attendance.records(records), boot?.let { Attendance.clockOffset(it, now()) } ?: 0, online = boot != null,
             // T30 (G1): a project manager at any site marks nobody.
             marks = sites.orEmpty().none { it.approver },
             user = boot?.get("user") as? String,
@@ -180,14 +179,6 @@ class ServerAttendance(
         saver.save(id, action, method, args) to codes.take(id)
 
     companion object {
-        /**
-         * The phone's last sync (T26). ponytail: a sync is `face_sync` with `complete: true` (P155); until the app calls
-         * it (#218), the last full `bootstrap` answer stands for it. In memory only, so a restarted app without signal
-         * counts as never synced and marks nobody (the safe side).
-         */
-        @Volatile
-        private var lastSync: Long? = null
-
         private const val API = "erpnext_drive_integrations.custom_hr.api."
         const val BOOTSTRAP = API + "bootstrap"
         const val MY_ATTENDANCE = API + "my_attendance"

@@ -184,7 +184,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   not by the time the phone was off. An ending of the sign-in that the phone's clock can decide (too long unused, `key_unused_days`)
   deletes no faces and no unsent work: only the server's word does. EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
-  ("Downloading the face files: 12 of 30 MB"). The offline marking itself (`face_sync`, the outbox) is not built yet.
+  ("Downloading the face files: 12 of 30 MB").
+  Team marking without signal (`core` `TeamOffline`, path table X1-X31; `app` `face/TeamMarks.kt`), phase 1 built,
+  not wired yet (My team gets it with the sender, through the outbox): the phone's own match with the server's
+  `match_line` and `match_margin`; each mark kept sealed with the exact bytes for an identical resend; the answers of
+  `face_sync` and `face_capture_states` ("Checking: the server checks the face again.", then recorded, with the
+  project manager, or not recorded with a reason). Every contact with nothing waiting sends one empty `face_sync`
+  (`complete: true`) whose answer starts the sync limit anew, kept as a true time, so the 2-day stop survives a
+  restart and a phone clock set wrong; with signal the server decides and nothing is stopped by the phone.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left

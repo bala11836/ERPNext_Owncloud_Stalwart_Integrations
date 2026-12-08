@@ -122,6 +122,15 @@ class CaptureRun {
     var session by mutableStateOf(Capture())
     var site: String? = null
     var server: FaceIdentifier? = null
+
+    /**
+     * Without signal (X1-X3; `core` `TeamOffline`): the faces held on this phone, matched with the server's limits,
+     * decide in place of [server]; null with signal, or where marking without signal is not open.
+     */
+    var phone: com.example.erp.core.HeldMatch? = null
+
+    /** X2, X3: each failed check of the session without signal, on the phone's clock (sent as its `device_at`). */
+    val failedAt: MutableMap<String, LocalDateTime> = mutableMapOf()
 }
 
 /** A face capture's answer: the photo, and what the phone's face check said (null where there is no face check). */

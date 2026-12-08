@@ -1409,5 +1409,26 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
 
+    def test_team_marks_without_signal_are_sealed_wiped_and_every_x_row_has_a_test(self):
+        core = NATIVE / 'core' / 'src'
+        offline = (core / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'core' / 'TeamOffline.kt').read_text(encoding='utf-8')
+        rows = sorted(set(re.findall(r'^ \* \| (X\d+) ', offline, re.M)), key=lambda r: int(r[1:]))
+        self.assertEqual(rows, [f'X{n}' for n in range(1, 32)])
+        tests = ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'core' / 'src' / 'test').rglob('*.kt'))
+        tests += ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'app' / 'src' / 'test').rglob('*.kt'))
+        for row in rows:
+            self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
+        marks = (KOTLIN.parent / 'face' / 'TeamMarks.kt').read_text(encoding='utf-8')
+        # Inside PhoneFaces' no-backup folder (every wipe deletes it), sealed with the data key, never readable locked.
+        self.assertIn('File(context.applicationContext.noBackupFilesDir, "face-phone/$DIR")', marks)
+        self.assertIn('Seal.seal(key, "$DIR/$name"', marks)
+        self.assertIn('if (user == null || !Session.isOpen || !PhoneFaces.inTime(context)) return emptyList()', marks)
+        self.assertNotIn('runCatching', marks)
+        # The phone matches with the server's numbers only, never the trial's own.
+        self.assertNotIn('MATCH_AURA', offline)
+        self.assertIn('top.second >= limits.matchLine', offline)
+        self.assertIn('>= limits.matchMargin', offline)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

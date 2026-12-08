@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.AppSettings
 import com.example.erp.core.Cockpit
+import com.example.erp.core.Outbox
 import com.example.erp.core.Palettes
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
@@ -62,6 +63,10 @@ class OfflineCopiesScreensTest {
 
     private val taskReads = java.util.concurrent.atomic.AtomicInteger()
 
+    /** Whose task TASK-2 is (b35 follow-up 5: only a step on one's own task is kept to send later). */
+    @Volatile
+    private var responsible = ME
+
     /** Review fix 4: a day waits for HR's confirmation, and whether this person may confirm it now. */
     @Volatile
     private var hrDay = false
@@ -94,7 +99,7 @@ class OfflineCopiesScreensTest {
 
     private fun task(name: String, title: String) = """
         {"name": "$name", "title": "$title", "state": "Open", "due_date": "$due", "project": null, "department": "Civil",
-         "responsible": "$ME", "responsible_name": "Supervisor B", "assigned_by": "$ME", "assigned_by_name": "Supervisor B", "needs_proof": "", "needs_check": false,
+         "responsible": "$responsible", "responsible_name": "Supervisor B", "assigned_by": "$ME", "assigned_by_name": "Supervisor B", "needs_proof": "", "needs_check": false,
          "completed_by": null, "completed_by_name": null, "checked_by": null, "checked_by_name": null, "revision": 3, "kind": "Request",
          "priority": "Medium", "waiting_reason": null, "completion_note": null, "description": null, "proof_file": null,
          "days_late": 0, "due_soon": true, "waits_for_check": false, "can": $can"""
@@ -214,6 +219,36 @@ class OfflineCopiesScreensTest {
         absent("Start with your fingerprint")
         pastTheHours("Order safety helmets", "No connection. Nothing could be read.")
         assertTrue(writes.isEmpty())
+    }
+
+    /** b35 follow-up 5: the screen's own-task decision reaches the outbox: a step on one's own task is kept. */
+    @Test
+    fun aStepWithoutAnAnswerOnOnesOwnTaskIsKept() = stepKept(ME, 1, Outbox.KEPT)
+
+    /** b35 follow-up 5: a step on another person's task is never kept to send later. */
+    @Test
+    fun aStepWithoutAnAnswerOnAnotherPersonsTaskIsNotKept() = stepKept("other@example.com", 0, "No connection, so it was not sent.")
+
+    /** [says]: the screen's result, waited for before counting (the keep runs off the main thread). */
+    private fun stepKept(whose: String, expected: Int, says: String) {
+        OutboxStoreTest.newStore()
+        val box = OutboxStore.of(app).apply { forget(); user = { ME }; phoneClock = { com.example.erp.core.ClockMark(1_000_000, 50_000, 3) }; keepClock(0) }
+        try {
+            responsible = whose
+            val tasks = ServerTasks(reader, writer, Tracer(), box, lateDays = { 7 })
+            show { ServerTasksScreen(tasks, ME, { _, done -> done(true, null) }, AppSettings.DEFAULTS) {} }
+            tap("Order safety helmets")
+            tap("Start")
+            // The step's own page, then its button: plain on one's own task (small steps unsigned by default), with the
+            // fingerprint on another person's (A7).
+            val startButton = (hasText("Start") or hasText("Start with your fingerprint")) and hasClickAction()
+            compose.waitUntil(WAIT_MS) { writes.isNotEmpty() || compose.onAllNodes(startButton).fetchSemanticsNodes().isNotEmpty() }
+            if (writes.isEmpty()) compose.onNode(startButton).performClick()
+            shown(says)
+            assertEquals(expected, box.waiting.size)
+        } finally {
+            box.forget()
+        }
     }
 
     /** Review fix 1: a task's page opened from the copy is read again before any button works once the list is live. */

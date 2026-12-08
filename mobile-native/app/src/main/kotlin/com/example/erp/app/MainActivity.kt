@@ -14,6 +14,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.SystemBarStyle
@@ -81,11 +82,14 @@ class MainActivity : FragmentActivity() {
     /** My HR (read only) and Cockpit's figures through the signed-in connection; offered only while someone is signed in. */
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
+    private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer) }
     private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer) }
     /** The kill switch (P183) through the signed-in connection; offered only while someone is signed in. */
     private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
+    /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
+    private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
@@ -175,10 +179,18 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
+    private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
+    private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
+
+    /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
+    private val starting by lazy { OneAtATime(::work) }
+
     /** The sign-in moved on, on whichever thread: the screen follows. */
     private val onAccount: () -> Unit = {
         runOnUiThread {
             door = account.door
+            Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)
             traces = tracer.all()
@@ -336,7 +348,13 @@ class MainActivity : FragmentActivity() {
             // A link opened the app: the return from the sign-in in the browser, or something posing as it. The
             // rules decide whether it is believed; nothing in it is used before that.
             // An invitation link (P82, L9) goes to the sign-up only; everything else is a sign-in's return or nothing.
-            intent.dataString?.let { link -> if (!desk.link(link, keys)) work { account.returned(link) } }
+            // A chat sign-in's return goes to chat only, never to the ERP sign-in (sir, C2).
+            intent.dataString?.let { link ->
+                when {
+                    ChatAttempt.isChatReturn(link) -> ChatAttempt.returned(link, SystemClock.elapsedRealtime())
+                    !desk.link(link, keys) -> work { account.returned(link) }
+                }
+            }
             return
         }
         // The place of the alert's slot, only with this app's own word; the frame opens it, or says why it cannot.
@@ -385,8 +403,9 @@ class MainActivity : FragmentActivity() {
             asking = false
             if (result is LockResult.Opened) {
                 Session.open(result.dataKey)
+                Recover.arrived()
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
-                if (account.opened()) work { account.start() }
+                if (account.opened()) starting { account.start() }
                 sendWaiting()
             }
             readSafeNote()
@@ -411,6 +430,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
+        Recover.listen(onPass)
+        watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
@@ -426,6 +447,7 @@ class MainActivity : FragmentActivity() {
         com.example.erp.face.PhoneFaces.checkAge(this)
         // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
+        Recover.arrived()
         if (Session.isOpen) sendWaiting()
         PhoneBeat.of(this).run()
         // RK5: a re-key's cue that ended while the phone slept closes now.
@@ -440,6 +462,11 @@ class MainActivity : FragmentActivity() {
         if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
         if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
         line = null
+        watch.stop()
+        Recover.unlisten(onPass)
+        Recover.mark(onPass, false)
+        // A re-key's camera and photos never wait in the background.
+        desk.left()
         Session.left()
     }
 
@@ -532,7 +559,11 @@ class MainActivity : FragmentActivity() {
                         sessionsAdmin = (now as? Door.In)?.facts?.manager == true,
                         // AD0: the admin and a project manager decide sign-ups (R16); the server decides each item.
                         accessRequests = if (Access.accessRequests((now as? Door.In)?.facts)) serverInbox.signups else null,
+                        // AD3: the admin, HR and a project manager (R18); the server decides who reviews each one.
+                        exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
+                        // AD5, AD6 (R17): the admin only; the server refuses anyone else and anything but the key phone.
+                        adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,
@@ -628,7 +659,7 @@ class MainActivity : FragmentActivity() {
                 signIn = { desk.signIn(keys) },
                 // Test builds only (TestParts): the phone's browser, for a session made the old way.
                 signInBrowser = if (TestParts.browserSignIn && account.config.ready) ::signIn else null,
-                tryAgain = { work { account.retry() } },
+                tryAgain = { starting { account.retry() } },
                 signOut = ::signOut,
                 // P172: from "Your key is gone" the lost key is forgotten first, as for "Ask for a new key".
                 rekey = { reason ->

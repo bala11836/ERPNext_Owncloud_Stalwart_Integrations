@@ -162,7 +162,30 @@ class AccessTest {
     }
 
     @Test
-    fun r17_facesToCheckForAProjectManagerOnly() {
+    fun r17_phonesAndReceiversForTheAdminOnly() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.adminLists(Access.facts(answer(*extra)))
+        assertEquals("the admin", true, sees("manager" to true))
+        assertEquals("a project manager", false, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("the HR Head", false, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("nobody known", false, Access.adminLists(null))
+    }
+
+    @Test
+    fun r18_attendanceExceptionsForTheAdminHrAndAProjectManager() {
+        fun sees(vararg extra: Pair<String, Any?>) = Access.exceptions(Access.facts(answer(*extra)))
+        assertEquals("the admin", true, sees("manager" to true))
+        assertEquals("the HR Head", true, sees("employee" to "E1", "hr" to true, "hr_head" to true))
+        assertEquals("an HR Exec", true, sees("employee" to "E1", "hr" to true))
+        assertEquals("a project manager", true, sees("employee" to "E1", "sites" to listOf(site("approver"))))
+        assertEquals("staff", false, sees("employee" to "E1", "check_in_sites" to listOf(site())))
+        assertEquals("a supervisor", false, sees("employee" to "E1", "sites" to listOf(site("supervisor"))))
+        assertEquals("an engineer", false, sees("employee" to "E1", "sites" to listOf(site("verifier"))))
+        assertEquals("nobody known", false, Access.exceptions(null))
+    }
+
+    @Test
+    fun r19_facesToCheckForAProjectManagerOnly() {
         fun sees(vararg extra: Pair<String, Any?>) = Access.faceChecks(Access.facts(answer(*extra)))
         assertEquals("a project manager", true, sees("employee" to "E1", "sites" to listOf(site("approver"))))
         assertEquals("the admin as such (P159)", false, sees("manager" to true))

@@ -149,6 +149,13 @@ class SignInTest {
         for (status in listOf(500, 502, 503, 302, 307)) assertEquals("$status", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(status), 0))
         assertEquals(SignInFailure.NO_CONNECTION, SignIn.failure(TokenAnswer.NoAnswer(false)))
         assertEquals(SignInFailure.SERVER_FAILED, SignIn.failure(TokenAnswer.NoAnswer(true)))
+        // Refused as not safe: the sign-in is kept (no clear "no"), and the person never reads "no connection".
+        val unsafe = SignIn.tokens(Reply.Unsafe("SSLHandshakeException"), 0)
+        assertEquals(TokenAnswer.NoAnswer(failed = false, unsafe = Reply.Unsafe("SSLHandshakeException")), unsafe)
+        assertEquals(SignInFailure.UNSAFE, SignIn.failure(unsafe))
+        assertEquals(UNSAFE, SignInFailure.UNSAFE.sentence)
+        assertEquals(SignInFailure.CLOCK_WRONG, SignIn.failure(SignIn.tokens(Reply.Unsafe("x", clock = true), 0)))
+        assertEquals(CLOCK_WRONG, SignInFailure.CLOCK_WRONG.sentence)
     }
 
     @Test
@@ -275,6 +282,14 @@ class SignInTest {
         assertEquals(SignInFailure.WHO_UNKNOWN, SignIn.startTrouble(Outcome.NOT_SIGNED_IN))
         assertEquals(SignInFailure.NO_CONNECTION, SignIn.startTrouble(Outcome.NO_CONNECTION))
         assertEquals(SignInFailure.NOT_ALLOWED, SignIn.startTrouble(Outcome.NOT_ALLOWED))
+    }
+
+    /** S19b (DA-1): a refusal of the start without `no_access` is no account refusal: "try again later", in plain words. */
+    @Test
+    fun s19b_aRefusalWithoutNoAccessSaysTryLater() {
+        assertEquals(SignInFailure.TRY_LATER, SignIn.startTrouble(Outcome.NOT_ALLOWED, refused = true))
+        assertEquals("a 429 or another 4xx", SignInFailure.TRY_LATER, SignIn.startTrouble(Outcome.REFUSED))
+        assertEquals("This did not work just now. Please try again later.", SignInFailure.TRY_LATER.sentence)
     }
 
     private val download = address("https", "erp.example.com/app-download")

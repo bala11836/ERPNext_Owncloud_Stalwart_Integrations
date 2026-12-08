@@ -23,6 +23,7 @@ import com.example.erp.core.NewTask
 import com.example.erp.core.Opened
 import com.example.erp.core.Outbox
 import com.example.erp.core.Pending
+import com.example.erp.core.Recovery
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.Saver
@@ -76,7 +77,7 @@ class ServerTasks(
      * `mine`, then `board` for supervisors and above, then `people`: the book, or null with why it cannot be read
      * (R85, `Tasks.unread`).
      */
-    fun book(): Pair<TaskBook?, String> {
+    fun book(): Triple<TaskBook?, String, Boolean> {
         val replies = mutableListOf<Pair<Reply, Map<String, Any?>>>()
         fun take(method: String) = read(method).also { replies += it }.second
         val mine = take(Tasks.MINE)
@@ -84,7 +85,10 @@ class ServerTasks(
         // ponytail: `board` has no limit or paging argument (#218 ead47fb); a board over HttpTransport's 1 MB answer cap is
         // unreadable (cleanup row). Use one when sir adds it.
         val book = if (leads == null) null else Tasks.book(mine, if (leads) take(Tasks.BOARD) else null, take(Tasks.PEOPLE))
-        return book to if (book == null) Tasks.unread(replies) else ""
+        if (book != null) return Triple(book, "", false)
+        // b42 (R13): the third says whether a pass reads it again: no connection or a server failure, never a refusal.
+        val bad = replies.firstOrNull { (reply, fields) -> reply !is Reply.Answer || reply.status !in 200..299 || fields["ok"] != "true" }?.first
+        return Triple(null, Tasks.unread(replies), bad != null && Recovery.retries(bad))
     }
 
     /**
@@ -135,7 +139,12 @@ class ServerTasks(
         val box = outbox ?: return answer
         // Damaged and left as it is (never written over): said in its own words, not as a lost answer.
         if (box.unreadable) return TaskResult.Lost(Outbox.UNREADABLE)
-        val offset = box.clockOffsetS ?: return answer
+        // The server time and the clock check from one reading (OB9). Without a server time yet: the answer as it was
+        // (Try again). A phone clock changed or restarted since the last start answer would stamp `made_at` wrongly, so
+        // nothing is kept and the person is told why.
+        val check = box.checked(Outbox.TASK_CLOCK_RESTARTED, Outbox.TASK_CLOCK_CHANGED, Outbox.TASK_CLOCK_RESTARTED)
+        if (check.noTime) return answer
+        val offset = check.offsetS ?: return TaskResult.Lost(check.trouble ?: Outbox.TASK_CLOCK_RESTARTED)
         val me = box.user() ?: return answer
         val made = clock()
         // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and
@@ -202,9 +211,15 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     var tick by remember { mutableIntStateOf(0) }
     // b34: the book (or a task's page) came from the copy kept on the phone: its time; read-only, the actions need a connection.
     var asOf by remember { mutableStateOf<Long?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    // b42: the last reading failed for the connection or the server (read again by itself), not for a refusal.
+    var retry by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
+        reading = true
         val kept = OfflineReads.read({ it.first != null }) { server.book() }
+        reading = false
         val (read, failed) = kept.value
+        retry = kept.value.third
         why = failed
         if (read != null) {
             book = read
@@ -235,8 +250,17 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
         shown == null -> CockpitType {
             Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Tasks", Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-                Notice(StatusKind.NONE, why)
-                MainButton("Try again", { loaded = false; version++ })
+                // b42: no connection or a server failure is read again by itself, with the quiet "Try again" once the
+                // tries slowed down; a refusal or a damaged answer keeps its own sentence and its "Try again".
+                if (retry) {
+                    AutoRecover(true) { loaded = false; version++ }
+                    Notice(StatusKind.NONE, "$why ${Recovery.BY_ITSELF}")
+                    QuietRetry { loaded = false; version++ }
+                } else {
+                    Notice(StatusKind.NONE, why)
+                    MainButton("Try again", { loaded = false; version++ })
+                }
+
             }
         }
         else -> {
@@ -274,6 +298,8 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 waiting = server::waiting,
                 clockOffsetS = server::clockOffsetS,
             )
+            // b42: the lists on screen are from an earlier reading (the last one failed): read again by itself.
+            AutoRecover(!online && !reading && (retry || asOf != null)) { version++ }
             KeptCopy(asOf, { version++ }, fill = true) {
                 TasksScreen(
                     TaskPerson(user, shown.level, shown.projects, shown.departments), shown.lists, names, shown.people, now, online, actions,

@@ -234,7 +234,7 @@ object Inbox {
  * | W2  | an attendance entry, `approval` or `verify`                | it opens on the phone ([Approvals.opensHere])                       |
  * | W3  | any other kind (payment, leave, exception, task, ...)      | what is known, and the web                                          |
  * | W4  | an alert's mark                                            | the row with that mark; none: "already decided, or no longer waits" |
- * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
+ * | W5  | the app's own place for a document type ([Approvals.lead]) | `Presence Incident`: the Away-day incidents tool, never the web; `Field Attendance Exception`: the Attendance exceptions tool (AD3); `Field Attendance Entry`: Inbox; anything else: none. The one rule for an Inbox row and a Cockpit card alike |
  * | B1  | `approval` and the server's `can_review`                   | Approve, Reject                                                     |
  * | B2  | `verify` and the server's `can_verify`                     | Verify, Flag (no Return)                                            |
  * | B3  | neither                                                    | no button: "You cannot decide this one here"                        |
@@ -456,6 +456,7 @@ object Approvals {
     fun lead(doctype: String?): Lead? = when (doctype) {
         PRESENCE -> Lead.PRESENCE
         NUMBER_CHECK -> Lead.NUMBER
+        EXCEPTION -> Lead.EXCEPTIONS
         ATTENDANCE -> Lead.INBOX
         else -> null
     }

@@ -80,8 +80,11 @@ sealed interface Enrolled {
     data class TryAgain(val sentence: String) : Enrolled
 }
 
-/** `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`. */
-data class People(val list: List<FacePerson>?, val off: Boolean = false)
+/**
+ * `face_people` for the person's sites: the workers, or null when not readable; [off]: an older server's `face_off`;
+ * [retry]: not read for the connection or a server failure, so read again by itself (b42, Recovery R13), never a refusal.
+ */
+data class People(val list: List<FacePerson>?, val off: Boolean = false, val retry: Boolean = false)
 
 /** A face save that got no final answer: sent again exactly, under its own request ID, only by "Send again" (R4). */
 data class Unanswered(val method: String, val employee: String, val args: Map<String, String?>)
@@ -156,6 +159,7 @@ object FaceRegistration {
 
     /** R2-R4: the answer of a face call that saves. */
     fun answered(reply: Reply): Enrolled {
+        if (reply is Reply.Unsafe) return Enrolled.TryAgain(reply.sentence)
         if (reply !is Reply.Answer) return Enrolled.TryAgain(NEEDS_SERVER)
         val s = reply.status
         return when {
@@ -326,7 +330,7 @@ object FaceRegistration {
     }
 
     /** Both PM screens: the key phone's guard (`presence.guard`) answers these, with Presence's sentences. */
-    internal val KEY_PHONE = setOf("phone_only", "no_check_in", "away_today", "key_suspended")
+    val KEY_PHONE = setOf("phone_only", "no_check_in", "away_today", "key_suspended")
 
     const val CHANGED = "This changed after you opened it. It has been read again."
 }

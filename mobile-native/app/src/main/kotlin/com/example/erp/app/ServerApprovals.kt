@@ -101,6 +101,7 @@ class ServerApprovals(private val reader: Transport, writer: Transport, tracer: 
     /** P21: one item, read live. */
     fun open(doctype: String, name: String): OtherOpen {
         val reply = get(OtherApprovals.ONE, mapOf("doctype" to doctype, "name" to name))
+        if (reply is Reply.Unsafe) return OtherOpen.Unreadable(reply.sentence)
         if (reply !is Reply.Answer) return OtherOpen.Unreadable(OtherApprovals.UNREADABLE)
         if (reply.status !in 200..299) return OtherApprovals.refusal(reply.status, reply.fields["code"])
         val map = reply.fields.mapValues { (key, value) -> if (key in NESTED) ServerAttendance.nested(value) else value }
@@ -288,8 +289,11 @@ internal fun ApprovalPage(
             when (val got = open) {
                 null -> Status(StatusKind.WAIT, "Reading it.")
                 is OtherOpen.Unreadable -> {
+                    // b42: read again by itself; the quiet "Try again" once the tries slowed down.
+                    AutoRecover(true) { readCount++ }
                     Notice(StatusKind.NONE, got.sentence)
-                    MainButton("Try again", { readCount++ })
+                    QuietRetry { readCount++ }
+
                     web()
                 }
                 is OtherOpen.Refused -> {

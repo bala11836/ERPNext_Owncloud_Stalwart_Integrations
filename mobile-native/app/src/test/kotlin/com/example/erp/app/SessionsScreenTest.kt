@@ -229,7 +229,7 @@ class SessionsScreenTest {
         show()
         shown("No connection.")
         list = Reply.Answer(200, fields = mapOf("sessions" to "[]", "count" to "0"))
-        tap("Try again")
+        passNow()
         shown(Sessions.NONE_OPEN)
         shown("End other sessions with your fingerprint")
     }
@@ -247,7 +247,7 @@ class SessionsScreenTest {
         shown("The server could not answer just now.")
         shown("End other sessions with your fingerprint")
         list = Reply.NoConnection("timeout")
-        tap("Try again")
+        passNow()
         shown("No connection.")
         // Ended without the list: sent, and said.
         tap("End other sessions")
@@ -255,7 +255,7 @@ class SessionsScreenTest {
         assertEquals(Sessions.END, sent.single().method)
         // Not allowed, not the key phone, signed out: no button.
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
-        tap("Try again")
+        passNow()
         shown("Not available for your account.")
         absent("End other sessions with your fingerprint")
         // Not the key phone, whatever the status: no button.

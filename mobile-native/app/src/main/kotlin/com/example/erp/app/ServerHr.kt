@@ -39,6 +39,7 @@ import com.example.erp.core.MyHr
 import com.example.erp.core.OwnEntry
 import com.example.erp.core.Part
 import com.example.erp.core.PayRecord
+import com.example.erp.core.Recovery
 import com.example.erp.core.Reply
 import com.example.erp.core.Slip
 import com.example.erp.core.Tone
@@ -209,7 +210,7 @@ private fun HomePage(server: ServerHr, home: HrHome, settings: AppSettings, toda
     val boot = home.boot
     KeptCopy(asOf, onAgain) {
         when {
-            boot is Part.Missing -> ActionMessage(if (boot.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, boot.why.sentence, "Try again", onAgain)
+            boot is Part.Missing -> MissingRead(boot.why, onAgain)
             home.me == null -> Notice(StatusKind.INFO, "Your account has no employee record, so there is nothing of your own here. Ask HR if this is wrong.")
             else -> HomeParts(server, home, settings, today, onSlips, onPay, onAgain)
         }
@@ -218,7 +219,13 @@ private fun HomePage(server: ServerHr, home: HrHome, settings: AppSettings, toda
 
 @Composable
 private fun HomeParts(server: ServerHr, home: HrHome, settings: AppSettings, today: LocalDate, onSlips: () -> Unit, onPay: () -> Unit, onAgain: () -> Unit) {
-    if (home.parts.any { it is Part.Missing }) ActionMessage(StatusKind.WARN, "Some parts could not be read. Each says why.", "Try again", onAgain)
+    val missing = home.parts.filterIsInstance<Part.Missing>()
+    // b42: parts lost to the connection are read again by itself; a refusal among them keeps the "Try again" card.
+    if (missing.isNotEmpty() && missing.all { Recovery.auto(it.why) }) {
+        AutoRecover(true, onAgain)
+        Notice(StatusKind.WARN, "Some parts could not be read. Each says why. ${Recovery.BY_ITSELF}")
+        QuietRetry(onAgain)
+    } else if (missing.isNotEmpty()) ActionMessage(StatusKind.WARN, "Some parts could not be read. Each says why.", "Try again", onAgain)
 
     Eyebrow("My leave")
     Shown(home.balances) { types ->
@@ -295,7 +302,7 @@ private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(o
     LaunchedEffect(version) { slips = withContext(Dispatchers.IO) { server.slips(me) } }
     when (val read = slips) {
         null -> Status(StatusKind.WAIT, "Reading your payslips from the server.")
-        is Part.Missing -> ActionMessage(if (read.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, read.why.sentence, "Try again", onAct = { slips = null; version++ })
+        is Part.Missing -> MissingRead(read.why, { slips = null; version++ })
         is Part.Shown -> {
             Notice(StatusKind.INFO, "Amounts stay hidden until you show them. Nothing of them is kept on this phone.")
             if (read.value.isEmpty()) Muted("No payslips yet.")
@@ -331,7 +338,8 @@ private fun PayPage(server: ServerHr, onBack: () -> Unit) = Page(onBack, "Pay an
     LaunchedEffect(version) { pay = withContext(Dispatchers.IO) { server.pay() } }
     when (val read = pay) {
         null -> Status(StatusKind.WAIT, "Reading your pay and bank details from the server.")
-        is Part.Missing -> ActionMessage(if (read.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, read.why.sentence, "Try again", onAct = { pay = null; version++ })
+        is Part.Missing -> MissingRead(read.why, { pay = null; version++ })
+
         is Part.Shown -> {
             Notice(StatusKind.INFO, "Only you see these here. They stay hidden until you show them, and nothing of them is kept on this phone. HR changes them.")
             if (read.value.isEmpty()) Muted("No pay details are recorded for you.")

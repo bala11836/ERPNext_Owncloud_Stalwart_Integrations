@@ -314,7 +314,8 @@ object Outbox {
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, "Sent: ${item.what}.", ok = true))
-        Outcome.REFUSED -> if (code == "in_progress") Settled.Keep(stop = false) else Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
+        // b56: asked to slow down (any 429): kept, never cleared, and nothing more this run.
+        Outcome.REFUSED -> if (result.slowDown) Settled.Keep(stop = true) else if (code == "in_progress") Settled.Keep(stop = false) else Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
         Outcome.NOT_ALLOWED -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + result.sentence, ok = false))
         // Refused as not safe: every other item would be refused the same way, so the pass stops there.
         Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe)

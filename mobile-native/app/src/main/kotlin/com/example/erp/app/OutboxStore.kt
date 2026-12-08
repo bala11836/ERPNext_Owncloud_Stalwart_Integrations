@@ -21,6 +21,8 @@ import com.example.erp.core.Requests
 import com.example.erp.core.NextStep
 import com.example.erp.core.Saver
 import com.example.erp.core.Settled
+import com.example.erp.core.SlowDown
+import com.example.erp.core.Spread
 import com.example.erp.core.Tasks
 import com.example.erp.core.Told
 import com.example.erp.core.Tracer
@@ -66,6 +68,9 @@ class OutboxStore private constructor(private val app: Context) {
     private var memo: Pair<String, Kept>? = null
 
     private val running = AtomicBoolean(false)
+
+    /** b56: what the server asked to wait for (`HttpTransport` notes it); a test holds its own. */
+    internal var slowDown = SlowDown.SHARED
 
     /**
      * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
@@ -198,12 +203,13 @@ class OutboxStore private constructor(private val app: Context) {
      * goes under another person's sign-in. Asked again a few times while the server says `in_progress`. Blocks. The pass
      * uses only this store and the credential in [writer] and [reader] (BG-1 later runs it from a background job).
      */
-    fun flush(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep) {
+    fun flush(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep, spread: Spread = Spread.SHARED) {
         if (!running.compareAndSet(false, true)) return
         try {
             for (round in 1..ROUNDS) {
                 if (!once(writer, reader, tracer, now) || round == ROUNDS) return
-                pause(AGAIN_MS)
+                // b56 S1: spread, so the phones of one site do not ask again in the same second.
+                pause(spread.wait(AGAIN_MS))
             }
         } finally {
             running.set(false)
@@ -219,6 +225,8 @@ class OutboxStore private constructor(private val app: Context) {
         for (item in Outbox.order(kept().items, me)) {
             // I7: a document's later items wait for the one before them.
             if (item.doc in held) continue
+            // b56 S10: the server asked to slow down this call: nothing more this run; it waits, never dropped.
+            if (slowDown.held(item.method)) return again
             if (item.tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
                 // OB5: no signal, refused as not safe, signed out or locked: nothing more this run.

@@ -4,6 +4,7 @@ import com.example.erp.core.FaceAddon
 import com.example.erp.core.FilePiece
 import com.example.erp.core.Page
 import com.example.erp.core.Reply
+import com.example.erp.core.SlowDown
 import com.example.erp.core.Transport
 import java.io.File
 import java.io.IOException
@@ -33,6 +34,8 @@ open class HttpTransport(
     private val appVersion: String = BuildConfig.VERSION_NAME,
     /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
     signIn: String = "",
+    /** b56 (core `SlowDown`): what the server asked to wait for, per call; one record for the app, a test its own. */
+    private val slowDown: SlowDown = SlowDown.SHARED,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -147,6 +150,9 @@ open class HttpTransport(
     private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean): Reply {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
+        // b56 S10: the server asked to slow this call down: nothing leaves the phone until then, by itself or at a tap,
+        // and the answer is the server's own "slow down" again, at once (a save says "Please try again later.").
+        if (slowDown.held(method)) return Reply.Answer(429)
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
         val connection = try {
@@ -179,6 +185,9 @@ open class HttpTransport(
                 sent = true
             }
             val status = connection.responseCode
+            // b56 S6 to S9: a 429 or 503 with Retry-After holds this call. Only here, after the answer came through the
+            // connection's TLS check (https; plain http only to this phone's own loopback, for tests).
+            slowDown.note(method, status, connection.getHeaderField("Retry-After"), System.currentTimeMillis())
             // The face download's pages carry many workers' face numbers (up to 200 a page, P135): a larger cap.
             val cap = if (method == com.example.erp.core.FacePhone.DOWNLOAD) FACE_PAGE_BYTES else MAX_BYTES
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, cap) }.orEmpty()

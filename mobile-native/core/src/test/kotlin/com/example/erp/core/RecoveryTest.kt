@@ -156,6 +156,34 @@ class RecoveryTest {
     }
 
     @Test
+    fun r14_theAppsOwnRecoveryIsSpreadButAnArrivalIsNow() {
+        // A source that always gives the top: 2 s + 10 s after a return, each wait 1.3 times.
+        val rule = Recovery(Spread { 0.999999 }).apply { known(false) }
+        rule.network(true, 0)
+        assertEquals(11_999L, (1..13_000L).first { rule.pass(it, open) })
+        var now = 20_000L
+        val waits = mutableListOf<Long>()
+        repeat(4) {
+            rule.failing(true, now)
+            val failedAt = now
+            while (!rule.pass(now, open)) now += 1
+            waits += now - failedAt
+        }
+        assertEquals(listOf(6_499L, 19_499L, 77_999L, 389_999L), waits)
+        // Two phones: the same return, two different times.
+        val times = listOf(1, 2).map { seed ->
+            val r = Recovery(Spread(kotlin.random.Random(seed)::nextDouble)).apply { known(false); network(true, 0) }
+            (1..13_000L).first { r.pass(it, open) }
+        }
+        assertTrue(times.all { it in 2_000L..12_000L })
+        assertTrue(times[0] != times[1])
+        // The arrival (start, unlock, back in front) is never spread.
+        val arrived = Recovery(Spread { 0.999999 }).apply { known(true) }
+        arrived.arrived(50_000)
+        assertTrue(arrived.pass(50_000, open))
+    }
+
+    @Test
     fun r13_onlyTheConnectionOrAServerFailureIsReadAgain() {
         assertTrue(Recovery.retries(Reply.NoConnection("timeout")))
         assertTrue(Recovery.retries(Reply.Answer(500)))

@@ -26,6 +26,7 @@ import com.example.erp.core.PlaceNext
 import com.example.erp.core.PlaceRead
 import com.example.erp.core.Recovery
 import com.example.erp.core.RequestStatus
+import com.example.erp.core.Spread
 import com.example.erp.core.Why
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlinx.coroutines.Dispatchers
@@ -34,13 +35,15 @@ import kotlinx.coroutines.withContext
 
 /**
  * The one recovery signal of the app (b42; core `Recovery`, its path table): while the app is open and unlocked, a
- * "pass" ([pulse] goes up) after a validated network returns, at the start, the unlock and every return to the front,
- * and again after 5 s, 15 s, 60 s and then every 5 minutes while something on screen still fails. Screens join with
+ * "pass" ([pulse] goes up) after a validated network returns (2 s plus 0 to 10 s at random, b56), at the start, the
+ * unlock and every return to the front, and again after about 5 s, 15 s, 60 s and then about every 5 minutes (each
+ * 0.7 to 1.3 times, at random) while something on screen still fails. Screens join with
  * [AutoRecover]; code outside the screens (the sign-in's start, later the outbox) with [listen]. Everything here runs
  * on the main thread. A locked app (no data key, [Session]) gets no pass: nothing is read or sent while it is locked.
  */
 internal object Recover {
-    private var rule = Recovery()
+    /** b56 (core `Spread`, Recovery R14): the passes after a return and the waits are spread; a test starts exact. */
+    private var rule = Recovery(Spread.SHARED)
 
     /** The phone's steady clock; a test holds it. */
     internal var clock: () -> Long = SystemClock::elapsedRealtime
@@ -89,7 +92,7 @@ internal object Recover {
         slow = rule.slow
     }
 
-    /** A test starts from nothing. */
+    /** A test starts from nothing, with exact times (no spread). */
     internal fun reset() {
         rule = Recovery()
         failing.clear()

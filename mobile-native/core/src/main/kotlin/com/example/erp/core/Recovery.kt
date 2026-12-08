@@ -30,6 +30,8 @@ package com.example.erp.core
  * |     | network the phone never marks validated, say)                 | always shows in the end; an arrival starts again       |
  * | R13 | a reading's own answer: no connection, or a server failure    | read again by a pass; any refusal code, signed out,    |
  * |     | without a refusal code                                        | not allowed, not there, a good answer: not             |
+ * | R14 | the app's own recovery ([Spread.SHARED]; tests use none)      | R1's 2 s plus 0 to 10 s at random; R5's waits 0.7 to   |
+ * |     |                                                               | 1.3 times (Spread S1 to S3); R2's arrival stays now    |
  * | L1  | the place is still being read                                 | nothing more is asked                                  |
  * | L2  | a fix inside the site, or found where no fence is set         | done                                                   |
  * | L3  | a fix the phone marks as made up                              | done: the person reads it                              |
@@ -45,7 +47,7 @@ package com.example.erp.core
  * | A2  | `in_progress`, or an answer that cannot be read               | asked again at the next pass; nothing is sent          |
  * | A3  | `not_received`                                                | nothing is sent by itself: the person's "Try again"    |
  */
-class Recovery {
+class Recovery(private val spread: Spread = Spread.NONE) {
     private enum class Kind { NOW, NETWORK, RETRY }
 
     private var due: Long? = null
@@ -73,7 +75,8 @@ class Recovery {
         if (!back) return
         restart()
         if (due == null || kind != Kind.NOW) {
-            due = now + SETTLE_MS
+            // b56 S3: 0 to 10 s more at random, so the phones of one site do not all ask in the same second.
+            due = now + SETTLE_MS + spread.first()
             kind = Kind.NETWORK
         }
     }
@@ -105,7 +108,8 @@ class Recovery {
         failing = true
         if (calm) step = 0
         if (due == null) {
-            due = now + WAITS_MS[minOf(step, WAITS_MS.size - 1)]
+            // b56 S1: each wait spread (0.7 to 1.3 times, never under 1 s).
+            due = now + spread.wait(WAITS_MS[minOf(step, WAITS_MS.size - 1)])
             kind = Kind.RETRY
             step++
         }

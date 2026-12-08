@@ -1701,5 +1701,21 @@ class MobileNativeTests(unittest.TestCase):
         if build.exists():
             self.assertNotIn('connectivity', build.read_text(encoding='utf-8').lower())
 
+    def test_automatic_tries_are_spread_and_follow_slow_down(self):
+        # b56: the app's own waits are spread (SecureRandom), a tap never; a 429 or 503 with Retry-After holds that call
+        # (read in HttpTransport after the answer, never sent while held); a "slow down" never drops unsent work.
+        spread = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Spread.kt').read_text(encoding='utf-8')
+        self.assertIn('SecureRandom()::nextDouble', spread)
+        self.assertIn('const val CAP_MS = 30 * 60_000L', spread)
+        self.assertIn('const val MIN_MS = 1_000L', spread)
+        self.assertIn('if (status != 429 && status != 503) return', spread)
+        http = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertIn('if (slowDown.held(method)) return Reply.Answer(429)', http)
+        self.assertIn('slowDown.note(method, status, connection.getHeaderField("Retry-After")', http)
+        self.assertIn('Recovery(Spread.SHARED)', (KOTLIN / 'AutoRecover.kt').read_text(encoding='utf-8'))
+        self.assertIn('later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.first())', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        self.assertIn('if (result.slowDown) Settled.Keep(stop = true)', outbox)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

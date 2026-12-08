@@ -79,6 +79,40 @@ class HttpTransportTest {
         assertNull("only a plain code", headerCode("Account Disabled!", null))
     }
 
+    /**
+     * b56 (core `Spread` S6 to S11): a 429 or 503 with Retry-After holds that call: the next try of it (by itself or a
+     * tap) is answered at once on the phone, nothing is sent; other calls go; without the header nothing is held.
+     */
+    @Test
+    fun retryAfterHoldsThatCallAndATapIsAnsweredAtOnce() {
+        var now = 0L
+        val hold = com.example.erp.core.SlowDown { now }
+        Pretend(429, "{}", "Retry-After: 120\r\n").use { server ->
+            val http = HttpTransport(server.base, slowDown = hold)
+            assertEquals(429, (http.call("frappe.ping", emptyMap(), id) as Reply.Answer).status)
+            assertEquals(120_000L, hold.leftMs("frappe.ping"))
+            val started = System.nanoTime()
+            assertEquals(Reply.Answer(429), http.call("frappe.ping", emptyMap(), id))
+            assertTrue("answered at once, never delayed", (System.nanoTime() - started) / 1_000_000 < 500)
+            val saved = Saver(Tracer(), http).save(id, "Check-in", "frappe.ping", emptyMap())
+            assertEquals("Please try again later.", saved.sentence)
+            assertTrue(saved.slowDown)
+        }
+        Pretend(503, "{}", "Retry-After: Tue, 08 Dec 2099 10:00:00 GMT\r\n").use { server ->
+            HttpTransport(server.base, slowDown = hold).call("custom_hr.api.other", emptyMap(), id)
+            assertEquals("a date is followed, capped at 30 minutes", com.example.erp.core.SlowDown.CAP_MS, hold.leftMs("custom_hr.api.other"))
+        }
+        Pretend(429, "{}").use { server ->
+            HttpTransport(server.base, slowDown = hold).call("custom_hr.api.third", emptyMap(), id)
+            assertFalse("no header: nothing held", hold.held("custom_hr.api.third"))
+        }
+        now += 120_000
+        Pretend(200, "{\"message\": {}}").use { server ->
+            assertEquals("the wait is over: sent", 200, (HttpTransport(server.base, slowDown = hold).call("frappe.ping", emptyMap(), id) as Reply.Answer).status)
+            assertTrue(server.request.startsWith("POST /api/method/frappe.ping"))
+        }
+    }
+
     /** Opus S-3, S-4: a 401 with `X-Error-Code: account_disabled` and a page for a body; only a 401 reads the header. */
     @Test
     fun a401sCodeComesFromItsHeaderEvenWithAPageForABody() {

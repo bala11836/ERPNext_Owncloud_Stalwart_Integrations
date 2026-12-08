@@ -146,6 +146,45 @@ class OutboxStoreTest {
         assertTrue(store().told.isEmpty())
     }
 
+    /** b56 (core `Spread` S10): a "slow down" keeps the item; while the server's wait runs nothing is sent at all. */
+    @Test
+    fun b56_slowDownKeepsItAndAHeldCallIsNotSent() {
+        store().keep(checkIn())
+        for (answer in listOf(Reply.Answer(429), Reply.Answer(429, fields = mapOf("code" to "rate_limited")), Reply.Answer(503))) {
+            flush(store(), Server(Attendance.CHECK_IN to answer, Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90"))))
+            assertEquals("kept, never dropped: $answer", ID, store().waiting.single().id)
+            assertTrue(store().told.isEmpty())
+        }
+        var now = 0L
+        val hold = com.example.erp.core.SlowDown { now }
+        hold.note(Attendance.CHECK_IN, 503, "60", T0)
+        store().slowDown = hold
+        try {
+            val server = Server(
+                Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
+                Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")),
+            )
+            flush(store(), server)
+            assertTrue("nothing leaves while held", server.calls.isEmpty())
+            assertEquals(ID, store().waiting.single().id)
+            now += 60_000
+            flush(store(), server)
+            assertTrue("sent once the wait is over", store().waiting.isEmpty())
+        } finally {
+            store().slowDown = com.example.erp.core.SlowDown.SHARED
+        }
+    }
+
+    /** b56 (core `Spread` S1): the `in_progress` wait between rounds is spread, never under 1 s. */
+    @Test
+    fun b56_theInProgressWaitIsSpread() {
+        store().keep(checkIn(tried = true))
+        val server = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90")))
+        val pauses = mutableListOf<Long>()
+        store().flush(server, server, Tracer(), now = { wall }, pause = { pauses += it }, spread = com.example.erp.core.Spread { 0.0 })
+        assertEquals(listOf(3_500L, 3_500L), pauses)
+    }
+
     @Test
     fun i4_noSignalKeepsItAndTheNextTryAsksTheStatusFirst() {
         store().keep(checkIn())

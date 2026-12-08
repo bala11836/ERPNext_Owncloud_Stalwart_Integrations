@@ -37,6 +37,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
+import com.example.erp.core.Spread
 import com.example.erp.core.Access
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
@@ -103,10 +104,20 @@ class MainActivity : FragmentActivity() {
         work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer) }
     }
 
-    /** A network came (also at once when one is there): what waits goes. Past the offline hours too (rule 7: sent, not shown). */
+    /**
+     * A network came (also at once when one is there): what waits goes, after the 2 s a returned network must stay
+     * (Recovery R1) plus 0 to 10 s at random (b56, core `Spread` S3), so the phones of one site do not all send in the
+     * same second. Past the offline hours too (rule 7: sent, not shown). The unlock and the return to the front still
+     * send at once.
+     */
     private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = sendWaiting()
+        override fun onAvailable(network: Network) {
+            later.removeCallbacks(sendLater)
+            later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.first())
+        }
     }
+    private val later = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sendLater = Runnable { sendWaiting() }
     private val tracer by lazy { account.tracer }
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
@@ -205,6 +216,7 @@ class MainActivity : FragmentActivity() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
+        later.removeCallbacks(sendLater)
         super.onDestroy()
     }
 

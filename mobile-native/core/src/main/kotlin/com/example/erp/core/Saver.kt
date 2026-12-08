@@ -35,7 +35,8 @@ enum class Outcome { SAVED, STORED_DIFFERENTLY, REFUSED, NOT_ALLOWED, NOT_SIGNED
 
 /** [sentence] is what the person reads: what happened and, where there is one, what to do. Never a code. */
 /** [unsafe]: the connection was refused as not safe ([Reply.Unsafe]); nothing was sent. */
-data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap(), val unsafe: Boolean = false)
+/** [slowDown]: a 429 (b56): nothing was done; try later; the outbox keeps the item, never clears it. */
+data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap(), val unsafe: Boolean = false, val slowDown: Boolean = false)
 
 class Saver(private val tracer: Tracer, private val transport: Transport) {
     /**
@@ -94,10 +95,18 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
                 tracer.mark(id, Point.SERVER, false, "not allowed (403)", detail = reply.message)
                 return done(started, Outcome.NOT_ALLOWED, readable(reply.message) ?: "You are not allowed to do this.")
             }
+            // b56 S10: "slow down" without a code (a gateway's 429, or the phone's own hold): a refusal as before, but
+            // marked [SaveResult.slowDown], so the outbox keeps unsent work instead of dropping it.
+            reply.status == 429 && reply.fields["code"] == null -> {
+                tracer.mark(id, Point.SERVER, false, "asked to slow down (429)", detail = reply.message)
+                return SaveResult(Outcome.REFUSED, SlowDown.SLOW_DOWN, tracer.find(started.id) ?: started, slowDown = true)
+            }
             reply.status in 400..499 -> {
                 tracer.mark(id, Point.SERVER, false, "refused by a server rule (${reply.status})", detail = reply.message)
                 // A refusal about the request ID itself (P157) has the app's own plain words, never the server's.
+                // b56: a 429 with a code (a limit the server names) keeps its sentence, and is still "slow down" for the outbox.
                 return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The server did not accept this, and gave no reason.")
+                    .copy(slowDown = reply.status == 429)
             }
             else -> {
                 tracer.mark(id, Point.SERVER, false, "the server failed (${reply.status})", detail = reply.message)

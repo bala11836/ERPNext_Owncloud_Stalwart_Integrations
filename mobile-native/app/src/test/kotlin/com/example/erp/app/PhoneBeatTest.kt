@@ -202,6 +202,46 @@ class PhoneBeatTest {
         assertEquals(0, held.ended)
     }
 
+    /** Follow-up 3: the answer is written under the lock, so a sign-out waits for the write to end, never cuts into it. */
+    @Test
+    fun aSignOutWaitsForTheAnswerToBeWritten() {
+        lateinit var locked: PhoneBeat
+        var other: Thread? = null
+        var stateDuringWrite: Thread.State? = null
+        locked = PhoneBeat(server, keyPhone = { true }, signedIn = { true }, settings = { settings }, clock = {
+            // Called while the answer is written: a sign-out on another thread must wait on the lock.
+            if (other == null) {
+                other = Thread { locked.follow(Door.Out()) }.also { it.start() }
+                val until = System.currentTimeMillis() + 10_000
+                while (other!!.state != Thread.State.BLOCKED && other!!.state != Thread.State.TERMINATED && System.currentTimeMillis() < until) Thread.sleep(5)
+                stateDuringWrite = other!!.state
+            }
+            0L
+        })
+        assertEquals(20, locked.beat())
+        assertEquals(Thread.State.BLOCKED, stateDuringWrite)
+        other!!.join(10_000)
+        assertEquals("the sign-out ran once the write ended", Thread.State.TERMINATED, other!!.state)
+    }
+
+    /** Follow-up 3: a sign-out between the checks and the call drops the answer. */
+    @Test
+    fun aSignOutBeforeTheCallDropsTheAnswer() {
+        lateinit var early: PhoneBeat
+        var first = true
+        early = PhoneBeat(server, keyPhone = { true }, signedIn = {
+            // The last check before the call: a sign-out lands right here.
+            if (first) {
+                first = false
+                early.follow(Door.Out())
+            }
+            true
+        }, settings = { settings })
+        answers += Reply.Answer(200, fields = mapOf("rule_on" to "true", "check_minutes" to "20", "ended" to "4"))
+        assertNull(early.beat())
+        assertEquals(0, early.ended)
+    }
+
     /** Finding 2: a send that never reached the server keeps its retry, but a resume may send at once. */
     @Test
     fun aSendThatNeverArrivedDoesNotCountForTheSpacing() {

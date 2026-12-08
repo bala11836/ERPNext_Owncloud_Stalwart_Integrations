@@ -38,6 +38,14 @@ class HttpTransport(
     private val root: URI
     private val signInRoot: URI?
 
+    /**
+     * OB7 (core `Outbox`; API.md `no_check_in`): a waiting own check-in's `<signed>.<signature>`, sent as
+     * `X-Unformat-Pending-Check-In` with every call of the sign-in while it waits, so a call on the key phone is not refused for a
+     * check-in that has not arrived yet. Plain base64url text only (`Outbox.pendingHeader`); null: none waits.
+     */
+    @Volatile
+    var pendingCheckIn: () -> String? = { null }
+
     init {
         // API.md: at most 40 of A-Z a-z 0-9 . _ + -; a build with another version name is a build fault.
         require(VERSION.matches(appVersion)) { "the app version is 1 to 40 of A-Z a-z 0-9 . _ + -" }
@@ -159,6 +167,9 @@ class HttpTransport(
             connection.setRequestProperty("X-Request-ID", trackingId)
             connection.setRequestProperty("X-App-Version", appVersion)
             bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            // `no_check_in` (API.md): a check-in waiting on this phone counts. On every call of the app's own sign-in,
+            // reads too; never on a sign-in form.
+            if (wrapped && bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }
             if (body != null) {
                 val bytes = body.toByteArray()
                 connection.doOutput = true
@@ -265,6 +276,11 @@ class HttpTransport(
     }
 
     private companion object {
+        const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"
+
+        /** Only base64url and the dot between its two parts ever go into that header: never a line break. */
+        fun headerText(value: String) = value.isNotEmpty() && value.length < 8_000 && value.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' }
+
         const val PROGRESS_STEP = 1_000_000L
         const val LOOPBACK = "127.0.0.1"
         const val CONNECT_MS = 10_000

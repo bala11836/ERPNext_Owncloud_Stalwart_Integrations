@@ -105,7 +105,13 @@ private fun type(outdoor: Boolean): Typography {
         bodyMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (22 + more).sp, fontWeight = body),
         labelLarge = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.Bold, letterSpacing = 0.01.em),
         labelMedium = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.01.em),
-        // Material's own parts (a dialog's title, small print, the number on the bar) use these: never below 15.
+        // Material's own parts (a dialog's title, small print, the number on the bar) use these: never below 15. Every
+        // style is set here, so no Material default (some are 11 to 14) can appear. Display sizes are Material's own.
+        titleSmall = base.copy(fontSize = (15 + more).sp, lineHeight = (20 + more).sp, fontWeight = FontWeight.SemiBold),
+        headlineLarge = base.copy(fontSize = (32 + more).sp, lineHeight = (40 + more).sp, fontWeight = FontWeight.Bold),
+        displayLarge = base.copy(fontSize = (57 + more).sp, lineHeight = (64 + more).sp, fontWeight = body),
+        displayMedium = base.copy(fontSize = (45 + more).sp, lineHeight = (52 + more).sp, fontWeight = body),
+        displaySmall = base.copy(fontSize = (36 + more).sp, lineHeight = (44 + more).sp, fontWeight = body),
         headlineSmall = base.copy(fontSize = (24 + more).sp, lineHeight = (32 + more).sp, fontWeight = body),
         titleLarge = base.copy(fontSize = (22 + more).sp, lineHeight = (28 + more).sp, fontWeight = body),
         bodySmall = base.copy(fontSize = (15 + more).sp, lineHeight = (22 + more).sp, fontWeight = body),

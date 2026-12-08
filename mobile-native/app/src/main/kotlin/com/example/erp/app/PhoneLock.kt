@@ -417,6 +417,8 @@ object Session {
         dataKey?.fill(0)
         dataKey = null
         askOnArrival = true
+        // Nothing the outbox opened stays in memory after the lock (core `Outbox`; Opus review of b35).
+        OutboxStore.dropMemory()
     }
 
     /**

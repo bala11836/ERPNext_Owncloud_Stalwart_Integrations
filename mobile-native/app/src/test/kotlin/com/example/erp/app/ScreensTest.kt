@@ -1287,7 +1287,30 @@ class ScreensTest {
 
     @Test fun theDesignsTypeSizesInTheDay() = theDesignsTypeSizes(Palettes.LIGHT)
 
+    @Test fun theDesignsTypeSizesAtNight() = theDesignsTypeSizes(Palettes.DARK)
+
     @Test fun theDesignsTypeSizesOutdoors() = theDesignsTypeSizes(Palettes.OUTDOOR)
+
+    /** Every one of Material's 15 type styles, as the theme gives it in every look, is 15 sp or more (none of its own defaults). */
+    @Test
+    fun everyTypeStyleIsAtLeast15InEveryLook() {
+        val seen = mutableMapOf<String, androidx.compose.material3.Typography>()
+        compose.setContent { for (palette in Palettes.all) ErpTheme(palette) { seen[palette.name] = androidx.compose.material3.MaterialTheme.typography } }
+        compose.waitForIdle()
+        assertEquals(Palettes.all.map { it.name }.toSet(), seen.keys)
+        for ((look, type) in seen) {
+            val styles = with(type) {
+                mapOf(
+                    "displayLarge" to displayLarge, "displayMedium" to displayMedium, "displaySmall" to displaySmall,
+                    "headlineLarge" to headlineLarge, "headlineMedium" to headlineMedium, "headlineSmall" to headlineSmall,
+                    "titleLarge" to titleLarge, "titleMedium" to titleMedium, "titleSmall" to titleSmall,
+                    "bodyLarge" to bodyLarge, "bodyMedium" to bodyMedium, "bodySmall" to bodySmall,
+                    "labelLarge" to labelLarge, "labelMedium" to labelMedium, "labelSmall" to labelSmall,
+                )
+            }
+            for ((name, style) in styles) assertTrue("$look: $name is ${style.fontSize}", style.fontSize.value >= 15f)
+        }
+    }
 
     /** b11: whether the server took this phone for the person's alerts; never the address. */
     @Test

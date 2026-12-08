@@ -231,7 +231,7 @@ fun FaceRegister(
                     Rules.reregisterHint(p.employee, failures, now)?.let { hint ->
                         val open = Rules.reregistrationOpen(Rules.recentFailures(p.employee, failures, now))
                         OutlinedButton(onClick = { start(p.employee) }, enabled = open && ready) { Text("Re-register", fontSize = 15.sp) }
-                        Text(hint, fontSize = 14.sp, color = if (open) GREEN else Color.DarkGray)
+                        Text(hint, fontSize = 15.sp, color = if (open) GREEN else Color.DarkGray)
                     }
                     // Nobody removes a face by hand (P159): it goes when the worker leaves.
                 }

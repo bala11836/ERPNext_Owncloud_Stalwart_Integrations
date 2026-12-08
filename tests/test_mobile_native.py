@@ -1156,7 +1156,28 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(theme, r'fontSize = [^,]*\.dp', 'text sizes are in sp so they follow the font size set on the phone')
         sizes = [int(n) for n in re.findall(r'fontSize = \((\d+) \+ more\)\.sp', theme)]
         self.assertTrue(sizes and min(sizes) >= 15, 'no text smaller than 15')
-        self.assertTrue(all(f'{style} = base.copy(' in theme for style in ('labelSmall', 'bodySmall', 'titleLarge', 'headlineSmall')), 'the styles Material uses by default are set too')
+        # All 15 of Material's styles are set, so none of its own defaults (some 11 to 14) can appear (ScreensTest
+        # `everyTypeStyleIsAtLeast15InEveryLook` reads them in every look).
+        for style in ('display', 'headline', 'title', 'body', 'label'):
+            for size in ('Large', 'Medium', 'Small'):
+                self.assertIn(f'{style}{size} = base.copy(', theme, f'{style}{size} is set in the theme')
+
+    def test_no_text_size_below_15_is_written_in_the_code(self):
+        # A size written by hand (`14.sp`) below 15, anywhere in the app or the rules; letter spacing and the step of
+        # an auto-size are not text sizes.
+        small = re.compile(r'(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.sp\b')
+        # The same sizes written another way: `TextUnit(14f, ...)` or `14.dp.toSp()`.
+        other = re.compile(r'TextUnit\(\s*(1[0-4]|[0-9])(\.\d+)?f?\s*,|(?<![\w.])(1[0-4]|[0-9])(\.\d+)?f?\.dp\.toSp\(\)')
+        for root in (APP, NATIVE / 'core/src/main'):
+            for path in root.rglob('*.kt'):
+                for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                    for found in small.finditer(line):
+                        before = line[:found.start()].rstrip()
+                        if before.endswith(('letterSpacing =', 'stepSize =')):
+                            continue
+                        self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
+                    for found in other.finditer(line):
+                        self.fail(f'{path.name}:{number}: {found.group(0)} is below 15 sp')
 
     def test_the_robot_walks_every_link_in_every_look_and_size(self):
         robot = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/ScreensTest.kt').read_text(encoding='utf-8')
@@ -1462,6 +1483,60 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(callback.count('onDone('), 1)
         # A frame that could not be read is a break after the pass.
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
+
+    def test_the_outbox_keeps_only_through_the_safe_and_never_a_decision(self):
+        # b35 (MD, 6 Dec): one outbox, sealed in the Safe (no new crypto, no other file); decisions never enter it.
+        store = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('private val safe = Safe(app)', store)
+        self.assertIn('val done = safe.put(NAME, text(next))', store)
+        # A stored value that cannot be opened (locked, another key) is never written over (Opus review of b35).
+        self.assertIn('val now = opened() ?: return false', store)
+        self.assertIn('safe.get(NAME)', store)
+        self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
+        # Nothing opened stays in memory after the lock.
+        self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
+            self.assertNotIn(banned, store)
+        # The status is asked before a resend of anything that may have left the phone.
+        self.assertLess(store.index('if (item.tried)'), store.index('Requests.STATUS'))
+        self.assertLess(store.index('Requests.STATUS'), store.index('Saver(tracer, codes).save('))
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        queued = re.findall(r'Route\("C\d+", ([\w.+" ]+?), ("?[\w-]*"?|null), SendClass\.QUEUE, true,', rules)
+        # OUT-1 (owner, 6 Dec; contract cc5065183fe5): the own check-in and check-out, and the person's own task writes
+        # (add; start, wait, done) as late saves. confirm and reopen stay online only (`online_only`).
+        self.assertEqual(queued, [
+            ('Attendance.CHECK_IN', 'null'), ('Attendance.CHECK_OUT', 'null'), ('Tasks.ADD', 'null'),
+            ('Tasks.ACT', '"start"'), ('Tasks.ACT', '"wait"'), ('Tasks.ACT', '"done"'),
+        ])
+        # A late save carries when it was made, and only from the outbox (never on a send made now).
+        tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
+        self.assertEqual(tasks.count('Outbox.lateFields('), 1)
+        self.assertLess(tasks.index('private fun later('), tasks.index('Outbox.lateFields('))
+        for decision in ('Approvals.REVIEW', 'Approvals.VERIFY', 'Approvals.HR_CONFIRM', 'OtherApprovals.DECIDE', 'Presence.DECIDE',
+                         'FaceRegistration.DECIDE', 'FaceRegistration.ENROL', 'Signup.REQUEST', 'SignupChecks.APPROVE', 'Sessions.END'):
+            self.assertRegex(rules, r'Route\("C\d+", ' + re.escape(decision) + r', null, SendClass\.NEVER, false,')
+        for step in ('confirm', 'reopen', 'cancel', 'assign', 'move_due'):
+            self.assertRegex(rules, r'Route\("C\d+", Tasks\.ACT, "' + step + r'", SendClass\.NEVER, false,')
+        # Nothing but the outbox's own wiring calls keep(): the approval and sign-up screens never do.
+        for name in ('InboxScreen.kt', 'ServerApprovals.kt', 'ServerInbox.kt', 'SignUpScreen.kt', 'PresenceScreen.kt', 'SessionsScreen.kt'):
+            path = KOTLIN / name
+            if path.exists():
+                self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
+
+    def test_the_three_former_22_sp_titles_follow_the_card_title(self):
+        # Look pass S2: a worker's name on an Inbox entry and an approval's title (still one line: the sender's text must
+        # not pose as the amount) are card titles (17 sp); the person on a sign-up check is the card title a step larger
+        # (b33's request card); none is Material's 22 sp title.
+        app = APP / 'kotlin/com/example/erp/app'
+        for name, line in (
+            ('ServerInbox.kt', 'Text(entry.employeeName, style = MaterialTheme.typography.titleMedium, color = Look.Ink)'),
+            ('ServerApprovals.kt', 'Text(Inbox.short(item.title), style = MaterialTheme.typography.titleMedium, color = Look.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)'),
+            # b33's request card (AD2) draws the person's name from the card title (a step larger, the design's).
+            ('SignupChecks.kt', 'Text(item.personName, style = title.copy('),
+        ):
+            source = (app / name).read_text(encoding='utf-8')
+            self.assertIn(line, source, name)
+            self.assertNotIn('typography.titleLarge', source, name)
 
 
     def test_chat_trusts_only_the_four_roots_and_goes_with_every_wipe(self):

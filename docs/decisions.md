@@ -4,6 +4,22 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
+
+- **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the
+  attendance module that needs a signed-in person (`bootstrap` among them), the 401 "Please sign in again." carries the
+  code `account_disabled`. Not being signed in stays a 401 without a code.
+- **Why:** the phone app must wipe the faces it holds when an account is deactivated, but a 401 also means a bad or expired
+  token, and wiping on that would remove a person's data for no reason. The developer asked for a code the server gives only
+  for a deactivation (DA-1). Before this, a disabled account and a bad token looked alike, and a person who left (status
+  Left) with an enabled account got the same 403 `no_access` as someone who never had access; that is unchanged.
+- **Where:** `custom_hr/access.py` (`require_user`), `custom_hr/API.md` (the status table and the code list),
+  `docs/guides/phone-app.md` (codes the app handles); test `tests/test_custom_hr_account_disabled.py`.
+- **Not decided:** the same code in other modules' own sign-in checks (push, notifications, team tasks); a code for a
+  person whose employment ended while the account stays enabled.
+- **Not checked:** advisories (no new dependency or software); whether Frappe's own token check or the proxy refuses a
+  disabled user's token before the call reaches this code (not read), so the app may meet a 401 without the code there.
+
 ### Face attendance agreement, version 5: who holds a copy, who registers, hide and lock, re-registration (P172, P158, P159)
 
 - **Decision (owner, 7 December 2026: "approve the wording"):** the agreement becomes **version 5, `2026-12-5`**. It carries the five sentences of the developer's #212 (the locked copy is also on the phones of those who register faces; HR or the admin register; the registration template is not replaced by the self-update photos; a wrong face is put right by re-registration; no removal by hand) and the P158 rule (a phone out of contact for some days hides and locks its copy, it does not wipe it; owner, 6 December 2026).

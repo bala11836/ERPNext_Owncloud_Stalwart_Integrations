@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.lifecycleScope
 import com.example.erp.core.AppSettings
 import com.example.erp.core.DriveFiles
 import com.example.erp.core.Palettes
@@ -29,6 +30,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -110,6 +112,10 @@ class ServerFilesTest {
     @Volatile
     private var saidSha: String? = null
 
+    /** Run inside the pretend fetch after the bytes are written (a sweep while the file comes, DF14). */
+    @Volatile
+    private var duringFetch: () -> Unit = {}
+
     /** What the pretend fetch answers instead of its own check (DF21); null: Whole or Damaged by the length. */
     @Volatile
     private var fetchAnswer: Fetched? = null
@@ -122,6 +128,7 @@ class ServerFilesTest {
         seen(saidSha ?: sha(bytes), bytes.size.toLong())
         part.writeBytes(bytes)
         written += part
+        duringFetch()
         fetchAnswer ?: if (part.length() == size) Fetched.Whole else Fetched.Damaged
     }
 
@@ -267,6 +274,63 @@ class ServerFilesTest {
         assertTrue(written.isNotEmpty())
         assertTrue(written.none { it.exists() })
         assertTrue(kept().isEmpty())
+    }
+
+    @Test
+    fun df14AFolderSweptWhileTheFileCameIsLostNeverACrash() {
+        val folder = root() // taken here: the fetch runs off the main thread, where the activity may not be touched
+        duringFetch = { folder.deleteRecursively() }
+        fetchAnswer = Fetched.Whole // the bytes came whole, then the folder went before the check
+        openFile("site.png", details("site.png", "image/png", 5000, image = true))
+        tap("Open")
+        shown(DriveFiles.LOST)
+        assertTrue(kept().isEmpty())
+    }
+
+    @Test
+    fun df14LockingTheAppDeletesTheOpenFile() {
+        val picture = java.io.ByteArrayOutputStream().also { Bitmap.createBitmap(4, 3, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        bytes = picture
+        Session.open(ByteArray(32) { 7 })
+        try {
+            // The activity's own watch (MainActivity runs the same call).
+            compose.activity.lifecycleScope.launch { DriveOpen.sweepAtLock(compose.activity.applicationContext) }
+            openFile("site.png", details("site.png", "image/png", picture.size.toLong(), image = true))
+            tap("Open")
+            compose.waitUntil(WAIT_MS) { kept().isNotEmpty() }
+            compose.runOnUiThread { Session.lock() }
+            compose.waitUntil(WAIT_MS) { kept().isEmpty() }
+        } finally {
+            Session.lock()
+        }
+    }
+
+    @Test
+    fun df6AfterDamagedBytesTryAgainReadsTheFileAgainFirst() {
+        saidSha = "0".repeat(64)
+        openFile("site.png", details("site.png", "image/png", 5000, image = true))
+        tap("Open")
+        shown(DriveFiles.DAMAGED)
+        assertEquals(1, read.count { it.method == DriveFiles.DETAILS })
+        saidSha = null
+        tap("Try again")
+        compose.waitUntil(WAIT_MS) { fetched.size == 2 }
+        assertEquals(2, read.count { it.method == DriveFiles.DETAILS })
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun df23LinksInChatHaveTheirOwnGroupAndAreNeverSentOn() {
+        replies[DriveFiles.MINE] = ok("links" to """[{"link": "FL-4", "state": "open", "file_name": "drawing.pdf", "size": 1000, "inside": true,
+            "valid_text": "", "address": "$WEB/file-link#s4", "downloads_allowed": 5, "downloads_used": 0}]""", "more" to "false")
+        show()
+        tap("Files")
+        tap("My links")
+        shown("Links in chat")
+        shown("drawing.pdf")
+        shown(DriveFiles.NO_OUTSIDE_LINKS)
+        absent("Send the link")
+        absent("Withdraw")
     }
 
     @Test

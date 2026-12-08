@@ -32,7 +32,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
@@ -497,7 +496,7 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) opened(intent)
         // DF14, DF15: a project file opened from Drive goes whenever the app is locked, also while it is out of sight
         // (the timer of B44), and at every start, which begins locked.
-        lifecycleScope.launch { snapshotFlow { Session.isOpen }.collect { open -> if (!open) DriveOpen.sweep(applicationContext) } }
+        lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }
 
         setContent {
             var automatic by remember { mutableStateOf(settings.getBoolean("outdoor-automatic", true)) }

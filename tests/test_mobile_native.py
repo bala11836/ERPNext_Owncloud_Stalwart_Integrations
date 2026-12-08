@@ -140,7 +140,15 @@ class MobileNativeTests(unittest.TestCase):
         # Read only for one opening, taken back on return; the bytes checked before anything shows them.
         self.assertIn('.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)', files)
         self.assertIn('context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)', files)
-        self.assertIn('if (DriveFiles.sameFile(sha, file.size, sha256(part), length)) DriveGot.Yes(part) else DriveGot.No(DriveFiles.DAMAGED)', files)
+        self.assertIn('else -> if (DriveFiles.sameFile(sha, file.size, digest, length)) DriveGot.Yes(part) else DriveGot.No(DriveFiles.DAMAGED)', files)
+        self.assertIn('null -> DriveGot.No(DriveFiles.LOST)', files)
+        # A picture is read from the file with its pixels capped, never whole into memory; a PDF page is capped too.
+        opener = (KOTLIN / 'FileOpen.kt').read_text(encoding='utf-8')
+        self.assertNotIn('readBytes', opener)
+        self.assertIn('if (pixels > DriveOpen.MAX_SOURCE_PIXELS) return null', opener)
+        self.assertIn('DriveOpen.MAX_PIXELS / width', opener)
+        # DF22: an app to install never goes to another app.
+        self.assertIn('installable(file) -> DriveView.COMPUTER_ONLY', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
         self.assertIn('if (result !is DriveGot.Yes) folder.deleteRecursively()', files)
         self.assertIn('DriveView.COMPUTER_ONLY', files)
         # DF21: a refused certificate or a wrong phone date is said as everywhere else, never "no signal".
@@ -149,7 +157,8 @@ class MobileNativeTests(unittest.TestCase):
         # Share sends text, never the file.
         self.assertIn('Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)', files)
         # Deleted at lock and at start (the activity), in every wipe (Account), and when Files is left.
-        self.assertIn('snapshotFlow { Session.isOpen }.collect { open -> if (!open) DriveOpen.sweep(applicationContext) }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('snapshotFlow { Session.isOpen }.collect { open -> if (!open) sweep(context) }', (KOTLIN / 'FileOpen.kt').read_text(encoding='utf-8'))
         self.assertIn('forgetServerFiles(app)', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
         self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', files)
         # The private storage is in no backup.

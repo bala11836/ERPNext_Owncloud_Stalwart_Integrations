@@ -38,6 +38,8 @@ import java.util.Locale
  * | DF18 | My links: Withdraw                                            | `revoke` with a request ID; the row then says "Withdrawn"      |
  * | DF19 | a big file (over 20 MB) on mobile data                        | asked first; nothing is fetched until the person says so      |
  * | DF20 | a damaged answer (a field missing or of the wrong kind)       | "unreadable" + Try again, never an empty list                  |
+ * | DF22 | an app to install (`.apk` and the like) or a script            | as DF11: "...Open it on a computer."; never to another app     |
+ * | DF23 | a `mine` row with `inside` (a link put in chat)               | its own short group; never "Send the link"                     |
  * | DF21 | a certificate refused (`Reply.Unsafe`, `Fetched.Unsafe`)      | UNSAFE, or CLOCK_WRONG when only its dates failed; never DF4   |
  *
  * DF16 and DF17 are the rules only: chat's screens (b39) and the outbox (b35) use them when they are built.
@@ -76,6 +78,8 @@ data class DriveLink(
     val address: String?,
     val downloadsAllowed: Int,
     val downloadsUsed: Int,
+    /** A link put in chat (`chat_link`), not one for someone outside: never sent on from here (DF23). */
+    val inside: Boolean = false,
 )
 
 enum class LinkState(val wire: String, val word: String) {
@@ -135,6 +139,7 @@ object DriveFiles {
     const val PRIVATE_NOTE = "Private file: it opens only inside the app."
     const val NOT_SHARED = "The link could not be made safely. Ask your admin."
     const val NO_LINKS = "You have made no links."
+    const val NO_OUTSIDE_LINKS = "You have made no links for people outside."
     const val OLDER_THAN_A_DAY = "Not sent: the file was older than one day."
 
     /** Every refusal code of the calls used here, and of `chat_file`'s ordinary answers (DF17), in plain words. */
@@ -260,6 +265,11 @@ object DriveFiles {
             address,
             number("downloads_allowed")?.toInt() ?: return null,
             number("downloads_used")?.toInt() ?: return null,
+            when (map["inside"]) {
+                null, false, "false" -> false
+                true, "true" -> true
+                else -> return null // of another kind: the whole answer is unreadable (DF20)
+            },
         )
     }
 
@@ -294,11 +304,18 @@ object DriveFiles {
 
     /** DF9 to DF11: inside the app (a picture, a PDF), in another app, or on a computer only (sensitive). */
     fun view(file: DriveDetails): DriveView = when {
+        installable(file) -> DriveView.COMPUTER_ONLY
         file.image -> DriveView.PICTURE
         file.type.equals("application/pdf", ignoreCase = true) || file.name.endsWith(".pdf", ignoreCase = true) -> DriveView.PDF
         file.sensitive -> DriveView.COMPUTER_ONLY
         else -> DriveView.OTHER_APP
     }
+
+    /** DF22: a file another app would install or run: never handed to one from here. */
+    fun installable(file: DriveDetails): Boolean =
+        file.type.trim().lowercase(Locale.ENGLISH) in INSTALL_TYPES || file.name.substringAfterLast('.', "").lowercase(Locale.ENGLISH) in INSTALL_ENDINGS
+    private val INSTALL_TYPES = setOf("application/vnd.android.package-archive", "application/x-msdownload", "application/x-msdos-program", "application/java-archive", "application/x-sh")
+    private val INSTALL_ENDINGS = setOf("apk", "apks", "apkm", "xapk", "aab", "exe", "msi", "bat", "cmd", "jar", "sh", "ps1", "vbs")
 
     /** DF19. */
     fun askOnData(size: Long, metered: Boolean): Boolean = metered && size > ASK_ON_DATA_BYTES
@@ -345,7 +362,7 @@ object DriveFiles {
     /** What the share sheet gets (DF12): text only, as the chat message carries it; never the file. Null: nothing safe to send. */
     fun shareText(link: DriveLink): String? {
         val address = link.address ?: return null
-        if (link.state != LinkState.OPEN) return null
+        if (link.state != LinkState.OPEN || link.inside) return null
         return listOf("${link.fileName} (${size(link.size)})", address, link.validText).filter { it.isNotEmpty() }.joinToString("\n")
     }
 

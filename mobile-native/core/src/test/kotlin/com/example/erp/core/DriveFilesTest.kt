@@ -53,6 +53,29 @@ class DriveFilesTest {
     }
 
     @Test
+    fun df22AnAppToInstallOpensOnAComputerOnly() {
+        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("tool.apk", "application/vnd.android.package-archive")))
+        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("tool.APK"))) // by its ending, whatever Drive calls it
+        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("setup.bin", "application/vnd.android.package-archive")))
+        assertEquals(DriveView.COMPUTER_ONLY, DriveFiles.view(file("photo.apk", "image/png", image = true))) // never as a picture either
+        assertEquals(DriveView.OTHER_APP, DriveFiles.view(file("bbs.xlsx", "application/vnd.ms-excel")))
+    }
+
+    @Test
+    fun df23ALinkInChatIsNeverSentOnAsOneForOutside() {
+        val row = mapOf<String, Any?>(
+            "link" to "FL-3", "state" to "open", "file_name" to "plan.pdf", "size" to 2400000, "address" to "$WEB/file-link#s3",
+            "valid_text" to "", "downloads_allowed" to 5, "downloads_used" to 0,
+        )
+        assertFalse(DriveFiles.link(row)!!.inside)
+        val inChat = DriveFiles.link(row + ("inside" to true))!!
+        assertTrue(inChat.inside)
+        assertNull(DriveFiles.shareText(inChat))
+        assertTrue(DriveFiles.link(row + ("inside" to "true"))!!.inside)
+        assertNull(DriveFiles.link(row + ("inside" to "yes"))) // of another kind: unreadable
+    }
+
+    @Test
     fun df5TooLargeIsSaidBeforeAndAfterTheFetch() {
         assertTrue(DriveFiles.details(details + ("too_large" to "true"))!!.tooLarge)
         assertEquals("Too big to open on the phone. Open it on a computer.", DriveFiles.sentence("file_too_large"))

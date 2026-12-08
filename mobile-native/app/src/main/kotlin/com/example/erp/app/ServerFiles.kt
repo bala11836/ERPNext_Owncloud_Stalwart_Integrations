@@ -100,7 +100,11 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
         var length = -1L
         val got = fetcher.fetch(DriveFiles.FETCH, mapOf("project" to file.project, "path" to file.path), part, file.size, progress) { s, l -> sha = s; length = l }
         val result = when (got) {
-            Fetched.Whole -> if (DriveFiles.sameFile(sha, file.size, sha256(part), length)) DriveGot.Yes(part) else DriveGot.No(DriveFiles.DAMAGED)
+            // The folder swept meanwhile (a lock, leaving Files): the file is gone, never a crash.
+            Fetched.Whole -> when (val digest = sha256(part)) {
+                null -> DriveGot.No(DriveFiles.LOST)
+                else -> if (DriveFiles.sameFile(sha, file.size, digest, length)) DriveGot.Yes(part) else DriveGot.No(DriveFiles.DAMAGED)
+            }
             Fetched.Damaged, Fetched.RangeRefused -> DriveGot.No(DriveFiles.DAMAGED)
             // The server's length was shorter than the file's: other bytes than `details` described.
             is Fetched.Lost -> DriveGot.No(if (got.reason == "cut short") DriveFiles.DAMAGED else DriveFiles.LOST)
@@ -148,15 +152,20 @@ class ServerFiles(private val reader: Transport, writer: Transport, tracer: Trac
     private companion object {
         val RETRY = setOf("drive_unavailable", "rate_limited", "in_progress")
 
-        fun sha256(file: File): String {
+        /** Null: the file could not be read (deleted by a sweep while it came). */
+        fun sha256(file: File): String? {
             val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buffer = ByteArray(1 shl 16)
-                while (true) {
-                    val n = input.read(buffer)
-                    if (n < 0) break
-                    digest.update(buffer, 0, n)
+            try {
+                file.inputStream().use { input ->
+                    val buffer = ByteArray(1 shl 16)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                    }
                 }
+            } catch (e: java.io.IOException) {
+                return null
             }
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
@@ -334,6 +343,8 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
         got = withContext(Dispatchers.IO) { server.details(page.project.project, page.entry.path) }
     }
     var getting by remember { mutableStateOf<String?>(null) }
+    // Try again after a failed fetch: the file's details are read again first (it may have changed), then it is fetched.
+    var refetch by remember(page) { mutableStateOf(false) }
     var said by remember { mutableStateOf<DriveGot.No?>(null) }
     var asking by remember { mutableStateOf<DriveDetails?>(null) }
     var opened by remember { mutableStateOf<Opened?>(null) }
@@ -398,6 +409,14 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
         }
     }
 
+    LaunchedEffect(got) {
+        val details = (got as? DriveGot.Yes)?.value ?: return@LaunchedEffect
+        if (!refetch) return@LaunchedEffect
+        refetch = false
+        if (details.tooLarge || DriveFiles.view(details) == DriveView.COMPUTER_ONLY) return@LaunchedEffect
+        if (DriveFiles.askOnData(details.size, metered())) asking = details else fetch(details)
+    }
+
     val shown = opened
     if (shown != null) {
         val close = {
@@ -432,7 +451,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
                     getting != null -> Status(StatusKind.WAIT, getting.orEmpty())
                     else -> MainButton("Open", { if (DriveFiles.askOnData(details.size, metered())) asking = details else fetch(details) })
                 }
-                said?.let { if (it.again) ActionMessage(StatusKind.BAD, it.sentence, "Try again", onAct = { fetch(details) }) else RefusalNotice(it.sentence) }
+                said?.let { if (it.again) ActionMessage(StatusKind.BAD, it.sentence, "Try again", onAct = { said = null; refetch = true; version++ }) else RefusalNotice(it.sentence) }
                 if (linksAllowed) ShareLink(server, details, onNoLinks)
             }
         }
@@ -537,7 +556,11 @@ private fun LinksPage(server: ServerFiles, back: () -> Unit) {
         Heading("My links")
         Text("Links you made for people outside. They end by themselves; you can withdraw an open one.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         if (!reading && failed == null && links.isEmpty()) Notice(StatusKind.NONE, DriveFiles.NO_LINKS)
-        for (link in links) Panel {
+        // DF23: links put in chat are not for people outside: their own short group below, never sent on from here.
+        val outside = links.filter { !it.inside }
+        val inChat = links.filter { it.inside }
+        if (!reading && failed == null && outside.isEmpty() && inChat.isNotEmpty()) Notice(StatusKind.NONE, DriveFiles.NO_OUTSIDE_LINKS)
+        for (link in outside) Panel {
             Text(link.fileName, style = MaterialTheme.typography.titleMedium)
             if (link.forWhom.isNotEmpty()) Text("For ${link.forWhom}", style = MaterialTheme.typography.bodyMedium)
             Pill(link.state.kind(), link.state.word)
@@ -550,6 +573,15 @@ private fun LinksPage(server: ServerFiles, back: () -> Unit) {
                     DriveFiles.shareText(link)?.let { text -> SmallAction("Send the link", { sendText(context, text)?.let { problems.value += link.link to it } }) }
                     SmallAction("Withdraw", { withdrawing = link }, danger = true)
                 }
+            }
+        }
+        if (inChat.isNotEmpty()) {
+            SectionHeader("Links in chat")
+            Text("Links you put in a chat. They are not for people outside.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            for (link in inChat) Panel {
+                Text(link.fileName, style = MaterialTheme.typography.titleMedium)
+                Pill(link.state.kind(), link.state.word)
+                Text(DriveFiles.downloads(link), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             }
         }
         when {

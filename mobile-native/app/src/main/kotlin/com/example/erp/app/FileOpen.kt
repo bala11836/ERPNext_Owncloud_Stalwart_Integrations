@@ -23,6 +23,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -56,6 +57,18 @@ object DriveOpen {
         root(context).deleteRecursively()
     }
 
+    /**
+     * DF14: every opened file goes whenever the app locks, also while it is out of sight (the timer of B44), and at
+     * every start, which begins locked. Collected by the activity for as long as it lives.
+     */
+    suspend fun sweepAtLock(context: Context) = snapshotFlow { Session.isOpen }.collect { open -> if (!open) sweep(context) }
+
+    /** The most pixels a picture is decoded to, and a PDF page drawn at (about 64 MB at 4 bytes a pixel). */
+    const val MAX_PIXELS = 16_000_000L
+
+    /** A picture larger than this (its own pixels, before any scaling) is not shown: "Open it on a computer". */
+    const val MAX_SOURCE_PIXELS = 200_000_000L
+
     /** A new random folder for one file. */
     internal fun folder(root: File): File {
         val name = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
@@ -87,14 +100,15 @@ private sealed interface Shown<out T> {
 
 /** The picture at most [maxSide] on its long side (the photo setting x 2), or null when it is no picture Android reads. */
 internal fun picture(file: File, maxSide: Int): Bitmap? {
-    // Read whole and closed at once, so nothing holds the file when it is deleted on Close.
-    val bytes = file.readBytes()
+    // Read from the file both times (never whole into memory); each read closes it, so nothing holds it on Close.
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    BitmapFactory.decodeFile(file.path, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    val pixels = bounds.outWidth.toLong() * bounds.outHeight
+    if (pixels > DriveOpen.MAX_SOURCE_PIXELS) return null
     var sample = 1
-    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide) sample *= 2
-    return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxSide || pixels / (sample.toLong() * sample) > DriveOpen.MAX_PIXELS) sample *= 2
+    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
 /** Android's own PDF reader (no library): each page drawn when it comes into sight, one at a time. */
@@ -143,7 +157,9 @@ private fun openPdf(file: File): PdfRenderer? {
 private fun page(renderer: PdfRenderer, index: Int, width: Int): Bitmap? = synchronized(renderer) {
     try {
         renderer.openPage(index).use { page ->
-            val height = (width.toLong() * page.height / page.width.coerceAtLeast(1)).toInt().coerceIn(1, 4 * width)
+            // At most 4 widths tall and at most MAX_PIXELS in all, whatever shape the page has.
+            val tallest = minOf(4L * width, DriveOpen.MAX_PIXELS / width).toInt()
+            val height = (width.toLong() * page.height / page.width.coerceAtLeast(1)).coerceIn(1L, tallest.toLong()).toInt()
             createBitmap(width, height).also {
                 it.eraseColor(AndroidColor.WHITE)
                 page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

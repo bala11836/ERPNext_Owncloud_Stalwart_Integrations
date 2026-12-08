@@ -7440,3 +7440,5 @@ check themselves in keep their existing workflows.
   a tunnel through the production server (puts a production login on the VM).
 - **Where:** `integrations/headscale/policy.hujson`, the module README, `tests/test_headscale_module.py`.
   AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/private-network-devices.md`, "A build VM or a developer PC joins";
+  `docs/guides/private-network.md`, section 4.

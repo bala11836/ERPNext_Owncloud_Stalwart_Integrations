@@ -30,6 +30,19 @@ check-in is missing, do that first (the person's day check-in), then repeat the 
 
 **Record:** the inbox entry is made by the page. For a repair or a move, add the PC's new place to the device record.
 
+## A build VM or a developer PC joins
+
+Who: an administrator. When: the owner agreed to a build VM for a developer (owner, 8 December 2026).
+
+1. **The VM:** on the Headscale host make a single-use key that expires in 10 minutes with `--tags tag:buildvm`, and
+   pass it to the VM's `tailscale up --login-server <the network's address>` on the servers only (never through a
+   chat, ticket or mail).
+2. **The developer's PC:** the developer runs `tailscale login --login-server <the network's address>` and leaves the
+   code on screen; register it on the Headscale host (`headscale auth register`) and tag the node `tag:builddev`.
+3. **Check:** from the PC, SSH to the VM works; from the VM, nothing else on the network answers.
+4. **Record:** the two node numbers, the date and who agreed, in the private records.
+5. **Remove:** delete both nodes when the work ends or the developer leaves (as below).
+
 ## A device is lost, stolen or retired
 
 1. Open **Devices**, find it, **Remove** (type its name). It is off the network at once; a stick can come back only

@@ -839,7 +839,7 @@ class SignupDesk internal constructor(
         const val NOT_NAMED = "The sign-in service did not ask for this phone's key, so nothing was signed. Try again; if it stays, ask your admin."
         const val KEY_GONE = "This phone has no sign-in key that the sign-in service accepts any more. To get a new one, tap I had the app before and prove it's you with your face."
         const val ASKING_CUE = "Asking the server for the face check…"
-        const val CHECKING_NOW = "The app is checking your request with the server. Try again in a moment."
+        const val CHECKING_NOW = "Still checking. Please wait a moment and try again."
         const val SENDING_FACE = "Sending the photos…"
         const val CUE_LOST = "No answer came back, so the face check did not start. Tap Take the face check again."
         const val FACE_LOST = "No answer came back, so the app cannot tell whether your photos arrived. Tap Send the photos again: it is the same check, so it is counted once."

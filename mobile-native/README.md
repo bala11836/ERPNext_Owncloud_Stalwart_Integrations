@@ -812,6 +812,10 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   (`app/build/intermediates/merged_manifest/debug/.../AndroidManifest.xml`) and check that no `datatransport` backend
   or other statistics service came back under a new name, and look in the libraries for new logging addresses to add
   to `network_security.xml`.
+- **Four trusted roots** (owner, CH3-ERP): the app's own connections (ERP, mail, chat) trust only ISRG Root YR and X1
+  (backups X2 and YE) from `res/raw/chat_root_isrg_*.der`, through the base-config of `network_security.xml`; the
+  phone's built-in store is kept only for Firebase Installations, FCM registrations and the QR relay. If a server of
+  ours moves to another certificate authority, the app cannot reach it until it is updated.
 
 ## Requirements
 

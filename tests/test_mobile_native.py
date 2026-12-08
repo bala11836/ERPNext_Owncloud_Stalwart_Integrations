@@ -107,7 +107,7 @@ class MobileNativeTests(unittest.TestCase):
         # And Google's logging addresses are refused outright, for MediaPipe's own uploader in its engine (MD, 30 Nov).
         self.assertIn('android:networkSecurityConfig="@xml/network_security"', manifest)
         security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
-        self.assertIn('<base-config cleartextTrafficPermitted="false" />', security)
+        self.assertIn('<base-config cleartextTrafficPermitted="false">', security)
         # ONNX Runtime's usage statistics to Microsoft (the voice engine, 1 Dec) are refused the same way.
         for host in ('play.googleapis.com', 'firebaselogging.googleapis.com', 'firebaselogging-pa.googleapis.com', 'events.data.microsoft.com'):
             self.assertIn(f'<domain includeSubdomains="true">{host}</domain>', security)
@@ -1287,10 +1287,9 @@ class MobileNativeTests(unittest.TestCase):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertIn('android:usesCleartextTraffic="false"', manifest)
         self.assertIn('android:windowSoftInputMode="adjustResize"', manifest)
-        # The one network setting refuses Google's logging addresses and changes nothing else: no own trust anchors,
-        # no debug overrides, encrypted only (MD, 30 Nov 2026).
+        # The one network setting: no debug overrides, encrypted only (MD, 30 Nov 2026); its trust anchors are the four
+        # ISRG roots (owner, CH3-ERP; test_the_apps_own_connections_trust_only_the_four_roots).
         security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
-        self.assertNotIn('trust-anchors', security)
         self.assertNotIn('debug-overrides', security)
         self.assertNotIn('cleartextTrafficPermitted="true"', security)
         # The server's address is set privately, never here.
@@ -1598,6 +1597,36 @@ class MobileNativeTests(unittest.TestCase):
         # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
         self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
         self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
+
+    def test_the_apps_own_connections_trust_only_the_four_roots(self):
+        # CH3-ERP (owner, 6 Dec 2026): the ERP and mail connections trust only ISRG Root YR and X1, backups X2 and YE,
+        # the same files as chat's; no host name of ours in the file; cleartext off everywhere.
+        security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
+        base = security.split('<base-config')[1].split('</base-config>')[0]
+        self.assertIn('cleartextTrafficPermitted="false"', base)
+        self.assertEqual(sorted(re.findall(r'<certificates src="([^"]+)"', base)),
+                         ['@raw/chat_root_isrg_x1', '@raw/chat_root_isrg_x2', '@raw/chat_root_isrg_ye', '@raw/chat_root_isrg_yr'])
+        self.assertNotIn('overridePins', security)
+        self.assertNotIn('src="user"', security)
+        self.assertNotIn('debug-overrides', security)
+        self.assertEqual(security.count('cleartextTrafficPermitted="true"'), 0)
+        self.assertEqual(security.count('<domain-config'), security.count('<domain-config cleartextTrafficPermitted="false">'))
+        # The phone's built-in store only for Google's own services the app reaches itself: the alert address
+        # (Firebase Installations, FCM registrations) and the QR route's relay; each host exactly, no subdomains.
+        system = [part for part in security.split('<domain-config')[1:] if 'src="system"' in part]
+        self.assertEqual(len(system), 1)
+        self.assertEqual(re.findall(r'<domain includeSubdomains="(\w+)">([^<]+)</domain>', system[0]),
+                         [('false', 'firebaseinstallations.googleapis.com'), ('false', 'fcmregistrations.googleapis.com'), ('false', 'cable.ua5v.com')])
+        core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/hybrid/Hybrid.kt').read_text(encoding='utf-8')
+        self.assertIn('const val RELAY_HOST = "cable.ua5v.com"', core)
+        # The logging addresses stay refused: their own domain-config with the pins no certificate matches.
+        blocked = [part for part in security.split('<domain-config')[1:] if '<pin-set>' in part]
+        self.assertEqual(len(blocked), 1)
+        for host in ('play.googleapis.com', 'firebaselogging.googleapis.com', 'firebaselogging-pa.googleapis.com', 'events.data.microsoft.com'):
+            self.assertIn(f'<domain includeSubdomains="true">{host}</domain>', blocked[0])
+        # Every other domain named in the file is Google's or Microsoft's, never one of ours.
+        for host in re.findall(r'<domain[^>]*>([^<]+)</domain>', security):
+            self.assertTrue(host.endswith(('.googleapis.com', 'cable.ua5v.com', '.microsoft.com')), host)
 
 
 if __name__ == '__main__':

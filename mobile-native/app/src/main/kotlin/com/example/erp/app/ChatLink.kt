@@ -16,8 +16,7 @@ import java.io.File
 import java.security.SecureRandom
 
 /**
- * What [ChatLink] drives: the chat library's client (matrix-rust-sdk, which may be added to the build from 16 Dec
- * 2026), and a stand-in in the tests. It turns the library's rooms and timelines into core [Space]s and the screen's
+ * What [ChatLink] drives: the chat library's client ([MatrixChat], matrix-rust-sdk 26.11.17), and a stand-in in the tests. It turns the library's rooms and timelines into core [Space]s and the screen's
  * taps into library calls ([ChatActions]), so [ChatScreen] stays as it is. The test builds' Chat place keeps the
  * made-up `ChatPreview` until the real client exists.
  */
@@ -34,6 +33,9 @@ interface ChatClient {
 
     /** The sync stopped and the store closed: nothing of it is readable until the next [ChatLink.start]. */
     fun close()
+
+    /** Why chat cannot reach its server, when it is the connection's safety ([ChatConnect.trouble]); null: none. */
+    val trouble: String? get() = null
 }
 
 /**
@@ -92,8 +94,8 @@ object ChatStore {
  * when it began, so only the return of this phone's own attempt reaches the library (`loginWithOauthCallback`).
  */
 object ChatAttempt {
-    /** Sir, C2: the chat client's return, `https://<ERP host>/chat-signed-in`; the chat sign-in service's values come with phase 1. */
-    val CONFIG get() = ChatSignInConfig("", "", "https://" + BuildConfig.APP_LINK_HOST + BuildConfig.CHAT_LINK_PATH)
+    /** Sir, C2: the chat client's return, `https://<ERP host>/chat-signed-in`; the chat sign-in service's values are set privately (empty: chat shut). */
+    val CONFIG get() = ChatSignInConfig(BuildConfig.CHAT_ISSUER, BuildConfig.CHAT_CLIENT_ID, "https://" + BuildConfig.APP_LINK_HOST + BuildConfig.CHAT_LINK_PATH)
 
     private var state: String? = null
     private var startedAt = 0L

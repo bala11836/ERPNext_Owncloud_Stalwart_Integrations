@@ -158,6 +158,18 @@ class ChatConnectTest {
     }
 
     @Test
+    fun c22ACertificateTheLibraryRefusedIsNotSafeAndOnlyItsDatesAreTheClock() {
+        val refused = "error sending request for url (https://$chatHost/_matrix/client/versions): client error (Connect): invalid peer certificate: "
+        assertEquals("Chat cannot connect safely. Update the app.", ChatConnect.trouble(refused + "UnknownIssuer"))
+        assertEquals(ChatGate.NOT_SAFE.sentence, ChatConnect.trouble(refused + "NotValidForName"))
+        assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "Expired"))
+        assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "ExpiredContext { time: UnixTime(1), not_after: UnixTime(0) }"))
+        assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "NotValidYet"))
+        // No signal, a server failure, nothing: never a safety problem.
+        for (other in listOf(null, "", "error sending request: dns error: failed to lookup address", "the server returned 502", "certificate")) assertNull(other, ChatConnect.trouble(other))
+    }
+
+    @Test
     fun c17EverythingInPlace() = assertEquals(ChatGate.RUN, ChatConnect.gate(facts))
 
     @Test

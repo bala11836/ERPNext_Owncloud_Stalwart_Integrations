@@ -155,6 +155,15 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
     val finder = remember { FaceFinder(context) }
     // O30: judged on the face finder's thread; read on the main thread. In [pair] mode none until the straight photo.
     val judges = remember(cue) { AtomicReference(if (pair) null else cue?.let { CueJudge(it) }) }
+    /**
+     * The step not seen ([missed]: after a pass that failed). The words by the mode, never by text: the re-key has no
+     * "check in", and while its judge has no straight start ([started] false) it first asks for one.
+     */
+    fun notSeen(missed: Boolean, started: Boolean): String = when {
+        !pair -> if (missed) Attendance.STEP_NOT_SEEN + "\n" + cue!!.say else cue!!.say
+        else -> listOfNotNull(REKEY_NOT_SEEN.takeIf { missed }, if (started) cue!!.say else LOOK_STRAIGHT_FIRST).joinToString("\n")
+    }
+
     // The re-key's straight photo (memory only), and one automatic shot per pass.
     var first by remember { mutableStateOf<String?>(null) }
     val shots = remember { PairShot() }
@@ -208,6 +217,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                 val (facts, overall) = frame.facts to frame.overall
                 // RK-S8: the re-key judges on the server's own measure; the check-in keeps its own.
                 val stepSeen = judge?.frame(facts.faces, frame.blink, if (pair) frame.rekeyTurn else frame.turn, SystemClock.elapsedRealtime(), frame.box) ?: true
+                val started = judge?.started ?: true
                 val straightNow = PairShot.straight(facts.faces, frame.rekeyTurn)
                 // No light to put on (a rear camera without a torch): the darker limit never applies.
                 steady = steady.next(facts, overall, canLight)
@@ -222,7 +232,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                     ready = now.ready && stepSeen && (!straightPhase || straightNow)
                     if (stepSeen) missed = false
                     line = when {
-                        !stepSeen -> if (missed) Attendance.STEP_NOT_SEEN + "\n" + cue!!.say else cue!!.say
+                        !stepSeen -> notSeen(missed, started)
                         problem != null -> problem
                         straightPhase && !straightNow -> LOOK_STRAIGHT
                         now.ready -> when {
@@ -271,7 +281,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
         val token = judge?.passedAt
         if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {
             missed = true
-            line = Attendance.STEP_NOT_SEEN + "\n" + cue!!.say
+            line = notSeen(true, judge.started)
             return
         }
         taking = true
@@ -299,7 +309,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                         // O30: another face, a swap, or the pass ended or was replaced while the photo was taken.
                         judge != null && !judge.photoFits(stillSeen, token, SystemClock.elapsedRealtime()) -> {
                             missed = true
-                            line = Attendance.STEP_NOT_SEEN + "\n" + cue!!.say
+                            line = notSeen(true, true)
                         }
                         photo == null -> line = "The photo could not be used. Take it again."
                         straightShot && !straightSeen -> line = NOT_STRAIGHT
@@ -307,7 +317,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                         !turnedSeen -> {
                             missed = true
                             judges.set(PairShot.judge(cue!!))
-                            line = Attendance.STEP_NOT_SEEN + "\n" + cue.say
+                            line = notSeen(true, false)
                         }
                         straightShot -> {
                             first = photo
@@ -366,6 +376,10 @@ fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
 }
 
 private const val LOOK_STRAIGHT = "Look straight at the camera."
+
+// ponytail: interim words for the re-key camera, awaiting the MD; see docs/CLEANUP-AND-TEMPORARY.md.
+private const val LOOK_STRAIGHT_FIRST = "Look straight at the camera first."
+private const val REKEY_NOT_SEEN = "The turn was not seen. Nothing was sent."
 private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera and take it again."
 
 /** A copy of [picture] at the analysis frames' width, to read the photo itself again; null when it cannot be made. */

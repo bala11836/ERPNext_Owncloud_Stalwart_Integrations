@@ -250,12 +250,16 @@ class CueJudge(val cue: Cue, private val centre: Double = 0.5, private val goal:
         private set
     private val start = mutableListOf<Double>()
     private val startBoxes = mutableListOf<FaceBox>()
+    @Volatile
     private var turn0: Double? = null
     private var width0: Double? = null
     private var gap0: Double? = null
     private var last: FaceBox? = null
     private var closed = false
     private var lost = 0
+
+    /** A straight-on start was taken (the step is judged from here on). Read on the judge's own thread. */
+    val started: Boolean get() = turn0 != null
 
     /**
      * The step was seen, and the same face is still in view within [HOLD_MS] of it, at [nowMs] (the frames' clock).

@@ -418,8 +418,8 @@ class SignupDesk internal constructor(
                         photosWaiting = true
                         trouble = FACE_LOST
                     } else if (stops != faceStops) {
-                        // A stop meanwhile dropped the photos: still say that no answer came back.
-                        trouble = FACE_LOST
+                        // A stop meanwhile dropped the photos (and "Send the photos again"): only the buttons still there.
+                        trouble = FACE_LOST_STOPPED
                     } else {
                         ranOut(now.cue)
                     }
@@ -860,6 +860,8 @@ class SignupDesk internal constructor(
         const val CHECKING_NOW = "The app is checking your request with the server. Try again in a moment."
         const val SENDING_FACE = "Sending the photos…"
         const val CUE_LOST = "No answer came back, so the face check did not start. Tap Take the face check again."
+        // ponytail: interim words, awaiting the MD (question 6); see docs/CLEANUP-AND-TEMPORARY.md.
+        const val FACE_LOST_STOPPED = "The answer did not arrive. Tap Check now to see if your photos arrived. If the face check is still needed, tap Take the face check."
         const val FACE_LOST = "No answer came back, so the app cannot tell whether your photos arrived. Tap Send the photos again: it is the same check, so it is counted once."
         const val CUE_RAN_OUT = "The time for the face check ran out, so nothing was sent. Tap Take the face check for a new one."
 

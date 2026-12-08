@@ -1426,9 +1426,24 @@ class SignUpTest {
         desk.face(straight, turned)
         desk.left()
         runJobs()
-        assertEquals(SignupDesk.FACE_LOST, desk.trouble)
+        // Never "Send the photos again": that button went with the photos.
+        assertEquals(SignupDesk.FACE_LOST_STOPPED, desk.trouble)
         assertFalse(desk.photosWaiting)
         desk.sendFace()
         assertEquals("nothing kept to send again", 1, sent(Signup.REKEY_FACE).size)
+    }
+
+    @Test
+    fun aLostFaceAnswerAfterTheCueRanOutWithNoStopSaysItRanOut() {
+        rekeyed()
+        desk = deferredDesk()
+        desk.faceCheck()
+        runJobs()
+        faceRoute = { Answer(502, "<html>") }
+        desk.face(straight, turned)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofSeconds(121))
+        runJobs()
+        assertEquals(SignupDesk.CUE_RAN_OUT, desk.trouble)
+        assertFalse(desk.photosWaiting)
     }
 }

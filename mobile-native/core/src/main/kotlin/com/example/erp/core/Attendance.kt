@@ -1087,6 +1087,7 @@ object Attendance {
 
     /** O29: `check_in_cue`'s reply: the step read strictly, or the sentence of why there is none. */
     fun cueAnswer(reply: Reply): CueAnswer {
+        if (reply is Reply.Unsafe) return CueAnswer(null, AttendanceRefusal(reply.sentence, After.BACK))
         if (reply !is Reply.Answer) return CueAnswer(null, AttendanceRefusal(NO_STEP, After.BACK))
         // Signed out (401, or the sign-in service's redirect to its login page): sign in again, as everywhere.
         if (reply.status == 401 || reply.status in 300..399) return CueAnswer(null, AttendanceRefusal(Why.SIGNED_OUT.sentence, After.BACK))

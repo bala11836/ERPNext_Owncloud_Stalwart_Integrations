@@ -260,7 +260,7 @@ fun TeamScreen(
                             val (tone, words) = Attendance.sent(answer.fields["state"])
                             attendanceKind(tone) to "${target.employeeName}: $words."
                         }
-                        Outcome.NO_CONNECTION, Outcome.SERVER_FAILED ->
+                        Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (answer.unsafe) StatusKind.NONE to "${target.employeeName}: ${answer.sentence}" else
                             StatusKind.NONE to "${target.employeeName}: no answer came, so it may have been sent. Sending again is the same request and cannot send it twice."
                         // P157: still being carried out: the ID is kept, so sending again is the same request.
                         Outcome.REFUSED, Outcome.NOT_ALLOWED, Outcome.NOT_SIGNED_IN -> if (code == "in_progress") {

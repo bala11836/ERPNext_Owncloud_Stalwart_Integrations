@@ -332,7 +332,9 @@ internal fun sendOnce(
                     onDone(answer)
                     actions.refresh()
                 }
-                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> {
+                // Refused as not safe: nothing left the phone, so it is no unanswered request ("may already have arrived"):
+                // the person reads why; the request keeps its ID for the next try.
+                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (answer.unsafe) onTrouble(answer.sentence) else {
                     lost()
                     onTrouble(NO_ANSWER)
                 }

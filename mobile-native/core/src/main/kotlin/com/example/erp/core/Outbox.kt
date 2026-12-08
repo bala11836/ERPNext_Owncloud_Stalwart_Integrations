@@ -313,7 +313,8 @@ object Outbox {
         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, "Sent: ${item.what}.", ok = true))
         Outcome.REFUSED -> if (code == "in_progress") Settled.Keep(stop = false) else Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
         Outcome.NOT_ALLOWED -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + result.sentence, ok = false))
-        Outcome.SERVER_FAILED -> Settled.Keep(stop = false)
+        // Refused as not safe: every other item would be refused the same way, so the pass stops there.
+        Outcome.SERVER_FAILED -> Settled.Keep(stop = result.unsafe)
         Outcome.NO_CONNECTION, Outcome.NOT_SIGNED_IN -> Settled.Keep(stop = true)
     }
 

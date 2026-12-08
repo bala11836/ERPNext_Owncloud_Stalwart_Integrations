@@ -749,6 +749,18 @@ class MobileNativeTests(unittest.TestCase):
             text = (KOTLIN / name).read_text(encoding='utf-8')
             self.assertNotRegex(text, r'(body|subject|to|draft|asked|file) by rememberSaveable', name)
 
+    def test_mail_reads_only_and_always_names_what_it_asks_for(self):
+        jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
+        # Phase 1 (b61) reads only: no call that changes or sends a mail, never HTML parts or every body value.
+        for word in ('/set"', 'EmailSubmission', 'fetchHTMLBodyValues', 'fetchAllBodyValues', '"htmlBody"'):
+            self.assertNotIn(word, jmap)
+        # Every get names its properties (the default set is heavy and holds the bodies).
+        gets = re.split(r'"(?:Email|Mailbox)/get",', jmap)[1:]
+        self.assertGreaterEqual(len(gets), 6)
+        for call in gets:
+            self.assertIn('"properties" to', call.split('"o",')[0].split('"f")')[0][:400])
+        self.assertIn('"calculateTotal" to false', jmap)
+
     def test_today_shows_counts_only_and_its_stand_in_asks_no_server(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Today.kt').read_text(encoding='utf-8')
         # What Today knows holds no amount and no other person's name: counts, states and times only.

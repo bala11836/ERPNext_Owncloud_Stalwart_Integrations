@@ -438,6 +438,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Save to the phone" appears only when its setting is on (off by default, owner's decision). **Not live:** there is no mail sign-in
   yet, so the screens run against a stand-in (`MailPreview.kt`) that only test builds can reach; nothing is sent,
   no link is opened, and there is no file viewer and no picture loading yet.
+  **Our own JMAP reading, rules only** (b61 phase 1, `core` `Jmap`, path table J1-J25; no library): the session is
+  believed only when its addresses are https on its own host and its mail sign-in is one of `bootstrap` `mailboxes`;
+  every mail account it lists is shown (shared mailboxes). One request per refresh (`Mailbox/get`, `Email/query`
+  newest first without a total, `Email/get` by result reference, list fields only, always named); later refreshes ask
+  `Email/changes` from the kept state, and when that cannot be told only the newest 100 are read again. A mail's text
+  only when opened (64 KB, "Show all" up to 1 MB), never its HTML parts or pictures; attachments listed, fetched only on
+  a tap. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile
+  offline_access office_mail`, return `/mail-signed-in` on the ERP's host. Nothing in the app uses them yet.
 
 - **Cockpit, the first place** (`core` `Today`, `app` `TodayScreen.kt`): cards made by one rule from what the server
   says exists for the person, never from a job title: my attendance, my team, returned to me, waiting to send, to

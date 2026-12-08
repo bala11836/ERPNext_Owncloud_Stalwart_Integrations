@@ -1794,11 +1794,20 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Seal.seal(it, SEAL + file.name, plain)', kokoro)
         self.assertIn('Seal.open(it, SEAL + file.name, sealed)', kokoro)
         self.assertNotIn('o.write(ByteBuffer', kokoro)
-        self.assertNotIn('const val VERSION = "5.12"', kokoro)
-        self.assertIn('File(context.filesDir, "voice").listFiles()', (face / 'FaceStore.kt').read_text(encoding='utf-8'))
+        self.assertNotRegex(kokoro, r'const val VERSION = "5\.1[23]"')
+        self.assertIn('Kokoro.wipeMade(context)', (face / 'FaceStore.kt').read_text(encoding='utf-8'))
+        # The file names are keyed (no plain hash of a name's sounds), and a sentence made during a wipe is not kept.
+        self.assertIn('Mac.getInstance("HmacSHA256")', kokoro)
+        self.assertNotIn('MessageDigest', kokoro)
+        self.assertIn('if (token != madeWipes || !part.renameTo(file)) part.delete()', kokoro)
+        self.assertLess(kokoro.index('emptyOld(made)'), kokoro.index('OrtEnvironment.getEnvironment()'))
+        self.assertIn('a last-sync hook failed (${e.cause?.javaClass?.simpleName})', phone)
         # L3: a sign-in step's answer nested too deep is an unreadable answer, not a crash.
         hop = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8').split('fun hop(')[1].split('override fun call(')[0]
-        self.assertIn('catch (e: StackOverflowError)', hop)
+        self.assertIn('JsonDepth.tooDeep(text)', hop)
+        transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertIn('val json = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else', transport.split('fun answer(')[1])
+        self.assertIn('fun jsonOf(text: String): Any? = if (com.example.erp.core.JsonDepth.tooDeep(text)) null', (face / 'FaceFiles.kt').read_text(encoding='utf-8'))
         # L4: the exported main screen has no task affinity (task hijacking), as the ring page.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         main = manifest.split('android:name=".MainActivity"')[1].split('>')[0]

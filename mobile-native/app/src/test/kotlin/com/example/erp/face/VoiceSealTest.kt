@@ -4,8 +4,12 @@ import com.example.erp.app.Session
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,7 +45,7 @@ class VoiceSealTest {
     @Test
     fun aKeptSentenceIsSealedReadBackAndWipedWithTheFaces() {
         val file = File(dir, "a.f32")
-        Kokoro.writeMade(file, samples)
+        Kokoro.writeMade(file, samples, Kokoro.madeToken())
         assertFalse("never the sound in the clear", file.readBytes().contentEquals(clear))
         assertArrayEquals(samples, Kokoro.readMade(file), 0f)
         Store.wipe(app)
@@ -51,19 +55,19 @@ class VoiceSealTest {
     @Test
     fun lockedNothingIsKeptOrRead() {
         val file = File(dir, "b.f32")
-        Kokoro.writeMade(file, samples)
+        Kokoro.writeMade(file, samples, Kokoro.madeToken())
         Session.lock()
         assertNull("unreadable while locked", Kokoro.readMade(file))
         assertTrue("kept for later", file.exists())
         val other = File(dir, "c.f32")
-        Kokoro.writeMade(other, samples)
+        Kokoro.writeMade(other, samples, Kokoro.madeToken())
         assertFalse("not kept while locked: never in the clear", other.exists())
     }
 
     @Test
     fun anOtherKeyAClearOrAMovedFileIsDeleted() {
         val file = File(dir, "d.f32")
-        Kokoro.writeMade(file, samples)
+        Kokoro.writeMade(file, samples, Kokoro.madeToken())
         val moved = File(dir, "e.f32").also { file.copyTo(it) }
         assertNull("the name is bound into the seal", Kokoro.readMade(moved))
         assertFalse(moved.exists())
@@ -83,5 +87,44 @@ class VoiceSealTest {
         val logs = ShadowLog.getLogsForTag("Kokoro").map { it.msg }
         assertTrue(logs.toString(), logs.any { it.startsWith("5 word(s) not in the dictionary") })
         assertTrue("no word in the log", logs.none { it.contains("Zyxwqa") || it.contains("Pqrvb") })
+    }
+
+    @Test
+    fun aSentencesFileNameIsKeyedNotAPlainHashOfItsSounds() {
+        val name = Kokoro.madeName("ˈbɑlə", "af_heart", 0.95f)
+        assertNotNull(name)
+        assertEquals("the same under the same key", name, Kokoro.madeName("ˈbɑlə", "af_heart", 0.95f))
+        assertNotEquals(name, Kokoro.madeName("ˈɹʌvi", "af_heart", 0.95f))
+        val plain = MessageDigest.getInstance("SHA-256").digest("af_heart|0.95|ˈbɑlə".toByteArray()).joinToString("") { "%02x".format(it) }
+        assertFalse("no plain hash of the sounds", plain.startsWith(name!!.removeSuffix(".f32")))
+        Session.lock()
+        assertNull("no name while locked: made, not kept", Kokoro.madeName("ˈbɑlə", "af_heart", 0.95f))
+        Session.open(ByteArray(32) { 8 })
+        assertNotEquals("another key, another name", name, Kokoro.madeName("ˈbɑlə", "af_heart", 0.95f))
+    }
+
+    @Test
+    fun aSentenceMadeDuringAWipeIsNotWrittenAfterIt() {
+        val file = File(dir, "g.f32")
+        val token = Kokoro.madeToken() // the sentence starts being made
+        Store.wipe(app) // a sign-out meanwhile
+        Kokoro.writeMade(file, samples, token)
+        assertFalse("not kept after the wipe", file.exists())
+        assertTrue("no part file left", dir.listFiles().orEmpty().none { it.name.endsWith(".part") })
+        Kokoro.writeMade(file, samples, Kokoro.madeToken())
+        assertTrue("a sentence begun after the wipe is kept", file.exists())
+    }
+
+    @Test
+    fun anOldVersionsClearFilesGoAtLoadEvenWhenTheEngineCannotStart() {
+        File(dir, "version").writeText("5.12")
+        val old = File(dir, "0123456789abcdef01234567.f32").also { it.writeBytes(clear) }
+        runCatching { Kokoro(app).load() } // the PC has no ONNX Runtime: load() fails after emptying
+        assertFalse("the clear sentence of before is gone", old.exists())
+        assertEquals(Kokoro.VERSION, File(dir, "version").readText())
+        val kept = File(dir, "h.f32")
+        Kokoro.writeMade(kept, samples, Kokoro.madeToken())
+        runCatching { Kokoro(app).load() }
+        assertTrue("the same version keeps its sentences", kept.exists())
     }
 }

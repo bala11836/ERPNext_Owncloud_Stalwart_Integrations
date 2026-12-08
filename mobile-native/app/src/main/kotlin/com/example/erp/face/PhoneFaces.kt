@@ -856,7 +856,8 @@ object PhoneFaces {
                 }
             }
         } catch (e: java.util.concurrent.ExecutionException) {
-            Log.e(TAG, "a last-sync hook failed; the wipe goes on", e)
+            // Only the cause's kind: a JSON error's message holds the server's text (b64, S3).
+            Log.e(TAG, "a last-sync hook failed (${e.cause?.javaClass?.simpleName}); the wipe goes on")
         } catch (e: java.util.concurrent.CancellationException) {
             Log.e(TAG, "a last-sync hook was cancelled; the wipe goes on", e)
         } catch (e: InterruptedException) {

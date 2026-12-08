@@ -15,10 +15,11 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Kokoro (hexgrad, Apache-2.0) speaking on the phone through ONNX Runtime (Microsoft, MIT). The sounds of each word
@@ -42,10 +43,12 @@ class Kokoro(private val context: Context) {
     private val dictionary = HashMap<String, String>(200_000)
     private val vocab = HashMap<Char, Long>()
     private val styles = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
-    private val made = File(context.filesDir, "voice")
+    private val made = File(context.filesDir, DIR)
 
     /** Slow (a few seconds): run it off the main thread. */
     fun load() {
+        // First, before anything that can fail: sentences of an older version (clear files before 5.13) never stay.
+        emptyOld(made)
         env = OrtEnvironment.getEnvironment()
         // A second guard beside the removed telemetry starter (manifest) and the refused address (network_security.xml):
         // ONNX Runtime's own switch for its usage statistics, off (second review, 1 Dec).
@@ -67,13 +70,6 @@ class Kokoro(private val context: Context) {
         val tokens = JSONObject(pinnedText("kokoro_tokenizer.json"))
             .getJSONObject("model").getJSONObject("vocab")
         for (key in tokens.keys()) if (key.length == 1) vocab[key[0]] = tokens.getLong(key)
-        // Sounds made by an older version of the rules or the model are never played again: the folder is emptied.
-        val mark = File(made, "version")
-        if (!mark.exists() || mark.readText() != VERSION) {
-            made.deleteRecursively()
-            made.mkdirs()
-            mark.writeText(VERSION)
-        }
         ready = true
     }
 
@@ -156,8 +152,10 @@ class Kokoro(private val context: Context) {
     /** The sentence as 24 kHz sound, from storage when it was made before. */
     fun audio(text: String, voice: String, speed: Float = SPEED): FloatArray {
         val spoken = sounds(text)
-        val file = File(made, key(spoken, voice, speed)) // by the sounds, so a changed rule makes the sentence again
-        readMade(file)?.let { return it }
+        val wipes = madeToken() // taken first: a wipe while the sentence is made keeps it from being written after
+        // By the sounds, so a changed rule makes the sentence again; null while locked: made, not kept.
+        val file = madeName(spoken, voice, speed)?.let { File(made, it) }
+        file?.let(::readMade)?.let { return it }
         val ids = spoken.mapNotNull { c -> vocab[c] }
         val left = spoken.length - ids.size
         if (left > 0) android.util.Log.w("Kokoro", "$left sound(s) not in Kokoro's list, left out")
@@ -179,13 +177,8 @@ class Kokoro(private val context: Context) {
             }
         }
         check(samples.isNotEmpty()) { "Kokoro gave no sound for the sentence" }
-        writeMade(file, samples)
+        if (file != null) writeMade(file, samples, wipes)
         return samples
-    }
-
-    private fun key(spoken: String, voice: String, speed: Float): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest("$voice|$speed|$spoken".toByteArray())
-        return digest.take(12).joinToString("") { "%02x".format(it) } + ".f32"
     }
 
     fun close() { if (ready) runCatching { session.close() } }
@@ -203,8 +196,8 @@ class Kokoro(private val context: Context) {
             "kokoro_tokenizer.json" to "77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34",
         )
         // Of the sound rules, the model and the kept files: a new one empties the stored sentences. 5.13: sealed files
-        // (b64, L2), so the sentences kept in the clear before go at the first start.
-        const val VERSION = "5.13"
+        // (b64, L2), so the sentences kept in the clear before go at the first start; 5.14: names keyed (b64).
+        const val VERSION = "5.14"
         const val SPEED = 0.95f // a little slower than normal: calm and clear
 
         /** A kept sentence as sound; null when there is none, the app is locked, or it is damaged or was sealed with
@@ -218,8 +211,30 @@ class Kokoro(private val context: Context) {
             return FloatArray(plain.size / 4).also { ByteBuffer.wrap(plain).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
         }
 
-        /** Keeps a sentence sealed; while the app is locked it is not kept at all (never in the clear). */
-        internal fun writeMade(file: File, samples: FloatArray) {
+        /**
+         * The file name of a sentence: a keyed hash (HMAC-SHA256) of the voice, speed and sounds, under a key drawn
+         * from the data key, so the phone's files cannot be tested against a guessed name (b64). Null while locked.
+         */
+        internal fun madeName(spoken: String, voice: String, speed: Float): String? = com.example.erp.app.Session.withKey { key ->
+            val names = hmac(key, NAME_KEY.toByteArray())
+            try {
+                hmac(names, "$voice|$speed|$spoken".toByteArray()).take(16).joinToString("") { "%02x".format(it) } + ".f32"
+            } finally {
+                names.fill(0)
+            }
+        }
+
+        private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
+            Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data)
+
+        /** The wipe count now: [writeMade] writes only while no wipe of the sentences came since. */
+        internal fun madeToken(): Int = madeWipes
+
+        /**
+         * Keeps a sentence sealed; while the app is locked it is not kept at all (never in the clear), nor when a wipe
+         * came since [token] was taken (the clip was made for the person before it).
+         */
+        internal fun writeMade(file: File, samples: FloatArray, token: Int) {
             val plain = ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(samples) }.array()
             val sealed = com.example.erp.app.Session.withKey { Seal.seal(it, SEAL + file.name, plain) } ?: return
             // A file of its own for each write: two threads making one sentence never write into one file (audit T-M1).
@@ -228,8 +243,31 @@ class Kokoro(private val context: Context) {
                 o.write(sealed)
                 o.fd.sync()
             }
-            if (!part.renameTo(file)) part.delete()
+            // Under the wipe's lock: a wipe either came before (nothing is kept) or comes after (it deletes the file).
+            synchronized(MADE_LOCK) { if (token != madeWipes || !part.renameTo(file)) part.delete() }
         }
+
+        /** Every kept sentence goes (with the face data, [Store.wipe]); the version mark stays. Works while locked. */
+        fun wipeMade(context: Context) = synchronized(MADE_LOCK) {
+            madeWipes++
+            File(context.filesDir, DIR).listFiles()?.forEach { if (it.name != MARK) it.deleteRecursively() }
+        }
+
+        /** Sounds made by an older version (of the rules, the model or the kept files) are never played: emptied. */
+        internal fun emptyOld(made: File) = synchronized(MADE_LOCK) {
+            val mark = File(made, MARK)
+            if (!mark.exists() || mark.readText() != VERSION) {
+                made.deleteRecursively()
+                made.mkdirs()
+                mark.writeText(VERSION)
+            }
+        }
+
+        private val MADE_LOCK = Any()
+        @Volatile private var madeWipes = 0
+        internal const val DIR = "voice"
+        private const val MARK = "version"
+        private const val NAME_KEY = "voice file names"
 
         private const val SEAL = "voice/"
         private const val VOWELS = "aeiouAEIOUæɑɐɒɔəɛɜɪʊʌ"

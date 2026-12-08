@@ -387,7 +387,7 @@ class Store(context: Context, name: String = APP) {
         fun wipe(context: Context, trialToo: Boolean = true) = synchronized(FILES) {
             for (face in listOfNotNull(folder(context, APP), folder(context, TRIAL).takeIf { trialToo }))
                 if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "a face folder could not be deleted whole")
-            File(context.filesDir, "voice").listFiles()?.forEach { if (it.name != "version") it.deleteRecursively() }
+            Kokoro.wipeMade(context)
         }
     }
 }

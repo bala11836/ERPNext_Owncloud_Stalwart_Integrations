@@ -339,9 +339,10 @@ object FaceFiles {
 
 /**
  * The text of a JSON object or list (as the connection hands nested values on) as plain values: Maps, Lists,
- * Strings, Numbers, Booleans, null for JSON null. Null when the text is not a JSON object or list.
+ * Strings, Numbers, Booleans, null for JSON null. Null when the text is not a JSON object or list, or is nested too
+ * deep to read (JsonDepth).
  */
-internal fun jsonOf(text: String): Any? = try {
+internal fun jsonOf(text: String): Any? = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try { // b64, L3
     when (val v = JSONTokener(text).nextValue()) {
         is JSONObject -> settingsMap(v)
         is JSONArray -> settingsMap(JSONObject().put("x", v))["x"]

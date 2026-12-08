@@ -590,4 +590,18 @@ class HttpTransportTest {
             }
         }
     }
+
+    @Test
+    fun anAnswerNestedTooDeepIsUnreadableNotACrash() {
+        // b64, L3: the reader and the walk over what it read (plain) are both spared; no real answer comes near.
+        fun status(body: String) = Pretend(200, body).use { server ->
+            (HttpTransport(server.base) { "token-abc" }.call("frappe.ping", emptyMap(), id) as Reply.Answer).status
+        }
+        assertEquals("a success that cannot be read is never saved", 502, status("{\"message\": " + "[".repeat(500_000)))
+        val limit = "{\"message\": {\"a\": " + "[".repeat(62) + "1" + "]".repeat(62) + "}}"
+        assertEquals(200, status(limit))
+        assertEquals(502, status(limit.replace("[1]", "[[1]]")))
+        assertNull("the face pages' reader too", com.example.erp.face.jsonOf("[".repeat(500_000)))
+        assertEquals(listOf(listOf("a")), com.example.erp.face.jsonOf("[[\"a\"]]"))
+    }
 }

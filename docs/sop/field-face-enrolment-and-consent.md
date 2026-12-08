@@ -176,12 +176,13 @@ workers are registered is day one**.
 
 ## Steps: re-registration and when a face goes
 
-9. **Re-registration** (MD, 30 November 2026) is possible only when either:
+9. **Re-registration** (MD, 30 November 2026) is possible only when one of these holds:
    - the worker's face failed at attendance in **3 attempts within 7 days** (admin settings; defaults 3 and 7 days),
      the last of those attempts **at least 1 hour after the first** (admin setting; default 1 hour), tries within 10
      minutes counting as one attempt (admin setting; default 10 minutes); or
    - the worker was marked by hand **3 times in a rolling 7 days** (admin setting; default 3, from 3 to 5; owner,
-     P155).
+     P155); or
+   - the system reports that the worker must register again after a face-model change (owner, U8, 7 December 2026).
 
    How it works:
    - The app tells the supervisor "try again in about N minutes", and shows a greyed "Re-register" button from the

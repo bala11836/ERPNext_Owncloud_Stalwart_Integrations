@@ -187,7 +187,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
         self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8') + (KOTLIN / 'ReceiversScreen.kt').read_text(encoding='utf-8'))
         self.assertIn('adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,', activity)
-        self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms)', activity)
+        self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user })', activity)
         for tool in tools:
             if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS', 'PHONES', 'RECEIVERS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
@@ -1517,8 +1517,8 @@ class MobileNativeTests(unittest.TestCase):
 
     def test_the_admin_lists_keep_their_protections(self):
         # AD5, AD6 (b52): no screenshot on either list; only the number's last four digits; the test message through
-        # the messaging app (no SMS permission); Remove and Lift never wait in the outbox; "Block this person now" waits
-        # for the MD (MD-3), so no screen calls it; request IDs wiped at sign-out.
+        # the messaging app (no SMS permission); Remove, Lift and Block never wait in the outbox; "Block this person now"
+        # (MD-3) only at its real path and never offered for oneself; request IDs wiped at sign-out.
         app = APP / 'kotlin/com/example/erp/app'
         phones = (app / 'PhonesScreen.kt').read_text(encoding='utf-8')
         receivers = (app / 'ReceiversScreen.kt').read_text(encoding='utf-8')
@@ -1533,6 +1533,7 @@ class MobileNativeTests(unittest.TestCase):
         # MD-3 (8 Dec 2026): Block this person now, at its real path, never waiting in the outbox.
         self.assertIn('const val BLOCK = "erpnext_drive_integrations.custom_hr.api.person_block"', rules)
         self.assertNotIn('person_block', receivers)
+        self.assertIn('phone.user != null && phone.user != server.user()', phones)
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C35", AdminLists.BLOCK, null, SendClass.NEVER, false,', outbox)
         for step in ('face_phone_revoke', 'face_phone_lift'):

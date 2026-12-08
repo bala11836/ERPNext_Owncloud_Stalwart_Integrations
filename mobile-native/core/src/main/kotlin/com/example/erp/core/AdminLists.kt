@@ -51,7 +51,7 @@ enum class FacePhoneState(val word: String, val tone: Tone) {
     REFUSED("Refused at registration", Tone.CARE),
     REVOKED("Face part removed", Tone.WRONG),
     LIFTED("Removal lifted: it must register again", Tone.WAITING),
-    UNKNOWN("State not known. Open it on a computer.", Tone.CARE),
+    UNKNOWN("State not known. Read the list again.", Tone.CARE),
 }
 
 /** One phone of `admin_face_phones`. [name] is what Remove and Lift take; [user] is never shown (a mail address). */
@@ -95,7 +95,13 @@ data class BlockLine(val ok: Boolean, val words: String)
 
 /** `person_block`'s answer: [partly] some step failed (or could not be read); [lines] the three steps in words. */
 data class BlockResult(val partly: Boolean, val lines: List<BlockLine>) {
-    val headline: String get() = if (partly) "Partly done. See what failed below." else "Blocked. Each step is listed below."
+    /** [repeated]: the server had this request already (P157); a partly done block still says so first (review B1). */
+    fun headline(repeated: Boolean): String = when {
+        partly && repeated -> "Partly done. It was sent only once. See what failed below."
+        partly -> "Partly done. See what failed below."
+        repeated -> SAVED_BEFORE
+        else -> "Blocked. Each step is listed below."
+    }
 }
 
 enum class ReceiverState { TESTING, CONFIRMED, UNKNOWN }
@@ -239,6 +245,9 @@ object AdminLists {
     /** AL6: after these the phone on screen is out of date: only reading the list again helps. */
     fun stale(step: PhoneStep, code: String?): Boolean = code == "not_found" || (step == PhoneStep.LIFT && code == "refused")
 
+    /** A missing record answers a bare 404 without a code (Frappe's own): read as `not_found` (review M1). */
+    fun refusedCode(code: String?, status: Int?): String? = code ?: if (status == 404) "not_found" else null
+
     /** AL7: `admin_number_check_receivers`' answer (its fields as text, the list nested); null when it cannot be read. */
     fun receivers(items: Any?, limit: String?): Receivers? {
         val max = limit?.trim()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
@@ -283,7 +292,7 @@ object AdminLists {
         !row.enabled -> Tone.PLAIN to "Switched off"
         row.state == ReceiverState.TESTING -> Tone.WAITING to "Testing: send the test message"
         row.state == ReceiverState.CONFIRMED -> Tone.GOOD to "In use"
-        else -> Tone.CARE to "State not known. Open it on a computer."
+        else -> Tone.CARE to "State not known. Read the list again."
     }
 
     /** AL9: only the last four digits are shown. */
@@ -305,8 +314,11 @@ object AdminLists {
     fun canTest(row: ReceiverRow): Boolean = row.enabled && row.state == ReceiverState.TESTING
 
     /** AL11: the line above the list. */
+    /** How many receivers are on and confirmed. */
+    fun inUse(receivers: Receivers): Int = receivers.items.count { it.enabled && it.state == ReceiverState.CONFIRMED }
+
     fun header(receivers: Receivers): String {
-        val inUse = receivers.items.count { it.enabled && it.state == ReceiverState.CONFIRMED }
+        val inUse = inUse(receivers)
         if (inUse == 0) return NOBODY_CAN_VERIFY
         val phones = if (inUse == 1) "receiver phone is" else "receiver phones are"
         return if (receivers.limit > 0) "$inUse of ${receivers.limit} $phones in use." else "$inUse $phones in use."
@@ -360,11 +372,11 @@ object AdminLists {
             "face_phones" to "failed" -> BlockLine(false, "Some of their phones could not be changed. Remove them one by one in this list.")
             "phone_key" to "done" -> BlockLine(true, "Their phone key is stopped.")
             "phone_key" to "nothing_to_do" -> BlockLine(true, "Their phone key was already stopped.")
-            "phone_key" to "failed" -> BlockLine(false, "Their phone key could not be stopped: the sign-in service did not answer. Tell the technical team.")
+            "phone_key" to "failed" -> BlockLine(false, "Their phone key could not be stopped: the login service did not answer. Tell the technical team.")
             "sessions" to "done" -> BlockLine(true, "They are signed out everywhere.")
             "sessions" to "nothing_to_do" -> BlockLine(true, "They were not signed in anywhere.")
-            "sessions" to "failed" -> BlockLine(false, if (step?.get("ended_here") == true) "They are signed out of the ERP, but the sign-in service did not answer. Tell the technical team." else "They could not be signed out. Tell the technical team.")
-            else -> BlockLine(false, "The result of one step could not be read. Check it on a computer.")
+            "sessions" to "failed" -> BlockLine(false, if (step?.get("ended_here") == true) "They are signed out of the company system, but the login service did not answer. Tell the technical team." else "They could not be signed out. Tell the technical team.")
+            else -> BlockLine(false, "The result of one step could not be read. Read the list again.")
         }
     }
 
@@ -384,7 +396,7 @@ object AdminLists {
         "reason_needed" -> Presence.REASON_SHORT
         "not_found" -> "This person was not found. Read the list again."
         "last_admin" -> "They are the last admin with the app. Add another admin first."
-        "signin_service_error" -> "The sign-in service could not be checked, so nothing was changed. Try again later."
+        "signin_service_error" -> "The login service could not be checked, so nothing was changed. Try again later."
         "phone_only", "apple_pay_limit", "no_check_in", "away_today", "key_suspended", "in_progress" -> refusal(PhoneStep.LIFT, code)
         else -> Requests.sentence(code)
     }

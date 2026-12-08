@@ -51,7 +51,7 @@ class AdminListsTest {
         assertEquals(FacePhoneState.REVOKED, phone("state" to "Revoked").state)
         assertEquals(FacePhoneState.LIFTED, phone("state" to "Revoked", "lifted" to true).state)
         assertEquals(FacePhoneState.UNKNOWN, phone("state" to "Pending").state)
-        assertEquals("State not known. Open it on a computer.", FacePhoneState.UNKNOWN.word)
+        assertEquals("State not known. Read the list again.", FacePhoneState.UNKNOWN.word)
         assertEquals("Removed by HR or the admin", AdminLists.kindWords("manual"))
         assertEquals("Removed by itself: the phone failed its security check", AdminLists.kindWords("attestation"))
         assertNull(AdminLists.kindWords(null))
@@ -102,6 +102,10 @@ class AdminListsTest {
         assertTrue(AdminLists.stale(PhoneStep.LIFT, "refused"))
         assertFalse(AdminLists.stale(PhoneStep.REMOVE, "refused"))
         assertTrue(AdminLists.stale(PhoneStep.REMOVE, "not_found"))
+        // M1: a bare 404 is a phone no longer there.
+        assertEquals("not_found", AdminLists.refusedCode(null, 404))
+        assertEquals("refused", AdminLists.refusedCode("refused", 404))
+        assertNull(AdminLists.refusedCode(null, 417))
     }
 
     @Test
@@ -133,7 +137,7 @@ class AdminListsTest {
         assertEquals(Tone.GOOD to "In use", AdminLists.stateWords(receiver()))
         assertEquals(Tone.WAITING to "Testing: send the test message", AdminLists.stateWords(receiver("state" to "Waiting for its test message")))
         assertEquals(Tone.PLAIN to "Switched off", AdminLists.stateWords(receiver("enabled" to false)))
-        assertEquals(Tone.CARE to "State not known. Open it on a computer.", AdminLists.stateWords(receiver("state" to null)))
+        assertEquals(Tone.CARE to "State not known. Read the list again.", AdminLists.stateWords(receiver("state" to null)))
     }
 
     @Test
@@ -160,6 +164,7 @@ class AdminListsTest {
         assertEquals("1 receiver phone is in use.", AdminLists.header(AdminLists.receivers(listOf(receiverRow()), "0")!!))
         assertEquals(AdminLists.NOBODY_CAN_VERIFY, AdminLists.header(AdminLists.receivers(listOf(receiverRow("state" to "testing")), "5")!!))
         assertEquals(AdminLists.NOBODY_CAN_VERIFY, AdminLists.header(AdminLists.receivers(emptyList<Any>(), "5")!!))
+        assertEquals(2, AdminLists.inUse(two))
     }
 
     @Test
@@ -208,18 +213,20 @@ class AdminListsTest {
         val all = mapOf("face_phones" to mapOf("outcome" to "done", "phones" to listOf("FFP-1")), "phone_key" to mapOf("outcome" to "done"), "sessions" to mapOf("outcome" to "done", "ended_here" to true))
         val done = AdminLists.blockResult("done", all)
         assertFalse(done.partly)
-        assertEquals("Blocked. Each step is listed below.", done.headline)
+        assertEquals("Blocked. Each step is listed below.", done.headline(repeated = false))
+        assertEquals(SAVED_BEFORE, done.headline(repeated = true))
         assertEquals(listOf("The face part is removed from their phones.", "Their phone key is stopped.", "They are signed out everywhere."), done.lines.map { it.words })
         assertEquals("None of their phones had the face part.", AdminLists.blockResult("done", all + ("face_phones" to mapOf("outcome" to "nothing_to_do"))).lines[0].words)
         val partly = AdminLists.blockResult("partly", all + ("phone_key" to mapOf("outcome" to "failed", "code" to "signin_service_error")) + ("sessions" to mapOf("outcome" to "failed", "code" to "signin_service_error", "ended_here" to true)))
         assertTrue(partly.partly)
-        assertEquals("Partly done. See what failed below.", partly.headline)
+        assertEquals("Partly done. See what failed below.", partly.headline(repeated = false))
+        assertEquals("Partly done. It was sent only once. See what failed below.", partly.headline(repeated = true))
         assertEquals(listOf(true, false, false), partly.lines.map { it.ok })
-        assertEquals("They are signed out of the ERP, but the sign-in service did not answer. Tell the technical team.", partly.lines[2].words)
+        assertEquals("They are signed out of the company system, but the login service did not answer. Tell the technical team.", partly.lines[2].words)
         // A step that cannot be read is never "done", even when the top says done.
         val missing = AdminLists.blockResult("done", all - "phone_key")
         assertTrue(missing.partly)
-        assertEquals("The result of one step could not be read. Check it on a computer.", missing.lines[1].words)
+        assertEquals("The result of one step could not be read. Read the list again.", missing.lines[1].words)
         assertTrue(AdminLists.blockResult("done", "not a map").lines.none { it.ok })
         assertTrue(AdminLists.blockResult("done", all + ("sessions" to mapOf("outcome" to "maybe"))).partly)
     }
@@ -229,7 +236,7 @@ class AdminListsTest {
         assertEquals("They are the last admin with the app. Add another admin first.", AdminLists.refusal(PhoneStep.BLOCK, "last_admin"))
         assertEquals("You cannot block yourself. Another admin must do it.", AdminLists.refusal(PhoneStep.BLOCK, "own_request"))
         assertEquals(Presence.REASON_SHORT, AdminLists.refusal(PhoneStep.BLOCK, "reason_needed"))
-        assertEquals("The sign-in service could not be checked, so nothing was changed. Try again later.", AdminLists.refusal(PhoneStep.BLOCK, "signin_service_error"))
+        assertEquals("The login service could not be checked, so nothing was changed. Try again later.", AdminLists.refusal(PhoneStep.BLOCK, "signin_service_error"))
         for (code in listOf("not_allowed", "not_found", "phone_only", "no_check_in", "away_today", "key_suspended")) assertNotNull(code, AdminLists.refusal(PhoneStep.BLOCK, code))
         assertEquals(Requests.sentence("in_progress"), AdminLists.refusal(PhoneStep.BLOCK, "in_progress"))
         assertEquals(Requests.sentence("request_id_mismatch"), AdminLists.refusal(PhoneStep.BLOCK, "request_id_mismatch"))

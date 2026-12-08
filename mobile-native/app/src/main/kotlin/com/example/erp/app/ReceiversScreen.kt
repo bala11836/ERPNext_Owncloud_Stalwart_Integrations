@@ -32,7 +32,7 @@ private fun details(row: ReceiverRow): String {
  * Admin: number-check receivers (AD6), read only: each receiver phone, on or off, its state, battery and last
  * check-in; only the number's last four digits. "Send the test message" for one that waits for it opens the messaging
  * app with the text ready (the admin presses Send there), then the list is read again. Adding or removing a receiver
- * stays on the computer (MD-2).
+ * on the phone (MD-2) waits for sir's calls.
  */
 @Composable
 fun ReceiversScreen(server: ServerAdminLists, onLeave: () -> Unit) {
@@ -73,8 +73,8 @@ fun ReceiversScreen(server: ServerAdminLists, onLeave: () -> Unit) {
             else -> {
                 if (read.problem != null) ActionMessage(StatusKind.NONE, read.problem, "Try again", onAct = again)
                 val list = read.value
-                Notice(if (AdminLists.header(list) == AdminLists.NOBODY_CAN_VERIFY) StatusKind.WARN else StatusKind.OK, AdminLists.header(list))
-                Text("Phones that receive the text messages of number checks. Add or remove them on a computer.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                Notice(if (AdminLists.inUse(list) == 0) StatusKind.WARN else StatusKind.OK, AdminLists.header(list))
+                Text("Phones that receive the text messages of number checks.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 answer?.let { (kind, words) -> Notice(kind, words) }
                 if (opened) MainButton("Read again", again)
                 for (row in list.items) {

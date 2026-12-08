@@ -113,7 +113,13 @@ class AdminListsScreensTest {
         gate?.await(20, TimeUnit.SECONDS)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("phone" to args["name"], "state" to "Revoked"))
     }
-    private val server = ServerAdminLists(reader, writer, Tracer(), openSms = { to, text -> sms += to to text; true })
+    @Volatile
+    private var me: String? = "admin@example.com"
+
+    @Volatile
+    private var fingerprint = true
+
+    private val server = ServerAdminLists(reader, writer, Tracer(), openSms = { to, text -> sms += to to text; true }, user = { me })
 
     @Before
     fun forget() = AdminListIds.clear()
@@ -124,7 +130,7 @@ class AdminListsScreensTest {
     }
 
     private fun showPhones(palette: Palette = Palettes.LIGHT) = compose.setContent {
-        ErpTheme(palette) { PhonesScreen(server, { what, done -> signed += what; done(true, null) }, onLeave = {}) }
+        ErpTheme(palette) { PhonesScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}) }
     }
 
     private fun showReceivers(palette: Palette = Palettes.LIGHT) = compose.setContent {
@@ -359,6 +365,86 @@ class AdminListsScreensTest {
         shown("They are the last admin with the app. Add another admin first.")
         tap("Do not block")
         shown("Remove the face part with your fingerprint")
+    }
+
+    private val blockPartly = Reply.Answer(
+        200,
+        fields = mapOf("code" to "partly", "user" to "sup@example.com", "steps" to """{"face_phones": {"outcome": "nothing_to_do", "phones": []}, "phone_key": {"outcome": "failed", "code": "signin_service_error"}, "sessions": {"outcome": "done", "ended_here": true}}"""),
+    )
+
+    private fun startBlock() {
+        tap("Supervisor One")
+        tap("Block this person now")
+        reason("Left the company today")
+        tap("Block Supervisor One now with your fingerprint")
+    }
+
+    /** Review B1: a repeated answer of a partly done block says it was partly done, never "Saved". */
+    @Test
+    fun aRepeatedPartlyDoneBlock_saysPartlyDoneFirst() {
+        answers += Reply.Answer(200, fields = blockPartly.fields + ("repeated" to "true"))
+        showPhones()
+        startBlock()
+        shown("Partly done. It was sent only once. See what failed below.")
+        absent("Saved")
+    }
+
+    /** Review M1: a bare 404 (no code) is a phone no longer there: read the list again, no same button. */
+    @Test
+    fun aBare404_readsTheListAgain() {
+        answers += Reply.Answer(404)
+        showPhones()
+        tap("Supervisor One")
+        reason("Phone lost on site")
+        tap("Remove the face part with your fingerprint")
+        shown("This phone is no longer in the list. Read the list again.")
+        shown("Read the list again")
+        absent("Remove the face part with your fingerprint")
+    }
+
+    /** Review S1: one's own phone offers no block. */
+    @Test
+    fun ownPhone_offersNoBlock() {
+        me = "sup@example.com"
+        showPhones()
+        tap("Supervisor One")
+        shown("Remove the face part with your fingerprint")
+        absent("Block this person now")
+    }
+
+    @Test
+    fun aRefusedFingerprint_sendsNothing() {
+        fingerprint = false
+        showPhones()
+        startBlock()
+        shown("Not recognised.")
+        assertEquals(0, sent.size)
+    }
+
+    @Test
+    fun aBlockWithoutAnswer_triesAgainWithTheSameIdAndFields() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        answers += blockDone
+        showPhones()
+        startBlock()
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        tap("Try again")
+        shown("Blocked. Each step is listed below.")
+        assertEquals(2, sent.size)
+        assertEquals(sent[0].args, sent[1].args)
+        assertEquals(sent[0].id, sent[1].id)
+    }
+
+    /** A presence refusal may come as 401 with its code: the code's sentence, not "signed out". */
+    @Test
+    fun presenceCodesOnA401_sayTheirSentence() {
+        answers += Reply.Answer(401, fields = mapOf("code" to "key_suspended"))
+        answers += Reply.Answer(401, fields = mapOf("code" to "away_today"))
+        showPhones()
+        startBlock()
+        shown("Your own key is suspended. Ask HR or the admin.")
+        tap("Block Supervisor One now with your fingerprint")
+        shown("You are absent or on leave today, so you cannot do this.")
     }
 
     @Test

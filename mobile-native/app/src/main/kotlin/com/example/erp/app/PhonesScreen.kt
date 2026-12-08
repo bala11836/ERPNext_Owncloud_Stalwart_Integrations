@@ -53,12 +53,20 @@ class Listed<out T>(val value: T?, val problem: String?, val offline: Boolean = 
 
 /**
  * The admin's lists against the server (rules in core `AdminLists`): [reader] for the lists and the receiver's test
- * message (GET), [writer] for Remove and Lift through the one [Saver] with its trace and request ID. [openSms] opens the
- * phone's messaging app with the number and the text filled in (`ACTION_SENDTO` `smsto:`, no SMS permission). Blocks:
- * off the main thread. Nothing is kept.
+ * message (GET), [writer] for Remove, Lift and Block through the one [Saver] with its trace and request ID. [openSms]
+ * opens the phone's messaging app with the number and the text filled in (`ACTION_SENDTO` `smsto:`, no SMS
+ * permission). [user]: who is signed in (never shown), so nobody is offered to block themself. Blocks: off the main
+ * thread. Nothing is kept.
  */
-class ServerAdminLists(private val reader: Transport, writer: Transport, tracer: Tracer, val openSms: (to: String, text: String) -> Boolean) {
-    private val codes = RefusalCodes(writer)
+class ServerAdminLists(
+    private val reader: Transport, writer: Transport, tracer: Tracer,
+    val openSms: (to: String, text: String) -> Boolean, val user: () -> String? = { null },
+) {
+    // The HTTP status of each step's last answer, by its tracking number: a bare 404 has no code (review M1).
+    private val statuses = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val codes = RefusalCodes { method, args, id ->
+        writer.call(method, args, id).also { reply -> if (reply is Reply.Answer) statuses[id] = reply.status else statuses.remove(id) }
+    }
     private val saver = Saver(tracer, codes)
 
     private fun <T> read(method: String, args: Map<String, String?> = emptyMap(), parse: (Map<String, String?>) -> T?): Listed<T> {
@@ -79,7 +87,7 @@ class ServerAdminLists(private val reader: Transport, writer: Transport, tracer:
         return AdminLists.testMessage((reply as Reply.Answer).fields)?.let { it to null } ?: (null to com.example.erp.core.NumberCheck.BAD_NUMBER)
     }
 
-    /** One step under [id] (also the tracking number), and the refusal's `code` when the server gave one. */
+    /** One step under [id] (also the tracking number), and the refusal's `code` (a bare 404: `not_found`). */
     fun send(id: String, step: PhoneStep, args: Map<String, String?>): Pair<SaveResult, String?> {
         AdminListIds.sending = true
         try {
@@ -88,7 +96,8 @@ class ServerAdminLists(private val reader: Transport, writer: Transport, tracer:
                 PhoneStep.LIFT -> AdminLists.LIFT
                 PhoneStep.BLOCK -> AdminLists.BLOCK
             }
-            return saver.save(id, step.button, method, args) to codes.take(id)
+            val result = saver.save(id, step.button, method, args)
+            return result to AdminLists.refusedCode(codes.take(id), statuses.remove(id)?.takeIf { result.outcome != Outcome.SAVED && result.outcome != Outcome.STORED_DIFFERENTLY })
         } finally {
             AdminListIds.sending = false
         }
@@ -170,8 +179,8 @@ private class KeptStep(val step: PhoneStep, val key: String, val args: Map<Strin
 
 /**
  * Admin: Phones (AD5). Every phone with the face part, its state and last contact; one phone with Remove the face
- * part or Lift the removal, each with a reason and signed with the fingerprint, sent once. "Block this person now"
- * waits for the MD (MD-3).
+ * part or Lift the removal, and "Block this person now" (MD-3, 8 Dec 2026), each with a reason and signed with the
+ * fingerprint, sent once.
  */
 @Composable
 fun PhonesScreen(server: ServerAdminLists, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) {
@@ -260,7 +269,7 @@ private fun PhonePage(
                             if (what.step == PhoneStep.BLOCK) {
                                 val read = AdminLists.blockResult(result.fields["code"], ServerAttendance.nested(result.fields["steps"]))
                                 blocked = read
-                                answer = (if (read.partly) StatusKind.WARN else StatusKind.OK) to (if (Requests.repeated(result.fields)) SAVED_BEFORE else read.headline)
+                                answer = (if (read.partly) StatusKind.WARN else StatusKind.OK) to read.headline(Requests.repeated(result.fields))
                             } else {
                                 answer = StatusKind.OK to (if (Requests.repeated(result.fields)) SAVED_BEFORE else what.step.done)
                             }
@@ -341,8 +350,9 @@ private fun PhonePage(
                         }
                     }, danger = step == PhoneStep.REMOVE)
                 }
-                // MD-3 (8 Dec 2026): the whole person at once; only for a phone whose person the server named.
-                if (phone.user != null) OutlineButton("Block this person now", { blocking = true; reason = ""; answer = null }, danger = true)
+                // MD-3 (8 Dec 2026): the whole person at once; only for a phone whose person the server named, never one's
+                // own (review S1; the server's `own_request` stays the backstop).
+                if (phone.user != null && phone.user != server.user()) OutlineButton("Block this person now", { blocking = true; reason = ""; answer = null }, danger = true)
             }
         }
     }

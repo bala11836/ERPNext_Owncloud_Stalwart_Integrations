@@ -641,7 +641,7 @@ class CockpitFrameTest {
             compose.runOnUiThread { other = true }
             compose.waitForIdle()
             // The other person's readings are on their way: nothing of the first person's is shown meanwhile.
-            waitFor("Reading your day from the server.")
+            waitFor("Reading your day.")
             absent("3 waiting")
             assertEquals(listOf(null, null), listOf(badge(Place.INBOX), badge(Place.TASKS)))
             assertEquals(0, compose.onAllNodesWithContentDescription("Your account, Vasu Dev").fetchSemanticsNodes().size)
@@ -653,6 +653,24 @@ class CockpitFrameTest {
         compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 1" }
         assertEquals(null, badge(Place.TASKS))
         absent("3 waiting")
+    }
+
+    /** b55 (Samsung, 8 Dec): Inbox and Tasks never answer: Cockpit stops saying "Reading your day." in bounded time. */
+    @Test
+    fun cockpitEndsWhenTheFramesReadingsNeverAnswer() {
+        val held = CountDownLatch(1)
+        gate = held
+        OfflineReads.limitMs = 1_000
+        try {
+            show()
+            waitFor("Your tasks could not be read just now.")
+            absent("Reading your day.")
+            shown("Pretend Site")
+        } finally {
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+            gate = null
+            held.countDown()
+        }
     }
 
     /** S-4: at midnight the tasks are read again (the book is counted on the server's day), so "due today" turns to "overdue". */
@@ -774,10 +792,10 @@ class CockpitFrameTest {
     @Test
     fun aReadingOnItsWayIsNotAFailureAndTheVaultIsOnlyForWhatWaits() {
         cockpit(inbox = Reading(), tasks = Reading())
-        waitFor("Reading your day from the server.")
+        waitFor("Reading your day.")
         compose.waitUntil(WAIT_MS) { reads("team") >= 1 }
         compose.waitForIdle()
-        shown("Reading your day from the server.")
+        shown("Reading your day.")
         absent("could not be read")
         absent("Could not be read")
     }

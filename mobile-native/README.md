@@ -47,6 +47,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
+  - Bounded reads (b55, 8 Dec 2026; app `OfflineReads`): a screen's read (all its calls together) and the bar's Inbox
+    and Tasks numbers end within 40 s. Past that the screen is answered as without a connection (a kept copy where
+    there is one) and shows its own no-connection words, then reads again by itself (Recovery).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
@@ -905,7 +908,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (927), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1215, one of them skipped) and a
+runs the rules module's unit tests (927), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1225, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

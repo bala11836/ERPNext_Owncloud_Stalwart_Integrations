@@ -427,7 +427,7 @@ fun ServerCockpitScreen(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CockpitHeader(null, now, person, onAccount, onComputer, computerNote)
-                    Status(StatusKind.WAIT, "Reading your day from the server.")
+                    Status(StatusKind.WAIT, "Reading your day.")
                 }
             }
         }

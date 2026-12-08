@@ -269,6 +269,17 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(frame.count('onSettings = changeSettings'), 1)
         self.assertIn('Tool.SETTINGS -> TestParts.Settings(settings, state.settingProblems, onSettings)', frame)
 
+    def test_every_screen_read_ends_in_bounded_time(self):
+        """b55 (Samsung, 8 Dec): a read never shows "Reading ..." for ever, and its line never says "server"."""
+        kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
+        self.assertIn('const val LIMIT_MS = 40_000L', kept)
+        self.assertIn('withContext(Dispatchers.Default) { withTimeoutOrNull(limitMs) { work.join(); true } }', kept)
+        self.assertIn("val call = { if (batch?.late == true) OfflineReads.LATE else reader.call(method, args, id) }", kept)
+        for path in KOTLIN.parent.rglob('*.kt'):
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if 'StatusKind.WAIT, "Reading' in line or 'Text("Reading' in line:
+                    self.assertNotIn('server', line, f'{path.name}: {line.strip()}')
+
     def test_no_made_up_count_reaches_a_real_build(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         counts = frame.split('val counts = remember {')[1].split('\n    }')[0]
@@ -283,7 +294,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn(".filterKeys { (it != Place.INBOX || state.inbox == null) && (it != Place.TASKS || state.tasks == null) }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
         self.assertIn('{ if (state.testBuild && state.tasks == null) TestParts.counts(', made_up[2])
-        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxOrder.answer(ticket, items?.takeIf { !failed })', frame)
+        self.assertIn('val (items, failed) = OfflineReads.within({ null to true }) { server.list() }\n        inboxOrder.answer(ticket, items?.takeIf { !failed })', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
         # The frame keeps the list it read: the bar's number is its size, and Cockpit's vault card counts the same list.
         self.assertIn('val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }', frame)
@@ -291,7 +302,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }', frame)
         self.assertIn('var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }', frame)
         # Tasks: the frame's one light reading (`mine` alone) is the bar's number and Cockpit's; unreadable: no number.
-        self.assertIn('tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })', frame)
+        self.assertIn('tasksRead = Reading(true, OfflineReads.within({ null }) { server.own() })', frame)
         self.assertIn('if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)', frame)
         self.assertIn('val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect', frame)
         tasks_server = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')

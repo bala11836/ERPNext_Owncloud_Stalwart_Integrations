@@ -21,10 +21,16 @@ import com.example.erp.core.Transport
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -56,11 +62,13 @@ internal class KeptCopies(
     /** [reader] with the copies: OC1 keeps a good answer (once the screen's read is whole), OC3 to OC5 hand one back. */
     fun around(reader: Transport): Transport = Transport { method, args, id ->
         val batch = OfflineReads.current()
+        // b55: a screen's read past its time ([OfflineReads.LIMIT_MS]): the rest of it answers at once as no connection.
+        val call = { if (batch?.late == true) OfflineReads.LATE else reader.call(method, args, id) }
         val who = user()
-        if (batch == null || who == null || !OfflineCopies.keeps(method, args)) return@Transport reader.call(method, args, id)
+        if (batch == null || who == null || !OfflineCopies.keeps(method, args)) return@Transport call()
         val made = signIn()
         val name = OfflineCopies.name(who, method, args)
-        val live = reader.call(method, args, id)
+        val live = call()
         // The server refuses it now (403) or it is no longer there (404): what was kept of it goes (second review of ff253f9a).
         if (live is Reply.Answer && live.status in GONE) drop(name)
         OfflineCopies.keepable(live)?.let { fields ->
@@ -179,6 +187,10 @@ internal object OfflineReads {
     class Batch {
         private val staged = mutableListOf<() -> Unit>()
 
+        /** b55: the screen stopped waiting for this read; its calls not yet made answer [LATE] without going out. */
+        @Volatile
+        var late = false
+
         /** The server's time of the oldest copy handed back in this read; null: none. */
         @Volatile
         var asOf: Long? = null
@@ -220,12 +232,50 @@ internal object OfflineReads {
      */
     suspend fun <T> read(good: (T) -> Boolean, block: suspend () -> T): KeptRead<T> {
         val batch = Batch()
-        return withContext(Dispatchers.IO + now.asContextElement(batch)) {
-            val value = block()
-            if (good(value)) batch.commit()
-            KeptRead(value, batch.asOf)
-        }
+        val work = loose.async(now.asContextElement(batch)) { block().also { if (!batch.late && good(it)) batch.commit() } }
+        if (ended(work)) return KeptRead(work.await(), batch.asOf)
+        // b55 (Samsung, 8 Dec: "Reading ..." for over a minute on a slow server): past [LIMIT_MS] the screen is answered
+        // as without a connection: the read once more, each call [LATE] at once (a kept copy where there is one), so it
+        // shows its own no-connection words and reads again by itself (b42). The first read's answer is dropped, never kept.
+        batch.late = true
+        val rest = Batch().apply { late = true }
+        return withContext(Dispatchers.IO + now.asContextElement(rest)) { KeptRead(block(), rest.asOf) }
     }
+
+    /**
+     * b55: [block] off the main thread, or [late] once [LIMIT_MS] passed without its answer (a reading outside [read],
+     * e.g. the frame's Inbox and Tasks numbers that Cockpit waits for).
+     * ponytail: the call on its way runs on in the background (a blocking socket cannot be stopped), bounded by
+     * [HttpTransport]'s own connect and read times; its answer is dropped.
+     */
+    suspend fun <T> within(late: () -> T, block: () -> T): T {
+        val work = loose.async { block() }
+        return if (ended(work)) work.await() else late()
+    }
+
+    /**
+     * Whether [work] ended within [LIMIT_MS]; if not, or the screen went, it is cancelled (it stops at its next pause).
+     * Timed on [Dispatchers.Default], by the real clock, never by the screen's own (a test's frame clock runs ahead).
+     */
+    private suspend fun ended(work: Deferred<*>): Boolean = try {
+        withContext(Dispatchers.Default) { withTimeoutOrNull(limitMs) { work.join(); true } } ?: false.also { work.cancel() }
+    } catch (e: CancellationException) {
+        work.cancel()
+        throw e
+    }
+
+    /** Off the screen's own scope, so a read past its time can be left without waiting for its blocked socket. */
+    private val loose = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** b55: the longest a screen waits for one read, all its calls together; as long as one call's own limits (10 s + 30 s). */
+    const val LIMIT_MS = 40_000L
+
+    /** [LIMIT_MS]; shorter in tests only. */
+    @Volatile
+    internal var limitMs = LIMIT_MS
+
+    /** What a call of a read past its time answers. */
+    val LATE = Reply.NoConnection("no answer in time")
 }
 
 /**

@@ -36,8 +36,6 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -481,7 +479,7 @@ fun AppFrame(
         if (firstRead) counts.remove(Place.INBOX)
         firstRead = false
         val ticket = inboxOrder.start()
-        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
+        val (items, failed) = OfflineReads.within({ null to true }) { server.list() }
         inboxOrder.answer(ticket, items?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
@@ -506,7 +504,7 @@ fun AppFrame(
         if (state.tasks == null && !state.testBuild) counts.remove(Place.TASKS)
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
-        tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
+        tasksRead = Reading(true, OfflineReads.within({ null }) { server.own() })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null

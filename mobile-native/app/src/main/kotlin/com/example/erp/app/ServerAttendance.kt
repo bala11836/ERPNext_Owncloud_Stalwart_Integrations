@@ -293,7 +293,7 @@ private fun rememberCheckInKey(server: ServerAttendance): CheckInKey {
 
 /** What a screen shows while the server is first asked. */
 @Composable
-private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading $what from the server.") }
+private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading $what.") }
 
 /** My attendance, from the server. */
 @Composable

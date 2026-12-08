@@ -296,7 +296,7 @@ class CockpitCardsTest {
     fun nothingIsWaitingIsNeverSaidWhileTheFiguresLoad() {
         held = java.util.concurrent.CountDownLatch(1)
         cockpitPage()
-        shown("Reading your figures from the server.")
+        shown("Reading your figures.")
         absent("Nothing is waiting")
         held!!.countDown()
         healthy()

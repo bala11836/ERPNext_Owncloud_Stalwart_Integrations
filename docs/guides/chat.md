@@ -32,7 +32,10 @@ module). The ERP's bot `@erp` keeps the spaces and rooms in step with the sites 
    `tools/prepare_runtime.py` and register the stack.
 4. The proxy sends the chat host's `/_matrix`, `/_synapse/client` and `/_synapse/mas` to Synapse, and the login,
    logout and refresh paths and the whole `chat-auth` host to MAS. `/_synapse/admin` is not routed, and client
-   registration is refused.
+   registration is refused. On the test site the route builder makes these routes; on production they are the
+   route file `deployment/production/chat.traefik.yaml` (rendered with the production domain), and a test keeps the
+   two the same. The profile puts Synapse, MAS and the chat screen on the proxy's network under the aliases
+   `chat-synapse`, `chat-mas` and `chat-web` (`extra_networks`).
 5. **Chat names:** every person needs a chat name (`firstname.initial`, a number on a clash), made once at
    onboarding and held by the sign-in service. In the ERP, the User field **Chat name** carries the same value and
    can't be changed once set.

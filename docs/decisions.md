@@ -7459,3 +7459,14 @@ check themselves in keep their existing workflows.
   `docs/upstream-customizations.md` (PROXY-7, P112). AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/production-release.md` step 7; `docs/guides/desk-portal.md` step 5;
   `docs/guides/operations-release-and-promotion.md` section 4.
+
+### Production chat routes are a route file of their own, kept equal to the test routes (P73, 8 December 2026)
+
+- **Why:** chat goes to production (owner: "release with chat", the server name `chat.unformat.in`). Its routes
+  existed only in the test route builder, the same gap that kept Drive outside the Desk on production.
+- **Decision:** `deployment/production/chat.traefik.yaml` carries the chat routes (Synapse, the delegated sign-in
+  paths, MAS with its registration closed, the chat screen and its stay-inside-the-Desk rule), the certificate
+  challenge and the port-80 redirect; a test fails when its routes, middlewares or upstream addresses differ from
+  the builder's. Calls are not routed on production yet: chat starts without calls.
+- **Where:** `deployment/production/chat.traefik.yaml`, `tests/test_rebuild_templates.py`. AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/guides/chat.md`, section 2, step 4; no new manual step.

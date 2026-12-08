@@ -242,8 +242,16 @@ class AccountTest {
     /** B46: the phone's automatic time (`Settings.Global.AUTO_TIME`). */
     private var autoTime = true
 
+    /** Set: the sign-in's token endpoint is refused as not safe, as a certificate the app does not trust would be. */
+    @Volatile private var tokenUnsafe: Reply.Unsafe? = null
+
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime })
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }) { base, v ->
+            object : HttpTransport(base, v) {
+                override fun form(method: String, fields: String, trackingId: String, bearer: String?): Reply =
+                    tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer)
+            }
+        }
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -510,6 +518,30 @@ class AccountTest {
         assertTrue(account.transport.call(ping, emptyMap(), callId) is Reply.NoConnection)
         assertEquals("a@example.com", person(account.door))
         assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+    }
+
+    @Test
+    fun aRenewalRefusedAsNotSafeSaysSoKeepsTheSignInAndWipesNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.valid.clear()
+        for (refusal in listOf(Reply.Unsafe("SSLHandshakeException"), Reply.Unsafe("SSLHandshakeException", clock = true))) {
+            tokenUnsafe = refusal
+            server.requests.clear()
+            // The call: not "no connection", not "signed out"; the person reads the not-safe (or wrong-clock) sentence.
+            val reply = account.transport.call(ping, emptyMap(), callId)
+            assertEquals(refusal, reply)
+            assertEquals(refusal.sentence, Saver(Tracer(), account.transport).save(callId, "Check-in", ping, emptyMap()).sentence)
+            val part = java.io.File(app.cacheDir, "unsafe.part").apply { delete() }
+            assertEquals(Fetched.Unsafe(refusal.clock), account.fetch(ping, emptyMap(), part, 1, {}))
+            // Kept: the person, the tokens; one try each, never a loop.
+            assertEquals("a@example.com", person(account.door))
+            assertEquals("access-1", Tokens.parse(stored(Account.TOKENS))?.access)
+            assertTrue(PhoneLock.hasKey(app))
+            assertEquals(3, server.requests.count { it.path.contains(ping) })
+        }
+        tokenUnsafe = null
+        // Safe again: the same tokens renew.
+        assertEquals(200, (account.transport.call(ping, emptyMap(), callId) as Reply.Answer).status)
     }
 
     @Test

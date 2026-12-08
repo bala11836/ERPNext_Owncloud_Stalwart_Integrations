@@ -69,6 +69,8 @@ class Account(
     private val boot: () -> Int = { -1 },
     /** B46: whether the phone sets its clock by itself (`Settings.Global.AUTO_TIME`); off, its clock is not believed. */
     private val autoTime: () -> Boolean = { true },
+    /** The app's own API client for [config]'s server; a test plays a refusal on it. */
+    transport: (server: String, appVersion: String) -> HttpTransport = { server, version -> HttpTransport(server, version) },
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
@@ -77,7 +79,7 @@ class Account(
     }
     private val safe = Safe(app)
     /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
-    private val http: HttpTransport? = if (config.ready) HttpTransport(config.server, appVersion) else null
+    private val http: HttpTransport? = if (config.ready) transport(config.server, appVersion) else null
 
     /** The outbox (core `Outbox`): this person's items only; a waiting own check-in goes with every write (OB7). */
     private val outbox = OutboxStore.of(app).also { store ->
@@ -321,7 +323,9 @@ class Account(
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
         // A call of a sign-in that changed meanwhile answers as refused, never as "no connection" to try again.
-        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) reply else Reply.NoConnection("the renewal got no answer")
+        // A renewal refused as not safe is said as such, never as "no connection" (the sign-in stays, nothing is wiped).
+        var unsafe: Reply.Unsafe? = null
+        val second = renew(first, mine) { unsafe = it } ?: return if (generation != mine || tokens() == null) reply else unsafe ?: Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (generation != mine) return reply
@@ -341,7 +345,8 @@ class Account(
         val first = usable(mine) ?: return Fetched.Refused(401, null)
         val got = http.fetch(first.access, method, args, part, size, id(), progress)
         if (got !is Fetched.Refused || got.status != 401) return got
-        val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
+        var unsafe: Reply.Unsafe? = null
+        val second = renew(first, mine) { unsafe = it } ?: return if (generation != mine || tokens() == null) got else unsafe?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
         val again = http.fetch(second.access, method, args, part, size, id(), progress)
         if (again is Fetched.Refused && again.status == 401) ended(mine)
@@ -360,7 +365,8 @@ class Account(
      * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
      * [serverSaid]: the server refused the token (a 401); false when only the phone's clock says the token is due.
      */
-    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true): Tokens? = synchronized(renewing) {
+    /** [unsafe]: told when the renewal was refused as not safe ([Reply.Unsafe]); the sign-in stays (S14). */
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, unsafe: (Reply.Unsafe) -> Unit = {}): Tokens? = synchronized(renewing) {
         val http = http ?: return null
         // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
         if (generation != mine) return null
@@ -400,7 +406,10 @@ class Account(
                 ended(mine) // S13
                 null
             }
-            is TokenAnswer.NoAnswer -> null // S14: the server did not say no
+            is TokenAnswer.NoAnswer -> {
+                answer.unsafe?.let(unsafe)
+                null // S14: the server did not say no
+            }
         }
     }
 

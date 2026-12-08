@@ -56,6 +56,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -885,6 +886,21 @@ class AttendanceScreensTest {
         shown("Checked in at 08:57.")
         assertEquals("the same request", script.sent[0].id, script.sent[1].id)
         assertEquals("exactly the same payload", script.sent[0].args, script.sent[1].args)
+    }
+
+    @Test
+    fun aCheckInRefusedAsNotSafeSaysSoAndIsNeverAnAnswerThatMayHaveArrived() {
+        val script = Script(Reply.Unsafe("SSLHandshakeException"), checkedIn)
+        val draft = AttendanceDraft()
+        showOwn(script, draft = draft)
+        tap("Check in")
+        shown(com.example.erp.core.UNSAFE)
+        absent("No answer yet")
+        absent("may already have arrived")
+        assertNull("nothing left the phone: no unanswered request", draft.unanswered)
+        tap("Check in")
+        shown("Checked in at 08:57.")
+        assertEquals("the same request", script.sent[0].id, script.sent[1].id)
     }
 
     @Test

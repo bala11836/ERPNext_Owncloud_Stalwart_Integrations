@@ -510,9 +510,18 @@ class HttpTransportTest {
     private class Untrusted : AutoCloseable {
         private val dir = java.nio.file.Files.createTempDirectory("tls").toFile()
         private val pass = java.util.UUID.randomUUID().toString()
-        private val socket: javax.net.ssl.SSLServerSocket
+        private lateinit var socket: javax.net.ssl.SSLServerSocket
 
         init {
+            try {
+                start()
+            } catch (e: Throwable) {
+                dir.deleteRecursively() // also when keytool fails: no key left behind
+                throw e
+            }
+        }
+
+        private fun start() {
             val store = java.io.File(dir, "k.p12")
             val keytool = java.io.File(System.getProperty("java.home"), "bin/keytool").path
             val made = ProcessBuilder(

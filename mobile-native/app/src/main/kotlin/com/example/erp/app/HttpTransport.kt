@@ -28,7 +28,7 @@ import org.json.JSONObject
  * - the sign-in token, when there is one, goes only into the Authorization header, never into an address.
  * It must be called off the main thread.
  */
-class HttpTransport(
+open class HttpTransport(
     base: String,
     private val appVersion: String = BuildConfig.VERSION_NAME,
     /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
@@ -140,7 +140,7 @@ class HttpTransport(
      * answer whose fields are the JSON itself, not under "message". [fields] is `name=value&...`, already encoded.
      * [bearer] only where the gateway lets nothing through without it (the revoke).
      */
-    fun form(method: String, fields: String, trackingId: String, bearer: String? = null): Reply =
+    open fun form(method: String, fields: String, trackingId: String, bearer: String? = null): Reply =
         send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false)
 
     /** A POST of [body] (of [type]), or a GET when there is no body; [query] is already encoded. */

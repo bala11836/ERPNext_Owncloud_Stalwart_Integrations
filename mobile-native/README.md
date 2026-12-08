@@ -481,7 +481,21 @@ tap leads to a finished screen. This folder currently holds the foundation every
   money as money) with a chevron, opens what its card opens, and says so in words when that is the web. A real build has Cockpit only while someone is signed in. One rule
   (`Approvals.lead`) says where a document type opens in the app, for a Cockpit card and an Inbox row alike: a
   Field Attendance Entry in Inbox, a Presence Incident in the Away-day incidents tool for a person who has the tool (never the web, no browser;
-  a person without it gets the web line).
+  a person without it gets the web line), a Field Attendance Exception in the Attendance exceptions tool likewise.
+- **Attendance exceptions** (`core` `Exceptions`, `app` `ExceptionsScreen.kt`; AD3, sir's API.md "Attendance
+  exceptions"): under More (group Work) for the admin, HR and a project manager (core `Access.exceptions`, R18), only
+  with the server's part (never a stand-in); an Inbox row or alert of a `Field Attendance Exception` opens it. The
+  list (`attendance_exceptions`, read strictly: one damaged row makes it unreadable) has chips for the state (Not
+  closed, the server's default; Open; Being reviewed; Closed), the kind and the sites seen, each sent to the server;
+  a row shows the kind in words ("Day rejected", "Supervisor review", "No location"), the person (never the
+  supervisor's user ID), the site, "Open 4 days" and the state in mark and words. The page
+  (`attendance_exception_detail`) says what it is about in one sentence, the rejected entry or capture in words, an
+  earlier review, and, only with the server's `can_review` on an exception not closed, the cause (the server's
+  `causes`, in its order), "What was done" counted to 2,000 as the server counts, "Save, keep open" and "Close it"
+  (asked once more: "A closed exception cannot be opened again."), each signed with the fingerprint and sent once
+  (`attendance_exception_review` with `revision` and one request ID; Try again sends the same; `changed`,
+  `not_found`, `exception_closed` read it again). Every refusal code has its sentence. Linking HR's attendance record
+  and the entry's photo stay on a computer for now. From 840 dp: list 40 %, page 60 %. No screenshot; nothing kept.
 - **Away-day incidents** (`core` `Presence`, `app` `PresenceScreen.kt`; P173): each row and its page show the
   person's name (`employee_name`) and the site's label (`site_label`) when the server sends them, else the Employee
   ID and the site. A decision's reason needs five visible characters (spaces, zero-width and control characters do
@@ -856,7 +870,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (863), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1095, one of them skipped) and a
+runs the rules module's unit tests (877), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1121, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

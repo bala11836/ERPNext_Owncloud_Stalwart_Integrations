@@ -114,7 +114,7 @@ class FaceIdentifyTest {
     }
 
     @Test
-    fun i10NotWired_saysSo() = assertEquals("Face marking is not connected to the company system yet. Ask your admin.", FaceIdentify.NOT_CONNECTED)
+    fun i10NotWired_saysSo() = assertEquals("Face marking is not set up on this phone yet. Ask your admin.", FaceIdentify.NOT_CONNECTED)
 
     @Test
     fun i11TheCallCarriesTheLastFiftyAttempts() {

@@ -117,20 +117,39 @@ internal class TeamCheck(private val run: CaptureRun, private val who: String?, 
     /** Set when the capture closed (Back, Again, the screen left): a late answer then changes nothing. */
     @Volatile var gone = false
 
-    /** I10: the server path is wired here. */
-    val wired: Boolean get() = run.server != null && run.site != null
+    /** I10: the server path (or, without signal, the faces held on this phone) is wired here. */
+    val wired: Boolean get() = (run.server != null || run.phone != null) && run.site != null
 
     /**
      * Sends one capture. [done] gets the step and the worker it is about, unless the answer came too late: after the
      * capture closed, or after the session moved on (another worker opened). False when not [wired] (I10).
+     * Without signal (X1-X4) the faces held on this phone answer in place of the server, by the server's limits, with
+     * [face] (this capture's face reading) and [live]; a failed check keeps its time ([CaptureRun.failedAt], X2) and
+     * the step's mark carries the phone's score (`face_sync` `phone`).
      */
-    fun capture(photo: String, after: Int, bands: (failedChecks: Int) -> FaceDecision, done: (CaptureStep, String?) -> Unit): Boolean {
-        val server = run.server ?: return false
+    fun capture(photo: String, face: FloatArray?, live: Boolean, after: Int, bands: (failedChecks: Int) -> FaceDecision, done: (CaptureStep, String?) -> Unit): Boolean {
         val site = run.site ?: return false
+        val held = run.phone.takeIf { run.server == null }
+        val server = run.server
+        if (server == null && held == null) return false
         // A session is one person: another worker than the session's starts anew.
         if (who != null && run.session.person != who) run.session = Capture(who)
         val before = run.session
-        server.identify(site, photo, attempt, null, emptyList()) { answer ->
+        if (held != null) {
+            val m = if (face != null) held.match(face, live) else com.example.erp.core.PhoneMatch(null, null, false)
+            val answer = m.employee?.takeIf { m.recognised }?.let { Identified.Match(it) } ?: Identified.NoMatch
+            if (answer == Identified.NoMatch) {
+                run.failedAt[attempt] = java.time.LocalDateTime.now()
+                TeamMarks.failedCheck()
+            }
+            val step = TeamCapture.capture(before, attempt, who, answer, after, bands)
+            run.session = step.session
+            val target = who ?: (answer as? Identified.Match)?.employee
+            val score = if (answer is Identified.Match) m.score else target?.let { t -> face?.let { held.score(it, t) } }
+            done(CaptureStep(step.decision, step.session, step.mark?.copy(score = score)), target)
+            return true
+        }
+        server!!.identify(site, photo, attempt, null, emptyList()) { answer ->
             if (gone || run.session !== before) return@identify
             val step = TeamCapture.capture(before, attempt, who, answer, after, bands)
             run.session = step.session
@@ -139,11 +158,21 @@ internal class TeamCheck(private val run: CaptureRun, private val who: String?, 
         return true
     }
 
-    /** A pick of [employee] with the same photo, after the session opened (I5-I8); a late answer is dropped too. */
-    fun pick(photo: String, employee: String, done: (CaptureStep) -> Unit): Boolean {
-        val server = run.server ?: return false
+    /**
+     * A pick of [employee] with the same photo, after the session opened (I5-I8); a late answer is dropped too. Without
+     * signal (X3) the faces held on this phone judge the pick, as the server would (`HeldMatch.pick`).
+     */
+    fun pick(photo: String, face: FloatArray?, employee: String, done: (CaptureStep) -> Unit): Boolean {
         val site = run.site ?: return false
         val before = run.session
+        val held = run.phone.takeIf { run.server == null }
+        if (held != null) {
+            val answer = face?.let { held.pick(it, employee) } ?: Identified.Pick(accepted = false, otherWorker = false)
+            val step = TeamCapture.pick(before, answer)
+            done(CaptureStep(step.decision, step.session, step.mark?.copy(score = face?.let { held.score(it, employee) })))
+            return true
+        }
+        val server = run.server ?: return false
         // A pick is a check of its own: its own attempt ID, so it never counts as one of the session's failed checks.
         server.identify(site, photo, "$attempt-pick", employee, before.failedAttempts) { answer ->
             if (gone || run.session !== before) return@identify
@@ -224,7 +253,9 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
         val person = Rules.merged(store.people.value).firstOrNull { Rules.key(it.label) == Rules.key(target) }?.takeIf { Rules.usable(it) }
         val times = store.picks.value.filter { Rules.key(it.label) == Rules.key(target) }.map { it.at }
         return FacePicks.decide(
-            live = true, recognised = recognised, picked = target, own = check.own, score = person?.let { Rules.score(template, it) },
+            // Without signal the worker's face is the one held on this phone (X3); the trial's store otherwise.
+            live = true, recognised = recognised, picked = target, own = check.own,
+            score = run?.phone?.takeIf { run.server == null && !check.own }?.score(template, target) ?: person?.let { Rules.score(template, it) },
             picks = person?.let { FacePicks.picksSince(times, it.made, System.currentTimeMillis()) } ?: 0, limit = settings.picksBeforeBlock, floor = REREG_FLOOR,
             failedChecks = failedChecks, after = settings.failedChecksMarkByHand,
         )
@@ -266,10 +297,10 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
         val team = check.team
         val photo = s.photo
         check.asking = true
-        val sent = team != null && photo != null && team.capture(photo, SettingsInUse.now.failedChecksMarkByHand, { n -> bands(who!!.employee, null, n) }) { step, target ->
+        val sent = team != null && photo != null && team.capture(photo, s.template, check.live, SettingsInUse.now.failedChecksMarkByHand, { n -> bands(who!!.employee, null, n) }) { step, target ->
             check.asking = false
             check.picked = target.takeIf { step.decision.outcome != FaceOutcome.FAILED_CHECK }
-            check.mark = step.mark
+            check.mark = step.mark?.copy(live = s.liveReading, points = s.points) // sent only without signal (face_sync)
             kept(step.decision, target)
             show(step.decision, target)
         }
@@ -285,9 +316,9 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
         val team = check.team ?: return@LaunchedEffect
         val photo = check.photo ?: return@LaunchedEffect
         check.asking = true
-        val sent = team.pick(photo, pick) { step ->
+        val sent = team.pick(photo, s.template, pick) { step ->
             check.asking = false
-            check.mark = step.mark
+            check.mark = step.mark?.copy(live = s.liveReading, points = s.points) // sent only without signal (face_sync)
             kept(step.decision, pick)
             show(step.decision, pick)
         }
@@ -315,7 +346,7 @@ private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: Ca
         namesOpen(check, run) -> {
             // After the failed checks of this session (P155 (b)): the supervisor picks the name, the server checks the
             // photo against that worker, and an accepted pick is a hand mark that waits for the project manager.
-            Text("Pick the worker's name. The company system checks the photo against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
+            Text("Pick the worker's name. The photo is checked against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (p in people) OutlinedButton(onClick = { check.picked = p.employee }, modifier = Modifier.height(56.dp)) { Text(p.name ?: p.employee, fontSize = 16.sp) }
             }

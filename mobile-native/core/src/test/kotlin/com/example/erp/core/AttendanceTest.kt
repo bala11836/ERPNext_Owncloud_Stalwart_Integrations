@@ -444,7 +444,7 @@ class AttendanceTest {
         assertEquals(null to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
         // A draft is only opened then, never changed.
         assertEquals(WorkerAction.OPEN to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", WorkerFace.REGISTERED, stopped = true))
-        assertTrue(FacePicks.stopWords(limit).endsWith("Go where there is signal and let the phone connect."))
+        assertTrue(FacePicks.stopWords(limit).endsWith("Go where there is signal and open the app."))
     }
 
     @Test

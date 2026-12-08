@@ -270,7 +270,7 @@ internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
 internal const val SERVER_TIME_CHANGED = "The time was checked again just now, so nothing was saved. Please check in or out again."
 
 /** No start answer ever gave the server's time, so an offline time could not be corrected (API.md "A time"). */
-internal const val NO_SERVER_TIME = "The phone does not know the right time yet, so nothing can be saved to send later. Check in once where there is signal."
+internal const val NO_SERVER_TIME = "The phone has not checked the time with the company system yet, so nothing can be saved to send later. Check in once where there is signal."
 
 /**
  * I1, I2: the outbox's item for [request], made now on the phone's clock [now]; null when it is not an own check-in or

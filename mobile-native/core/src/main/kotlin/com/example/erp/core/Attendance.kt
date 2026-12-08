@@ -649,7 +649,7 @@ object Attendance {
     const val NOT_APPLICABLE = "Not applicable"
 
     /** T32: `engine_off`. A capture the server already holds waits for the project manager (API.md). */
-    const val ENGINE_OFF = "The face check is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
+    const val ENGINE_OFF = "The face check of the company system is not running right now, so no face can be checked. Nothing was counted. Tell your admin."
 
     /** T30: the server's own words for a project manager (G1). */
     const val PM_WORDS = "A project manager approves and does not mark attendance or register faces, at any site."

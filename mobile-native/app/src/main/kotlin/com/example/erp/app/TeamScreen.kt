@@ -102,6 +102,8 @@ class OfflineMarks(
     val keep: (OfflineMark, done: (kept: Boolean, words: String) -> Unit) -> Unit,
     /** The person read a told row (OK). */
     val dismiss: (captureId: String) -> Unit,
+    /** X8: when not [fresh], the true reason (`PhoneFaces.stopWords`); null: the days' sentence (FacePicks.stopWords). */
+    val stop: String? = null,
 )
 
 /** One mark My team hands over to be kept without signal: who, where, the photo matched on, how and the session's failed checks. */
@@ -265,7 +267,7 @@ fun TeamScreen(
         // O28 (S2), X9: a place older than `location_max_age_minutes` is read again before the mark is saved.
         if (Attendance.placeTooOld(fix, actions.now(), settings.locationMaxAgeMinutes)) { trouble = Attendance.PLACE_TOO_OLD; readPlace(); return }
         // T26: never past the sync limit, also for a mark opened before; said, never a silent tap.
-        if (stopped) { trouble = FacePicks.stopWords(settings.daysWithoutSyncStop); return }
+        if (stopped) { trouble = offline?.stop ?: FacePicks.stopWords(settings.daysWithoutSyncStop); return }
         if (!facts.online) {
             // X1, X3: kept sealed on this phone, frozen, and sent by itself when there is signal. Present only (X11).
             val keep = offline?.keep?.takeIf { offlineOpen } ?: return
@@ -370,7 +372,7 @@ fun TeamScreen(
     val listPage = @Composable { showNote: Boolean ->
         TeamList(
             facts, site, sheet, onlyOpen, search, note.takeIf { showNote }, markAction,
-            if (stopped) FacePicks.stopWords(settings.daysWithoutSyncStop) else offline?.closed, onBack = onLeave, onSite = { siteName = it; note = null }, onOnlyOpen = { onlyOpen = it }, onSearch = { search = it },
+            if (stopped) offline?.stop ?: FacePicks.stopWords(settings.daysWithoutSyncStop) else offline?.closed, onBack = onLeave, onSite = { siteName = it; note = null }, onOnlyOpen = { onlyOpen = it }, onSearch = { search = it },
             onRefresh = { note = null; actions.refresh() },
             onWorker = { target, action ->
                 note = null

@@ -1265,6 +1265,39 @@ class AccountTest {
         assertNotNull("kept", Safe(app).sealed(OutboxStore.NAME))
     }
 
+    /** One team mark kept without signal (b38), as My team keeps it. */
+    private fun keepTeamMark(): Boolean = com.example.erp.face.TeamMarks.keep(
+        app,
+        com.example.erp.core.TeamMark(
+            "capture-0000000000000001", "request-0000000000000001", "a@example.com", "E1", "Worker E1", "SITE-1", "SHIFT-DAY",
+            java.time.LocalDate.of(2026, 12, 6), System.currentTimeMillis(), false, "[]", "[]",
+        ),
+        com.example.erp.face.PhoneFaces.wipeToken(), 3,
+    )
+
+    @Test
+    fun b2_aRefusalOfTheStartWithoutACode_keepsTheTeamsUnsentMarks() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        com.example.erp.face.TeamMarks.wipe(app)
+        val account = signedInAndOpen(server)
+        assertTrue(keepTeamMark())
+        server.bootstrapStatus = 403 // no code: a gateway, a rate limit; the faces go, the unsent marks stay
+        account.start()
+        assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertEquals(1, OutboxStore.of(app).waiting.size)
+        com.example.erp.face.TeamMarks.wipe(app)
+    }
+
+    @Test
+    fun anAccount_wiresTheTeamsSenderAndItsLastSync() = Pretend().use { server ->
+        com.example.erp.face.PhoneFaces.beforeRoleWipe.clear()
+        account(server)
+        assertTrue(OutboxStore.of(app).senders[com.example.erp.core.TeamOffline.SYNC] is com.example.erp.face.TeamMarks.Sender)
+        assertEquals(listOf(Account.teamLastSync), com.example.erp.face.PhoneFaces.beforeRoleWipe.toList())
+        account(server)
+        assertEquals("never twice", 1, com.example.erp.face.PhoneFaces.beforeRoleWipe.size)
+    }
+
     @Test
     fun ob_signOutWipesTheOutboxAndTheStartAnswerKeepsTheClock() = Pretend().use { server ->
         OutboxStoreTest.newStore()

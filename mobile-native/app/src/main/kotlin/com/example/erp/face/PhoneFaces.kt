@@ -176,6 +176,9 @@ object PhoneFaces {
     /** N1: true while the last-sync hooks run before a wipe: nothing is marked from the faces meanwhile. */
     @Volatile private var wiping = false
 
+    /** B1: a wipe a team sync's answer ordered, run on its own thread after that run (the tests wait for it). */
+    @Volatile internal var wipeThread: Thread? = null
+
     /**
      * SF-4: the running time at the server's last answer, in memory only (never kept): a process cannot outlive a
      * restart of the phone, so while this is set the running time since it is trusted, whatever the start count says
@@ -514,6 +517,9 @@ object PhoneFaces {
         if (files) FaceFiles.deleteAll(app)
         dir(app).deleteRecursively()
         deleteKey()
+        // B2 (MD's rule): the team's unsent marks go only at a sign-out, another person or a key erase (the files go
+        // too), never at a withdrawal (a bare 403, a second 401, the role's end).
+        if (files) TeamMarks.wipe(app)
         for (more in onWipe) {
             // Each on its own: one failing hook never keeps the rest (or the wipe) from happening.
             try {
@@ -627,7 +633,7 @@ object PhoneFaces {
         words?.let { said(FilesNow.Kind.STOPPED, it) }
     }
 
-    private const val OLD = "No answer from the server for too long, so face matching is locked. Connect to the internet to open it again."
+    private const val OLD = "This phone has not been online for too long, so face matching is locked. Connect to the internet to open it again."
     private const val LOCKED = "The app locked, so the phone check stopped. Open the app with your fingerprint: it continues then."
 
     // ---------- the contact ----------
@@ -713,8 +719,23 @@ object PhoneFaces {
      * when the phone may go on; false when it is not registered (any more) or the answer said wipe.
      */
     internal fun answered(app: Context, fields: Map<String, String?>): Boolean {
+        // B1: the last sync's own answers say wipe too; they never start another one.
+        if (wiping) return true
         val phone = held(app)?.phone ?: return false
         return try {
+            val answer = FacePhone.answer(fields, ::jsonOf)
+            if (answer?.state?.mustWipe ?: FacePhone.saysWipe(fields, ::jsonOf)) {
+                // B1: the wipe (its last sync first) runs once the run that got this answer has ended, so the last
+                // sync sends every mark, this one too. One at a time.
+                if (wipeThread?.isAlive != true) wipeThread = kotlin.concurrent.thread(name = "face-role-wipe") {
+                    try {
+                        taken(app, phone, fields)
+                    } catch (e: Exception) {
+                        Log.e(TAG, "the wipe a team sync's answer ordered failed; the next contact does it", e)
+                    }
+                }
+                return false
+            }
             taken(app, phone, fields)
         } catch (e: IOException) {
             // A wipe since the last contact, a locked app or full storage: the next contact keeps the phone's state.
@@ -737,6 +758,18 @@ object PhoneFaces {
     }
 
     private const val NOT_HERE = "The faces of your sites are not on this phone yet. Connect to the internet to get them."
+
+    /** X8 on a phone that never sent its closing sync (a fresh install, or My team never opened with signal). */
+    const val NEVER_SYNCED = "Open My team once with signal first, so this phone can mark without signal."
+
+    /**
+     * X8: why nobody can be marked without signal although the faces may be there; null when the last complete sync is
+     * recent enough (or the days' own sentence applies: FacePicks.stopWords). Off the main thread.
+     */
+    fun stopWords(context: Context): String? {
+        if (syncFresh(context)) return null
+        return closedWords(context) ?: NEVER_SYNCED.takeIf { !prefs(context).contains(SYNCED) }
+    }
 
     /** A refusal of a phone call: P8 wipes for `phone_revoked` and `face_part_not_granted`. */
     private fun refused(app: Context, reply: Reply.Answer) {

@@ -225,7 +225,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   goes again later with a new request ID. Every contact with nothing waiting sends one empty `face_sync`
   (`complete: true`) whose answer starts the 2-day stop anew, kept as a true time, so it survives a restart and a
   phone clock set wrong; with signal the server decides. Before the server ends the role's face work, an empty probe
-  first: a removed phone uploads nothing (G4).
+  first: a removed phone uploads nothing (G4); otherwise every waiting mark goes up before the wipe (the wipe waits
+  for the run that got its order). The marks live beside the faces, not with them: a withdrawal of the faces (a bare
+  403, a second 401, the role's end) keeps them; a sign-out, another person, a key erase and `no_access` take them.
+  Too old is judged on the true times only; a write that fails keeps the mark; a mark cut off from its outbox item
+  gets it again at the next run.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
@@ -852,7 +856,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1073, one of them skipped) and a
+runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1074, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

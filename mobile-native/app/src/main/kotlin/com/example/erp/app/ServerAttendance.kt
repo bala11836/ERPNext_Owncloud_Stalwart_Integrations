@@ -350,6 +350,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         offline = if (faces == null || user == null) null else withContext(Dispatchers.IO) {
             OfflineMarks(
                 fresh = com.example.erp.face.PhoneFaces.syncFresh(context),
+                stop = com.example.erp.face.PhoneFaces.stopWords(context),
                 closed = com.example.erp.face.PhoneFaces.closedWords(context),
                 phone = com.example.erp.face.TeamMarks.heldMatch(context),
                 rows = com.example.erp.face.TeamMarks.shown(context, user),

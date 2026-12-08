@@ -1562,8 +1562,12 @@ class MobileNativeTests(unittest.TestCase):
         for row in rows:
             self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
         marks = (KOTLIN.parent / 'face' / 'TeamMarks.kt').read_text(encoding='utf-8')
-        # Inside PhoneFaces' no-backup folder (every wipe deletes it), sealed with the data key, never readable locked.
-        self.assertIn('File(context.applicationContext.noBackupFilesDir, "face-phone/$DIR")', marks)
+        # In the no-backup folder beside PhoneFaces' (a withdrawal keeps the unsent marks; sign-out, another person and a
+        # key erase take them: B2), sealed with the data key, never readable locked.
+        self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', marks)
+        faces = (KOTLIN.parent / 'face' / 'PhoneFaces.kt').read_text(encoding='utf-8')
+        self.assertIn('if (files) TeamMarks.wipe(app)', faces)
+        self.assertIn('override fun forget() = wipe(context)', marks)
         self.assertIn('Seal.seal(key, "$DIR/$name"', marks)
         self.assertIn('if (user == null || !Session.isOpen || !PhoneFaces.inTime(context)) return emptyList()', marks)
         self.assertNotIn('runCatching', marks)
@@ -1572,12 +1576,14 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('top.second >= limits.matchLine', offline)
         self.assertIn('>= limits.matchMargin', offline)
         # Phase 2: one queue for the app: each mark is an outbox item (C12) holding only its capture's ID; the bytes
-        # stay sealed in the face folder. The sender and the face hooks are registered once by the Account.
-        self.assertIn('OutboxStore.of(context).keep(item)', marks)
+        # stay sealed in their own folder. The sender and the last sync are registered by the Account (once); a
+        # withdrawal of the faces never drops the marks (B2: no onWipe hook).
+        self.assertIn('OutboxStore.of(context).keep(item(mark, ', marks)
         self.assertIn('mapOf(CAPTURE to mark.captureId)', marks)
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         self.assertIn('TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app)', account)
-        self.assertIn('if (teamWired.compareAndSet(false, true))', account)
+        self.assertIn('if (teamLastSync !in com.example.erp.face.PhoneFaces.beforeRoleWipe)', account)
+        self.assertNotIn('PhoneFaces.onWipe', account)
         # Simple words (MD, 8 Dec): the team-mark sentences never say "server" or "sync".
         code = [line for line in offline.split('object TeamOffline')[1].splitlines() if not line.strip().startswith(('*', '/'))]
         said = [t for line in code for t in re.findall(r'"([^"]*)"', line)]

@@ -24,10 +24,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /**
  * The team marks made without signal, on this phone (core `TeamOffline`, X rows): one sealed file per waiting mark
  * with exactly what its sync sends, the photo included (I3), and one sealed file of the rows that are checking or
- * still to be told. Both sealed with the app's data key (the fingerprint) and bound to their names, in PhoneFaces'
- * no-backup folder, so every wipe of the faces deletes them too (sign-out, another person, a key erase, the server's
- * wipe; never the time limit, which only hides them: X7). Nothing is readable while the app is locked (X27). Every
- * write goes through [PhoneFaces.unlessWiped] with the token taken before it, so nothing lands after a wipe.
+ * still to be told. Both sealed with the app's data key (the fingerprint) and bound to their names, in the no-backup
+ * folder. They go only at a sign-out, another person's sign-in, a key erase ([PhoneFaces.wipe] with the files) and
+ * `no_access` (the outbox's [Sender.forget]); never at a withdrawal of the faces (a bare 403, a second 401, the role's
+ * end: MD's rule) and never by the time limit, which only hides them (X7). Nothing is readable while the app is locked
+ * (X27). Every write goes through [PhoneFaces.unlessWiped] with the token taken before it, so nothing lands after a wipe.
  *
  * Sending is b35's outbox (one queue for the whole app): each waiting mark is one `Pending` there (C12) holding only
  * its `capture_id`; the outbox orders it, asks `request_status` before a resend, keeps it across restarts and lists
@@ -59,8 +60,14 @@ object TeamMarks {
     /** Goes up with every change, so My team draws its rows again. */
     val changes = MutableStateFlow(0)
 
-    /** Inside PhoneFaces' folder: a wipe of the faces deletes it whole (PhoneFaces.wipe). */
-    private fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, "face-phone/$DIR")
+    /** Beside PhoneFaces' folder, not in it: a withdrawal of the faces keeps the team's unsent marks (B2). */
+    private fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
+
+    /** Every kept mark and row goes (sign-out, another person, a key erase, `no_access`). Under PhoneFaces' lock. */
+    fun wipe(context: Context) {
+        synchronized(PhoneFaces) { dir(context).deleteRecursively() }
+        changes.value++
+    }
 
     private fun file(context: Context, name: String) = File(dir(context), name + SEALED)
 
@@ -147,7 +154,13 @@ object TeamMarks {
                 MarkRow(UUID.randomUUID().toString(), who, "?", "?", TeamOffline.ANY_SITE, "?", java.time.LocalDate.ofEpochDay(0), now, MarkState.NOT_RECORDED, TeamOffline.DAMAGED)
             }
             val done = PhoneFaces.unlessWiped(token) {
-                write(context, ROWS, TeamOffline.rowsText(told))
+                try {
+                    write(context, ROWS, TeamOffline.rowsText(told))
+                } catch (e: IOException) {
+                    // Looked at again next time; the damaged files stay until a row says so.
+                    Log.e(TAG, "the row of a damaged mark could not be written", e)
+                    return@unlessWiped false
+                }
                 for (name in damaged) file(context, name).delete()
                 true
             } == true
@@ -175,11 +188,7 @@ object TeamMarks {
                 return@unlessWiped false
             }
             // The outbox item: the order, the resend rules and the sign-out list are the outbox's. Not kept: the file goes too.
-            val item = Pending(
-                mark.requestId, TeamOffline.SYNC, mapOf(CAPTURE to mark.captureId), TeamOffline.what(mark.name), mark.key, mark.key, mark.user,
-                System.currentTimeMillis(), limitMs = limitDays * TeamOffline.DAY,
-            )
-            OutboxStore.of(context).keep(item).also { if (!it) file(context, mark.captureId).delete() }
+            OutboxStore.of(context).keep(item(mark, limitDays * TeamOffline.DAY)).also { if (!it) file(context, mark.captureId).delete() }
         } == true
         if (kept) changes.value++
         return kept
@@ -199,10 +208,14 @@ object TeamMarks {
     /** The person read a told row: it goes. A waiting or checking row stays. */
     fun dismiss(context: Context, captureId: String) {
         val token = PhoneFaces.wipeToken()
-        PhoneFaces.unlessWiped(token) {
-            val rows = storedRows(context)
-            val next = rows.filterNot { it.captureId == captureId && !it.open }
-            if (next.size != rows.size) write(context, ROWS, TeamOffline.rowsText(next))
+        try {
+            PhoneFaces.unlessWiped(token) {
+                val rows = storedRows(context)
+                val next = rows.filterNot { it.captureId == captureId && !it.open }
+                if (next.size != rows.size) write(context, ROWS, TeamOffline.rowsText(next))
+            }
+        } catch (e: IOException) {
+            Log.e(TAG, "a told row could not be cleared now; it shows again", e)
         }
         changes.value++
     }
@@ -210,9 +223,10 @@ object TeamMarks {
     /**
      * X12 to X16, X19, X20, X28: [answers] (of a sync or of `face_capture_states`) applied: a mark the server took
      * becomes a checking or told row and its file (the photo) goes; `limit_reached` keeps it with a new request ID.
-     * [nowMs]: a true time (rows older than the server keeps requests go).
+     * [nowMs]: a true time (rows older than the server keeps requests go); null: none known, every row stays. Throws
+     * [IOException] when the phone could not write (locked, full).
      */
-    fun settle(context: Context, answers: List<CaptureAnswer>, token: Int, nowMs: Long) {
+    fun settle(context: Context, answers: List<CaptureAnswer>, token: Int, nowMs: Long?) {
         PhoneFaces.unlessWiped(token) {
             val (marks, rows) = stored(context, token, null)
             val applied = TeamOffline.apply(marks, rows, answers, nowMs) { UUID.randomUUID().toString() }
@@ -246,22 +260,43 @@ object TeamMarks {
             Log.e(TAG, "face_capture_states: the answer could not be read")
             return
         }
-        settle(context, answers, token, nowMs)
+        try {
+            settle(context, answers, token, nowMs)
+        } catch (e: IOException) {
+            Log.e(TAG, "face_capture_states: the answer could not be kept now", e)
+        }
     }
 
     private const val CAPTURE = "capture_id"
 
+    /** A kept mark's outbox item (C12): only its capture ID; [limitMs]: how long it may wait (null: the server's keep days). */
+    private fun item(mark: TeamMark, limitMs: Long?) = Pending(
+        mark.requestId, TeamOffline.SYNC, mapOf(CAPTURE to mark.captureId), TeamOffline.what(mark.name), mark.key, mark.key, mark.user,
+        System.currentTimeMillis(), limitMs = limitMs,
+    )
+
     /**
      * The outbox's sender of team marks (C12): the kept bytes of one mark, sent as its `face_sync` (`complete: false`),
-     * its answer read per capture (X12 to X21, TM-S2, TM-S3). Runs inside the outbox's run, off the main thread.
+     * its answer read per capture (X12 to X21, TM-S2, TM-S3). Runs inside the outbox's run, off the main thread. Never
+     * throws: a write that fails keeps the item (B3).
      */
     class Sender(private val context: Context) : OutboxStore.Sender {
-        override fun send(item: Pending, writer: Transport): Settled {
+        override fun send(item: Pending, writer: Transport): Settled = try {
+            sendNow(item, writer)
+        } catch (e: IOException) {
+            Log.e(TAG, "a team mark could not be written on this phone now; it waits", e)
+            Settled.Keep(stop = !Session.isOpen)
+        }
+
+        private fun sendNow(item: Pending, writer: Transport): Settled {
             if (!Session.isOpen) return Settled.Keep(stop = true)
             val token = PhoneFaces.wipeToken()
-            val id = item.args[CAPTURE]
-            // Its file went (a wipe, or already settled): the outbox item goes too, untold (the rows tell).
-            val mark = stored(context, token, item.user).first.firstOrNull { it.captureId == id } ?: return Settled.Replaced(null)
+            val id = item.args[CAPTURE] ?: return Settled.Replaced(null)
+            val mark = find(id, token, item.user) ?: return missing(id)
+            // X17: too old by the true times only; a clock set ahead, or none proven, never deletes (the server judges).
+            val now = PhoneFaces.provenNowMs(context)
+            if (now != null && TeamOffline.tooOld(mark.takenAtMs, now, item.limitMs)) return gone(mark, token)
+            // Sent under the item's ID: after `request_status` said answered, the server gives its first answer again.
             val reply = writer.call(TeamOffline.SYNC, TeamOffline.syncArgs(PhoneFaces.deviceId(context), mark.copy(requestId = item.id)), item.id)
             if (reply !is Reply.Answer || reply.status == 401 || reply.status in 300..399) return Settled.Keep(stop = true)
             if (reply.status !in 200..299) {
@@ -283,29 +318,28 @@ object TeamMarks {
             }
             // Nothing is decided from an answer that cannot be read: kept, and `request_status` is asked next time.
             val answer = TeamOffline.syncAnswer(reply.fields, ::jsonOf) ?: return Settled.Keep(stop = false).also { Log.e(TAG, "a team sync's answer could not be read") }
+            // A wipe the answer orders runs after this run (B1): this item is sent again by the last sync, its answer kept then.
             if (!PhoneFaces.answered(context, reply.fields)) return Settled.Keep(stop = true)
-            settle(context, answer.captures, token, PhoneFaces.provenNowMs(context) ?: System.currentTimeMillis())
+            settle(context, answer.captures, token, PhoneFaces.provenNowMs(context))
             // X19, X20: not named in the answer, or `limit_reached`: sent again with a new request ID, the same bytes.
-            val left = stored(context, token, item.user).first.firstOrNull { it.captureId == mark.captureId } ?: return Settled.Replaced(null)
+            val left = find(mark.captureId, token, item.user) ?: return missing(mark.captureId)
             return if (left.requestId != item.id) Settled.Replaced(item.copy(id = left.requestId, tried = false)) else again(left, item, token)
         }
 
-        /** TM-S3: the server answered this sync before (often Checking): it is checking now; `face_capture_states` tells the rest. */
-        override fun answered(item: Pending): Settled {
-            val id = item.args[CAPTURE] ?: return Settled.Replaced(null)
-            settle(context, listOf(CaptureAnswer(id, null, null, "Checking", null, null, null, null)), PhoneFaces.wipeToken(), PhoneFaces.provenNowMs(context) ?: System.currentTimeMillis())
-            return Settled.Replaced(null)
-        }
+        /** The kept mark of [id]; null when it was not read (gone, locked, damaged or not readable now). */
+        private fun find(id: String, token: Int, user: String): TeamMark? = stored(context, token, user).first.firstOrNull { it.captureId == id }
+
+        /** B4: the item goes only when its file is gone (settled, wiped, or damaged and told); else it waits. */
+        private fun missing(id: String): Settled = if (file(context, id).exists()) Settled.Keep(stop = !Session.isOpen) else Settled.Replaced(null)
 
         /** X17: too old to send: its file goes, and its row says who records the day (nothing kept past the limits). */
-        override fun gone(item: Pending) {
-            val token = PhoneFaces.wipeToken()
-            val mark = stored(context, token, item.user).first.firstOrNull { it.captureId == item.args[CAPTURE] } ?: return
+        private fun gone(mark: TeamMark, token: Int): Settled {
             PhoneFaces.unlessWiped(token) {
                 write(context, ROWS, TeamOffline.rowsText(storedRows(context) + TeamOffline.row(mark).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.tooOldWords(mark.name))))
                 file(context, mark.captureId).delete()
             }
             changes.value++
+            return Settled.Replaced(null)
         }
 
         /** The same mark under a new request ID (its kept file rewritten first), for the outbox to send later. */
@@ -314,6 +348,31 @@ object TeamMarks {
             val done = PhoneFaces.unlessWiped(token) { write(context, mark.captureId, TeamOffline.text(next)); true } == true
             return if (done) Settled.Replaced(item.copy(id = next.requestId, tried = false)) else Settled.Replaced(null)
         }
+
+        /**
+         * B4: a kept mark without its outbox item (a stop between the two writes) gets it again, so it is sent or aged
+         * out; the halves of a write cut short go. Nothing while locked or signed out.
+         */
+        override fun mend() {
+            try {
+                dir(context).listFiles()?.filter { it.name.endsWith("$SEALED.new") }?.forEach { it.delete() }
+                val store = OutboxStore.of(context)
+                val me = store.user() ?: return
+                if (!Session.isOpen) return
+                val have = store.waiting.filter { it.method == TeamOffline.SYNC }.mapNotNull { it.args[CAPTURE] }.toSet()
+                val limitMs = PhoneFaces.held(context)?.answer?.limits?.let { TeamOffline.ageLimitDays(it) * TeamOffline.DAY }
+                for (m in stored(context, PhoneFaces.wipeToken(), me).first) {
+                    if (m.captureId in have || m.user != me) continue
+                    if (store.keep(item(m, limitMs))) Log.i(TAG, "a kept mark was given its outbox item again")
+                    else Log.e(TAG, "a kept mark's outbox item could not be made again")
+                }
+            } catch (e: IOException) {
+                Log.e(TAG, "the kept marks could not be checked now", e)
+            }
+        }
+
+        /** `no_access`: the outbox went, so the marks go too (counted with it). */
+        override fun forget() = wipe(context)
     }
 
     /**
@@ -326,7 +385,8 @@ object TeamMarks {
         val probe = writer.call(TeamOffline.SYNC, TeamOffline.emptySync(PhoneFaces.deviceId(context), id) + ("complete" to "false"), id)
         progress()
         if (!TeamOffline.uploadBeforeWipe((probe as? Reply.Answer)?.fields?.get("code")) || !sameSignIn()) return
-        OutboxStore.of(context).flush(writer, reader, tracer)
+        // B1: a run on its way (the one whose answer ordered this wipe) is waited for, then every mark goes up.
+        OutboxStore.of(context).flush(writer, reader, tracer, progress = progress, wait = true)
     }
 
     /**
@@ -351,7 +411,7 @@ object TeamMarks {
         val serverNow = PhoneFaces.serverNow(context)
         val now = PhoneFaces.provenNowMs(context)
         if (limits == null || set == null || serverNow == null || now == null) return false to (PhoneFaces.closedWords(context) ?: TeamOffline.NOT_KEPT)
-        if (!PhoneFaces.syncFresh(context)) return false to com.example.erp.core.FacePicks.stopWords(limits.daysWithoutSyncStop)
+        if (!PhoneFaces.syncFresh(context)) return false to (PhoneFaces.stopWords(context) ?: com.example.erp.core.FacePicks.stopWords(limits.daysWithoutSyncStop))
         val mark = TeamOffline.freeze(
             UUID.randomUUID().toString(), UUID.randomUUID().toString(), user, m.worker.employee, name, m.site, m.shift, m.photo, m.place,
             java.time.LocalDateTime.now(), serverNow, now, m.mark, m.failedAt, set.modelId,

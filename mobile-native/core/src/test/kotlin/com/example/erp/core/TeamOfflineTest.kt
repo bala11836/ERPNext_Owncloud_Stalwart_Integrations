@@ -198,6 +198,18 @@ class TeamOfflineTest {
             TeamOffline.apply(emptyList(), listOf(row(id1, MarkState.RECORDED, 0L)), emptyList(), TeamOffline.TOLD_DAYS * TeamOffline.DAY) { "" }.rows.size)
         assertEquals("one still checking stays", 1,
             TeamOffline.apply(emptyList(), listOf(row(id1, MarkState.CHECKING, 0L)), emptyList(), TeamOffline.TOLD_DAYS * TeamOffline.DAY) { "" }.rows.size)
+
+        assertEquals("without a true time nothing goes", 1,
+            TeamOffline.apply(emptyList(), listOf(row(id1, MarkState.RECORDED, 0L)), emptyList(), null) { "" }.rows.size)
+    }
+
+    @Test
+    fun x17_tooOld_byTheItemsLimit_neverPastTheServersKeepDays() {
+        val day = TeamOffline.DAY
+        assertFalse(TeamOffline.tooOld(0L, 3 * day - 1, 3 * day))
+        assertTrue(TeamOffline.tooOld(0L, 3 * day, 3 * day))
+        assertFalse(TeamOffline.tooOld(0L, 89 * day, null))
+        assertTrue(TeamOffline.tooOld(0L, Requests.KEEP_DAYS * day, null))
     }
 
     @Test

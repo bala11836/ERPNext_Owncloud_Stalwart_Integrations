@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -27,6 +28,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -57,15 +59,18 @@ class OutboxStore private constructor(private val app: Context) {
 
     /**
      * A save whose answer is not one outcome for the item but one per capture (the team's `face_sync`, b38): it sends
-     * itself and says what its answer means. [answered]: `request_status` says the first answer was given (TM-S3).
+     * itself and says what its answer means. It judges its own age (on its own true times), and a first answer
+     * `request_status` reports is read by sending again under the same ID (the server gives the first answer, TM-S3).
+     * Never throws: a write that fails is a [Settled.Keep].
      */
     interface Sender {
         fun send(item: Pending, writer: Transport): Settled
 
-        fun answered(item: Pending): Settled
+        /** Before each run: its own store and the outbox agree (an item for every kept capture, B4). */
+        fun mend() {}
 
-        /** I8: past its limit, the item is dropped untold; its own store says so and lets go of what it kept. */
-        fun gone(item: Pending)
+        /** The outbox went (`no_access`): its own store goes too. */
+        fun forget() {}
     }
 
     /** By method: the saves that send themselves ([Sender]); every other save goes through `Saver`. */
@@ -83,6 +88,9 @@ class OutboxStore private constructor(private val app: Context) {
     private var memo: Pair<String, Kept>? = null
 
     private val running = AtomicBoolean(false)
+
+    /** Items gone through by any run: a run waiting for another ([flush] `wait`) sees it get on. */
+    private val passed = AtomicLong(0)
 
     /**
      * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
@@ -175,6 +183,7 @@ class OutboxStore private constructor(private val app: Context) {
         val count = opened()?.items?.size ?: 0
         safe.remove(NAME)
         forgetMemory()
+        for (own in senders.values) own.forget()
         return count
     }
 
@@ -186,11 +195,6 @@ class OutboxStore private constructor(private val app: Context) {
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
     private fun replace(item: Pending, next: Pending?) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id } + listOfNotNull(next)) }
-    }
-
-    /** The items of [method] go untold (their own store was wiped: the face part, PhoneFaces.onWipe). */
-    fun drop(method: String) {
-        change { now -> if (now.items.none { it.method == method }) null else now.copy(items = now.items.filterNot { it.method == method }) }
     }
 
     /** I4: noted before the item leaves, so a stop in the middle asks `request_status` first. False: not noted. */
@@ -208,21 +212,35 @@ class OutboxStore private constructor(private val app: Context) {
      * Sends what waits (I4, I7, I8, OB1-OB5), through [writer] and [reader] of the sign-in that is open now, so nothing
      * goes under another person's sign-in. Asked again a few times while the server says `in_progress`. Blocks. The pass
      * uses only this store and the credential in [writer] and [reader] (BG-1 later runs it from a background job).
+     * [progress]: called after each item. [wait]: a run on its way is waited for, then this one runs (the last sync
+     * before a wipe, G4); otherwise this call does nothing then. Never throws: a failure is logged and ends the run.
      */
-    fun flush(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep) {
-        if (!running.compareAndSet(false, true)) return
+    fun flush(
+        writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep,
+        progress: () -> Unit = {}, wait: Boolean = false,
+    ) {
+        while (!running.compareAndSet(false, true)) {
+            if (!wait) return
+            val seen = passed.get()
+            pause(WAIT_MS)
+            if (passed.get() != seen) progress()
+        }
         try {
+            for (owner in senders.values) owner.mend()
             for (round in 1..ROUNDS) {
-                if (!once(writer, reader, tracer, now) || round == ROUNDS) return
+                if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
                 pause(AGAIN_MS)
             }
+        } catch (e: Exception) {
+            // Kept as it was: the next run starts from what is stored (MainActivity runs this on a bare thread).
+            Log.e(TAG, "an outbox run failed; what waits stays", e)
         } finally {
             running.set(false)
         }
     }
 
     /** One pass over what waits; true when something waits for `in_progress` (or a server failure) and is asked again soon. */
-    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long): Boolean {
+    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit): Boolean {
         val me = user() ?: return false
         val held = mutableSetOf<String>()
         var keepDays = Requests.KEEP_DAYS
@@ -230,6 +248,9 @@ class OutboxStore private constructor(private val app: Context) {
         for (item in Outbox.order(kept().items, me)) {
             // I7: a document's later items wait for the one before them.
             if (item.doc in held) continue
+            passed.incrementAndGet()
+            progress()
+            val own = senders[item.method]
             if (item.tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
                 // OB5: no signal, signed out or locked: nothing more this run.
@@ -242,29 +263,21 @@ class OutboxStore private constructor(private val app: Context) {
                 }
                 keepDays = status.keepDays
                 when (status.next) {
-                    NextStep.TAKE_THE_FIRST_ANSWER -> {
-                        val own = senders[item.method]
-                        if (own == null) settle(item, Told(item.id, Outbox.doneWords(item), ok = true))
-                        else when (val settled = own.answered(item)) {
-                            is Settled.Done -> settle(item, settled.told)
-                            is Settled.Replaced -> replace(item, settled.next)
-                            is Settled.Keep -> held += item.doc
-                        }
-                        continue
-                    }
+                    // A sender reads the first answer by sending again under the same ID (TM-S3).
+                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
                     NextStep.ASK_AGAIN_LATER -> { held += item.doc; again = true; continue }
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit
                 }
             }
             // I8: never sent past its limit (the server would do it again, or refuse it); the person is told what to do.
-            val old = Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock()))
+            // A sender judges its own age.
+            val old = own == null && (Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock())))
             if (old) {
-                val own = senders[item.method]
-                if (own == null) settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)) else { own.gone(item); replace(item, null) }
+                settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false))
                 continue
             }
             if (!markTried(item)) return again
-            val settled = senders[item.method]?.send(item, writer) ?: run {
+            val settled = own?.send(item, writer) ?: run {
                 // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
                 val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
                 val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
@@ -290,6 +303,10 @@ class OutboxStore private constructor(private val app: Context) {
         /** `in_progress`: asked again this often in one run, this far apart. */
         private const val ROUNDS = 3
         private const val AGAIN_MS = 5_000L
+
+        /** A run waiting for another ([flush] `wait`) looks this often. */
+        private const val WAIT_MS = 500L
+        private const val TAG = "OutboxStore"
 
         @SuppressLint("StaticFieldLeak") // the application's context only
         @Volatile

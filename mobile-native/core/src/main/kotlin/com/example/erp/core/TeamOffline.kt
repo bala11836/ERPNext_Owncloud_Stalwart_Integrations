@@ -251,7 +251,10 @@ object TeamOffline {
     fun ageLimitDays(limits: FaceLimits): Int = limits.daysWithoutSyncStop + 1
 
     /** X17: taken at [takenAtMs], at [nowMs] (both true times) it is too old to send. */
-    fun tooOld(takenAtMs: Long, nowMs: Long, limits: FaceLimits): Boolean = nowMs - takenAtMs >= ageLimitDays(limits) * DAY
+    fun tooOld(takenAtMs: Long, nowMs: Long, limits: FaceLimits): Boolean = tooOld(takenAtMs, nowMs, ageLimitDays(limits) * DAY)
+
+    /** X17: as above with the limit its outbox item keeps ([limitMs], null: none), never past [Requests.KEEP_DAYS]. */
+    fun tooOld(takenAtMs: Long, nowMs: Long, limitMs: Long?): Boolean = nowMs - takenAtMs >= minOf(limitMs ?: Long.MAX_VALUE, Requests.KEEP_DAYS * DAY)
 
     fun tooOldWords(name: String): String = "$name: saved on this phone too long ago, so it was not sent. Ask your project manager to record the day."
 
@@ -470,12 +473,13 @@ object TeamOffline {
 
     /**
      * X12 to X16, X19, X20, X28: [answers] applied to the [waiting] marks and the [rows]. A mark or row an answer does
-     * not name stays as it was. Rows older than the server keeps requests ([Requests.KEEP_DAYS] at [nowMs]) go.
+     * not name stays as it was. Rows older than the server keeps requests ([Requests.KEEP_DAYS] at [nowMs], a true time)
+     * go; while no true time is known ([nowMs] null) every row stays.
      */
-    fun apply(waiting: List<TeamMark>, rows: List<MarkRow>, answers: List<CaptureAnswer>, nowMs: Long, newId: () -> String): Applied {
+    fun apply(waiting: List<TeamMark>, rows: List<MarkRow>, answers: List<CaptureAnswer>, nowMs: Long?, newId: () -> String): Applied {
         val byId = answers.filter { it.captureId != null }.associateBy { it.captureId!! }
         // A told row carries a worker's name: kept a week, then gone (opus review, 8 Dec); one on its way stays.
-        val outRows = rows.filter { nowMs - it.takenAtMs < (if (it.open) Requests.KEEP_DAYS else TOLD_DAYS) * DAY }.map { r ->
+        val outRows = rows.filter { nowMs == null || nowMs - it.takenAtMs < (if (it.open) Requests.KEEP_DAYS else TOLD_DAYS) * DAY }.map { r ->
             val a = byId[r.captureId]?.takeIf { r.state == MarkState.CHECKING } ?: return@map r
             when (val s = settle(a, r.name)) {
                 is Settle.Told -> r.copy(state = s.state, words = s.words)

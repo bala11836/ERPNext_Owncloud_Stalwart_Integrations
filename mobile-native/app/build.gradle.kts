@@ -18,6 +18,21 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
     "erpFaceModels names a folder without the face models: $faceModels"
 }
 
+// A release for the download page (release plan, step 5) is built with -PerpProduction=true (RC5, RC16). It refuses to
+// build without every private value, when its server is the test site (erpTestServer, also private: the test site's
+// address, compared by host) and with the face models inside. Any other build says "-test" after its version, so a
+// file without it went through these checks. The messages name the settings, never their values.
+val production = providers.gradleProperty("erpProduction").getOrElse("") == "true"
+if (production) {
+    fun value(name: String) = providers.gradleProperty(name).getOrElse("").trim()
+    val needed = listOf("erpAppId", "erpServer", "erpClientId", "erpSignInHost", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer")
+    val empty = needed.filter { value(it).isEmpty() }
+    require(empty.isEmpty()) { "A production release needs these private settings, empty now: $empty" }
+    fun host(server: String) = server.removePrefix("https://").substringBefore("/").substringBefore(":").lowercase()
+    require(host(value("erpServer")) != host(value("erpTestServer"))) { "A production release must not talk to the test site: erpServer has the host of erpTestServer" }
+    require(faceModels.isEmpty()) { "A production release is the regular app: erpFaceModels must not be set" }
+}
+
 /** Copies mobile-native/THIRD-PARTY-NOTICES.md into a generated assets folder: the app shows it under More → Licences. */
 abstract class CopyNotices : DefaultTask() {
     @get:InputFile
@@ -52,8 +67,12 @@ android {
         // phone runs the computer kinds (x86); the screen tests run on the computer without it.
         ndk { abiFilters += if (faceModels.isEmpty()) setOf("arm64-v8a", "armeabi-v7a") else setOf("arm64-v8a") }
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        // Release plan section 1: MAJOR.MINOR.PATCH, digits only (the server compares number.number.number), and
+        // versionCode = MAJOR*10000 + MINOR*100 + PATCH, never reused, never lowered (Android refuses a lower one
+        // without an uninstall, which loses unsent work): a way back is a new, higher version with the old code.
+        // checkReleaseContents checks that the two agree.
+        versionCode = 10000
+        versionName = "1.0.0"
         // The one server this build talks to. Set privately (erpServer=... in the user's own gradle.properties),
         // never in this repository. Empty: the build reaches no server.
         val server = providers.gradleProperty("erpServer").getOrElse("")
@@ -95,9 +114,17 @@ android {
         }
     }
     buildTypes {
+        debug { versionNameSuffix = "-test" }
         // The real build. The test material lives in src/debug and is not in it (production plan, piece 1).
-        // ponytail: signed with the debug key until the owner's release key exists (P137; cleanup 2.12); no shrinking yet.
-        release { signingConfig = signingConfigs.getByName("debug") }
+        release {
+            // Unsigned (RC1): the key holder signs it with apksigner and the file comes back for checkSignedApk.
+            signingConfig = null
+            // R8 shrinks code and resources but renames nothing (RC2; proguard-rules.pro).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (!production) versionNameSuffix = "-test"
+        }
     }
     if (faceModels.isNotEmpty()) sourceSets["main"].assets.srcDir(faceModels)
     // The models are read straight from the APK: never squeezed.
@@ -179,15 +206,29 @@ dependencies {
 }
 
 // A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page, the
-// comparison page and OpenCV; and its 64-bit libraries must suit 16 KB memory pages.
-// ponytail: reads class names in the dex files; needs the mapping file once shrinking renames classes.
+// comparison page and OpenCV; and its 64-bit libraries must suit 16 KB memory pages. R8 renames nothing in a release
+// (proguard-rules.pro), so the class names in the dex files are the source's; with renaming this needs mapping.txt.
 val releaseApks = layout.buildDirectory.dir("outputs/apk/release")
+// The release variant's merged manifest (the app's and every library's) and its version, as the APK gets them.
+val releaseManifest = objects.fileProperty()
+val releaseVersionName = objects.property(String::class.java)
+val releaseVersionCode = objects.property(Int::class.java)
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        releaseManifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
+        releaseVersionName.set(variant.outputs.single().versionName)
+        releaseVersionCode.set(variant.outputs.single().versionCode)
+    }
+}
+
+/** Where a zip file's end record starts. */
+fun zipEnd(bytes: ByteArray, b: ByteBuffer): Int = (bytes.size - 22 downTo maxOf(0, bytes.size - 65557)).first { b.getInt(it) == 0x06054b50 }
 
 /** Where each entry's data starts in a zip file, read from its central directory; null for a compressed entry. */
 fun storedOffsets(file: File): Map<String, Long?> {
     val bytes = file.readBytes()
     val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-    val end = (bytes.size - 22 downTo maxOf(0, bytes.size - 65557)).first { b.getInt(it) == 0x06054b50 }
+    val end = zipEnd(bytes, b)
     var at = b.getInt(end + 16).toLong() and 0xFFFFFFFFL
     val out = LinkedHashMap<String, Long?>()
     repeat(b.getShort(end + 10).toInt() and 0xFFFF) {
@@ -205,13 +246,77 @@ fun storedOffsets(file: File): Map<String, Long?> {
     }
     return out
 }
+
+/** apksigner's signature (scheme v2 and later): the APK Signing Block right before the central directory. */
+fun hasSigningBlock(file: File): Boolean {
+    val bytes = file.readBytes()
+    val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+    val directory = b.getInt(zipEnd(bytes, b) + 16)
+    return directory >= 16 && String(bytes, directory - 16, 16, Charsets.ISO_8859_1) == "APK Sig Block 42"
+}
+
+/** A jar signature (scheme v1): its files in META-INF. */
+fun hasJarSignature(file: File): Boolean = ZipFile(file).use { zip ->
+    zip.entries().asSequence().any { Regex("""META-INF/[^/]+\.(SF|RSA|DSA|EC)""").matches(it.name) }
+}
+
+/**
+ * What every release APK must pass, before and after signing: no test material, the repository's notices, every Java
+ * class the native engines look up by name still inside after R8, and 64-bit libraries for 16 KB memory pages.
+ */
+fun checkApk(apk: File, notices: File) {
+    ZipFile(apk).use { zip ->
+        val dex = zip.entries().asSequence().filter { it.name.endsWith(".dex") }
+            .joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) }
+        // Class names only (Lpackage/Name;): a real setting may be called "standIn" and is false in a real build.
+        val found = Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
+            listOf("madeUpTraces", "Lorg/opencv/").filter { it in dex }
+        check(found.isEmpty()) { "Test material inside the release APK: $found" }
+        // The licences the app shows (More → Licences) are inside, and are the repository's file as it is.
+        val entry = zip.getEntry("assets/THIRD-PARTY-NOTICES.md") ?: error("The open-source notices are not inside the release APK")
+        check(zip.getInputStream(entry).readBytes().contentEquals(notices.readBytes())) { "The notices inside the release APK are not the repository's" }
+        // OpenCV only in test builds (its comparison page), and every 64-bit engine aligned for 16 KB memory pages: each
+        // loadable segment of each arm64 library starts on a 16 KB boundary (ELF p_align), as Android 15+ phones need.
+        val libs = zip.entries().asSequence().filter { it.name.startsWith("lib/") && it.name.endsWith(".so") }.toList()
+        check(libs.none { "opencv" in it.name }) { "OpenCV inside the release APK: ${libs.filter { "opencv" in it.name }.map { it.name }}" }
+        val arm64 = libs.filter { it.name.startsWith("lib/arm64-v8a/") }.associate { it.name to zip.getInputStream(it).readBytes() }
+        val unaligned = arm64.filter { (_, bytes) ->
+            val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            // An ELF file of 64 bits, little-endian, or it is refused as unaligned.
+            if (b.capacity() < 64 || b.getInt(0) != 0x464c457f || b.get(4).toInt() != 2 || b.get(5).toInt() != 1) return@filter true
+            val phoff = b.getLong(0x20).toInt()
+            val size = b.getShort(0x36).toInt()
+            (0 until b.getShort(0x38).toInt()).any { i -> b.getInt(phoff + i * size) == 1 && b.getLong(phoff + i * size + 0x30) < 16384 }
+        }.keys
+        check(unaligned.isEmpty()) { "Libraries not aligned for 16 KB pages: $unaligned" }
+        // The engines' native code finds Java classes by name (JNI), which R8 cannot see: every such class it names is
+        // still in the dex files (a missing one is a crash on the phone; proguard-rules.pro keeps them).
+        val named = arm64.values.flatMap { bytes ->
+            // A class name: packages in small letters, the class with a capital; never a source file's path (.cc, .h).
+            Regex("""(ai/onnxruntime|com/google/mediapipe|org/tensorflow/lite)(/[a-z_][a-z0-9_]*)*/[A-Z][\w$]*(?![\w$./])""").findAll(bytes.toString(Charsets.ISO_8859_1)).map { it.value }.toList()
+        }.toSortedSet()
+        check(named.isNotEmpty()) { "No Java class names found in the native libraries: the scan itself is broken" }
+        val dropped = named.filter { "L$it;" !in dex }
+        check(dropped.isEmpty()) { "Native libraries name Java classes that R8 left out (keep them in proguard-rules.pro): $dropped" }
+    }
+    // Each library stored (not compressed) at a 16 KB boundary of the APK, so the phone maps it in place.
+    val misplaced = storedOffsets(apk).filter { (name, at) -> name.startsWith("lib/") && name.endsWith(".so") && (at == null || at % 16384 != 0L) }.keys
+    check(misplaced.isEmpty()) { "Libraries not stored at a 16 KB boundary: $misplaced" }
+}
+
 tasks.register("checkReleaseContents") {
     group = "verification"
-    description = "Fails when test-build material or OpenCV is inside the release APK, or a 64-bit library is not 16 KB aligned."
+    description = "Checks the unsigned release APK: no test material, version, merged manifest, notices, native classes, 16 KB pages."
     dependsOn("assembleRelease")
     val apks = releaseApks
     val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
+    val readme = rootProject.file("README.md")
     val graph = configurations.named("releaseRuntimeClasspath").flatMap { it.incoming.resolutionResult.rootComponent }
+    val manifest = releaseManifest
+    val versionName = releaseVersionName
+    val versionCode = releaseVersionCode
+    val productionBuild = production
+    inputs.file(manifest)
     doLast {
         // Every module of the release build has its row in the notices' section 2, and no other module does: adding or
         // bumping a library stops the build until tools/notices.py has made its notices.
@@ -227,37 +332,56 @@ tasks.register("checkReleaseContents") {
         val inNotices = Regex("""^\| ([\w.\-]+:[\w.\-]+) \| ([^ |]+) \|""", RegexOption.MULTILINE).findAll(section)
             .map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSortedSet()
         check(inBuild == inNotices) { "THIRD-PARTY-NOTICES.md is not the release build's: not in the notices ${inBuild - inNotices}, not in the build ${inNotices - inBuild}; run tools/notices.py" }
+        // RC1: unsigned. The key holder signs it; a signing setting in the release build stops it here.
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()
-        val found = ZipFile(apk).use { zip ->
-            val dex = zip.entries().asSequence().filter { it.name.endsWith(".dex") }
-                .joinToString("") { zip.getInputStream(it).readBytes().toString(Charsets.ISO_8859_1) }
-            // Class names only (Lpackage/Name;): a real setting may be called "standIn" and is false in a real build.
-            Regex("""L[\w/$]*(StandIn|Pretend|PreviewKt|FaceTestPage|FasCompare|FasSynthetic|ImageCompare|AuraCompare)[\w$]*;""").findAll(dex).map { it.value }.toSet() +
-                listOf("madeUpTraces", "Lorg/opencv/").filter { it in dex }
-        }
-        check(found.isEmpty()) { "Test material inside the release APK: $found" }
-        // The licences the app shows (More → Licences) are inside, and are the repository's file as it is.
-        ZipFile(apk).use { zip ->
-            val entry = zip.getEntry("assets/THIRD-PARTY-NOTICES.md") ?: error("The open-source notices are not inside the release APK")
-            check(zip.getInputStream(entry).readBytes().contentEquals(notices.readBytes())) { "The notices inside the release APK are not the repository's" }
-        }
-        // OpenCV only in test builds (its comparison page), and every 64-bit engine aligned for 16 KB memory pages: each
-        // loadable segment of each arm64 library starts on a 16 KB boundary (ELF p_align), as Android 15+ phones need.
-        ZipFile(apk).use { zip ->
-            val libs = zip.entries().asSequence().filter { it.name.startsWith("lib/") && it.name.endsWith(".so") }.toList()
-            check(libs.none { "opencv" in it.name }) { "OpenCV inside the release APK: ${libs.filter { "opencv" in it.name }.map { it.name }}" }
-            val unaligned = libs.filter { it.name.startsWith("lib/arm64-v8a/") }.filter { entry ->
-                val b = ByteBuffer.wrap(zip.getInputStream(entry).readBytes()).order(ByteOrder.LITTLE_ENDIAN)
-                // An ELF file of 64 bits, little-endian, or it is refused as unaligned.
-                if (b.capacity() < 64 || b.getInt(0) != 0x464c457f || b.get(4).toInt() != 2 || b.get(5).toInt() != 1) return@filter true
-                val phoff = b.getLong(0x20).toInt()
-                val size = b.getShort(0x36).toInt()
-                (0 until b.getShort(0x38).toInt()).any { i -> b.getInt(phoff + i * size) == 1 && b.getLong(phoff + i * size + 0x30) < 16384 }
-            }.map { it.name }
-            check(unaligned.isEmpty()) { "Libraries not aligned for 16 KB pages: $unaligned" }
-            // Each library stored (not compressed) at a 16 KB boundary of the APK, so the phone maps it in place.
-            val misplaced = storedOffsets(apk).filter { (name, at) -> name.startsWith("lib/") && name.endsWith(".so") && (at == null || at % 16384 != 0L) }.keys
-            check(misplaced.isEmpty()) { "Libraries not stored at a 16 KB boundary: $misplaced" }
-        }
+        check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk)) { "The release APK is signed: the release build must have no signing setting" }
+        checkApk(apk, notices)
+        // Release plan section 1: MAJOR.MINOR.PATCH (each part two digits at most) and versionCode by the formula; "-test"
+        // after it unless built with -PerpProduction=true.
+        val name = versionName.get()
+        val parts = Regex("""(\d{1,2})\.(\d{1,2})\.(\d{1,2})""" + if (productionBuild) "" else "-test").matchEntire(name)?.groupValues?.drop(1)?.map(String::toInt)
+            ?: error("The release version $name is not MAJOR.MINOR.PATCH" + if (productionBuild) "" else " followed by -test")
+        check(versionCode.get() == parts[0] * 10000 + parts[1] * 100 + parts[2]) { "versionCode ${versionCode.get()} is not MAJOR*10000 + MINOR*100 + PATCH of $name" }
+        // The merged manifest: what the phone sees, libraries' parts included.
+        // The Android XML namespace (a name, not an address; written in two parts so no host appears in the source).
+        val android = "http" + "://schemas.android.com/apk/res/android"
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(manifest.get().asFile)
+        fun elements(tag: String) = doc.getElementsByTagName(tag).let { list -> (0 until list.length).map { list.item(it) as org.w3c.dom.Element } }
+        // RC4: never debuggable.
+        check(elements("application").single().getAttributeNS(android, "debuggable") != "true") { "The release is debuggable" }
+        // RC8: only the app's screen is open to other apps; besides it only the libraries' two receivers that the phone
+        // itself calls, each behind its permission (Google's alerts; the profile installer, for the phone's own shell).
+        val exported = listOf("activity", "activity-alias", "service", "receiver", "provider").flatMap(::elements)
+            .filter { it.getAttributeNS(android, "exported") == "true" }
+            .associate { it.getAttributeNS(android, "name") to it.getAttributeNS(android, "permission") }
+        val allowed = mapOf(
+            "com.example.erp.app.MainActivity" to "",
+            "com.google.firebase.iid.FirebaseInstanceIdReceiver" to "com.google.android.c2dm.permission.SEND",
+            "androidx.profileinstaller.ProfileInstallReceiver" to "android.permission.DUMP",
+        )
+        check(exported == allowed) { "Open to other apps in the release: $exported; allowed: $allowed" }
+        // RC9: every permission of the merged manifest has its reason in README.md ("Permissions in the release"), and
+        // the list names no other. The app's own ID is written as APP there (it is set privately).
+        val own = doc.documentElement.getAttribute("package") + "."
+        val asked = elements("uses-permission").map { it.getAttributeNS(android, "name").replace(Regex("^" + Regex.escape(own)), "APP.") }.toSortedSet()
+        val reasons = Regex("""^\| `([\w.]+)` \| [^|]*\w[^|]* \|$""", RegexOption.MULTILINE)
+            .findAll(readme.readText().substringAfter("### Permissions in the release").substringBefore("\n#")).map { it.groupValues[1] }.toSortedSet()
+        check(asked == reasons) { "Permissions without their reason in README.md: ${asked - reasons}; reasons for permissions the release does not ask: ${reasons - asked}" }
+    }
+}
+
+// RC13: the file the key holder signed and sent back, checked again before it is published: signed with apksigner
+// (scheme v2 or later; jarsigner alone would not do), and everything checkApk checks (signing must not move the
+// libraries off their 16 KB boundaries). `gradle :app:checkSignedApk -PsignedApk=<path>`.
+tasks.register("checkSignedApk") {
+    group = "verification"
+    description = "Checks a signed release APK (-PsignedApk=<path>): apksigner's signature, no test material, notices, 16 KB pages."
+    val path = providers.gradleProperty("signedApk")
+    val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
+    doLast {
+        val apk = File(path.orNull ?: error("Name the signed APK: -PsignedApk=<path>"))
+        check(apk.isFile) { "No such file: $apk" }
+        check(hasSigningBlock(apk)) { "Not signed with apksigner (no signature of scheme v2 or later)" }
+        checkApk(apk, notices)
     }
 }

@@ -751,6 +751,74 @@ The app ID defaults to the neutral `com.example.erp.next`. A deployment sets its
 `gradle.properties` (`erpAppId=...`), never in this repository. Signing keys and service files stay outside the
 repository (`.gitignore`).
 
+## Release build
+
+Release plan of 6 December 2026 (HERP `docs/plans/native-app-release-build-plan-2026-12-06.md`), step 2 (builder b44).
+Decided by Claude under the project rule "decide tooling yourself" (recorded in the plan's section 8):
+
+- **Version** (plan section 1): `versionName` `MAJOR.MINOR.PATCH`, Release 1 = `1.0.0`; `versionCode` =
+  `MAJOR*10000 + MINOR*100 + PATCH` (1.0.0 = 10000), never reused, never lowered; a way back is a new, higher number
+  with the old code. Every build that is not a production release says `-test` after it (`1.0.0-test`): test builds
+  always, a release built without `-PerpProduction=true` as well. A file whose version ends in `-test` is never
+  published. `checkReleaseContents` checks that name and number agree.
+- **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
+  readable without a mapping file), file names and line numbers kept, `Log.v/d/i` removed (`app/proguard-rules.pro`).
+  ONNX Runtime and MediaPipe ship no keep rules and their native code finds Java classes by name: both are kept whole;
+  `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
+- **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
+  signs it with `apksigner` (v2 and v3); the signed file is checked again with
+  `gradle :app:checkSignedApk -PsignedApk=<path>` (RC13: apksigner's signature present, no test material, the notices,
+  16 KB pages). The signing certificate's digest is compared privately with `apksigner verify --print-certs`.
+- **Certificate trust** is not changed here: `network_security.xml`'s roots are a separate piece. Checked here (RC6):
+  no cleartext, no user-added certificates, no debug overrides.
+
+**A production release** (plan step 5) is built with `gradle :app:checkReleaseContents -PerpProduction=true` and the
+production values in the private `gradle.properties`, plus `erpTestServer` (the test site's address, private too).
+It refuses to build (RC5) when `erpAppId`, `erpServer`, `erpClientId`, `erpSignInHost`, one of the four alert values
+or `erpTestServer` is empty, when `erpServer` has the test site's host, or when `erpFaceModels` is set (RC16: the
+regular app only). The messages name the setting, never its value. `gradle checkAll` builds the same release without
+the switch, with the building PC's values and a `-test` version.
+
+`checkReleaseContents` (part of `checkAll`) checks the unsigned release APK: no signature (RC1), no test material
+(RC3, RC4), the version rule, the notices against the release libraries (RC10), the native libraries' Java classes
+(RC2), 16 KB alignment (RC13), and on the **merged** release manifest (the app's and every library's): not debuggable
+(RC4), only `MainActivity` open to other apps besides Google's alerts receiver and AndroidX's profile installer, each
+behind its permission (RC8), and every permission with its reason below (RC9).
+
+**Size (RC16), 7 Dec 2026, b44:** the unsigned release APK is 109,313,043 bytes (104.2 MiB), without face models;
+nearly all of it is the native engines for two phone kinds (64-bit and 32-bit ARM), stored uncompressed and 16 KB-aligned
+so the phone maps them in place (ONNX Runtime alone about 62 MB). The scan finds 19 Java classes named inside the
+engines' native code (ONNX Runtime 13, MediaPipe 6): all inside.
+
+Still open from the list: RC14 (the production contract fingerprint goes into `KNOWN_CONTRACTS` when the batch that
+goes live is known: a step of the freeze, plan step 5), and the release-day reviews (RC10-RC12 are checked on every
+build already; the MASVS review is plan step 4).
+
+### Permissions in the release
+
+The merged release manifest asks for exactly these (the app's own ID is written APP); `checkReleaseContents` fails
+when one is added or removed without its line here.
+
+| Permission | Why |
+|:--|:--|
+| `android.permission.INTERNET` | The connection to the one server of the build |
+| `android.permission.ACCESS_NETWORK_STATE` | The face files download by themselves on Wi-Fi only (P135); Google's alerts library checks the connection |
+| `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer) |
+| `android.permission.USE_FULL_SCREEN_INTENT` | The full page over a locked screen when an approval rings |
+| `android.permission.SYSTEM_ALERT_WINDOW` | The same page while the phone is in use, only when the person switched it on; nothing else |
+| `android.permission.RECEIVE_BOOT_COMPLETED` | "Remind me in 2 hours" set again after a restart |
+| `android.permission.USE_BIOMETRIC` | The fingerprint lock |
+| `android.permission.USE_FINGERPRINT` | The same on Android 9 (added by AndroidX Biometric) |
+| `android.permission.ACCESS_FINE_LOCATION` | Attendance: where the phone is at check-in, while the app is in use |
+| `android.permission.ACCESS_COARSE_LOCATION` | The same, when the person allows only the approximate place |
+| `android.permission.CAMERA` | The in-app camera: selfie, the worker's photo, the computer sign-in's QR code |
+| `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
+| `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
+| `android.permission.BLUETOOTH_ADVERTISE` | The same (Android 12 and newer, "Nearby devices") |
+| `android.permission.WAKE_LOCK` | Google's alerts library: an alert is handled while the phone sleeps |
+| `com.google.android.c2dm.permission.RECEIVE` | Google's alerts library: receiving alerts |
+| `APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX: the app's own in-app receivers stay closed to other apps |
+
 ## Tests
 
 ```

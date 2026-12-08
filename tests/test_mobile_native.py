@@ -1409,5 +1409,63 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('judge?.frame(0, 0.0, 0.5, SystemClock.elapsedRealtime(), null)', camera)
 
 
+    def test_the_release_is_unsigned_shrunk_numbered_and_guarded(self):
+        """Release plan (6 Dec 2026): RC1, RC2, RC4, RC5, RC6, RC8, RC9, RC13 and the version rule of section 1."""
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        release = build.split('        release {\n')[1].split('\n        }\n')[0]
+        # RC1: no signing setting at all; the APK must come out unsigned, and the signed file is checked again (RC13).
+        self.assertIn('signingConfig = null', release)
+        self.assertNotIn('signingConfigs', build)
+        self.assertIn('check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk))', build)
+        self.assertIn('tasks.register("checkSignedApk")', build)
+        self.assertIn('check(hasSigningBlock(apk)) { "Not signed with apksigner', build)
+        self.assertEqual(build.count('checkApk(apk, notices)'), 2, 'the same checks before and after signing')
+        # RC2: R8 shrinks, renames nothing, drops debug logs, and keeps the engines' JNI classes (checked in the APK).
+        self.assertIn('isMinifyEnabled = true', release)
+        self.assertIn('isShrinkResources = true', release)
+        rules = (NATIVE / 'app/proguard-rules.pro').read_text(encoding='utf-8')
+        self.assertIn('-dontobfuscate', rules)
+        self.assertRegex(rules, r'-assumenosideeffects class android\.util\.Log \{\s+public static int v\(\.\.\.\);\s+public static int d\(\.\.\.\);\s+public static int i\(\.\.\.\);\s+\}')
+        self.assertNotRegex(rules, r'-dontshrink|-dontoptimize|-keep class \*\*|-keep class com\.example')
+        self.assertIn('Native libraries name Java classes that R8 left out', build)
+        # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
+        code = int(re.search(r'versionCode = (\d+)', build)[1])
+        major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))
+        self.assertEqual(code, major * 10000 + minor * 100 + patch)
+        self.assertIn('if (!production) versionNameSuffix = "-test"', release)
+        self.assertIn('debug { versionNameSuffix = "-test" }', build)
+        # RC5: a production release refuses empty private values, the test site's host and the face models; the
+        # messages name settings, never values, and the switch and the test site's address are never in the repository.
+        guard = build.split('if (production) {')[1].split('\n}\n')[0]
+        for name in ('erpAppId', 'erpServer', 'erpClientId', 'erpSignInHost', 'erpAlertsApp', 'erpAlertsKey', 'erpAlertsProject', 'erpAlertsSender', 'erpTestServer'):
+            self.assertIn(f'"{name}"', guard)
+        self.assertIn('require(host(value("erpServer")) != host(value("erpTestServer")))', guard)
+        self.assertIn('require(faceModels.isEmpty())', guard)
+        self.assertNotRegex(guard, r'\$\{?value|\$\{?host')
+        for name in ('erpProduction', 'erpTestServer'):
+            self.assertNotIn(name, (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        # RC4 and RC8 on the merged release manifest; RC9 every permission with its reason in the README.
+        self.assertIn('getAttributeNS(android, "debuggable") != "true"', build)
+        self.assertIn('check(exported == allowed)', build)
+        self.assertIn('"com.example.erp.app.MainActivity" to ""', build)
+        readme = (NATIVE / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('### Permissions in the release', readme)
+        self.assertIn('check(asked == reasons)', build)
+        # RC8: every PendingIntent immutable.
+        for path in KOTLIN.rglob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            self.assertNotIn('FLAG_MUTABLE', text, path.name)
+            for call in re.findall(r'PendingIntent\.get\w+\([^\n]*', text):
+                self.assertTrue(call.rstrip(')').endswith('FLAGS'), call)
+        self.assertIn('private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
+        # RC6 (trust anchors are b39's): no cleartext, no user-added certificates; RC7 no backup.
+        security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
+        self.assertNotIn('src="user"', security)
+        self.assertNotIn('cleartextTrafficPermitted="true"', security)
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertIn('android:usesCleartextTraffic="false"', manifest)
+        self.assertIn('android:allowBackup="false"', manifest)
+        self.assertNotIn('android:debuggable', manifest)
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

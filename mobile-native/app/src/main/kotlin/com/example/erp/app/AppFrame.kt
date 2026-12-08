@@ -195,6 +195,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
     HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
+
+    /** Project files of the person's own sites, through the ERP (Drive door A); only with the server's part, never a stand-in. */
+    FILES("Files", "Project files of your sites. Nothing is kept on this phone.", R.drawable.ic_folder, Group.WORK, module = "drive"),
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
     ALERTS("Alerts", "Whether alerts reach this phone, and a test.", R.drawable.ic_bell, Group.APP, screen = Screen.ALERTS),
@@ -297,6 +300,8 @@ class FrameState(
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
     val numberCheck: ServerNumberCheck? = null,
+    /** Project files through the ERP (Drive door A), while someone is signed in; null otherwise (never a stand-in). */
+    val files: ServerFiles? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
     val faceEverywhere: Boolean = false,
     /** Face work (core `Access.faceWork`: supervisors, engineers, who registers; never a PM): marking the team by face. */
@@ -382,7 +387,7 @@ fun AppFrame(
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.SESSIONS || state.sessions != null) &&
-            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.COMPUTER || computerWhy == null)
+            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
     var chosenTool by rememberSaveable { mutableStateOf<Tool?>(null) }
@@ -778,6 +783,10 @@ private fun MoreScreen(
         state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.FILES) {
+        state.files?.let { FilesScreen(it, onLeave = { onTool(null) }, maxSide = settings.photoMaxSidePx * 2) }
+        return
+    }
     if (tool == Tool.ATTENDANCE) {
         val server = state.attendance
         if (server != null) ServerAttendanceScreen(server, sign, onLeave = { onTool(null) }, settings = settings)
@@ -808,7 +817,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

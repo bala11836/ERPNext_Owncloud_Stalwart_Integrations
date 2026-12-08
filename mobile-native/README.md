@@ -327,6 +327,25 @@ tap leads to a finished screen. This folder currently holds the foundation every
   zero. Nothing is asked for or cancelled, whatever `leave_apply` says. The HRMS calls were read in Frappe HR's own
   source (branch version-16), not yet tried against the test site.
 
+- **Files, project files through the ERP** (Drive plan of 6 December 2026, door A; sir's `file_links` at ad5f1c32; `core`
+  `DriveFiles` with its path table DF1-DF20, `app` `ServerFiles.kt`, `FileOpen.kt`), under More, Work, while someone is
+  signed in and `modules` holds `drive`: the projects and the folders of the person's own sites (`places`), a folder
+  (`drive_store.api.files`), one file (`details`) and its bytes (`fetch`), all with the ERP's own token at the ERP's
+  own host. A file opened is written to `filesDir/drive-open/<random>/` and used only after its length and the
+  `X-File-SHA256` the server sent match; pictures and PDFs show inside the app (Android's `PdfRenderer`, no
+  library); any other kind goes to an app the person picks through the app's own FileProvider (not exported, one
+  folder in its paths, a read grant for that one opening, taken back on return); a file the server marks
+  `sensitive` opens inside the app only (owner, DR-4). `sensitive` is a word match on the server (the admin's
+  `sensitive_words` in the file's name or folder) and can miss a private file, so it is the least the app does, never a
+  proof that a file is safe: a `details` answer without the flag is unreadable and nothing opens. The file is deleted on return, when Files is left, at lock (also while the
+  app is out of sight), at every start and in every wipe. Nothing is kept for no signal (the screen says so); a file
+  over 20 MB on mobile data is asked about first. Share makes a link (`make`, one request ID per request) and sends
+  only its text (name, address, validity) through the share sheet, never the file; My links (`mine`) lists them and
+  withdraws an open one (`revoke`, asked once). **Not yet:** the person's own Drive files (door B, waits for sir),
+  files in chat (`chat_link`, `chat_upload`, `chat_file`: the rules DF16, DF17 are in `core`, the screens wait for
+  chat), mail links, ERP record attachments, a link's download record (`record`). Not yet tried against the test
+  site or on a phone.
+
 - **Mail screens** (`core` `Mail`, `app` `MailScreen.kt`): the received mail as conversations (the list is called
   "Received", because "Inbox" is the approvals place), folders, reading, reply, reply to all, forward and a new
   mail. Built in: mail from outside the company says so (only an exact company domain counts as inside);

@@ -86,9 +86,10 @@ class MobileNativeTests(unittest.TestCase):
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE'])
-        # No file is shared with another app (photos stay in memory): the one provider named is a library's, removed.
+        # Photos stay in memory; the one provider removed is a library's. The one provider of our own hands a project
+        # file opened from Drive to another app (test_drive_files_never_leave_the_apps_private_storage).
         self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer'])
-        self.assertEqual(manifest.count('<provider'), 1)
+        self.assertEqual(manifest.count('<provider'), 2)
         # MediaPipe's usage statistics to Google are blocked (MD, 30 Nov): the transport's only backend is removed.
         self.assertIn('android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove"', manifest)
         # And Google's logging addresses are refused outright, for MediaPipe's own uploader in its engine (MD, 30 Nov).
@@ -102,6 +103,42 @@ class MobileNativeTests(unittest.TestCase):
         senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
         self.assertIn('securePolicy = SecureFlagPolicy.SecureOn', senses)
         self.assertEqual(manifest.count('android:exported="true"'), 1, 'only the launcher screen is open to other apps')
+
+    def test_drive_files_never_leave_the_apps_private_storage(self):
+        # Drive door A (core DriveFiles DF9 to DF15): a file opened lives in a random folder of the app's private
+        # storage, is checked before it shows, opens inside the app or goes to another app read only for one opening,
+        # and is deleted on return, at lock, at start and in every wipe. Never public storage, never a web page.
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        provider = manifest.split('android:name="androidx.core.content.FileProvider"')[1].split('</provider>')[0]
+        self.assertIn('android:exported="false"', provider)
+        self.assertIn('android:grantUriPermissions="true"', provider)
+        self.assertIn('android:authorities="${applicationId}.files"', provider)
+        self.assertIn('android:resource="@xml/file_paths"', provider)
+        paths = (APP / 'res/xml/file_paths.xml').read_text(encoding='utf-8')
+        self.assertEqual(re.findall(r'<([\w-]+-path) name="(\w+)" path="([^"]*)" />', paths), [('files-path', 'open', 'drive-open/')])
+        for wide in ('root-path', 'external-path', 'external-files-path', 'cache-path', 'external-media-path'):
+            self.assertNotIn(wide, paths)
+        kotlin = ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'app/src/main/kotlin').rglob('*.kt'))
+        for public in ('MediaStore', 'DownloadManager', 'getExternalStorage', 'getExternalFilesDir', 'Environment.DIRECTORY', 'WebView', 'FLAG_GRANT_WRITE_URI_PERMISSION', 'FLAG_GRANT_PERSISTABLE_URI_PERMISSION', 'EXTRA_STREAM'):
+            self.assertNotIn(public, kotlin, public)
+        self.assertNotIn('WRITE_EXTERNAL_STORAGE', manifest)
+        self.assertNotIn('READ_EXTERNAL_STORAGE', manifest)
+        files = (KOTLIN / 'ServerFiles.kt').read_text(encoding='utf-8')
+        # Read only for one opening, taken back on return; the bytes checked before anything shows them.
+        self.assertIn('.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)', files)
+        self.assertIn('context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)', files)
+        self.assertIn('if (DriveFiles.sameFile(sha, file.size, sha256(part), length)) DriveGot.Yes(part) else DriveGot.No(DriveFiles.DAMAGED)', files)
+        self.assertIn('if (result !is DriveGot.Yes) folder.deleteRecursively()', files)
+        self.assertIn('DriveView.COMPUTER_ONLY', files)
+        # Share sends text, never the file.
+        self.assertIn('Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)', files)
+        # Deleted at lock and at start (the activity), in every wipe (Account), and when Files is left.
+        self.assertIn('snapshotFlow { Session.isOpen }.collect { open -> if (!open) DriveOpen.sweep(applicationContext) }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('forgetServerFiles(app)', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+        self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', files)
+        # The private storage is in no backup.
+        backup = (APP / 'res/xml/no_backup.xml').read_text(encoding='utf-8')
+        self.assertIn('<exclude domain="file" />', backup)
 
     def test_a_message_that_names_an_action_must_carry_one(self):
         parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
@@ -141,7 +178,7 @@ class MobileNativeTests(unittest.TestCase):
         tool_block = frame.split('enum class Tool')[1].split('\n}')[0]
         tools = re.findall(r'^    ([A-Z]+)\("', tool_block, re.M)
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FILES', 'PRESENCE', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
@@ -155,7 +192,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups; the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -175,11 +212,14 @@ class MobileNativeTests(unittest.TestCase):
         # Verify my number (P184): only with the server's part, never a stand-in; the app never sends the SMS itself.
         self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it != Tool.NUMBER || state.numberCheck != null)', frame)
+        # Files (Drive door A): only with the server's part, never a stand-in.
+        self.assertIn('if (tool == Tool.FILES) {\n        state.files?.let { FilesScreen(it, onLeave = { onTool(null) }', frame)
+        self.assertIn('(it != Tool.FILES || state.files != null)', frame)
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
         self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8'))
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -187,7 +227,7 @@ class MobileNativeTests(unittest.TestCase):
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         known = re.findall(r'"(\w+)"', settings.split('val MODULE_NAMES = listOf(')[1].split(')')[0])
         modules = dict(re.findall(r'^    ([A-Z]+)\([^\n]*module = "(\w+)"', block + tool_block, re.M))
-        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'PRESENCE': 'hr'})
+        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'FILES': 'drive', 'PRESENCE': 'hr'})
         self.assertLessEqual(set(modules.values()), set(known))
         self.assertIn('MORE("More", "More", R.drawable.ic_more, screen = Screen.MORE),', block)
 

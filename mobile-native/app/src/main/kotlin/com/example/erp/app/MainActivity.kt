@@ -29,11 +29,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import com.example.erp.core.Access
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
@@ -57,6 +59,7 @@ import com.example.erp.core.signedOut
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.concurrent.thread
+import kotlinx.coroutines.launch
 
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
 private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null, val oldKey: Boolean = false)
@@ -82,6 +85,10 @@ class MainActivity : FragmentActivity() {
     private val serverCockpit by lazy { ServerCockpit(account.reader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(account.reader, account.transport, account.tracer) }
+    /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
+    private val serverFiles by lazy {
+        ServerFiles(account.reader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }, DriveOpen.root(applicationContext))
+    }
     private val tracer by lazy { account.tracer }
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
@@ -429,6 +436,9 @@ class MainActivity : FragmentActivity() {
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
         if (savedInstanceState == null) opened(intent)
+        // DF14, DF15: a project file opened from Drive goes whenever the app is locked, also while it is out of sight
+        // (the timer of B44), and at every start, which begins locked.
+        lifecycleScope.launch { snapshotFlow { Session.isOpen }.collect { open -> if (!open) DriveOpen.sweep(applicationContext) } }
 
         setContent {
             var automatic by remember { mutableStateOf(settings.getBoolean("outdoor-automatic", true)) }
@@ -496,6 +506,7 @@ class MainActivity : FragmentActivity() {
                         // P183: `tablet_allow` is the admin's; the start answer has no flag of its own for it, so the admin fact decides (the server refuses anyone else).
                         sessionsAdmin = (now as? Door.In)?.facts?.manager == true,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
+                        files = if (now is Door.In) serverFiles else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,

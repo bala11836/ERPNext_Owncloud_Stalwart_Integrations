@@ -167,15 +167,26 @@ object ChatConnect {
     const val RETURN_WITHIN_MS = SignIn.RETURN_WITHIN_MS
 
     /**
-     * C22: the library's error text, read only for rustls' certificate refusal ("invalid peer certificate: ..."), the one
-     * word the library gives for it. Expired or not yet valid: the phone's clock ([CLOCK_WRONG]); any other refusal:
-     * [ChatGate.NOT_SAFE]; anything else (no signal, a server failure): null, so it is never shown as a safety problem.
+     * C22: the library's error text, read only for rustls' certificate refusal, the one thing the library says about
+     * it. The text comes in two shapes (matrix-rust-sdk 26.11.17, `ClientError::from_err`: `msg` is the error's
+     * display, `details` its debug form with the whole cause chain, and the Kotlin message is
+     * "msg=<display>, details=<debug>"): "invalid peer certificate: <why>" in a display chain, "InvalidCertificate(<why>"
+     * in the debug form. Only what follows that marker is read. Expired or not yet valid: the phone's clock
+     * ([CLOCK_WRONG]); any other refusal: [ChatGate.NOT_SAFE]; anything else (no signal, a server failure): null, so
+     * it is never shown as a safety problem.
      */
     fun trouble(error: String?): String? {
         val text = error.orEmpty().lowercase()
-        if ("invalid peer certificate" !in text) return null
-        return if ("expired" in text || "notvalidyet" in text) CLOCK_WRONG else ChatGate.NOT_SAFE.sentence
+        val why = CERTIFICATE_REFUSED.firstNotNullOfOrNull { marker -> text.indexOf(marker).takeIf { it >= 0 }?.let { text.substring(it + marker.length) } } ?: return null
+        val clock = !why.startsWith("expiredrevocation") && CLOCK_REASONS.any { why.startsWith(it) }
+        return if (clock) CLOCK_WRONG else ChatGate.NOT_SAFE.sentence
     }
+
+    /** rustls' certificate refusal: its display ("invalid peer certificate: UnknownIssuer") and its debug form. */
+    private val CERTIFICATE_REFUSED = listOf("invalid peer certificate: ", "invalidcertificate(")
+
+    /** rustls' `CertificateError` for dates, as debug names and as displayed ("certificate expired: verification time ..."). */
+    private val CLOCK_REASONS = listOf("expired", "notvalidyet", "certificate expired", "certificate not valid yet")
 
     fun gate(facts: ChatFacts): ChatGate = when {
         "chat" !in facts.modules -> ChatGate.NO_PLACE

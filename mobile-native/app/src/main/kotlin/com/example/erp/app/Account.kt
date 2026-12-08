@@ -588,6 +588,7 @@ class Account(
                 }
                 KeptCopies.wipe(app)
                 com.example.erp.face.FaceKit.withdraw(app)
+                ChatStore.forget(app) // a deactivation ends chat on this phone too (C19; review of b60, L1)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).

@@ -165,8 +165,11 @@ class ChatConnectTest {
         assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "Expired"))
         assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "ExpiredContext { time: UnixTime(1), not_after: UnixTime(0) }"))
         assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "NotValidYet"))
+        assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "certificate expired: verification time 2 (UNIX), but certificate is not valid after 1 (1 seconds ago)"))
+        assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused + "certificate not valid yet: verification time 1 (UNIX), but certificate is not valid before 2 (1 seconds ago)"))
+        assertEquals("not a date problem", ChatGate.NOT_SAFE.sentence, ChatConnect.trouble(refused + "ExpiredRevocationList"))
         // No signal, a server failure, nothing: never a safety problem.
-        for (other in listOf(null, "", "error sending request: dns error: failed to lookup address", "the server returned 502", "certificate")) assertNull(other, ChatConnect.trouble(other))
+        for (other in listOf(null, "", "error sending request: dns error: failed to lookup address", "the server returned 502", "certificate", "expired")) assertNull(other, ChatConnect.trouble(other))
     }
 
     @Test

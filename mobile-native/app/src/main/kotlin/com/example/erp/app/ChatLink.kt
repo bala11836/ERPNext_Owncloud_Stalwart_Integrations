@@ -14,6 +14,7 @@ import com.example.erp.core.SignIn
 import com.example.erp.core.Space
 import java.io.File
 import java.security.SecureRandom
+import kotlinx.coroutines.Job
 
 /**
  * What [ChatLink] drives: the chat library's client ([MatrixChat], matrix-rust-sdk 26.11.17), and a stand-in in the tests. It turns the library's rooms and timelines into core [Space]s and the screen's
@@ -31,8 +32,12 @@ interface ChatClient {
      */
     fun pusher(address: String?): Boolean
 
-    /** The sync stopped and the store closed: nothing of it is readable until the next [ChatLink.start]. */
-    fun close()
+    /**
+     * The sync stopped and the store closed: nothing of it is readable until the next [ChatLink.start]. The library
+     * shuts down off the main thread; the job ends when the store is closed (null: closed already). Nothing deletes or
+     * opens the store folder before then ([ChatStore]).
+     */
+    fun close(): Job?
 
     /** Why chat cannot reach its server, when it is the connection's safety ([ChatConnect.trouble]); null: none. */
     val trouble: String? get() = null
@@ -46,6 +51,8 @@ interface ChatClient {
 class ChatOpen(
     val dir: File, val passphrase: String, val session: ChatSession, val roots: List<ByteArray>,
     val renewed: (ChatSession) -> Boolean, val ended: () -> Unit,
+    /** The client before this one, still shutting: the store is opened only after it closed (S1). */
+    val after: Job? = null,
 )
 
 /** The chat store on this phone: one folder in `noBackupFilesDir` (never in a backup), its key and session only in [Safe]. */
@@ -56,7 +63,17 @@ object ChatStore {
 
     private var client: ChatClient? = null
 
+    /** The last client's shutting down; the store is neither opened again nor deleted before it ended (S1, S2). */
+    private var shutting: Job? = null
+
+    /** A wipe's folder deletion waiting for that shutting down to end. */
+    private var wiping: Job? = null
+
     fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
+
+    /** The last client's shutting down while it still runs, else null. */
+    @Synchronized
+    internal fun shutting(): Job? = shutting?.takeIf { !it.isCompleted } ?: wiping
 
     @Synchronized
     internal fun client(): ChatClient? = client
@@ -69,7 +86,7 @@ object ChatStore {
     /** The app locked (C6) or chat paused: the client closed; the store and what waits in it stay. */
     @Synchronized
     fun close() {
-        client?.close()
+        client?.close()?.let { shutting = it }
         client = null
     }
 
@@ -77,14 +94,28 @@ object ChatStore {
      * C19: sign-out, another person, the key erased or made anew, the server ending the ERP sign-in, the chat server
      * ending the chat sign-in. The client closed, the folder deleted, the session and the store's key out of the safe.
      * Works while locked. A folder that could not be deleted is unreadable all the same: its key is gone.
+     * S2: the folder is deleted only once the client closed its store (at once when none was open, else when its
+     * shutting down ends, off the main thread); a new store cannot be made before that ([ChatLink.storeKey]).
      */
     @Synchronized
     fun forget(context: Context) {
         close()
         ChatAttempt.forget()
-        dir(context).deleteRecursively()
         Safe(context).remove(SESSION)
         Safe(context).remove(STORE_KEY)
+        val dir = dir(context)
+        val open = shutting()
+        if (open == null) {
+            dir.deleteRecursively()
+        } else {
+            wiping = open
+            open.invokeOnCompletion {
+                synchronized(this) {
+                    dir.deleteRecursively()
+                    if (wiping === open) wiping = null
+                }
+            }
+        }
     }
 }
 
@@ -187,7 +218,7 @@ class ChatLink(
             return gate
         }
         if (ChatStore.client() == null) {
-            val client = connect(ChatOpen(ChatStore.dir(app), key, session, roots, ::renewed, ::endedByServer))
+            val client = connect(ChatOpen(ChatStore.dir(app), key, session, roots, ::renewed, ::endedByServer, ChatStore.shutting()))
             ChatStore.hold(client)
             address?.let { client.pusher(it) }
         }
@@ -206,17 +237,27 @@ class ChatLink(
     fun actions(sign: (String, (Boolean, String?) -> Unit) -> Unit): ChatActions? = if (gate == ChatGate.RUN) ChatStore.client()?.actions(sign) else null
 
     /**
-     * C20: after a chat sign-in, the session into the safe; the store's key made once. A folder without its key is
-     * deleted first. False when nothing was kept (the app locked, or storage full): chat is not signed in then.
+     * C20, S4: the store's key, before the chat sign-in's client opens the store ([MatrixSignIn] is given it): made
+     * once, kept only in the safe. A folder without its key is deleted first. Null when none can be given: the app
+     * locked, storage full, or a client still open or shutting down (the folder is never deleted under it).
+     */
+    @Synchronized
+    fun storeKey(): String? {
+        if (!Session.isOpen) return null
+        safe.get(ChatStore.STORE_KEY)?.let { return it }
+        if (ChatStore.client() != null || ChatStore.shutting() != null) return null
+        ChatStore.dir(app).deleteRecursively()
+        return SignIn.secret(random()).takeIf { safe.put(ChatStore.STORE_KEY, it) }
+    }
+
+    /**
+     * C20: after a chat sign-in, the session into the safe. S4: the store's key was made before the sign-in opened
+     * the store ([storeKey]); without it nothing is kept. False when nothing was kept (the app locked, storage full,
+     * no key): chat is not signed in then.
      */
     @Synchronized
     fun signedIn(session: ChatSession): Boolean {
-        if (!Session.isOpen) return false
-        if (safe.get(ChatStore.STORE_KEY) == null) {
-            ChatStore.close()
-            ChatStore.dir(app).deleteRecursively()
-            if (!safe.put(ChatStore.STORE_KEY, SignIn.secret(random()))) return false
-        }
+        if (!Session.isOpen || safe.get(ChatStore.STORE_KEY) == null) return false
         if (!safe.put(ChatStore.SESSION, session.sealed())) return false
         ended = false
         storageFull = false

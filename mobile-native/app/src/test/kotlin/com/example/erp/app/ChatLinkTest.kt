@@ -56,6 +56,9 @@ class ChatLinkTest {
     /** The stand-in client: one room, and what was asked of it. */
     private inner class Stand(val with: ChatOpen) : ChatClient {
         var closed = false
+
+        /** Its shutting down; done at once unless a test holds it. */
+        var shutting: kotlinx.coroutines.CompletableJob = kotlinx.coroutines.Job().apply { complete() }
         val pushers = mutableListOf<String?>()
 
         override fun spaces() = listOf(
@@ -68,8 +71,9 @@ class ChatLinkTest {
 
         override fun pusher(address: String?): Boolean = pushers.add(address)
 
-        override fun close() {
+        override fun close(): kotlinx.coroutines.Job {
             closed = true
+            return shutting
         }
     }
 
@@ -82,6 +86,9 @@ class ChatLinkTest {
     private fun start(link: ChatLink, open: Boolean = true, offlineDue: Boolean = false) = link.start(modules, name, open, offlineDue)
 
     private fun unlock() = Session.open(ByteArray(32) { 7 })
+
+    /** The chat sign-in as the app does it: the store's key first (S4), the session after the return. */
+    private fun signIn(chat: ChatLink, s: ChatSession = session) = chat.storeKey() != null && chat.signedIn(s)
 
     private val folder get() = ChatStore.dir(app)
 
@@ -109,7 +116,7 @@ class ChatLinkTest {
         assertEquals(ChatTrust.ROOTS.keys, raw)
         // And the client gets them, in that order.
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         assertEquals(ChatTrust.ROOTS.values.toList(), made.single().with.roots.map(ChatTrust::sha256))
     }
@@ -121,7 +128,7 @@ class ChatLinkTest {
         for (roots in listOf(missing, wrong)) {
             val chat = link(roots = roots)
             assertNull(chat.roots())
-            assertTrue(chat.signedIn(session))
+            assertTrue(signIn(chat))
             assertEquals(ChatGate.NOT_SAFE, start(chat))
         }
         assertTrue("nothing opened", made.isEmpty())
@@ -130,7 +137,7 @@ class ChatLinkTest {
     @Test
     fun c05AThirtyTwoBitPhoneOpensNothing() {
         val chat = link(abis = listOf("armeabi-v7a", "armeabi"))
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.OLD_PHONE, start(chat))
         assertTrue(made.isEmpty())
     }
@@ -138,7 +145,7 @@ class ChatLinkTest {
     @Test
     fun c06LockedClosesTheClientAndKeepsTheStore() {
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         File(folder.apply { mkdirs() }, "store.sqlite3").writeText("sealed by the library")
         Session.lock()
@@ -156,7 +163,7 @@ class ChatLinkTest {
     @Test
     fun c07PastTheOfflineHoursShowsNothingAndKeepsWhatWaits() {
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         File(folder.apply { mkdirs() }, "store.sqlite3").writeText("a message waiting to be sent")
         assertEquals(ChatGate.OFFLINE_TOO_LONG, start(chat, offlineDue = true))
         assertTrue(made.isEmpty())
@@ -175,7 +182,7 @@ class ChatLinkTest {
     @Test
     fun c10TheChatServerEndingTheSignInWipesChatOnly() {
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         File(folder, "store.sqlite3").apply { parentFile!!.mkdirs(); writeText("x") }
         assertTrue(Safe(app).put(Account.TOKENS, "the ERP sign-in"))
@@ -186,14 +193,14 @@ class ChatLinkTest {
         assertNull(Safe(app).get(ChatStore.STORE_KEY))
         assertEquals("the rest of the app is untouched", "the ERP sign-in", Safe(app).get(Account.TOKENS))
         assertEquals(ChatGate.ENDED, start(chat))
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
     }
 
     @Test
     fun c11ARenewalTheSafeCannotKeepPausesChat() {
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         val renewed = session.copy(access = "access-2-renewed")
         assertTrue(made.single().with.renewed(renewed))
@@ -214,7 +221,7 @@ class ChatLinkTest {
     @Test
     fun c16ADamagedSessionMeansSignInToChatAgain() {
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         File(folder.apply { mkdirs() }, "store.sqlite3").writeText("x")
         assertTrue(Safe(app).put(ChatStore.SESSION, "damaged"))
         assertEquals(ChatGate.SIGN_IN, start(chat))
@@ -225,7 +232,7 @@ class ChatLinkTest {
     @Test
     fun c19TheWipeTakesEverythingOfChat() {
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         File(folder, "store.sqlite3").apply { parentFile!!.mkdirs(); writeText("x") }
         Session.lock() // works while locked
@@ -239,7 +246,7 @@ class ChatLinkTest {
 
     @Test
     fun c19TheKeyForgottenTakesChatToo() {
-        assertTrue(link().signedIn(session))
+        assertTrue(signIn(link()))
         File(folder.apply { mkdirs() }, "store.sqlite3").writeText("x")
         PhoneLock(app).forget()
         assertFalse(folder.exists())
@@ -248,30 +255,72 @@ class ChatLinkTest {
     }
 
     @Test
-    fun c20TheStoresKeyIsMadeOnceAndOnlyInTheSafe() {
+    fun c20TheStoresKeyIsMadeOnceBeforeTheSignInAndOnlyInTheSafe() {
         File(folder.apply { mkdirs() }, "old.sqlite3").writeText("a store without its key")
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertFalse("S4: no session is kept before the store's key exists", chat.signedIn(session))
+        val key = chat.storeKey()
         assertFalse("a folder without its key is deleted first", File(folder, "old.sqlite3").exists())
-        val key = Safe(app).get(ChatStore.STORE_KEY)
         assertEquals(43, key?.length)
+        assertEquals("the same key for the sign-in's client and later", key, Safe(app).get(ChatStore.STORE_KEY))
+        File(folder.apply { mkdirs() }, "store.sqlite3").writeText("made by the sign-in's client")
+        assertEquals("made once", key, chat.storeKey())
+        assertTrue(chat.signedIn(session))
         assertTrue(chat.signedIn(session.copy(access = "access-2")))
-        assertEquals("made once", key, Safe(app).get(ChatStore.STORE_KEY))
+        assertTrue("the store the sign-in made stays", File(folder, "store.sqlite3").exists())
+        assertEquals(key, Safe(app).get(ChatStore.STORE_KEY))
         val raw = app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).all.values.joinToString()
         assertFalse("sealed, never in the clear", key!! in raw)
+        assertEquals(ChatGate.RUN, start(chat))
+        assertEquals("the client opens the store with that key", key, made.single().with.passphrase)
         // Locked: nothing is kept and nothing deleted.
+        ChatStore.close()
         Safe.wipe(app)
         File(folder.apply { mkdirs() }, "store.sqlite3").writeText("x")
         Session.lock()
+        assertNull(chat.storeKey())
         assertFalse(chat.signedIn(session))
         assertTrue(File(folder, "store.sqlite3").exists())
+    }
+
+    @Test
+    fun s2TheWipeDeletesTheFolderOnlyOnceTheClientClosedIt() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        assertEquals(ChatGate.RUN, start(chat))
+        val client = made.single()
+        client.shutting = kotlinx.coroutines.Job()
+        File(folder.apply { mkdirs() }, "store.sqlite3").writeText("open in the library")
+        ChatStore.forget(app)
+        assertTrue(client.closed)
+        assertNull("the keys go at once", Safe(app).get(ChatStore.STORE_KEY))
+        assertTrue("not deleted under the open store", File(folder, "store.sqlite3").exists())
+        assertNull("no new store while the old one shuts", chat.storeKey())
+        client.shutting.complete()
+        assertFalse("deleted once it closed", folder.exists())
+        assertNotNull(chat.storeKey())
+    }
+
+    @Test
+    fun s1AClientOpenedAgainWaitsForTheOneBeforeIt() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        assertEquals(ChatGate.RUN, start(chat))
+        made.single().shutting = kotlinx.coroutines.Job()
+        chat.stop() // locked
+        assertEquals(ChatGate.RUN, start(chat))
+        assertEquals("told to wait for the last one", made[0].shutting, made[1].with.after)
+        made[0].shutting.complete()
+        ChatStore.close()
+        assertEquals(ChatGate.RUN, start(chat))
+        assertNull("nothing to wait for", made[2].with.after)
     }
 
     @Test
     fun c21ThePusherIsRegisteredWhileChatRunsAndRemovedAfterTheWipe() {
         val chat = link()
         chat.alertsAt("address-1")
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         assertEquals("registered at start", listOf<String?>("address-1"), made.single().pushers)
         chat.alertsAt("address-2")
@@ -312,7 +361,7 @@ class ChatLinkTest {
     @Test
     fun theLinkFeedsTheChatScreen() {
         val chat = link()
-        assertTrue(chat.signedIn(session))
+        assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
         val actions = chat.actions { _, _ -> }!!
         compose.setContent { ChatScreen(chat.spaces(), now, online = true, manager = false, people = emptyMap(), actions = actions) }

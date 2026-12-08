@@ -14,13 +14,18 @@ import java.lang.ref.Reference
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientBuilder
 import org.matrix.rustcomponents.sdk.ClientDelegate
@@ -61,6 +66,10 @@ import org.matrix.rustcomponents.sdk.Room as LibraryRoom
  * library call can be collected while the call still runs. The advisory's workaround is kept here throughout: every
  * object a call receives (its receiver included) is in a local or a field and fenced after the call ([held]);
  * callbacks return only values a field holds; listeners live in fields as long as their handles.
+ *
+ * Every native object the app is handed is closed by the app when it is done with it (S3): builders after the build,
+ * a room, its power levels, a timeline and its listener's handle, a space list and the space service, each timeline
+ * item and the event read from it. A failure half way closes what was made so far.
  */
 
 /** Runs [call] and keeps [objects] reachable until it returned (the uniffi workaround). */
@@ -98,7 +107,19 @@ private suspend fun build(dir: File, passphrase: String, homeserver: String, roo
         return b.build()
     } finally {
         for (o in keep) Reference.reachabilityFence(o)
+        // S3: each builder step handed back a new native object; the client built holds what it needs.
+        for (o in keep) if (o is ClientBuilder) o.close() else if (o is SqliteStoreBuilder) o.close()
     }
+}
+
+/** A library call that may fail without ending chat: a failure is null (and [failed] hears it); a cancel goes on. */
+internal inline fun <T> tried(failed: (Exception) -> Unit, call: () -> T): T? = try {
+    call()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    failed(e)
+    null
 }
 
 /**
@@ -121,14 +142,22 @@ class MatrixSignIn(
             staticRegistrations = mapOf(config.issuer to config.clientId),
         )
         val data = held(c, oauth) { c.urlForOauth(oauth, null, null, null, null) }
-        return held(data) { data.loginUrl() }.also { data.close() }
+        try {
+            return held(data) { data.loginUrl() }
+        } finally {
+            data.close()
+        }
     }
 
     /** [link] is a return [ChatAttempt.returned] let through; the session it gives goes only into the safe. */
     suspend fun finish(link: String): ChatSession {
         val c = checkNotNull(client) { "no chat sign-in in progress" }
-        held(c) { c.loginWithOauthCallback(link) }
-        return session(held(c) { c.session() }).also { close() }
+        try {
+            held(c) { c.loginWithOauthCallback(link) }
+            return session(held(c) { c.session() })
+        } finally {
+            close() // used once, whatever the answer (the return was used once too)
+        }
     }
 
     fun close() {
@@ -141,18 +170,28 @@ class MatrixSignIn(
  * The real [ChatClient]. Opens the store with the safe's key, restores the session (renewals go back to the safe
  * through [ChatOpen.renewed]; a refused renewal is [ChatOpen.ended]) and keeps the sync running while the app is open.
  * [spaces] is a snapshot made off the main thread: the spaces the person is in and their rooms (the server's
- * hierarchy, read again every [STRUCTURE_MS]), each room's conversations from its live timeline (threads hidden, so
+ * hierarchy, read again every [structureMs]), each room's conversations from its live timeline (threads hidden, so
  * each top-level message is a conversation, with its latest reply), and an opened conversation in full.
  * Phase 1 reads only: no room may be written in (`mayPost` false), no task is made, no pusher is set (phase 4).
+ *
+ * Its life (S1): one job makes everything (the client, the sync, the timelines) and, when chat closes, takes it all
+ * down again in its own `finally`, so nothing made can outlive [close], however late it was made. A conversation
+ * opened meanwhile is made under [guard], which the take-down holds too. M1: a read that fails (one space, one room,
+ * the whole hierarchy) is skipped this round and the last structure kept; only the client itself failing to open
+ * ends the job.
+ * @param make the client, opened on the store with its key (the library's own in a real build; a stand-in in tests).
  */
-class MatrixChat(private val open: ChatOpen) : ChatClient {
+class MatrixChat internal constructor(
+    private val open: ChatOpen,
+    private val make: suspend (ChatOpen, ClientSessionDelegate) -> Client,
+    private val structureMs: Long,
+    private val snapshotMs: Long,
+) : ChatClient {
+    constructor(open: ChatOpen) : this(open, { o, d -> build(o.dir, o.passphrase, o.session.homeserver, o.roots, d) }, STRUCTURE_MS, SNAPSHOT_MS)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile private var closed = false
-
-    @Volatile private var client: Client? = null
-
-    @Volatile private var sync: SyncService? = null
 
     @Volatile private var snapshot: List<Space> = emptyList()
 
@@ -178,11 +217,28 @@ class MatrixChat(private val open: ChatOpen) : ChatClient {
         override fun onBackgroundTaskErrorReport(taskName: String, error: BackgroundTaskFailureReason) = Unit
     }
 
+    /** Held by the take-down and by whatever makes a native object outside the main job. */
+    private val guard = Mutex()
+
+    /** Set once by the take-down, under [guard]: nothing is made after it. */
+    private var down = false
+
+    private var client: Client? = null
+    private var sync: SyncService? = null
     private var delegateHandle: TaskHandle? = null
 
     /** A timeline with its listener and what it showed, as plain data (a message, or null for anything else). */
-    private class Watched(val room: LibraryRoom, val timeline: Timeline, val listener: TimelineListener, val items: MutableList<Shown?>) {
+    private class Watched(val room: LibraryRoom, val ownsRoom: Boolean, val timeline: Timeline, val listener: TimelineListener, val items: MutableList<Shown?>) {
         var handle: TaskHandle? = null
+
+        fun close() {
+            handle?.let {
+                it.cancel()
+                it.close()
+            }
+            timeline.close()
+            if (ownsRoom) room.close()
+        }
     }
 
     private class Shown(val message: Message, val latest: Message?)
@@ -193,66 +249,103 @@ class MatrixChat(private val open: ChatOpen) : ChatClient {
     private val threads = java.util.concurrent.ConcurrentHashMap<String, Watched>()
     private val kinds = java.util.concurrent.ConcurrentHashMap<String, RoomKind>()
 
-    init {
-        scope.launch {
-            try {
-                val c = build(open.dir, open.passphrase, open.session.homeserver, open.roots, sessions)
-                if (closed) return@launch c.close()
-                client = c
-                delegateHandle = held(c, errors) { c.setDelegate(errors) }
-                val restore = current
-                held(c, restore) { c.restoreSession(restore) }
-                val builder = held(c) { c.syncService() }
-                val offline = held(builder) { builder.withOfflineMode() }
-                val s = held(builder, offline) { offline.finish() }
-                sync = s
-                held(s) { s.start() }
-                var read = 0L
-                while (isActive && !closed) {
-                    if (System.currentTimeMillis() - read >= STRUCTURE_MS) {
-                        readStructure(c)
-                        read = System.currentTimeMillis()
-                    }
-                    snapshot = assemble()
-                    delay(SNAPSHOT_MS)
-                }
-            } catch (e: Exception) {
-                if (!closed) troubleNow = ChatConnect.trouble(e.message)
-            }
+    /** A failed read: only the connection's safety is said (C22); anything else is tried again next round. */
+    private fun failed(e: Exception) {
+        ChatConnect.trouble(e.message)?.let { troubleNow = it }
+    }
+
+    private val main: Job = scope.launch {
+        try {
+            open.after?.join() // S1: the client before this one has closed the store
+            live()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!closed) troubleNow = ChatConnect.trouble(e.message)
+        } finally {
+            withContext(NonCancellable) { takeDown() }
         }
     }
 
-    private suspend fun readStructure(c: Client) {
-        val service = held(c) { c.spaceService() }
-        val spaces = held(service) { service.topLevelJoinedSpaces() }
-        structure = spaces.map { space ->
-            val list = held(service) { service.spaceRoomList(space.roomId) }
+    private suspend fun live() {
+        val c = make(open, sessions)
+        client = c
+        delegateHandle = held(c, errors) { c.setDelegate(errors) }
+        val restore = current
+        held(c, restore) { c.restoreSession(restore) }
+        val builder = held(c) { c.syncService() }
+        val s = try {
+            val offline = held(builder) { builder.withOfflineMode() }
             try {
-                held(list) { list.paginate() }
-                val children = held(list) { list.rooms() }.filter { it.state == Membership.JOINED && it.roomType == RoomType.Room }
-                Space(space.roomId, space.displayName, emptyList()) to children.map { it.roomId to it.displayName }
+                held(builder, offline) { offline.finish() }
             } finally {
-                list.close()
+                if (offline !== builder) offline.close()
             }
+        } finally {
+            builder.close()
         }
-        service.close()
-        for ((_, children) in structure) for ((id, _) in children) watch(c, id)
+        sync = s
+        held(s) { s.start() }
+        var read = Long.MIN_VALUE / 2
+        while (true) {
+            if (System.currentTimeMillis() - read >= structureMs) {
+                readStructure(c)
+                read = System.currentTimeMillis()
+            }
+            snapshot = assemble()
+            delay(snapshotMs)
+        }
+    }
+
+    /** M1: the spaces and their rooms; a space whose rooms cannot be read keeps what it had, a failed whole read keeps everything. */
+    private suspend fun readStructure(c: Client) {
+        val service = tried(::failed) { held(c) { c.spaceService() } } ?: return
+        try {
+            val spaces = tried(::failed) { held(service) { service.topLevelJoinedSpaces() } } ?: return
+            val last = structure.associateBy { it.first.id }
+            structure = spaces.mapNotNull { space ->
+                tried(::failed) { readSpace(service, space.roomId, space.displayName) } ?: last[space.roomId]
+            }
+        } finally {
+            service.close()
+        }
+        for ((_, children) in structure) for ((id, _) in children) tried(::failed) { watch(c, id) }
+    }
+
+    private suspend fun readSpace(service: org.matrix.rustcomponents.sdk.SpaceService, id: String, name: String): Pair<Space, List<Pair<String, String>>> {
+        val list = held(service) { service.spaceRoomList(id) }
+        try {
+            held(list) { list.paginate() }
+            val children = held(list) { list.rooms() }.filter { it.state == Membership.JOINED && it.roomType == RoomType.Room }
+            return Space(id, name, emptyList()) to children.map { it.roomId to it.displayName }
+        } finally {
+            list.close()
+        }
     }
 
     /** The room's live timeline, once: threads hidden, so its top-level messages are its conversations. */
     private suspend fun watch(c: Client, roomId: String) {
         if (rooms.containsKey(roomId)) return
         val room = held(c) { c.getRoom(roomId) } ?: return
-        val levels = held(room) { room.getPowerLevels() }
-        val values = held(levels) { levels.values() }
-        levels.close()
-        // ponytail: an announcements room is one whose default level may not post (the server's read-only rooms);
-        // a field of the server's own when it sends one.
-        kinds[roomId] = if (values.eventsDefault > values.usersDefault) RoomKind.ANNOUNCEMENTS else RoomKind.DEPARTMENT
-        rooms[roomId] = timeline(room, TimelineFocus.Live(hideThreadedEvents = true))
+        try {
+            val levels = held(room) { room.getPowerLevels() }
+            val values = try {
+                held(levels) { levels.values() }
+            } finally {
+                levels.close()
+            }
+            // ponytail: an announcements room is one whose default level may not post (the server's read-only rooms);
+            // a field of the server's own when it sends one.
+            kinds[roomId] = if (values.eventsDefault > values.usersDefault) RoomKind.ANNOUNCEMENTS else RoomKind.DEPARTMENT
+            rooms[roomId] = timeline(room, ownsRoom = true, TimelineFocus.Live(hideThreadedEvents = true))
+        } catch (e: Throwable) {
+            room.close()
+            throw e
+        }
     }
 
-    private suspend fun timeline(room: LibraryRoom, focus: TimelineFocus): Watched {
+    /** A timeline on [room] with its listener and first page; on a failure everything it made is closed (not the room). */
+    private suspend fun timeline(room: LibraryRoom, ownsRoom: Boolean, focus: TimelineFocus): Watched {
         val config = TimelineConfiguration(
             focus = focus, filter = TimelineFilter.All, internalIdPrefix = null, dateDividerMode = DateDividerMode.DAILY,
             trackReadReceipts = TimelineReadReceiptTracking.DISABLED, reportUtds = false,
@@ -262,9 +355,15 @@ class MatrixChat(private val open: ChatOpen) : ChatClient {
         val listener = object : TimelineListener {
             override fun onUpdate(diff: List<TimelineDiff>) = synchronized(items) { for (d in diff) apply(items, d, current.userId) }
         }
-        val watched = Watched(room, timeline, listener, items)
-        watched.handle = held(timeline, listener) { timeline.addListener(listener) }
-        held(timeline) { timeline.paginateBackwards(PAGE) }
+        val watched = Watched(room, ownsRoom, timeline, listener, items)
+        try {
+            watched.handle = held(timeline, listener) { timeline.addListener(listener) }
+            held(timeline) { timeline.paginateBackwards(PAGE) }
+        } catch (e: Throwable) {
+            // The room is the caller's to close.
+            Watched(room, false, timeline, listener, items).also { it.handle = watched.handle }.close()
+            throw e
+        }
         return watched
     }
 
@@ -290,40 +389,46 @@ class MatrixChat(private val open: ChatOpen) : ChatClient {
         makeTask = { TaskResult.Lost(READ_ONLY) },
     )
 
-    /** An opened conversation: its own timeline, kept until chat closes. */
+    /** An opened conversation: its own timeline, kept until chat closes; never made after the take-down (S1). */
     private suspend fun openThread(threadId: String) {
-        if (closed || threads.containsKey(threadId)) return
-        val room = rooms.values.firstOrNull { w -> synchronized(w.items) { w.items.any { it?.message?.id == threadId } } }?.room ?: return
-        try {
-            threads[threadId] = timeline(room, TimelineFocus.Thread(threadId))
-        } catch (e: Exception) {
-            troubleNow = ChatConnect.trouble(e.message)
+        guard.withLock {
+            if (down || threads.containsKey(threadId)) return
+            val room = rooms.values.firstOrNull { w -> synchronized(w.items) { w.items.any { it?.message?.id == threadId } } }?.room ?: return
+            tried(::failed) { threads[threadId] = timeline(room, ownsRoom = false, TimelineFocus.Thread(threadId)) }
         }
     }
 
     /** Phase 4 registers the pusher; until then nothing is set (false: tried again at the next start). */
     override fun pusher(address: String?): Boolean = false
 
-    override fun close() {
-        if (closed) return
+    /** S1, S2: everything made is closed by the main job's take-down; the job returned ends when the store is closed. */
+    override fun close(): Job {
         closed = true
         snapshot = emptyList()
-        val c = client
-        val s = sync
-        CoroutineScope(Dispatchers.IO).launch {
-            scope.cancel()
-            runCatching { s?.let { held(it) { it.stop() } } }
-            for (w in threads.values + rooms.values) {
-                w.handle?.cancel()
-                w.timeline.close()
-                w.room.close()
-            }
-            threads.clear()
-            rooms.clear()
-            delegateHandle?.cancel()
-            s?.close()
-            c?.close()
+        scope.cancel()
+        return main
+    }
+
+    /** In the main job's `finally`: the sync stopped, every timeline, room and handle closed, the client last. */
+    private suspend fun takeDown(): Unit = guard.withLock {
+        down = true
+        snapshot = emptyList()
+        sync?.let { s ->
+            tried({}) { held(s) { s.stop() } }
+            s.close()
         }
+        for (w in threads.values) w.close()
+        for (w in rooms.values) w.close()
+        threads.clear()
+        rooms.clear()
+        delegateHandle?.let {
+            it.cancel()
+            it.close()
+        }
+        client?.close()
+        sync = null
+        delegateHandle = null
+        client = null
     }
 
     companion object {
@@ -346,19 +451,33 @@ class MatrixChat(private val open: ChatOpen) : ChatClient {
             val like = (e.content as? TimelineItemContent.MsgLike)?.content ?: return null
             val text = (like.kind as? MsgLikeKind.Message)?.content?.body ?: return null
             val message = Message(id(e.eventOrTransactionId), name(e.sender, e.senderProfile), e.isOwn, text, at(e.timestamp))
-            val latest = (like.threadSummary?.let { summary -> held(summary) { summary.latestEvent() } } as? EmbeddedEventDetails.Ready)?.let { r ->
-                val body = ((r.content as? TimelineItemContent.MsgLike)?.content?.kind as? MsgLikeKind.Message)?.content?.body
-                body?.let { Message(id(r.eventOrTransactionId), name(r.sender, r.senderProfile), r.sender == me, it, at(r.timestamp)) }
+            val latest = like.threadSummary?.let { summary -> held(summary) { summary.latestEvent() } }?.let { details ->
+                try {
+                    (details as? EmbeddedEventDetails.Ready)?.let { r ->
+                        val body = ((r.content as? TimelineItemContent.MsgLike)?.content?.kind as? MsgLikeKind.Message)?.content?.body
+                        body?.let { Message(id(r.eventOrTransactionId), name(r.sender, r.senderProfile), r.sender == me, it, at(r.timestamp)) }
+                    }
+                } finally {
+                    details.destroy()
+                }
             }
             return Shown(message, latest)
         }
 
+        /** S3: the item, and the event read from it (with every native object inside), closed once read. */
         private fun shown(item: TimelineItem, me: String): Shown? = try {
-            held(item) { item.asEvent() }?.let { shown(it, me) }
+            held(item) { item.asEvent() }?.let { event ->
+                try {
+                    shown(event, me)
+                } finally {
+                    event.destroy()
+                }
+            }
         } finally {
             item.close()
         }
 
+        /** One change of a timeline applied to what it showed; every item handed over is closed, also one out of range. */
         private fun apply(items: MutableList<Shown?>, d: TimelineDiff, me: String) {
             fun shown(item: TimelineItem): Shown? = shown(item, me)
             when (d) {
@@ -369,7 +488,7 @@ class MatrixChat(private val open: ChatOpen) : ChatClient {
                 is TimelineDiff.PopFront -> if (items.isNotEmpty()) items.removeAt(0)
                 is TimelineDiff.PopBack -> if (items.isNotEmpty()) items.removeAt(items.size - 1)
                 is TimelineDiff.Insert -> items.add(d.index.toInt().coerceIn(0, items.size), shown(d.value))
-                is TimelineDiff.Set -> if (d.index.toInt() in items.indices) items[d.index.toInt()] = shown(d.value)
+                is TimelineDiff.Set -> shown(d.value).let { if (d.index.toInt() in items.indices) items[d.index.toInt()] = it }
                 is TimelineDiff.Remove -> if (d.index.toInt() in items.indices) items.removeAt(d.index.toInt())
                 is TimelineDiff.Truncate -> while (items.size > d.length.toInt()) items.removeAt(items.size - 1)
                 is TimelineDiff.Reset -> {
@@ -377,6 +496,14 @@ class MatrixChat(private val open: ChatOpen) : ChatClient {
                     items += d.values.map { shown(it) }
                 }
             }
+        }
+
+        /** For the tests: [apply] over plain lists, so a stand-in item's closing can be checked. */
+        internal fun applied(items: MutableList<Message?>, diffs: List<TimelineDiff>, me: String) {
+            val shown = items.map { m -> m?.let { Shown(it, null) } }.toMutableList()
+            for (d in diffs) apply(shown, d, me)
+            items.clear()
+            items += shown.map { it?.message }
         }
     }
 }

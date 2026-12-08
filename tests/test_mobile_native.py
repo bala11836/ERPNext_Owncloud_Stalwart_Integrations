@@ -1688,8 +1688,20 @@ class MobileNativeTests(unittest.TestCase):
         # and fenced; arm64 only; the library's own TLS with the four roots and nothing else; no Sentry, no DSN.
         users = sorted(p.relative_to(NATIVE).as_posix() for p in NATIVE.rglob('*.kt')
                        if 'build' not in p.parts and re.search(r'^import (org\.matrix\.rustcomponents|uniffi\.)', p.read_text(encoding='utf-8'), re.M))
-        self.assertEqual(users, ['app/src/main/kotlin/com/example/erp/app/MatrixChat.kt'])
+        # b60 (S5): MatrixChatTest uses the bindings' own classes as stand-ins (`NoHandle`: no native code runs).
+        self.assertEqual(users, ['app/src/main/kotlin/com/example/erp/app/MatrixChat.kt', 'app/src/test/kotlin/com/example/erp/app/MatrixChatTest.kt'])
+        stand_ins = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/MatrixChatTest.kt').read_text(encoding='utf-8')
+        self.assertNotIn('ClientBuilder', stand_ins)
         chat = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
+        # P1b must-fixes: one job makes and takes down everything (S1); builders closed (S3); a failed read skipped (M1).
+        self.assertIn('withContext(NonCancellable) { takeDown() }', chat)
+        self.assertIn('open.after?.join()', chat)
+        self.assertIn('if (o is ClientBuilder) o.close() else if (o is SqliteStoreBuilder) o.close()', chat)
+        self.assertIn('?: last[space.roomId]', chat)
+        link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
+        # S2: the folder deleted only after the client closed it; S4: the store's key before the chat sign-in.
+        self.assertIn('open.invokeOnCompletion {', link)
+        self.assertIn('if (!Session.isOpen || safe.get(ChatStore.STORE_KEY) == null) return false', link)
         self.assertIn('Reference.reachabilityFence(o)', chat)
         self.assertIn('b.addRootCertificates(roots)', chat)
         self.assertIn('b.disableBuiltInRootCertificates()', chat)

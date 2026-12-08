@@ -1,0 +1,337 @@
+package com.example.erp.app
+
+import com.example.erp.core.ChatConnect
+import com.example.erp.core.ChatGate
+import com.example.erp.core.ChatSession
+import com.example.erp.core.CLOCK_WRONG
+import com.example.erp.core.Message
+import java.io.File
+import java.time.LocalDateTime
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.matrix.rustcomponents.sdk.Client
+import org.matrix.rustcomponents.sdk.ClientDelegate
+import org.matrix.rustcomponents.sdk.ClientException
+import org.matrix.rustcomponents.sdk.ClientSessionDelegate
+import org.matrix.rustcomponents.sdk.EventTimelineItem
+import org.matrix.rustcomponents.sdk.JoinRule
+import org.matrix.rustcomponents.sdk.Membership
+import org.matrix.rustcomponents.sdk.NoHandle
+import org.matrix.rustcomponents.sdk.RoomPowerLevels
+import org.matrix.rustcomponents.sdk.RoomPowerLevelsValues
+import org.matrix.rustcomponents.sdk.RoomType
+import org.matrix.rustcomponents.sdk.Session
+import org.matrix.rustcomponents.sdk.SpaceRoom
+import org.matrix.rustcomponents.sdk.SpaceRoomList
+import org.matrix.rustcomponents.sdk.SpaceService
+import org.matrix.rustcomponents.sdk.SyncService
+import org.matrix.rustcomponents.sdk.SyncServiceBuilder
+import org.matrix.rustcomponents.sdk.TaskHandle
+import org.matrix.rustcomponents.sdk.Timeline
+import org.matrix.rustcomponents.sdk.TimelineConfiguration
+import org.matrix.rustcomponents.sdk.TimelineDiff
+import org.matrix.rustcomponents.sdk.TimelineItem
+import org.matrix.rustcomponents.sdk.TimelineListener
+import org.matrix.rustcomponents.sdk.Room as LibraryRoom
+
+/**
+ * MatrixChat (S5) against stand-ins of the library's own classes, made with the bindings' `NoHandle` constructor: no
+ * native code runs, and every object the app was handed can be checked for being closed. The library itself (its
+ * native part) cannot run on this computer; a phone round records its real errors (cleanup list).
+ */
+class MatrixChatTest {
+    private val chatHost = "chat.example.com"
+    private val session = ChatSession("@a:$chatHost", "DEVICE1", "access-1", null, "https://$chatHost", null)
+
+    /** Every stand-in made, and how often each was closed. */
+    private val made = mutableListOf<Pair<String, AtomicInteger>>()
+
+    private fun closer(what: String) = AtomicInteger().also { made += what to it }
+
+    private fun unclosed() = made.filter { it.second.get() == 0 }.map { it.first }
+
+    private fun space(id: String, type: RoomType = RoomType.Space, state: Membership = Membership.JOINED) =
+        SpaceRoom(id, null, "Name of $id", null, null, null, type, 1uL, JoinRule.Public, null, false, null, 0uL, state, emptyList(), emptyList(), null)
+
+    private inner class Handle : TaskHandle(NoHandle) {
+        val closed = closer("handle")
+        var cancelled = false
+
+        override fun cancel() {
+            cancelled = true
+        }
+
+        override fun close() {
+            closed.incrementAndGet()
+        }
+    }
+
+    private inner class FakeTimeline(private val failPage: Boolean) : Timeline(NoHandle) {
+        val closed = closer("timeline")
+        var listener: TimelineListener? = null
+
+        override suspend fun addListener(listener: TimelineListener): TaskHandle = Handle().also { this.listener = listener }
+
+        override suspend fun paginateBackwards(numEvents: UShort): Boolean = if (failPage) throw ClientException.Generic("no signal", null) else true
+
+        override fun close() {
+            closed.incrementAndGet()
+        }
+    }
+
+    private inner class FakeRoom(val id: String, private val failPage: Boolean = false) : LibraryRoom(NoHandle) {
+        val closed = closer("room $id")
+        val timelines = mutableListOf<FakeTimeline>()
+
+        override suspend fun getPowerLevels(): RoomPowerLevels = object : RoomPowerLevels(NoHandle) {
+            val closed = closer("levels $id")
+
+            override fun values() = RoomPowerLevelsValues(50, 50, 50, 50, 0, 50, 0, 50, 50, 50, 50, 50, 50)
+
+            override fun close() {
+                closed.incrementAndGet()
+            }
+        }
+
+        override suspend fun timelineWithConfiguration(configuration: TimelineConfiguration): Timeline = FakeTimeline(failPage).also { timelines += it }
+
+        override fun close() {
+            closed.incrementAndGet()
+        }
+    }
+
+    /** The server's spaces and rooms as the stand-in hands them out; [failing] spaces cannot be read now. */
+    private inner class Server {
+        val spaces = mutableListOf("site-a", "site-b")
+        val children = mutableMapOf("site-a" to listOf("a-eng"), "site-b" to listOf("b-eng"))
+        val failing = mutableSetOf<String>()
+        var serviceFails = false
+        val rooms = mutableMapOf<String, FakeRoom>()
+        var started = 0
+        var stopped = 0
+    }
+
+    private inner class FakeClient(private val server: Server) : Client(NoHandle) {
+        val closed = closer("client")
+
+        override fun setDelegate(delegate: ClientDelegate?): TaskHandle = Handle()
+
+        override suspend fun restoreSession(session: Session) = Unit
+
+        override fun syncService(): SyncServiceBuilder = object : SyncServiceBuilder(NoHandle) {
+            val closed = closer("sync builder")
+
+            override fun withOfflineMode(): SyncServiceBuilder = this
+
+            override suspend fun finish(): SyncService = object : SyncService(NoHandle) {
+                val closed = closer("sync")
+
+                override suspend fun start() {
+                    server.started++
+                }
+
+                override suspend fun stop() {
+                    server.stopped++
+                }
+
+                override fun close() {
+                    closed.incrementAndGet()
+                }
+            }
+
+            override fun close() {
+                closed.incrementAndGet()
+            }
+        }
+
+        override suspend fun spaceService(): SpaceService {
+            if (server.serviceFails) throw ClientException.Generic("no signal", null)
+            return object : SpaceService(NoHandle) {
+                val closed = closer("space service")
+
+                override suspend fun topLevelJoinedSpaces(): List<SpaceRoom> = server.spaces.map { space(it) }
+
+                override suspend fun spaceRoomList(spaceId: String): SpaceRoomList = object : SpaceRoomList(NoHandle) {
+                    val closed = closer("space list $spaceId")
+
+                    override suspend fun paginate() {
+                        if (spaceId in server.failing) throw ClientException.Generic("error sending request", "a 502")
+                    }
+
+                    override suspend fun rooms(): List<SpaceRoom> = server.children[spaceId].orEmpty().map { space(it, RoomType.Room) } + space("$spaceId-left", RoomType.Room, Membership.LEFT)
+
+                    override fun close() {
+                        closed.incrementAndGet()
+                    }
+                }
+
+                override fun close() {
+                    closed.incrementAndGet()
+                }
+            }
+        }
+
+        override fun getRoom(roomId: String): LibraryRoom = server.rooms.getOrPut(roomId) { FakeRoom(roomId, failPage = roomId.startsWith("bad")) }
+
+        override fun close() {
+            closed.incrementAndGet()
+        }
+    }
+
+    private fun open(after: kotlinx.coroutines.Job? = null) = ChatOpen(File("unused"), "key", session, emptyList(), renewed = { true }, ended = {}, after = after)
+
+    private fun chat(server: Server, gate: CompletableDeferred<Unit>? = null, after: kotlinx.coroutines.Job? = null) =
+        MatrixChat(open(after), { _, _: ClientSessionDelegate -> gate?.await(); FakeClient(server) }, structureMs = 0, snapshotMs = 10)
+
+    private fun waitFor(what: String, check: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!check()) {
+            check(System.currentTimeMillis() < until) { "timed out: $what" }
+            Thread.sleep(10)
+        }
+    }
+
+    private fun rooms(chat: MatrixChat) = chat.spaces().associate { it.id to it.rooms.map { r -> r.id } }
+
+    @Test
+    fun m1OneSpaceThatCannotBeReadKeepsWhatItHadAndTheReadsGoOn() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("both spaces") { rooms(chat) == mapOf("site-a" to listOf("a-eng"), "site-b" to listOf("b-eng")) }
+        // Site B cannot be read for a while, and Site A gets a new room meanwhile: A is read again, B keeps its room.
+        server.failing += "site-b"
+        server.children["site-a"] = listOf("a-eng", "a-store")
+        waitFor("the new room of A") { rooms(chat)["site-a"] == listOf("a-eng", "a-store") }
+        assertEquals(listOf("b-eng"), rooms(chat)["site-b"])
+        // The whole hierarchy cannot be read: everything shown stays.
+        server.serviceFails = true
+        Thread.sleep(100)
+        assertEquals(mapOf("site-a" to listOf("a-eng", "a-store"), "site-b" to listOf("b-eng")), rooms(chat))
+        // Back: the reads never stopped.
+        server.serviceFails = false
+        server.failing.clear()
+        server.children["site-b"] = listOf("b-eng", "b-hr")
+        waitFor("B read again") { rooms(chat)["site-b"] == listOf("b-eng", "b-hr") }
+        assertNull("no signal is never a safety problem", chat.trouble)
+        // A space the person left goes.
+        server.spaces -= "site-a"
+        waitFor("A gone") { rooms(chat).keys == setOf("site-b") }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    @Test
+    fun m1ARoomWhoseTimelineFailsIsTriedAgainAndClosedEachTime() {
+        val server = Server()
+        server.children["site-a"] = listOf("a-eng", "bad-room")
+        val chat = chat(server)
+        waitFor("tried more than once") { (server.rooms["bad-room"]?.timelines?.size ?: 0) >= 2 }
+        assertEquals(listOf("a-eng", "bad-room"), rooms(chat)["site-a"])
+        val bad = server.rooms.getValue("bad-room")
+        assertTrue("each failed timeline closed", bad.timelines.all { it.closed.get() > 0 })
+        assertTrue("the room closed each time", bad.closed.get() >= 2)
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    @Test
+    fun s1ChatClosedWhileTheClientOpensStartsNoSyncAndClosesTheClient() {
+        val server = Server()
+        val gate = CompletableDeferred<Unit>()
+        val chat = chat(server, gate)
+        val shut = chat.close()
+        assertFalse("still opening", shut.isCompleted)
+        gate.complete(Unit)
+        runBlocking { withTimeout(5_000) { shut.join() } }
+        assertEquals("no sync was started", 0, server.started)
+        assertEquals(emptyList<String>(), unclosed())
+        assertEquals(emptyList<Any>(), chat.spaces())
+    }
+
+    @Test
+    fun s1TheNextClientOpensOnlyAfterTheLastOneClosed() {
+        val server = Server()
+        val before = kotlinx.coroutines.Job()
+        val chat = chat(server, after = before)
+        Thread.sleep(100)
+        assertEquals("waits for the client before it", 0, server.started)
+        before.complete()
+        waitFor("started") { server.started == 1 }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    @Test
+    fun s3EverythingMadeIsClosedWhenChatCloses() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("rooms watched") { server.rooms.values.all { it.timelines.isNotEmpty() } && server.rooms.size == 2 && rooms(chat).size == 2 }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+        assertEquals(1, server.stopped)
+        assertEquals("nothing the library handed over stays open", emptyList<String>(), unclosed())
+        assertTrue("the sync stopped before the client closed", server.stopped == 1)
+    }
+
+    /** A timeline item that is not an event (a date line): only its closing matters. */
+    private inner class Item : TimelineItem(NoHandle) {
+        val closed = closer("item")
+
+        override fun asEvent(): EventTimelineItem? = null
+
+        override fun close() {
+            closed.incrementAndGet()
+        }
+    }
+
+    @Test
+    fun s3EveryTimelineItemIsClosedAlsoOneOutOfRange() {
+        val shown = mutableListOf<Message?>(Message("m1", "A", false, "x", LocalDateTime.of(2026, 12, 8, 9, 0)))
+        MatrixChat.applied(
+            shown,
+            listOf(TimelineDiff.Append(listOf(Item(), Item())), TimelineDiff.Set(9u, Item()), TimelineDiff.PushBack(Item()), TimelineDiff.Remove(0u)),
+            "@a:chat.example.com",
+        )
+        assertEquals(listOf<Message?>(null, null, null), shown)
+        assertEquals(emptyList<String>(), unclosed())
+    }
+
+    /**
+     * M2: the library's own error class, shaped as matrix-rust-sdk 26.11.17 makes it (`ClientError::from_err`: the
+     * error's display as `msg`, its debug form with the cause chain as `details`): a refused certificate, its dates,
+     * and no signal.
+     */
+    @Test
+    fun m2TheLibrarysCertificateRefusalIsReadFromItsOwnError() {
+        val url = "https://$chatHost/_matrix/client/v3/sync"
+        fun refused(why: String) = ClientException.Generic(
+            "error sending request for url ($url)",
+            "Reqwest(reqwest::Error { kind: Request, url: \"$url\", source: hyper_util::client::legacy::Error(Connect, Custom { kind: InvalidData, error: InvalidCertificate($why) }) })",
+        )
+        assertEquals(ChatGate.NOT_SAFE.sentence, ChatConnect.trouble(refused("UnknownIssuer").message))
+        assertEquals(ChatGate.NOT_SAFE.sentence, ChatConnect.trouble(refused("NotValidForNameContext { expected: DnsName(\"chat.example.com\"), presented: [] }").message))
+        assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused("ExpiredContext { time: UnixTime(1765180800), not_after: UnixTime(1765000000) }").message))
+        assertEquals(CLOCK_WRONG, ChatConnect.trouble(refused("NotValidYetContext { time: UnixTime(1765000000), not_before: UnixTime(1765180800) }").message))
+        val noSignal = ClientException.Generic(
+            "error sending request for url ($url)",
+            "Reqwest(reqwest::Error { kind: Request, url: \"$url\", source: hyper_util::client::legacy::Error(Connect, ConnectError(\"dns error\", Custom { kind: Uncategorized, error: \"failed to lookup address information\" })) })",
+        )
+        assertNull(ChatConnect.trouble(noSignal.message))
+        // And a read that fails so reaches the screen's trouble line, without ending the reads.
+        val server = Server()
+        val chat = MatrixChat(open(), { _, _ ->
+            object : Client(NoHandle) {
+                override fun setDelegate(delegate: ClientDelegate?): TaskHandle = Handle()
+                override suspend fun restoreSession(session: Session) = Unit
+                override fun syncService(): SyncServiceBuilder = FakeClient(server).syncService()
+                override suspend fun spaceService(): SpaceService = throw refused("UnknownIssuer")
+                override fun close() = Unit
+            }
+        }, structureMs = 0, snapshotMs = 10)
+        waitFor("trouble") { chat.trouble == ChatGate.NOT_SAFE.sentence }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+}

@@ -1299,11 +1299,13 @@ class AccountTest {
         val account = signedInAndOpen(server)
         val box = OutboxStore.of(app)
         assertTrue(box.keep(waitingCheckIn()))
+        val chat = chatHeld()
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
+        chatGone(chat) // review of b60, L1: chat goes with a deactivation
     }
 
     /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
@@ -1318,6 +1320,7 @@ class AccountTest {
         try {
             val box = OutboxStore.of(app)
             assertTrue(box.keep(waitingCheckIn("sup@example.com")))
+            val chat = chatHeld()
             server.boot = null
             server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
             account.start()
@@ -1325,7 +1328,10 @@ class AccountTest {
             assertTrue("the grants stay", account.granted.isNotEmpty())
             assertTrue("the downloaded faces stay", faces.exists())
             assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            assertTrue("chat stays", chat.exists())
+            assertEquals("a chat session", stored(ChatStore.SESSION))
         } finally {
+            ChatStore.forget(app)
             held.deleteRecursively()
         }
     }
@@ -1340,6 +1346,7 @@ class AccountTest {
         val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            val chat = chatHeld()
             server.valid.clear()
             server.tokenCode = "account_disabled"
             server.requests.clear()
@@ -1351,6 +1358,7 @@ class AccountTest {
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
             assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
             assertNull("the tokens go", stored(Account.TOKENS))
+            chatGone(chat)
         } finally {
             held.deleteRecursively()
         }
@@ -1368,7 +1376,9 @@ class AccountTest {
         val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            val chat = chatHeld()
             call(account)
+            chatGone(chat) // every switching off ends chat too (review of b60, L1)
             assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
             assertFalse("the downloaded faces go", faces.exists())
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))

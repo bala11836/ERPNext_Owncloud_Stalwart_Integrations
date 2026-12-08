@@ -377,8 +377,9 @@ fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
 
 private const val LOOK_STRAIGHT = "Look straight at the camera."
 
-// ponytail: interim words for the re-key camera, awaiting the MD; see docs/CLEANUP-AND-TEMPORARY.md.
+// S8d (approved 8 Dec).
 private const val LOOK_STRAIGHT_FIRST = "Look straight at the camera first."
+// ponytail: interim words, not in the approved list; see docs/CLEANUP-AND-TEMPORARY.md.
 private const val REKEY_NOT_SEEN = "The turn was not seen. Nothing was sent."
 private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera and take it again."
 

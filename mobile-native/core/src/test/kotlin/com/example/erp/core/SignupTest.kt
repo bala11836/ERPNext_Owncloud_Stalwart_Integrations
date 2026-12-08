@@ -349,8 +349,8 @@ class SignupTest {
     @Test
     fun rkS8_theTurnIsTheNoseAlongTheEyeLineInEyeDistances() {
         // The MD's sentences (8 Dec) for the cue's refusals, by their codes.
-        assertEquals("Time is up. Please start again.", Signup.rekeyRefusal("cue_expired").sentence)
-        assertEquals("This check was already used. Please start again.", Signup.rekeyRefusal("cue_invalid").sentence)
+        assertEquals("Time is up. Tap Take the face check.", Signup.rekeyRefusal("cue_expired").sentence)
+        assertEquals("This check was already used. Tap Take the face check.", Signup.rekeyRefusal("cue_invalid").sentence)
         assertEquals("We did not see your head turn. Turn your head as shown and try again.", Signup.rekeyRefusal("cue_not_followed").sentence)
         // Eyes at x 40 and 60 (distance 20), the middle at 50.
         assertEquals(0.0, PairShot.measure(40.0, 50.0, 60.0, 50.0, 50.0, 70.0), 1e-9)

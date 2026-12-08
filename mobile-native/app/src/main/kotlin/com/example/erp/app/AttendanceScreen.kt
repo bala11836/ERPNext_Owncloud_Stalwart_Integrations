@@ -40,6 +40,7 @@ import com.example.erp.core.People
 import com.example.erp.core.Unanswered
 import com.example.erp.core.Fence
 import com.example.erp.core.Format
+import com.example.erp.core.LostNext
 import com.example.erp.core.NoPlace
 import com.example.erp.core.OwnAction
 import com.example.erp.core.OwnEntry
@@ -50,6 +51,7 @@ import com.example.erp.core.Pending
 import com.example.erp.core.PlaceKind
 import com.example.erp.core.PlaceLine
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Recovery
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Tone
 import java.time.LocalDateTime
@@ -108,7 +110,8 @@ fun interface FaceIdentifier {
  * saving face call (`face_enrol`, `face_reregistration_request`) with its arguments.
  */
 class FaceRegistrar(
-    val agreement: (done: (Agreement?) -> Unit) -> Unit,
+    /** The agreement, or null; and whether its failure is read again by itself (b42: no connection or a server failure). */
+    val agreement: (done: (Agreement?, retry: Boolean) -> Unit) -> Unit,
     val people: (done: (People) -> Unit) -> Unit,
     val save: (method: String, args: Map<String, String?>, done: (Enrolled) -> Unit) -> Unit,
 )
@@ -158,6 +161,8 @@ class AttendanceActions(
     val now: () -> LocalDateTime = LocalDateTime::now,
     /** P172: the own check-in's step and the phone's key; null in a stand-in, which signs nothing. */
     val key: CheckInKey? = null,
+    /** b42: `request_status` of a lost answer's key (a blocking call); null in a stand-in, which asks nothing. */
+    val status: ((key: String) -> com.example.erp.core.RequestStatus?)? = null,
     /**
      * The outbox (core `Outbox`, I1-I8): an own check-in or check-out without signal, or one whose answer was lost, is
      * kept sealed and sent by itself later. Null where nothing is kept (a stand-in, My team).
@@ -371,19 +376,20 @@ internal fun AttendancePage(content: @Composable ColumnScope.() -> Unit) {
 
 /** The place in words and the way to read it again. [place] null: still being read. */
 @Composable
-internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit, workFromHome: Boolean = false) {
+internal fun PlacePart(fence: Fence?, siteLabel: String, place: PlaceRead?, actions: AttendanceActions, onRead: () -> Unit, workFromHome: Boolean = false, next: com.example.erp.core.PlaceNext = com.example.erp.core.PlaceNext.DONE) {
     val line = place?.let { Attendance.placeLine(fence, siteLabel, it, workFromHome) }
     Eyebrow("Where you are")
-    if (line == null) Status(StatusKind.WAIT, "Looking for your location.") else Status(placeKind(line.kind), line.words)
-    // Walk R7: no fix in time with everything allowed is "try again", not a fault in the settings; the phone's
-    // settings are offered only when the permission or the location itself is off.
-    OutlineButton(if (place is PlaceRead.Missing && place.why == NoPlace.NO_FIX) "Try again" else "Read the place again", onRead)
+    if (line == null) Status(StatusKind.WAIT, Recovery.FINDING) else Status(placeKind(line.kind), line.words)
+    // b42: what the app is looking for by itself ([next] from keepFindingPlace, on its clock); a read by hand stays as a quiet action, the full
+    // button only where the person must act first (the permission). Walk R7: no blame on the settings for no fix.
+    Recovery.placeWaiting(next, place)?.let { Status(StatusKind.WAIT, it) }
+    if (place is PlaceRead.Missing && place.why == NoPlace.PERMISSION_REFUSED) OutlineButton("Read the place again", onRead) else SmallAction("Read the place again", onRead)
     if (place is PlaceRead.Missing && place.why in setOf(NoPlace.PERMISSION_REFUSED, NoPlace.LOCATION_OFF) && actions.phoneSettings != null) OutlineButton("Phone settings for location", actions.phoneSettings)
 }
 
 /** After a send without an answer: the request as it was sent, unchangeable, with only "Try again" and "Discard". */
 @Composable
-internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean, online: Boolean, signed: Boolean, checkWhere: String, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit) = AttendancePage {
+internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean, online: Boolean, signed: Boolean, checkWhere: String, onBack: () -> Unit, onRetry: () -> Unit, onDiscard: () -> Unit, lost: LostNext? = null) = AttendancePage {
     TopBar(onBack = onBack)
     Text("No answer yet", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Notice(
@@ -393,6 +399,12 @@ internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean,
     )
     Panel { Text(request.what, style = MaterialTheme.typography.titleMedium) }
     if (trouble != null) RefusalNotice(trouble)
+    // b42: what `request_status` said (A rows); nothing is sent by itself.
+    when (lost) {
+        LostNext.ASK_AGAIN -> Status(StatusKind.WAIT, Recovery.ASKING)
+        LostNext.PERSON -> Notice(StatusKind.NONE, Recovery.NOT_RECEIVED)
+        else -> Unit
+    }
     when {
         sending -> Status(StatusKind.WAIT, SENDING)
         !online -> Notice(StatusKind.NONE, "No connection: you can try again when you have signal.")
@@ -682,11 +694,25 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     }
 
     val unanswered = draft.unanswered
+    // b42: the place kept fresh by itself while the home page shows it.
+    val placeNext = keepFindingPlace(place, site?.fence, site?.label.orEmpty(), actions.place, active = unanswered == null && result == null && site != null) { place = it }
     when {
         unanswered != null -> {
             BackHandler(onBack = onLeave)
+            // b42: `request_status` asked by itself; once it arrived, it is settled without a second send.
+            val lost = resolveLost(unanswered.id, sending, actions.status) {
+                if (draft.unanswered === unanswered) {
+                    // Opus M3: arrived, so the outbox holds it no longer (else it would be asked and told again).
+                    actions.outbox?.remove(unanswered.id)
+                    draft.answered(unanswered.key, accepted = true)
+                    trouble = null
+                    result = Recovery.arrived("My days")
+                    actions.refresh()
+                }
+            }
             UnansweredView(
-                unanswered, trouble, sending, facts.online, fingerprint && !unanswered.signed, "My days", onBack = onLeave,
+                unanswered, trouble, sending, facts.online, fingerprint && !unanswered.signed, "My days", onBack = onLeave, lost = lost,
+
                 onRetry = { send(unanswered, null to null) { result = if (unanswered.method == Attendance.CHECK_OUT) Attendance.checkedOut(it.fields) else Attendance.checkedIn(it.fields, waiting) } },
                 onDiscard = {
                     actions.outbox?.remove(unanswered.id)
@@ -716,7 +742,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 onRead = ::readPlace,
                 onWithoutPlace = { place = PlaceRead.Missing(NoPlace.CHOSEN); refusal = null }.takeIf { site?.withoutLocation == true },
                 onRefresh = { refusal = null; trouble = null; actions.refresh() },
-                onCheckIn = ::checkIn, onCheckOut = ::checkOut,
+                onCheckIn = ::checkIn, onCheckOut = ::checkOut, placeNext = placeNext,
             )
         }
     }
@@ -744,6 +770,7 @@ private fun OwnHome(
     keepsIn: Boolean, keepsOut: Boolean,
     onSite: (String) -> Unit, onRead: () -> Unit, onWithoutPlace: (() -> Unit)?, onRefresh: () -> Unit,
     onCheckIn: (CheckInSite, PlaceRead) -> Unit, onCheckOut: (CheckInSite, OwnEntry, PlaceRead) -> Unit,
+    placeNext: com.example.erp.core.PlaceNext = com.example.erp.core.PlaceNext.DONE,
 ) = AttendancePage {
     TopBar(onBack = onBack)
     Text("My attendance", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
@@ -795,7 +822,7 @@ private fun OwnHome(
                 Status(attendanceKind(now.tone), now.line)
                 val acts = now.action == OwnAction.CHECK_IN || now.action == OwnAction.CHECK_OUT
                 if (acts) {
-                    PlacePart(site.fence, site.label, place, actions, onRead, site.workFromHomeToday)
+                    PlacePart(site.fence, site.label, place, actions, onRead, site.workFromHomeToday, placeNext)
                     // O24, O25 (ead47fb): without a location only at a Poor GPS site; elsewhere the location must be on.
                     if (place is PlaceRead.Missing) {
                         if (site.withoutLocation) Notice(StatusKind.INFO, "You can go on without a location. It is marked, and the approver decides.")

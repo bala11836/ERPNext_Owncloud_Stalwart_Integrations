@@ -7,6 +7,18 @@
 # docs/production-moves.md.
 http:
   routers:
+    dms-desk-only:
+      # P112: a person's page visit to this address opens it inside the Desk at the same place; programs,
+      # sync clients and share links are not affected. Same rule as tools/prepare_ingress.py (DESK_ONLY).
+      rule: "Host(`dms.example.com`) && (Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`) && (Path(`/`) || PathRegexp(`^/(dashboard|documents|view|tags|correspondents|documenttypes|storagepaths|customfields|savedviews|sharelinks|workflows|mail|trash|settings|config|usersgroups|tasks|logs)(/|$)`)))"
+      entryPoints:
+      - https
+      priority: 350
+      service: noop@internal
+      middlewares:
+      - dms-desk-only
+      tls:
+        certResolver: letsencrypt
     dms-repository:
       rule: Host(`dms.example.com`)
       entryPoints:
@@ -27,6 +39,11 @@ http:
       middlewares:
       - dms-repository-https
   middlewares:
+    dms-desk-only:
+      redirectRegex:
+        regex: '^https://dms\.example\.com(/.*)?$'
+        replacement: 'https://erp.example.com/place_holder#dms:${1}'
+        permanent: false
     dms-repository-compress:
       compress:
         excludedContentTypes:

@@ -29,6 +29,34 @@ def test_identity_origin(profile):
 MAIL_PASSWORD_HEADER = 'HeaderRegexp(`Authorization`, `(?i)^[ \\t]*basic`)'
 
 
+# P112: an application is not opened on its own. A person's page visit to an application's own address (a browser
+# says so: a GET with "Sec-Fetch-Dest: document"; inside the Desk it says "iframe") goes to the Desk, which opens that
+# application at the same place ("#drive:/files/..."). Only the listed page addresses are redirected. Everything a
+# program uses keeps answering as before: sync clients, mail programs, the phone application, the editor's callbacks,
+# sign-in callbacks, public share links, webmail's pop-out windows, and the applications' own files.
+# Production's route files (deployment/production/*.traefik.yaml) carry the same rules; tests/test_rebuild_templates.py
+# checks that they agree (owner, 8 December 2026: a rule built here alone never reached production).
+DESK_ONLY_VISIT='Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`)'
+DESK_ONLY=[
+    ('drive','drive',['Path(`/`)','PathPrefix(`/files/spaces`)','PathPrefix(`/files/shares`)',
+        'PathPrefix(`/files/trash`)','PathPrefix(`/files/search`)','PathPrefix(`/files/favorites`)','PathPrefix(`/f/`)',
+        'Path(`/account`)','PathPrefix(`/external-onlyoffice/`)','PathPrefix(`/text-editor/`)'],
+        # Mail's "Files" button opens Drive in embed mode as a window of its own, to pick a file (DRIVE-2);
+        # that window must stay Drive (found by acts-d1, 30 November 2026).
+        'Query(`embed`, `true`)'),
+    ('dms','dms',['Path(`/`)','PathRegexp(`^/(dashboard|documents|view|tags|correspondents|'
+        'documenttypes|storagepaths|customfields|savedviews|sharelinks|workflows|mail|trash|settings|config|'
+        'usersgroups|tasks|logs)(/|$)`)'],None),
+    ('mail','mail',['Path(`/`)','PathRegexp(`^(/[a-z]{2}(-[A-Za-z]{2,4})?)?/(mail|calendar|'
+        'contacts|settings)(/|$)`)'],None),
+]
+
+
+def desk_only_rule(pages,unless=None):
+    """The part of a desk-only route's rule after Host(...)."""
+    return '('+DESK_ONLY_VISIT+' && ('+' || '.join(pages)+')'+(' && !'+unless if unless else '')+')'
+
+
 def prepare(source, profile):
     source=Path(source)
     hosts=profile['hosts']
@@ -200,30 +228,14 @@ def prepare(source, profile):
                 'service':'chat-turn','tls':{'certResolver':profile.get('cert_resolver','letsencrypt')}}
             tcp_services['chat-turn']={'loadBalancer':{'servers':[{'address':
                 profile.get('call_host_address','host.docker.internal')+':5349'}]}}
-    # P112: an application is not opened on its own. A person's page visit to an application's own address
-    # (a browser says so: a GET with "Sec-Fetch-Dest: document"; inside the Desk it says "iframe") goes to the
-    # Desk, which opens that application at the same place ("#drive:/files/..."). Only the listed page
-    # addresses are redirected. Everything a program uses keeps answering as before: sync clients, mail
-    # programs, the phone application, the editor's callbacks, sign-in callbacks, public share links, webmail's
-    # pop-out windows, and the applications' own files.
+    # P112: a person's page visit to an application's own address goes to the Desk (DESK_ONLY above).
     if profile.get('apps_only_inside_desk',True):
-        visit='Method(`GET`) && Header(`Sec-Fetch-Dest`, `document`)'
         def desk_only(name,host,label,pages,unless=None):
             middlewares['desk-only-'+name]={'redirectRegex':{'regex':'^https://'+re.escape(host)+'(/.*)?$',
                 'replacement':'https://'+hosts['erp']+'/place_holder#'+label+':${1}','permanent':False}}
-            route('desk-only-'+name,host,'noop@internal',350,'('+visit+' && ('+' || '.join(pages)+')'+(' && !'+unless if unless else '')+')',
+            route('desk-only-'+name,host,'noop@internal',350,desk_only_rule(pages,unless),
                   middleware=['desk-only-'+name])
-        desk_only('drive',hosts['drive'],'drive',['Path(`/`)','PathPrefix(`/files/spaces`)','PathPrefix(`/files/shares`)',
-            'PathPrefix(`/files/trash`)','PathPrefix(`/files/search`)','PathPrefix(`/files/favorites`)','PathPrefix(`/f/`)',
-            'Path(`/account`)','PathPrefix(`/external-onlyoffice/`)','PathPrefix(`/text-editor/`)'],
-            # Mail's "Files" button opens Drive in embed mode as a window of its own, to pick a file (DRIVE-2);
-            # that window must stay Drive (found by acts-d1, 30 November 2026).
-            unless='Query(`embed`, `true`)')
-        desk_only('dms',hosts['dms'],'dms',['Path(`/`)','PathRegexp(`^/(dashboard|documents|view|tags|correspondents|'
-            'documenttypes|storagepaths|customfields|savedviews|sharelinks|workflows|mail|trash|settings|config|'
-            'usersgroups|tasks|logs)(/|$)`)'])
-        desk_only('mail',hosts['mail'],'mail',['Path(`/`)','PathRegexp(`^(/[a-z]{2}(-[A-Za-z]{2,4})?)?/(mail|calendar|'
-            'contacts|settings)(/|$)`)'])
+        for name,label,pages,unless in DESK_ONLY:desk_only(name,hosts[name],label,pages,unless)
         # The chat screen keeps its place after "#", which a server never sees: its own address opens the Desk's chat.
         if 'chat-web' in hosts and 'chat' in hosts:desk_only('chat-web',hosts['chat-web'],'chat',['Path(`/`)'])
         # The business system's own pages, opened on their own, open inside the Desk too ("#open:/desk/...").

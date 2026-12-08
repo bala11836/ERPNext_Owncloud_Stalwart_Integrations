@@ -249,6 +249,31 @@ class Reconstruction(unittest.TestCase):
         self.assertEqual(mail['middlewares'][block['middlewares'][0]]['ipAllowList']['sourceRange'],['127.0.0.1/32'])
         self.assertGreater(block['priority'],mail['routers']['mail-jmap']['priority'])
         for path in ['PathPrefix(`/jmap`)','PathPrefix(`/dav`)','Path(`/.well-known/jmap`)']:self.assertIn(path,block['rule'])
+    def test_production_routes_keep_applications_inside_the_desk_like_the_test_routes(self):
+        # P112 (owner, 8 December 2026): the rule was built in the test route builder only and never reached
+        # production. Every application the builder keeps inside the Desk has the same rule in its production route
+        # file, outranking that host's page routes, redirecting to the Desk at the same place.
+        sys.path.insert(0,str(ROOT/'tools'))
+        import prepare_ingress as pi
+        for name,label,pages,unless in pi.DESK_ONLY:
+            http=yaml.safe_load((ROOT/'deployment/production'/(name+'.traefik.yaml')).read_text())['http']
+            host=name+'.example.com'
+            router=http['routers'][name+'-desk-only']
+            self.assertEqual(router['rule'],'Host(`'+host+'`) && '+pi.desk_only_rule(pages,unless),name)
+            self.assertEqual(router['service'],'noop@internal')
+            self.assertEqual(router['entryPoints'],['https'])
+            redirect=http['middlewares'][router['middlewares'][0]]['redirectRegex']
+            self.assertEqual(redirect['replacement'],'https://erp.example.com/place_holder#'+label+':${1}')
+            self.assertFalse(redirect['permanent'])
+            self.assertTrue(re.fullmatch(redirect['regex'],'https://'+host+'/files/spaces/personal'))
+            pages_routes=[r for n,r in http['routers'].items() if n!=name+'-desk-only' and 'https' in r.get('entryPoints',[])
+                          and r['rule']=='Host(`'+host+'`)']
+            self.assertTrue(pages_routes,name)
+            for other in pages_routes:self.assertGreater(router['priority'],other.get('priority',0),name)
+        hosts={n:'test-'+n+'.example.net' for n in ['erp','sso','drive','office','mail','dms','respond']}
+        routers=ingress(ROOT,{'hosts':hosts,'ingress_prefix':'isolated'})['http']['routers']
+        for name,label,pages,unless in pi.DESK_ONLY:
+            self.assertEqual(routers['isolated-desk-only-'+name]['rule'],'Host(`'+hosts[name]+'`) && '+pi.desk_only_rule(pages,unless))
     def test_mail_host_challenge_goes_to_the_repository_mail_service(self):
         # Stalwart renews its own SMTP/IMAP certificate for the mail host; the challenge route must name the
         # service the repository's mail routes define (the pre-repository Docker-label service is gone, P45).

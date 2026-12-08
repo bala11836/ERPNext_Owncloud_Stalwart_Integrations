@@ -7442,3 +7442,20 @@ check themselves in keep their existing workflows.
   AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/private-network-devices.md`, "A build VM or a developer PC joins";
   `docs/guides/private-network.md`, section 4.
+
+### Production keeps applications inside the Desk too (P112, 8 December 2026)
+
+- **Why:** on production an office file opened in Drive showed Drive on its own page (its own blue band, no Desk bar).
+  The rule that sends a page visit back into the Desk was built in the test route builder only; production's routes
+  are separate files, and no check compared the two.
+- **Decision (owner: "find the gap and fill it first", "test, then release today"):** the rule's page lists live in
+  one place (`DESK_ONLY` in `tools/prepare_ingress.py`); production's Drive, DMS and Mail route files carry the same
+  routers, and a test fails when they differ. The release map and SOP name production's route files (correcting
+  #292, which spoke of rendering the builder with a production profile; production has none).
+- **Not yet covered:** the business system's own pages opened on their own on production (its route is not a
+  repository file), and the chat screen (chat is not on production).
+- **Where:** `tools/prepare_ingress.py`, `deployment/production/drive.traefik.yaml`, `dms.traefik.yaml`,
+  `mail.traefik.yaml`, `deployment/promotion-map.json`, `tests/test_rebuild_templates.py`,
+  `docs/upstream-customizations.md` (PROXY-7, P112). AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/production-release.md` step 7; `docs/guides/desk-portal.md` step 5;
+  `docs/guides/operations-release-and-promotion.md` section 4.

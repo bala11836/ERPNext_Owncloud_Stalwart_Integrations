@@ -106,14 +106,14 @@ class MainActivity : FragmentActivity() {
 
     /**
      * A network came (also at once when one is there): what waits goes, after the 2 s a returned network must stay
-     * (Recovery R1) plus 0 to 10 s at random (b56, core `Spread` S3), so the phones of one site do not all send in the
+     * (Recovery R1) plus 0 to 60 s at random (b56, core `Spread` S3b), so the phones of one site do not all send in the
      * same second. Past the offline hours too (rule 7: sent, not shown). The unlock and the return to the front still
      * send at once.
      */
     private val network = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
             later.removeCallbacks(sendLater)
-            later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.first())
+            later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.firstSend())
         }
     }
     private val later = android.os.Handler(android.os.Looper.getMainLooper())

@@ -17,7 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
  * | S1  | an automatic wait (recovery 5 s, 15 s, 60 s, 5 min; the outbox's | the wait times a random factor from 0.7 to 1.3        |
  * |     | `in_progress` 5 s; the heartbeat's minutes; the sign-up's check) |                                                       |
  * | S2  | the factor would make a wait shorter than 1 s                   | 1 s; a wait already under 1 s is left as it is        |
- * | S3  | signal came back                                                | 0 to 10 s more, at random, before the first try       |
+ * | S3  | signal came back                                                | 0 to 10 s more, at random, before the first pass      |
+ * | S3b | signal came back and unsent work waits (the outbox)             | 0 to 60 s more, at random, before the first send (a   |
+ * |     |                                                                 | site of 50 phones on one tower); a tap sends now      |
  * | S4  | two phones (two random sources)                                 | two different times                                   |
  * | S5  | no spread (tests, and what the person taps)                     | the wait exactly; no extra first delay                |
  * | S6  | a 429 or 503 with Retry-After in seconds                        | that call is not sent again for that long             |
@@ -42,11 +44,15 @@ class Spread(private val random: (() -> Double)? = SecureRandom()::nextDouble) {
     /** S3, S5: the extra wait after signal came back, before the first automatic try. */
     fun first(): Long = random?.let { (FIRST_MS * it().coerceIn(0.0, 1.0)).toLong() } ?: 0L
 
+    /** S3b, S5: the extra wait after signal came back, before the outbox's first send. */
+    fun firstSend(): Long = random?.let { (FIRST_SEND_MS * it().coerceIn(0.0, 1.0)).toLong() } ?: 0L
+
     companion object {
         const val LOW = 0.7
         const val HIGH = 1.3
         const val MIN_MS = 1_000L
         const val FIRST_MS = 10_000L
+        const val FIRST_SEND_MS = 60_000L
 
         /** S5. */
         val NONE = Spread(null)

@@ -175,6 +175,24 @@ class OutboxStoreTest {
         }
     }
 
+    /** b56: a held item is never marked as tried (nothing left the phone), so its first send asks nothing first. */
+    @Test
+    fun b56_aHeldItemIsNotMarkedTried() {
+        store().keep(checkIn())
+        var now = 0L
+        store().slowDown = com.example.erp.core.SlowDown { now }.also { it.note(Attendance.CHECK_IN, 429, "30", T0) }
+        try {
+            val server = Server(Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+            flush(store(), server)
+            assertFalse(store().waiting.single().tried)
+            now += 30_000
+            flush(store(), server)
+            assertEquals("sent once, nothing asked first", listOf(Attendance.CHECK_IN), server.calls.map { it.first })
+        } finally {
+            store().slowDown = com.example.erp.core.SlowDown.SHARED
+        }
+    }
+
     /** b56 (core `Spread` S1): the `in_progress` wait between rounds is spread, never under 1 s. */
     @Test
     fun b56_theInProgressWaitIsSpread() {

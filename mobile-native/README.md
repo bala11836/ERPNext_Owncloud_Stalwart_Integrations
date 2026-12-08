@@ -49,8 +49,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     counted from when the thing started waiting), and cutting long text at a word.
   - `Spread` (b56, 8 Dec 2026): so about 200 phones of one site do not all ask in the same second when signal
     returns, every automatic wait (recovery's 5 s, 15 s, 60 s, 5 min; the outbox's `in_progress` 5 s; the heartbeat's
-    minutes; the sign-up's check) is 0.7 to 1.3 times as long, at random (SecureRandom), never under 1 s, and the first
-    try after a returned network waits 0 to 10 s more (recovery's pass and the outbox's send). A tap is never spread.
+    minutes; the sign-up's check) is 0.7 to 1.3 times as long, at random (SecureRandom), never under 1 s; after a
+    returned network recovery's first pass waits 0 to 10 s more, and the outbox's first send 2 s plus 0 to 60 s (a
+    site of 50 phones on one tower). A tap is never spread.
     `SlowDown`: a 429 or 503 with Retry-After (seconds or a date, capped at 30 minutes, bad values ignored) holds that
     call: `HttpTransport` reads it from the answer and sends nothing for that call until then, by itself or at a tap
     (answered at once; a save says "Please try again later."). A 429 without a code never drops unsent work.

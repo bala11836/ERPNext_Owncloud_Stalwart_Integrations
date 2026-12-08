@@ -46,6 +46,18 @@ class SpreadTest {
     }
 
     @Test
+    fun s3b_signalBackSendsUnsentWorkZeroToSixtySecondsLater() {
+        val spread = Spread(Random(4)::nextDouble)
+        val firsts = List(1_000) { spread.firstSend() }
+        assertTrue(firsts.all { it in 0..Spread.FIRST_SEND_MS })
+        assertTrue("spread over the minute", firsts.max() - firsts.min() > 50_000)
+        // 50 phones on one tower: at most a few in any one second.
+        val starts = List(50) { Spread(Random(100 + it)::nextDouble).firstSend() }
+        assertTrue(starts.groupBy { it / 1_000 }.values.maxOf { it.size } <= 5)
+        assertEquals(60_000L, Spread.FIRST_SEND_MS)
+    }
+
+    @Test
     fun s4_twoPhonesGetDifferentTimes() {
         val one = Spread(Random(11)::nextDouble)
         val two = Spread(Random(12)::nextDouble)
@@ -60,6 +72,7 @@ class SpreadTest {
     fun s5_noSpreadIsExact() {
         for (base in waits) assertEquals(base, Spread.NONE.wait(base))
         assertEquals(0L, Spread.NONE.first())
+        assertEquals(0L, Spread.NONE.firstSend())
     }
 
     private var now = 1_000L

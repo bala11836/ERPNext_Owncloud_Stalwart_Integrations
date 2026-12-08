@@ -1745,7 +1745,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (slowDown.held(method)) return Reply.Answer(429)', http)
         self.assertIn('slowDown.note(method, status, connection.getHeaderField("Retry-After")', http)
         self.assertIn('Recovery(Spread.SHARED)', (KOTLIN / 'AutoRecover.kt').read_text(encoding='utf-8'))
-        self.assertIn('later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.first())', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('later.postDelayed(sendLater, com.example.erp.core.Recovery.SETTLE_MS + Spread.SHARED.firstSend())', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('if (result.slowDown) Settled.Keep(stop = true)', outbox)
 

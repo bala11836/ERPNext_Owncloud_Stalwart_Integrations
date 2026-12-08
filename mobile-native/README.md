@@ -47,6 +47,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
     app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
+  - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
+    (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
+    "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
+    5 s, 15 s, 60 s and then every 5 minutes while something on screen still fails; at most one every 2 s, nothing
+    while locked. A pass reads again what could not be read for the connection (Cockpit and its figures, the bar's
+    numbers, Inbox, Tasks, HR, attendance and team, away-day incidents, number checks, other sign-ins, sign-up
+    checks, faces of the team), asks `request_status` for a check-in or mark whose answer was lost (settled once it
+    arrived, never sent twice), and looks for the place again (a rough fix or outside the site: every 3 s for 20 s;
+    location off: every 3 s; no fix: at the pass). The waits are shared by all screens: one pass serves every screen,
+    and while any screen still fails, all wait the same steps. "Try again" shows only after the fast tries, or after a
+    minute of failing (a network the phone never marks validated), as a quiet text button. Refusals keep their card and
+    are never read again by themselves (core `Recovery` R11, R13) where the screen knows the reason: Cockpit's figures,
+    HR, number checks, away-day incidents, other sign-ins (by `Why`), Tasks' list and the faces' agreement and workers
+    (by the answer's code, R13). Cockpit's attendance, My attendance, My team, Inbox, approvals and sign-up checks do
+    not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row).
+    Nothing that decides, approves, pays, signs or sends a write is automatic.
+
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
   font size (all sizes in sp, none below 15; the design's type of 6 December 2026 on every screen: page titles 24,
   card titles 17, normal text 16, button words 15) and its own sans-serif font (nothing bundled), and **Outdoor mode** in bright light from the
@@ -318,7 +335,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer, kept in the safe.
   - Every call carries the token; a token about to run out is renewed first; a 401 gets **one** renewal and the
     call once more; a refused renewal (or a second 401) means signed out: the tokens go, the person's other data
-    stays for them. No answer to a renewal keeps the sign-in. One renewal at a time.
+    stays for them, the workers' faces too. A 401 with `account_disabled` (DA-1; in the body, or in an `X-Error-Code`
+    or `WWW-Authenticate` header), first or after the renewal, gets no renewal: the account is switched off, and its
+    copies, grants, faces and unsent work go (while locked, the unsent work at the next opening, counted). A write's
+    401 without a code is checked once with a read of the start, whose code decides. No answer to a renewal keeps the sign-in. One
+    renewal at a time.
   - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
     data on this phone will be erased." with "Sign out" and "Cancel") wipes, before anything is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
@@ -876,7 +897,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (884), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1150, one of them skipped) and a
+runs the rules module's unit tests (910), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1183, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

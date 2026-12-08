@@ -176,10 +176,18 @@ class MainActivity : FragmentActivity() {
         )
     }
 
+    /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
+    private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
+    private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
+
+    /** b42: one start of the sign-in at a time: a pass or a "Try again" never starts a second one beside the unlock's. */
+    private val starting by lazy { OneAtATime(::work) }
+
     /** The sign-in moved on, on whichever thread: the screen follows. */
     private val onAccount: () -> Unit = {
         runOnUiThread {
             door = account.door
+            Recover.mark(onPass, (account.door as? Door.Stuck)?.retry == true)
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)
             traces = tracer.all()
@@ -392,8 +400,9 @@ class MainActivity : FragmentActivity() {
             asking = false
             if (result is LockResult.Opened) {
                 Session.open(result.dataKey)
+                Recover.arrived()
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
-                if (account.opened()) work { account.start() }
+                if (account.opened()) starting { account.start() }
                 sendWaiting()
             }
             readSafeNote()
@@ -418,6 +427,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         Session.back()
+        Recover.listen(onPass)
+        watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
@@ -433,6 +444,7 @@ class MainActivity : FragmentActivity() {
         com.example.erp.face.PhoneFaces.checkAge(this)
         // Back in front with the app still open: what waits may have changed meanwhile, and what waits here may go now.
         if (Session.isOpen) inboxChanged++
+        Recover.arrived()
         if (Session.isOpen) sendWaiting()
         PhoneBeat.of(this).run()
         // RK5: a re-key's cue that ended while the phone slept closes now.
@@ -447,6 +459,9 @@ class MainActivity : FragmentActivity() {
         if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
         if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
         line = null
+        watch.stop()
+        Recover.unlisten(onPass)
+        Recover.mark(onPass, false)
         // A re-key's camera and photos never wait in the background.
         desk.left()
         Session.left()
@@ -637,7 +652,7 @@ class MainActivity : FragmentActivity() {
                 signIn = { desk.signIn(keys) },
                 // Test builds only (TestParts): the phone's browser, for a session made the old way.
                 signInBrowser = if (TestParts.browserSignIn && account.config.ready) ::signIn else null,
-                tryAgain = { work { account.retry() } },
+                tryAgain = { starting { account.retry() } },
                 signOut = ::signOut,
                 // P172: from "Your key is gone" the lost key is forgotten first, as for "Ask for a new key".
                 rekey = { reason ->

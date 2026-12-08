@@ -402,7 +402,7 @@ class PresenceScreenTest {
         show()
         shown(Why.NO_CONNECTION.sentence)
         list = Reply.Answer(200, fields = mapOf("value" to """[{"name": "PI-9"}]"""))
-        tap("Try again")
+        passNow()
         shown(Why.UNREADABLE.sentence)
         absent("No incidents")
     }

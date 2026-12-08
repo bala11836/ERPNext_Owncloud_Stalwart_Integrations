@@ -1677,7 +1677,7 @@ class MobileNativeTests(unittest.TestCase):
         for name in ('erpAppId', 'erpServer', 'erpClientId', 'erpSignInHost', 'erpAlertsApp', 'erpAlertsKey', 'erpAlertsProject', 'erpAlertsSender', 'erpTestServer'):
             self.assertIn(f'"{name}"', guard)
         self.assertIn('require(host(value("erpServer")) != host(value("erpTestServer")))', guard)
-        self.assertIn('java.net.URI(server).host?.lowercase()', guard, 'hosts compared as an address reader sees them, any letter case')
+        self.assertIn('URI(server).host?.lowercase()', guard, 'hosts compared as an address reader sees them, any letter case')
         self.assertIn('host(value("erpTestServer")) != null', guard, 'an address without a host is refused, not passed')
         self.assertIn('require(faceModels.isEmpty())', guard)
         self.assertNotRegex(guard, r'\$\{?value|\$\{?host')

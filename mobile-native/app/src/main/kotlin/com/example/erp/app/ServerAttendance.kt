@@ -239,6 +239,7 @@ internal fun forgetAttendanceDrafts() {
     PresenceIds.clear()
     ExceptionIds.clear()
     NumberCheckIds.clear()
+    AdminListIds.clear()
     TestParts.forgetDrafts()
 }
 

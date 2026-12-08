@@ -356,14 +356,13 @@ class Account(
         val now = tokens()?.takeIf { generation == mine } ?: return null
         // By the phone's clock only: no server has refused anything yet. ([SignIn.renewDue] is false without a
         // renewal token, so the clock alone does not reach the ending in [renew] today; the flag keeps it so.)
-        return if (SignIn.renewDue(now, wall())) renew(now, mine, serverSaid = false) ?: tokens()?.takeIf { generation == mine } else now
+        return if (SignIn.renewDue(now, wall())) renew(now, mine) ?: tokens()?.takeIf { generation == mine } else now
     }
 
     /**
      * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
-     * [serverSaid]: the server refused the token (a 401); false when only the phone's clock says the token is due.
      */
-    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true): Tokens? = synchronized(renewing) {
+    private fun renew(old: Tokens, mine: Int): Tokens? = synchronized(renewing) {
         val http = http ?: return null
         // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
         if (generation != mine) return null
@@ -371,8 +370,8 @@ class Account(
         if (now.access != old.access) return now // another call of this same sign-in renewed it in the meantime
         val refresh = now.refresh
         if (refresh == null) {
-            // Nothing to renew with: the sign-in ends either way, but only the server's refusal takes the faces.
-            ended(mine, serverSaid = serverSaid)
+            // Nothing to renew with: the sign-in ends; the faces stay (only `account_disabled` takes them, DA-1).
+            ended(mine)
             return null
         }
         when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
@@ -416,18 +415,18 @@ class Account(
         if (of != generation) return
         val erased = outbox.forget()
         grantedBy++
-        ended(of, SignInFailure.NOT_ALLOWED)
+        ended(of, SignInFailure.NOT_ALLOWED, faces = true)
         if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
 
     /**
-     * The server ended the sign-in. The tokens go; the person's other data stays for when they sign in again, except
-     * the workers' faces (P135): after the server's word a phone keeps no one's face numbers, its face key or
-     * registration. An ending the server did not say ([serverSaid] false) keeps them: see below.
+     * The sign-in ended. The tokens go; the person's other data stays for when they sign in again. The workers' faces
+     * (P135: face numbers, face key, registration) go only with [faces]: the account switched off (DA-1, sir, PR #286;
+     * P172: `account_disabled`). A bare 401 (a gateway, a token refusal, a module without the code) keeps them.
      * [of]: the sign-in the refusal was about; an ending of an earlier one changes nothing now.
      */
     @Synchronized
-    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, serverSaid: Boolean = true) {
+    private fun ended(of: Int, why: SignInFailure = SignInFailure.ENDED, faces: Boolean = false) {
         if (of != generation) return
         generation++
         granted = emptyList()
@@ -439,11 +438,10 @@ class Account(
         safe.remove(START)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
-        // The server's word ends face work on this phone (P135). Not an ending the phone's own clock can decide (too
-        // long unused; a renewal entered by the clock alone): a clock never deletes faces or unsent work (rule 7); the
-        // downloaded faces have their own proven limit and their own lock (PhoneFaces), and the next sign-in of
-        // another person wipes everything.
-        if (serverSaid) com.example.erp.face.FaceKit.withdraw(app)
+        // Only the account's switch-off ends face work on this phone (P135, DA-1). Never a bare 401 or the phone's own
+        // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
+        // and the next sign-in of another person wipes everything.
+        if (faces) com.example.erp.face.FaceKit.withdraw(app)
         // S34: any ending of a sign-in clears the last use: the next sign-in starts its own count of days (second review
         // of b5014ac8, S4; of 19c7660, B1: never signed out for good).
         prefs.edit(commit = true) { USE_KEYS.forEach(::remove) }
@@ -506,7 +504,7 @@ class Account(
         if (SignIn.unusedTooLong(last, now, days)) {
             val pair = tokens()
             val registered = alertsTold != null || prefs.getBoolean(ALERTS_TOLD, false)
-            ended(generation, SignInFailure.UNUSED, serverSaid = false)
+            ended(generation, SignInFailure.UNUSED)
             val tell = tellServer(pair, null, registered)
             kotlin.concurrent.thread { tell() }
             return false

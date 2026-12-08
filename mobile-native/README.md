@@ -333,7 +333,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer, kept in the safe.
   - Every call carries the token; a token about to run out is renewed first; a 401 gets **one** renewal and the
     call once more; a refused renewal (or a second 401) means signed out: the tokens go, the person's other data
-    stays for them. No answer to a renewal keeps the sign-in. One renewal at a time.
+    stays for them, the workers' faces too. A 401 with `account_disabled` (DA-1) gets no renewal: the account is
+    switched off, and its copies, grants, faces and unsent work go. No answer to a renewal keeps the sign-in. One
+    renewal at a time.
   - **Sign-out** (More → This phone, or the stuck sign-in screen; one dialog: "Sign out? Your private key and your
     data on this phone will be erased." with "Sign out" and "Cancel") wipes, before anything is sent: the attempt in the browser,
     the fingerprint key with its locked data key and misses, the safe whole (tokens, start answer, test note), the
@@ -859,7 +861,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (868), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1086, one of them skipped) and a
+runs the rules module's unit tests (869), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1092, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

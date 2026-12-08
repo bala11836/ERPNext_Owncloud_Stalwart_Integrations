@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.Attendance
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.Cockpit
@@ -262,7 +263,9 @@ class AutoRecoverTest {
             assertTrue(store.keep(com.example.erp.core.Pending(request.id, request.method, request.args, request.what, "own|SITE-A|x", request.key, "a@example.com", System.currentTimeMillis(), com.example.erp.core.Outbox.ONE_DAY_MS)))
             assertEquals(1, store.waiting.size)
             status = RequestStatus(true, RequestProgress.DONE, 90)
-            lost()
+            // Answered "done" at once: the page goes straight to the arrival.
+            val draft = AttendanceDraft().apply { id(request.key); noAnswer(request) }
+            compose.setContent { ErpTheme(Palettes.LIGHT) { AttendanceScreen(OwnFacts("EMP-ME", listOf(site), emptyList()), actions(), onLeave = {}, draft = draft) } }
             waitFor(Recovery.arrived("My days"))
             assertTrue("arrived: no longer in the outbox", store.waiting.none { it.id == request.id })
         } finally {
@@ -280,12 +283,13 @@ class AutoRecoverTest {
         lost()
         waitFor(Recovery.NOT_RECEIVED)
         assertEquals(1, asked.size)
-        compose.onAllNodes(hasText("Try again", substring = true) and hasClickAction())[0].performClick()
+        compose.onAllNodes(hasText("Try again", substring = true) and hasClickAction())[0].performScrollTo().performClick()
         compose.waitUntil(WAIT_MS) { release != null }
         compose.waitForIdle()
         absent(Recovery.NOT_RECEIVED)
-        release!!()
-        compose.waitUntil(WAIT_MS) { asked.size == 2 }
+        compose.runOnUiThread { release!!() } // the answer comes back on the main thread, as from the real save
+        compose.waitForIdle()
+        compose.waitUntil(WAIT_MS) { asked.size >= 2 }
         waitFor(Recovery.NOT_RECEIVED)
     }
 

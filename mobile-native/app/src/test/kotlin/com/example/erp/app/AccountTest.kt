@@ -1710,15 +1710,22 @@ class AccountTest {
         assertFalse(files.exists())
     }
 
-    /** P135: when the server ends the sign-in, no worker's face numbers, face key or registration stay on the phone. */
+    /**
+     * DA-1 (sir, PR #286; P172): a bare 401 and a refused renewal (a gateway, a token refusal) end the sign-in but keep
+     * the workers' faces: only `account_disabled` takes them (da1_anAccountSwitchedOff...).
+     */
     @Test
-    fun p135_theEndOfASignInTakesTheFaces() = Pretend().use { server ->
+    fun da1_theEndOfASignInWithoutTheCodeKeepsTheFaces() = Pretend().use { server ->
         val account = signedInAndOpen(server)
         val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
-        java.io.File(held, "faces.sealed").writeText("x")
-        serverEndsIt(server, account)
-        assertTrue(account.door is Door.Out)
-        assertFalse(held.exists())
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            serverEndsIt(server, account)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertTrue("the downloaded faces stay", faces.exists())
+        } finally {
+            held.deleteRecursively()
+        }
     }
 
     /** P135 (MD, 2 Dec): the downloaded face files go at sign-out; the next person downloads them if given face work. */
@@ -1862,15 +1869,16 @@ class AccountTest {
         }
     }
 
-    /** P135: the server refuses the token (401) and there is nothing to renew it: the server's word, the faces go. */
+    /** DA-1 (P172): a bare 401 with nothing to renew the token with ends the sign-in; the faces and their work stay. */
     @Test
-    fun aServerRefusalWithoutARenewalTokenEndsTheSignInAndTakesTheFaces() = Pretend().use { server ->
-        withFacesAndNoRenewalToken(server) { account, _, faces, outbox ->
+    fun aBare401WithoutARenewalTokenEndsTheSignInAndKeepsTheFaces() = Pretend().use { server ->
+        withFacesAndNoRenewalToken(server) { account, people, faces, outbox ->
             server.valid.clear()
             account.transport.call(ping, emptyMap(), callId)
             assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
-            assertFalse("the downloaded faces go", faces.exists())
-            assertTrue("the wipe hooks ran", outbox())
+            assertEquals("the local face store stays", "the team's local store", people.readText())
+            assertTrue("the downloaded faces stay", faces.exists())
+            assertFalse("no face wipe ran", outbox())
         }
     }
 

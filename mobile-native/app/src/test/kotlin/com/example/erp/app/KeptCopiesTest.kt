@@ -276,6 +276,9 @@ class KeptCopiesTest {
         connected = false
         val kept = runBlocking { OfflineReads.read({ f: com.example.erp.core.TeamFacts -> f.online }) { attendance.team() } }
         assertEquals(AS_OF, kept.asOf)
+        // The copy gives My team its sites and workers without signal (b38: marking from the faces held on the phone).
+        assertEquals(live.value.sites, kept.value.sites)
+        assertEquals(live.value.user, kept.value.user)
     }
 
     private companion object {

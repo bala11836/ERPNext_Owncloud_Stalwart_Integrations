@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -336,6 +337,27 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         Unit
     }
     LaunchedEffect(sites, version) { if (faces != null && sites.isNotEmpty()) registrar.people { } }
+    // Team marks without signal (b38, X rows): the phone's part, read off the main thread, again at every change.
+    val context = LocalContext.current.applicationContext
+    val marksChanged by com.example.erp.face.TeamMarks.changes.collectAsState()
+    var offline by remember { mutableStateOf<OfflineMarks?>(null) }
+    LaunchedEffect(facts, marksChanged) {
+        val user = facts?.user
+        // With signal: whether this person marks a team, for the phone's closing sync (PhoneFaces.marksTeam).
+        facts?.takeIf { it.online && it.sites != null }?.let { f ->
+            withContext(Dispatchers.IO) { com.example.erp.face.PhoneFaces.marksTeam(context, f.marks && f.sites.orEmpty().any { it.supervisor || it.verifier }) }
+        }
+        offline = if (faces == null || user == null) null else withContext(Dispatchers.IO) {
+            OfflineMarks(
+                fresh = com.example.erp.face.PhoneFaces.syncFresh(context),
+                closed = com.example.erp.face.PhoneFaces.closedWords(context),
+                phone = com.example.erp.face.TeamMarks.heldMatch(context),
+                rows = com.example.erp.face.TeamMarks.shown(context, user),
+                keep = { mark, done -> scope.launch { val (kept, words) = withContext(Dispatchers.IO) { com.example.erp.face.TeamMarks.keepOffline(context, user, mark) }; done(kept, words) } },
+                dismiss = { id -> scope.launch(Dispatchers.IO) { com.example.erp.face.TeamMarks.dismiss(context, id) } },
+            )
+        }
+    }
     Box {
         when (val shown = facts) {
             null -> Reading("your team")
@@ -343,7 +365,7 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
             else -> KeptCopy(asOf, { version++ }, fill = true) {
                 TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
                     val known = serverFaces
-                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
+                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister, offline = offline)
                 }, openFaces = openFaces, records = records)
             }
         }

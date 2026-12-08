@@ -194,5 +194,5 @@ object FacePicks {
 
     /** What My team says while [syncState] is not OK, and what to do. */
     fun stopWords(syncLimitDays: Int): String =
-        "This phone has not synced for ${if (syncLimitDays == 1) "1 day" else "$syncLimitDays days"}, so nobody can be marked, by face or by hand. Go where there is signal and let the phone sync."
+        "This phone has not been online for ${if (syncLimitDays == 1) "1 day" else "$syncLimitDays days"}, so nobody can be marked, by face or by hand. Go where there is signal and open the app."
 }

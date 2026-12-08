@@ -60,7 +60,7 @@ import kotlin.math.sqrt
  * | X25 | `phone_revoked`                                                | nothing uploaded; wiped; "ask HR" (P8)                     |
  * | X26 | key erase (5 misses, a new fingerprint)                        | the marks go with the faces; nothing sent                  |
  * | X27 | the app locked, or past the offline hours                      | nothing shown, nothing sent; kept                          |
- * | X28 | `face_capture_states` says `unknown`                           | "The server does not know this mark. Mark again."          |
+ * | X28 | `face_capture_states` says `unknown`                           | "This mark was not found. Mark again."                       |
  * | X29 | nothing waits, signal back                                     | one empty `complete: true` sync; its answer starts the     |
  * |     |                                                                | sync limit anew                                            |
  * | X30 | a project manager (G1)                                         | no marking without signal either                           |
@@ -215,8 +215,14 @@ object TeamOffline {
     const val DAY = 86_400_000L
 
     const val WAITING = "Waiting to send"
-    const val CHECKING = "Checking: the server checks the face again."
-    const val UNKNOWN = "The server does not know this mark. Mark again."
+    const val CHECKING = "Checking the face again."
+
+    /** How long a told row stays on the phone (it carries a worker's name). */
+    const val TOLD_DAYS = 7
+
+    /** The site of a row whose mark could not be read: shown on every site. */
+    const val ANY_SITE = "?"
+    const val UNKNOWN = "This mark was not found. Mark again."
     const val DAMAGED = "A mark saved on this phone could not be read, so it was not sent. Mark the worker again."
     const val ABSENT_NEEDS_SIGNAL = "Absent needs a connection."
     /** TM-S7 (sir, 6 Dec): a capture's photo is at most this many characters. */
@@ -256,7 +262,7 @@ object TeamOffline {
     fun alreadyWords(name: String): String = "$name is already saved on this phone for this shift."
 
     fun keptWords(name: String, handMark: Boolean): String =
-        "Saved on this phone: $name. It is sent by itself when there is signal and counts only when the server answers." +
+        "Saved on this phone: $name. It is sent by itself when there is signal and counts once it is accepted." +
             if (handMark) " Marked by hand: it waits for the project manager." else ""
 
     /** X10: the open row of the same worker, site, shift and day, if any. */
@@ -277,6 +283,8 @@ object TeamOffline {
     ): TeamMark? {
         if (!Requests.valid(captureId) || !Requests.valid(requestId) || employee.isBlank() || photo.isBlank() || photo.length > MOST_PHOTO) return null
         if (mark.score != null && !(mark.score.isFinite() && mark.score in -1.0..1.0)) return null
+        if (mark.live != null && !(mark.live.isFinite() && mark.live in 0.0..1.0)) return null
+        val points = mark.points?.takeIf { p -> p.size == 5 && p.all { it.first.isFinite() && it.second.isFinite() } }
         val offset = Duration.between(deviceNow, serverNow).seconds
         val session = mark.sessionAttempts.takeLast(FaceIdentify.MOST_ATTEMPTS)
         if (mark.handMark && (session.isEmpty() || session.any { it !in attemptTimes || !Requests.valid(it) })) return null
@@ -285,8 +293,9 @@ object TeamOffline {
             FaceMark.PICKED -> mapOf("picked" to employee, "picked_score" to mark.score)
             FaceMark.BY_HAND -> mapOf("by_hand" to employee, "score" to mark.score)
             else -> return null
-        }.filterValues { it != null } + ("model_id" to modelId)
+        }.filterValues { it != null } + mapOf("live" to mark.live).filterValues { it != null } + ("model_id" to modelId)
         val capture = mapOf("capture_id" to captureId, "site" to site, "shift" to shift, "photo" to photo) +
+            (if (points != null) mapOf("points" to points.map { listOf(it.first, it.second) }) else emptyMap()) +
             Attendance.placeFields(place, 0) +
             mapOf("offline" to true, "device_captured_at" to Attendance.serverTime(deviceNow, 0), "clock_offset_s" to offset, "phone" to phone) +
             (if (mark.handMark) mapOf("session_attempts" to session) else emptyMap())
@@ -300,6 +309,9 @@ object TeamOffline {
     }
 
     // ---------- what is sent (X18, X20, X29) ----------
+
+    /** The outbox's line for one waiting mark (b35 `Pending.what`; the sign-out question lists it). */
+    fun what(name: String): String = "Mark $name present, without signal"
 
     /** One mark's sync (`complete: false`): its kept texts, unchanged (I3). */
     fun syncArgs(deviceId: String, mark: TeamMark): Map<String, String?> =
@@ -393,10 +405,10 @@ object TeamOffline {
 
     /** X14: the plain words of a reason the project manager sees, or null for one this app does not know. */
     fun reasonWords(reason: String?): String? = when (reason) {
-        "older_than_a_day" -> "it reached the server more than a day after it was taken"
+        "older_than_a_day" -> "it was sent more than a day after it was taken"
         "marked_by_hand" -> "it was marked by hand"
-        "server_disagrees" -> "the server's face check did not agree"
-        "other_worker_recognised" -> "the server recognised another worker; HR is told"
+        "server_disagrees" -> "the second face check did not agree"
+        "other_worker_recognised" -> "the face looks like another worker; HR is told"
         "does_not_resemble" -> "the photo does not resemble this worker"
         "pick_blocked" -> "picking this worker's name is blocked until the face is registered again"
         "no_clear_face" -> "the photo shows no clear face"
@@ -410,8 +422,8 @@ object TeamOffline {
         "already_marked" -> "already recorded by another supervisor."
         "phone_sync_too_old" -> "this phone had not synced for too long when it was taken."
         "face_not_registered" -> "the worker's face is not registered."
-        "mark_by_hand_not_open" -> "the failed face checks that open marking by hand did not reach the server. Mark again."
-        "capture_invalid" -> "the server could not read this mark. Mark again."
+        "mark_by_hand_not_open" -> "the failed face checks that allow marking by hand were not sent. Mark again."
+        "capture_invalid" -> "this mark could not be read. Mark again."
         "offline_too_old" -> "it was taken too long ago."
         "outside_fence" -> "it was taken outside the site's attendance area."
         "location_old", "location_needed", "location_invalid", "location_inaccurate" -> "the location saved with it could not be used."
@@ -421,7 +433,7 @@ object TeamOffline {
         "not_your_worker", "not_your_team", "other_department" -> "this worker is not one you mark."
         "not_allowed" -> "you may not mark at this site now."
         "rejected_final" -> "the worker's entry for this shift was rejected, and a rejection is final."
-        else -> readable(message) ?: "the server did not take it."
+        else -> readable(message) ?: "it was not accepted."
     }
 
     /** X12 to X16, X20, X28: what one capture's answer means for the mark of [name]. */
@@ -431,7 +443,7 @@ object TeamOffline {
         answer.state == "Checking" -> Settle.Checking
         answer.state == "Matched" -> Settle.Told(MarkState.RECORDED, "Recorded for $name.")
         answer.state == "Needs review" && answer.reason == "server_check_failed" ->
-            Settle.Told(MarkState.NOT_RECORDED, "Not recorded for $name: the server could not check the photo. Mark $name again.")
+            Settle.Told(MarkState.NOT_RECORDED, "Not recorded for $name: the photo could not be checked. Mark $name again.")
         answer.state == "Needs review" ->
             Settle.Told(MarkState.WITH_PM, "$name: waiting for the project manager" + (reasonWords(answer.reason)?.let { ": $it." } ?: "."))
         answer.state == "unknown" -> Settle.Told(MarkState.NOT_RECORDED, "$name: $UNKNOWN")
@@ -444,11 +456,14 @@ object TeamOffline {
         FacePhone.wipeCode(code) -> WholeSync.WIPE
         status == 401 -> WholeSync.STOP
         Requests.newIdNeeded(code) -> WholeSync.NEW_ID
-        code == "in_progress" || code == "limit_reached" || status >= 500 -> WholeSync.KEEP
-        // The phone registers again, or the server's face check is off: nothing of the mark is wrong.
-        code == "phone_not_registered" || code == "engine_off" || code == "engine_failed" -> WholeSync.KEEP
-        else -> WholeSync.DROP
+        // Only a refusal that names a lasting reason clears the mark; an answer without a code (a gateway's 403, 404, 413
+        // or a page) and a code this app does not know keep it, until its age limit (opus review, 8 Dec).
+        code in FOR_GOOD -> WholeSync.DROP
+        else -> WholeSync.KEEP
     }
+
+    /** The whole-sync refusals that never change by sending again. */
+    private val FOR_GOOD = setOf("not_your_worker", "not_your_team", "other_department", "not_allowed", "capture_invalid", "sync_too_large", "rejected_final")
 
     /** What the marks and rows become after [answers]: each mark by its own `capture_id` (X19); [newId] for X20. */
     class Applied(val waiting: List<TeamMark>, val rows: List<MarkRow>)
@@ -459,7 +474,8 @@ object TeamOffline {
      */
     fun apply(waiting: List<TeamMark>, rows: List<MarkRow>, answers: List<CaptureAnswer>, nowMs: Long, newId: () -> String): Applied {
         val byId = answers.filter { it.captureId != null }.associateBy { it.captureId!! }
-        val outRows = rows.filter { nowMs - it.takenAtMs < Requests.KEEP_DAYS * DAY }.map { r ->
+        // A told row carries a worker's name: kept a week, then gone (opus review, 8 Dec); one on its way stays.
+        val outRows = rows.filter { nowMs - it.takenAtMs < (if (it.open) Requests.KEEP_DAYS else TOLD_DAYS) * DAY }.map { r ->
             val a = byId[r.captureId]?.takeIf { r.state == MarkState.CHECKING } ?: return@map r
             when (val s = settle(a, r.name)) {
                 is Settle.Told -> r.copy(state = s.state, words = s.words)
@@ -490,13 +506,6 @@ object TeamOffline {
         val checking = rows.count { it.state == MarkState.CHECKING }
         if (waiting + checking == 0) return null
         return "Saved on this phone: $waiting waiting to send, $checking checking."
-    }
-
-    /** X22: the sign-out question's part about team marks; null when none is waiting or checking. */
-    fun signOutWords(rows: List<MarkRow>): String? {
-        val waiting = rows.count { it.state == MarkState.WAITING }
-        if (waiting == 0) return null
-        return if (waiting == 1) "1 team mark not sent yet; signing out erases it." else "$waiting team marks not sent yet; signing out erases them."
     }
 
     /**

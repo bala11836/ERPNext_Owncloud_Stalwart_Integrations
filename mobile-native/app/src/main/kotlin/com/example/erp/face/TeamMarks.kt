@@ -2,8 +2,13 @@ package com.example.erp.face
 
 import android.content.Context
 import android.util.Log
+import com.example.erp.app.OutboxStore
 import com.example.erp.app.Session
 import com.example.erp.core.CaptureAnswer
+import com.example.erp.core.Pending
+import com.example.erp.core.Settled
+import com.example.erp.core.Transport
+import com.example.erp.core.WholeSync
 import com.example.erp.core.MarkRow
 import com.example.erp.core.MarkState
 import com.example.erp.core.Reply
@@ -24,14 +29,32 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * wipe; never the time limit, which only hides them: X7). Nothing is readable while the app is locked (X27). Every
  * write goes through [PhoneFaces.unlessWiped] with the token taken before it, so nothing lands after a wipe.
  *
- * Sending a waiting mark (with `request_status` first, in order, across restarts) is the outbox's (phase 2); here:
- * keeping, reading, the answers of a sync and of `face_capture_states`, and what My team shows.
+ * Sending is b35's outbox (one queue for the whole app): each waiting mark is one `Pending` there (C12) holding only
+ * its `capture_id`; the outbox orders it, asks `request_status` before a resend, keeps it across restarts and lists
+ * it at sign-out. [Sender] sends the exact kept bytes and reads the answer per capture. Here: keeping, reading, the
+ * answers of a sync and of `face_capture_states`, and what My team shows.
  */
 object TeamMarks {
     private const val TAG = "TeamMarks"
     private const val DIR = "team-marks"
     private const val ROWS = "rows"
     private const val SEALED = ".sealed"
+
+    /** The running time (ms) of the last failed check without signal; a session is open for [SESSION_MS] after it. */
+    @Volatile
+    internal var lastFailedCheck: Long? = null
+    private const val SESSION_MS = 30 * 60_000L
+
+    /** A failed check without signal was made now (X2): the closing sync waits ([markingNow]). */
+    fun failedCheck() {
+        lastFailedCheck = System.nanoTime() / 1_000_000
+    }
+
+    /**
+     * A marking session without signal is open: its failed checks would be older than a complete sync sent now, so
+     * the server would refuse them (`attempt_too_old`). ponytail: a fixed 30 minutes; tie it to the screen if needed.
+     */
+    fun markingNow(): Boolean = lastFailedCheck?.let { System.nanoTime() / 1_000_000 - it < SESSION_MS } == true
 
     /** Goes up with every change, so My team draws its rows again. */
     val changes = MutableStateFlow(0)
@@ -94,21 +117,14 @@ object TeamMarks {
         return rows.orEmpty()
     }
 
-    /**
-     * The waiting marks, oldest first; nothing while locked. X31: a file that does not open or read goes, and a row
-     * says so (traced without names).
-     */
-    private fun storedMarks(context: Context): Pair<List<TeamMark>, Int> {
-        var damaged = 0
+    /** The waiting marks, oldest first, and the names of the files that do not open (X31); nothing while locked. */
+    private fun storedMarks(context: Context): Pair<List<TeamMark>, List<String>> {
+        val damaged = mutableListOf<String>()
         val marks = names(context).mapNotNull { name ->
             var bad = false
             val text = read(context, name) { bad = true }
             val mark = text?.let { TeamOffline.mark(jsonOf(it)) }
-            if (bad || (text != null && mark == null)) {
-                Log.e(TAG, "a waiting mark could not be read; deleted")
-                file(context, name).delete()
-                damaged++
-            }
+            if (bad || (text != null && mark == null)) damaged += name
             mark
         }
         return marks.sortedBy { it.takenAtMs } to damaged
@@ -121,17 +137,25 @@ object TeamMarks {
     private fun stored(context: Context, token: Int, user: String?): Pair<List<TeamMark>, List<MarkRow>> {
         val (marks, damaged) = storedMarks(context)
         var rows = storedRows(context)
-        if (damaged > 0) {
-            val user = user ?: marks.firstOrNull()?.user ?: rows.firstOrNull()?.user
-            if (user != null) {
-                // Only its words are shown; the rest of a damaged mark is unknown. Its time is the phone's, only so it goes
-                // with the other old rows (TeamOffline.apply).
-                rows = rows + List(damaged) {
-                    MarkRow(UUID.randomUUID().toString(), user, "?", "?", "?", "?", java.time.LocalDate.ofEpochDay(0), System.currentTimeMillis(), MarkState.NOT_RECORDED, TeamOffline.DAMAGED)
-                }
-                PhoneFaces.unlessWiped(token) { write(context, ROWS, TeamOffline.rowsText(rows)) }
+        val who = user ?: marks.firstOrNull()?.user ?: rows.firstOrNull()?.user
+        // X31: a damaged mark goes only once a row says so (traced without names), timed on the proven clock; while the
+        // time cannot be proven it stays as it is and is looked at again next time.
+        val now = if (damaged.isEmpty() || who == null) null else PhoneFaces.provenNowMs(context)
+        if (now != null && who != null) {
+            // Only its words are shown, on every site (ANY_SITE); the rest of a damaged mark is unknown.
+            val told = rows + damaged.map {
+                MarkRow(UUID.randomUUID().toString(), who, "?", "?", TeamOffline.ANY_SITE, "?", java.time.LocalDate.ofEpochDay(0), now, MarkState.NOT_RECORDED, TeamOffline.DAMAGED)
             }
-            changes.value++
+            val done = PhoneFaces.unlessWiped(token) {
+                write(context, ROWS, TeamOffline.rowsText(told))
+                for (name in damaged) file(context, name).delete()
+                true
+            } == true
+            if (done) {
+                Log.e(TAG, "${damaged.size} waiting mark(s) could not be read; deleted")
+                rows = told
+                changes.value++
+            }
         }
         return marks to rows
     }
@@ -140,17 +164,22 @@ object TeamMarks {
      * X1, X10: keeps [mark] sealed, unless the same worker, site, shift and day is already waiting or checking. True
      * when kept now; false when not (locked, a wipe since [token], the phone could not write it, or already there).
      */
-    fun keep(context: Context, mark: TeamMark, token: Int): Boolean {
+    fun keep(context: Context, mark: TeamMark, token: Int, limitDays: Int): Boolean {
         val kept = PhoneFaces.unlessWiped(token) {
             val (marks, rows) = stored(context, token, mark.user)
             if (marks.any { it.key == mark.key } || TeamOffline.open(rows, mark.key) != null) return@unlessWiped false
             try {
                 write(context, mark.captureId, TeamOffline.text(mark))
-                true
             } catch (e: IOException) {
                 Log.e(TAG, "a mark could not be kept", e)
-                false
+                return@unlessWiped false
             }
+            // The outbox item: the order, the resend rules and the sign-out list are the outbox's. Not kept: the file goes too.
+            val item = Pending(
+                mark.requestId, TeamOffline.SYNC, mapOf(CAPTURE to mark.captureId), TeamOffline.what(mark.name), mark.key, mark.key, mark.user,
+                System.currentTimeMillis(), limitMs = limitDays * TeamOffline.DAY,
+            )
+            OutboxStore.of(context).keep(item).also { if (!it) file(context, mark.captureId).delete() }
         } == true
         if (kept) changes.value++
         return kept
@@ -218,5 +247,116 @@ object TeamMarks {
             return
         }
         settle(context, answers, token, nowMs)
+    }
+
+    private const val CAPTURE = "capture_id"
+
+    /**
+     * The outbox's sender of team marks (C12): the kept bytes of one mark, sent as its `face_sync` (`complete: false`),
+     * its answer read per capture (X12 to X21, TM-S2, TM-S3). Runs inside the outbox's run, off the main thread.
+     */
+    class Sender(private val context: Context) : OutboxStore.Sender {
+        override fun send(item: Pending, writer: Transport): Settled {
+            if (!Session.isOpen) return Settled.Keep(stop = true)
+            val token = PhoneFaces.wipeToken()
+            val id = item.args[CAPTURE]
+            // Its file went (a wipe, or already settled): the outbox item goes too, untold (the rows tell).
+            val mark = stored(context, token, item.user).first.firstOrNull { it.captureId == id } ?: return Settled.Replaced(null)
+            val reply = writer.call(TeamOffline.SYNC, TeamOffline.syncArgs(PhoneFaces.deviceId(context), mark.copy(requestId = item.id)), item.id)
+            if (reply !is Reply.Answer || reply.status == 401 || reply.status in 300..399) return Settled.Keep(stop = true)
+            if (reply.status !in 200..299) {
+                val code = reply.fields["code"]
+                return when (TeamOffline.whole(reply.status, code)) {
+                    WholeSync.WIPE -> Settled.Keep(stop = true).also { PhoneFaces.refusedFace(context, reply) }
+                    WholeSync.KEEP -> Settled.Keep(stop = false)
+                    WholeSync.STOP -> Settled.Keep(stop = true)
+                    WholeSync.NEW_ID -> again(mark, item, token).also { Log.e(TAG, "a team mark's request ID was refused: $code") }
+                    WholeSync.DROP -> {
+                        PhoneFaces.unlessWiped(token) {
+                            write(context, ROWS, TeamOffline.rowsText(storedRows(context) + TeamOffline.dropped(mark, code, reply.fields["message"])))
+                            file(context, mark.captureId).delete()
+                        }
+                        changes.value++
+                        Settled.Replaced(null)
+                    }
+                }
+            }
+            // Nothing is decided from an answer that cannot be read: kept, and `request_status` is asked next time.
+            val answer = TeamOffline.syncAnswer(reply.fields, ::jsonOf) ?: return Settled.Keep(stop = false).also { Log.e(TAG, "a team sync's answer could not be read") }
+            if (!PhoneFaces.answered(context, reply.fields)) return Settled.Keep(stop = true)
+            settle(context, answer.captures, token, PhoneFaces.provenNowMs(context) ?: System.currentTimeMillis())
+            // X19, X20: not named in the answer, or `limit_reached`: sent again with a new request ID, the same bytes.
+            val left = stored(context, token, item.user).first.firstOrNull { it.captureId == mark.captureId } ?: return Settled.Replaced(null)
+            return if (left.requestId != item.id) Settled.Replaced(item.copy(id = left.requestId, tried = false)) else again(left, item, token)
+        }
+
+        /** TM-S3: the server answered this sync before (often Checking): it is checking now; `face_capture_states` tells the rest. */
+        override fun answered(item: Pending): Settled {
+            val id = item.args[CAPTURE] ?: return Settled.Replaced(null)
+            settle(context, listOf(CaptureAnswer(id, null, null, "Checking", null, null, null, null)), PhoneFaces.wipeToken(), PhoneFaces.provenNowMs(context) ?: System.currentTimeMillis())
+            return Settled.Replaced(null)
+        }
+
+        /** X17: too old to send: its file goes, and its row says who records the day (nothing kept past the limits). */
+        override fun gone(item: Pending) {
+            val token = PhoneFaces.wipeToken()
+            val mark = stored(context, token, item.user).first.firstOrNull { it.captureId == item.args[CAPTURE] } ?: return
+            PhoneFaces.unlessWiped(token) {
+                write(context, ROWS, TeamOffline.rowsText(storedRows(context) + TeamOffline.row(mark).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.tooOldWords(mark.name))))
+                file(context, mark.captureId).delete()
+            }
+            changes.value++
+        }
+
+        /** The same mark under a new request ID (its kept file rewritten first), for the outbox to send later. */
+        private fun again(mark: TeamMark, item: Pending, token: Int): Settled {
+            val next = TeamOffline.again(mark, UUID.randomUUID().toString())
+            val done = PhoneFaces.unlessWiped(token) { write(context, mark.captureId, TeamOffline.text(next)); true } == true
+            return if (done) Settled.Replaced(item.copy(id = next.requestId, tried = false)) else Settled.Replaced(null)
+        }
+    }
+
+    /**
+     * G4 (X24): before a wipe the server ordered (the role ended), an empty probe first; the waiting marks go up only
+     * when it is not refused `phone_revoked`, so a removed phone uploads nothing.
+     */
+    fun lastSync(context: Context, writer: Transport, reader: Transport, tracer: com.example.erp.core.Tracer, sameSignIn: () -> Boolean, progress: () -> Unit) {
+        if (!sameSignIn() || !anyWaiting(context)) return
+        val id = UUID.randomUUID().toString()
+        val probe = writer.call(TeamOffline.SYNC, TeamOffline.emptySync(PhoneFaces.deviceId(context), id) + ("complete" to "false"), id)
+        progress()
+        if (!TeamOffline.uploadBeforeWipe((probe as? Reply.Answer)?.fields?.get("code")) || !sameSignIn()) return
+        OutboxStore.of(context).flush(writer, reader, tracer)
+    }
+
+    /**
+     * X1-X4: the faces held on this phone for the face check without signal, with the server's limits and the
+     * strangers of the face files (none loaded: nobody is recognised, Rules C6); null when no faces may be used now.
+     */
+    fun heldMatch(context: Context): com.example.erp.core.HeldMatch? {
+        val set = PhoneFaces.faces(context) ?: return null
+        val limits = PhoneFaces.held(context)?.answer?.limits ?: return null
+        val strangers = FaceKit.engine?.strangers?.aura?.toList().orEmpty()
+        return com.example.erp.core.HeldMatch(set.workers.mapValues { it.value.templates }, strangers, limits, set.modelId, set.standing)
+    }
+
+    /**
+     * X1, X9, X10, X17: one mark made without signal, frozen with the proven time and kept; the sentence to show.
+     * Off the main thread.
+     */
+    fun keepOffline(context: Context, user: String, m: com.example.erp.app.OfflineMark): Pair<Boolean, String> {
+        val name = m.worker.employeeName
+        val limits = PhoneFaces.held(context)?.answer?.limits
+        val set = PhoneFaces.faces(context)
+        val serverNow = PhoneFaces.serverNow(context)
+        val now = PhoneFaces.provenNowMs(context)
+        if (limits == null || set == null || serverNow == null || now == null) return false to (PhoneFaces.closedWords(context) ?: TeamOffline.NOT_KEPT)
+        if (!PhoneFaces.syncFresh(context)) return false to com.example.erp.core.FacePicks.stopWords(limits.daysWithoutSyncStop)
+        val mark = TeamOffline.freeze(
+            UUID.randomUUID().toString(), UUID.randomUUID().toString(), user, m.worker.employee, name, m.site, m.shift, m.photo, m.place,
+            java.time.LocalDateTime.now(), serverNow, now, m.mark, m.failedAt, set.modelId,
+        ) ?: return false to TeamOffline.NOT_KEPT
+        if (shown(context, user).any { it.open && it.key == mark.key }) return false to TeamOffline.alreadyWords(name)
+        return if (keep(context, mark, PhoneFaces.wipeToken(), TeamOffline.ageLimitDays(limits))) true to TeamOffline.keptWords(name, mark.handMark) else false to TeamOffline.NOT_KEPT
     }
 }

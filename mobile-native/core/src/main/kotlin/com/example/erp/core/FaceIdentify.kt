@@ -24,7 +24,7 @@ package com.example.erp.core
  * |     | worker`)                                                  |                                                           |
  * | I8  | any refusal (`limit_reached`, `mark_by_hand_not_open`, …) | its sentence; nothing counted, nothing opened             |
  * | I9  | no connection, or an answer that cannot be read           | nothing counted; take it again when there is signal       |
- * | I10 | the server path is not wired here (no `face_identify`)    | "Face marking is not connected to the server yet. Ask     |
+ * | I10 | the server path is not wired here (no `face_identify`)    | "Face marking is not set up on this phone yet. Ask         |
  * |     |                                                           | your admin." Nothing is marked present by face            |
  * | I11 | `session_attempts`                                        | the last 50 IDs, as the server takes at most 50           |
  */
@@ -56,7 +56,7 @@ object FaceIdentify {
     /** The server takes at most this many `session_attempts` (I11). */
     const val MOST_ATTEMPTS = 50
 
-    const val NOT_CONNECTED = "Face marking is not connected to the server yet. Ask your admin."
+    const val NOT_CONNECTED = "Face marking is not set up on this phone yet. Ask your admin."
 
     /** `face_identify`'s arguments: plain form fields; the list as JSON. */
     fun args(site: String, photo: String, attemptId: String, employee: String? = null, sessionAttempts: List<String> = emptyList()): Map<String, String?> = mapOf(

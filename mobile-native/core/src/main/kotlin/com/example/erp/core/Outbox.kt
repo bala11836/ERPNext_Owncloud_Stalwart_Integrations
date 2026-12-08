@@ -106,6 +106,12 @@ sealed interface Settled {
 
     /** Kept; its document waits ([stop]: nothing more can be sent this run). */
     data class Keep(val stop: Boolean) : Settled
+
+    /**
+     * The item goes untold (its own screen tells the outcome: the team's rows), or is kept again as [next] with a new
+     * request ID (`limit_reached` inside the answer, or a spent ID: TM-S2).
+     */
+    data class Replaced(val next: Pending?) : Settled
 }
 
 object Outbox {
@@ -144,7 +150,7 @@ object Outbox {
         Route("C9", CrashReport.METHOD, null, SendClass.QUEUE, false, "kept by Crashes for the next start with a connection, its own report ID"),
         Route("C10", Attendance.SAVE_CAPTURE, null, SendClass.QUEUE, false, "the team piece (`face_sync`, `Checking`), not this one: until then nobody is marked without a connection"),
         Route("C11", Attendance.SUBMIT, null, SendClass.QUEUE, false, "the team piece, with C10"),
-        Route("C12", FACE + "face_sync", null, SendClass.QUEUE, false, "the team piece: offline captures, gated by `PhoneFaces.markable`"),
+        Route("C12", FACE + "face_sync", null, SendClass.QUEUE, true, "team marks without signal (b38): one item per capture, the photo in its own sealed file (TeamMarks), its answer read per capture"),
         Route("C13", Approvals.REVIEW, null, SendClass.NEVER, false, "a decision (approve, reject)"),
         Route("C14", Approvals.VERIFY, null, SendClass.NEVER, false, "a decision (verify)"),
         Route("C15", HR + "review_many", null, SendClass.NEVER, false, "decisions"),
@@ -245,6 +251,7 @@ object Outbox {
         item.online && item.method == Attendance.CHECK_IN -> "${item.what}: no answer came in time, so it was not sent again. Check in again."
         item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
         item.method == Attendance.CHECK_IN || item.method == Attendance.CHECK_OUT -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your approver to record the day."
+        item.method == TeamOffline.SYNC -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your project manager to record the day."
         else -> "${item.what}: saved on this phone too long ago, so it was not sent. Do it again."
     }
 

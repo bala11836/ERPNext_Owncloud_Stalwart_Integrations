@@ -216,13 +216,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   deletes no faces and no unsent work: only the server's word does. EC key agreement only with
   KeyMint or a key in the chip, else RSA, and RSA after `phone_key_unsupported`. More, This phone shows it all
   ("Downloading the face files: 12 of 30 MB").
-  Team marking without signal (`core` `TeamOffline`, path table X1-X31; `app` `face/TeamMarks.kt`), phase 1 built,
-  not wired yet (My team gets it with the sender, through the outbox): the phone's own match with the server's
-  `match_line` and `match_margin`; each mark kept sealed with the exact bytes for an identical resend; the answers of
-  `face_sync` and `face_capture_states` ("Checking: the server checks the face again.", then recorded, with the
-  project manager, or not recorded with a reason). Every contact with nothing waiting sends one empty `face_sync`
-  (`complete: true`) whose answer starts the sync limit anew, kept as a true time, so the 2-day stop survives a
-  restart and a phone clock set wrong; with signal the server decides and nothing is stopped by the phone.
+  Team marking without signal (`core` `TeamOffline`, path table X1-X31; `app` `face/TeamMarks.kt`): without signal,
+  My team (from the kept copy) marks a worker the phone recognises with the server's `match_line` and `match_margin`
+  ("Save on this phone"); each mark is kept sealed with the exact bytes for an identical resend and waits in the one
+  outbox (C12, one item per capture; the outbox asks `request_status` before a resend, keeps the order across
+  restarts and lists it at sign-out). Its answer is read per capture ("Checking: the face is being checked again.",
+  then recorded, with the project manager, or not recorded with a reason, by `face_capture_states`); `limit_reached`
+  goes again later with a new request ID. Every contact with nothing waiting sends one empty `face_sync`
+  (`complete: true`) whose answer starts the 2-day stop anew, kept as a true time, so it survives a restart and a
+  phone clock set wrong; with signal the server decides. Before the server ends the role's face work, an empty probe
+  first: a removed phone uploads nothing (G4).
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left
@@ -849,7 +852,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1072, one of them skipped) and a
+runs the rules module's unit tests (843), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1073, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

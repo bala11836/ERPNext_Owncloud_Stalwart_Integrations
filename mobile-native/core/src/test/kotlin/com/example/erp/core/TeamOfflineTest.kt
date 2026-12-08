@@ -78,6 +78,8 @@ class TeamOfflineTest {
         assertFalse("within the margin of the next worker", close.match(face(1 to 1.0), live = true).recognised)
         assertFalse("under the match line", held.match(face(1 to 0.4, 3 to 0.92), live = true).recognised)
         assertFalse("a stranger on top", held.match(face(1 to 0.6, 9 to 0.8), live = true).recognised)
+        val alone = HeldMatch(mapOf("EMP-1" to listOf(face(1 to 1.0)), "EMP-2" to listOf(face(2 to 1.0))), listOf(stranger), limits, "model-1")
+        assertFalse("a stranger below the top but within the margin, the next worker far away", alone.match(face(1 to 0.72, 9 to 0.69), live = true).recognised)
         assertFalse("no strangers: the margin cannot be measured", HeldMatch(mapOf("EMP-1" to listOf(face(1 to 1.0))), emptyList(), limits, "m").match(face(1 to 1.0), true).recognised)
         // The server's line decides, never a number of the app's own: a lower line takes the same face.
         val low = HeldMatch(mapOf("EMP-1" to listOf(face(1 to 1.0))), listOf(stranger), limits.copy(matchLine = 0.35), "m")
@@ -102,6 +104,13 @@ class TeamOfflineTest {
         assertEquals("[]", m.attempts)
         assertEquals("the server's day", LocalDate.of(2026, 12, 6), m.day)
         assertNull("a score that is no number", frozen(FaceMark(FaceMark.MATCHED, score = Double.NaN)))
+        // The five points the photo was lined up on and the live reading go with it (API.md `points`, `phone.live`).
+        val five = listOf(10.0 to 20.0, 30.0 to 20.0, 20.0 to 30.0, 12.0 to 40.0, 28.0 to 40.0)
+        val withPoints = frozen(FaceMark(FaceMark.MATCHED, score = 0.9, live = 0.93, points = five))!!
+        assertTrue(withPoints.captures, withPoints.captures.contains("\"points\":[[10.0,20.0],[30.0,20.0],[20.0,30.0],[12.0,40.0],[28.0,40.0]]"))
+        assertTrue(withPoints.captures, withPoints.captures.contains("\"phone\":{\"recognised\":\"EMP-1\",\"score\":0.9,\"live\":0.93,\"model_id\":\"model-1\"}"))
+        assertFalse("not five points: none sent", frozen(FaceMark(FaceMark.MATCHED, score = 0.9, points = five.take(4)))!!.captures.contains("points"))
+        assertNull("a live reading out of range", frozen(FaceMark(FaceMark.MATCHED, score = 0.9, live = 1.5)))
         assertNull("TM-S7: a photo above 4,000,000 characters", TeamOffline.freeze(id1, req1, "u", "EMP-1", "W", "S", "D", "a".repeat(TeamOffline.MOST_PHOTO + 1), fix, phoneNow, serverNow, 1L, FaceMark(FaceMark.MATCHED, score = 0.9), emptyMap(), "m"))
     }
 
@@ -147,7 +156,7 @@ class TeamOfflineTest {
         assertTrue(a.waiting.isEmpty())
         assertEquals("Not recorded for Worker One: this phone had not synced for too long when it was taken.", a.rows.single().words)
         assertEquals("an unknown code: the server's own sentence", "Not recorded for Worker One: Ask HR.", TeamOffline.refusedWords("new_code", "Worker One", "Ask HR."))
-        assertEquals("Not recorded for Worker One: the server did not take it.", TeamOffline.refusedWords("new_code", "Worker One", null))
+        assertEquals("Not recorded for Worker One: it was not accepted.", TeamOffline.refusedWords("new_code", "Worker One", null))
         assertEquals(WholeSync.DROP, TeamOffline.whole(403, "not_your_worker"))
     }
 
@@ -157,6 +166,11 @@ class TeamOfflineTest {
         assertFalse(TeamOffline.tooOld(0L, 3 * TeamOffline.DAY - 1, limits))
         assertTrue(TeamOffline.tooOld(0L, 3 * TeamOffline.DAY, limits))
         assertTrue(TeamOffline.tooOld(0L, 2 * TeamOffline.DAY, limits.copy(daysWithoutSyncStop = 1)))
+        // In the outbox (C12): its limit is this setting, and it says who records the day instead.
+        val item = Pending(req1, TeamOffline.SYNC, mapOf("capture_id" to id1), TeamOffline.what("Worker One"), "d", "d", "u", 0L, limitMs = 3 * TeamOffline.DAY)
+        assertTrue(Outbox.keeps(TeamOffline.SYNC))
+        assertTrue(Outbox.tooOld(item, 3 * TeamOffline.DAY, Requests.KEEP_DAYS))
+        assertEquals("Mark Worker One present, without signal: saved on this phone too long ago, so it was not sent. Ask your project manager to record the day.", Outbox.tooOldWords(item))
     }
 
     @Test
@@ -170,6 +184,8 @@ class TeamOfflineTest {
         assertEquals("false", TeamOffline.syncArgs("dev-1", m)["complete"])
         assertEquals("a repeated answer is read as its state", Settle.Checking, TeamOffline.settle(answer(result = "repeated", state = "Checking"), "Worker One"))
         assertNull("a repeated flag that is no yes or no", TeamOffline.capture(mapOf("capture_id" to id1, "repeated" to "yes")))
+        val again = TeamOffline.capture(mapOf("capture_id" to id1, "name" to "FC-1", "result" to "created", "state" to "Checking", "repeated" to true))!!
+        assertEquals("the first answer, repeated: read as its state", Settle.Checking, TeamOffline.settle(again, "Worker One"))
     }
 
     @Test
@@ -178,8 +194,10 @@ class TeamOfflineTest {
         val a = TeamOffline.apply(listOf(frozen()!!, other), listOf(row("capture-0000000000000003", MarkState.CHECKING)), listOf(answer(state = "Checking")), 2_000L) { "" }
         assertEquals(listOf(other), a.waiting)
         assertEquals(listOf(MarkState.CHECKING, MarkState.CHECKING), a.rows.map { it.state })
-        assertEquals("a row older than the server keeps requests goes", 0,
-            TeamOffline.apply(emptyList(), listOf(row(id1, MarkState.RECORDED, 0L)), emptyList(), Requests.KEEP_DAYS * TeamOffline.DAY) { "" }.rows.size)
+        assertEquals("a told row goes after a week (it carries a name)", 0,
+            TeamOffline.apply(emptyList(), listOf(row(id1, MarkState.RECORDED, 0L)), emptyList(), TeamOffline.TOLD_DAYS * TeamOffline.DAY) { "" }.rows.size)
+        assertEquals("one still checking stays", 1,
+            TeamOffline.apply(emptyList(), listOf(row(id1, MarkState.CHECKING, 0L)), emptyList(), TeamOffline.TOLD_DAYS * TeamOffline.DAY) { "" }.rows.size)
     }
 
     @Test
@@ -198,13 +216,16 @@ class TeamOfflineTest {
         assertEquals(WholeSync.STOP, TeamOffline.whole(401, null))
         assertEquals(WholeSync.NEW_ID, TeamOffline.whole(409, "request_id_used"))
         assertEquals(WholeSync.WIPE, TeamOffline.whole(403, "phone_revoked"))
+        assertEquals("a gateway's 403 without a code keeps the mark", WholeSync.KEEP, TeamOffline.whole(403, null))
+        assertEquals(WholeSync.KEEP, TeamOffline.whole(413, null))
+        assertEquals("a code this app does not know keeps it", WholeSync.KEEP, TeamOffline.whole(400, "new_code"))
+        assertEquals(WholeSync.DROP, TeamOffline.whole(400, "capture_invalid"))
     }
 
     @Test
-    fun x22_signOut_saysHowManyMarksAreNotSent() {
-        assertNull(TeamOffline.signOutWords(listOf(row(id1, MarkState.CHECKING))))
-        assertEquals("1 team mark not sent yet; signing out erases it.", TeamOffline.signOutWords(listOf(row(id1, MarkState.WAITING))))
-        assertEquals("2 team marks not sent yet; signing out erases them.", TeamOffline.signOutWords(listOf(row(id1, MarkState.WAITING), row("x", MarkState.WAITING))))
+    fun myTeam_countsWhatIsSavedOnThisPhone() {
+        // X22 itself: the outbox lists each waiting mark at sign-out by its line (PhoneFacesTest x22).
+        assertEquals("Mark Worker One present, without signal", TeamOffline.what("Worker One"))
         assertEquals("Saved on this phone: 1 waiting to send, 1 checking.", TeamOffline.countWords(listOf(row(id1, MarkState.WAITING), row("x", MarkState.CHECKING), row("y", MarkState.RECORDED))))
     }
 

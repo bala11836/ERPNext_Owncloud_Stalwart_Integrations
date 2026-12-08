@@ -213,7 +213,9 @@ fun TeamScreen(
             ?: Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped, facts.marks)
     }
     // Why this worker cannot be marked present here (P155), or null: the face part first, then the server path.
-    val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(siteFaces?.face?.invoke(target.employee)) ?: FaceIdentify.NOT_CONNECTED.takeIf { notConnected } }
+    // Without signal the cause is the signal (or the faces' lock), never "not set up" (opus review, 8 Dec).
+    val notConnectedWords = if (facts.online) FaceIdentify.NOT_CONNECTED else offline?.closed ?: NO_CONNECTION_NOW
+    val presentBlocked = { target: TeamWorker -> Attendance.presentBlocked(siteFaces?.face?.invoke(target.employee)) ?: notConnectedWords.takeIf { notConnected } }
 
     fun readPlace() {
         place = null
@@ -407,7 +409,7 @@ fun TeamScreen(
             notConnected = facts.online && notConnected && siteFaces != null,
             facePeople = siteFaces?.people.orEmpty(),
             offlineOpen = offlineOpen,
-            saved = saved.filter { it.site == site?.name },
+            saved = saved.filter { it.site == site?.name || it.site == TeamOffline.ANY_SITE },
             onDismiss = { siteFaces?.offline?.dismiss?.invoke(it) },
         )
     }

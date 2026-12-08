@@ -55,6 +55,23 @@ class OutboxStore private constructor(private val app: Context) {
         ClockMark(System.currentTimeMillis(), SystemClock.elapsedRealtime(), Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1))
     }
 
+    /**
+     * A save whose answer is not one outcome for the item but one per capture (the team's `face_sync`, b38): it sends
+     * itself and says what its answer means. [answered]: `request_status` says the first answer was given (TM-S3).
+     */
+    interface Sender {
+        fun send(item: Pending, writer: Transport): Settled
+
+        fun answered(item: Pending): Settled
+
+        /** I8: past its limit, the item is dropped untold; its own store says so and lets go of what it kept. */
+        fun gone(item: Pending)
+    }
+
+    /** By method: the saves that send themselves ([Sender]); every other save goes through `Saver`. */
+    @Volatile
+    var senders: Map<String, Sender> = emptyMap()
+
     /** Goes up with every change, so the screens that read [waiting] and [told] are drawn again. */
     var changes by mutableIntStateOf(0)
         private set
@@ -166,6 +183,16 @@ class OutboxStore private constructor(private val app: Context) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) }
     }
 
+    /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
+    private fun replace(item: Pending, next: Pending?) {
+        change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id } + listOfNotNull(next)) }
+    }
+
+    /** The items of [method] go untold (their own store was wiped: the face part, PhoneFaces.onWipe). */
+    fun drop(method: String) {
+        change { now -> if (now.items.none { it.method == method }) null else now.copy(items = now.items.filterNot { it.method == method }) }
+    }
+
     /** I4: noted before the item leaves, so a stop in the middle asks `request_status` first. False: not noted. */
     private fun markTried(item: Pending): Boolean {
         if (item.tried) return true
@@ -215,20 +242,37 @@ class OutboxStore private constructor(private val app: Context) {
                 }
                 keepDays = status.keepDays
                 when (status.next) {
-                    NextStep.TAKE_THE_FIRST_ANSWER -> { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
+                    NextStep.TAKE_THE_FIRST_ANSWER -> {
+                        val own = senders[item.method]
+                        if (own == null) settle(item, Told(item.id, Outbox.doneWords(item), ok = true))
+                        else when (val settled = own.answered(item)) {
+                            is Settled.Done -> settle(item, settled.told)
+                            is Settled.Replaced -> replace(item, settled.next)
+                            is Settled.Keep -> held += item.doc
+                        }
+                        continue
+                    }
                     NextStep.ASK_AGAIN_LATER -> { held += item.doc; again = true; continue }
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit
                 }
             }
             // I8: never sent past its limit (the server would do it again, or refuse it); the person is told what to do.
             val old = Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock()))
-            if (old) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
+            if (old) {
+                val own = senders[item.method]
+                if (own == null) settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)) else { own.gone(item); replace(item, null) }
+                continue
+            }
             if (!markTried(item)) return again
-            // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
-            val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
-            val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
-            when (val settled = Outbox.settle(item, result, codes.take(item.id))) {
+            val settled = senders[item.method]?.send(item, writer) ?: run {
+                // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
+                val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
+                val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
+                Outbox.settle(item, result, codes.take(item.id))
+            }
+            when (settled) {
                 is Settled.Done -> settle(item, settled.told)
+                is Settled.Replaced -> replace(item, settled.next)
                 is Settled.Keep -> {
                     if (settled.stop) return again
                     held += item.doc

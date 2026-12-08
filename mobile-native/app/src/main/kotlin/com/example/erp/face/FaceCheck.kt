@@ -138,7 +138,10 @@ internal class TeamCheck(private val run: CaptureRun, private val who: String?, 
         if (held != null) {
             val m = if (face != null) held.match(face, live) else com.example.erp.core.PhoneMatch(null, null, false)
             val answer = m.employee?.takeIf { m.recognised }?.let { Identified.Match(it) } ?: Identified.NoMatch
-            if (answer == Identified.NoMatch) run.failedAt[attempt] = java.time.LocalDateTime.now()
+            if (answer == Identified.NoMatch) {
+                run.failedAt[attempt] = java.time.LocalDateTime.now()
+                TeamMarks.failedCheck()
+            }
             val step = TeamCapture.capture(before, attempt, who, answer, after, bands)
             run.session = step.session
             val target = who ?: (answer as? Identified.Match)?.employee
@@ -297,7 +300,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
         val sent = team != null && photo != null && team.capture(photo, s.template, check.live, SettingsInUse.now.failedChecksMarkByHand, { n -> bands(who!!.employee, null, n) }) { step, target ->
             check.asking = false
             check.picked = target.takeIf { step.decision.outcome != FaceOutcome.FAILED_CHECK }
-            check.mark = step.mark
+            check.mark = step.mark?.copy(live = s.liveReading, points = s.points) // sent only without signal (face_sync)
             kept(step.decision, target)
             show(step.decision, target)
         }
@@ -315,7 +318,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
         check.asking = true
         val sent = team.pick(photo, s.template, pick) { step ->
             check.asking = false
-            check.mark = step.mark
+            check.mark = step.mark?.copy(live = s.liveReading, points = s.points) // sent only without signal (face_sync)
             kept(step.decision, pick)
             show(step.decision, pick)
         }
@@ -339,11 +342,11 @@ private fun FaceCard(check: Check, people: List<FaceWho>, face: Boolean, run: Ca
     when {
         !check.live -> Text("No good live face was seen. Take it again.", fontSize = 17.sp, color = Color.Black)
         !face -> Text("The photo goes with the save.", fontSize = 17.sp, color = Color.Black)
-        check.asking || d == null -> Text("Checking with the server.", fontSize = 17.sp, color = Color.Black)
+        check.asking || d == null -> Text("Checking the face.", fontSize = 17.sp, color = Color.Black)
         namesOpen(check, run) -> {
             // After the failed checks of this session (P155 (b)): the supervisor picks the name, the server checks the
             // photo against that worker, and an accepted pick is a hand mark that waits for the project manager.
-            Text("Pick the worker's name. The server checks the photo against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
+            Text("Pick the worker's name. The photo is checked against that worker. A pick is a mark by hand and waits for the project manager.", fontSize = 17.sp, color = Color.Black)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (p in people) OutlinedButton(onClick = { check.picked = p.employee }, modifier = Modifier.height(56.dp)) { Text(p.name ?: p.employee, fontSize = 16.sp) }
             }

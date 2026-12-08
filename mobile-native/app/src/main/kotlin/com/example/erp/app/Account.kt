@@ -83,6 +83,17 @@ class Account(
     private val outbox = OutboxStore.of(app).also { store ->
         store.user = { user }
         http?.pendingCheckIn = store::pendingCheckIn
+        // The team's marks without signal (b38, C12): sent per capture; gone with the faces; the last ones before a role ends (G4).
+        store.senders = store.senders + (com.example.erp.core.TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app))
+        teamAccount = this
+        if (teamWired.compareAndSet(false, true)) {
+            com.example.erp.face.PhoneFaces.onWipe += { store.drop(com.example.erp.core.TeamOffline.SYNC) }
+            com.example.erp.face.PhoneFaces.beforeRoleWipe += com.example.erp.face.PhoneFaces.LastSync { context, _, sameSignIn, progress ->
+                val account = teamAccount ?: return@LastSync
+                val made = account.signInNumber
+                com.example.erp.face.TeamMarks.lastSync(context, account.transportFor(made), account.readerFor(made), account.tracer, sameSignIn, progress)
+            }
+        }
     }
 
     private class Attempt(val state: String, val verifier: String, val startedAt: Long)
@@ -865,6 +876,12 @@ class Account(
     }
 
     companion object {
+        /** The team marks' face hooks are registered once (b38); they use the newest account. */
+        private val teamWired = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        @Volatile
+        private var teamAccount: Account? = null
+
         const val FILE = "account"
 
         /** `bootstrap`'s refusal when the account may not use the app (P134). */

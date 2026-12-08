@@ -585,6 +585,10 @@ data class FaceMark(
     val chosenBy: String, val attemptId: String? = null, val sessionAttempts: List<String> = emptyList(),
     /** Without signal only (`face_sync` `phone`): the phone's own score of the photo against the chosen worker. */
     val score: Double? = null,
+    /** Without signal only: the phone's live-face reading of the photo, 0 to 1 (`phone.live`). */
+    val live: Double? = null,
+    /** Without signal only: the five points the photo was lined up on, in its pixels (`points`). */
+    val points: List<Pair<Double, Double>>? = null,
 ) {
     val handMark: Boolean get() = chosenBy != MATCHED
 
@@ -977,7 +981,7 @@ object Attendance {
         "limit_reached" -> AttendanceRefusal("The face checks of this hour are used up. Wait, then take the face again. A limit never opens marking by hand.", After.BACK)
         "mark_by_hand_not_open" -> AttendanceRefusal("Marking by hand is not open yet: the server did not count enough failed face checks in this capture session. Take the face check again.", After.BACK)
         "match_not_confirmed" -> AttendanceRefusal("The server has not recognised this worker in this capture. Take the face check again.", After.BACK)
-        "phone_sync_too_old" -> AttendanceRefusal("This phone had not synced for too long when the photo was taken. Go where there is signal, let the phone sync, then mark again.", After.REFRESH)
+        "phone_sync_too_old" -> AttendanceRefusal("This phone had not been online for too long when the photo was taken. Go where there is signal, open the app, then mark again.", After.REFRESH)
         "face_needed" -> AttendanceRefusal("At this site a present worker is marked by face. Take the face check.", After.BACK)
         // T32 (#218 c27242c1): no face engine on the server. Nothing is counted or marked here; tell the admin.
         "engine_off" -> AttendanceRefusal(ENGINE_OFF, After.BACK)

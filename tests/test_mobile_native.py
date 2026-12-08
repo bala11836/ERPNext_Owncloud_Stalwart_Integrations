@@ -1493,6 +1493,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(queued, [
             ('Attendance.CHECK_IN', 'null'), ('Attendance.CHECK_OUT', 'null'), ('Tasks.ADD', 'null'),
             ('Tasks.ACT', '"start"'), ('Tasks.ACT', '"wait"'), ('Tasks.ACT', '"done"'),
+            # C12 (b38): a team mark taken without signal, sent later by its capture ID only.
+            ('FACE + "face_sync"', 'null'),
         ])
         # A late save carries when it was made, and only from the outbox (never on a send made now).
         tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
@@ -1569,6 +1571,19 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('MATCH_AURA', offline)
         self.assertIn('top.second >= limits.matchLine', offline)
         self.assertIn('>= limits.matchMargin', offline)
+        # Phase 2: one queue for the app: each mark is an outbox item (C12) holding only its capture's ID; the bytes
+        # stay sealed in the face folder. The sender and the face hooks are registered once by the Account.
+        self.assertIn('OutboxStore.of(context).keep(item)', marks)
+        self.assertIn('mapOf(CAPTURE to mark.captureId)', marks)
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        self.assertIn('TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app)', account)
+        self.assertIn('if (teamWired.compareAndSet(false, true))', account)
+        # Simple words (MD, 8 Dec): the team-mark sentences never say "server" or "sync".
+        code = [line for line in offline.split('object TeamOffline')[1].splitlines() if not line.strip().startswith(('*', '/'))]
+        said = [t for line in code for t in re.findall(r'"([^"]*)"', line)]
+        for text in said:
+            if ' ' in text:
+                self.assertNotIn('server', text.lower(), text)
 
 
 if __name__ == '__main__':

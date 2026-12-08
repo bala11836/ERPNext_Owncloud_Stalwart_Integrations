@@ -1254,7 +1254,7 @@ class AttendanceScreensTest {
         val script = Script()
         val actions = AttendanceActions(script.actions.sign, script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null, now = script.actions.now)
         compose.setContent { ErpTheme(Palettes.LIGHT) { TeamScreen(team(one, site = faceSite), actions, script.entryPages, onLeave = {}, faces = faces()) } }
-        shown("Face marking is not connected to the server yet. Ask your admin.")
+        shown("Face marking is not set up on this phone yet. Ask your admin.")
         absent("Mark by face")
         // Absent stays; Present is not offered.
         tap("Worker One")
@@ -1369,7 +1369,7 @@ class AttendanceScreensTest {
     @Test
     fun x8_pastTheSyncLimit_nobodyIsMarkedByFaceOrByHand() {
         showTeam(Script(), team(one, site = faceSite, online = false), faces = offlineFaces(fresh = false))
-        shown("so nobody can be marked, by face or by hand. Go where there is signal and let the phone sync.")
+        shown("so nobody can be marked, by face or by hand. Go where there is signal and open the app.")
         cannotBeTapped("Worker One")
         absent("Mark by face")
     }
@@ -1380,7 +1380,7 @@ class AttendanceScreensTest {
         showTeam(Script(), team(one, site = faceSite), faces = offlineFaces(fresh = false))
         canBeTapped("Worker One")
         canBeTapped("Mark by face")
-        absent("let the phone sync")
+        absent("Go where there is signal and open the app")
     }
 
     @Test
@@ -1424,14 +1424,19 @@ class AttendanceScreensTest {
 
     @Test
     fun x10_aWorkerSavedOnThisPhone_isNotOfferedAgain_andTheRowsShowWithIconAndWords() {
-        val rows = listOf(savedRow(com.example.erp.core.MarkState.WAITING, com.example.erp.core.TeamOffline.WAITING), savedRow(com.example.erp.core.MarkState.RECORDED, "Recorded for Worker Three.", "EMP-3"))
+        val rows = listOf(
+            savedRow(com.example.erp.core.MarkState.WAITING, com.example.erp.core.TeamOffline.WAITING), savedRow(com.example.erp.core.MarkState.RECORDED, "Recorded for Worker Three.", "EMP-3"),
+            // A mark that could not be read: no site known, shown on every site.
+            savedRow(com.example.erp.core.MarkState.NOT_RECORDED, com.example.erp.core.TeamOffline.DAMAGED, "?").copy(captureId = "capture-damaged-000000001", site = com.example.erp.core.TeamOffline.ANY_SITE),
+        )
         showTeam(Script(), team(one, worker("EMP-2", "Worker Two"), site = faceSite, online = false), faces = offlineFaces(rows = rows))
         cannotBeTapped("Worker One")
         canBeTapped("Worker Two")
         shown("Saved on this phone: 1 waiting to send, 0 checking.")
         shown("Worker One: Waiting to send")
         shown("Recorded for Worker Three.")
-        tap("OK")
+        shown(com.example.erp.core.TeamOffline.DAMAGED)
+        reach(compose.onAllNodes(hasText("OK") and hasClickAction())[0]).performClick()
         assertEquals(listOf(rows[1].captureId), dismissed)
     }
 

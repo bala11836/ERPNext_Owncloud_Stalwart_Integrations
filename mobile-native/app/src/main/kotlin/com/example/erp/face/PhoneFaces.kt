@@ -143,6 +143,9 @@ object PhoneFaces {
      */
     private const val SYNCED = "synced_true"
 
+    /** The person marks a team (a site's supervisor or engineer, not a project manager): only they close syncs. */
+    private const val MARKS_TEAM = "marks_team"
+
     /**
      * S-c: a last-sync hook goes on while it reports progress at least every [hookQuietMs] (60 s), at most [hookCapMs]
      * (10 minutes) in all, so a slow site network does not lose a supervisor's waiting captures; then the wipe goes on.
@@ -519,7 +522,7 @@ object PhoneFaces {
                 Log.e(TAG, "a wipe hook failed; the wipe goes on", e)
             }
         }
-        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED)
+        val done = prefs(app).edit().remove(RSA_ONLY).remove(SEEN).remove(SEEN_BOOT).remove(SEEN_UP).remove(WIPE_DAYS).remove(SYNCED).remove(MARKS_TEAM)
             .remove(ANSWERED_UP).remove(ANSWERED_BOOT).remove(ANCHOR).remove(ANSWERED).remove(WIPE_PENDING).commit()
         if (!done) Log.e(TAG, "the wipe's last step could not be written; it is done again at the next start")
     }
@@ -696,6 +699,45 @@ object PhoneFaces {
         }
     }
 
+    /** My team says, with signal, whether this person marks a team (X30, opus review 8 Dec); read by the closing sync. */
+    fun marksTeam(context: Context, marks: Boolean) {
+        val p = prefs(context)
+        if (p.getBoolean(MARKS_TEAM, false) != marks) p.edit(commit = true) { putBoolean(MARKS_TEAM, marks) }
+    }
+
+    /** A team sync refused as a whole with a wipe code (P8): as any refusal of a phone call. */
+    internal fun refusedFace(app: Context, reply: Reply.Answer) = refused(app, reply)
+
+    /**
+     * The phone's part of a team sync's answer (every answer to a phone carries it): kept, or a wipe (G4 first). True
+     * when the phone may go on; false when it is not registered (any more) or the answer said wipe.
+     */
+    internal fun answered(app: Context, fields: Map<String, String?>): Boolean {
+        val phone = held(app)?.phone ?: return false
+        return try {
+            taken(app, phone, fields)
+        } catch (e: IOException) {
+            // A wipe since the last contact, a locked app or full storage: the next contact keeps the phone's state.
+            Log.e(TAG, "a team sync's phone state could not be kept", e)
+            true
+        } catch (e: org.json.JSONException) {
+            Log.e(TAG, "a team sync's phone state could not be kept", e)
+            true
+        }
+    }
+
+    /**
+     * X6, X7: why the faces on this phone cannot be used without signal now, in the card's own words; null when they
+     * can ([markable]). Off the main thread.
+     */
+    fun closedWords(context: Context): String? {
+        if (markable(context)) return null
+        val age = synchronized(this) { age(context) } ?: return NOT_HERE
+        return if (FacePhone.contactTooOld(age.since, prefs(context).getInt(WIPE_DAYS, 1))) OLD else age.locked ?: NOT_HERE
+    }
+
+    private const val NOT_HERE = "The faces of your sites are not on this phone yet. Connect to the internet to get them."
+
     /** A refusal of a phone call: P8 wipes for `phone_revoked` and `face_part_not_granted`. */
     private fun refused(app: Context, reply: Reply.Answer) {
         val code = reply.fields["code"]
@@ -833,6 +875,9 @@ object PhoneFaces {
         if (!Session.isOpen || !line.sameSignIn()) return
         TeamMarks.check(app, line, wipeToken(), provenNowMs(app) ?: return)
         if (TeamMarks.anyWaiting(app) || !line.sameSignIn()) return
+        // Not for people who mark nobody (HR, admin: no face_sync calls used up), and not while a marking session
+        // without signal is open: its failed checks must lie after the last complete sync (opus review, 8 Dec).
+        if (!prefs(app).getBoolean(MARKS_TEAM, false) || TeamMarks.markingNow()) return
         val id = UUID.randomUUID().toString()
         val reply = line.transport.call(com.example.erp.core.TeamOffline.SYNC, com.example.erp.core.TeamOffline.emptySync(deviceId(app), id), id)
         if (reply !is Reply.Answer) return

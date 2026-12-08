@@ -1532,6 +1532,42 @@ class PhoneFacesTest {
         a.join(10_000)
         b.join(10_000)
         assertFalse("no deadlock", a.isAlive || b.isAlive)
+        // No worker's name outlives its mark: every team item left has its sealed file.
+        assertTrue(outbox.waiting.all { File(marksDir, "${it.args["capture_id"]}.sealed").exists() })
+        outbox.forget()
+        assertTrue(outbox.waiting.isEmpty())
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertTrue(marksDir.list().orEmpty().none { it.endsWith(".sealed") })
+    }
+
+    @Test
+    fun theSendersAnswers_phoneNotRegisteredKeeps_facePartNotGrantedTellsOnce() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val item = outbox.waiting.single()
+        val sender = TeamMarks.Sender(app)
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_not_registered"), no(403, "face_part_not_granted"))
+        assertEquals(com.example.erp.core.Settled.Keep(stop = false), sender.send(item, s.line.transport))
+        assertTrue(TeamMarks.anyWaiting(app))
+        val removed = sender.send(item, s.line.transport) as com.example.erp.core.Settled.Done
+        assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E1"), removed.told.sentence)
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertEquals("told once: its file went, so the item goes untold", com.example.erp.core.Settled.Replaced(null), sender.send(item, s.line.transport))
+    }
+
+    @Test
+    fun s2_aRefusalForGoodAfterAWipe_waitsAndTellsNothing() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val item = outbox.waiting.single()
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        s.onCall = { if (it == com.example.erp.core.TeamOffline.SYNC) PhoneFaces.countWipe() }
+        assertEquals(com.example.erp.core.Settled.Keep(stop = false), TeamMarks.Sender(app).send(item, s.line.transport))
+        assertTrue(outbox.told.isEmpty())
     }
 
     @Test

@@ -179,18 +179,19 @@ class OutboxStore private constructor(private val app: Context) {
     }
 
     /**
-     * Signed out by the server's word that the account may not use the app (`no_access`): the outbox goes, then each
-     * sender's own store, outside this store's lock (a sender's store takes its own lock). How many went.
+     * Signed out by the server's word that the account may not use the app (`no_access`): each sender's own store goes
+     * first, outside this store's lock (a sender's store takes its own lock), then the outbox. So an item a sender keeps
+     * meanwhile is either here before the outbox goes, or its sender sees its own store gone and takes it back. How
+     * many went.
      */
     fun forget(): Int {
-        val count = synchronized(this) {
+        for (own in senders.values) own.forget()
+        return synchronized(this) {
             val n = opened()?.items?.size ?: 0
             safe.remove(NAME)
             forgetMemory()
             n
         }
-        for (own in senders.values) own.forget()
-        return count
     }
 
     /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
@@ -390,10 +391,26 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Con
         if (waiting.isNotEmpty()) Notice(StatusKind.WAIT, Outbox.line(waiting.size), Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         // Team marks (b38): offline they wait for signal; online an answer held them and they go again later.
         if (waiting.any { it.method == com.example.erp.core.TeamOffline.SYNC }) {
-            val words = if (online(context)) com.example.erp.core.TeamOffline.MARKS_AGAIN else com.example.erp.core.TeamOffline.MARKS_WAITING
+            val words = if (rememberOnline(context, online).value) com.example.erp.core.TeamOffline.MARKS_AGAIN else com.example.erp.core.TeamOffline.MARKS_WAITING
             Notice(StatusKind.WAIT, words, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         }
     }
+}
+
+/** Whether the phone has a network now, drawn again when the phone's default network comes or goes. */
+@Composable
+private fun rememberOnline(context: Context, online: (Context) -> Boolean): androidx.compose.runtime.State<Boolean> {
+    val state = androidx.compose.runtime.remember(context) { androidx.compose.runtime.mutableStateOf(online(context)) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val net = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { state.value = true }
+            override fun onLost(network: android.net.Network) { state.value = false }
+        }
+        net?.registerDefaultNetworkCallback(callback)
+        onDispose { net?.unregisterNetworkCallback(callback) }
+    }
+    return state
 }
 
 /** The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits. */

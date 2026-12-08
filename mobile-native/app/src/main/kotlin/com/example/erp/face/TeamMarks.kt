@@ -200,10 +200,11 @@ object TeamMarks {
         val store = OutboxStore.of(context)
         val next = item(mark, limitDays * TeamOffline.DAY)
         var kept = written && store.keep(next).also { if (!it) file(context, mark.captureId).delete() }
-        // A wipe in between (a deactivation, a sign-out): the worker's name never stays in the outbox.
-        if (kept && PhoneFaces.wipeToken() != token) {
+        // The marks were wiped in between (a deactivation, a sign-out; never a withdrawal, which keeps them): the
+        // worker's name never stays in the outbox. The outbox's forget() wipes the marks first, so a file still here
+        // means its item was kept before the outbox went.
+        if (kept && !file(context, mark.captureId).exists()) {
             store.remove(next.id)
-            file(context, mark.captureId).delete()
             kept = false
         }
         if (kept) changes.value++

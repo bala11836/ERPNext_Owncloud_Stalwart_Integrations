@@ -5,7 +5,7 @@
 #   sudo ./build_desktop.sh --out DIR --version VERSION [--menu-seconds 5]
 #
 # Writes DIR/VERSION/desktop/: efi/ (Debian's Microsoft-signed shim, signed grub, the boot menu), live/ (kernel, start-up
-# image, system image), install-thinclient.ps1, uninstall-thinclient.ps1, README.txt and SHA256SUMS. No key and no
+# image, system image), install.cmd, install-thinclient.ps1, uninstall-thinclient.ps1, README.txt and SHA256SUMS. No key and no
 # secret: the first join of each desktop is approved by an administrator with the code it shows (approve-thinclient.sh).
 # --menu-seconds: how long the menu waits before the thin client starts (default 5, 1 to 30); Windows is the second entry.
 # Runs as root on a Debian host with shim-signed and grub-efi-amd64-signed (desktop_in_container.sh runs it in a
@@ -40,4 +40,10 @@ cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps
 cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)
 printf '%s\n' "$version" > "$dest/version"
 ( cd "$dest" && find efi live version -type f | sort | xargs sha256sum > SHA256SUMS )
+# One click on Windows (owner, 8 December 2026): install.cmd runs the installer as administrator with this build's
+# fingerprint (the SHA-256 of SHA256SUMS). It is not in SHA256SUMS itself; the fingerprint is also printed here and
+# goes into the release record and the message to the administrator, the copy that proves a bundle unchanged.
+sums=$(sha256sum "$dest/SHA256SUMS" | cut -d' ' -f1)
+sed "s/@SUMS@/$sums/" "$here/windows/install.cmd" | sed 's/$/\r/' > "$dest/install.cmd"
+echo "== desktop bundle fingerprint (SHA-256 of SHA256SUMS): $sums"
 echo "== desktop bundle $(du -sh "$dest" | cut -f1) at $dest (version $version, menu $seconds s)"

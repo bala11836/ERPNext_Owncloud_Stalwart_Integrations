@@ -88,6 +88,25 @@ class Windows(unittest.TestCase):
         self.assertIn('$SumsSha256', self.install)
         self.assertIn('the bundle was changed', self.install)
 
+    def test_fast_startup_is_turned_off_and_put_back(self):
+        """Owner, 8 December 2026: a dual-boot laptop's Wi-Fi did not work; Windows' Fast startup leaves the card
+        half asleep. The old value is recorded first and set back by the uninstaller."""
+        self.assertIn('HiberbootEnabled', self.install)
+        self.assertLess(self.install.index('hiberboot_before'), self.install.index('Set-ItemProperty -Path $power'))
+        self.assertIn('hiberboot_before', self.uninstall)
+        self.assertIn("'unset'", self.uninstall)
+
+    def test_install_cmd_runs_the_installer_as_administrator_with_the_fingerprint(self):
+        cmd = (WIN / 'install.cmd').read_text(encoding='utf-8')
+        self.assertIn('-Verb RunAs', cmd)
+        self.assertIn('install-thinclient.ps1" -SumsSha256 %SUMS%', cmd)
+        self.assertIn('set SUMS=@SUMS@', cmd)
+        build = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn('s/@SUMS@/$sums/', build)
+        self.assertIn('fingerprint (SHA-256 of SHA256SUMS)', build)
+        # install.cmd is not in SHA256SUMS: the list covers efi, live and version only
+        self.assertIn('find efi live version -type f', build)
+
 
 LINUX = MODULE / 'linux'
 

@@ -123,7 +123,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `silent_printing` | `false` | `true` prints straight to the default printer without the print dialog (`--kiosk-printing`). |
 | `bluetooth` | `true` | Installs and enables BlueZ for phone sign-in (QR code). |
 | `stick` | `false` | `true` when the image is made into a USB stick (`build_stick.sh`): the start-up image then also holds the drivers for USB disks, SATA, NVMe and the stick's file systems. Without it the start-up image has network drivers only and a stick is seen as a USB device but never as a disk. |
-| `wifi` | `true` | Keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds: the Wi-Fi password is typed there, kept in memory only and never written to the stick. A PC with a cable never sees it. On by default since 7 December 2026 (owner): a stick built without it showed a blank screen on a PC without a cable. `false` leaves it out (a smaller image for cabled PCs only). |
+| `wifi` | `true` | Keeps the Wi-Fi drivers and firmware, installs `iwd` and `wireless-regdb`, and starts the local page `thinclient-wifi` (127.0.0.1:8766) when a PC has no network after 20 seconds. The page first switches the Wi-Fi card on (a soft block lifted, iwd's adapter and device powered) and names a card that cannot be used (no driver, a hardware switch, Windows' Fast startup); then it lists the networks in range, strongest first. The person picks one and types the password once: once iwd accepts it, the network is kept in the stick's vault (sealed to the PC's TPM 2.0, or bound to its hardware fingerprint without one) and the PC connects by itself at every later start (owner, 8 December 2026; before: typed at every start). A refused password is not kept; without a vault it stays in memory only. Every network name works (iwd's own file names). A PC with a cable never sees the page. On by default since 7 December 2026. |
 | `update_url` | `""` = no updates | The stick's update address: a plain `https://` folder holding `latest.json`, `latest.json.sig` and one folder per version (`stick_manifest.py` writes the list). Needs `update_keyring_b64`. A stick looks every six hours, fetches into the idle slot and starts the new system as a trial at the next restart. |
 | `update_max_kbps` | `512` | 0 to 1000000: how fast a stick fetches an update, in kilobytes a second (`0`: no limit), so a branch's internet line is not taken. |
 | `update_keyring_b64` | `""` | Base64 of the public gpg keyring that signs `latest.json` (a public key, not a secret). A stick installs an update only when the list of files carries a signature this keyring accepts and every file matches its listed SHA-256. |
@@ -166,7 +166,8 @@ in a virtual PC with Secure Boot on. Every image has Wi-Fi (`wifi`, on by defaul
 
 Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image, so someone with
 the stick in hand can change it; the protection is the passkey on the person's phone and the stick's custody.
-Nothing secret is on the stick: the Wi-Fi password is typed at each start (owner, 6 December 2026).
+Nothing secret is readable on the stick: the saved Wi-Fi networks are in the vault, which only the PC it was made in
+opens (owner, 8 December 2026; until then the password was typed at each start).
 
 ## The private network and the support screen (P194, owner, 7 December 2026)
 

@@ -71,7 +71,7 @@ if [ "$TC_WIFI" = yes ]; then
 fi
 in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).
-in_root systemctl enable thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
+in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
 # P194: the signed settings file (at start and every few minutes).
 in_root systemctl enable thinclient-settings.service thinclient-settings-watch.service
 if [ -n "$TC_SETTINGS_KEYRING_B64" ]; then

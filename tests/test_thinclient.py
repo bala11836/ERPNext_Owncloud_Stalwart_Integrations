@@ -189,7 +189,8 @@ class RenderedFiles(unittest.TestCase):
         self.assertRegex(env, r"TC_PACKAGES='?[a-z0-9,.+-]*chromium[a-z0-9,.+-]*cage|cage[a-z0-9,.+-]*chromium")
         self.assertIn('bluez', env)
         for firmware in ('firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
-                         'firmware-misc-nonfree', 'bluez-firmware', 'firmware-intel-graphics', 'firmware-amd-graphics'):
+                         'firmware-misc-nonfree', 'bluez-firmware', 'firmware-brcm80211', 'firmware-intel-graphics',
+                         'firmware-amd-graphics'):
             self.assertIn(firmware, env, 'Bluetooth firmware for every common chip (owner, 2 December 2026)')
         self.assertIn('TC_DROP_WIFI_FIRMWARE=no', env)   # Wi-Fi is on by default (7 December 2026)
         _, folder = render({'wifi': False})

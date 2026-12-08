@@ -66,6 +66,8 @@ DEFAULTS = {
     # chips, intel mediatek broadcom"): Realtek, Intel, MediaTek, Qualcomm/Atheros and the Broadcom chips Debian has.
     'firmware_packages': ['firmware-realtek', 'firmware-iwlwifi', 'firmware-mediatek', 'firmware-atheros',
                           'firmware-misc-nonfree', 'bluez-firmware',
+                          # Broadcom Wi-Fi (brcmfmac, brcmsmac; owner, 8 December 2026: a laptop's Wi-Fi did not work).
+                          'firmware-brcm80211',
                           # The screen: Intel's display and power firmware, and AMD's, without which amdgpu and
                           # radeon cards show nothing (first office PC, 2 December 2026).
                           'firmware-intel-graphics', 'firmware-amd-graphics'],

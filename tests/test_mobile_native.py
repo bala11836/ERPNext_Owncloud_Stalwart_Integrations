@@ -1578,7 +1578,8 @@ class MobileNativeTests(unittest.TestCase):
         # Phase 2: one queue for the app: each mark is an outbox item (C12) holding only its capture's ID; the bytes
         # stay sealed in their own folder. The sender and the last sync are registered by the Account (once); a
         # withdrawal of the faces never drops the marks (B2: no onWipe hook).
-        self.assertIn('OutboxStore.of(context).keep(item(mark, ', marks)
+        self.assertIn('val next = item(mark, limitDays * TeamOffline.DAY)', marks)
+        self.assertIn('store.keep(next)', marks)
         self.assertIn('mapOf(CAPTURE to mark.captureId)', marks)
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         self.assertIn('TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app)', account)

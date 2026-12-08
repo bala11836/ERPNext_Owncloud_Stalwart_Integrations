@@ -229,8 +229,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   for the run that got its order). The marks live beside the faces, not with them: a withdrawal of the faces (a bare
   403, a second 401, the role's end) keeps them; a sign-out, another person, a key erase and `no_access` take them.
   Too old is judged on the true times only; a write that fails keeps the mark; a mark cut off from its outbox item
-  gets it again at the next run. Once face marking is removed from the phone (a wipe code, or no registration held), a
-  kept mark is refused for good: its photo goes and the outbox bar says so; it never holds up another item.
+  gets it again at the next run. Only the server's code decides what happens to a kept mark: `phone_revoked` or
+  `face_part_not_granted` refuses it for good (its photo goes and the outbox bar says so); any other refusal keeps it
+  for later; it never holds up another item.
 
 - **The signed own check-in** (P172, P173; contracts 62148e689e35, f35a04c22c24 and 9dcad2aef121, launch rounds 2 to 8; `core`
   `Attendance` O29-O37, `CueJudge`): every own check-in asks the server for one step (`check_in_cue`: blink, turn left

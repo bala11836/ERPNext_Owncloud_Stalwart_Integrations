@@ -197,7 +197,15 @@ object TeamMarks {
         } == true
         // The outbox item, after PhoneFaces' lock (the outbox's lock is never taken inside it): the order, the resend
         // rules and the sign-out list are the outbox's. Not kept: the file goes too (a stop between: [Sender.mend]).
-        val kept = written && OutboxStore.of(context).keep(item(mark, limitDays * TeamOffline.DAY)).also { if (!it) file(context, mark.captureId).delete() }
+        val store = OutboxStore.of(context)
+        val next = item(mark, limitDays * TeamOffline.DAY)
+        var kept = written && store.keep(next).also { if (!it) file(context, mark.captureId).delete() }
+        // A wipe in between (a deactivation, a sign-out): the worker's name never stays in the outbox.
+        if (kept && PhoneFaces.wipeToken() != token) {
+            store.remove(next.id)
+            file(context, mark.captureId).delete()
+            kept = false
+        }
         if (kept) changes.value++
         return kept
     }
@@ -301,8 +309,6 @@ object TeamMarks {
             val token = PhoneFaces.wipeToken()
             val id = item.args[CAPTURE] ?: return Settled.Replaced(null)
             val mark = find(id, token, item.user) ?: return missing(id)
-            // Face marking was removed from this phone (no registration held): it can never be sent; told, not kept.
-            if (PhoneFaces.held(context) == null) return removed(mark, item, token)
             // X17: too old by the true times only; a clock set ahead, or none proven, never deletes (the server judges).
             val now = PhoneFaces.provenNowMs(context)
             if (now != null && TeamOffline.tooOld(mark.takenAtMs, now, item.limitMs)) return gone(mark, token)
@@ -348,11 +354,14 @@ object TeamMarks {
         private fun gone(mark: TeamMark, token: Int): Settled = told(mark, token, TeamOffline.tooOldWords(mark.name))
 
         /**
-         * Face marking was removed from this phone: refused for good, its photo deleted, told on the outbox's bar (My
-         * team shows no rows once the faces went: no true time is left).
+         * The server refused the mark with a wipe code (`phone_revoked`, `face_part_not_granted`): refused for good, its
+         * photo deleted, told on the outbox's bar (My team shows no rows once the faces went: no true time is left).
+         * Only the server's code decides; a phone without its registration sends and is answered. A wipe since
+         * [token]: nothing is told (the wipe took the mark).
          */
         private fun removed(mark: TeamMark, item: Pending, token: Int): Settled {
-            PhoneFaces.unlessWiped(token) { file(context, mark.captureId).delete() }
+            val done = PhoneFaces.unlessWiped(token) { file(context, mark.captureId).delete(); true } == true
+            if (!done) return Settled.Keep(stop = false)
             changes.value++
             return Settled.Done(com.example.erp.core.Told(item.id, TeamOffline.removedWords(mark.name), ok = false))
         }

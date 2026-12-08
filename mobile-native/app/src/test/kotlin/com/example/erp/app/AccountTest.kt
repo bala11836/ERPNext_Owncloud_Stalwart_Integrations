@@ -1287,6 +1287,11 @@ class AccountTest {
         account.start()
         assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
         assertEquals(1, OutboxStore.of(app).waiting.size)
+        // Past the next run too: sent without a registration, a 403 without a code keeps it for later.
+        val refusing = com.example.erp.core.Transport { _, _, _ -> com.example.erp.core.Reply.Answer(403, "x", emptyMap()) }
+        OutboxStore.of(app).flush(refusing, refusing, Tracer(), pause = {})
+        assertTrue(com.example.erp.face.TeamMarks.anyWaiting(app))
+        assertEquals(1, OutboxStore.of(app).waiting.size)
         com.example.erp.face.TeamMarks.wipe(app)
     }
 

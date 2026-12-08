@@ -1484,7 +1484,7 @@ class PhoneFacesTest {
     }
 
     @Test
-    fun afterAWithdrawal_aKeptMarkIsToldOnce_andNeverHoldsUpAnOwnCheckIn() {
+    fun afterAWithdrawal_theMarkIsStillSent_theServersCodeDecides_andTheOwnCheckInGoes() {
         registeredWithFaces()
         wiredOutbox()
         assertTrue(keep())
@@ -1497,27 +1497,40 @@ class PhoneFacesTest {
             com.example.erp.core.Outbox.ONE_DAY_MS, false, "eyJ1Ijoi.AQID",
         )
         assertTrue(outbox.keep(own))
+        // A 403 without a code (a gateway): the mark is kept for later; the own check-in still goes.
         val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, { Reply.Answer(403, "x", emptyMap()) })
         s.on(com.example.erp.core.Attendance.CHECK_IN, { Reply.Answer(200, null, mapOf("name" to "FAE-1")) })
         flush(s)
-        assertEquals("the own check-in went; nothing was sent for the mark", listOf(com.example.erp.core.Attendance.CHECK_IN), s.calls.toList())
+        assertTrue("sent without a registration: the server decides", com.example.erp.core.TeamOffline.SYNC in s.calls)
+        assertTrue(com.example.erp.core.Attendance.CHECK_IN in s.calls)
+        assertTrue(TeamMarks.anyWaiting(app))
+        assertEquals(listOf(com.example.erp.core.TeamOffline.SYNC), outbox.waiting.map { it.method })
+        assertTrue(outbox.told.none { !it.ok })
+        // `phone_revoked`: refused for good, told once, its photo gone.
+        val t = Server()
+        t.on(com.example.erp.core.Requests.STATUS, ok(mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")))
+        t.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        flush(t)
         assertTrue(outbox.waiting.isEmpty())
         assertFalse(TeamMarks.anyWaiting(app))
         assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E1"), outbox.told.single { !it.ok }.sentence)
-        flush(s)
-        assertEquals("the mark does not loop", listOf(com.example.erp.core.Attendance.CHECK_IN), s.calls.toList())
+        val u = Server()
+        flush(u)
+        assertTrue("it does not loop", u.calls.isEmpty())
     }
 
     @Test
     fun aNoAccessWipe_andAKeepAtTheSameTime_neverWaitForEachOther() {
         registeredWithFaces()
         wiredOutbox()
-        val a = kotlin.concurrent.thread {
+        // Daemon threads with a short wait: a deadlock fails this test, it never holds up the rest.
+        val a = kotlin.concurrent.thread(isDaemon = true) {
             repeat(30) { n -> keep(teamMark(id = "capture-00000000000001%02d".format(n), employee = "E$n").copy(requestId = "request-00000000000001%02d".format(n))) }
         }
-        val b = kotlin.concurrent.thread { repeat(30) { outbox.forget() } }
-        a.join(30_000)
-        b.join(30_000)
+        val b = kotlin.concurrent.thread(isDaemon = true) { repeat(30) { outbox.forget() } }
+        a.join(10_000)
+        b.join(10_000)
         assertFalse("no deadlock", a.isAlive || b.isAlive)
     }
 

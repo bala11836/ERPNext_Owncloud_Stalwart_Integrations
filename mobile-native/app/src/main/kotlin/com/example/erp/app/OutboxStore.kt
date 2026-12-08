@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.ClockMark
 import com.example.erp.core.Outbox
@@ -238,6 +239,9 @@ class OutboxStore private constructor(private val app: Context) {
                 if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
                 pause(AGAIN_MS)
             }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Log.e(TAG, "an outbox run was stopped; what waits stays", e)
         } catch (e: Exception) {
             // Kept as it was: the next run starts from what is stored (MainActivity runs this on a bare thread).
             Log.e(TAG, "an outbox run failed; what waits stays", e)
@@ -373,7 +377,8 @@ class OutboxStore private constructor(private val app: Context) {
  * the person has not read yet, with OK. Shown only inside the open app (rule 7: past the offline hours nothing is).
  */
 @Composable
-fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier) {
+fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Context) -> Boolean = com.example.erp.face.PhoneEnv::online) {
+    val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
     if (waiting.isEmpty() && told.isEmpty()) return
@@ -383,8 +388,11 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier) {
             LineBar(each.sentence, "OK", { outbox.dismiss(each.id) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         }
         if (waiting.isNotEmpty()) Notice(StatusKind.WAIT, Outbox.line(waiting.size), Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
-        // Team marks wait only for signal (b38): the bar says so.
-        if (waiting.any { it.method == com.example.erp.core.TeamOffline.SYNC }) Notice(StatusKind.WAIT, com.example.erp.core.TeamOffline.MARKS_WAITING, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        // Team marks (b38): offline they wait for signal; online an answer held them and they go again later.
+        if (waiting.any { it.method == com.example.erp.core.TeamOffline.SYNC }) {
+            val words = if (online(context)) com.example.erp.core.TeamOffline.MARKS_AGAIN else com.example.erp.core.TeamOffline.MARKS_WAITING
+            Notice(StatusKind.WAIT, words, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        }
     }
 }
 

@@ -256,11 +256,14 @@ object TeamOffline {
     /** X17: as above with the limit its outbox item keeps ([limitMs], null: none), never past [Requests.KEEP_DAYS]. */
     fun tooOld(takenAtMs: Long, nowMs: Long, limitMs: Long?): Boolean = nowMs - takenAtMs >= minOf(limitMs ?: Long.MAX_VALUE, Requests.KEEP_DAYS * DAY)
 
-    /** A mark this phone can no longer send: face marking was removed from it (a wipe code, or no registration held). */
+    /** A mark this phone can no longer send: the server refused it with a wipe code (face marking removed from the phone). */
     fun removedWords(name: String): String = "$name: not sent, because face marking was removed from this phone. Ask your project manager to record the day."
 
-    /** The outbox bar while team marks wait (they wait for signal; nothing else holds them). */
+    /** The outbox bar while team marks wait and the phone is offline. */
     const val MARKS_WAITING = "Marks waiting: they go when this phone is online again."
+
+    /** The outbox bar while team marks wait and the phone is online (an answer held them: sent again later). */
+    const val MARKS_AGAIN = "Marks waiting: they will be sent again soon."
 
     fun tooOldWords(name: String): String = "$name: saved on this phone too long ago, so it was not sent. Ask your project manager to record the day."
 

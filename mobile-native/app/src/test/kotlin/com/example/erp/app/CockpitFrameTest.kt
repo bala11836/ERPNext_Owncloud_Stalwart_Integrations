@@ -121,6 +121,10 @@ class CockpitFrameTest {
 
     private val shift = """[{"name": "DAY", "label": "Day", "start": "07:00", "end": "19:00", "attendance_date": "$today"}]"""
 
+    /** b42 (Opus B1): the start answer reads, `my_attendance` does not. */
+    @Volatile
+    private var attendanceFails = false
+
     private val reader = Transport { method, _, _ ->
         val name = method.substringAfterLast('.')
         calls += name
@@ -132,7 +136,7 @@ class CockpitFrameTest {
                 "check_in_sites" to """[{"name": "S1", "label": "Pretend Site", "shifts": $shift, "shift_now": "DAY"}]""",
                 "sites" to """[{"name": "S1", "label": "Pretend Site", "supervisor": true, "shifts": $shift, "shift_now": "DAY", "assets": []}]""",
             ))
-            "my_attendance" -> Reply.Answer(200, fields = mapOf("value" to "[]"))
+            "my_attendance" -> if (attendanceFails) Reply.NoConnection("test") else Reply.Answer(200, fields = mapOf("value" to "[]"))
             "my_records" -> Reply.Answer(200, fields = mapOf("value" to (1..rejected).joinToString(",", "[", "]") {
                 """{"name": "R$it", "employee": "W$it", "employee_name": "fake-staff$it", "site": "S1", "shift": "DAY", "attendance_date": "${today.minusDays(2)}", "state": "Rejected"}"""
             }))
@@ -248,10 +252,10 @@ class CockpitFrameTest {
         absent("Waiting for fingerprint")
         absent("Could not check")
         absent("What waits for you")
-        assertEquals(1, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
-        // "Try again" on the card reads again.
+        // b42: read again by itself: no "Try again" until the automatic tries slowed down; a pass reads again.
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
         waitingReply = null
-        tap("Try again")
+        passNow()
         waitFor("3 waiting")
         compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 3" }
     }
@@ -291,7 +295,7 @@ class CockpitFrameTest {
         assertEquals(null, badge(Place.TASKS))
         shown("Could not check: tasks. What is shown may be incomplete.")
         mineReply = null
-        tap("Try again")
+        passNow()
         waitFor("1 late")
         compose.waitUntil(WAIT_MS) { badge(Place.TASKS) == "Tasks: 2" }
     }
@@ -690,6 +694,20 @@ class CockpitFrameTest {
         assertEquals(before, calls.size)
     }
 
+    /** b42 (Opus B1): the start answer read but `my_attendance` not: Cockpit names it, and a pass reads it again. */
+    @Test
+    fun attendanceNotReadAfterAGoodStartIsReadAgainByAPass() {
+        attendanceFails = true
+        cockpit()
+        waitFor("could not be checked")
+        attendanceFails = false
+        calls.clear()
+        passNow()
+        compose.waitForIdle()
+        compose.waitUntil(WAIT_MS) { "my_attendance" in calls }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("could not be checked", substring = true).fetchSemanticsNodes().isEmpty() }
+    }
+
     /** The count beside "Tasks Today" says what it counts to a screen reader. */
     @Test
     fun theCountBesideTasksTodaySaysWhatItCounts() {
@@ -736,8 +754,9 @@ class CockpitFrameTest {
         val failed = card("Tasks Today")
         assertTrue(failed, StatusKind.BAD.mark in failed && "No task needs you today." !in failed)
         shown("Could not check: tasks. What is shown may be incomplete.")
-        // "Try again" asks the frame to read again.
-        tap("Try again")
+        // b42: a pass asks the frame to read again, without a tap.
+        passNow()
+        compose.waitForIdle()
         assertEquals(1, reloads)
     }
 

@@ -125,7 +125,10 @@ class AttendanceScreensTest {
         val payload: JSONObject get() = JSONObject(args.getValue("payload")!!)
     }
 
-    private inner class Script(vararg replies: Reply, signing: Boolean = false, outbox: OutboxStore? = null) {
+    private inner class Script(vararg replies: Reply, signing: Boolean = false, outbox: OutboxStore? = null, asks: Boolean = false) {
+        /** b42: what `request_status` answers ([asks]), and the keys it was asked for. */
+        var status: com.example.erp.core.RequestStatus? = null
+        val asked = mutableListOf<String>()
         /** P172: the server's step, whether the camera saw it done, and what the key answers. */
         var cueReply = CueAnswer(ServerCue("cue-1", Cue.BLINK, 30), null)
         var cueDone = true
@@ -197,6 +200,7 @@ class AttendanceScreensTest {
                 cue = { done -> cuesAsked++; done(cueReply) },
                 sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
             ),
+            status = if (!asks) null else { key -> asked += key; status },
             outbox = outbox,
         )
         /** The entries whose photo loads (a plain square); every other photo cannot be loaded. */
@@ -514,13 +518,13 @@ class AttendanceScreensTest {
         assertEquals(1, script.settingsOpened)
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
         tap("Read the place again")
-        // Walk R7: allowed and on, just no fix in time: "Try again", and no blame on the phone's settings.
+        // Walk R7: allowed and on, just no fix in time: no blame on the phone's settings; b42: looked for again by itself.
         shown("No location yet. Go outside or near a window, then try again.")
         absent("Phone settings for location")
-        tap("Try again")
+        tap("Read the place again")
         shown("No location yet.")
         script.place = PlaceRead.Missing(NoPlace.LOCATION_OFF)
-        tap("Try again")
+        tap("Read the place again")
         shown("No location: the phone's location is switched off.")
         canBeTapped("Phone settings for location")
         script.place = PlaceRead.Missing(NoPlace.NO_FIX)
@@ -1335,6 +1339,40 @@ class AttendanceScreensTest {
         compose.waitForIdle()
         absent("Photo taken")
         shown("Take the worker's photo.")
+    }
+
+    /** b42: a team mark whose answer was lost is asked by its capture ID; arrived, it counts its hand mark once, sent once. */
+    @Test
+    fun aLostTeamMarkIsSettledByItsCaptureId_andItsHandMarkCountsOnce() {
+        val script = Script(Reply.NoConnection("no signal"), asks = true)
+        script.status = com.example.erp.core.RequestStatus(true, com.example.erp.core.RequestProgress.DONE, 90)
+        showTeam(script, team(one, site = faceSite))
+        tap("Worker One")
+        tap("Present")
+        script.verdict = FaceVerdict(true, "EMP-1", "Marked by hand: waiting for the project manager.", toPm = true,
+            mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.BY_HAND, sessionAttempts = listOf("attempt-a")))
+        tap("Take the worker's photo")
+        tap("Save as a draft")
+        compose.waitUntil(30_000) { compose.onAllNodesWithText(com.example.erp.core.Recovery.arrived("the team list"), substring = true).fetchSemanticsNodes().isNotEmpty() }
+        val capture = org.json.JSONObject(script.sent.single().args["payload"]!!).getString("capture_id")
+        assertEquals("asked by the capture ID, never the entry's request ID", listOf(capture), script.asked.toList())
+        assertEquals(listOf("EMP-1"), handMarked)
+        assertEquals("never sent twice", 1, script.sent.size)
+    }
+
+    /** Opus S3: a lost capture is asked by the `capture_id` its payload was sent with, even where the draft's differs. */
+    @Test
+    fun s3_aLostCaptureIsAskedByThePayloadsCaptureIdNotTheDraftsId() {
+        val script = Script(Reply.NoConnection("no signal"), asks = true)
+        script.status = com.example.erp.core.RequestStatus(false, com.example.erp.core.RequestProgress.NOT_RECEIVED, 90)
+        val draft = AttendanceDraft()
+        val key = "EMP-1|SITE-A"
+        val drafts = draft.id("capture|$key")
+        draft.noAnswer(Unsent(key, "req-0000000000000007", "Save", Attendance.SAVE_CAPTURE, mapOf("payload" to """{"capture_id": "cap-0000000000000009"}"""), "Worker One"))
+        showTeam(script, team(one, site = faceSite), draft = draft)
+        compose.waitUntil(30_000) { script.asked.isNotEmpty() }
+        assertEquals(setOf("cap-0000000000000009"), script.asked.toSet())
+        assertNotEquals(drafts, "cap-0000000000000009")
     }
 
     @Test

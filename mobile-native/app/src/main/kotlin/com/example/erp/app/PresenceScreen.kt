@@ -162,7 +162,8 @@ fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> 
     Page(onLeave, "Away-day incidents") {
         when (val now = current) {
             null -> Status(StatusKind.WAIT, "Reading the incidents from the server.")
-            is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = again)
+            is Part.Missing -> MissingRead(now.why, again)
+
             is Part.Shown -> {
                 Text("People absent or on leave who used the app that day. Decide each one on this phone, with a reason.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 if (now.value.list.isEmpty()) Notice(StatusKind.OK, "No incidents for you to decide.")

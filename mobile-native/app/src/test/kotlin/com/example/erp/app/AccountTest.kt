@@ -73,6 +73,9 @@ class AccountTest {
         /** The refusal code of a `bootstrap` that is not 200 (`no_access`, P134); null: none. */
         @Volatile var bootstrapCode: String? = null
 
+        /** DA-1: the code of a refused token's 401 (`account_disabled`, sir's PR #286); null: none. */
+        @Volatile var tokenCode: String? = null
+
         /** How `report_crash` answers (P150): its status and refusal code. */
         @Volatile var crashStatus = 200
         @Volatile var crashCode: String? = null
@@ -151,7 +154,7 @@ class AccountTest {
             val accepted = request.bearer in valid && (expires[request.bearer] ?: Long.MAX_VALUE) > clock()
             gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
-            if (!accepted) return 401 to """{"exc_type": "AuthenticationError"}"""
+            if (!accepted) return 401 to """{"exc_type": "AuthenticationError"${tokenCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}"""
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
@@ -1253,16 +1256,54 @@ class AccountTest {
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
     }
 
+    /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
     @Test
-    fun s19cAnyOtherRefusalOfTheStartKeepsTheUnsentWork() = Pretend().use { server ->
+    fun s19cAnyOtherRefusalOfTheStartKeepsEverything() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        server.boot = serverBoot("sup@example.com", hr = false, sites = "[]").dropLast(1) + """, "granted": [{"module": "number_receiver", "state": "testing"}]}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            val box = OutboxStore.of(app)
+            assertTrue(box.keep(waitingCheckIn("sup@example.com")))
+            server.boot = null
+            server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
+            account.start()
+            assertTrue("still in, from the last start", account.door is Door.In)
+            assertTrue("the grants stay", account.granted.isNotEmpty())
+            assertTrue("the downloaded faces stay", faces.exists())
+            assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+        } finally {
+            held.deleteRecursively()
+        }
+    }
+
+    /** DA-1 (sir's PR #286): a 401 with `account_disabled`: no renewal; copies, grants, faces and unsent work go. */
+    @Test
+    fun da1_anAccountSwitchedOffTakesEverythingAndAsksNoRenewal() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
-        val box = OutboxStore.of(app)
-        assertTrue(box.keep(waitingCheckIn()))
-        server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
-        account.start()
-        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
-        assertNotNull("kept", Safe(app).sealed(OutboxStore.NAME))
+        until("the start answer is used") { account.door is Door.In }
+        val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
+        val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        try {
+            assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            server.valid.clear()
+            server.tokenCode = "account_disabled"
+            server.requests.clear()
+            // A read (GET), as the start answer is: a POST's 401 comes without its body through the platform's connection.
+            assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+            assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+            assertFalse("the downloaded faces go", faces.exists())
+            assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
+            assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
+            assertNull("the tokens go", stored(Account.TOKENS))
+        } finally {
+            held.deleteRecursively()
+        }
     }
 
     @Test
@@ -1283,10 +1324,22 @@ class AccountTest {
         assertTrue(box.waiting.isEmpty())
     }
 
+    /** DA-1: a 403 without `no_access` at the first sign-in: nothing is written, and "try again later" (as S26). */
+    @Test
+    fun da1_aPlainRefusalAtTheFirstSignInSaysTryLaterAndKeepsNothing() = Pretend().use { server ->
+        val account = account(server)
+        server.bootstrapStatus = 403
+        signIn(account, server)
+        assertEquals(Door.Stuck(SignInFailure.TRY_LATER.sentence, retry = true), account.door)
+        assertNull(account.user)
+        assertEquals(nothing, storedRaw())
+    }
+
     @Test
     fun s19ASignedInPersonTheServerDoesNotAllowIsToldSoAndNothingIsKept() = Pretend().use { server ->
         val account = account(server)
         server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
         signIn(account, server)
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         assertEquals(Welcome.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), screen(KeyState.NONE, false, account))
@@ -1303,11 +1356,13 @@ class AccountTest {
     /** b34 (OC7, second review of ff253f9a): a screen's read answered after the server refused the account writes no copy. */
     @Test
     fun oc7_aReadAnsweredAfterTheServerRefusedTheAccountKeepsNothing() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
         // The refusal comes while the screen's read is on its way; the read's own answer comes after it.
         val late = com.example.erp.core.Transport { _, _, _ ->
             server.bootstrapStatus = 403
+            server.bootstrapCode = "no_access"
             account.start()
             Reply.Answer(200, fields = mapOf("ok" to "true"))
         }
@@ -1322,6 +1377,7 @@ class AccountTest {
      */
     @Test
     fun oc7_aReadSpanningTheRefusalKeepsNothingAndTheNextUnlockAsksTheServer() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         val copies = KeptCopies(app, { account.user }, { account.signInNumber }, { account.signedIn }, { false }, { wall })
         val answer = com.example.erp.core.Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }
@@ -1330,6 +1386,7 @@ class AccountTest {
                 val reader = copies.around(answer)
                 reader.call(com.example.erp.core.Tasks.MINE, emptyMap(), callId)
                 server.bootstrapStatus = 403
+                server.bootstrapCode = "no_access"
                 account.start()
                 reader.call(com.example.erp.core.Tasks.BOARD, emptyMap(), callId)
             }
@@ -1408,6 +1465,7 @@ class AccountTest {
     /** Re-check of 5faf1f44 (rule 7): an account refusal takes what was granted and the workers' faces at once. */
     @Test
     fun aRefusedAccountKeepsNoGrantsAndNoFaces() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
         server.boot = serverBoot("sup@example.com", hr = false, sites = "[]").dropLast(1) + """, "granted": [{"module": "number_receiver", "state": "testing"}]}"""
         val account = signedInAndOpen(server)
         until("the start answer is used") { account.door is Door.In && account.granted.isNotEmpty() }
@@ -1415,6 +1473,7 @@ class AccountTest {
         java.io.File(held, "faces.sealed").writeText("x")
         server.boot = null
         server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
         assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)

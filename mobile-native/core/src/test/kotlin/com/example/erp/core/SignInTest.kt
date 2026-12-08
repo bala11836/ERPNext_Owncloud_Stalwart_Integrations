@@ -277,6 +277,13 @@ class SignInTest {
         assertEquals(SignInFailure.NOT_ALLOWED, SignIn.startTrouble(Outcome.NOT_ALLOWED))
     }
 
+    /** S19b (DA-1): a refusal of the start without `no_access` is no account refusal: "try again later", in plain words. */
+    @Test
+    fun s19b_aRefusalWithoutNoAccessSaysTryLater() {
+        assertEquals(SignInFailure.TRY_LATER, SignIn.startTrouble(Outcome.NOT_ALLOWED, refused = true))
+        assertEquals("This did not work just now. Please try again later.", SignInFailure.TRY_LATER.sentence)
+    }
+
     private val download = address("https", "erp.example.com/app-download")
 
     /** `bootstrap` at #218 1dd261c8 as the app keeps it: every field as text, lists as lists (Account.startMap). */

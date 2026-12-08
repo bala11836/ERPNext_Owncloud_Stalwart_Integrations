@@ -318,6 +318,8 @@ class Account(
         val first = usable(mine) ?: return Reply.Answer(401)
         val reply = http.callAs(first.access, method, args, trackingId, read)
         if (reply !is Reply.Answer || reply.status != 401) return reply
+        // DA-1 (sir, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
+        if (reply.fields["code"] == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
         // A call of a sign-in that changed meanwhile answers as refused, never as "no connection" to try again.
@@ -341,6 +343,7 @@ class Account(
         val first = usable(mine) ?: return Fetched.Refused(401, null)
         val got = http.fetch(first.access, method, args, part, size, id(), progress)
         if (got !is Fetched.Refused || got.status != 401) return got
+        if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall]
         val second = renew(first, mine) ?: return if (generation != mine || tokens() == null) got else Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
         val again = http.fetch(second.access, method, args, part, size, id(), progress)
@@ -402,6 +405,19 @@ class Account(
             }
             is TokenAnswer.NoAnswer -> null // S14: the server did not say no
         }
+    }
+
+    /**
+     * DA-1 (sir, #225; PR #286): a 401 with `account_disabled`: the account is switched off (rule 7: deactivation). As
+     * [ended], and the unsent work goes too (as `no_access`), and the person is told how much.
+     */
+    @Synchronized
+    private fun disabled(of: Int) {
+        if (of != generation) return
+        val erased = outbox.forget()
+        grantedBy++
+        ended(of, SignInFailure.NOT_ALLOWED)
+        if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
 
     /**
@@ -513,7 +529,10 @@ class Account(
         val result = Saver(tracer, codes).save(callId, "Start", SignIn.BOOTSTRAP, emptyMap())
         // The server ended the sign-in on the way (the door says so already), or the app locked: nothing to show.
         if (tokens() == null) return
-        when (result.outcome) {
+        // DA-1 (sir, #225; PR #286): only `no_access` is the account's refusal. Any other refusal of the start (a gateway,
+        // a rate limit) keeps everything and is handled as no answer: the last start stays, or "try again later".
+        val noAccess = result.outcome == Outcome.NOT_ALLOWED && codes.take(callId) == NO_ACCESS
+        when (if (result.outcome == Outcome.NOT_ALLOWED && !noAccess) Outcome.SERVER_FAILED else result.outcome) {
             Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                 // A late answer of an earlier sign-in: nothing follows (no alerts, crash reports or faces for it).
                 if (!use(startText(result.fields), firstHand = true, mine = mine)) return
@@ -521,7 +540,6 @@ class Account(
                 if (door is Door.In) Crashes.send(app, transport, tracer)
             }
             Outcome.NOT_ALLOWED -> {
-                val noAccess = codes.take(callId) == NO_ACCESS
                 // b34: an account that may not use the app keeps no copies (OC7); a read of this sign-in still on its
                 // way writes none afterwards either: the sign-in's number moves first (second review of ff253f9a).
                 // The door first: a copy's write checks it under the copies' lock, so none is written after the wipe.
@@ -529,10 +547,10 @@ class Account(
                 // An account refusal is a deactivation (rule 7): what it was granted and the workers' faces go at once.
                 synchronized(this) {
                     if (generation != mine || tokens() == null) return
-                    // `no_access` (P134) only: the account may not use the app (rule 7: deactivation), so its unsent work
-                    // goes, and the person is told how much. Any other refusal (a gateway, a rate limit) keeps it. After the
-                    // check above, so a late refusal of an earlier sign-in never erases the next person's outbox.
-                    val erased = if (noAccess) outbox.forget() else 0
+                    // `no_access` (P134): the account may not use the app (rule 7: deactivation), so its unsent work goes,
+                    // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
+                    // never erases the next person's outbox.
+                    val erased = outbox.forget()
                     generation++
                     granted = emptyList()
                     grantedBy++
@@ -552,7 +570,7 @@ class Account(
                     return
                 }
                 if (lastUse() != null && !stillUsed(mark(), prefs.getInt(UNUSED_DAYS, AppSettings.KEY_UNUSED_DAYS.default))) return
-                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome).sentence, retry = true))
+                if (door !is Door.In && door !is Door.Update) show(Door.Stuck(SignIn.startTrouble(result.outcome, refused = result.outcome == Outcome.NOT_ALLOWED).sentence, retry = true))
             }
         }
         // P135: a person with face work: the phone's own time limit lock (also without signal), its state or registration,
@@ -869,6 +887,9 @@ class Account(
 
         /** `bootstrap`'s refusal when the account may not use the app (P134). */
         private const val NO_ACCESS = "no_access"
+
+        /** A 401's code when the account is switched off (DA-1, sir's PR #286). */
+        private const val ACCOUNT_DISABLED = "account_disabled"
         private const val USER = "user"
         private const val NAME = "name"
         private const val AWAY = "lock-away-minutes"

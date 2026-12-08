@@ -447,6 +447,8 @@ class MainActivity : FragmentActivity() {
         if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
         if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
         line = null
+        // A re-key's camera and photos never wait in the background.
+        desk.left()
         Session.left()
     }
 

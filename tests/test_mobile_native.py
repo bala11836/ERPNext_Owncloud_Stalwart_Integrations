@@ -1478,8 +1478,10 @@ class MobileNativeTests(unittest.TestCase):
         before, callback = take.split('shot.takePicture(')
         self.assertIn('val token = judge?.passedAt', before)
         self.assertIn('if (judge != null && (token == null || !judge.holds(SystemClock.elapsedRealtime(), token))) {', before)
-        said = 'line = Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say'
-        self.assertIn(said + chr(10) + '            return' + chr(10), before)
+        # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
+        self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
+        self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
+        said = 'line = notSeen(true, true)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
         # hands it on (`CueJudge.photoFits`, tested in core).
         self.assertIn('judge.still(', callback)
@@ -1606,6 +1608,7 @@ class MobileNativeTests(unittest.TestCase):
         # Review of 4216f569: a lock key the phone erased drops them at once; the cue's end is checked on every resume.
         self.assertIn('if (lockView?.key == KeyState.LOST) desk.lockLost()', main)
         self.assertIn('desk.checkCue()', main.split('override fun onResume()')[1].split('\n    }\n')[0])
+        self.assertIn('desk.left()', main.split('override fun onStop()')[1].split('\n    }\n')[0])
 
     def test_the_apps_own_connections_trust_only_the_four_roots(self):
         # CH3-ERP (owner, 6 Dec 2026): the ERP and mail connections trust only ISRG Root YR and X1, backups X2 and YE,

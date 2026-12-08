@@ -274,6 +274,28 @@ class Reconstruction(unittest.TestCase):
         routers=ingress(ROOT,{'hosts':hosts,'ingress_prefix':'isolated'})['http']['routers']
         for name,label,pages,unless in pi.DESK_ONLY:
             self.assertEqual(routers['isolated-desk-only-'+name]['rule'],'Host(`'+hosts[name]+'`) && '+pi.desk_only_rule(pages,unless))
+    def test_production_chat_routes_are_the_test_routes(self):
+        # P73 (owner, 8 December 2026): production's chat route file carries the routes the test builder makes for
+        # chat, with the same rules, middlewares and upstream addresses (names without the builder's prefix).
+        hosts={n:n+'.example.com' for n in ['erp','sso','drive','office','mail','dms','respond','chat','chat-auth','chat-web']}
+        built=ingress(ROOT,{'hosts':hosts,'ingress_prefix':'x'})['http']
+        prod=yaml.safe_load((ROOT/'deployment/production/chat.traefik.yaml').read_text())['http']
+        strip=lambda n:n[2:] if n.startswith('x-') else n
+        names={'x-desk-only-chat-web':'chat-web-desk-only'}
+        for name,router in built['routers'].items():
+            if 'chat' not in name:continue
+            mine=prod['routers'][names.get(name,strip(name))]
+            self.assertEqual(mine['rule'],router['rule'],name)
+            self.assertEqual(mine['entryPoints'],router['entryPoints'],name)
+            self.assertEqual(mine['priority'],router['priority']-50000,name)
+            self.assertEqual(mine['service'],router['service'] if '@' in router['service'] else strip(router['service']),name)
+            wanted=[names.get(m,strip(m)) for m in router.get('middlewares',[])]
+            self.assertEqual(mine.get('middlewares',[]),wanted,name)
+            for m,want in zip(router.get('middlewares',[]),wanted):
+                self.assertEqual(prod['middlewares'][want],built['middlewares'][m],m)
+        for name,service in built['services'].items():
+            if name.startswith('x-chat'):self.assertEqual(prod['services'][strip(name)],service,name)
+
     def test_mail_host_challenge_goes_to_the_repository_mail_service(self):
         # Stalwart renews its own SMTP/IMAP certificate for the mail host; the challenge route must name the
         # service the repository's mail routes define (the pre-repository Docker-label service is gone, P45).

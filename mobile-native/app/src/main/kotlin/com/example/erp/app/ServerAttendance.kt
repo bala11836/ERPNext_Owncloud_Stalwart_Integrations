@@ -62,6 +62,11 @@ class ServerAttendance(
     private val reader: Transport, private val writer: Transport, tracer: Tracer,
     /** R15: the server said this phone's face part is withdrawn (`face_part_not_granted`): the workers' faces go. */
     private val withdrawFace: () -> Unit = {},
+    /**
+     * The last start answer kept in the safe (`Account.keptStart`): without signal, the sites an own check-in can be
+     * saved for on the phone (core `Outbox`); null: none. Nothing else is shown from it.
+     */
+    private val kept: () -> Map<String, Any?>? = { null },
     // Last, as before, so a trailing lambda is still the clock.
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
@@ -84,12 +89,14 @@ class ServerAttendance(
     private fun <T> withdrawn(code: String?, result: T): T = result.also { if (code == "face_part_not_granted") withdrawFace() }
 
     fun own(): OwnFacts {
-        val boot = read(BOOTSTRAP)
-        val days = if (boot == null) null else read(MY_ATTENDANCE)?.get("value")
-        // Without a start answer nothing is known, and the screen says there is no connection.
+        val live = read(BOOTSTRAP)
+        // Without a connection the kept start answer names the sites, so a check-in can be saved on the phone (Outbox).
+        val boot = live ?: kept()
+        val days = if (live == null) null else read(MY_ATTENDANCE)?.get("value")
+        // Without a start answer nothing more is known, and the screen says there is no connection.
         return OwnFacts(
-            boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), boot?.let { Attendance.clockOffset(it, now()) } ?: 0,
-            online = boot != null, user = boot?.get("user") as? String,
+            boot?.get("employee") as? String, boot?.let(Attendance::checkInSites), Attendance.ownDays(days), live?.let { Attendance.clockOffset(it, now()) } ?: 0,
+            online = live != null, user = boot?.get("user") as? String,
         )
     }
 
@@ -208,7 +215,7 @@ class ServerAttendance(
     }
 }
 
-/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only. */
+/** The unsent attendance of the person signed in, with its request IDs; wiped at sign-out. In memory only (an own one without its answer is also sealed in the outbox, OB8). */
 internal val ServerOwnDraft = AttendanceDraft()
 internal val ServerTeamDraft = AttendanceDraft()
 
@@ -226,6 +233,8 @@ internal fun forgetAttendanceDrafts() {
 @Composable
 private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, senses: PhoneSenses, refresh: () -> Unit, key: CheckInKey? = null): AttendanceActions {
     val scope = rememberCoroutineScope()
+    // The outbox for one's own attendance only (the signed check-in); My team keeps nothing yet (the team piece).
+    val outbox = if (key != null) OutboxStore.of(LocalContext.current) else null
     return AttendanceActions(
         sign = sign,
         save = { id, action, method, args, done ->
@@ -242,6 +251,7 @@ private fun serverActions(server: ServerAttendance, sign: (String, (Boolean, Str
         phoneSettings = senses.settings,
         identify = { site, photo, id, employee, attempts, done -> scope.launch { done(withContext(Dispatchers.IO) { server.identify(site, photo, id, employee, attempts) }) } },
         key = key,
+        outbox = outbox,
     )
 }
 
@@ -275,13 +285,20 @@ private fun Reading(what: String) = Column(Modifier.fillMaxSize().padding(Look.G
 fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, settings: AppSettings) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<OwnFacts?>(null) }
-    LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.own() } }
+    // b34: without a connection the kept copy, with its time. Nothing is sent from it; an own check-in or check-out may be
+    // kept in the outbox (b35) and is sent when the signal returns.
+    var asOf by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(version) {
+        val kept = OfflineReads.read({ it.online && it.days != null }) { server.own() }
+        asOf = kept.asOf
+        facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+    }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ }, key = rememberCheckInKey(server))
     Box {
         when (val shown = facts) {
             null -> Reading("your attendance")
-            else -> AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings)
+            else -> KeptCopy(asOf, { version++ }, fill = true) { AttendanceScreen(shown, actions, onLeave, ServerOwnDraft, settings) }
         }
         senses.Camera()
     }
@@ -292,7 +309,12 @@ fun ServerAttendanceScreen(server: ServerAttendance, sign: (String, (Boolean, St
 fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, faces: TeamFaces?, openFaces: (() -> Unit)? = null, records: Boolean = false) {
     var version by remember { mutableIntStateOf(0) }
     var facts by remember { mutableStateOf<TeamFacts?>(null) }
-    LaunchedEffect(version) { facts = withContext(Dispatchers.IO) { server.team() } }
+    var asOf by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(version) {
+        val kept = OfflineReads.read({ it.online }) { server.team() }
+        asOf = kept.asOf
+        facts = if (kept.asOf != null) kept.value.copy(online = false) else kept.value
+    }
     val senses = rememberPhoneSenses()
     val actions = serverActions(server, sign, senses, refresh = { version++ })
     val scope = rememberCoroutineScope()
@@ -318,10 +340,12 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
         when (val shown = facts) {
             null -> Reading("your team")
             // The workers' faces are the server's (`face_people`, P155) once read; the phone's own store until then.
-            else -> TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
-                val known = serverFaces
-                TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
-            }, openFaces = openFaces, records = records)
+            else -> KeptCopy(asOf, { version++ }, fill = true) {
+                TeamScreen(shown, actions, pages, onLeave, ServerTeamDraft, faces?.let { f ->
+                    val known = serverFaces
+                    TeamFaces(face = { known?.get(it) ?: f.face(it) }, handMarks = f.handMarks, handMarked = f.handMarked, people = serverPeople, reregister = reregister)
+                }, openFaces = openFaces, records = records)
+            }
         }
         senses.Camera()
     }

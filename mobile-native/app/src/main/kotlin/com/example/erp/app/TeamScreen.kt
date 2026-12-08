@@ -43,6 +43,7 @@ import com.example.erp.core.Format
 import com.example.erp.core.MarkForm
 import com.example.erp.core.Outcome
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Recovery
 import com.example.erp.core.SentRecord
 import com.example.erp.core.TeamFacts
 import com.example.erp.core.TeamSheet
@@ -283,10 +284,28 @@ fun TeamScreen(
     }
 
     val unanswered = draft.unanswered
+    // b42: the place kept fresh by itself while a worker's mark is open.
+    val placeNext = keepFindingPlace(place, site?.fence, site?.label.orEmpty(), actions.place, active = unanswered == null && view == TeamView.MARK && site != null) { place = it }
     if (unanswered != null) {
         BackHandler(onBack = onLeave)
+        // b42: `request_status` asked by itself (a capture by its capture ID); once it arrived, it is settled, never sent twice.
+        // Opus S3: a capture is asked by the `capture_id` it was sent with (its payload), else the draft's.
+        val captureId = unanswered.args["payload"]?.let { runCatching { org.json.JSONObject(it).optString("capture_id").ifEmpty { null } }.getOrNull() }
+        val lost = resolveLost(if (unanswered.method == Attendance.SAVE_CAPTURE) captureId ?: draft.id("capture|${unanswered.key}") else unanswered.id, sending, actions.status) {
+            if (draft.unanswered === unanswered) {
+                draft.forget("capture|${unanswered.key}")
+                draft.answered(unanswered.key, accepted = true)
+                // T31: a hand mark that arrived counts once, as through "Try again".
+                Attendance.handMarkedEmployee(unanswered.args)?.let { siteFaces?.handMarked?.invoke(it) }
+                trouble = null
+                noteKind = StatusKind.OK
+                note = Recovery.arrived("the team list")
+                actions.refresh()
+                list()
+            }
+        }
         UnansweredView(
-            unanswered, trouble, sending, facts.online, signed = false, checkWhere = "the team list", onBack = onLeave,
+            unanswered, trouble, sending, facts.online, signed = false, checkWhere = "the team list", onBack = onLeave, lost = lost,
             onRetry = { send(unanswered) { noteKind = StatusKind.OK; note = "Saved as a draft. Not sent yet."; list() } },
             onDiscard = {
                 draft.forget("capture|${unanswered.key}")
@@ -361,7 +380,7 @@ fun TeamScreen(
                     reregister = siteFaces?.reregister?.takeIf { siteFaces.face(worker.employee) == WorkerFace.REGISTERED && Attendance.mayAskReregistration(worker, facts.user, site) },
                     // A late answer for a worker no longer open (a tablet, Back) is dropped.
                     onForm = { form = it }, onPhoto = { who, shot, mark -> if (who == openWorker) { photo = shot; faceMark = mark } }, onRead = ::readPlace, onBack = ::list, onRefresh = { actions.refresh(); list() },
-                    onSave = { saveMark(site, shift, sheet, worker) },
+                    onSave = { saveMark(site, shift, sheet, worker) }, placeNext = placeNext,
                 )
             })
             view == TeamView.ENTRY && entryName != null -> ({
@@ -517,6 +536,7 @@ private fun MarkView(
     worker: TeamWorker, site: TeamSite, form: MarkForm, photo: String?, place: PlaceRead?, online: Boolean, note: String?, wide: Boolean, trouble: String?, refusal: AttendanceRefusal?, sending: Boolean,
     actions: AttendanceActions, team: List<FaceWho>, run: CaptureRun, noPresent: String?,
     reregister: ((employee: String, reason: String, done: (String) -> Unit) -> Unit)?, onForm: (MarkForm) -> Unit, onPhoto: (worker: String, photo: String?, mark: FaceMark?) -> Unit, onRead: () -> Unit, onBack: () -> Unit, onRefresh: () -> Unit, onSave: () -> Unit,
+    placeNext: com.example.erp.core.PlaceNext = com.example.erp.core.PlaceNext.DONE,
 ) = AttendancePage {
     var noPhoto by remember(worker.employee) { mutableStateOf(false) }
     // What the phone's face check said about the photo (plan of 1 Dec); null: no face check on this phone.
@@ -571,7 +591,7 @@ private fun MarkView(
     }
     if (form.present != null) ReasonField(form.remarks, { onForm(form.copy(remarks = it.take(Attendance.MAX_REMARKS))) }, if (form.present == false) "Reason for the absence (needed)" else "Remarks (optional)")
     if (reregister != null) Reregistration(worker, online, reregister)
-    PlacePart(site.fence, site.label, place, actions, onRead)
+    PlacePart(site.fence, site.label, place, actions, onRead, next = placeNext)
     if (place is PlaceRead.Fix && !place.mock && site.fence == null) Text("The server checks the place against the site.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
     val problem = Attendance.markProblem(form, worker, site, place, photo != null, presentOffered = noPresent == null)

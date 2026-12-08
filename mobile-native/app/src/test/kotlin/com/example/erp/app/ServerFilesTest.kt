@@ -132,6 +132,16 @@ class ServerFilesTest {
     private var metered = false
 
     private fun root() = DriveOpen.root(compose.activity)
+
+    /**
+     * FileProvider keeps its paths in a static cache, built from the first test's folder; Robolectric gives each test a
+     * new one, so a later test's file would be "outside" it. A real app's files folder never moves.
+     */
+    @org.junit.Before
+    fun forgetFileProviderPaths() {
+        val cache = androidx.core.content.FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }
+        synchronized(cache.get(null)!!) { (cache.get(null) as MutableMap<*, *>).clear() }
+    }
     private fun kept(): List<File> = root().walkTopDown().filter { it.isFile }.toList()
 
     private fun show() {
@@ -246,7 +256,10 @@ class ServerFilesTest {
         show()
         tap("Files")
         shown(com.example.erp.core.CLOCK_WRONG)
-        replies.remove(DriveFiles.PLACES)
+    }
+
+    @Test
+    fun df21AFileRefusedAsNotSafeIsDeletedAndSaysSo() {
         fetchAnswer = Fetched.Unsafe()
         openFile("site.png", details("site.png", "image/png", 5000, image = true))
         tap("Open")
@@ -455,7 +468,9 @@ class ServerFilesTest {
         shown("plan.pdf") // the folder stays on the left (40/60 from 840 dp)
         replies[DriveFiles.DETAILS] = details("site.png", "image/png", 1000, image = true)
         tap("site.png")
-        waitFor("1 KB")
+        // "1 KB" is on the folder's row too: wait for the second file's own read, then its page.
+        compose.waitUntil(WAIT_MS) { read.count { it.method == DriveFiles.DETAILS } == 2 }
+        waitFor("Open")
         assertEquals(2, read.count { it.method == DriveFiles.DETAILS })
         back() // the file goes, the folder stays
         shown("bbs.xlsx")

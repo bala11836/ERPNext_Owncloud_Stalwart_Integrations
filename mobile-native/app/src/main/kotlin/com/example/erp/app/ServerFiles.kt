@@ -273,7 +273,7 @@ private fun PlacesPage(server: ServerFiles, back: () -> Unit, open: (FilesPage) 
         Heading("Files")
         Notice(StatusKind.INFO, DriveFiles.NOTHING_KEPT)
         when (val now = got) {
-            null -> Status(StatusKind.WAIT, "Reading your project files from the server.")
+            null -> Status(StatusKind.WAIT, "Reading your project files.")
             is DriveGot.No -> Missing(now) { version++ }
             is DriveGot.Yes -> {
                 if (now.value.isEmpty()) {
@@ -553,7 +553,7 @@ private fun LinksPage(server: ServerFiles, back: () -> Unit) {
             }
         }
         when {
-            reading -> Status(StatusKind.WAIT, "Reading your links from the server.")
+            reading -> Status(StatusKind.WAIT, "Reading your links.")
             failed != null -> failed?.let { Missing(it) { version++ } }
             more -> OutlineButton("Show more links", { start = links.size })
         }

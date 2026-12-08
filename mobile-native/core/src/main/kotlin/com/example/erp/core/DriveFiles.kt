@@ -123,7 +123,7 @@ object DriveFiles {
     const val NO_PROJECTS = "No project files for you."
     const val NO_SPACE = "This project has no Drive space yet."
     const val EMPTY_FOLDER = "This folder is empty."
-    const val UNREADABLE = "The server's answer could not be read. Try again."
+    const val UNREADABLE = "The answer could not be read. Try again."
     const val SIGNED_OUT = "You are signed out. Sign in again."
     const val TOO_BIG = "Too big to open on the phone. Open it on a computer."
     const val DAMAGED = "The file arrived damaged. Try again."
@@ -171,7 +171,7 @@ object DriveFiles {
     /** DF3, DF7, DF8: a refusal of a reading or a write, by its code, else the server's own words when readable. */
     fun refused(status: Int, code: String?, message: String?): DriveGot.No {
         if (status == 401 || status in 300..399 || code == "not_signed_in") return DriveGot.No(SIGNED_OUT, again = false, code = code)
-        val words = sentence(code) ?: readable(message) ?: if (status >= 500) DRIVE_BUSY else "The server did not accept this, and gave no reason."
+        val words = sentence(code) ?: readable(message) ?: if (status >= 500) DRIVE_BUSY else "This was not accepted, and no reason was given."
         // Trying again helps only where nothing about the file or the person decided it.
         val again = code in setOf("drive_unavailable", "rate_limited") || status == 429 || status >= 500
         return DriveGot.No(words, again, code)

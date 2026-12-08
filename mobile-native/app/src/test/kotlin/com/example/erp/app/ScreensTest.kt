@@ -195,7 +195,7 @@ class ScreensTest {
         // Sign out other devices only signed in (P184, P183).
         // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt); Access requests
         // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS - Tool.EXCEPTIONS) {
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.EXCEPTIONS) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -730,7 +730,7 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS - Tool.EXCEPTIONS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.EXCEPTIONS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         // Access requests is not listed without the server's part for the admin or a project manager (state.accessRequests).
         absent(Tool.ACCESS.title)
         absent(Tool.EXCEPTIONS.title)

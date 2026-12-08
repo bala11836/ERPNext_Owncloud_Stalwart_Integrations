@@ -27,9 +27,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import com.example.erp.core.DriveFiles
 import java.io.File
 import java.io.IOException
@@ -103,7 +103,7 @@ private fun PdfPages(file: File) {
     val renderer = remember(file) { openPdf(file) }
     DisposableEffect(renderer) { onDispose { renderer?.let { synchronized(it) { it.close() } } } }
     if (renderer == null) return RefusalNotice(DriveFiles.CANNOT_SHOW)
-    val width = with(LocalDensity.current) { LocalConfiguration.current.screenWidthDp.dp.roundToPx() }.coerceIn(320, 2048)
+    val width = LocalWindowInfo.current.containerSize.width.coerceIn(320, 2048)
     val pages = renderer.pageCount
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         items(pages) { index ->
@@ -144,7 +144,7 @@ private fun page(renderer: PdfRenderer, index: Int, width: Int): Bitmap? = synch
     try {
         renderer.openPage(index).use { page ->
             val height = (width.toLong() * page.height / page.width.coerceAtLeast(1)).toInt().coerceIn(1, 4 * width)
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+            createBitmap(width, height).also {
                 it.eraseColor(AndroidColor.WHITE)
                 page.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             }

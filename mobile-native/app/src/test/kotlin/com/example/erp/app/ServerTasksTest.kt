@@ -280,6 +280,7 @@ class ServerTasksTest {
         shown(Tasks.UNREADABLE)
         absent("Nothing is given to you now")
         mineReply = null
+        // b42 (R13): a damaged answer is not read again by itself; its Try again stays.
         tap("Try again")
         shown("Order safety helmets")
     }
@@ -292,8 +293,16 @@ class ServerTasksTest {
         shown("Tasks are not open to you. Ask your admin.")
         absent("No connection")
         mineReply = Reply.NoConnection("UnknownHostException")
+        // b42 (R13): a refusal is never read again by a pass; its own sentence and Try again stay.
+        val before = read.size
+        passNow()
+        compose.waitForIdle()
+        assertEquals(before, read.size)
+        shown("Tasks are not open to you. Ask your admin.")
+        absent(com.example.erp.core.Recovery.BY_ITSELF)
         tap("Try again")
         shown("No connection. Nothing could be read.")
+        shown(com.example.erp.core.Recovery.BY_ITSELF)
     }
 
     /** S2 (b): while an action is on its way, a second tap sends nothing and Back waits for the answer. */

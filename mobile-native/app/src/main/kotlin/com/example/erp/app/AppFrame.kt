@@ -234,6 +234,12 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** AD0, AD1: the sign-up requests this person may decide (core `Access.accessRequests`: the admin, a project manager); only with the server's part. */
     ACCESS("Access requests", "Phone sign-ups waiting for your check or approval.", R.drawable.ic_access_key_person, Group.ADMIN),
 
+    /** AD5 (R17): the phones with the face part, Remove and Lift; the admin only, with the server's part. */
+    PHONES("Phones", "Phones that hold workers' faces: remove the face part of a lost phone, or lift it.", R.drawable.ic_phone_lock, Group.ADMIN),
+
+    /** AD6 (R17): the number-check receiver phones and their test message; the admin only, with the server's part. */
+    RECEIVERS("Number-check receivers", "The phones that receive number-check messages: in use, battery, last check-in.", R.drawable.ic_phone, Group.ADMIN),
+
     /** Every setting, where it came from, and a way to change it for the stand-ins. Test builds only. */
     SETTINGS("Settings preview", "Every setting, its value and where it came from. Change them for the stand-ins. Test builds.", R.drawable.ic_display, Group.TEST, testOnly = true),
 }
@@ -304,6 +310,8 @@ class FrameState(
     val sessionsAdmin: Boolean = false,
     /** AD0, AD1: the sign-up requests against the server, for the admin and a project manager (core `Access.accessRequests`); null otherwise (never a stand-in). */
     val accessRequests: ServerSignups? = null,
+    /** AD5, AD6 (R17): Phones and Number-check receivers against the server, for the admin only; null otherwise (never a stand-in). */
+    val adminLists: ServerAdminLists? = null,
     /** AD3: attendance exceptions against the server, for the admin, HR and a project manager (core `Access.exceptions`); null otherwise (never a stand-in). */
     val exceptions: ServerExceptions? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
@@ -398,6 +406,7 @@ fun AppFrame(
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
+            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
@@ -504,7 +513,12 @@ fun AppFrame(
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
     }
+    // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
+    val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
+    val tasksLost = state.tasks != null && tasksShown && !onTasks && tasksRead.done && tasksRead.value == null
+    AutoRecover(inboxLost || tasksLost) { inboxRead = Reading(); tasksRead = Reading(); reload++ }
     // Not readable, or not read yet for this sign-in: no number, never an older one or another person's.
+
     LaunchedEffect(tasksRead, settings.tasksCount) {
         val book = tasksRead.value
         if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)
@@ -808,6 +822,14 @@ private fun MoreScreen(
         state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.PHONES) {
+        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }
+        return
+    }
+    if (tool == Tool.RECEIVERS) {
+        state.adminLists?.let { ReceiversScreen(it, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.EXCEPTIONS) {
         state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
@@ -850,7 +872,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

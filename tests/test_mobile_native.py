@@ -196,7 +196,7 @@ class MobileNativeTests(unittest.TestCase):
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
         # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
         # EXCEPTIONS (AD3: Attendance exceptions, the admin, HR and a project manager) only with `state.exceptions`.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FILES', 'PRESENCE', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FILES', 'PRESENCE', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
         self.assertIn('(it != Tool.EXCEPTIONS || state.exceptions != null)', frame)
@@ -212,7 +212,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -237,6 +237,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('(it != Tool.FILES || state.files != null)', frame)
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
+        self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         # Attendance exceptions (AD3): only with the server's part, never a stand-in; no screenshot; every review signed.
         self.assertIn('if (tool == Tool.EXCEPTIONS) {\n        state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }', frame)
         exceptions_screen = (KOTLIN / 'ExceptionsScreen.kt').read_text(encoding='utf-8')
@@ -246,9 +250,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('ExceptionIds.clear()', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", to, null)).putExtra("sms_body", text)', activity)
-        self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8'))
+        self.assertNotIn('SmsManager', activity + frame + (KOTLIN / 'NumberCheckScreen.kt').read_text(encoding='utf-8') + (KOTLIN / 'ReceiversScreen.kt').read_text(encoding='utf-8'))
+        self.assertIn('adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,', activity)
+        self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user })', activity)
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES', 'ACCESS', 'EXCEPTIONS'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES', 'ACCESS', 'EXCEPTIONS', 'PHONES', 'RECEIVERS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -686,8 +692,9 @@ class MobileNativeTests(unittest.TestCase):
         # And (S34, 3a83b2c49787) the server's `key_unused_days` and the last use (the server's own time, the phone's
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
+        # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
@@ -855,7 +862,7 @@ class MobileNativeTests(unittest.TestCase):
         # The vault card: counts and urgency only, and its button opens Inbox without saying "sign".
         vault = rules.split('fun vault(')[1].split('\n    }')[0]
         self.assertNotRegex(vault, r'(?i)amount|rupee|₹|\bsign\b')
-        self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh),', screen)
+        self.assertIn('action = hero.action?.let { it.label to { onOpen(it.lead) } } ?: ("Try again" to onRefresh).takeIf { retry },', screen)
         self.assertIn('fun pill(lead: Lead) = VaultAction(if (lead == Lead.INBOX) "Open Inbox" else "Correct rejected", lead)', rules)
         # The QR notice is the owner's fixed sentence (5 Dec, cleanup row 2.15); no other text of the page says "Sign".
         self.assertNotRegex(screen.replace('"Sign in on a computer comes in a later build."', ''), r'"[^"]*\bSign\b[^"]*"')
@@ -1294,7 +1301,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(transport.count('renew(first, mine)'), 1)
         # A call is never sent again once another sign-in began (owner's review, 30 Nov).
         self.assertLess(transport.index('if (generation != mine) return reply'), transport.rindex('http.callAs('))
-        self.assertIn('if (again is Reply.Answer && again.status == 401) ended(mine)', transport)
+        self.assertIn('if (again is Reply.Answer && again.status == 401) if (switchedOff(http, second, again.fields["code"], read)) disabled(mine) else ended(mine)', transport)
         self.assertIn('synchronized(renewing)', account)
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
@@ -1576,6 +1583,35 @@ class MobileNativeTests(unittest.TestCase):
             if path.exists():
                 self.assertNotIn('OutboxStore', path.read_text(encoding='utf-8'), name)
 
+    def test_the_admin_lists_keep_their_protections(self):
+        # AD5, AD6 (b52): no screenshot on either list; only the number's last four digits; the test message through
+        # the messaging app (no SMS permission); Remove, Lift and Block never wait in the outbox; "Block this person now"
+        # (MD-3) only at its real path and never offered for oneself; request IDs wiped at sign-out.
+        app = APP / 'kotlin/com/example/erp/app'
+        phones = (app / 'PhonesScreen.kt').read_text(encoding='utf-8')
+        receivers = (app / 'ReceiversScreen.kt').read_text(encoding='utf-8')
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AdminLists.kt').read_text(encoding='utf-8')
+        self.assertIn('internal fun AdminPage(onBack: () -> Unit, title: String, content: @Composable ColumnScope.() -> Unit) {\n    KeepOffScreenshots()', phones)
+        self.assertIn('AdminPage(onLeave, "Number-check receivers")', receivers)
+        self.assertIn('"Number ending ${digits.takeLast(4)}"', rules)
+        self.assertNotIn('row.number}', receivers)
+        self.assertIn('server.openSms(message.to, message.text)', receivers)
+        for source in (phones, receivers, rules):
+            self.assertNotIn('OutboxStore', source)
+        # MD-3 (8 Dec 2026): Block this person now, at its real path, never waiting in the outbox.
+        self.assertIn('const val BLOCK = "erpnext_drive_integrations.custom_hr.api.person_block"', rules)
+        self.assertNotIn('person_block', receivers)
+        self.assertIn('phone.user != null && phone.user != server.user()', phones)
+        # A connection refused as not safe offers no Try again of the same request (main's Reply.Unsafe).
+        self.assertIn('Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (result.unsafe) {', phones)
+        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        self.assertIn('Route("C35", AdminLists.BLOCK, null, SendClass.NEVER, false,', outbox)
+        for step in ('face_phone_revoke', 'face_phone_lift'):
+            self.assertRegex(outbox, r'Route\("C\d+", FACE \+ "' + step + r'", null, SendClass\.NEVER, false,')
+        self.assertIn('AdminListIds.clear()', (app / 'ServerAttendance.kt').read_text(encoding='utf-8'))
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertNotIn('SEND_SMS', manifest)
+
     def test_the_three_former_22_sp_titles_follow_the_card_title(self):
         # Look pass S2: a worker's name on an Inbox entry and an approval's title (still one line: the sender's text must
         # not pose as the amount) are card titles (17 sp); the person on a sign-up check is the card title a step larger
@@ -1615,7 +1651,9 @@ class MobileNativeTests(unittest.TestCase):
         wipe = account.split('    private fun wipe() {')[1].split('\n    }\n')[0]
         self.assertIn('ChatStore.forget(app)', wipe)
         ended = account.split('    private fun ended(')[1].split('\n    }\n')[0]
-        self.assertIn('if (serverSaid) {\n            com.example.erp.face.FaceKit.withdraw(app)\n            ChatStore.forget(app)', ended)
+        # DA-1 (P172): the faces go only with `account_disabled`; the chat still goes with every server ending.
+        self.assertIn('if (faces) com.example.erp.face.FaceKit.withdraw(app)', ended)
+        self.assertIn('if (serverSaid) ChatStore.forget(app)', ended)
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         for part in ('    private fun erase(why: KeyLoss) {', '    fun forget() {', '            Safe.wipe(app) // a new key starts with an empty safe'):
             self.assertIn('ChatStore.forget(app)', lock.split(part)[1].split('\n    }\n')[0], part)
@@ -1688,6 +1726,23 @@ class MobileNativeTests(unittest.TestCase):
         for host in re.findall(r'<domain[^>]*>([^<]+)</domain>', security):
             self.assertTrue(host.endswith(('.googleapis.com', 'cable.ua5v.com', '.microsoft.com')), host)
 
+
+    def test_automatic_recovery_reads_and_asks_only(self):
+        # b42: one watcher (the platform's callback, validated networks), passes only while the app is unlocked, and a
+        # pass never sends a write, a decision or a signature: it reads, asks `request_status` and looks for the place.
+        auto = (KOTLIN / 'AutoRecover.kt').read_text(encoding='utf-8')
+        self.assertIn('registerDefaultNetworkCallback(callback)', auto)
+        self.assertIn('NetworkCapabilities.NET_CAPABILITY_VALIDATED', auto)
+        self.assertIn('ConnectionWatch(this) { Session.isOpen }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        for word in ('save(', '.sign(', 'decide(', 'confirm(', 'Saver(', 'writer'):
+            self.assertNotIn(word, auto)
+        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Recovery.kt').read_text(encoding='utf-8')
+        self.assertIn('if (!open || now < at) return false', rule)
+        self.assertIn('RequestProgress.NOT_RECEIVED -> LostNext.PERSON', rule)
+        self.assertIn('fun auto(why: Why): Boolean = why == Why.NO_CONNECTION || why == Why.SERVER_FAILED', rule)
+        build = (NATIVE / 'gradle/libs.versions.toml')
+        if build.exists():
+            self.assertNotIn('connectivity', build.read_text(encoding='utf-8').lower())
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

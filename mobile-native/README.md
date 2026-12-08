@@ -920,7 +920,7 @@ the switch, with the building PC's values and a `-test` version.
 (RC4), only `MainActivity` open to other apps besides Google's alerts receiver and AndroidX's profile installer, each
 behind its permission (RC8), and every permission with its reason below (RC9).
 
-**Size (RC16), 7 Dec 2026, b44:** the unsigned release APK is 109,313,043 bytes (104.2 MiB), without face models;
+**Size (RC16), 8 Dec 2026, b44 (main f795f70c merged):** the unsigned release APK is 109,618,947 bytes (104.5 MiB), without face models;
 nearly all of it is the native engines for two phone kinds (64-bit and 32-bit ARM), stored uncompressed and 16 KB-aligned
 so the phone maps them in place (ONNX Runtime alone about 62 MB). The scan finds 19 Java classes named inside the
 engines' native code (ONNX Runtime 13, MediaPipe 6): all inside.

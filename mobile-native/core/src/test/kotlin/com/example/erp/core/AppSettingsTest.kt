@@ -397,6 +397,12 @@ class AppSettingsTest {
     fun b68LateSaveMaxDays() = whole(AppSettings.LATE_SAVE_MAX_DAYS, 3)
 
     @Test
+    fun b69FaceApproveOnPhone() = yesNo(AppSettings.FACE_APPROVE_ON_PHONE)
+
+    @Test
+    fun b70SignoutOnUnauthorizedClient() = yesNo(AppSettings.SIGNOUT_ON_UNAUTHORIZED_CLIENT)
+
+    @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 
     /** S1: every key as API.md's table sends it (the defaults, by their types): read without a single problem. */

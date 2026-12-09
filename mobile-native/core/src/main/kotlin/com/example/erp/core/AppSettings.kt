@@ -88,6 +88,8 @@ package com.example.erp.core
  * | B66 | same_network_check_minutes       | 15                 | 20          | 15, 30          | 14, 31        | "15"       |
  * | B67 | check_in_offline_allowed         | yes                | no          | 0               | 2             | "nein"     |
  * | B68 | late_save_max_days               | 7                  | 3           | 1, 30           | 0, 31         | "7"        |
+ * | B69 | face_approve_on_phone            | no                 | yes         | 1               | 2             | "nein"     |
+ * | B70 | signout_on_unauthorized_client   | no                 | yes         | 1               | 2             | "nein"     |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
@@ -278,6 +280,8 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val lateSaveMaxDays: Int get() = this[LATE_SAVE_MAX_DAYS]
     val sameNetworkRule: Boolean get() = this[SAME_NETWORK_RULE]
     val sameNetworkCheckMinutes: Int get() = this[SAME_NETWORK_CHECK_MINUTES]
+    val faceApproveOnPhone: Boolean get() = this[FACE_APPROVE_ON_PHONE]
+    val signoutOnUnauthorizedClient: Boolean get() = this[SIGNOUT_ON_UNAUTHORIZED_CLIENT]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -343,6 +347,14 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val SAME_NETWORK_RULE = YesNo("same_network_rule", "B65", "Second devices only on the key phone's network", false)
         val SAME_NETWORK_CHECK_MINUTES = Whole("same_network_check_minutes", "B66", "The key phone checks in with the company system every", 15, 15, 30, "minutes")
 
+        /**
+         * The MD's switches (b65, 9 Dec 2026; not in the contract yet: until the server sends them, the defaults hold).
+         * B69: "Yes, it is <name>" for a team photo on the phone (`FaceQueue`); the server still decides each approval.
+         * B70: a token answer `unauthorized_client` ends the sign-in (`SignIn.tokens`, S35); no: kept, as no answer.
+         */
+        val FACE_APPROVE_ON_PHONE = YesNo("face_approve_on_phone", "B69", "Project managers approve team photos on the phone", false)
+        val SIGNOUT_ON_UNAUTHORIZED_CLIENT = YesNo("signout_on_unauthorized_client", "B70", "Sign people out when the login service stops accepting this app", false)
+
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
             CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
@@ -354,6 +366,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             SAME_NETWORK_RULE, SAME_NETWORK_CHECK_MINUTES,
             CHECK_IN_OFFLINE_ALLOWED,
             LATE_SAVE_MAX_DAYS,
+            FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

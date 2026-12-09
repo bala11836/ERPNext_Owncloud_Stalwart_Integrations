@@ -103,10 +103,13 @@ open class HttpTransport(
             val status = connection.responseCode
             jar.put(uri, connection.headerFields)
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
-            val body = try {
+            // Nested too deep (b64, L3: JsonDepth) is unreadable as a page is, never a crash of the app.
+            val body = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try {
                 settingsMap(JSONObject(text))
             } catch (e: org.json.JSONException) {
                 null // a page, not an answer of the flow API: the rules read it as such
+            } catch (e: StackOverflowError) {
+                null // nested deeper than JsonDepth sees (single quotes, comments): unreadable, never a crash
             }
             return Page(status, connection.getHeaderField("Location"), body)
         } catch (e: IOException) {
@@ -318,7 +321,7 @@ open class HttpTransport(
         }
 
         fun answer(status: Int, text: String, tookMs: Long, wrapped: Boolean): Reply {
-            val json = runCatching { JSONObject(text) }.getOrNull()
+            val json = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else runCatching { JSONObject(text) }.getOrNull() // b64, L3
             if (json == null) {
                 // The server's functions always answer in JSON. A "success" that is a page came from something in
                 // between (a sign-in page, a hotspot's page), so the function was not reached: never "saved".

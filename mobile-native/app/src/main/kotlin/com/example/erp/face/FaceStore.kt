@@ -82,7 +82,7 @@ class Store(context: Context, name: String = APP) {
             val bad = File(f.baseFile.path + ".bad-" + System.currentTimeMillis())
             // Copied, not moved: every start stops again until "Delete everything" (review F4).
             runCatching { f.baseFile.copyTo(bad) }.onFailure { Log.e(TAG, "could not copy the damaged file", it) }
-            Log.e(TAG, "$what: the file could not be read; kept as ${bad.name}", t)
+            Log.e(TAG, "$what: the file could not be read (${t.javaClass.simpleName}); kept as ${bad.name}")
             broken.value = "The file of $what could not be read (kept aside as ${bad.name}). Registering, checking and " +
                 "approving are stopped. Copy the file to the PC, then use Delete everything."
             emptyList()
@@ -387,7 +387,7 @@ class Store(context: Context, name: String = APP) {
         fun wipe(context: Context, trialToo: Boolean = true) = synchronized(FILES) {
             for (face in listOfNotNull(folder(context, APP), folder(context, TRIAL).takeIf { trialToo }))
                 if (face.exists() && !face.deleteRecursively()) Log.e(TAG, "a face folder could not be deleted whole")
-            File(context.filesDir, "voice").listFiles()?.forEach { if (it.name != "version") it.deleteRecursively() }
+            Kokoro.wipeMade(context)
         }
     }
 }

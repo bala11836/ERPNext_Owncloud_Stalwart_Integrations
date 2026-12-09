@@ -472,7 +472,7 @@ object PhoneFaces {
         return try {
             java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochMilli(now), java.time.ZoneId.of(zone))
         } catch (e: java.time.DateTimeException) {
-            Log.e(TAG, "the server's time zone is not one", e)
+            Log.e(TAG, "the server's time zone is not one")
             null
         }
     }
@@ -695,7 +695,7 @@ object PhoneFaces {
             Log.e(TAG, "contact", e)
             said(FilesNow.Kind.STOPPED, "The faces of your sites are too many for this phone's memory. Ask your admin.")
         } catch (e: org.json.JSONException) {
-            Log.e(TAG, "contact", e)
+            Log.e(TAG, "contact: ${e.javaClass.simpleName}")
             said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
         } catch (e: IOException) {
             Log.e(TAG, "contact", e)
@@ -704,7 +704,7 @@ object PhoneFaces {
             Log.e(TAG, "contact", e)
             said(FilesNow.Kind.STOPPED, "This phone's secure chip could not be used for the faces. Ask your admin.")
         } catch (e: RuntimeException) {
-            Log.e(TAG, "contact", e)
+            Log.e(TAG, "contact: ${e.javaClass.simpleName}")
             said(FilesNow.Kind.STOPPED, "The phone check could not be finished. It runs again at the next start.")
         } finally {
             activeLine = null
@@ -738,7 +738,7 @@ object PhoneFaces {
                     try {
                         taken(app, phone, fields, sameSignIn)
                     } catch (e: Exception) {
-                        Log.e(TAG, "the wipe a team sync's answer ordered failed; the next contact does it", e)
+                        Log.e(TAG, "the wipe a team sync's answer ordered failed (${e.javaClass.simpleName}); the next contact does it")
                     }
                 }
                 return false
@@ -749,7 +749,7 @@ object PhoneFaces {
             Log.e(TAG, "a team sync's phone state could not be kept", e)
             true
         } catch (e: org.json.JSONException) {
-            Log.e(TAG, "a team sync's phone state could not be kept", e)
+            Log.e(TAG, "a team sync's phone state could not be kept: ${e.javaClass.simpleName}")
             true
         }
     }
@@ -856,7 +856,8 @@ object PhoneFaces {
                 }
             }
         } catch (e: java.util.concurrent.ExecutionException) {
-            Log.e(TAG, "a last-sync hook failed; the wipe goes on", e)
+            // Only the cause's kind: a JSON error's message holds the server's text (b64, S3).
+            Log.e(TAG, "a last-sync hook failed (${e.cause?.javaClass?.simpleName}); the wipe goes on")
         } catch (e: java.util.concurrent.CancellationException) {
             Log.e(TAG, "a last-sync hook was cancelled; the wipe goes on", e)
         } catch (e: InterruptedException) {

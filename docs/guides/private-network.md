@@ -133,10 +133,11 @@ and the settings-signing key (it stays on the production host, root-only).
   remove, expire, one-time key) needs the same strong sign-in as an HR approval: the key phone and a check-in today
   (owner, 7 December 2026); reading the list needs the role only. **The built-in `Administrator` account is refused for
   every change** (owner, 7 December 2026): the presence rule treats it as the system's own work and skips it, so an admin
-  signs in with their own account. The server's own console (no web request) is not affected. **Open (found 7 December
-  2026, waiting for the owner):** from a computer the phone check refuses every change, because an approval sent to the
-  phone needs a document and these calls have none; until a phone route for device changes is decided, the page lists
-  devices but cannot change them from a browser.
+  signs in with their own account. The server's own console (no web request) is not affected. **Decided (found 7 December 2026,
+  decided by the owner on 8 December 2026, option B):** from a computer the phone check refuses every change, because an
+  approval sent to the phone needs a document and these calls have none. The page therefore lists devices but changes
+  none from a browser for now; a named admin makes device changes on the key phone, in the app's own screens, when they
+  are built (P196). No phone route for these changes is built meanwhile, and the phone app release carries no new work for it.
 - A moved or expired stick waits for an administrator's approval (owner, 7 December 2026); it does not need a new key.
 - An approved stick is always `tag:thinclient` with a fresh expiry of `thinclient_expiry_days` (default 30).
 - Every action needs a typed confirmation and is written to the admin alert inbox with who and when.

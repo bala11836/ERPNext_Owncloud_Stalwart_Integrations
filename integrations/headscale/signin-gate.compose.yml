@@ -8,8 +8,9 @@
 #   GATE_ADDRESS=10.0.1.250 HEADSCALE_URL=https://<vpn host> \
 #     docker compose -p signin-gate -f signin-gate.compose.yml up -d
 #
-# The first start joins with a single-use key, tagged tag:signin-gate, put in ./signin-gate/authkey (root-only) and
-# removed after the join; the node's state is kept in ./signin-gate/state. See docs/guides/thin-client-only.md.
+# The first start joins with a single-use key, tagged tag:signin-gate, put in ./signin-gate/key/authkey (root-only).
+# After the join the file is emptied (not removed: the container reads it at every start, and with TS_AUTH_ONCE the
+# saved state in ./signin-gate/state is used instead). See docs/guides/thin-client-only.md.
 services:
   node:
     image: tailscale/tailscale@sha256:ed6480b33c6eb67c9cbd203ed42b9fb57e361986725b6856def71b7a3d9e276c   # v1.104.4
@@ -21,7 +22,8 @@ services:
     environment:
       TS_USERSPACE: "false"            # a real interface in this container's own network namespace, not the host's
       TS_STATE_DIR: /var/lib/tailscale
-      TS_AUTHKEY: file:/run/signin-gate/authkey
+      TS_AUTHKEY: file:/run/signin-gate/authkey   # after the first join: an empty file (the key was single-use)
+      TS_AUTH_ONCE: "true"             # the key only when there is no saved state
       TS_HOSTNAME: signin-gate
       TS_ACCEPT_DNS: "false"
       TS_EXTRA_ARGS: "--login-server=${HEADSCALE_URL:?set HEADSCALE_URL to the control server's https address}"

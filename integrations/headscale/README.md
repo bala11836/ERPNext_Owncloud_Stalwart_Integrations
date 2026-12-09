@@ -20,6 +20,11 @@ stands up the server and its policy.
   none). Install: copy the script to `/opt/headscale/`, the two units to `/etc/systemd/system/`, then
   `systemctl enable --now headscale-thinclient-expiry.timer`.
 
+- `signin-gate.compose.yml` and `signin-gate-nginx.conf`: the sign-in gate (P193), a private-network node
+  (`tag:signin-gate`, reachable only from thin clients) that passes sign-in connections unchanged to the proxy from
+  one fixed internal address, so the sign-in service can tell a thin client's sign-in from any other
+  (`docs/guides/thin-client-only.md`).
+
 ## Requirements
 
 Docker with Compose; one address to bind (the host's own private-network address on the test VM); a public HTTPS

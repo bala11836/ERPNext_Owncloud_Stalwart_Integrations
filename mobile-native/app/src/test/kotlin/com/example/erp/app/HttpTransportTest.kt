@@ -750,4 +750,25 @@ class HttpTransportTest {
             assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
         }
     }
+
+    @Test
+    fun anAnswerNestedTooDeepIsUnreadableNotACrash() {
+        // b64, L3: the reader and the walk over what it read (plain) are both spared; no real answer comes near.
+        fun status(body: String) = Pretend(200, body).use { server ->
+            (HttpTransport(server.base) { "token-abc" }.call("frappe.ping", emptyMap(), id) as Reply.Answer).status
+        }
+        assertEquals("a success that cannot be read is never saved", 502, status("{\"message\": " + "[".repeat(500_000)))
+        val limit = "{\"message\": {\"a\": " + "[".repeat(62) + "1" + "]".repeat(62) + "}}"
+        assertEquals(200, status(limit))
+        assertEquals(502, status(limit.replace("[1]", "[[1]]")))
+        assertNull("the face pages' reader too", com.example.erp.face.jsonOf("[".repeat(500_000)))
+        assertEquals(listOf(listOf("a")), com.example.erp.face.jsonOf("[[\"a\"]]"))
+        // Opus S1: a single-quoted string hides the brackets from JsonDepth; the reader's overflow is still caught.
+        assertNull(com.example.erp.face.jsonOf(HIDDEN_DEEP))
+    }
+
+    companion object {
+        /** Deep enough to overflow the reader, with a single-quoted '"' that JsonDepth reads as an open string. */
+        val HIDDEN_DEEP = "{'x':'\"','y':" + "[".repeat(200_000)
+    }
 }

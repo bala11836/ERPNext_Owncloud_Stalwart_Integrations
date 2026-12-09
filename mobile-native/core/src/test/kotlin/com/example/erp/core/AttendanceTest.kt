@@ -218,7 +218,7 @@ class AttendanceTest {
         assertEquals("Checked in at 08:57. Approved.", Attendance.checkedIn(mapOf("state" to "Approved", "check_in_time" to "2026-11-30 08:57:03"), true))
         // A repeated request answers the name and the state only.
         assertEquals("Checked in. Approved.", Attendance.checkedIn(mapOf("name" to "FAE-1", "state" to "Approved"), true))
-        assertEquals("Checked in. The server answered a state this app does not know.", Attendance.checkedIn(mapOf("name" to "FAE-1"), true))
+        assertEquals("Checked in. The answer has a state this app does not know.", Attendance.checkedIn(mapOf("name" to "FAE-1"), true))
         assertEquals("Checked out at 18:04.", Attendance.checkedOut(mapOf("check_out_time" to "2026-11-30 18:04:00", "checkout_method" to "Self check-out")))
         assertEquals("Checked out at 18:04. No location was recorded.", Attendance.checkedOut(mapOf("check_out_time" to "2026-11-30 18:04:00", "checkout_method" to "Self check-out, no location")))
     }
@@ -254,7 +254,7 @@ class AttendanceTest {
         assertEquals("T12", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9", edit = true), "ME"))
         assertEquals("a returned entry I may not edit is only opened", rejected, Attendance.workerAction(worker("W1", "Returned", "FAE-9"), "ME"))
         assertEquals("T13: even if the server said can_edit", rejected, Attendance.workerAction(worker("W1", "Rejected", "FAE-9", edit = true), "ME"))
-        assertEquals("T14", null to "The server gave a state this app does not know.", Attendance.workerAction(worker("W1", "Archived", "FAE-9", edit = true), "ME"))
+        assertEquals("T14", null to "The answer has a state this app does not know.", Attendance.workerAction(worker("W1", "Archived", "FAE-9", edit = true), "ME"))
     }
 
     @Test
@@ -441,9 +441,9 @@ class AttendanceTest {
         assertTrue(stopped(now - 2 * day))
         assertTrue("never synced", stopped(null))
         assertTrue("a sync time after now", stopped(now + 1))
-        assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
+        assertEquals(null to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
         // A draft is only opened then, never changed.
-        assertEquals(WorkerAction.OPEN to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", WorkerFace.REGISTERED, stopped = true))
+        assertEquals(WorkerAction.OPEN to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1", "Draft", "FAE-9", edit = true), "ME", WorkerFace.REGISTERED, stopped = true))
         assertTrue(FacePicks.stopWords(limit).endsWith("Go where there is signal and open the app."))
     }
 
@@ -457,7 +457,7 @@ class AttendanceTest {
 
     @Test
     fun t28_theServersP155Refusals_eachSayWhatToDo() {
-        assertEquals("The server has not recognised this worker in this capture. Take the face check again.", Attendance.refusal("match_not_confirmed", "x").sentence)
+        assertEquals("The company system has not recognised this worker in this capture. Take the face check again.", Attendance.refusal("match_not_confirmed", "x").sentence)
         assertTrue(Attendance.refusal("mark_by_hand_not_open", "x").sentence.startsWith("Marking by hand is not open yet"))
         assertEquals(After.REFRESH, Attendance.refusal("phone_sync_too_old", "x").after)
         assertEquals(After.BACK, Attendance.refusal("face_needed", "x").after)
@@ -475,7 +475,7 @@ class AttendanceTest {
         val off = teamSite.copy(photoForPresent = false)
         assertEquals("Take the worker's photo.", Attendance.markProblem(MarkForm(present = true), worker("W1"), off, inside, false))
         assertEquals(WorkerAction.MARK to "Face marking needs the face files on this phone. Open More, then This phone, to download them.", Attendance.markAction(worker("W1"), "ME", null, stopped = false))
-        assertEquals(null to "Nobody can be marked until this phone syncs.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
+        assertEquals(null to "Nobody can be marked until this phone is online again.", Attendance.markAction(worker("W1"), "ME", WorkerFace.REGISTERED, stopped = true))
     }
 
     @Test
@@ -513,7 +513,7 @@ class AttendanceTest {
     @Test
     fun t32_noFaceEngine_isSaidPlainly() {
         assertEquals(Attendance.ENGINE_OFF, Attendance.refusal("engine_off", "x").sentence)
-        assertEquals("The server could not read the face in this photo. Take it again.", Attendance.refusal("engine_failed", "x").sentence)
+        assertEquals("The company system could not read the face in this photo. Take it again.", Attendance.refusal("engine_failed", "x").sentence)
         // Through the team capture: nothing counted, take it again.
         val step = TeamCapture.capture(Capture(), "att-1", "W1", Identified.Refused("engine_off", "x"), 5) { error("not reached") }
         assertEquals(Attendance.ENGINE_OFF, step.decision.words)

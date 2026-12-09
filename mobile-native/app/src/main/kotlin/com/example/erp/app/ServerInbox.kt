@@ -351,7 +351,7 @@ fun ServerInboxScreen(
         Text("Inbox", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
         SectionHeader("Waiting for me", bucket = true)
         note?.let { Notice(StatusKind.INFO, it) }
-        if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
+        if (loaded && stale) Notice(StatusKind.NONE, "The list could not be read again: no connection, or no answer came. This is the list as it was last read.")
         val items = list
         // b42: nothing read, the list as last read, or HR's part missing: read again by itself.
         AutoRecover(loaded && !reading && (items == null || stale || hrFailed)) { version++ }
@@ -360,7 +360,7 @@ fun ServerInboxScreen(
             when {
                 !loaded -> Status(StatusKind.WAIT, "Reading what waits for you.")
                 items == null -> {
-                    Notice(StatusKind.NONE, "No connection, or the server did not answer. Nothing could be read. ${Recovery.BY_ITSELF}")
+                    Notice(StatusKind.NONE, "No connection, or no answer came. Nothing could be read. ${Recovery.BY_ITSELF}")
                     QuietRetry { loaded = false; version++ }
                 }
                 items.isEmpty() -> if (!hrFailed) Notice(StatusKind.OK, "Nothing is waiting for you.")

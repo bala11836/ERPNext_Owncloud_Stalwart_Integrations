@@ -125,7 +125,7 @@ private fun stateLine(state: LeaveState) = when (state) {
     LeaveState.APPROVED -> "Approved."
     LeaveState.REJECTED -> "Rejected."
     LeaveState.CANCELLED -> "Cancelled."
-    LeaveState.UNKNOWN -> "The server gave a state this app does not know. Nothing can be done with it here."
+    LeaveState.UNKNOWN -> "The answer has a state this app does not know. Nothing can be done with it here."
 }
 
 /**
@@ -193,7 +193,7 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
 
     fun discard() {
         draft.discard()
-        result = StatusKind.WARN to "Discarded on this phone. The first request may already exist on the server: check My requests before you ask again."
+        result = StatusKind.WARN to "Discarded on this phone. The first request may already have arrived: check My requests before you ask again."
         trouble = null
         view = HrView.RESULT
     }
@@ -356,7 +356,7 @@ private fun LeaveFormView(facts: HrFacts, today: LocalDate, form: LeaveForm, tro
     else Status(StatusKind.INFO, "This asks for ${MyHr.days(MyHr.count(form, type, facts.holidays.orEmpty().map { it.date }.toSet()))} of ${type?.name}.")
     if (trouble != null) RefusalNotice(trouble)
     when {
-        sending -> Status(StatusKind.WAIT, "Sending. It counts as sent only when the server answers.")
+        sending -> Status(StatusKind.WAIT, "Sending. It counts as sent only when the company system answers.")
         refusal != null -> Unit
         // Nothing is signed that cannot be sent now.
         !facts.online -> Notice(StatusKind.NONE, "No connection: you can send it when you have signal.")
@@ -385,7 +385,7 @@ private fun UnansweredView(facts: HrFacts, today: LocalDate, form: LeaveForm, tr
     }
     if (trouble != null) RefusalNotice(trouble)
     when {
-        sending -> Status(StatusKind.WAIT, "Sending. It counts as sent only when the server answers.")
+        sending -> Status(StatusKind.WAIT, "Sending. It counts as sent only when the company system answers.")
         !facts.online -> Notice(StatusKind.NONE, "No connection: you can send it when you have signal.")
         else -> MainButton(if (fingerprint) "Try again with your fingerprint" else "Try again", onRetry, enabled = !asking)
     }
@@ -418,7 +418,7 @@ private fun CancelView(request: LeaveRequest, online: Boolean, trouble: String?,
     Notice(StatusKind.WARN, "Your request for ${request.type}, ${MyHr.span(request.from, request.to)}, is cancelled and your leave approver no longer has it. This cannot be undone; a new request can be made.")
     if (trouble != null) RefusalNotice(trouble)
     when {
-        sending -> Status(StatusKind.WAIT, "Cancelling. It counts as cancelled only when the server answers.")
+        sending -> Status(StatusKind.WAIT, "Cancelling. It counts as cancelled only when the company system answers.")
         // Nothing is signed that cannot be sent now.
         !online -> Notice(StatusKind.NONE, "No connection: you can cancel it when you have signal.")
         retry -> OutlineButton(if (fingerprint) "Try again with your fingerprint" else "Try again", onCancel, danger = true)

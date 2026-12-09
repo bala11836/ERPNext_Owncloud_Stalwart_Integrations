@@ -364,18 +364,18 @@ class Account(
      * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
      * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
      */
-    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null): Fetched {
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null, seen: ((String?, Long) -> Unit)? = null): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
         val first = usable(mine) ?: return Fetched.Refused(401, null)
-        val got = http.fetch(first.access, method, args, part, size, id(), progress)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
         var unsafe: Reply.Unsafe? = null
         val second = renew(first, mine) { unsafe = it } ?: return if (generation != mine || tokens() == null) got else unsafe?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
-        val again = http.fetch(second.access, method, args, part, size, id(), progress)
+        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
         if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else ended(mine)
         return again
     }
@@ -518,6 +518,7 @@ class Account(
         safe.remove(START)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
+        forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
         // Only the account's switch-off ends face work on this phone (P135, DA-1). Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
@@ -642,6 +643,7 @@ class Account(
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
+                forgetServerFiles(app) // DF14
                 com.example.erp.face.FaceKit.withdraw(app)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
@@ -934,6 +936,7 @@ class Account(
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
+     *    and every project file opened from Drive (`drive-open/`) with the request IDs of links (Files keeps no list);
      * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
@@ -968,6 +971,7 @@ class Account(
         forgetAttendanceDrafts()
         InboxIds.clear()
         forgetServerTasks()
+        forgetServerFiles(app) // the files opened from Drive and the request IDs of links (DF14)
         Crashes.forget(app)
         KeptCopies.wipe(app)
         SettingsInUse.now = AppSettings.parse(base).settings

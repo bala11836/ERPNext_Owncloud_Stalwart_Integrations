@@ -102,24 +102,24 @@ data class SignInConfig(val server: String, val clientId: String, val linkHost: 
 
 /** Why a sign-in did not happen or ended. [sentence] is what the person reads. */
 enum class SignInFailure(val sentence: String) {
-    NOT_SET_UP("This copy of the app has no server to sign in to. Ask your admin for the right app."),
+    NOT_SET_UP("This copy of the app is not set up to sign in anywhere. Ask your admin for the right app."),
     NO_BROWSER("This phone has no browser to sign in with. Switch one on in the phone's Settings, then come back."),
     NOT_EXPECTED("No sign-in was in progress on this phone, so that link was not used."),
     WRONG_LINK("That link did not belong to the sign-in this phone started, so it was not used. Sign in again."),
     TOO_LATE("Signing in took longer than 10 minutes, so it was stopped. Sign in again."),
     NOT_FINISHED("The sign-in was not finished in the browser. Sign in again."),
     PAGE_PROBLEM("The sign-in page reported a problem, so you are not signed in. Sign in again."),
-    REFUSED("The server did not accept this sign-in. Sign in again."),
+    REFUSED("The company system did not accept this sign-in. Sign in again."),
     NO_CONNECTION("No connection, so the sign-in could not be finished. Sign in again when you have signal."),
-    SERVER_FAILED("The server has a problem right now, so you are not signed in. Sign in again in a few minutes."),
+    SERVER_FAILED("The company system has a problem right now, so you are not signed in. Sign in again in a few minutes."),
     UNSAFE(com.example.erp.core.UNSAFE),
     CLOCK_WRONG(com.example.erp.core.CLOCK_WRONG),
-    ENDED("The server ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
+    ENDED("The company system ended your sign-in on this phone. It does that when you sign out in the browser, after a long pause, or when your account is switched off. Sign in again."),
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
     TRY_LATER("This did not work just now. Please try again later."),
-    WHO_UNKNOWN("You signed in, but the server could not be asked who you are, so nothing was kept on this phone."),
+    WHO_UNKNOWN("You signed in, but the company system could not be asked who you are, so nothing was kept on this phone."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
-    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the server is reached. Connect, then try again."),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect, then try again."),
 }
 
 /** The tokens the app keeps. [expiresAt] is the phone's clock in milliseconds; 0 when the server did not say. */

@@ -70,7 +70,7 @@ class MainActivity : FragmentActivity() {
     private val keptReader by lazy { copies.around(account.reader) }
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart) }
+    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart, picture = account::picture) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }

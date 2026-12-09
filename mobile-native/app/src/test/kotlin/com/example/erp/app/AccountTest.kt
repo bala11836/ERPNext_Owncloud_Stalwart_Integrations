@@ -258,6 +258,9 @@ class AccountTest {
     /** True for a call (method, token) refused as not safe, as a certificate the app does not trust would be. */
     @Volatile private var callUnsafe: (String, String?) -> Boolean = { _, _ -> false }
 
+    /** Runs while a picture is on its way (cleanup 2.40). */
+    @Volatile private var duringPicture: () -> Unit = {}
+
     /** [limitMs]: every call's total time limit (b59) instead of the real ones; [renewWaitMs]: a call's wait for a renewal on its way. */
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
         Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, transport = { base, v ->
@@ -270,6 +273,10 @@ class AccountTest {
 
                 override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: ((String?, Long) -> Unit)?): Fetched =
                     if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
+
+                // Cleanup 2.40: a picture answered by the test itself; [duringPicture] runs while it is on its way.
+                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String): ByteArray? =
+                    duringPicture().let { "JPEG".toByteArray() }
             }
         })
 
@@ -601,6 +608,16 @@ class AccountTest {
         while (server.revoked == 0 && System.currentTimeMillis() < told) Thread.sleep(10)
         assertEquals("the renewed pair was ended on the server", 1, server.revoked)
         assertFalse("and never used", ping in server.asked)
+    }
+
+    /** Cleanup 2.40: a picture comes with the sign-in; one whose person changed while it came is never handed on. */
+    @Test
+    fun aPictureOfASignInThatEndedMeanwhileIsDropped() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        assertEquals("JPEG", account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1"))?.let { String(it) })
+        duringPicture = { account.signOut(null) }
+        assertNull(account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1")))
+        assertNull("signed out: nothing is asked", account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1")))
     }
 
     /** b59: waits until [check] holds (another thread's call has reached the server), at most 5 s. */

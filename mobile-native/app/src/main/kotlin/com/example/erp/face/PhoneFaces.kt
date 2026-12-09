@@ -10,7 +10,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
-import android.util.Base64
 import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +40,7 @@ import com.example.erp.core.FaceAddon
 import com.example.erp.core.FacePage
 import com.example.erp.core.FacePhone
 import com.example.erp.core.FaceSet
+import com.example.erp.core.HeldFaces
 import com.example.erp.core.PhoneAnswer
 import com.example.erp.core.Reply
 import com.example.erp.core.Seal
@@ -63,7 +63,6 @@ import javax.crypto.KeyAgreement
 import javax.crypto.spec.OAEPParameterSpec
 import javax.crypto.spec.PSource
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.json.JSONArray
 import org.json.JSONObject
 
 /** This phone as the server last answered it: its record, its state and the server's limits, and when (phone's clock, for show only). */
@@ -260,11 +259,13 @@ object PhoneFaces {
 
     // ---------- the sealed files ----------
 
+    private fun write(context: Context, name: String, text: String) = write(context, name, text.toByteArray())
+
     @Synchronized
-    private fun write(context: Context, name: String, text: String) {
+    private fun write(context: Context, name: String, plain: ByteArray) {
         if (contactOf != wipes) throw IOException("wiped while the contact ran")
         val dataKey = Session.withKey { it.copyOf() } ?: throw IOException("the app is locked")
-        val sealed = try { Seal.seal(dataKey, name, text.toByteArray()) } finally { dataKey.fill(0) }
+        val sealed = try { Seal.seal(dataKey, name, plain) } finally { dataKey.fill(0) }
         val f = AtomicFile(File(dir(context).apply { mkdirs() }, name))
         val out = f.startWrite()
         try {
@@ -277,7 +278,10 @@ object PhoneFaces {
     }
 
     /** Null when there is nothing, the app is locked, or the file was not sealed with this key (then it is deleted). */
-    private fun read(context: Context, name: String): String? {
+    private fun read(context: Context, name: String): String? = readBytes(context, name)?.let { String(it, Charsets.UTF_8) }
+
+    /** [read], as the bytes that were sealed. */
+    private fun readBytes(context: Context, name: String): ByteArray? {
         val f = AtomicFile(File(dir(context), name))
         if (!f.baseFile.exists()) return null
         val bytes = try { f.readFully() } catch (e: IOException) { Log.e(TAG, "$name unreadable", e); f.delete(); return null }
@@ -287,7 +291,7 @@ object PhoneFaces {
             f.delete()
             return null
         }
-        return String(open, Charsets.UTF_8)
+        return open
     }
 
     /** This phone as the server last answered it; null when it is not registered (or the app is locked). */
@@ -334,10 +338,13 @@ object PhoneFaces {
 
     /** The faces as they are kept, whatever the clock. */
     private fun heldFaces(context: Context): FaceSet? {
-        val text = read(context, FACES) ?: return null
+        val bytes = readBytes(context, FACES) ?: return null
+        // ponytail: an earlier build kept the faces as JSON text (it starts with "{"); still read once, so a phone
+        // updated without signal keeps its faces until its next download writes the new format. Remove after the field test.
         @Suppress("UNCHECKED_CAST")
-        val page = (jsonOf(text) as? Map<String, Any?>)?.let(FacePhone::content)
-        val set = page?.let { FacePhone.apply(null, listOf(it)) }
+        val set = if (bytes.firstOrNull() == '{'.code.toByte()) {
+            (jsonOf(String(bytes, Charsets.UTF_8)) as? Map<String, Any?>)?.let(FacePhone::content)?.let { FacePhone.apply(null, listOf(it)) }
+        } else HeldFaces.decode(bytes)
         if (set == null) {
             Log.e(TAG, "the held faces could not be read; deleted")
             File(dir(context), FACES).delete()
@@ -345,36 +352,12 @@ object PhoneFaces {
         return set
     }
 
-    private fun b64(f: FloatArray): String {
-        val b = java.nio.ByteBuffer.allocate(f.size * 4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-        for (v in f) b.putFloat(v)
-        return Base64.encodeToString(b.array(), Base64.NO_WRAP)
-    }
-
-    /** The held set in the download's own shape, so it is read back through the same strict reader. */
-    private fun keepFaces(context: Context, set: FaceSet) {
-        val workers = JSONArray()
-        for (w in set.workers.values) workers.put(
-            JSONObject().put("employee", w.employee).put("employee_name", w.name ?: JSONObject.NULL)
-                .put("registration", JSONArray(w.registration.map(::b64))).put("adaptive", JSONArray(w.adaptive.map(::b64))),
-        )
-        val standing = JSONArray()
-        for (s in set.standing.values) standing.put(
-            JSONObject().put("employee", s.employee).put("attempts", s.attempts).put("attempts_needed", s.attemptsNeeded)
-                .put("reregistration_open", s.reregistrationOpen).put("next_counts_at", s.nextCountsAt ?: JSONObject.NULL)
-                .put("next_counts_in_minutes", s.nextCountsInMinutes ?: JSONObject.NULL)
-                .put("reregistration_earliest_at", s.reregistrationEarliestAt ?: JSONObject.NULL)
-                .put("first_attempt_at", s.firstAttemptAt ?: JSONObject.NULL).put("picks", s.picks).put("picks_limit", s.picksLimit)
-                .put("pick_blocked", s.pickBlocked).put("failed_checks_recent", s.failedChecksRecent)
-                .put("failed_checks_limit", s.failedChecksLimit).put("mark_by_hand", s.markByHand).put("hand_marks", s.handMarks)
-                .put("hand_marks_limit", s.handMarksLimit).put("reregistration_by_hand_marks", s.reregistrationByHandMarks)
-                .put("reregistration_requested", s.reregistrationRequested),
-        )
-        // ponytail: one JSON text in memory (cleanup 2.65 c); a phone of every site (the HR Head) holds thousands of
-        // templates. Split the file by worker if that phone runs short of memory.
-        write(context, FACES, JSONObject().put("version", set.version).put("since", JSONObject.NULL).put("full", true).put("model_id", set.modelId)
-            .put("deletions", JSONArray()).put("workers", workers).put("standing", standing).put("after", JSONObject.NULL).put("next", JSONObject.NULL).toString())
-    }
+    /**
+     * The held set as plain numbers (core `HeldFaces`, cleanup 2.65 c, h): sealed and kept as every file here. ponytail:
+     * still one file, so the whole set is in memory twice while it is sealed or opened; split it by worker if a phone of
+     * every site still runs short.
+     */
+    private fun keepFaces(context: Context, set: FaceSet) = write(context, FACES, HeldFaces.encode(set))
 
     /**
      * [since]: the time since the last answer, proven or trusted. [locked]: why the faces are not usable now.
@@ -691,7 +674,7 @@ object PhoneFaces {
             // the step. A refusal or an unreadable answer keeps its own sentence (S2).
             if (now.value.words == FacePhone.NO_CONNECTION || now.value.kind == FilesNow.Kind.READY) sayLocked(app)
         } catch (e: OutOfMemoryError) {
-            // ponytail: the held faces are one JSON text (cleanup 2.65 c); said, never a crash of the app.
+            // ponytail: the held faces are one sealed file (cleanup 2.65 c); said, never a crash of the app.
             Log.e(TAG, "contact", e)
             said(FilesNow.Kind.STOPPED, "The faces of your sites are too many for this phone's memory. Ask your admin.")
         } catch (e: org.json.JSONException) {

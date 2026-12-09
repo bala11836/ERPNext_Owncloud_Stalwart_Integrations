@@ -384,7 +384,7 @@ class ScreensTest {
         tap("Request access")
         shown("Who you are")
         shown("I confirm that the only fingerprints and face enrolled on this phone are my own")
-        tap("Take the photo") // the stand-in starts no camera and answers no photo
+        tap("Open the camera") // the stand-in starts no camera and answers no photo
         shown("Only your project manager sees it, and it is deleted after the check.")
         tap("Confirm with fingerprint and send")
         shown("Show this code to your project manager")

@@ -323,6 +323,10 @@ class FacePhoneTest {
         assertNull("the content missing a field", FacePhone.content(content() - "model_id"))
         assertNull("a worker twice", FacePhone.content(content(workers = listOf(worker("E1"), worker("E1")))))
         assertNull("a worker without a name field of text", FacePhone.content(content(workers = listOf(worker("E1") + ("employee_name" to 3)))))
+        // b68: an employee ID or name longer than 140 is damaged (the phone keeps them; core HeldFaces).
+        assertNull("a name too long", FacePhone.content(content(workers = listOf(worker("E1") + ("employee_name" to "n".repeat(141))))))
+        assertNull("an ID too long", FacePhone.content(content(workers = listOf(worker("E".repeat(141)) + ("employee_name" to null)))))
+        assertNotNull("140 is fine", FacePhone.content(content(workers = listOf(worker("E1") + ("employee_name" to "n".repeat(140))))))
         // The content fits its answer and the pages before it, or the download is dropped.
         val (fields, j) = pageFields(content())
         val page = FacePhone.page(fields, j)!!

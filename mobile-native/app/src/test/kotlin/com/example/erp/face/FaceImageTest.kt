@@ -135,11 +135,20 @@ class FaceImageTest {
     fun brighteningMatchesOpenCv() {
         val all = rows("brighten_opencv.txt")
         val (labSha, rgbSha) = all.single { it[0] == "all" }.drop(1)
-        val cube = IntArray(1 shl 24) { it }
-        assertEquals("RGB2Lab of every colour", labSha, sha(FaceLab.rgbToLab(cube)))
-        val lab = ByteArray(3 shl 24) { k -> (cube[k / 3] shr (16 - 8 * (k % 3))).toByte() }
-        val rgb = FaceLab.labToRgb(lab)
-        assertEquals("Lab2RGB of every triple", rgbSha, sha(ByteArray(3 shl 24) { k -> (rgb[k / 3] shr (16 - 8 * (k % 3))).toByte() }))
+        // b76: the 2^24 inputs in slices of 2^18 (both steps work colour by colour, so the hash of the joined slices is
+        // the hash of the whole); the whole cube at once held about 270 MB and ran the test JVM out of memory.
+        val labHash = MessageDigest.getInstance("SHA-256")
+        val rgbHash = MessageDigest.getInstance("SHA-256")
+        val slice = 1 shl 18
+        for (start in 0 until (1 shl 24) step slice) {
+            val cube = IntArray(slice) { start + it }
+            labHash.update(FaceLab.rgbToLab(cube))
+            val rgb = FaceLab.labToRgb(ByteArray(3 * slice) { k -> (cube[k / 3] shr (16 - 8 * (k % 3))).toByte() })
+            rgbHash.update(ByteArray(3 * slice) { k -> (rgb[k / 3] shr (16 - 8 * (k % 3))).toByte() })
+        }
+        fun hex(d: MessageDigest) = d.digest().joinToString("") { "%02x".format(it) }
+        assertEquals("RGB2Lab of every colour", labSha, hex(labHash))
+        assertEquals("Lab2RGB of every triple", rgbSha, hex(rgbHash))
         val cases = all.filter { it[0] == "case" }
         assertEquals(200, cases.size)
         val wrong = mutableListOf<String>()

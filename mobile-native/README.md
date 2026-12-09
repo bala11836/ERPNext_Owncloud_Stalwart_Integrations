@@ -515,7 +515,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   while the app is locked exchanges nothing and keeps the attempt; a pair that cannot be kept is revoked. Mail calls
   go through `HttpTransport.mail` (the mail host only, the same trust roots, 2 MiB, 40 s in all by `CallLimits`). The mail values (`erpMailClientId`,
   `erpMailSession`, `erpMailLinkPath`) are private build settings, empty in git; without them Mail says to open it on
-  the web. No screen uses it yet (phase 3).
+  the web.
+
+  **The real Mail** (b74 phase 3, `app` `ServerMailScreen.kt`, `core` `Jmap` J31-J34; test builds only until ML-2): in a
+  build with the mail values, More's Mail asks the gate first every time (locked, past the offline hours, signed out of
+  mail: nothing kept is shown), then offers "Sign in to mail" or the list: the person's mailboxes and folders as chips,
+  Received first, new mail said in words, the kept list without signal with a line that says so. A mail opened is read
+  then and never kept ("Show all" for a long one). Attachments: a picture or a PDF of at most 25 MB opens inside the app
+  (`InsideView`) from the opened-files folder and is deleted on Close, when Mail closes, at lock, at start and in every
+  wipe; any other kind says to open the mail on the web and is never fetched or handed to another app. Mail reads again
+  every 60 s while shown, after a mail alert and on "Read it again". Mail is kept off screenshots and the recent apps; an attachment is shown only when its first bytes are its kind's; the gate is asked again the moment the offline hours end. Reading only: no read marks, no writing yet.
 
 - **Cockpit, the first place** (`core` `Today`, `app` `TodayScreen.kt`): cards made by one rule from what the server
   says exists for the person, never from a job title: my attendance, my team, returned to me, waiting to send, to

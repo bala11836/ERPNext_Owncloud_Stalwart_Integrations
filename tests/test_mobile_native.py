@@ -269,7 +269,8 @@ class MobileNativeTests(unittest.TestCase):
                 self.assertIn(tool, test_tools)
         # Mail and HR bring their own way back, so they are drawn before the others; every other tool has its branch.
         self.assertIn('if (tool == Tool.MAIL) {\n        mail { onTool(null) }', frame)
-        self.assertIn('mail = { leave -> MadeUp(madeUp) { TestParts.Mail(', frame)
+        self.assertIn('else MadeUp(madeUp) { TestParts.Mail(', frame)
+        self.assertIn('if (server != null) ServerMailScreen(server, settings,', frame)
         self.assertIn('if (tool == Tool.HR) {\n        val server = state.hr\n        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings)\n        else MadeUp(madeUp) { TestParts.Hr(', frame)
         self.assertIn('if (tool == Tool.ATTENDANCE) {', frame)
         self.assertIn('if (tool == Tool.TEAM) {', frame)
@@ -857,6 +858,41 @@ class MobileNativeTests(unittest.TestCase):
         for name in ('MailScreen.kt', 'ChatScreen.kt'):
             text = (KOTLIN / name).read_text(encoding='utf-8')
             self.assertNotRegex(text, r'(body|subject|to|draft|asked|file) by rememberSaveable', name)
+
+    def test_the_real_mail_asks_the_gate_first_and_keeps_nothing_of_a_mail(self):
+        """b74 (mail phase 3): the list, one mail and its attachments only after the gate; nothing of a mail kept."""
+        screen = (KOTLIN / 'ServerMailScreen.kt').read_text(encoding='utf-8')
+        loop = screen.split('LaunchedEffect(here.version, tick, chosenAccount) {')[1].split('    // An alert for one mail')[0]
+        # The gate first, every time: the kept copy and every read only inside its RUN.
+        self.assertLess(loop.index('current.gate()'), loop.index('link.session('))
+        self.assertNotIn('here.gate()', loop)
+        self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('link.kept('))
+        self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('clear()'))
+        self.assertEqual(screen.count('link.kept('), 2)
+        self.assertEqual(screen.count('delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }'), 1)
+        # Nothing of a mail in the state Android keeps, no other app, no web view, no saving.
+        self.assertNotIn('rememberSaveable', screen)
+        self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(|FileProvider|MediaStore|getExternal')
+        # An attachment only inside the app, in the opened-files folder, gone on Close and when Mail goes.
+        self.assertIn('link.file(session, account, attachment, DriveOpen.root(context))', screen)
+        self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', screen)
+        self.assertIn('file.first.parentFile?.deleteRecursively()', screen)
+        mail = (KOTLIN / 'MailLink.kt').read_text(encoding='utf-8')
+        self.assertIn('!synchronized(MAIL_LOCK) { generation == mine && Session.isOpen } -> MailResult.Failed(MailTrouble.SIGNED_OUT)', mail)
+        self.assertIn('!Jmap.looksLike(Jmap.view(attachment), head(part)) -> MailResult.Failed(MailTrouble.CANNOT_SHOW)', mail)
+        # Review 1: no screenshot while Mail is shown; review 3: a file that comes late never stays.
+        self.assertIn('    KeepOffScreenshots()\n    val link = here.link', screen)
+        self.assertIn('came?.parentFile?.deleteRecursively()', screen)
+        self.assertIn('if (result !is MailResult.Got) folder.deleteRecursively()', mail)
+        jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
+        view = jmap.split('fun view(attachment: MailAttachment): DriveView {')[1].split('fun notFetched')[0]
+        self.assertNotIn('OTHER_APP', view)
+        # A mail alert, new or read elsewhere, makes the open Mail read again; the app's own "seen" does not.
+        alerts = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        self.assertIn('if (tell && slot == Slot.MAIL && Session.isOpen) inAppMail?.invoke()', alerts)
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('mapOf("kind" to "read", "what" to what), tell = false)', activity)
+        self.assertIn('mail = if (now is Door.In && mail.config.ready) {', activity)
 
     def test_mail_reads_only_and_always_names_what_it_asks_for(self):
         jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')

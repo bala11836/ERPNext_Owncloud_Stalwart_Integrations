@@ -645,6 +645,49 @@ class HttpTransportTest {
         }
     }
 
+    /** b74 review 2: a mail attachment, streamed to its file from the mail host only, never more than the mail said. */
+    @Test
+    fun aMailAttachmentIsStreamedFromTheMailHostOnly() {
+        fun part() = java.io.File.createTempFile("b74-mail", ".part").apply { delete() }
+        Pretend(200, "%PDF-12345").use { server ->
+            val file = part()
+            assertEquals(Fetched.Whole, HttpTransport(server.base).mailFile(server.base + "/jmap/download/a/b/plan.pdf", "mail-access", file, 10))
+            assertEquals("%PDF-12345", file.readText())
+            val sent = server.request
+            assertTrue(sent, sent.startsWith("GET /jmap/download/a/b/plan.pdf HTTP/1.1"))
+            assertTrue(sent, sent.contains("Authorization: Bearer mail-access"))
+            assertFalse("no app headers to the mail host", sent.contains("X-App-Version") || sent.contains("X-Request-ID"))
+            file.delete()
+        }
+        // More bytes than the mail said: not this file, and nothing past the size is written.
+        Pretend(200, "0123456789ABCDEF").use { server ->
+            val file = part()
+            assertEquals(Fetched.Damaged, HttpTransport(server.base).mailFile(server.base + "/f", "t", file, 5))
+            assertTrue(file.length() <= 5)
+            file.delete()
+        }
+        // Fewer: cut short.
+        Pretend(200, "abc").use { server ->
+            val file = part()
+            assertEquals(Fetched.Lost("cut short"), HttpTransport(server.base).mailFile(server.base + "/f", "t", file, 5))
+            file.delete()
+        }
+        // A redirect is never followed.
+        Pretend(302, "", "Location: ${address("http", "localhost:1/elsewhere")}\r\n").use { server ->
+            val file = part()
+            assertEquals(Fetched.Refused(302, null), HttpTransport(server.base).mailFile(server.base + "/f", "t", file, 5))
+            assertFalse(file.exists() && file.length() > 0)
+        }
+        // Another host, or a name before "@": nothing is sent.
+        Pretend(200, "x").use { server ->
+            val file = part()
+            assertEquals(Fetched.Lost("another host"), HttpTransport(server.base).mailFile(address("http", "localhost:1/f"), "t", file, 1))
+            assertEquals(Fetched.Lost("another host"), HttpTransport(server.base).mailFile(server.base.replace("//", "//x@") + "/f", "t", file, 1))
+            assertEquals("", server.request)
+            assertFalse(file.exists())
+        }
+    }
+
     /** b61 review (J28): an answer past the mail limit is TooBig ("open it on the web"), never half read. */
     @Test
     fun aMailAnswerPastTheLimitIsTooBig() {

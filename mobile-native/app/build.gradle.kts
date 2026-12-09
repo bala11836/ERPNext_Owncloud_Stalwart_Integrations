@@ -198,7 +198,7 @@ android {
         // default; the webmail's own client at the sign-in service (erpMailClientId) and the JMAP session address
         // (erpMailSession), both set privately, never in this repository. Either empty: Mail says "Open this on the web for now."
         val mailLinkPath = providers.gradleProperty("erpMailLinkPath").getOrElse("/mail-signed-in")
-        require(Regex("(/[A-Za-z0-9._-]+)+").matches(mailLinkPath) && mailLinkPath != linkPath && mailLinkPath != chatLinkPath) { "erpMailLinkPath must be a plain path of its own" }
+        require(Regex("(/[A-Za-z0-9._-]+)+").matches(mailLinkPath) && mailLinkPath != linkPath && mailLinkPath != chatLinkPath && mailLinkPath != "/erp-mobile-invite") { "erpMailLinkPath must be a plain path of its own" }
         buildConfigField("String", "MAIL_LINK_PATH", "\"$mailLinkPath\"")
         manifestPlaceholders["mailLinkPath"] = mailLinkPath
         val mailClient = providers.gradleProperty("erpMailClientId").getOrElse("")

@@ -197,7 +197,6 @@ private fun ConversationRow(conversation: Conversation, folder: Folder, company:
 @Composable
 private fun MailCard(mail: Mail, company: Set<String>, now: LocalDateTime, onFile: ((String) -> Unit)?, onOpenLink: (String) -> Unit) {
     var pictures by rememberSaveable(mail.id) { mutableStateOf(false) }
-    var asked by remember(mail.id) { mutableStateOf<String?>(null) }
     Panel {
         Text("${mail.from.name} <${mail.from.address}>", style = MaterialTheme.typography.titleMedium)
         if (Mails.outside(mail.from.address, company)) {
@@ -221,7 +220,16 @@ private fun MailCard(mail: Mail, company: Set<String>, now: LocalDateTime, onFil
             if (onFile == null) RowCard(R.drawable.ic_clip, name, "This file cannot be opened on the phone yet. Open the mail on the web to see it.")
             else RowCard(R.drawable.ic_clip, name, "This file cannot be shown on the phone yet. You can save it to the phone.", onClick = { onFile(name) })
         }
-        for (link in Mails.links(mail.body)) {
+        MailLinks(mail.body, onOpenLink)
+    }
+}
+
+/** The links of a mail's text: each with the host it really leads to, opened only after a yes (also the real Mail, b74). */
+@Composable
+internal fun MailLinks(body: String, onOpenLink: (String) -> Unit) {
+    var asked by remember(body) { mutableStateOf<String?>(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (link in Mails.links(body)) {
             val host = Mails.realHost(link)
             if (host == null) {
                 RowCard(R.drawable.ic_link, "A link the app cannot check", "The app cannot be sure where it leads, so it cannot be opened here.")

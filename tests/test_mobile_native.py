@@ -1694,7 +1694,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotIn('ClientBuilder', stand_ins)
         chat = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
         # P1b must-fixes: one job makes and takes down everything (S1); builders closed (S3); a failed read skipped (M1).
-        self.assertIn('withContext(NonCancellable) { takeDown() }', chat)
+        self.assertRegex(chat, r'withContext\(NonCancellable\) \{\s+open\.after\?\.join\(\)\s+takeDown\(\)')
         self.assertIn('open.after?.join()', chat)
         self.assertIn('if (o is ClientBuilder) o.close() else if (o is SqliteStoreBuilder) o.close()', chat)
         self.assertIn('?: last[space.roomId]', chat)

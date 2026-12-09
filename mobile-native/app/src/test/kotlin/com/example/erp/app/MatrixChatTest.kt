@@ -9,7 +9,9 @@ import java.io.File
 import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -187,8 +189,8 @@ class MatrixChatTest {
 
     private fun open(after: kotlinx.coroutines.Job? = null) = ChatOpen(File("unused"), "key", session, emptyList(), renewed = { true }, ended = {}, after = after)
 
-    private fun chat(server: Server, gate: CompletableDeferred<Unit>? = null, after: kotlinx.coroutines.Job? = null) =
-        MatrixChat(open(after), { _, _: ClientSessionDelegate -> gate?.await(); FakeClient(server) }, structureMs = 0, snapshotMs = 10)
+    private fun chat(server: Server, after: kotlinx.coroutines.Job? = null) =
+        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, structureMs = 0, snapshotMs = 10)
 
     private fun waitFor(what: String, check: () -> Boolean) {
         val until = System.currentTimeMillis() + 5_000
@@ -243,7 +245,14 @@ class MatrixChatTest {
     fun s1ChatClosedWhileTheClientOpensStartsNoSyncAndClosesTheClient() {
         val server = Server()
         val gate = CompletableDeferred<Unit>()
-        val chat = chat(server, gate)
+        val opening = CompletableDeferred<Unit>()
+        // Like the library's native open: once begun it ends, a close or not.
+        val chat = MatrixChat(open(), { _, _: ClientSessionDelegate ->
+            opening.complete(Unit)
+            withContext(NonCancellable) { gate.await() }
+            FakeClient(server)
+        }, structureMs = 0, snapshotMs = 10)
+        runBlocking { withTimeout(5_000) { opening.await() } }
         val shut = chat.close()
         assertFalse("still opening", shut.isCompleted)
         gate.complete(Unit)
@@ -262,6 +271,42 @@ class MatrixChatTest {
         assertEquals("waits for the client before it", 0, server.started)
         before.complete()
         waitFor("started") { server.started == 1 }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** Review B2: B closed while it still waits for A: B's shutting down ends only once A closed the store. */
+    @Test
+    fun b2AClientClosedWhileWaitingEndsOnlyAfterTheOneBeforeIt() {
+        val server = Server()
+        val a = kotlinx.coroutines.Job()
+        val b = chat(server, after = a)
+        val shut = b.close()
+        Thread.sleep(100)
+        assertFalse("A still holds the store", shut.isCompleted)
+        a.complete()
+        runBlocking { withTimeout(5_000) { shut.join() } }
+        assertEquals(0, server.started)
+    }
+
+    /** Review F3: the trouble line goes once a round of reads works again. */
+    @Test
+    fun f3TheTroubleLineGoesWhenTheReadsWorkAgain() {
+        val server = Server()
+        var refuse = true
+        val chat = MatrixChat(open(), { _, _ ->
+            object : Client(NoHandle) {
+                val real = FakeClient(server)
+                override fun setDelegate(delegate: ClientDelegate?): TaskHandle = Handle()
+                override suspend fun restoreSession(session: Session) = Unit
+                override fun syncService(): SyncServiceBuilder = real.syncService()
+                override suspend fun spaceService(): SpaceService = if (refuse) throw ClientException.Generic("x", "InvalidCertificate(UnknownIssuer)") else real.spaceService()
+                override fun getRoom(roomId: String): LibraryRoom = real.getRoom(roomId)
+                override fun close() = Unit
+            }
+        }, structureMs = 0, snapshotMs = 10)
+        waitFor("trouble") { chat.trouble == ChatGate.NOT_SAFE.sentence }
+        refuse = false
+        waitFor("trouble gone") { chat.trouble == null && rooms(chat).isNotEmpty() }
         runBlocking { withTimeout(5_000) { chat.close().join() } }
     }
 

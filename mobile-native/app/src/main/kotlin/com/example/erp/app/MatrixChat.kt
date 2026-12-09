@@ -16,16 +16,20 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientBuilder
 import org.matrix.rustcomponents.sdk.ClientDelegate
@@ -130,13 +134,14 @@ internal inline fun <T> tried(failed: (Exception) -> Unit, call: () -> T): T? = 
 class MatrixSignIn(
     private val dir: File, private val passphrase: String, private val homeserver: String, private val roots: List<ByteArray>,
     private val config: ChatSignInConfig, private val clientUri: String,
-) {
+) : AutoCloseable {
     private var client: Client? = null
 
     /** The sign-in address for the phone's browser; [ChatAttempt.begin] judges it before anything opens it. */
     suspend fun address(): String {
         close()
         val c = build(dir, passphrase, homeserver, roots, null).also { client = it }
+        ChatStore.signingIn(this) // B1: a wipe closes this client before it deletes the folder
         val oauth = OAuthConfiguration(
             clientName = "ERP", redirectUri = config.returnLink, clientUri = clientUri, logoUri = null, tosUri = null, policyUri = null,
             staticRegistrations = mapOf(config.issuer to config.clientId),
@@ -160,7 +165,8 @@ class MatrixSignIn(
         }
     }
 
-    fun close() {
+    @Synchronized
+    override fun close() {
         client?.close()
         client = null
     }
@@ -251,10 +257,15 @@ class MatrixChat internal constructor(
 
     /** A failed read: only the connection's safety is said (C22); anything else is tried again next round. */
     private fun failed(e: Exception) {
+        roundFailed = true
         ChatConnect.trouble(e.message)?.let { troubleNow = it }
     }
 
-    private val main: Job = scope.launch {
+    /** A read of this round failed; a round where every read worked clears the trouble line (F3). */
+    @Volatile private var roundFailed = false
+
+    // B2: ATOMIC, so a close before the job starts still runs its `finally` (waits for the client before it).
+    private val main: Job = scope.launch(start = CoroutineStart.ATOMIC) {
         try {
             open.after?.join() // S1: the client before this one has closed the store
             live()
@@ -263,13 +274,18 @@ class MatrixChat internal constructor(
         } catch (e: Exception) {
             if (!closed) troubleNow = ChatConnect.trouble(e.message)
         } finally {
-            withContext(NonCancellable) { takeDown() }
+            // B2: the client before this one too; this job ends only once the store is closed by both.
+            withContext(NonCancellable) {
+                open.after?.join()
+                takeDown()
+            }
         }
     }
 
     private suspend fun live() {
         val c = make(open, sessions)
         client = c
+        currentCoroutineContext().ensureActive() // S1: a native open ends even after a close; the take-down closes it
         delegateHandle = held(c, errors) { c.setDelegate(errors) }
         val restore = current
         held(c, restore) { c.restoreSession(restore) }
@@ -285,6 +301,7 @@ class MatrixChat internal constructor(
             builder.close()
         }
         sync = s
+        currentCoroutineContext().ensureActive() // S1: chat closed while it opened: no sync starts
         held(s) { s.start() }
         var read = Long.MIN_VALUE / 2
         while (true) {
@@ -299,6 +316,12 @@ class MatrixChat internal constructor(
 
     /** M1: the spaces and their rooms; a space whose rooms cannot be read keeps what it had, a failed whole read keeps everything. */
     private suspend fun readStructure(c: Client) {
+        roundFailed = false
+        readAll(c)
+        if (!roundFailed) troubleNow = null
+    }
+
+    private suspend fun readAll(c: Client) {
         val service = tried(::failed) { held(c) { c.spaceService() } } ?: return
         try {
             val spaces = tried(::failed) { held(service) { service.topLevelJoinedSpaces() } } ?: return
@@ -414,7 +437,7 @@ class MatrixChat internal constructor(
         down = true
         snapshot = emptyList()
         sync?.let { s ->
-            tried({}) { held(s) { s.stop() } }
+            tried({}) { withTimeoutOrNull(STOP_MS) { held(s) { s.stop() } } } // F2: never waits for ever
             s.close()
         }
         for (w in threads.values) w.close()
@@ -434,6 +457,9 @@ class MatrixChat internal constructor(
     companion object {
         const val READ_ONLY = "Writing in chat comes with the next version of the app. Use the web for now."
         const val STRUCTURE_MS = 30_000L
+
+        /** The longest the take-down waits for the sync to stop (it closes the store either way). */
+        const val STOP_MS = 10_000L
         const val SNAPSHOT_MS = 2_000L
         private val PAGE: UShort = 50u
 

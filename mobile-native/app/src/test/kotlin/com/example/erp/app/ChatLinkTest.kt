@@ -283,6 +283,46 @@ class ChatLinkTest {
         assertTrue(File(folder, "store.sqlite3").exists())
     }
 
+    /** Review B1: the store's key made for a chat sign-in under way is not damage; the browser's return still signs in. */
+    @Test
+    fun b1AKeyWithoutASessionIsASignInUnderWayAndStays() {
+        val chat = link()
+        val key = chat.storeKey()
+        File(folder.apply { mkdirs() }, "store.sqlite3").writeText("opened by the sign-in's client")
+        assertEquals(ChatGate.SIGN_IN, start(chat)) // back from the browser: the app comes in front again
+        assertEquals(key, Safe(app).get(ChatStore.STORE_KEY))
+        assertTrue(File(folder, "store.sqlite3").exists())
+        assertTrue(chat.signedIn(session))
+        assertEquals(ChatGate.RUN, start(chat))
+        // A session text without its key, or one that does not read, is still damage (C16).
+        ChatStore.close()
+        Safe(app).remove(ChatStore.STORE_KEY)
+        assertEquals(ChatGate.SIGN_IN, start(chat))
+        assertNull(Safe(app).get(ChatStore.SESSION))
+        assertFalse(folder.exists())
+    }
+
+    /** Review B1: a wipe closes the chat sign-in's own client before the folder goes. */
+    @Test
+    fun b1AWipeClosesTheSignInsClientFirst() {
+        val events = mutableListOf<String>()
+        File(folder.apply { mkdirs() }, "store.sqlite3").writeText("x")
+        ChatStore.signingIn { events += if (folder.exists()) "closed, folder still there" else "closed after the folder went" }
+        ChatStore.forget(app)
+        assertEquals(listOf("closed, folder still there"), events)
+        assertFalse(folder.exists())
+    }
+
+    /** Review F1: a client made while a wipe came is closed, never held. */
+    @Test
+    fun f1AClientMadeAcrossAWipeIsNotHeld() {
+        val chat = ChatLink(app, config, connect = { open -> Stand(open).also { made += it; ChatStore.forget(app) } }, tell = { _, _ -> }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
+        assertTrue(signIn(chat))
+        start(chat)
+        assertTrue(made.single().closed)
+        assertNull(ChatStore.client())
+    }
+
     @Test
     fun s2TheWipeDeletesTheFolderOnlyOnceTheClientClosedIt() {
         val chat = link()

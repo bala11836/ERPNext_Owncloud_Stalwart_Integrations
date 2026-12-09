@@ -69,6 +69,18 @@ object ChatStore {
     /** A wipe's folder deletion waiting for that shutting down to end. */
     private var wiping: Job? = null
 
+    /** The chat sign-in's own client on the store (B1): closed by a wipe before the folder goes. */
+    private var signingIn: AutoCloseable? = null
+
+    /** Counts the wipes (F1): a client made from what the safe held before a wipe is never held after it. */
+    internal var wipes = 0
+        private set
+
+    @Synchronized
+    internal fun signingIn(round: AutoCloseable) {
+        signingIn = round
+    }
+
     fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
 
     /** The last client's shutting down while it still runs, else null. */
@@ -99,7 +111,10 @@ object ChatStore {
      */
     @Synchronized
     fun forget(context: Context) {
+        wipes++
         close()
+        signingIn?.close()
+        signingIn = null
         ChatAttempt.forget()
         Safe(context).remove(SESSION)
         Safe(context).remove(STORE_KEY)
@@ -206,21 +221,32 @@ class ChatLink(
     @Synchronized
     fun start(modules: List<String>, chatName: String?, open: Boolean, offlineDue: Boolean): ChatGate {
         if (!open) storageFull = false // C11: the next opening tries again
-        val session = if (open) ChatSession.parse(safe.get(ChatStore.SESSION)) else null
+        val seen = ChatStore.wipes
+        val text = if (open) safe.get(ChatStore.SESSION) else null
+        val session = ChatSession.parse(text)
         val key = if (open) safe.get(ChatStore.STORE_KEY) else null
         val roots = roots()
-        // A session without its store's key cannot open the store: chat is signed in again from the start (C16, C20).
         val whole = session != null && key != null
-        if (open && !whole && (session != null || key != null)) ChatStore.forget(app)
+        // C16, C20: a session that does not read, or one without its store's key, cannot open the store: chat is
+        // signed in again from the start. A key alone is a chat sign-in under way (S4, B1): it stays.
+        if (text != null && !whole) ChatStore.forget(app)
         gate = ChatConnect.gate(ChatFacts(modules, chatName, abis, open, offlineDue, roots != null, whole, ChatConnect.ready(config), ended, storageFull))
         if (gate != ChatGate.RUN || session == null || key == null || roots == null) {
             ChatStore.close()
             return gate
         }
-        if (ChatStore.client() == null) {
-            val client = connect(ChatOpen(ChatStore.dir(app), key, session, roots, ::renewed, ::endedByServer, ChatStore.shutting()))
-            ChatStore.hold(client)
-            address?.let { client.pusher(it) }
+        // F1: under the store's lock, and only when no wipe came since the safe was read.
+        synchronized(ChatStore) {
+            if (ChatStore.wipes != seen) return gate
+            if (ChatStore.client() == null) {
+                val client = connect(ChatOpen(ChatStore.dir(app), key, session, roots, ::renewed, ::endedByServer, ChatStore.shutting()))
+                if (ChatStore.wipes != seen) {
+                    client.close() // a wipe came while it was made
+                    return gate
+                }
+                ChatStore.hold(client)
+                address?.let { client.pusher(it) }
+            }
         }
         return gate
     }

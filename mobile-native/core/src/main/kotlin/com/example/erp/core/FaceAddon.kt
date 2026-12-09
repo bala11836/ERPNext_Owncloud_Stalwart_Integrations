@@ -147,11 +147,11 @@ object FaceAddon {
         if (!manifest.facePart) return AddonPlan.NotForYou
         val listed = manifest.files.associateBy { it.name }
         ENGINE.firstOrNull { it !in listed }?.let {
-            return AddonPlan.Unusable("The server's face files are not complete ($it is missing). Ask your admin.")
+            return AddonPlan.Unusable("The company system's face files are not complete ($it is missing). Ask your admin.")
         }
         fun pinned(f: AddonFile) = pins[f.name]?.let { it == f.sha256 } ?: true
         manifest.files.firstOrNull { it.name in ENGINE && !pinned(it) }?.let { f ->
-            return AddonPlan.Unusable("The server's face files do not fit this app (${f.name}). Update the app.")
+            return AddonPlan.Unusable("The company system's face files do not fit this app (${f.name}). Update the app.")
         }
         val wanted = manifest.files.filter { it.name !in skip && pinned(it) }.associateBy { it.name }
         val stale = kept.filter { (name, sum) -> wanted[name]?.sha256 != sum }.keys
@@ -207,7 +207,7 @@ object FaceAddon {
     const val UNREADABLE = "The list of face files could not be read. Nothing was changed. Try again later."
     const val DAMAGED = "A face file arrived damaged. It was deleted and is never used. Tap Try again."
     const val LOST = "The connection was lost. The download continues from where it stopped: tap Try again, or it continues at the next start with signal."
-    const val GONE = "The server no longer offers one of the face files. Try again later; if it stays, ask your admin."
+    const val GONE = "The company system no longer offers one of the face files. Try again later; if it stays, ask your admin."
     const val NOT_FOR_YOU = "Your role does not use face work, so this phone keeps no face files."
     const val READY = "The face files are on this phone and checked."
     const val IN_APP = "The face files are inside this test build."
@@ -219,6 +219,6 @@ object FaceAddon {
         code == "file_not_found" || status == 404 -> GONE
         status == 401 -> NOT_SIGNED_IN
         status == 403 -> NOT_FOR_YOU
-        else -> "The server could not send the face files now. Try again later."
+        else -> "The company system could not send the face files now. Try again later."
     }
 }

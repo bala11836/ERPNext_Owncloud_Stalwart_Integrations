@@ -126,7 +126,7 @@ class TodayTest {
         assertEquals(Tone.GOOD to "Up to date.", Today.status(TodayFacts(clockOffMinutes = 4), now))
         // Walk F14: a check that failed is never "Up to date".
         assertEquals(Tone.CARE to "Some numbers could not be checked.", Today.status(TodayFacts(failed = listOf(Source.LEAVE)), now))
-        assertEquals(Tone.CARE to "Your phone's clock is 12 minutes behind. Attendance uses the server's time.", Today.status(TodayFacts(clockOffMinutes = -12), now))
+        assertEquals(Tone.CARE to "Your phone's clock is 12 minutes behind. Attendance uses the company system's time.", Today.status(TodayFacts(clockOffMinutes = -12), now))
         val offline = TodayFacts(online = false, waitingToSend = 3, asOf = now.minusMinutes(18), offlineHoursLeft = 3)
         assertEquals(Tone.PLAIN to "No connection: 3 things wait to be sent. The numbers are as of today, 08:57.", Today.status(offline, now))
         assertEquals(listOf("Without a connection the app opens for 3 more hours."), Today.warnings(offline))

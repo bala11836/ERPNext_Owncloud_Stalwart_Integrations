@@ -1,0 +1,83 @@
+# Workflow guides
+
+One guide per workflow: how the work flows, the rules behind it, and where the code enforces them. With these, a
+person can set up and run each part without guessing. The rule behind them is "Every decision written down" in
+AGENTS.md (owner, 1 December 2026).
+
+Each guide is written for roles, not names. Client identity, host names, addresses and people stay in the private
+companion. A pull request that changes a workflow's behaviour updates its guide in the same pull request.
+
+## How every guide is laid out
+
+1. **What it is for, and who uses it:** the roles involved.
+2. **Setting it up from scratch:** a numbered checklist in order, with each setting and the value to choose, and
+   what to check at the end.
+3. **The workflow:** who does what, in which order, in daily use, and what happens on each exception.
+4. **The rules (logic):** one line per rule, with who decided it, when and why (and the decision-log entry). A
+   replaced rule stays, struck through, with what replaced it and when.
+5. **In the code:** the module and files, the calls (with their refusal codes), the doctypes, and every setting
+   with its default, its range and who may change it.
+6. **SOPs and related guides:** the manual steps (`docs/sop/`) and the work items (P numbers).
+
+## Guides
+
+**People and access**
+
+| Guide | Covers |
+|:--|:--|
+| [Sign-in](sign-in.md) | Single sign-on with passkeys, on the web and in the phone app |
+| [Inviting and onboarding](invite-and-onboard.md) | Invitations, first sign-in, onboarding and recovery |
+| [Roles and access](roles-and-access.md) | Groups in the sign-in service, roles in the business system |
+| [Leavers](leavers.md) | Closing every way in when someone leaves |
+| [The backup door](backup-door.md) | Getting in when single sign-on is down |
+| [The private network](private-network.md) | Headscale, the control server for phones, thin clients and admin tools (trial, not on production) |
+| [The Desk](desk-portal.md) | The way in, the top bar, and signing out |
+
+**Field attendance and the phone app** (on #218's line until it merges)
+
+| Guide | Covers |
+|:--|:--|
+| [Field attendance](field-attendance.md) | Own check-in, team marking, faces, teams, approvals and exceptions |
+| [The phone app](phone-app.md) | Sign-in, the start answer, settings, alerts, the outbox and downloads |
+
+**Workspace apps**
+
+| Guide | Covers |
+|:--|:--|
+| [Drive and work photos](drive-and-work-photos.md) | Drive, and site photos stored from the business system |
+| [Office editor](office-editor.md) | Editing documents, spreadsheets and presentations |
+| [Documents](documents-dms.md) | The document system and the document worker |
+| [Mail](mail.md) | The mail server, webmail and mail from the business system |
+| [Chat](chat.md) | Chat, its rooms and its alerts |
+| [Outside communication](outside-communication.md) | The Telegram bot for outsiders (P178: first part built, not deployed) |
+| [Team tasks and the Inbox](team-tasks-and-inbox.md) | Tasks, their levels, and the Inbox |
+| [Notifications and phone alerts](notifications-and-phone-alerts.md) | What rings, reminders, notice mail and push |
+| [The admin's alert inbox](admin-alerts.md) | Alerts from every check, and who gets them |
+| [Cameras](cameras.md) | Recording and watching through the business system |
+| [Insights and the front page](insights-and-website.md) | Reports and the company front page |
+| [Thin clients](thin-clients.md) | Diskless office PCs that start from the network into one full-screen browser |
+| [Files and links](files-and-links.md) | Drive as the one home, and links that expire: our own link page, files in chat and a project's Drive space in the app are built (server side), the rest is planned (P181, P182, P73, P74) |
+
+**Files, approvals and contacts (planned, 4 December 2026)**
+
+| Guide | Covers |
+|:--|:--|
+| [Files and links](files-and-links.md) | Drive as the one home, and links that expire (P181, P182) |
+| [Approvals on the phone](phone-approvals.md) | Push from the computer and the kill switch (P183) |
+| [Checking a mobile number](number-verification.md) | Reverse SMS and vendor QR (P184) |
+| [Vendor page and view by contact](vendor-and-contact-view.md) | Next release (P185, P186) |
+| [Letters](correspondence.md) | Paper correspondence through the system (P21) |
+
+**Operations**
+
+| Guide | Covers |
+|:--|:--|
+| [Building and deploying](operations-build-and-deploy.md) | Pins, images, rendering and the stacks |
+| [Releasing a change](operations-release-and-promotion.md) | Branch, test, merge, main, production, and the drift check |
+| [The test site](operations-test-site.md) | The permanent test site and its one-way refresh |
+| [Backups and recovery](operations-backups-and-recovery.md) | Backups, restore drills and the quarterly check |
+| [Monitoring and alerts](operations-monitoring-and-alerts.md) | Checks, metrics, logs and alert mail |
+| [The upstream watch and our copies](operations-upstream-watch-and-copies.md) | Findings, our own copies, licence changes |
+| [Our changes upstream and our posts](operations-upstream-changes-and-posts.md) | The register, upstream posts, the open-source list |
+| [Branding and client identity](operations-branding-and-client-identity.md) | Our branding, replacing it, keeping client identity out |
+| [Work items and records](operations-work-list-and-records.md) | P items, the public work list, decisions, SOPs, guides |

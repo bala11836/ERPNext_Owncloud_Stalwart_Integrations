@@ -1,5 +1,7 @@
 package com.example.erp.app
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import com.example.erp.core.CrashReport
@@ -19,9 +21,19 @@ import java.util.concurrent.atomic.AtomicBoolean
  * answer of a signed-in person sends it (`report_crash`), once, under its own report ID. The report holds nothing
  * personal (no message, only this app's frames); it waits for the next start answer of a signed-in person (C10), and
  * goes with everything else at sign-out (`Account.wipe`, second review of 04187cb).
+ *
+ * Android 11 and later also keep how the app's last runs ended (`getHistoricalProcessExitReasons`): a freeze (ANR) or
+ * a native crash since the last one read becomes the same one report ([readExits], C12 to C17), with the screen that was
+ * on show, which the phone kept with that run ([at], `setProcessStateSummary`).
  */
 object Crashes {
     private const val FILE = "crash-report.txt"
+
+    /** The time of the newest end of the app already read (milliseconds); set to now at every sign-out. */
+    private const val SEEN = "crash-exits-seen.txt"
+
+    /** The screen on show: a fixed code name (C11), never data. */
+    @Volatile private var screen: String? = null
     private val installed = AtomicBoolean(false)
     private val caught = AtomicBoolean(false)
 
@@ -49,26 +61,87 @@ object Crashes {
         }
     }
 
+    /**
+     * The screen on show now ([code]: a fixed code name such as `COCKPIT` or `MORE.ATTENDANCE`, null when none): kept in
+     * memory for a crash, and, Android 11 and later, with this run at the phone, for a freeze or a native crash.
+     */
+    fun at(context: Context, code: String?) {
+        screen = CrashReport.screen(code)
+        if (Build.VERSION.SDK_INT >= 30) {
+            runCatching { context.getSystemService(ActivityManager::class.java).setProcessStateSummary((screen ?: "").toByteArray()) }
+        }
+    }
+
     /** For a test of [handler]: the next crash is written again. */
     internal fun armAgain() = caught.set(false)
 
-    /** Sign-out and a different person (`Account.wipe`): a kept report goes too. */
+    /**
+     * Sign-out and a different person (`Account.wipe`): a kept report goes too, and an earlier end of the app is never
+     * read for the next person (C16).
+     */
     @Synchronized
-    fun forget(context: Context) {
+    fun forget(context: Context, now: Long = System.currentTimeMillis()) {
         file(context).delete()
+        seen(context, now)
     }
+
+    private fun seen(context: Context, at: Long) = try {
+        File(context.noBackupFilesDir, SEEN).writeText(at.toString())
+    } catch (e: IOException) {
+        // ponytail: not written (no space): the next read takes the same end again and may send it a second time under
+        // a new report ID; the server only counts it twice. A flag inside the report file if that ever matters.
+    }
+
+    /**
+     * C14 to C17 (Android 11 and later; nothing below): the phone's record of how the app's runs ended since the last
+     * read. Only the newest of a freeze, a native crash and a crash counts (one report, the newest, C9): a freeze or a
+     * native crash becomes the kept report; a crash is already kept by [handler]; any other end (low memory, the person
+     * closing the app, an update) has no kind the server takes and is passed over. The first read ever only marks the
+     * time, so ends from before this version are not sent.
+     */
+    @Synchronized
+    internal fun readExits(context: Context, now: Long = System.currentTimeMillis()) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val before = try {
+            File(context.noBackupFilesDir, SEEN).takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
+        } catch (e: IOException) {
+            return // unreadable now: tried again at the next start
+        }
+        val ends = runCatching { context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 0) }.getOrNull() ?: return
+        if (before == null) return seen(context, now)
+        val fresh = ends.filter { it.timestamp > before }
+        // ponytail: by the phone's clock; a clock set back can hide an end until it passes the kept time again.
+        val newest = fresh.filter { it.reason in KINDS }.maxByOrNull { it.timestamp }
+        fresh.maxOfOrNull { it.timestamp }?.let { seen(context, it) }
+        if (newest == null || newest.reason == ApplicationExitInfo.REASON_CRASH) return
+        val stack = if (newest.reason == ApplicationExitInfo.REASON_ANR) {
+            try {
+                newest.traceInputStream?.bufferedReader()?.use { CrashReport.anrStack(it.lineSequence()) }
+            } catch (e: IOException) {
+                null
+            } ?: CrashReport.ANR
+        } else {
+            CrashReport.NATIVE
+        }
+        val id = UUID.randomUUID().toString()
+        val summary = newest.processStateSummary?.let { String(it) }
+        write(context, id, CrashReport.report(id, KINDS.getValue(newest.reason), stack, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT, CrashReport.device(Build.MANUFACTURER, Build.MODEL), Instant.ofEpochMilli(newest.timestamp), summary))
+    }
+
+    private val KINDS = mapOf(ApplicationExitInfo.REASON_ANR to "anr", ApplicationExitInfo.REASON_CRASH_NATIVE to "native", ApplicationExitInfo.REASON_CRASH to "crash")
 
     /** C9: the report of [error], replacing any kept one: one report at a time, the newest. */
     @Synchronized
     internal fun keep(context: Context, error: Throwable, at: Instant = Instant.now()) {
         val id = UUID.randomUUID().toString()
-        val report = CrashReport.report(id, error, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT, CrashReport.device(Build.MANUFACTURER, Build.MODEL), at)
-        try {
-            file(context).writeText(id + "\n" + report)
-        } catch (e: IOException) {
-            // The app is ending and the folder took nothing: there is no one left to tell. The crash itself still
-            // reaches the phone's own handler, which ends the app as before.
-        }
+        write(context, id, CrashReport.report(id, error, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT, CrashReport.device(Build.MANUFACTURER, Build.MODEL), at, screen))
+    }
+
+    private fun write(context: Context, id: String, report: String) = try {
+        file(context).writeText(id + "\n" + report)
+    } catch (e: IOException) {
+        // The app is ending and the folder took nothing: there is no one left to tell. The crash itself still
+        // reaches the phone's own handler, which ends the app as before.
     }
 
     /** The kept report's ID and text, or null. A damaged file is removed: nothing in it could be sent. */
@@ -91,9 +164,11 @@ object Crashes {
     /**
      * After a start answer of a signed-in person ([transport] is the signed connection): the kept report goes through
      * the one Saver, its report ID also the request's tracking number, so a resend after a lost answer is a repeat
-     * (C6). Kept for the next start when it could not be sent (C7). Blocks: off the main thread.
+     * (C6). Kept for the next start when it could not be sent (C7). First the app's last ends are read ([readExits]).
+     * Blocks: off the main thread.
      */
     fun send(context: Context, transport: Transport, tracer: Tracer) {
+        readExits(context)
         val (id, report) = kept(context) ?: return
         val codes = RefusalCodes(transport)
         val result = Saver(tracer, codes).save(id, "Crash report", CrashReport.METHOD, CrashReport.args(report))

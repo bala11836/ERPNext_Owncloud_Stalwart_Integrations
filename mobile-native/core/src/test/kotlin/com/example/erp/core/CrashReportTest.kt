@@ -109,4 +109,61 @@ class CrashReportTest {
         for (code in listOf("crash_invalid", "crash_field_not_allowed", "crash_too_large", "request_id_mismatch", null)) assertFalse("$code", CrashReport.keepAfter(Outcome.REFUSED, code))
         assertFalse(CrashReport.keepAfter(Outcome.NOT_ALLOWED, "not_allowed"))
     }
+
+    @Test
+    fun c11_theScreensCodeNameOrNothing() {
+        assertEquals("COCKPIT", CrashReport.screen("COCKPIT"))
+        assertEquals("MORE.MY_ATTENDANCE", CrashReport.screen("MORE.MY_ATTENDANCE"))
+        for (refused in listOf("", "Worker A", "TEAM.4012", "x".repeat(61), "MORE/ATTENDANCE", null)) assertNull("$refused", CrashReport.screen(refused))
+        val id = "0b6f7a3e-9c1d-4e2f-8a5b-6c7d8e9f0a1b"
+        assertTrue(CrashReport.report(id, crash(), "0.1.0", 1, 35, null, Instant.EPOCH, "MORE.TEAM").contains("\"screen\":\"MORE.TEAM\""))
+        assertFalse("refused: left out", "screen" in CrashReport.report(id, crash(), "0.1.0", 1, 35, null, Instant.EPOCH, "Site 1234"))
+    }
+
+    /** A freeze's trace file as Android writes it: a header, the main thread, then the other threads. */
+    private val anrTrace = """
+        ----- pid 4321 at 2026-12-08 10:15:42.123456789+0530 -----
+        Cmd line: com.example.erp
+        Build fingerprint: 'samsung/a22/a22:13/TP1A/E225FXX:user/release-keys'
+        DALVIK THREADS (24):
+        "main" prio=5 tid=1 Blocked
+          | group="main" sCount=1 ucsCount=0 flags=1 obj=0x72a1b4e8 self=0xb400007a
+          | sysTid=4321 nice=-10 cgrp=top-app sched=0/0 handle=0x7b1c
+          native: #00 pc 000000000004e0a8  /apex/com.android.runtime/lib64/bionic/libc.so (syscall+28)
+          at com.example.erp.app.TeamScreen.saveMark(TeamScreen.kt:212)
+          - waiting to lock <0x0a1b2c3d> (a com.example.erp.app.Worker A) held by thread 12
+          at com.example.erp.app.TeamScreenKt${'$'}TeamScreen${'$'}1.invoke(D8${'$'}${'$'}SyntheticClass:0)
+          at android.os.MessageQueue.nativePollOnce(Native method)
+          at android.os.Looper.loop(Looper.java:288)
+
+        "worker a@example.com" prio=5 tid=12 Runnable
+          at com.example.erp.app.Upload.send(Upload.kt:40)
+    """.trimIndent()
+
+    @Test
+    fun c12_aFreezeTheMainThreadsFramesOnly() {
+        val stack = CrashReport.anrStack(anrTrace.lineSequence())
+        assertEquals(
+            listOf(
+                CrashReport.ANR,
+                "\tat com.example.erp.app.TeamScreen.saveMark(TeamScreen.kt:212)",
+                "\tat com.example.erp.app.TeamScreenKt\$TeamScreen\$1.invoke(Unknown Source)",
+                "\tat android.os.MessageQueue.nativePollOnce(Native Method)",
+                "\tat android.os.Looper.loop(Looper.java:288)",
+            ),
+            stack.split("\n"),
+        )
+        for (other in listOf("4321", "Worker A", "0x", "a@example.com", "Upload", "libc", "samsung", "Blocked", "sysTid")) assertFalse(other, other in stack)
+        val deep = (listOf("\"main\" prio=5 tid=1 Native") + List(100) { "  at com.example.erp.app.Deep.step$it(Deep.kt:1)" }).asSequence()
+        assertEquals(1 + CrashReport.MOST_ANR_FRAMES, CrashReport.anrStack(deep).split("\n").size)
+        assertEquals("no main thread: the first line only", CrashReport.ANR, CrashReport.anrStack(sequenceOf("\"Signal Catcher\" daemon", "  at a.b.c(C.kt:1)")))
+        val report = CrashReport.report("0b6f7a3e-9c1d-4e2f-8a5b-6c7d8e9f0a1b", "anr", stack, "0.1.0", 1, 35, null, Instant.EPOCH, "COCKPIT")
+        assertTrue(report, report.contains("\"kind\":\"anr\"") && report.contains("\"screen\":\"COCKPIT\""))
+    }
+
+    @Test
+    fun c13_aNativeCrashItsFirstLineOnly() {
+        val report = CrashReport.report("0b6f7a3e-9c1d-4e2f-8a5b-6c7d8e9f0a1b", "native", CrashReport.NATIVE, "0.1.0", 1, 35, null, Instant.EPOCH, null)
+        assertTrue(report, report.contains("\"kind\":\"native\"") && report.contains("\"stack\":\"${CrashReport.NATIVE}\"") && "screen" !in report)
+    }
 }

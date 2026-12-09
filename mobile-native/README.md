@@ -336,6 +336,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   frames only, never a message; the app's version and build, the Android level, the maker and model. The next start
   answer of a signed-in person sends it once to `phone_app.api.report_crash` (its report ID is also the request's
   ID); it stays while it may still go (no answer, rate limited) and goes once refused for good. No crash library.
+  Android 11 and later: a freeze (ANR, kind `anr`) or a native crash (kind `native`) of an earlier run, read from the
+  phone's own record of how the app ended (`getHistoricalProcessExitReasons`, since the last one read, none from
+  before a sign-out), becomes the same one report; a freeze carries the main thread's frames only (names and
+  file:line, at most 40), a native crash only its first line. Every report names the screen on show by its fixed code
+  name (`screen`, for example `COCKPIT` or `MORE.ATTENDANCE`). Low-memory and other ends are passed over: the server
+  takes no kind for them.
 
 - **Sign-in** (`core` `SignIn`, `app` `Account.kt`): the person signs in with their passkey in the **phone's own
   browser** (never a page inside the app), through the server's OAuth with PKCE S256 (a public client, no secret,

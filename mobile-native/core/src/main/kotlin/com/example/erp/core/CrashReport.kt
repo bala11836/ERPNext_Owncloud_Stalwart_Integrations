@@ -29,6 +29,15 @@ import java.time.temporal.ChronoUnit
  * |     | `crash_field_not_allowed`, `request_id_mismatch`, `not_allowed`) |                                                       |
  * | C9  | a second crash before the first was sent                      | one report kept: the newest                              |
  * | C10 | nobody signed in                                              | nothing is sent; the report waits for a sign-in          |
+ * | C11 | the screen on show (`screen`)                                 | its fixed code name; one the server would refuse (another |
+ * |     |                                                               | character, three digits in a row, too long) is left out  |
+ * | C12 | a freeze (ANR, kind `anr`), with the phone's trace file       | [ANR] and the main thread's frames only, at most 40, as  |
+ * |     |                                                               | names and file:line; no other thread, lock, address,     |
+ * |     |                                                               | native line or other text of the file                    |
+ * | C13 | a native crash (kind `native`)                                | [NATIVE] only: the phone's tombstone is not read         |
+ *
+ * C14 to C17 (the phone's own record of how the app ended, Android 11 and later: kinds, once each, a sign-out, below
+ * Android 11) are the phone's side, in CrashesTest.
  */
 object CrashReport {
     const val METHOD = "erpnext_drive_integrations.phone_app.api.report_crash"
@@ -37,6 +46,18 @@ object CrashReport {
     const val OWN = "com.example.erp."
     const val MOST_FRAMES = 20
     const val MOST_CAUSES = 4
+    const val MOST_ANR_FRAMES = 40
+
+    /** C12, C13: the first line of a freeze and of a native crash: the phone's own name for how the app ended. */
+    const val ANR = "android.app.ApplicationExitInfo.REASON_ANR"
+    const val NATIVE = "android.app.ApplicationExitInfo.REASON_CRASH_NATIVE"
+
+    /** The server's `screen` (crash_rules.py): 1 to 60 of letters, digits and `. _ -`, never three digits in a row. */
+    private val SCREEN = Regex("[A-Za-z0-9_.-]{1,60}")
+    private val DIGITS = Regex("""\d{3}""")
+
+    /** C11: a screen's code name, or null (left out) when the server would refuse it. */
+    fun screen(code: String?): String? = code?.takeIf { SCREEN.matches(it) && !DIGITS.containsMatchIn(it) }
 
     /** The server's `device` (crash_rules.py): 1 to 60 of letters, digits, spaces and `. _ ( ) + -`. */
     private fun deviceChar(c: Char) = c in 'A'..'Z' || c in 'a'..'z' || c in '0'..'9' || c in " ._()+-"
@@ -72,13 +93,51 @@ object CrashReport {
         return lines.joinToString("\n")
     }
 
+    /** A frame line of the phone's trace file: the same names the server keeps (crash_rules.py `FRAME`). */
+    private val TRACE_FRAME = Regex("""\s*at (-?[A-Za-z_$][\w$-]*(?:\.-?[A-Za-z_$][\w$-]*)+(?:\.<init>|\.<clinit>)?)\((.*)\)\s*""")
+    private val TRACE_PLACE = Regex("""[\w$-]+\.(?:kt|java):\d{1,6}""")
+
+    /** How far into the trace file the main thread is looked for: it is the first thread Android writes. */
+    private const val TRACE_LINES = 2000
+
+    /**
+     * C12: of the phone's trace file of a freeze, the main thread's frames only (from its `"main"` line to the next
+     * blank line or thread), each as `at class.method(File.kt:12)`; any other line (locks, addresses, native lines,
+     * the other threads) is never read into the report. The file is read only that far.
+     */
+    fun anrStack(trace: Sequence<String>): String {
+        val lines = mutableListOf(ANR)
+        var main = false
+        for (line in trace.take(TRACE_LINES)) {
+            if (!main) {
+                main = line.startsWith("\"main\" ")
+                continue
+            }
+            if (line.isBlank() || line.startsWith("\"") || lines.size > MOST_ANR_FRAMES) break
+            val frame = TRACE_FRAME.matchEntire(line) ?: continue
+            val where = frame.groupValues[2].let {
+                when {
+                    TRACE_PLACE.matches(it) -> it
+                    it.equals("Native method", ignoreCase = true) -> "Native Method"
+                    else -> "Unknown Source"
+                }
+            }
+            lines += "\tat ${frame.groupValues[1]}($where)"
+        }
+        return lines.joinToString("\n")
+    }
+
     /** C4: the report as the one JSON object `report_crash` takes. */
-    fun report(reportId: String, error: Throwable, appVersion: String, appBuild: Int, androidSdk: Int, device: String?, at: Instant): String =
+    fun report(reportId: String, error: Throwable, appVersion: String, appBuild: Int, androidSdk: Int, device: String?, at: Instant, screen: String? = null): String =
+        report(reportId, "crash", stack(error), appVersion, appBuild, androidSdk, device, at, screen)
+
+    /** C4, C11 to C13: the report of [kind] (`crash`, `anr`, `native`) with its [stack]. */
+    fun report(reportId: String, kind: String, stack: String, appVersion: String, appBuild: Int, androidSdk: Int, device: String?, at: Instant, screen: String?): String =
         Attendance.json(
             linkedMapOf<String, Any?>(
-                "report_id" to reportId, "kind" to "crash", "app_version" to appVersion, "app_build" to appBuild,
+                "report_id" to reportId, "kind" to kind, "app_version" to appVersion, "app_build" to appBuild,
                 "android_sdk" to androidSdk, "device" to device, "occurred_at" to at.truncatedTo(ChronoUnit.SECONDS).toString(),
-                "stack" to stack(error),
+                "screen" to screen(screen), "stack" to stack,
             ).filterValues { it != null },
         )
 

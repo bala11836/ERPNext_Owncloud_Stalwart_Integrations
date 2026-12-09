@@ -524,7 +524,7 @@ fun sameContents(a: File, b: File): Boolean {
 }
 
 /** The SDK's build-tools folder this build uses. */
-fun buildTools(): File = File(android.sdkDirectory, "build-tools/${android.buildToolsVersion}")
+fun buildTools(): File = File(androidComponents.sdkComponents.sdkDirectory.get().asFile, "build-tools/${android.buildToolsVersion}")
 
 /** A build tool by name (apksigner, aapt2), as the SDK ships it on this computer. */
 fun tool(dir: File, name: String): String =

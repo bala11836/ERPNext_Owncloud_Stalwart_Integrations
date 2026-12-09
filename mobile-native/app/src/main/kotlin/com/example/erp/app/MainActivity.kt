@@ -83,6 +83,7 @@ class MainActivity : FragmentActivity() {
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
     private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer) }
+    private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer) }
     /** The kill switch (P183) through the signed-in connection; offered only while someone is signed in. */
     private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */
@@ -570,6 +571,8 @@ class MainActivity : FragmentActivity() {
                         cockpit = if (now is Door.In) serverCockpit else null,
                         // P173: HR and the admin decide away-day incidents; the server refuses anyone else.
                         presence = if ((now as? Door.In)?.facts?.let { it.hr || it.manager } == true) serverPresence else null,
+                        // Piece 2: only a site's project manager confirms faces and decides team photos (R17); the server decides each item.
+                        faceChecks = if (Access.faceChecks((now as? Door.In)?.facts)) serverFaceChecks else null,
                         tasks = (now as? Door.In)?.let { serverTasks to it.person.user },
                         sessions = if (now is Door.In) serverSessions else null,
                         // P183: `tablet_allow` is the admin's; the start answer has no flag of its own for it, so the admin fact decides (the server refuses anyone else).

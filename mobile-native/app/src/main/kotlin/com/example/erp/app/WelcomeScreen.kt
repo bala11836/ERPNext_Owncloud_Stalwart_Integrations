@@ -419,7 +419,8 @@ private fun Asked(asked: Welcome.Asked, facts: WelcomeFacts, actions: WelcomeAct
         while (!closed) {
             val wait = gap ?: break // nothing to ask (the stand-in, a refusal that ends it)
             if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) check()
-            delay(wait)
+            // b57: the gap +-20 % (core PollSpread), so phones that sent their requests together do not ask together.
+            delay(com.example.erp.core.PollSpread.of(wait, kotlin.random.Random.nextDouble()))
         }
     }
     Page(

@@ -48,8 +48,7 @@ import org.robolectric.annotation.Config
 
 /**
  * One sign-in on a computer on the phone's side ([HybridRun]) against a pretend relay on this computer and a simulated
- * computer (the core's own initiator): the whole sign-in, a made key discarded when its answer never reached the
- * computer (the sign-in ended first, or the write failed), a refusal whose write failed still ending the sign-in, one
+ * computer (the core's own initiator): the whole sign-in, a request to make a key refused before any fingerprint, a refusal whose write failed still ending the sign-in, one
  * sign-in at a time and the gate opening again, Back during a stuck connect or a stalled write ending at once, the
  * connect's and the sign-in's hard time limits, not a code. The key, the Bluetooth advert and the clock are pretend;
  * the camera and the phone are never touched.
@@ -246,17 +245,15 @@ class HybridRunTest {
         var clock = 1_000L // the phone's steady clock, in ms; the tests move it
         @Volatile
         var promptsClosed = 0
-        var makeDone: ((KeyOutcome<Created>) -> Unit)? = null
+        @Volatile
+        var fingerprintsAsked = 0
         var holdSign = false // the sign-in question stays open until the test answers [signDone]
         var signDone: ((KeyOutcome<Asserted>) -> Unit)? = null
-        val discarded: MutableList<ByteArray> = Collections.synchronizedList(mutableListOf())
-        val created = Created(ByteArray(16) { 3 }, null, ByteArray(148) { 1 }, byteArrayOf(7), listOf(byteArrayOf(8)))
         val parts = RunParts(
-            make = { _: CreateRequest, done -> makeDone = done },
             sign = { _: GetRequest, done ->
+                fingerprintsAsked++
                 if (holdSign) signDone = done else done(KeyOutcome.Done(Asserted(ByteArray(16) { 4 }, null, ByteArray(37), byteArrayOf(9), byteArrayOf(2))))
             },
-            discard = { id -> discarded += id; true },
             relay = { raw, path ->
                 check(!faultyConnect) { "a pretend fault while connecting" }
                 raw.connect(InetSocketAddress(InetAddress.getLoopbackAddress(), relay.server.localPort), 5_000)
@@ -301,44 +298,30 @@ class HybridRunTest {
             waitFor { pretend.ended() != null }
             assertTrue(pretend.ended()!!.done)
             assertEquals(HybridWords.SIGNED, pretend.ended()!!.sentence)
-            assertTrue(pretend.discarded.isEmpty())
+            assertEquals(1, pretend.fingerprintsAsked)
         }
     }
 
     @Test
-    fun aMadeKeyWhoseAnswerNeverReachedTheComputerIsDiscarded() {
-        // The sign-in ended while the fingerprint question was open: the question is closed, a late match discarded.
+    fun aRequestToMakeAKeyIsRefusedBeforeAnyFingerprintAndEndsTheSignIn() { // B1, H11
         Relay().use { relay ->
             val computer = Computer()
             val pretend = Pretend(relay)
             connected(computer, pretend)
             relay.send(computer.channel.seal(makeRequest()))
-            waitFor { pretend.makeDone != null }
-            relay.close() // the connection is lost while the fingerprint question is open
+            // The computer gets CTAP "invalid command" (0x01), nothing else.
+            assertArrayEquals(byteArrayOf(Hybrid.FRAME_CTAP.toByte(), Hybrid.STATUS_INVALID_COMMAND.toByte()), computer.channel.open(relay.receive()))
             waitFor { pretend.ended() != null }
+            assertEquals(HybridWords.NO_NEW_KEY, pretend.ended()!!.sentence)
             assertFalse(pretend.ended()!!.done)
-            assertEquals(1, pretend.promptsClosed)
-            pretend.makeDone!!(KeyOutcome.Done(pretend.created)) // the fingerprint matched too late
-            waitFor { pretend.discarded.isNotEmpty() }
-            assertArrayEquals(pretend.created.credentialId, pretend.discarded.single())
+            assertEquals("no fingerprint asked", 0, pretend.fingerprintsAsked)
+            assertFalse(RunState.Fingerprint in pretend.states)
+            assertTrue(pretend.raw!!.isClosed)
         }
-        // The real case (S1): the fingerprint matched, the key was made, but the answer could not be written. Not
-        // "Done": the key is discarded and the sign-in ends as the computer's.
-        Relay().use { relay ->
-            val computer = Computer()
-            val pretend = Pretend(relay)
-            connected(computer, pretend)
-            relay.send(computer.channel.seal(makeRequest()))
-            waitFor { pretend.makeDone != null }
-            pretend.raw!!.shutdownOutput() // from here every write fails, as on a tunnel that died
-            pretend.makeDone!!(KeyOutcome.Done(pretend.created))
-            waitFor { pretend.ended() != null }
-            assertFalse(pretend.ended()!!.done)
-            assertEquals(HybridWords.COMPUTER_ENDED, pretend.ended()!!.sentence)
-            assertFalse(RunState.Answered in pretend.states)
-            waitFor { pretend.discarded.isNotEmpty() }
-            assertArrayEquals(pretend.created.credentialId, pretend.discarded.single())
-            assertEquals(0, pretend.promptsClosed) // the question had been answered
+        Relay(answers = false).use { other -> // the gate is open: a second sign-in starts
+            val second = Pretend(other)
+            Thread { other.accept() }.apply { isDaemon = true }.start()
+            assertNotNull(start(Computer(), second))
         }
     }
 

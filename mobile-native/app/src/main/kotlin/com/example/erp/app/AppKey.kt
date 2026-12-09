@@ -460,6 +460,9 @@ class AppKey internal constructor(
         const val MAKE = "Make your sign-in key"
         const val SIGN = "Sign in with your fingerprint"
         const val SIGN_ON_COMPUTER = "Sign in on the computer"
+
+        /** L5: the second line of the own QR route's fingerprint question. */
+        const val SIGN_ON_COMPUTER_WHAT = "Only if you just scanned the code on the computer in front of you."
         private const val NEW = "new"
         const val NO_LOCK = "Make your fingerprint key for this app first, then try again."
         const val WRONG_SERVICE = "This sign-in is not for this app's sign-in service, so the key was not used."

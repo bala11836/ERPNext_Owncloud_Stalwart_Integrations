@@ -831,21 +831,33 @@ tap leads to a finished screen. This folder currently holds the foundation every
   number on record to call; the page confirms with a reason (5 to 280 characters) and the fingerprint
   (`number_check_in_person`, through the Saver, Try again with the same request ID), each refusal in plain words.
   Everything kept (the start's ID, the live code, the in-person IDs) is in memory and goes at sign-out.
-- **Signing in on a computer, the own QR route (P82; ported from sir's trial `Hybrid.kt`, 2 Dec; switched on 5 Dec):**
-  the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core` `hybrid/` (the QR code, the advert, the
-  Noise KNpsk0 handshake, the encrypted channel, CTAP2 makeCredential and getAssertion, the time limits, one sign-in
-  at a time, each code once; path table H1-H21) and `app` `hybrid/` (the relay's WebSocket over the phone's own TLS,
-  the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The crypto is the
-  platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and tested. The
-  relay is the standard's number 0 (Google's; owner's decision). The code is read by `hybrid/QrReader.kt` (MD, 5 Dec
-  2026): ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no
-  photo taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is
-  left; only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
+- **Signing in on a computer, the own QR route (P82; ported from sir's trial `Hybrid.kt`, 2 Dec; switched off again
+  9 Dec, b66, until the live test):** the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core`
+  `hybrid/` (the QR code, the advert, the Noise KNpsk0 handshake, the encrypted channel, CTAP2 getAssertion, the time
+  limits, one sign-in at a time, each code once; path table H1-H23) and `app` `hybrid/` (the relay's WebSocket over
+  the phone's own TLS, the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The
+  crypto is the platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and
+  tested, also against fixed outside values: RFC 5869 cases 1-3, Chromium's KnownQRs point in full and SEC 2's base
+  point G, 40 Wycheproof P-256 point cases (Apache-2.0, as data), and an advert built from fixed parts. The relay is
+  the standard's number 0 (Google's; owner's decision). The code is read by `hybrid/QrReader.kt` (MD, 5 Dec 2026):
+  ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no photo
+  taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is left;
+  only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
   A computer's sign-in is signed with the app's key after the fingerprint, with an even counter (sir's P173, AppKey
-  PK34). One switch (`HybridRoute.ON`); offered (More, and Cockpit's QR button) where `erpSignInHost` is set, on a
-  phone (never a tablet: K15c, refused until the owner says otherwise) that can send Bluetooth LE adverts. Not yet
-  run against a real computer, and whether the test site's sign-in service accepts a computer signed in through the
-  app's key is not known here.
+  PK34); the fingerprint question adds "Only if you just scanned the code on the computer in front of you."
+  Tightened after an outside review (9 Dec, b66): **no key is ever made on this route** (makeCredential gets CTAP
+  "invalid command" and the sign-in ends before any fingerprint is asked); getAssertion with "up" false is refused
+  ("invalid option"); getInfo claims only "FIDO_2_0"; the tunnel ID is upper-case hex as Chromium writes it; list
+  entries of another type than "public-key" are skipped; the end fills the code's secret, the handshake's keys and
+  the channel's keys with zeros. One switch (`HybridRoute.ON`, now false: More and Cockpit's QR button say it is not
+  ready); when on, offered where `erpSignInHost` is set, on a phone (never a tablet: K15c, refused until the owner
+  says otherwise) that can send Bluetooth LE adverts. It goes back on only after a live sign-in against current
+  Chrome on the Samsung passes (Android 13 and 15; CLEANUP-AND-TEMPORARY.md). Whether the test site's sign-in service
+  accepts a computer signed in through the app's key is not known here.
+  Risk notes: (L6) the Bluetooth nearness check proves that the computer heard this phone's advert, not that it is in
+  the room: someone with a Bluetooth relay near the phone can forward the advert to a computer far away, and the
+  protocol cannot stop that. What limits it: the person must have just scanned that computer's code, the fingerprint
+  question says so, each code works once, and the sign-in ends after 3 minutes.
 
 ## Settings
 

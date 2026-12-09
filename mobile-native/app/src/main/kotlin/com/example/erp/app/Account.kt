@@ -71,6 +71,8 @@ class Account(
     private val autoTime: () -> Boolean = { true },
     /** The app's own API client for [config]'s server; a test plays a refusal on it. */
     transport: (server: String, appVersion: String) -> HttpTransport = { server, version -> HttpTransport(server, version) },
+    /** How long a call waits for a renewal another call has on its way ([renew]); a test sets a short one. */
+    private val renewWaitMs: Long = RENEW_WAIT_MS,
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
@@ -132,8 +134,24 @@ class Account(
     @Volatile
     private var alertsSent: String? = null
 
-    /** Held for the whole of one renewal, network and all; never while holding this object's own lock. */
+    /**
+     * Held only to look at or set [renewal], never across the network; never while holding this object's own lock
+     * (b59: a hung renewal held every signed call).
+     */
     private val renewing = Any()
+
+    /**
+     * The one renewal on its way ([renew]), spending the pair whose access token is [from]. Joined on [from] alone (b59
+     * review L1): a pair belongs to one sign-in, and a waiting call checks its own sign-in again after the wait.
+     */
+    private class Renewal(val from: String) {
+        val done = java.util.concurrent.CountDownLatch(1)
+
+        @Volatile
+        var unsafe: Reply.Unsafe? = null
+    }
+
+    private var renewal: Renewal? = null
 
     /**
      * Which sign-in this is: changed by a wipe, an ending and every new sign-in. A call or renewal that was on its way
@@ -343,18 +361,18 @@ class Account(
      * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
      * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
      */
-    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null): Fetched {
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null, seen: ((String?, Long) -> Unit)? = null): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
         val first = usable(mine) ?: return Fetched.Refused(401, null)
-        val got = http.fetch(first.access, method, args, part, size, id(), progress)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
         var unsafe: Reply.Unsafe? = null
         val second = renew(first, mine) { unsafe = it } ?: return if (generation != mine || tokens() == null) got else unsafe?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
-        val again = http.fetch(second.access, method, args, part, size, id(), progress)
+        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
         if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else ended(mine)
         return again
     }
@@ -380,21 +398,54 @@ class Account(
     }
 
     /**
-     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
+     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made. The renewal's
+     * network call holds no lock (b59): a call that finds one on its way for the same pair waits for it, at most
+     * [renewWaitMs], and then takes what is stored (the new pair, or nothing: "no answer", the sign-in stays). The
+     * renewal itself ends within its own time limit ([CallLimits]), so the next one can start after it.
      */
     /** [unsafe]: told when the renewal was refused as not safe ([Reply.Unsafe]); the sign-in stays (S14). */
-    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, unsafe: (Reply.Unsafe) -> Unit = {}): Tokens? = synchronized(renewing) {
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, unsafe: (Reply.Unsafe) -> Unit = {}): Tokens? {
         val http = http ?: return null
-        // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
-        if (generation != mine) return null
-        val now = tokens() ?: return null
-        if (now.access != old.access) return now // another call of this same sign-in renewed it in the meantime
-        val refresh = now.refresh
-        if (refresh == null) {
+        var refresh: String? = null
+        var now: Tokens? = null
+        val (mineToRun, other) = synchronized(renewing) {
+            // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
+            if (generation != mine) return null
+            val kept = tokens() ?: return null
+            if (kept.access != old.access) return kept // another call of this same sign-in renewed it in the meantime
+            now = kept
+            refresh = kept.refresh
+            val running = renewal?.takeIf { it.from == kept.access }
+            if (running != null || refresh == null) null to running
+            else Renewal(kept.access).also { renewal = it } to null
+        }
+        if (other != null) {
+            // Another call is renewing this pair: never a second renewal beside it (both would spend one renewal token).
+            try {
+                other.done.await(renewWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                // b59 review SF2: stopped while waiting: "no answer" as for a wait past its time (the pair only if it changed).
+                Thread.currentThread().interrupt()
+            }
+            other.unsafe?.let(unsafe)
+            // What it stored, read again as any call reads it (locked, ended, another person: nothing).
+            return tokens()?.takeIf { generation == mine && it.access != old.access }
+        }
+        if (mineToRun == null) {
             // Nothing to renew with: the sign-in ends; the faces stay (only `account_disabled` takes them, DA-1).
             ended(mine, serverSaid = serverSaid)
             return null
         }
+        try {
+            return renewOn(http, now!!, refresh!!, mine, mineToRun, unsafe)
+        } finally {
+            synchronized(renewing) { if (renewal === mineToRun) renewal = null }
+            mineToRun.done.countDown()
+        }
+    }
+
+    /** The renewal's own call and what follows from its answer; [renewal] is this one, kept until it returns. */
+    private fun renewOn(http: HttpTransport, now: Tokens, refresh: String, mine: Int, run: Renewal, unsafe: (Reply.Unsafe) -> Unit): Tokens? =
         when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
             is TokenAnswer.Got -> {
                 val kept = synchronized(this) {
@@ -424,11 +475,10 @@ class Account(
                 null
             }
             is TokenAnswer.NoAnswer -> {
-                answer.unsafe?.let(unsafe)
+                answer.unsafe?.let { run.unsafe = it; unsafe(it) }
                 null // S14: the server did not say no
             }
         }
-    }
 
     /**
      * DA-1 (sir, #225; PR #286): a 401 with `account_disabled`: the account is switched off (rule 7: deactivation). As
@@ -465,6 +515,7 @@ class Account(
         safe.remove(START)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
+        forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
         // Only the account's switch-off ends face work on this phone (P135, DA-1). Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
@@ -589,6 +640,7 @@ class Account(
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
+                forgetServerFiles(app) // DF14
                 com.example.erp.face.FaceKit.withdraw(app)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
@@ -881,6 +933,7 @@ class Account(
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
+     *    and every project file opened from Drive (`drive-open/`) with the request IDs of links (Files keeps no list);
      * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
@@ -915,6 +968,7 @@ class Account(
         forgetAttendanceDrafts()
         InboxIds.clear()
         forgetServerTasks()
+        forgetServerFiles(app) // the files opened from Drive and the request IDs of links (DF14)
         Crashes.forget(app)
         KeptCopies.wipe(app)
         SettingsInUse.now = AppSettings.parse(base).settings
@@ -938,6 +992,12 @@ class Account(
 
         /** A 401's code when the account is switched off (DA-1, sir's PR #286). */
         private const val ACCOUNT_DISABLED = "account_disabled"
+
+        /**
+         * How long a call waits for a renewal another call has on its way. The renewal itself may take up to
+         * [com.example.erp.core.CallLimits.SAVE_MS] (b59 review SF1); a waiting call gives up sooner, as "no answer".
+         */
+        private const val RENEW_WAIT_MS = 25_000L
         private const val ERASE_DUE = "outbox-erase-due"
         private const val USER = "user"
         private const val NAME = "name"

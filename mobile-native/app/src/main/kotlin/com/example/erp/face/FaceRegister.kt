@@ -157,7 +157,7 @@ fun FaceRegister(
         BackHandler { onBack() }
         TopBar(onBack = onBack)
         Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Color.Black)
-        Text("TEST: faces are registered on this phone only, locked with its key, and wiped before production. Registration through the server needs signal.", fontSize = 15.sp, color = Color.DarkGray)
+        Text("TEST: faces are registered on this phone only, locked with its key, and wiped before production. Registration through the company system needs signal.", fontSize = 15.sp, color = Color.DarkGray)
         Text(state, fontSize = 16.sp, color = if (state.startsWith("Self-check passed")) GREEN else RED)
         broken?.let {
             Text("⚠ $it", fontSize = 16.sp, color = RED, fontWeight = FontWeight.Bold)
@@ -173,7 +173,7 @@ fun FaceRegister(
         }
         if (offline || !online) {
             // The MD's words for the popup (plan of 30 Nov, section 9).
-            Text("Registration needs a connection to the server. Most sites have none: go where there is signal, or use a mobile hotspot, then tap Check again.", fontSize = 16.sp, color = RED)
+            Text("Registration needs a connection. Most sites have none: go where there is signal, or use a mobile hotspot, then tap Check again.", fontSize = 16.sp, color = RED)
         }
         blockedWhy?.let { Text(it, fontSize = 16.sp, color = RED) }
         if (noMaker || me.isNullOrBlank()) Text("Nobody can be registered from this phone: your sign-in has no employee record. Ask HR.", fontSize = 16.sp, color = RED)
@@ -448,7 +448,7 @@ private fun ServerRegistration(online: Boolean, onBack: () -> Unit, me: String?,
                     Text(if (r.ok) "✓" else "✗", fontSize = 64.sp, color = if (r.ok) GREEN else RED)
                     Text(r.title, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = if (r.ok) GREEN else RED)
                     for (line in r.lines) Text(line, fontSize = 17.sp, color = Color.Black)
-                    if (r.ok) Button(onClick = { close(EnrolCapture(s.enrolShots, s.liveActions, s.live == true)) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Send to the server", fontSize = 18.sp) }
+                    if (r.ok) Button(onClick = { close(EnrolCapture(s.enrolShots, s.liveActions, s.live == true)) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Send the photos", fontSize = 18.sp) }
                     OutlinedButton(onClick = { s.cancel(); open(label) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Again", fontSize = 18.sp) }
                     OutlinedButton(onClick = { close(null) }, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Back", fontSize = 18.sp) }
                 })

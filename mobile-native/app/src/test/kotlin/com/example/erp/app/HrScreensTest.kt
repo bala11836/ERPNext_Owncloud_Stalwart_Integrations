@@ -504,7 +504,7 @@ class HrScreensTest {
         tap("Casual Leave, 4.5 days left")
         tap("Send with your fingerprint")
         tap("Discard")
-        shown("Discarded on this phone. The first request may already exist on the server: check My requests before you ask again.")
+        shown("Discarded on this phone. The first request may already have arrived: check My requests before you ask again.")
         tap("Back to HR")
         tap("Ask for leave")
         shown("Choose the kind of leave.")

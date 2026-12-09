@@ -1,6 +1,6 @@
 # Test site: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 2 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -62,6 +62,9 @@ Needs: PR #3 merged and the first crippled refresh done first.
 ### P63 — Demo mode for the test site (`test.example.com`): neutral brand, no tenant traces
 
 **App:** test-site · **Also touches:** portal, signin, mail, erp · **State:** in progress
+
+**3 December 2026 (owner): WhatsApp is replaced by the Telegram bot** (P178). The test site's outbound limit (only enrolled test
+recipients, marked as test) applies to the test bot.
 
 **Status:** open, owner request 21 November 2026; not started. No earlier P item covered
 this; related: P47 (landing page), P55 (brand mechanism), P51 and P54 (crippled refresh),

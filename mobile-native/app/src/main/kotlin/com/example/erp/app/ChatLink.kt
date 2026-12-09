@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 /**
@@ -114,7 +115,17 @@ object ChatStore {
 
     /** The last client's shutting down while it still runs, else null. */
     @Synchronized
-    internal fun shutting(): Job? = shutting?.takeIf { !it.isCompleted } ?: wiping
+    internal fun shutting(): Job? {
+        // SF4: the lock's closing of a sign-in's client counts too, so a wipe never deletes the folder under it.
+        val open = listOfNotNull(shutting, roundClosing, wiping).filter { !it.isCompleted }
+        return if (open.size <= 1) open.firstOrNull() else closing.launch { open.joinAll() }
+    }
+
+    /** The lock's closing of a sign-in's client ([locked]), while it runs. */
+    private var roundClosing: Job? = null
+
+    /** SF3: typed text the library has not queued yet, by its composer ID; memory only, gone with the lock and every wipe. */
+    internal val unsent = java.util.concurrent.ConcurrentHashMap<String, ChatUnsent>()
 
     @Synchronized
     internal fun client(): ChatClient? = client
@@ -134,7 +145,8 @@ object ChatStore {
         // The sign-in's client is taken out under this lock and closed off the main thread: no native close on the lock path.
         val rounds = listOfNotNull(signingIn, ChatAttempt.drop()).distinct()
         signingIn = null
-        if (rounds.isNotEmpty()) closing.launch { for (r in rounds) r.close() }
+        unsent.clear()
+        if (rounds.isNotEmpty()) roundClosing = closing.launch { for (r in rounds) r.close() }
     }
 
     /** Where [locked] closes a sign-in's client. */
@@ -157,6 +169,7 @@ object ChatStore {
     @Synchronized
     fun forget(context: Context) {
         wipes++
+        unsent.clear()
         close()
         signingIn?.close()
         signingIn = null

@@ -1703,7 +1703,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (o is ClientBuilder) o.close() else if (o is SqliteStoreBuilder) o.close()', chat)
         self.assertIn('?: last[space.roomId]', chat)
         # Phase 2 sending: through the library's queue; Try again retries the same transaction, never a second message.
-        self.assertIn('target.timeline.retrySend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event)', chat)
+        self.assertIn('w.timeline.retrySend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event)', chat)
         self.assertIn('MessageType.Text(TextMessageContent(text, null))', chat)
         link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
         # S2: the folder deleted only after the client closed it; S4: the store's key before the chat sign-in.

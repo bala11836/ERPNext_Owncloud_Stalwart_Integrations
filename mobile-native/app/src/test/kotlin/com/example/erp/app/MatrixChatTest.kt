@@ -88,10 +88,22 @@ class MatrixChatTest {
         val closed = closer("timeline")
         var listener: TimelineListener? = null
         val sent = java.util.concurrent.CopyOnWriteArrayList<RoomMessageEventContentWithoutRelation>()
+
+        /** The library refuses to queue now; [hold]: queuing waits for it. */
+        @Volatile var refuse = false
+        @Volatile var hold: CompletableDeferred<Unit>? = null
+        val sending = CompletableDeferred<Unit>()
         val retried = java.util.concurrent.CopyOnWriteArrayList<String>()
         val aborted = java.util.concurrent.CopyOnWriteArrayList<String>()
 
-        override suspend fun send(msg: RoomMessageEventContentWithoutRelation): SendHandle = object : SendHandle(NoHandle) {
+        override suspend fun send(msg: RoomMessageEventContentWithoutRelation): SendHandle {
+            sending.complete(Unit)
+            hold?.await()
+            if (refuse) throw ClientException.Generic("refused", null)
+            return handle(msg)
+        }
+
+        private fun handle(msg: RoomMessageEventContentWithoutRelation): SendHandle = object : SendHandle(NoHandle) {
             val closed = closer("send handle")
 
             override fun close() {
@@ -254,8 +266,12 @@ class MatrixChatTest {
         val chat = chat(server)
         waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 }
         assertTrue("the room lets the person write", chat.spaces().flatMap { it.rooms }.first { it.id == "a-eng" }.mayPost)
-        assertEquals(SendResult.Accepted("c1"), actions(chat).send("a-eng", null, "Concrete at 11:00", "c1"))
+        assertEquals(SendResult.Waiting("c1"), actions(chat).send("a-eng", null, "Concrete at 11:00", "c1"))
         waitFor("queued") { timeline(server, "a-eng").sent.size == 1 }
+        waitFor("the library's echo shows it now") { ChatStore.unsent.isEmpty() }
+        assertEquals("the same ID never queued twice", SendResult.Waiting("c1"), actions(chat).send("a-eng", null, "Concrete at 11:00", "c1"))
+        Thread.sleep(100)
+        assertEquals(1, timeline(server, "a-eng").sent.size)
         assertEquals("Concrete at 11:00", (timeline(server, "a-eng").sent.single() as Content).text)
         runBlocking { withTimeout(5_000) { chat.close().join() } }
         assertEquals("the content and the send handle closed too", emptyList<String>(), unclosed())
@@ -287,7 +303,59 @@ class MatrixChatTest {
         assertTrue("never a second message", timeline(server, "a-eng").sent.isEmpty())
         actions(chat).delete("txn-1")
         waitFor("taken out") { timeline(server, "a-eng").aborted == listOf("txn-1") }
+        // Review SF2: Try again after Delete sends nothing, neither fresh nor as a retry.
+        actions(chat).send("a-eng", null, "Concrete at 11:00", "txn-1")
+        Thread.sleep(100)
+        assertTrue(timeline(server, "a-eng").sent.isEmpty())
+        assertEquals(listOf("txn-1"), timeline(server, "a-eng").retried)
         runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** Review SF1: Try again on a new conversation whose first message failed (its ID is the conversation's) retries it. */
+    @Test
+    fun sf1TryAgainOnANewConversationsFirstMessageRetriesIt() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 }
+        chat.shownForTest("a-eng", Message("txn-9", "Me", true, "Pour tomorrow", LocalDateTime.of(2026, 12, 9, 9, 0), notSent = MatrixChat.NOT_GONE_THROUGH, clientId = "txn-9"))
+        actions(chat).send("a-eng", "txn-9", "Pour tomorrow", "txn-9")
+        waitFor("retried") { timeline(server, "a-eng").retried == listOf("txn-9") }
+        assertTrue(timeline(server, "a-eng").sent.isEmpty())
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    private fun mine(chat: MatrixChat, id: String) = chat.spaces().flatMap { it.rooms }.flatMap { it.threads }.flatMap { it.messages }.firstOrNull { it.clientId == id }
+
+    /** Review SF3: text the library would not queue stays as the person's own "Not sent", and Try again queues it. */
+    @Test
+    fun sf3TextTheLibraryWouldNotQueueStaysAndTryAgainQueuesIt() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 }
+        timeline(server, "a-eng").refuse = true
+        assertEquals(SendResult.Waiting("c2"), actions(chat).send("a-eng", null, "Concrete at 11:00", "c2"))
+        waitFor("kept as not sent") { mine(chat, "c2")?.notSent == MatrixChat.NOT_GONE_THROUGH }
+        assertEquals("Concrete at 11:00", mine(chat, "c2")?.text)
+        timeline(server, "a-eng").refuse = false
+        actions(chat).send("a-eng", "c2", "Concrete at 11:00", "c2")
+        waitFor("queued") { timeline(server, "a-eng").sent.size == 1 && ChatStore.unsent.isEmpty() }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** Review SF3: chat closing while the text is being queued keeps it as "Not sent" for the next client. */
+    @Test
+    fun sf3ChatClosingBeforeTheQueueKeepsTheText() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 }
+        val line = timeline(server, "a-eng")
+        line.hold = CompletableDeferred()
+        actions(chat).send("a-eng", null, "Concrete at 11:00", "c3")
+        runBlocking { withTimeout(5_000) { line.sending.await() } }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+        val kept = ChatStore.unsent.getValue("c3")
+        assertTrue(kept.failed)
+        assertEquals("Concrete at 11:00", kept.text)
     }
 
     /** The library's send states in the app's words: waiting (also a failure it retries by itself), or not sent. */
@@ -309,6 +377,9 @@ class MatrixChatTest {
     }
 
     private fun rooms(chat: MatrixChat) = chat.spaces().associate { it.id to it.rooms.map { r -> r.id } }
+
+    @org.junit.Before
+    fun clean() = ChatStore.unsent.clear()
 
     @Test
     fun m1OneSpaceThatCannotBeReadKeepsWhatItHadAndTheReadsGoOn() {

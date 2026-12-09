@@ -520,6 +520,22 @@ class ChatLinkTest {
         assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(roundReturn, 2_000, config))
     }
 
+    /** Review SF4: a wipe right after a lock waits for the lock's closing of the sign-in's client before deleting the folder. */
+    @Test
+    fun sf4AWipeRightAfterALockWaitsForTheSignInsClientToClose() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        ChatStore.signingIn(AutoCloseable { release.await() })
+        Session.lock()
+        unlock()
+        File(folder.apply { mkdirs() }, "store.sqlite3").writeText("open in the library")
+        ChatStore.forget(app)
+        assertTrue("not deleted under the open client", File(folder, "store.sqlite3").exists())
+        release.countDown()
+        val until = System.currentTimeMillis() + 5_000
+        while (folder.exists() && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertFalse("deleted once it closed", folder.exists())
+    }
+
     /** Review SF3: a second tap closes the first attempt's client before a second one opens the store. */
     @Test
     fun sf3ASecondTapClosesTheFirstRound() {

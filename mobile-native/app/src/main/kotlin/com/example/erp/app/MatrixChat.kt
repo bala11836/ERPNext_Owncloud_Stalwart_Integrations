@@ -98,6 +98,11 @@ internal inline fun <T> held(vararg objects: Any?, call: () -> T): T = try {
     for (o in objects) Reference.reachabilityFence(o)
 }
 
+/** Typed text the library has not queued yet (SF3): memory only, in [ChatStore.unsent]. */
+class ChatUnsent(val roomId: String, val threadId: String?, val text: String, val at: LocalDateTime) {
+    @Volatile var failed = false
+}
+
 private fun session(s: ChatSession) = Session(s.access, s.refresh, s.user, s.device, s.homeserver, s.oauth, SlidingSyncVersion.NATIVE)
 
 private fun session(s: Session) = ChatSession(s.userId, s.deviceId, s.accessToken, s.refreshToken, s.homeserverUrl, s.oauthData)
@@ -504,7 +509,12 @@ class MatrixChat internal constructor(
                 val replies = full?.filter { it.id != root.message.id } ?: listOfNotNull(root.latest)
                 ChatThread(root.message.id, listOf(root.message) + replies)
             }
-            Room(id, name, kinds[id] ?: RoomKind.DEPARTMENT, member = true, mayPost = posts[id] == true, threads = conversations)
+            // SF3: what the person typed and the library has not queued yet, as their own waiting (or not sent) messages.
+            val unsent = ChatStore.unsent.entries.filter { it.value.roomId == id }.sortedBy { it.value.at }
+            fun message(e: Map.Entry<String, ChatUnsent>) = Message(e.key, YOU, true, e.value.text, e.value.at, !e.value.failed, NOT_GONE_THROUGH.takeIf { e.value.failed }, e.key)
+            val withReplies = conversations.map { t -> t.copy(messages = t.messages + unsent.filter { it.value.threadId == t.id }.map(::message)) }
+            val started = unsent.filter { it.value.threadId == null }.map { ChatThread(it.key, listOf(message(it))) }
+            Room(id, name, kinds[id] ?: RoomKind.DEPARTMENT, member = true, mayPost = posts[id] == true, threads = withReplies + started)
         })
     }
 
@@ -518,50 +528,81 @@ class MatrixChat internal constructor(
         makeTask = { TaskResult.Lost(TASK_LATER) },
     )
 
+    /** Composer IDs this client queued, and transactions taken out with Delete: never sent fresh again (SF2). */
+    private val used = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val deleted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** The timeline that shows the message with [clientId], in any room or conversation, and that message. */
+    private fun holding(clientId: String): Pair<Watched, Message>? = (rooms.values + threads.values).firstNotNullOfOrNull { w ->
+        synchronized(w.items) { w.items.firstOrNull { it?.message?.clientId == clientId } }?.let { w to it.message }
+    }
+
     /**
      * Phase 2 of the chat plan: text through the library's send queue (kept in the sealed store, sent by itself when
      * the signal is back). A new conversation is a message on the room's timeline; a reply goes on the conversation's
-     * own timeline, which the library makes a thread reply. The library's transaction ID is the message's `clientId`:
-     * "Try again" on a message it could not send retries that same transaction, never a second message.
+     * own timeline, which the library makes a thread reply. The library's transaction ID is the message's `clientId`.
+     * A [clientId] the library or this client already knows is never sent fresh (SF2): a message the library gave up on
+     * is retried as that same transaction (SF1: in whichever room or conversation shows it), anything else is left as
+     * it is. Only a composer's new ID is queued, and its text is kept as the person's own waiting message until the
+     * library has queued it; if queuing fails or chat closes first it stays as "Not sent" with Try again (SF3).
      */
     private fun send(roomId: String, threadId: String?, text: String, clientId: String): SendResult {
         if (closed) return SendResult.NotSent(NOT_READY)
         if (posts[roomId] != true) return SendResult.NotSent(CANNOT_WRITE)
-        val target = (if (threadId == null) rooms[roomId] else threads[threadId]) ?: return SendResult.NotSent(NOT_READY)
-        val again = synchronized(target.items) { target.items.any { it?.message?.let { m -> m.clientId == clientId && m.notSent != null } == true } }
-        scope.launch {
-            guard.withLock {
-                if (down) return@withLock
-                // ponytail: a send the library refuses at once (rare: it only queues) shows nothing; its own error line when one is seen.
-                tried(::failed) {
-                    if (again) {
-                        held(target.timeline) { target.timeline.retrySend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event) }
-                    } else {
-                        val made = content(text)
-                        try {
-                            held(target.timeline, made) { target.timeline.send(made) }.close()
-                        } finally {
-                            made.close()
-                        }
-                    }
-                }
-            }
-            poke()
+        val waiting = SendResult.Waiting(threadId ?: clientId)
+        if (clientId in deleted) return waiting
+        ChatStore.unsent[clientId]?.let { kept ->
+            if (kept.failed) queue(clientId, kept)
+            return waiting
         }
-        // ponytail: a new conversation's ID is the library's, known only once its echo arrives; the room's list shows it.
-        return SendResult.Accepted(threadId ?: clientId)
+        holding(clientId)?.let { (w, message) ->
+            if (message.notSent != null) later { held(w.timeline) { w.timeline.retrySend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event) } }
+            return waiting
+        }
+        if (clientId in used) return waiting
+        if ((if (threadId == null) rooms[roomId] else threads[threadId]) == null) return SendResult.NotSent(NOT_READY)
+        val kept = ChatUnsent(roomId, threadId, text, LocalDateTime.now())
+        ChatStore.unsent[clientId] = kept
+        used += clientId
+        queue(clientId, kept)
+        return waiting
     }
 
-    /** "Delete" on the person's own message the library could not send: that transaction is taken out of the queue. */
-    private fun delete(clientId: String) {
-        val target = (rooms.values + threads.values).firstOrNull { w -> synchronized(w.items) { w.items.any { it?.message?.clientId == clientId } } } ?: return
+    /** [kept] into the library's queue; once it is there, the library's own echo shows it (SF3). */
+    private fun queue(clientId: String, kept: ChatUnsent) {
+        kept.failed = false
+        poke()
         scope.launch {
             guard.withLock {
-                if (down) return@withLock
-                tried(::failed) { held(target.timeline) { target.timeline.abortSend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event) } }
+                val target = if (kept.threadId == null) rooms[kept.roomId] else threads[kept.threadId]
+                val queued = !down && target != null && tried(::failed) {
+                    val made = content(kept.text)
+                    try {
+                        held(target.timeline, made) { target.timeline.send(made) }.close()
+                    } finally {
+                        made.close()
+                    }
+                } != null
+                if (queued) ChatStore.unsent.remove(clientId) else kept.failed = true
             }
             poke()
         }
+    }
+
+    /** A library call on a message, off the main thread and never after the take-down. */
+    private fun later(call: suspend () -> Unit) {
+        scope.launch {
+            guard.withLock { if (!down) tried(::failed) { call() } }
+            poke()
+        }
+    }
+
+    /** "Delete" on the person's own message that was not sent: kept text goes; a library's transaction leaves the queue. */
+    private fun delete(clientId: String) {
+        deleted += clientId
+        if (ChatStore.unsent.remove(clientId) != null) return poke()
+        val (w, _) = holding(clientId) ?: return
+        later { held(w.timeline) { w.timeline.abortSend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event) } }
     }
 
     /** For the tests: [message] as if a room's timeline showed it. */
@@ -593,6 +634,8 @@ class MatrixChat internal constructor(
     /** In the main job's `finally`: the sync stopped, every timeline, room and handle closed, the client last. */
     private suspend fun takeDown(): Unit = guard.withLock {
         down = true
+        // SF3: text not queued yet stays as "Not sent" for the next client (memory only; gone with the lock and every wipe).
+        for (kept in ChatStore.unsent.values) kept.failed = true
         snapshot = emptyList()
         sync?.let { s ->
             tried({}) { withTimeoutOrNull(STOP_MS) { held(s) { s.stop() } } } // F2: never waits for ever
@@ -622,6 +665,9 @@ class MatrixChat internal constructor(
     }
 
     companion object {
+        /** The sender shown on the person's own message the library has not queued yet. */
+        const val YOU = "You"
+
         const val TASK_LATER = "Making a task from chat comes with a later version of the app. Use the web for now."
 
         /** A send refused at once: the room's rules do not let the person write in it (chat plan, row 3). */

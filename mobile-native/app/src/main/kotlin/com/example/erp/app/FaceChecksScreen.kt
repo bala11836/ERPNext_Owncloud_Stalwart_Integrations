@@ -253,7 +253,7 @@ private fun DecisionPage(
     // Read when asked, not when drawn: two taps in one frame open one fingerprint question.
     fun busy() = asking || onWay || FaceCheckIds.sending
     val onScreen = remember { AtomicBoolean(true) }
-    DisposableEffect(Unit) { onDispose { onScreen.set(false) } }
+    DisposableEffect(Unit) { onDispose { onScreen.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!(onWay || FaceCheckIds.sending)) onBack() }
 

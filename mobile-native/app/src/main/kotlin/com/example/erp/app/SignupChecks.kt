@@ -154,6 +154,7 @@ fun SignupRequestPage(
     DisposableEffect(key) {
         onDispose {
             shown.set(false)
+            FingerprintQuestion.left(asking) // b77: its open question is closed
             onSending(false)
         }
     }

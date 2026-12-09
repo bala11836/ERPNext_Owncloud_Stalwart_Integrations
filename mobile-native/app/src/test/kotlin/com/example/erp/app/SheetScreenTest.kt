@@ -336,6 +336,31 @@ class SheetScreenTest {
         shown(FINGERPRINT_NOT_OPENED)
     }
 
+    /** b77: a page that goes while its question is open closes it, so the app's "a question is open" never stays set. */
+    @Test
+    fun thePageGoingClosesItsOpenQuestionOnly() {
+        var closes = 0
+        FingerprintQuestion.close = { closes++ }
+        try {
+            hold = true
+            show()
+            approveAll()
+            compose.waitForIdle()
+            open = false
+            compose.waitForIdle()
+            assertEquals(1, closes)
+            // Not asking: going away closes nothing.
+            hold = false
+            open = true
+            waitFor("I have looked at every entry above")
+            open = false
+            compose.waitForIdle()
+            assertEquals(1, closes)
+        } finally {
+            FingerprintQuestion.close = {}
+        }
+    }
+
     @Test
     fun aFingerprintQuestionThatNeverAnswersDoesNotHoldThePage() {
         hold = true

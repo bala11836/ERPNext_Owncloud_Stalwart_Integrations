@@ -311,7 +311,7 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
     var sent by remember(person.check) { mutableStateOf(false) }
     // Whether this page is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(person.check) { AtomicBoolean(true) }
-    DisposableEffect(person.check) { onDispose { shown.set(false) } }
+    DisposableEffect(person.check) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     fun busy() = asking || onWay
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!onWay) (if (sent) onFresh() else onBack()) }

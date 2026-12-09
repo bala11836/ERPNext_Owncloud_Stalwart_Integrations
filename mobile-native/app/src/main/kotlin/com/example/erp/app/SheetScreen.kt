@@ -63,7 +63,7 @@ internal fun SheetPage(
     val shown = remember { AtomicBoolean(true) }
     // One step at a time: a second tap that lands before the state above is drawn signs and sends nothing.
     val tapped = remember { AtomicBoolean(false) }
-    DisposableEffect(Unit) { onDispose { shown.set(false) } }
+    DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     val busy = asking || sending
     // b77: Back waits only while the decision is on its way; a fingerprint question that never answers never holds the page.
     val back = { if (!sending) onBack() }
@@ -85,8 +85,8 @@ internal fun SheetPage(
         if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return
         trouble = null
         asking = true
-        // b77: one answer per question. If the fingerprint step fails to open, the page is freed and says so; an answer
-        // that comes after that (or after the page went) sends nothing.
+        // b77: one answer per question. In the app MainActivity.sign (askOnce) never throws and answers once; this copy
+        // only guards a page given another sign (the tests' fakes): a throw frees the page, a later answer sends nothing.
         val answered = AtomicBoolean(false)
         try {
             sign(SheetReview.question(mine.size, chosen.label)) { signed, why ->

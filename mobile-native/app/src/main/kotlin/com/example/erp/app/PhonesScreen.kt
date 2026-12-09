@@ -239,7 +239,7 @@ private fun PhonePage(
     var blocked by remember(phone.name) { mutableStateOf<BlockResult?>(null) }
     var sent by remember(phone.name) { mutableStateOf(false) }
     val shown = remember(phone.name) { AtomicBoolean(true) }
-    DisposableEffect(phone.name) { onDispose { shown.set(false) } }
+    DisposableEffect(phone.name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
 

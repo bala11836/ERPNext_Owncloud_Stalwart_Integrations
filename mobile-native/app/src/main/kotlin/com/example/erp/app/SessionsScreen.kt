@@ -108,7 +108,7 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
         asOf = kept.asOf
         read = kept.value
     }
-    // A fingerprint question is open, or a request is on its way: a second tap does nothing and Back waits.
+    // A fingerprint question is open, or a request is on its way: a second tap does nothing. Back waits only for the request (b77).
     var asking by remember { mutableStateOf(false) }
     var sending by remember { mutableStateOf(false) }
     val gap = remember { RetryGap() }
@@ -121,7 +121,7 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
     var trouble by remember { mutableStateOf<String?>(null) }
     var tabletTrouble by remember { mutableStateOf<String?>(null) }
     val shown = remember { AtomicBoolean(true) }
-    DisposableEffect(Unit) { onDispose { shown.set(false) } }
+    DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     fun busy() = asking || sending
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!sending) onLeave() }

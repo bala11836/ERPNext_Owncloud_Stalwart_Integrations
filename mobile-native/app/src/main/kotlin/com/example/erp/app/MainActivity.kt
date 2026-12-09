@@ -60,6 +60,43 @@ import kotlinx.coroutines.launch
 /** b77: a decision's fingerprint question failed to open (it threw before it answered); nothing was signed or sent. */
 internal const val FINGERPRINT_NOT_OPENED = "The fingerprint question did not open. Nothing was sent. Try again."
 
+/**
+ * b77: one fingerprint question, answered exactly once. [open] starts it, hands its answer to the callback and gives
+ * back how to close it. Only the first answer reaches [done]. A throw before any answer means the question did not
+ * open: [done] gets [notOpened] and a later answer is dropped; a throw after the answer, or while [erasing] says the
+ * lock is erasing its key, is passed on unchanged. Gives back how to close the question: [done] then gets [closed]
+ * at once (so nothing stays waiting even if the phone never answers), and the phone's later answer is dropped.
+ */
+internal fun <T> askOnce(open: ((T) -> Unit) -> () -> Unit, notOpened: T, closed: T, erasing: () -> Boolean, done: (T) -> Unit): () -> Unit {
+    val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+    val close = try {
+        open { result -> if (answered.compareAndSet(false, true)) done(result) }
+    } catch (e: RuntimeException) {
+        if (erasing() || !answered.compareAndSet(false, true)) throw e
+        done(notOpened)
+        return {}
+    }
+    return {
+        if (answered.compareAndSet(false, true)) {
+            runCatching(close) // the phone's question may already be gone
+            done(closed)
+        }
+    }
+}
+
+/**
+ * b77: how to close the decision question that is open now (a no-op when none is). A page that asked and goes away
+ * calls [close], so the app's "a question is open" never stays set for the rest of its life. Main thread only.
+ */
+internal object FingerprintQuestion {
+    var close: () -> Unit = {}
+
+    /** For a page's DisposableEffect: [mine] is whether that page's own question is the open one. */
+    fun left(mine: Boolean) {
+        if (mine) close()
+    }
+}
+
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
 private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null, val oldKey: Boolean = false)
 
@@ -413,24 +450,20 @@ class MainActivity : FragmentActivity() {
         // Another question is open: this one is answered at once, so no screen waits for ever with its button switched off.
         if (asking) { done(false, "Another fingerprint question is open. Try again."); return }
         asking = true
-        // b77: one answer per question, and the question is freed when the phone's fingerprint step fails to open (it
-        // threw before it answered): the decision page is told, and nothing is signed or sent. A later answer is dropped.
-        val answered = java.util.concurrent.atomic.AtomicBoolean(false)
-        try {
-            lock.confirm(this, what) { result ->
-                if (!answered.compareAndSet(false, true)) return@confirm
-                asking = false
-                // The misses allowed (a setting, 3 to 10) erase the key here too; the app is then locked and shows why.
-                if (result is LockResult.Erased) readLock()
-                // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
-                done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))
-            }
-        } catch (e: RuntimeException) {
-            // Already answered: the trouble came from the page's own handling of the answer, not from the question.
-            if (!answered.compareAndSet(false, true)) throw e
+        // b77 (askOnce): one answer per question; one that fails to open frees the app and tells the page, and one the
+        // page left is closed by it (FingerprintQuestion). A throw while the lock erases its key is passed on as before.
+        val close = askOnce<LockResult>(
+            open = { answer -> lock.confirm(this, what, answer) },
+            notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing },
+        ) { result ->
             asking = false
-            done(false, FINGERPRINT_NOT_OPENED)
+            FingerprintQuestion.close = {}
+            // The misses allowed (a setting, 3 to 10) erase the key here too; the app is then locked and shows why.
+            if (result is LockResult.Erased) readLock()
+            // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
+            done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))
         }
+        if (asking) FingerprintQuestion.close = close
     }
 
     override fun onStart() {

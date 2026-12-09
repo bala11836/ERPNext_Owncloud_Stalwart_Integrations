@@ -971,7 +971,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('    alertActions: AlertActions,', frame)
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('sign = ::sign,', main)
-        self.assertIn('lock.confirm(this, what)', main)
+        self.assertIn('lock.confirm(this, what, answer)', main)
         self.assertIn('done(result is LockResult.Confirmed,', main)
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         # Signing is the same proof as opening: the chip's key, misses counted, and the released key thrown away.
@@ -1061,10 +1061,16 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('trouble = FINGERPRINT_NOT_OPENED', approve)
         self.assertIn('val back = { if (!sending) onBack() }', page)
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        once = main.split('internal fun <T> askOnce(')[1].split('\n}\n')[0]
+        self.assertIn('open { result -> if (answered.compareAndSet(false, true)) done(result) }', once)
+        self.assertIn('if (erasing() || !answered.compareAndSet(false, true)) throw e', once)
         signing = main.split('private fun sign(what: String, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertLess(signing.index('if (!answered.compareAndSet(false, true)) return@confirm'), signing.index('asking = false'))
-        self.assertIn('if (!answered.compareAndSet(false, true)) throw e', signing)
-        self.assertIn('done(false, FINGERPRINT_NOT_OPENED)', signing)
+        self.assertIn('open = { answer -> lock.confirm(this, what, answer) }', signing)
+        self.assertIn('notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing }', signing)
+        self.assertIn('if (asking) FingerprintQuestion.close = close', signing)
+        self.assertIn('FingerprintQuestion.left(asking)', page)
+        lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
+        self.assertEqual(2, lock.count('erasing = true\n            erase(KeyLoss.NEW_FINGERPRINT)\n            erasing = false'))
         self.assertIn('val id = InboxIds.of(key)', approve)
         self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')

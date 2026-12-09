@@ -457,7 +457,7 @@ private fun ItemView(
     // HR's part is the reason only while the page's own reads are live; any copy among them: no connection.
     val hrReason = hrNotRead && rowAsOf != null && pageAsOf == null && sitesAsOf == null
     // A fingerprint question is open ([asking]) or the decision is on its way ([sending], the screen's, so a new
-    // alert waits for it): a second tap sends nothing, and Back waits.
+    // alert waits for it): a second tap sends nothing. Back waits only for [sending] (b77).
     var asking by remember(item.mark) { mutableStateOf(false) }
     val busy = asking || sending
     var trouble by remember(item.mark) { mutableStateOf<String?>(null) }
@@ -472,7 +472,7 @@ private fun ItemView(
     var confirm by remember(item.mark) { mutableStateOf(false) }
     // Whether this view is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(item.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
-    DisposableEffect(item.mark) { onDispose { shown.set(false) } }
+    DisposableEffect(item.mark) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!sending) onBack() }
     BackHandler(onBack = back)

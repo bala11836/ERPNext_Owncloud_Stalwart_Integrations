@@ -247,7 +247,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     // the moment before the call itself sets [ExceptionIds.sending].
     var onWay by remember(name) { mutableStateOf(false) }
     val shown = remember(name) { AtomicBoolean(true) }
-    DisposableEffect(name) { onDispose { shown.set(false) } }
+    DisposableEffect(name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     fun busy() = asking || onWay || ExceptionIds.sending
 
     fun send(page: ExceptionPage, what: ReviewKept) {

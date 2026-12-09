@@ -685,6 +685,23 @@ class OutboxStoreTest {
         )
     }
 
+    /** OB11 with the corrected time: the phone's clock was set back after the item was saved, and a new start answer says so. */
+    @Test
+    fun ob11_theDayRunsOnTheServersTimeWhenThePhonesClockWasSetBack() {
+        store().keep(checkIn(tried = true).copy(offsetS = 0))
+        wall = T0 + Outbox.ONE_DAY_MS - 3_600_000 // on the phone's clock, an hour still to go
+        // Before the new start answer: within its day on the phone's clock, it waits.
+        flush(store(), Server(Requests.STATUS to busy))
+        assertEquals(1, store().waiting.size)
+        // The server's clock is now two hours ahead of the phone's: its day is over.
+        store().keepClock(2 * 3600L)
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_IN to Reply.Answer(200))
+        flush(store(), server)
+        assertEquals(0, server.count(Attendance.CHECK_IN))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(Outbox.maybeSavedWords(checkIn()), store().told.single().sentence)
+    }
+
     /** S1: without a boot count, a first in_progress is never closed for that alone. */
     @Test
     fun ob8_noBootCountNeverClosesAFirstInProgress() {

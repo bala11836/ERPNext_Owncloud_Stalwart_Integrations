@@ -1,0 +1,9 @@
+# The stick (P166): the start worked, so this slot becomes the good one. Without it, a bad update falls back.
+[Unit]
+Description=Mark this stick slot good
+After=thinclient-kiosk.service
+ConditionKernelCommandLine=tc_slot
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/thinclient-stick good

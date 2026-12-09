@@ -1,0 +1,24 @@
+// Access policy for the trial network (P29, P191). Deny by default; Headscale allows only what is listed here.
+// Tags are given to a node by the single-use key that made it (see the README), never chosen by the node.
+{
+  // Who may give a tag. Headscale has no "autogroup:admin": a group of named users is used instead. render.py adds the
+  // administrators' sign-in names from the profile; the repository names nobody.
+  "groups": {
+    "group:admins": ["admin@"]
+  },
+  "tagOwners": {
+    "tag:admin": ["group:admins"],
+    "tag:phone": ["group:admins"],
+    "tag:thinclient": ["group:admins"],
+    "tag:server": ["group:admins"]
+  },
+  "acls": [
+    // Administrators signed in through the sign-in service (group:admins; names from the profile) reach every node
+    // (owner, 7 December 2026: the admin approves and supports devices from their own computer).
+    {"action": "accept", "src": ["group:admins"], "dst": ["*:*"]},
+    // Administrators' devices reach every node (the admin desk's list of clients and its reach).
+    {"action": "accept", "src": ["tag:admin"], "dst": ["*:*"]},
+    // Phones and thin clients reach only the servers' web ports, never each other or the admin devices.
+    {"action": "accept", "src": ["tag:phone", "tag:thinclient"], "dst": ["tag:server:443"]}
+  ]
+}

@@ -50,7 +50,7 @@ class NumberCheckTest {
         assertEquals(Tone.WRONG to "The message came from a different number. Use the SIM of the number on your record.", of("wrong_number"))
         assertEquals(Tone.WAITING to "Waiting for your message.", of("waiting"))
         assertEquals(Tone.PLAIN to "Your number is not verified yet.", of("none"))
-        assertEquals(Tone.CARE to "The server gave a state this app does not know. Ask your admin.", of("later"))
+        assertEquals(Tone.CARE to "The answer has a state this app does not know. Ask your admin.", of("later"))
         // The in-person sentence comes first, whatever the state.
         assertEquals(Tone.CARE to "Your manager will call you to check your number.", of("expired", inPerson = true))
         assertEquals("Checked by your text message.", NumberCheck.howWords("sms"))

@@ -225,9 +225,9 @@ enum class RefusalCode(val wire: String, val sentence: String) {
     DATE_NEEDED("date_needed", "Please give the due date. A new task's due date cannot be in the past."),
     TITLE_NEEDED("title_needed", "A task needs a title."),
     PLACE_NEEDED("place_needed", "A task without a person needs a project or a department, so someone sees it."),
-    BAD_VALUE("bad_value", "Something in this task is not a value the server knows."),
-    UNKNOWN_ACTION("unknown_action", "The server does not know this action."),
-    UNKNOWN("", "The server refused this."),
+    BAD_VALUE("bad_value", "Something in this task is not a value the company system knows."),
+    UNKNOWN_ACTION("unknown_action", "The company system does not know this action."),
+    UNKNOWN("", "The company system refused this."),
 }
 
 data class Refusal(val code: RefusalCode, val sentence: String = code.sentence)
@@ -711,7 +711,7 @@ object Tasks {
         else -> readTask(fields["task"], trail = true)?.let { Opened.Task(it) } ?: Opened.Failed(UNREADABLE, retry = true)
     }
 
-    const val UNREADABLE = "The server's answer could not be read. Nothing is shown from it."
+    const val UNREADABLE = "The answer could not be read. Nothing is shown from it."
 
     /**
      * R85: why the lists cannot be shown, said by the first of [replies] (`mine`, `board`, `people`, each with its
@@ -724,7 +724,7 @@ object Tasks {
         return when {
             reply is Reply.NoConnection -> "No connection. Nothing could be read."
             status == 403 || (fields["ok"] == "false" && fields["code"] == RefusalCode.NOT_ALLOWED.wire) -> "Tasks are not open to you. Ask your admin."
-            status == 404 -> "The server does not have Tasks. Ask your admin."
+            status == 404 -> "The company system does not have Tasks. Ask your admin."
             else -> (opened(reply, fields) as? Opened.Failed)?.sentence ?: UNREADABLE
         }
     }

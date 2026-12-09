@@ -1,7 +1,9 @@
 """Run with `ak shell` on the existing identity host, using a private profile.
 
 Create test providers from existing approved native templates. Existing flows,
-users, groups and production providers are never edited. Results contain fresh
+users, groups and production providers are never edited. Test providers sign out
+through a test flow of their own (P133): end the session, then the test ERP's
+/signed-out page, which forwards to the landing page, as production does. Results contain fresh
 test client secrets: write them privately and transfer only to the test host.
 """
 import json
@@ -16,6 +18,47 @@ from authentik.outposts.models import Outpost
 from authentik.policies.models import PolicyBinding
 from authentik.providers.oauth2.models import ScopeMapping
 from authentik.providers.proxy.models import ProxyProvider
+
+# P148: the phone app's mail sign-in return path on the ERP's host (the same in integrations/authentik/configuration.json).
+MAIL_APP_RETURN_PATH = '/mail-signed-in'
+
+
+def test_signout_flow(prefix, erp_url):
+    """P133 (owner, 1 December 2026, "on the landing page"): the two steps of production's application logout flow
+    (`cloud-app-logout`): end the sign-in session, then go to the ERP's /signed-out page. Without the second step the
+    browser stayed on the sign-in service's login page, and signing in there opened its own app list."""
+    from authentik.flows.models import Flow, FlowStageBinding
+    from authentik.stages.redirect.models import RedirectMode, RedirectStage
+    from authentik.stages.user_logout.models import UserLogoutStage
+    if not re.fullmatch(r'test-[a-z0-9-]*',prefix):
+        raise ValueError('Only a test-prefixed sign-out flow is allowed')
+    target=erp_url.rstrip('/')+'/signed-out'
+    if not re.fullmatch(r'https://[a-z0-9.-]+/signed-out',target):
+        raise ValueError('Invalid ERP address for the sign-out flow')
+    flow,_=Flow.objects.update_or_create(slug=prefix+'app-logout',defaults={
+        'name':'Test application logout','title':'Signing out','designation':'invalidation',
+        'authentication':'none','denied_action':'message_continue','layout':'stacked','policy_engine_mode':'any'})
+    end,_=UserLogoutStage.objects.get_or_create(name=prefix+'app-logout-end')
+    back,_=RedirectStage.objects.update_or_create(name=prefix+'app-logout-return',defaults={
+        'mode':RedirectMode.STATIC,'target_static':target,'target_flow':None,'keep_context':False})
+    for order,stage in ((0,end),(10,back)):
+        FlowStageBinding.objects.update_or_create(target=flow,order=order,defaults={
+            'stage':stage,'evaluate_on_plan':False,'re_evaluate_policies':True,'policy_engine_mode':'any',
+            'invalid_response_action':'retry'})
+    return flow
+
+
+def use_test_signout_flow(prefix, erp_url):
+    """Point every test-prefixed application's provider at the test sign-out flow; returns their slugs."""
+    flow=test_signout_flow(prefix, erp_url)
+    done=[]
+    for app in Application.objects.filter(slug__startswith=prefix).exclude(provider=None):
+        provider=Provider.objects.get(pk=app.provider_id)
+        if provider.invalidation_flow_id!=flow.pk:
+            provider.invalidation_flow=flow
+            provider.save(update_fields=['invalidation_flow'])
+        done.append(app.slug)
+    return done
 
 
 def configure(profile_path, output_path):
@@ -44,6 +87,14 @@ def configure(profile_path, output_path):
                         raise ValueError('Invalid Mail locale')
                     callback = settings['url'].rstrip('/')+'/'+locale+'/auth/callback'
                     if callback not in callbacks: callbacks.append(callback)
+                # P148: the phone app signs in to mail through this same client (one issuer for the mail server) and
+                # comes back through the verified https App Link on the ERP's own host, where assetlinks.json is
+                # served (P134). Only that one fixed path is accepted.
+                if settings.get('app_return_host'):
+                    app_return = settings['app_return_host'].rstrip('/')+MAIL_APP_RETURN_PATH
+                    if not re.fullmatch(r'https://[a-z0-9.-]+'+re.escape(MAIL_APP_RETURN_PATH), app_return):
+                        raise ValueError('Invalid app return host for Mail')
+                    if app_return not in callbacks: callbacks.append(app_return)
             original=Application.objects.get(slug=settings['template_slug'])
             source=Provider.objects.get_subclass(pk=original.provider_id)
             slug=prefix+key
@@ -112,6 +163,8 @@ def configure(profile_path, output_path):
             results[key]={'slug':slug,'client_id':getattr(provider,'client_id',None),
                 'client_secret':getattr(provider,'client_secret',None),'issuer':issuer,
                 'application_url':settings['url']}
+    if 'erpnext' in profile['applications']:
+        use_test_signout_flow(prefix, profile['applications']['erpnext']['url'])
     path=Path(output_path)
     path.write_text(json.dumps(results,indent=2)+'\n')
     path.chmod(0o600)

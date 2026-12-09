@@ -181,7 +181,7 @@ fun SignupRequestPage(
         trouble = null
         sheetTrouble = null
         busy = true
-        sign(SignupChecks.question(decision, current, document)) { signed, why ->
+        sign(SignupChecks.question(decision, current, document, com.example.erp.core.AppName.shown(BuildConfig.APP_NAME))) { signed, why ->
             if (!shown.get()) return@sign
             if (!signed) {
                 busy = false

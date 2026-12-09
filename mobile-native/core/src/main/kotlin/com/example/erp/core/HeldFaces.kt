@@ -37,12 +37,12 @@ object HeldFaces {
         val out = ByteArrayOutputStream(templates * FacePhone.TEMPLATE_BYTES + set.workers.size * 64 + set.standing.size * 160 + 256)
         val data = DataOutputStream(out)
         val one = ByteBuffer.allocate(FacePhone.TEMPLATE_BYTES).order(ByteOrder.LITTLE_ENDIAN)
-        data.writeUTF(FORMAT)
+        data.word(FORMAT)
         data.writeLong(set.version)
-        data.writeUTF(set.modelId)
+        data.word(set.modelId)
         data.writeInt(set.workers.size)
         for (w in set.workers.values) {
-            data.writeUTF(w.employee)
+            data.word(w.employee)
             data.text(w.name)
             data.writeInt(w.registration.size)
             data.writeInt(w.adaptive.size)
@@ -55,7 +55,7 @@ object HeldFaces {
         }
         data.writeInt(set.standing.size)
         for (s in set.standing.values) {
-            data.writeUTF(s.employee)
+            data.word(s.employee)
             data.writeInt(s.attempts); data.writeInt(s.attemptsNeeded); data.writeBoolean(s.reregistrationOpen)
             data.text(s.nextCountsAt); data.number(s.nextCountsInMinutes); data.text(s.reregistrationEarliestAt); data.text(s.firstAttemptAt)
             data.writeInt(s.picks); data.writeInt(s.picksLimit); data.writeBoolean(s.pickBlocked)
@@ -71,9 +71,12 @@ object HeldFaces {
     fun decode(bytes: ByteArray): FaceSet? = try {
         val data = DataInputStream(ByteArrayInputStream(bytes))
         fun count(most: Int): Int = data.readInt().also { if (it < 0 || it > most) throw IOException("a count that does not fit") }
-        if (data.readUTF() != FORMAT) throw IOException("another format")
+        fun word(): String = data.word(bytes.size)
+        fun text(): String? = if (data.readBoolean()) word() else null
+        fun number(): Int? = if (data.readBoolean()) data.readInt() else null
+        if (word() != FORMAT) throw IOException("another format")
         val version = data.readLong().also { if (it < 0) throw IOException("a version below zero") }
-        val model = data.readUTF().ifEmpty { throw IOException("no model") }
+        val model = word().ifEmpty { throw IOException("no model") }
         val workers = LinkedHashMap<String, FaceWorker>()
         val raw = ByteArray(FacePhone.TEMPLATE_BYTES)
         fun template(): FloatArray {
@@ -84,8 +87,8 @@ object HeldFaces {
             return t
         }
         repeat(count(bytes.size)) {
-            val employee = data.readUTF().ifEmpty { throw IOException("no employee") }
-            val name = data.text()
+            val employee = word().ifEmpty { throw IOException("no employee") }
+            val name = text()
             // Each template takes 2,048 bytes: more than the bytes can hold is damaged, never allocated (H6).
             val reg = count(bytes.size / FacePhone.TEMPLATE_BYTES)
             val ad = count(bytes.size / FacePhone.TEMPLATE_BYTES)
@@ -95,8 +98,8 @@ object HeldFaces {
         val standing = LinkedHashMap<String, Standing>()
         repeat(count(bytes.size)) {
             val s = Standing(
-                employee = data.readUTF(), attempts = data.readInt(), attemptsNeeded = data.readInt(), reregistrationOpen = data.readBoolean(),
-                nextCountsAt = data.text(), nextCountsInMinutes = data.number(), reregistrationEarliestAt = data.text(), firstAttemptAt = data.text(),
+                employee = word(), attempts = data.readInt(), attemptsNeeded = data.readInt(), reregistrationOpen = data.readBoolean(),
+                nextCountsAt = text(), nextCountsInMinutes = number(), reregistrationEarliestAt = text(), firstAttemptAt = text(),
                 picks = data.readInt(), picksLimit = data.readInt(), pickBlocked = data.readBoolean(),
                 failedChecksRecent = data.readInt(), failedChecksLimit = data.readInt(), markByHand = data.readBoolean(),
                 handMarks = data.readInt(), handMarksLimit = data.readInt(),
@@ -107,20 +110,31 @@ object HeldFaces {
         if (data.read() != -1) throw IOException("more after the end")
         FaceSet(version, model, workers, standing)
     } catch (e: IOException) {
-        null // EOFException and UTFDataFormatException included: cut short or damaged
+        null // EOFException included: cut short or damaged
+    }
+
+    /** A text as its length and UTF-8 bytes: any length, so writing never fails on a long one. */
+    private fun DataOutputStream.word(value: String) {
+        val b = value.toByteArray(Charsets.UTF_8)
+        writeInt(b.size)
+        write(b)
+    }
+
+    /** H6: a length below zero or beyond [most] is damaged, never allocated. Malformed UTF-8 reads as replacement letters. */
+    private fun DataInputStream.word(most: Int): String {
+        val n = readInt()
+        if (n < 0 || n > most) throw IOException("a length that does not fit")
+        return String(ByteArray(n).also { readFully(it) }, Charsets.UTF_8)
     }
 
     private fun DataOutputStream.text(value: String?) {
         writeBoolean(value != null)
-        if (value != null) writeUTF(value)
+        if (value != null) word(value)
     }
-
-    private fun DataInputStream.text(): String? = if (readBoolean()) readUTF() else null
 
     private fun DataOutputStream.number(value: Int?) {
         writeBoolean(value != null)
         if (value != null) writeInt(value)
     }
 
-    private fun DataInputStream.number(): Int? = if (readBoolean()) readInt() else null
 }

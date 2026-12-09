@@ -43,14 +43,17 @@ class HeldFacesTest {
         assertEquals(standing("EMP-0001"), back.standing.getValue("EMP-0001"))
         // The numbers as plain bytes: 2,048 a template, never Base64 in a text.
         assertEquals(true, HeldFaces.encode(set).size < 4 * 2048 + 1024)
+        // A text of any length is written and read back: writing never fails on a long one.
+        val long = FaceSet(1, "m".repeat(70_000), mapOf("EMP-0001" to FaceWorker("EMP-0001", "n".repeat(70_000), listOf(template(1)), emptyList())), emptyMap())
+        assertEquals("n".repeat(70_000), HeldFaces.decode(HeldFaces.encode(long))!!.workers.getValue("EMP-0001").name)
     }
 
     @Test
     fun h2AnotherFormatOrNothingIsUnreadable() {
         assertNull(HeldFaces.decode(ByteArray(0)))
         assertNull(HeldFaces.decode("{\"version\":1}".toByteArray()))
-        val other = ByteArrayOutputStream().also { DataOutputStream(it).writeUTF("held-faces.v0") }.toByteArray()
-        assertNull(HeldFaces.decode(other + HeldFaces.encode(set).copyOfRange(15, HeldFaces.encode(set).size)))
+        val other = ByteArrayOutputStream().also { DataOutputStream(it).apply { writeInt(13); write("held-faces.v0".toByteArray()) } }.toByteArray()
+        assertNull(HeldFaces.decode(other + HeldFaces.encode(set).copyOfRange(17, HeldFaces.encode(set).size)))
     }
 
     @Test
@@ -82,16 +85,19 @@ class HeldFacesTest {
     @Test
     fun h6ACountThatDoesNotFitIsUnreadableAndNeverAllocated() {
         val bytes = HeldFaces.encode(set)
-        // The worker count sits after the format word (2 + 13), the version (8) and the model (2 + 7).
-        val at = 2 + 13 + 8 + 2 + 7
+        // The worker count sits after the format word (4 + 13), the version (8) and the model (4 + 7).
+        val at = 4 + 13 + 8 + 4 + 7
         for (count in listOf(-1, Int.MAX_VALUE)) {
             val damaged = bytes.copyOf()
             java.nio.ByteBuffer.wrap(damaged).putInt(at, count)
             assertNull(HeldFaces.decode(damaged))
         }
         // A template count far beyond the bytes: refused before any list is made.
-        val first = at + 4 + 2 + 8 + 1 + 2 + 15
+        val first = at + 4 + 4 + 8 + 1 + 4 + 15
         val huge = bytes.copyOf().also { java.nio.ByteBuffer.wrap(it).putInt(first, 1_000_000) }
         assertNull(HeldFaces.decode(huge))
+        // A text's length far beyond the bytes: refused the same way.
+        val word = bytes.copyOf().also { java.nio.ByteBuffer.wrap(it).putInt(0, Int.MAX_VALUE) }
+        assertNull(HeldFaces.decode(word))
     }
 }

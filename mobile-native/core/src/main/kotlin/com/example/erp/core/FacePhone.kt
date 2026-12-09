@@ -168,6 +168,9 @@ object FacePhone {
     const val RSA = "RSA-OAEP-256+A256GCM"
     private val HKDF_INFO = "custom_hr face download v1".toByteArray(Charsets.US_ASCII)
     const val TEMPLATE_BYTES = 2048
+
+    /** The longest employee ID and name a held face may carry (ERPNext's own field length). */
+    const val NAME_MOST = 140
     const val MOST_CERTIFICATES = 10
 
     // ---------- phone_state and limits (P1, P2) ----------
@@ -459,9 +462,10 @@ object FacePhone {
         val workers = (value["workers"] as? List<*>)?.map { w ->
             val m = w as? Map<*, *> ?: return null
             if (!textOrNull(m, "employee_name")) return null
+            // At most 140 each, as the server's fields: the phone keeps them (core HeldFaces), never a text of any length.
             FaceWorker(
-                employee = (m["employee"] as? String)?.takeIf { it.isNotEmpty() } ?: return null,
-                name = text(m, "employee_name"),
+                employee = (m["employee"] as? String)?.takeIf { it.isNotEmpty() && it.length <= NAME_MOST } ?: return null,
+                name = text(m, "employee_name")?.also { if (it.length > NAME_MOST) return null },
                 registration = templates(m["registration"]) ?: return null,
                 adaptive = templates(m["adaptive"]) ?: return null,
             )

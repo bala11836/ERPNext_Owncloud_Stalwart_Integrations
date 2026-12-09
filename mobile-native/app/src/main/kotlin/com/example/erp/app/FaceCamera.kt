@@ -146,6 +146,9 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
     var taking by remember { mutableStateOf(false) }
     // O30: the photo was refused for the step; said until the step is seen again (not overwritten by the next frame).
     var missed by remember { mutableStateOf(false) }
+    // A photo that failed (could not be taken or used, or not straight on): said above the frame's words until the
+    // next photo is taken, as [missed] is.
+    var failure by remember { mutableStateOf<String?>(null) }
     // False once the screen is left: every late frame and photo then changes nothing and answers nothing.
     val alive = remember { AtomicBoolean(true) }
     // The rear camera's torch, where the phone has one; the screen is always there for a selfie.
@@ -231,10 +234,9 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                     // judge existed says nothing.
                     val straightPhase = pair && first == null
                     if (pair && !straightPhase && judge == null) return@post
-                    val wasReady = ready
                     ready = now.ready && stepSeen && (!straightPhase || straightNow)
                     if (stepSeen) missed = false
-                    line = when {
+                    val words = when {
                         !stepSeen -> notSeen(missed, started)
                         problem != null -> problem
                         straightPhase && !straightNow -> LOOK_STRAIGHT
@@ -245,9 +247,11 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                         }
                         else -> "Hold still."
                     }
+                    line = failure?.let { it + "\n" + words } ?: words
                     if (now.lit && !lit) lit = true
-                    // Taken by itself: with a step once per pass (RK6, RK7, O30); without one each time the frame turns good.
-                    if (ready && !taking && if (judge != null) shots.shoot(judge.passedAt) else !wasReady) autoShot++
+                    // Taken by itself (core PairShot.auto, RK25): with a step once per pass; without one when the frame
+                    // turns good, and not within the pause after a failed photo.
+                    if (shots.auto(ready, taking, judge != null, judge?.passedAt, SystemClock.elapsedRealtime())) autoShot++
                 }
             }
             try {
@@ -275,6 +279,13 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
     }
     LaunchedEffect(lit, control) { light() }
 
+    /** A failed photo: its words stay, and the next is taken by itself only after the pause (RK25). */
+    fun failed(words: String) {
+        failure = words
+        line = words
+        shots.failed(SystemClock.elapsedRealtime())
+    }
+
     fun take() {
         if (!ready || taking) return
         val judge = judges.get()
@@ -287,6 +298,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
             return
         }
         taking = true
+        failure = null
         line = "Taking the photo."
         shot.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
@@ -313,8 +325,8 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                             missed = true
                             line = notSeen(true, judge.started)
                         }
-                        photo == null -> { ready = false; line = "The photo could not be used. Look at the camera again." }
-                        straightShot && !straightSeen -> { ready = false; line = NOT_STRAIGHT }
+                        photo == null -> failed("The photo could not be used. Look at the camera again.")
+                        straightShot && !straightSeen -> failed(NOT_STRAIGHT)
                         // Not turned on the photo itself: the step starts again and waits for a new pass.
                         !turnedSeen -> {
                             missed = true
@@ -337,8 +349,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                 main.post {
                     if (!alive.get()) return@post
                     taking = false
-                    ready = false // the next good frame takes it again
-                    line = "The photo could not be taken. Look at the camera again."
+                    failed("The photo could not be taken. Look at the camera again.")
                 }
             }
         })

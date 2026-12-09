@@ -350,7 +350,7 @@ private fun SignUpForm(facts: WelcomeFacts, actions: WelcomeActions) {
             if (photo == null) RowCard(R.drawable.ic_person, "Photo of your face", "Only your project manager sees it, and it is deleted after the check.")
             else RowCard(R.drawable.ic_person, "Photo of your face", "Taken. Only your project manager sees it.", pill = StatusKind.OK to "Taken")
             facts.problems["photo"]?.let { Notice(StatusKind.WARN, it) }
-            OutlineButton(if (photo == null) "Take the photo" else "Take it again", { actions.takePhoto { taken -> if (taken != null) photo = taken } })
+            OutlineButton(if (photo == null) "Open the camera" else "Take it again", { actions.takePhoto { taken -> if (taken != null) photo = taken } })
             Notice(StatusKind.INFO, Signup.CONFIRMATION)
             facts.busy?.let { Notice(StatusKind.WAIT, it) }
             facts.trouble?.let { Notice(StatusKind.WARN, it) }

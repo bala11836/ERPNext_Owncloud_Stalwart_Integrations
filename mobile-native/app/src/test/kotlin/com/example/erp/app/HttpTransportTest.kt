@@ -106,6 +106,13 @@ class HttpTransportTest {
             assertTrue(sent, sent.contains("Authorization: Bearer token-abc"))
             assertFalse("the token is never part of an address", sent.lineSequence().first().contains("token"))
         }
+        // At most 8 MiB: one byte more is no picture.
+        Pretend(200, "x".repeat(8 * 1_048_576 + 1), "Content-Type: image/jpeg\r\n").use { server ->
+            assertNull(HttpTransport(server.base).picture("t", "custom_hr.api.entry_photo", mapOf("name" to "FAE-1"), id))
+        }
+        Pretend(200, "x".repeat(8 * 1_048_576), "Content-Type: image/jpeg\r\n").use { server ->
+            assertEquals(8 * 1_048_576, HttpTransport(server.base).picture("t", "custom_hr.api.entry_photo", mapOf("name" to "FAE-1"), id)?.size)
+        }
         // A JSON answer, a refusal and a redirect are no picture.
         Pretend(200, """{"message": {}}""", "Content-Type: application/json\r\n").use { server ->
             assertNull(HttpTransport(server.base).picture("t", "custom_hr.api.entry_photo", mapOf("name" to "FAE-1"), id))

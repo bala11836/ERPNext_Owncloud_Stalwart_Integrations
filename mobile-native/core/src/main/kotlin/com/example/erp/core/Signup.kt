@@ -91,6 +91,9 @@ import java.util.Base64
  * | RK23 | a re-key's `status` with a check code, or a sign-up's     | unreadable, nothing changed; a kept line of either with the     |
  * |      | without one                                               | other's states is no record                                     |
  * | RK24 | sign-out, another person, the key lost during a re-key    | the form, the cue and the photos go at once                     |
+ * | RK25 | the camera's frame is good (cleanup 2.47: no button)      | the photo is taken by itself: with a step once per pass, never  |
+ * |      |                                                           | while one is taken; without a step only when the frame turns    |
+ * |      |                                                           | from not good to good, and not within 2 s of a failed photo     |
  */
 
 /** `status`'s `state` (API.md), with what it means for the person. */
@@ -185,12 +188,39 @@ enum class RekeyNext {
 }
 
 /**
- * The re-key's camera (RK6, RK7): the straight photo is taken by the person's tap, only while the face looks straight
- * on; the turned one by itself, once for each of `CueJudge`'s passes (its `passedAt` token), so a pass that was
- * refused is never taken twice and a new pass is a new try. Used on the main thread only.
+ * The camera's own shots (RK6, RK7, RK25): no photo is ever tapped. The re-key's straight photo, and every photo
+ * without a step, by itself when the frame turns good; the turned one, and a check-in's after its step, once for each
+ * of `CueJudge`'s passes (its `passedAt` token), so a pass that was refused is never taken twice and a new pass is a
+ * new try. Used on the main thread only.
  */
 class PairShot {
     private var shotFor: Long? = null
+
+    // RK25: without a step, a shot waits for a frame that was not good first; after a failed photo also for the pause.
+    private var armed = true
+    private var restUntil = Long.MIN_VALUE
+
+    /**
+     * RK25: whether the camera takes a photo now. [ready]: the frame is good (and the step seen, where there is one);
+     * [taking]: a photo is on its way; [step]: a step is judged, [passedAt] its pass; [nowMs]: the running time.
+     */
+    fun auto(ready: Boolean, taking: Boolean, step: Boolean, passedAt: Long?, nowMs: Long): Boolean {
+        if (!ready) {
+            armed = true
+            return false
+        }
+        if (taking) return false
+        if (step) return shoot(passedAt)
+        if (!armed || nowMs < restUntil) return false
+        armed = false
+        return true
+    }
+
+    /** RK25: a photo failed: the next one comes with the next good frame after [RETRY_MS], never in a tight loop. */
+    fun failed(nowMs: Long) {
+        armed = true
+        restUntil = nowMs + RETRY_MS
+    }
 
     /** True once for each new pass [token]; false without a pass. */
     fun shoot(token: Long?): Boolean {
@@ -208,6 +238,9 @@ class PairShot {
      * margin would only make honest turns harder. Both photos are judged absolutely, as the server judges them.
      */
     companion object {
+        /** RK25: the pause after a failed photo before the next is taken by itself. */
+        const val RETRY_MS = 2_000L
+
         const val TURN = 0.15
         const val STRAIGHT = TURN / 2
 

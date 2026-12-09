@@ -181,7 +181,8 @@ class ServerAttendance(
         val bytes = picture(ENTRY_PHOTO, mapOf("name" to name)) ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        // Not a picture, or over 50 megapixels (a picture made to fill the memory): refused before it is decoded.
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > MOST_PIXELS) return null
         var sample = 1
         while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PHOTO_SIDE) sample *= 2
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
@@ -219,6 +220,9 @@ class ServerAttendance(
 
         /** The longest side an entry's photo is decoded at: the largest `photo_max_side_px` (S2: 640 to 1920). */
         private const val PHOTO_SIDE = 1920
+
+        /** The most pixels an entry's photo may have before it is decoded at all (a camera photo has far fewer). */
+        private const val MOST_PIXELS = 50_000_000L
 
         /**
          * The fields that are lists in these answers; every other field stays text, so a remark that happens to

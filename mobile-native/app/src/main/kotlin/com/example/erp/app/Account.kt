@@ -364,8 +364,9 @@ class Account(
 
     /**
      * One picture of the signed-in person's server (cleanup 2.40: `entry_photo`), in memory only; null when there is
-     * none. A refusal is no picture: nothing is renewed or ended here (the screens' own calls do that), and a picture
-     * of a sign-in that changed meanwhile is never handed on.
+     * none. The token is renewed ahead of time by the clock, like every call ([usable]), but never on a 401: a refusal
+     * is no picture, and nothing is renewed or ended for it (the screens' own calls do that). A picture of a sign-in
+     * that changed meanwhile is never handed on.
      */
     fun picture(method: String, args: Map<String, String?>): ByteArray? {
         val http = http ?: return null

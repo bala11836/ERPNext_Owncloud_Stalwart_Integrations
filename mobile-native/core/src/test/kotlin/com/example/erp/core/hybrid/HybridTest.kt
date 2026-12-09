@@ -2,7 +2,6 @@ package com.example.erp.core.hybrid
 
 import com.example.erp.core.Asserted
 import com.example.erp.core.Cbor
-import com.example.erp.core.Created
 import com.example.erp.core.KeyScope
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -19,7 +18,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The own QR route: sir's trial's `HybridTest`, ported, and one test per row H1-H21 of the path table in [Hybrid]. */
+/** The own QR route: sir's trial's `HybridTest`, ported, and one test per row H1-H23 of the path table in [Hybrid]. */
 class HybridTest {
     private fun hex(b: ByteArray) = b.joinToString("") { "%02x".format(it) }
     private fun unhex(text: String) = ByteArray(text.length / 2) { text.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
@@ -72,6 +71,11 @@ class HybridTest {
     private fun signRequest(rpId: String = site, allow: List<ByteArray> = emptyList()): Map<Long, Any> =
         mapOf(1L to rpId, 2L to ByteArray(32) { 8 }, 3L to allow.map { mapOf("id" to it, "type" to "public-key") })
 
+    /** getAssertion with options {"up": [up]}: the core writer takes no true or false, so the map is written by hand. */
+    private fun signWithUp(up: Boolean): ByteArray =
+        byteArrayOf(0xa3.toByte()) + Cbor.encode(1L) + Cbor.encode(site) + Cbor.encode(2L) + Cbor.encode(ByteArray(32) { 8 }) +
+            Cbor.encode(5L) + byteArrayOf(0xa1.toByte()) + Cbor.encode("up") + byteArrayOf(if (up) 0xf5.toByte() else 0xf4.toByte())
+
     private fun makeRequest(rpId: String = site, algorithms: List<Long> = listOf(-7L, -257L)): Map<Long, Any> = mapOf(
         1L to ByteArray(32) { 6 },
         2L to mapOf("id" to rpId, "name" to "Example"),
@@ -82,7 +86,8 @@ class HybridTest {
 
     /** A phone session up to the agreed channel, with the clock at [clock]. */
     private inner class Pair2(val computer: Computer = Computer(), var clock: Long = 1_000L) {
-        val session = Session(Hybrid.parseQr(computer.qrText), scope, clock)
+        val qr = Hybrid.parseQr(computer.qrText)
+        val session = Session(qr, scope, clock)
         val advert: ByteArray = session.opened(byteArrayOf(0xa, 0xb, 0xc), clock).advert!!
 
         fun handshake(): Map<*, *> {
@@ -98,6 +103,16 @@ class HybridTest {
     fun hkdfMatchesTheStandardExample() { // RFC 5869, test case 1
         val out = Hybrid.hkdf(ByteArray(22) { 0x0b }, unhex("000102030405060708090a0b0c"), unhex("f0f1f2f3f4f5f6f7f8f9"), 42)
         assertEquals("3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865", hex(out))
+    }
+
+    @Test(timeout = 30_000)
+    fun hkdfWithLongInputsMatchesTheStandardExample() { // RFC 5869, test case 2 (80-byte key, salt and info; 82 bytes out)
+        val out = Hybrid.hkdf(ByteArray(80) { it.toByte() }, ByteArray(80) { (0x60 + it).toByte() }, ByteArray(80) { (0xb0 + it).toByte() }, 82)
+        assertEquals(
+            "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09" +
+                "da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87",
+            hex(out),
+        )
     }
 
     @Test(timeout = 30_000)
@@ -210,11 +225,30 @@ class HybridTest {
     }
 
     @Test(timeout = 30_000)
+    fun theAdvertFromFixedPartsIsTheExpectedBytesAndReadsBack() {
+        // Fixed parts: the QR secret 00..0f, the nonce 10..19, the routing ID 0a0b0c, relay 0. The expected bytes were
+        // computed outside this code (Python's hmac for HKDF and the 4-byte tag, OpenSSL's AES-256-ECB for the block).
+        val secret = ByteArray(16) { it.toByte() }
+        val eid = Hybrid.eidKey(secret)
+        assertEquals(
+            "d06e92859fa9afce38139c04dae7f64196acfdb9a28dffb326f3a8f2cc0788e228bd73c3484f2f7de169d9b087c30e6f409e70bc86f5d65e03d762b4b0df2af7",
+            hex(eid),
+        )
+        val plain = Hybrid.advertPlaintext(ByteArray(10) { (0x10 + it).toByte() }, byteArrayOf(0xa, 0xb, 0xc))
+        assertEquals("00101112131415161718190a0b0c0000", hex(plain))
+        val advert = Hybrid.advert(eid, plain)
+        assertEquals("c9dd95d4acc8e27dcba51855b6268e07cdb877a3", hex(advert))
+        assertArrayEquals(plain, Hybrid.readAdvert(eid, advert))
+        // L1: the same secret's tunnel, in Chromium's upper-case hex.
+        assertEquals("/cable/new/DE1D8150B45F03349B2B00A52E2E893E", Hybrid.tunnelPath(secret))
+    }
+
+    @Test(timeout = 30_000)
     fun relayAndTunnelFollowTheStandard() {
         assertEquals(0, Hybrid.RELAY)
         assertEquals("cable.ua5v.com", Hybrid.RELAY_HOST) // the standard's relay number 0
         val secret = ByteArray(16) { 3 }
-        assertEquals("/cable/new/" + hex(Hybrid.tunnelId(secret)), Hybrid.tunnelPath(secret))
+        assertEquals("/cable/new/" + hex(Hybrid.tunnelId(secret)).uppercase(), Hybrid.tunnelPath(secret)) // L1
         assertEquals(16, Hybrid.tunnelId(secret).size)
         assertArrayEquals(byteArrayOf(0x0a, 0x0b, 0x0c), Hybrid.routingId("0A0b0c"))
         for (bad in listOf(null, "", "0a0b", "0a0b0c0d", "0a0b0g")) assertNull(bad, Hybrid.routingId(bad))
@@ -306,7 +340,7 @@ class HybridTest {
         val greeting = p.handshake()
         val info = CborIn.decode(greeting[1L] as ByteArray) as Map<*, *>
         assertEquals(listOf(1L, 3L, 4L, 9L), info.keys.toList()) // canonical order
-        assertEquals(listOf("FIDO_2_0", "FIDO_2_1"), info[1L])
+        assertEquals(listOf("FIDO_2_0"), info[1L]) // S3: nothing of 2.1 is claimed
         assertArrayEquals(aaguid, info[3L] as ByteArray)
         assertEquals(mapOf("rk" to true, "up" to true, "uv" to true), info[4L])
         assertEquals(listOf("internal", "hybrid"), info[9L])
@@ -348,26 +382,36 @@ class HybridTest {
     }
 
     @Test(timeout = 30_000)
-    fun aKeyMadeForTheComputerCarriesItsAttestation() {
-        val p = Pair2()
-        p.handshake()
-        val ask = p.session.received(p.computer.ctap(Hybrid.CMD_MAKE_CREDENTIAL, makeRequest()), p.clock).ask as Ask.Make
-        assertArrayEquals(byteArrayOf(5, 5), ask.userHandle)
-        assertEquals(listOf(-7L, -257L), ask.algorithms)
-        assertArrayEquals(ByteArray(16) { 4 }, ask.excluded.single())
-        val created = Created(ByteArray(16) { 3 }, null, ByteArray(148) { 1 }, byteArrayOf(7), listOf(byteArrayOf(8), byteArrayOf(9)))
-        val frame = p.computer.read(p.session.answered(Answer.Made(created), p.clock).send.single())
-        assertEquals(0, frame[1].toInt())
-        p.session.sent(p.clock)
-        // A made key's end has its own words, so the person knows a key was made, not used.
-        assertEquals(HybridWords.MADE, p.session.closed().end!!.sentence)
-        val made = CborIn.decode(frame.copyOfRange(2, frame.size)) as Map<*, *>
-        assertEquals("android-key", made[1L])
-        assertEquals(148, (made[2L] as ByteArray).size)
-        val statement = made[3L] as Map<*, *>
-        assertEquals(-7L, statement["alg"])
-        assertArrayEquals(byteArrayOf(7), statement["sig"] as ByteArray)
-        assertEquals(2, (statement["x5c"] as List<*>).size)
+    fun h11MakeCredentialIsRefusedBeforeAnythingIsAskedAndEndsTheSignIn() { // B1
+        // Right after the handshake, with a good request and with no parameters at all: "invalid command", no ask, ended.
+        for (parameters in listOf(makeRequest(), emptyMap())) {
+            val p = Pair2()
+            p.handshake()
+            val out = p.session.received(p.computer.ctap(Hybrid.CMD_MAKE_CREDENTIAL, parameters), p.clock)
+            assertNull("no fingerprint asked", out.ask)
+            assertArrayEquals(byteArrayOf(1, Hybrid.STATUS_INVALID_COMMAND.toByte()), p.computer.read(out.send.single()))
+            assertEquals(HybridWords.NO_NEW_KEY, out.end!!.sentence)
+            assertFalse(out.end!!.done)
+            assertEquals(Session.Phase.ENDED, p.session.phase)
+        }
+        // While the fingerprint question of a sign-in is open: the same, and the late answer is not sent.
+        val q = Pair2()
+        q.handshake()
+        q.session.received(q.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest()), q.clock)
+        val during = q.session.received(q.computer.ctap(Hybrid.CMD_MAKE_CREDENTIAL, makeRequest()), q.clock)
+        assertArrayEquals(byteArrayOf(1, Hybrid.STATUS_INVALID_COMMAND.toByte()), q.computer.read(during.send.single()))
+        assertEquals(HybridWords.NO_NEW_KEY, during.end!!.sentence)
+        assertTrue(q.session.answered(Answer.Signed(Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2))), q.clock).send.isEmpty())
+        // After the answer went: refused too, but the sign-in stays done (H18).
+        val r = Pair2()
+        r.handshake()
+        r.session.received(r.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest()), r.clock)
+        r.computer.read(r.session.answered(Answer.Signed(Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2))), r.clock).send.single())
+        r.session.sent(r.clock)
+        val after = r.session.received(r.computer.ctap(Hybrid.CMD_MAKE_CREDENTIAL, makeRequest()), r.clock)
+        assertArrayEquals(byteArrayOf(1, Hybrid.STATUS_INVALID_COMMAND.toByte()), r.computer.read(after.send.single()))
+        assertTrue(after.end!!.done)
+        assertEquals(HybridWords.SIGNED, after.end!!.sentence)
     }
 
     @Test(timeout = 30_000)
@@ -418,10 +462,10 @@ class HybridTest {
 
     @Test(timeout = 30_000)
     fun h10AnotherSiteIsRefusedWithoutAFingerprint() {
-        for (request in listOf(Hybrid.CMD_GET_ASSERTION to signRequest(rpId = "example.org"), Hybrid.CMD_MAKE_CREDENTIAL to makeRequest(rpId = "evil.example"))) {
+        for (rpId in listOf("example.org", "evil.example")) {
             val p = Pair2()
             p.handshake()
-            val out = p.session.received(p.computer.ctap(request.first, request.second), p.clock)
+            val out = p.session.received(p.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest(rpId = rpId)), p.clock)
             assertNull(out.ask)
             assertEquals(HybridWords.NOT_OUR_SITE, out.end!!.sentence)
             assertArrayEquals(byteArrayOf(1, Hybrid.STATUS_OPERATION_DENIED.toByte()), p.computer.read(out.send.single()))
@@ -436,12 +480,10 @@ class HybridTest {
             byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(mapOf(1L to site)) to Hybrid.STATUS_MISSING_PARAMETER, // no hash
             byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(mapOf(1L to site, 2L to ByteArray(31))) to Hybrid.STATUS_INVALID_CBOR, // short hash
             byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(mapOf(1L to 5L, 2L to ByteArray(32))) to Hybrid.STATUS_INVALID_CBOR, // rpId a number
-            byteArrayOf(1, Hybrid.CMD_MAKE_CREDENTIAL.toByte()) + Cbor.encode(makeRequest() - 3L) to Hybrid.STATUS_MISSING_PARAMETER, // no user
-            byteArrayOf(1, Hybrid.CMD_MAKE_CREDENTIAL.toByte()) + Cbor.encode(makeRequest() - 4L) to Hybrid.STATUS_MISSING_PARAMETER, // no algorithms
-            byteArrayOf(1, Hybrid.CMD_MAKE_CREDENTIAL.toByte()) + Cbor.encode(makeRequest() + (3L to mapOf("id" to ByteArray(65)))) to Hybrid.STATUS_INVALID_CBOR, // handle too long
-            byteArrayOf(1, Hybrid.CMD_MAKE_CREDENTIAL.toByte()) + Cbor.encode(makeRequest() + (3L to mapOf("id" to ByteArray(0)))) to Hybrid.STATUS_INVALID_CBOR, // empty handle
-            byteArrayOf(1, Hybrid.CMD_MAKE_CREDENTIAL.toByte()) + Cbor.encode(makeRequest() - 2L) to Hybrid.STATUS_MISSING_PARAMETER, // no rp
-            byteArrayOf(1, Hybrid.CMD_MAKE_CREDENTIAL.toByte()) + Cbor.encode(makeRequest() + (4L to listOf(mapOf("alg" to "ES256")))) to Hybrid.STATUS_INVALID_CBOR, // alg not a number
+            byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + signWithUp(false) to Hybrid.STATUS_INVALID_OPTION, // S2: "up" false
+            byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(signRequest() + (5L to mapOf("up" to 1L))) to Hybrid.STATUS_INVALID_CBOR, // "up" not true or false
+            byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(signRequest() + (5L to 1L)) to Hybrid.STATUS_INVALID_CBOR, // options not a map
+            byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(signRequest() + (3L to listOf(mapOf("id" to ByteArray(16))))) to Hybrid.STATUS_MISSING_PARAMETER, // an entry without a type
             byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(signRequest(allow = listOf(ByteArray(0)))) to Hybrid.STATUS_INVALID_CBOR, // empty credential ID
             byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + Cbor.encode(signRequest(allow = listOf(ByteArray(1024)))) to Hybrid.STATUS_INVALID_CBOR, // credential ID too long
         )
@@ -453,6 +495,13 @@ class HybridTest {
             assertEquals(HybridWords.BAD_REQUEST, out.end!!.sentence)
             assertArrayEquals(byteArrayOf(1, status.toByte()), p.computer.read(out.send.single()))
         }
+    }
+
+    @Test(timeout = 30_000)
+    fun s2UpTrueOrNoUpIsAnsweredAsUsual() {
+        val p = Pair2()
+        p.handshake()
+        assertNotNull(p.session.received(p.computer.channel.seal(byteArrayOf(1, Hybrid.CMD_GET_ASSERTION.toByte()) + signWithUp(true)), p.clock).ask)
     }
 
     @Test(timeout = 30_000)
@@ -601,6 +650,47 @@ class HybridTest {
         assertEquals(HybridWords.DAMAGED, end!!.sentence)
         val big = Pair2()
         assertEquals(HybridWords.DAMAGED, big.session.received(ByteArray(Hybrid.MAX_MESSAGE_BYTES + 1), 0).end!!.sentence)
+    }
+
+    @Test(timeout = 30_000)
+    fun h22CredentialEntriesOfAnotherTypeAreSkipped() { // L2
+        val id = ByteArray(16) { 4 }
+        val list = listOf(mapOf("id" to ByteArray(2000), "type" to "future-key"), mapOf("id" to id, "type" to "public-key"))
+        val p = Pair2()
+        p.handshake()
+        val ask = p.session.received(p.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest() + (3L to list)), p.clock).ask as Ask.Sign
+        assertArrayEquals(id, ask.allowed.single()) // the other type's entry is not read, not even its size
+        // Only entries of other types: "no credentials", never "any key" (an empty list).
+        val q = Pair2()
+        q.handshake()
+        val out = q.session.received(q.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest() + (3L to listOf(mapOf("id" to id, "type" to "future-key")))), q.clock)
+        assertNull(out.ask)
+        assertArrayEquals(byteArrayOf(1, Hybrid.STATUS_NO_CREDENTIALS.toByte()), q.computer.read(out.send.single()))
+        assertEquals(HybridWords.NO_KEY, out.end!!.sentence)
+    }
+
+    @Test(timeout = 30_000)
+    fun h23TheEndWipesTheSecretsAndAWipedChannelSealsNothing() { // L3
+        val p = Pair2()
+        p.handshake()
+        assertFalse(p.qr.secret.all { it == 0.toByte() })
+        p.session.stop()
+        assertTrue("the code's secret is zeros", p.qr.secret.all { it == 0.toByte() })
+        // Every way to the end goes through the same step: a refusal is still sealed (and opens) before the wipe.
+        val q = Pair2()
+        q.handshake()
+        val out = q.session.received(q.computer.ctap(Hybrid.CMD_GET_ASSERTION, signRequest(rpId = "example.org")), q.clock)
+        assertArrayEquals(byteArrayOf(1, Hybrid.STATUS_OPERATION_DENIED.toByte()), q.computer.read(out.send.single()))
+        assertTrue(q.qr.secret.all { it == 0.toByte() })
+        // The channel: its keys are zeros afterwards and it refuses to seal or open (never with a zero key).
+        val read = ByteArray(32) { 1 }
+        val write = ByteArray(32) { 2 }
+        val channel = Channel(read, write)
+        val sealed = Channel(read = ByteArray(32) { 2 }, write = ByteArray(32) { 1 }).seal(byteArrayOf(1))
+        channel.wipe()
+        assertTrue(read.all { it == 0.toByte() } && write.all { it == 0.toByte() })
+        assertThrows(IllegalStateException::class.java) { channel.seal(byteArrayOf(1)) }
+        assertThrows(IllegalStateException::class.java) { channel.open(sealed) }
     }
 
     @Test(timeout = 30_000)

@@ -58,6 +58,9 @@ class ChromiumVectorsTest {
         val base = mapOf(0L to point, 1L to secret)
         val key = Hybrid.parseQr(qr(base)).peerKey
         assertTrue(key.w.affineY.testBit(0)) // 0x03: the odd y
+        // The whole point, compared: x from the code, y computed outside this code (Python, y = sqrt(x^3 - 3x + b) mod p).
+        assertEquals(java.math.BigInteger("364c15eec34331d2865757421d497e569e1eba6cff9a69d32e90f19e7f6fd15e", 16), key.w.affineX)
+        assertEquals(java.math.BigInteger("62a369549e704bffe8585a3b4b1e4d19eac60c76fd53243f07c8014c69009ce1", 16), key.w.affineY)
         val valid = listOf(base, base + (2L to 4567L), base + (5L to "ga"), base + (5L to "mc"), base + (5L to "XX"), base + (1000L to 42L))
         for (case in valid) Hybrid.parseQr(qr(case))
         assertEquals("mc", Hybrid.parseQr(qr(base + (5L to "mc"))).requestType)
@@ -78,11 +81,20 @@ class ChromiumVectorsTest {
     }
 
     @Test(timeout = 30_000)
+    fun theBasePointDecompressesToSec2sG() { // SEC 2 v2, section 2.4.2 (secp256r1): G in compressed form is 03 || Gx
+        val g = Hybrid.decompress(unhex("036b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"))
+        assertEquals(java.math.BigInteger("6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296", 16), g.w.affineX)
+        assertEquals(java.math.BigInteger("4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5", 16), g.w.affineY)
+        assertEquals(g.w, Hybrid.P256.generator) // and it is the platform's own G
+        // The other sign is p - Gy.
+        assertEquals(Hybrid.PRIME - g.w.affineY, Hybrid.decompress(unhex("026b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296")).w.affineY)
+    }
+
+    @Test(timeout = 30_000)
     fun relayZeroAndTheNewTunnelPathAreChromiums() { // v2_handshake_unittest.cc TunnelServerURLs; v2_handshake.cc GetNewTunnelURL
         assertEquals("cable.ua5v.com", Hybrid.RELAY_HOST)
-        // Chromium writes the tunnel ID in capitals (base::HexEncode); the trial's lower case was accepted by the relay on
-        // 26 Nov (Samsung, Android 13), so it is kept: a difference to watch in the real test.
-        assertTrue(Regex("/cable/new/[0-9a-f]{32}").matches(Hybrid.tunnelPath(ByteArray(16) { (it * 17).toByte() })))
+        // L1: Chromium writes the tunnel ID in capitals (base::HexEncode); so does the phone now.
+        assertTrue(Regex("/cable/new/[0-9A-F]{32}").matches(Hybrid.tunnelPath(ByteArray(16) { (it * 17).toByte() })))
     }
 
     @Test(timeout = 30_000)

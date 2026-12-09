@@ -379,6 +379,16 @@ class CockpitFrameTest {
      */
     @Test
     fun withBluetoothAdvertisingMoreListsTheRouteAndTheQrButtonOpensIt() {
+        // The route is switched off until the live test with real Chrome passes (b66); here as it will be offered.
+        com.example.erp.app.hybrid.HybridRoute.ON = true
+        try {
+            routeOffered()
+        } finally {
+            com.example.erp.app.hybrid.HybridRoute.ON = false
+        }
+    }
+
+    private fun routeOffered() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         org.robolectric.Shadows.shadowOf(app.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH_LE, true)
         org.robolectric.Shadows.shadowOf(app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter).setEnabled(true)

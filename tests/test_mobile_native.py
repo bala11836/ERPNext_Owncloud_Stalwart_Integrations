@@ -1474,7 +1474,7 @@ class MobileNativeTests(unittest.TestCase):
                        '!ChipKey.asAsked(info)', 'PhoneLock(app).sign(activity, title, signature, done, onMatch)'):
             self.assertIn(needed, key)
         self.assertEqual(lock.count('ChipKey.everyUseStrongFingerprint(spec, strongBox)'), 1)
-        self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done)', lock)
+        self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what)', lock)
         self.assertEqual(lock.count('AppKey.forget(app)'), 2)
         # Sir's AAGUID is written once, in KeyScope; the relying party is a private setting; the key is never exported.
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
@@ -1540,14 +1540,38 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('KeyAgreement.getInstance("ECDH")', rules['Hybrid.kt'])
         self.assertIn('Cipher.getInstance("AES/GCM/NoPadding")', rules['Hybrid.kt'])
         # The nearness check: the channel's psk comes from the advert; the browser's origin check: only its hash is used.
-        self.assertIn('Hybrid.psk(qr.secret, plaintext)', rules['Session.kt'])
-        self.assertIn('noise = Noise(qr.peerKey, Hybrid.psk(qr.secret, plaintext))', rules['Session.kt'])
+        self.assertIn('val psk = Hybrid.psk(secret, plaintext)', rules['Session.kt'])
+        self.assertIn('noise = Noise(qr.peerKey, psk)', rules['Session.kt'])
         self.assertEqual(rules['Session.kt'].count('Noise('), 1, 'the one handshake is keyed by the advert; no other way in')
         # The route never sees the server's answer: it never confirms a key (key review, 2 Dec).
         self.assertNotIn('confirmed(', app['HybridRun.kt'])
-        self.assertIn('CreateRequest.fromHybrid(scope', app['HybridRun.kt'])
         self.assertIn('GetRequest.fromHybrid(scope', app['HybridRun.kt'])
-        self.assertIn('if (rpId != scope.rpId)', rules['Session.kt'])
+        self.assertIn('if (ask.rpId != scope.rpId)', rules['Session.kt'])
+        # B1 (outside review, 9 Dec): no key is ever made on this route. makeCredential gets CTAP "invalid command" and
+        # the end before anything is read or asked; nothing that makes or answers a key creation is left.
+        session = rules['Session.kt']
+        make = session.split('if (command == Hybrid.CMD_MAKE_CREDENTIAL) {')[1].split('\n        }\n')[0]
+        self.assertIn('Hybrid.STATUS_INVALID_COMMAND', make)
+        self.assertIn('failed(HybridWords.NO_NEW_KEY', make)
+        self.assertLess(session.index('if (command == Hybrid.CMD_MAKE_CREDENTIAL) {'), session.index('Ctap.sign(parameters)'))
+        for gone in ('CreateRequest', 'key.makeCredential', 'parts.make', 'discard', 'Created'):
+            self.assertNotIn(gone, app['HybridRun.kt'], gone)
+        for gone in ('Ask.Make', 'Answer.Made', 'class Make(', 'class Made(', 'createAnswer', 'fun make(', 'MADE', 'ALREADY_HERE', 'NO_ES256'):
+            self.assertNotIn(gone, session + rules['Hybrid.kt'], gone)
+        # S2 "up" false refused (0x2C); S3 only FIDO_2_0; L1 upper-case tunnel ID; L2 other types skipped; L3 wipes.
+        self.assertIn('const val STATUS_INVALID_OPTION = 0x2c', rules['Hybrid.kt'])
+        self.assertIn('throw Refused(Hybrid.STATUS_INVALID_OPTION)', session)
+        self.assertIn('Cbor.encode(listOf("FIDO_2_0"))', rules['Hybrid.kt'])
+        self.assertNotIn('FIDO_2_1', rules['Hybrid.kt'])
+        self.assertIn('"%02X".format(it)', rules['Hybrid.kt'])
+        self.assertIn('if (need<String>(entry["type"]) != "public-key") return@mapNotNull null', session)
+        end = session.split('    private fun end(')[1].split('\n    }\n')[0]
+        for wipe in ('channel?.wipe()', 'noise?.wipe()', 'qr.wipe()'):
+            self.assertIn(wipe, end)
+        self.assertIn('check(!wiped) { "channel ended" }', rules['Hybrid.kt'])
+        # L5: the fingerprint question of this route says to answer only for the code just scanned.
+        self.assertIn('const val SIGN_ON_COMPUTER_WHAT = "Only if you just scanned the code on the computer in front of you."', (KOTLIN / 'AppKey.kt').read_text(encoding='utf-8'))
+        self.assertIn('what = AppKey.SIGN_ON_COMPUTER_WHAT', app['HybridRun.kt'])
         # The log gets the session's notes (types and numbers) and exception class names only.
         logged = re.findall(r'Log\.\w\(TAG, (.*)\)', app['HybridRun.kt'])
         self.assertTrue(logged)
@@ -1555,7 +1579,9 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(line, r'rpId|userHandle|e\.message|\$e|qr|text', line)
         # One switch; the reader is ZXing core on our own CameraX (MD, 5 Dec 2026): QR codes only, no photo taken or
         # saved; no other barcode library (not the trial's Play services scanner, not ML Kit, not zxing-android-embedded).
-        self.assertIn('const val ON = true', app['HybridRun.kt'])
+        # Off until the live sign-in against real Chrome passes (b66, CLEANUP-AND-TEMPORARY.md); only tests switch it.
+        self.assertIn('    var ON = false\n        @VisibleForTesting internal set', app['HybridRun.kt'])
+        self.assertNotRegex('\n'.join(t for n, t in app.items()), r'HybridRoute\.ON = true|ON = true')
         self.assertIn('val reader: QrReader? = { onRead -> QrScanner(onRead) }', app['HybridRun.kt'])
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('implementation("com.google.zxing:core:3.5.4")', build)

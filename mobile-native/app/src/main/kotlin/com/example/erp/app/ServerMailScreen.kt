@@ -20,9 +20,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +52,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,9 +61,17 @@ import kotlinx.coroutines.withContext
  * The real Mail for the frame (b74, mail phase 3): the activity's [link], where Mail stands now ([gate]: the modules,
  * the mailbox, the lock, the offline limit), the person's mailbox addresses from the start answer, and the phone's
  * browser for the mail sign-in ([open]; false: no browser). [version] moves when a mail sign-in's return was used and
- * when a mail alert arrives while the app is open, so the place reads again.
+ * when a mail alert arrives while the app is open, so the place reads again. [hiddenIn]: how long until the offline
+ * limit hides what is kept (0: now), so the gate is asked again at that moment, not up to a minute later (rule 7).
  */
-class MailHere(val link: MailLink, val version: Int, val gate: () -> MailGate, val mailboxes: List<String>, val open: (String) -> Boolean)
+class MailHere(
+    val link: MailLink,
+    val version: Int,
+    val gate: () -> MailGate,
+    val mailboxes: List<String>,
+    val open: (String) -> Boolean,
+    val hiddenIn: () -> Long = { Long.MAX_VALUE },
+)
 
 /** The mail sign-in button. */
 const val SIGN_IN_TO_MAIL = "Sign in to mail"
@@ -69,6 +81,9 @@ const val KEPT_MAIL = "This is your mail as last read on this phone."
 
 /** How often the open Mail place checks where it stands and reads again by itself (the plan's 60 s). */
 private const val MAIL_RECHECK_MS = 60_000L
+
+/** Never sooner than this: the limit's own moment is checked, then the next one. */
+private const val MIN_WAKE_MS = 250L
 
 private val zone: ZoneId get() = ZoneId.systemDefault()
 
@@ -88,7 +103,11 @@ private fun folderName(role: String?, name: String) = if (role == "inbox") "Rece
  */
 @Composable
 fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOpened: () -> Unit, onLeave: () -> Unit, maxSide: Int) {
+    // Mail's own words, addresses and files: no screenshot, no picture in the recent apps (as HR's pay pages).
+    KeepOffScreenshots()
     val link = here.link
+    // The loop below lives on across recompositions: it always asks the newest gate, addresses and limit.
+    val current by rememberUpdatedState(here)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val company = settings.mailCompanyDomains.toSet()
@@ -116,7 +135,7 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
 
     LaunchedEffect(here.version, tick, chosenAccount) {
         while (true) {
-            val now = withContext(Dispatchers.IO) { here.gate() }
+            val now = withContext(Dispatchers.IO) { current.gate() }
             gate = now
             if (now != MailGate.RUN) {
                 clear()
@@ -125,7 +144,7 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
             } else {
                 note = null
                 // The gate first, always: only then is the kept copy read (and only the gate's RUN shows it).
-                val got = withContext(Dispatchers.IO) { link.session(here.mailboxes, fresh = freshSession) }
+                val got = withContext(Dispatchers.IO) { link.session(current.mailboxes, fresh = freshSession) }
                 when (got) {
                     is MailResult.Got -> {
                         freshSession = false
@@ -154,7 +173,7 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
                     MailResult.ReadAgain -> Unit
                 }
                 // The mail sign-in ended on the way (a refused renewal, another person's): the gate says so now.
-                val after = withContext(Dispatchers.IO) { here.gate() }
+                val after = withContext(Dispatchers.IO) { current.gate() }
                 if (after != MailGate.RUN) {
                     gate = after
                     val why = trouble
@@ -162,7 +181,8 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
                     trouble = why
                 }
             }
-            delay(MAIL_RECHECK_MS)
+            // The next look at the gate: in a minute, or when the offline limit ends if that comes first.
+            delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }.coerceAtLeast(MIN_WAKE_MS)))
         }
     }
     // An alert for one mail opens it once the list is there.
@@ -282,13 +302,13 @@ private fun Reading(
             wide -> Row(Modifier.fillMaxSize()) {
                 list(Modifier.weight(0.4f).fillMaxSize(), onLeave)
                 Box(Modifier.weight(0.6f).fillMaxSize()) {
-                    if (opened != null) OneMail(link, session!!, account!!, opened, company, now, maxSide, null, onLink)
+                    if (opened != null) key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, null, onLink) }
                     else Page(null) { Text("Choose a mail on the left.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted) }
                 }
             }
             opened != null -> {
                 BackHandler(onBack = onClose)
-                OneMail(link, session!!, account!!, opened, company, now, maxSide, onClose, onLink)
+                key(opened) { OneMail(link, session!!, account!!, opened, company, now, maxSide, onClose, onLink) }
             }
             else -> list(Modifier.fillMaxSize(), onLeave)
         }
@@ -352,7 +372,20 @@ private fun OneMail(link: MailLink, session: MailSession, account: String, id: S
         fileNote = null
         getting = true
         scope.launch {
-            val result = withContext(Dispatchers.IO) { link.file(session, account, attachment, DriveOpen.root(context)) }
+            // A file that comes after Back or another mail was chosen (this scope ended meanwhile) never stays.
+            var came: File? = null
+            val result = try {
+                withContext(Dispatchers.IO) {
+                    link.file(session, account, attachment, DriveOpen.root(context)).also {
+                        came = (it as? MailResult.Got)?.value
+                        // Checked here, on the thread that fetched it, whether or not the screen's side ever resumes.
+                        if (!isActive) came?.parentFile?.deleteRecursively()
+                    }
+                }.also { ensureActive() }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                came?.parentFile?.deleteRecursively()
+                throw e
+            }
             getting = false
             when (result) {
                 is MailResult.Got -> shown = result.value to Jmap.view(attachment)

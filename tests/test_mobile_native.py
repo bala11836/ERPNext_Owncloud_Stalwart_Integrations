@@ -864,11 +864,12 @@ class MobileNativeTests(unittest.TestCase):
         screen = (KOTLIN / 'ServerMailScreen.kt').read_text(encoding='utf-8')
         loop = screen.split('LaunchedEffect(here.version, tick, chosenAccount) {')[1].split('    // An alert for one mail')[0]
         # The gate first, every time: the kept copy and every read only inside its RUN.
-        self.assertLess(loop.index('here.gate()'), loop.index('link.session('))
+        self.assertLess(loop.index('current.gate()'), loop.index('link.session('))
+        self.assertNotIn('here.gate()', loop)
         self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('link.kept('))
         self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('clear()'))
         self.assertEqual(screen.count('link.kept('), 2)
-        self.assertEqual(screen.count('delay(MAIL_RECHECK_MS)'), 1)
+        self.assertEqual(screen.count('delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }'), 1)
         # Nothing of a mail in the state Android keeps, no other app, no web view, no saving.
         self.assertNotIn('rememberSaveable', screen)
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(|FileProvider|MediaStore|getExternal')
@@ -877,7 +878,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', screen)
         self.assertIn('file.first.parentFile?.deleteRecursively()', screen)
         mail = (KOTLIN / 'MailLink.kt').read_text(encoding='utf-8')
-        self.assertIn('Fetched.Whole -> if (synchronized(MAIL_LOCK) { generation == mine && Session.isOpen }) MailResult.Got(part) else MailResult.Failed(MailTrouble.SIGNED_OUT)', mail)
+        self.assertIn('!synchronized(MAIL_LOCK) { generation == mine && Session.isOpen } -> MailResult.Failed(MailTrouble.SIGNED_OUT)', mail)
+        self.assertIn('!Jmap.looksLike(Jmap.view(attachment), head(part)) -> MailResult.Failed(MailTrouble.CANNOT_SHOW)', mail)
+        # Review 1: no screenshot while Mail is shown; review 3: a file that comes late never stays.
+        self.assertIn('    KeepOffScreenshots()\n    val link = here.link', screen)
+        self.assertIn('came?.parentFile?.deleteRecursively()', screen)
         self.assertIn('if (result !is MailResult.Got) folder.deleteRecursively()', mail)
         jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
         view = jmap.split('fun view(attachment: MailAttachment): DriveView {')[1].split('fun notFetched')[0]

@@ -72,6 +72,8 @@ import java.time.format.DateTimeParseException
  * |     |                                                                | the app; any other kind, an app to install or a script      |      |
  * |     |                                                                | never: "open the mail on the web"; never to another app     |      |
  * | J34 | an attachment larger than FILE_BYTES                           | not fetched: FILE_TOO_BIG                                   | j34  |
+ * | J35 | a fetched attachment whose first bytes are not its kind's      | deleted, never shown: CANNOT_SHOW (b74 review 5)            | j35  |
+ * |     | (%PDF-, PNG, FF D8 FF, GIF8, RIFF....WEBP)                     |                                                             |      |
  */
 
 /** What one request to the mail address ended with (the app's `HttpTransport.mail`). */
@@ -109,6 +111,7 @@ enum class MailTrouble(val sentence: String) {
     FILE_TOO_BIG("This file is too big to open on the phone. Open the mail on the web."),
     FILE_NOT_SHOWN("The app cannot show this kind of file. Open the mail on the web."),
     FILE_DAMAGED("The file arrived damaged. Try again."),
+    CANNOT_SHOW(DriveFiles.CANNOT_SHOW),
     NOT_SAFE(UNSAFE),
     CLOCK(CLOCK_WRONG),
 }
@@ -582,6 +585,16 @@ object Jmap {
             type == "application/pdf" && ending == "pdf" -> DriveView.PDF
             else -> DriveView.COMPUTER_ONLY
         }
+    }
+
+    private fun starts(head: ByteArray, at: Int, vararg bytes: Int) = head.size >= at + bytes.size && bytes.indices.all { head[at + it] == bytes[it].toByte() }
+
+    /** J35: the file's first bytes are those of the kind [view] shows ([head]: at least its first 12 bytes). */
+    fun looksLike(view: DriveView, head: ByteArray): Boolean = when (view) {
+        DriveView.PDF -> starts(head, 0, 0x25, 0x50, 0x44, 0x46, 0x2D) // %PDF-
+        DriveView.PICTURE -> starts(head, 0, 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) || starts(head, 0, 0xFF, 0xD8, 0xFF) ||
+            starts(head, 0, 0x47, 0x49, 0x46, 0x38) || (starts(head, 0, 0x52, 0x49, 0x46, 0x46) && starts(head, 8, 0x57, 0x45, 0x42, 0x50))
+        else -> false
     }
 
     /** J33, J34: why an attachment is not fetched; null: it may be. */

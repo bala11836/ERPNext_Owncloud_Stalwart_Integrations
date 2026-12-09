@@ -69,6 +69,18 @@ class ServerMailScreenTest {
 
     @Volatile
     private var noSignal = false
+
+    @Volatile
+    private var withSecondMail = false
+
+    /** Set: an attachment waits until the test lets it go. */
+    @Volatile
+    private var fileGate: java.util.concurrent.CountDownLatch? = null
+
+    /** The time until the offline limit, as the account would say it. */
+    @Volatile
+    private var hiddenIn = Long.MAX_VALUE
+    private var view: android.view.View? = null
     private val calls = CopyOnWriteArrayList<String>()
     private val files = CopyOnWriteArrayList<String>()
 
@@ -83,14 +95,16 @@ class ServerMailScreenTest {
             else listOf(
                 listOf("Mailbox/get", mapOf("list" to listOf(folder("i", "Inbox", "inbox", 1, 1), folder("s", "Sent", "sent", 2, 0))), "f"),
                 listOf("Email/query", mapOf("ids" to listOf("m1", "m2")), "q"),
-                listOf("Email/get", mapOf("state" to "e1", "list" to listOf(item("m1", "i", "Pour checklist", seen = false), item("m2", "s", "Cement order", seen = true))), "m"),
+                listOf("Email/get", mapOf("state" to "e1", "list" to listOf(item("m1", "i", "Pour checklist", seen = false), item("m2", "s", "Cement order", seen = true)) + if (withSecondMail) listOf(item("m3", "i", "Rebar delivery", seen = true)) else emptyList()), "m"),
             )
             return MailReply.Answer(200, mapOf("methodResponses" to responses, "sessionState" to "s1"))
         }
 
         override fun mailFile(address: String, bearer: String, part: java.io.File, size: Long): Fetched {
             files += address
-            part.writeBytes(ByteArray(size.toInt()) { 1 })
+            // A PNG's first bytes, then made-up ones (no real picture: the viewer says it cannot show it).
+            part.writeBytes(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) + ByteArray(size.toInt() - 8) { 1 })
+            fileGate?.await(20, java.util.concurrent.TimeUnit.SECONDS)
             return Fetched.Whole
         }
     }
@@ -135,6 +149,7 @@ class ServerMailScreenTest {
 
     @After
     fun lock() {
+        fileGate?.countDown()
         Safe.wipe(app)
         DriveOpen.sweep(app)
         Session.lock()
@@ -144,7 +159,11 @@ class ServerMailScreenTest {
 
     private fun show(palette: Palette = Palettes.LIGHT, asked: String? = null) = compose.setContent {
         ErpTheme(palette) {
-            val here = MailHere(link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline) }, mailboxes = listOf(me), open = { browser += it; true })
+            view = androidx.compose.ui.platform.LocalView.current
+            val here = MailHere(
+                link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline) }, mailboxes = listOf(me), open = { browser += it; true },
+                hiddenIn = { hiddenIn },
+            )
             ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024)
         }
     }
@@ -209,6 +228,13 @@ class ServerMailScreenTest {
         shown("tool.exe")
         shown(MailTrouble.FILE_NOT_SHOWN.sentence)
         checkLayout("${palette.name} / one mail")
+        if (!wide) {
+            // Back leads to the list, and the mail goes from the screen.
+            reach(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back"))[0]).performClick()
+            compose.waitForIdle()
+            shown("Received (1 new)")
+            absent("Please check the pour before 10 am.")
+        }
         // Sent holds the other mail.
         if (wide) {
             tap("Sent")
@@ -305,6 +331,88 @@ class ServerMailScreenTest {
         val later = calls.count { "Mailbox/get" in it }
         // The clock moved on in steps: the loop may still be reading on another thread when the first step comes.
         compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(10_000); calls.count { "Mailbox/get" in it } > later }
+    }
+
+    private fun secure(): Boolean = (view!!.context as android.app.Activity).window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
+
+    /** Review 1: Mail's words, addresses and files are kept off screenshots and the recent apps, the viewer too. */
+    @Test
+    fun mailKeepsTheScreenOffScreenshotsAndRecents() {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        assertTrue(secure())
+        tap("Site office")
+        tap("drawing.png")
+        shown("Close")
+        assertTrue("the attachment's viewer too", secure())
+    }
+
+    /** Review 3: an attachment that comes after another mail was chosen never stays on the phone. */
+    @Test
+    @Config(qualifiers = "w1100dp-h800dp")
+    fun anAttachmentThatComesAfterAnotherMailWasChosenLeavesNothing() {
+        signedIn()
+        withSecondMail = true
+        fileGate = java.util.concurrent.CountDownLatch(1)
+        show()
+        tap("Pour checklist")
+        tap("drawing.png")
+        compose.waitUntil(WAIT_MS) { files.isNotEmpty() }
+        tap("Rebar delivery")
+        fileGate!!.countDown()
+        val root = DriveOpen.root(app)
+        try {
+            compose.waitUntil(WAIT_MS) { root.listFiles().orEmpty().isEmpty() }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("left: ${root.walk().toList()}, on screen: ${texts()}", e)
+        }
+        compose.waitForIdle()
+        assertTrue("nothing stays", root.listFiles().orEmpty().isEmpty())
+        absent("Close")
+    }
+
+    /** Review 3: an attachment that comes after Back never stays on the phone. */
+    @Test
+    fun anAttachmentThatComesAfterBackLeavesNothing() {
+        signedIn()
+        fileGate = java.util.concurrent.CountDownLatch(1)
+        show()
+        tap("Site office")
+        tap("drawing.png")
+        compose.waitUntil(WAIT_MS) { files.isNotEmpty() }
+        reach(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Back"))[0]).performClick()
+        compose.waitForIdle()
+        shown("Received (1 new)")
+        fileGate!!.countDown()
+        val root = DriveOpen.root(app)
+        compose.waitUntil(WAIT_MS) { root.listFiles().orEmpty().isEmpty() }
+        compose.waitForIdle()
+        assertTrue("nothing stays", root.listFiles().orEmpty().isEmpty())
+        absent("Close")
+    }
+
+    /** Review 6 (rule 7): when the offline hours end while Mail is shown, the kept list goes then, not a minute later. */
+    @Test
+    fun theOfflineLimitHidesTheListAtItsMoment() {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitForIdle()
+        // The account says the limit ends in 5 seconds; then it has.
+        hiddenIn = 5_000
+        compose.runOnIdle { version++ }
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+        compose.waitUntil(WAIT_MS) { calls.size >= 2 }
+        offline = true
+        var moved = 0L
+        compose.waitUntil(WAIT_MS) {
+            compose.mainClock.advanceTimeBy(1_000)
+            moved += 1_000
+            compose.onAllNodesWithText(MailGate.OFFLINE_TOO_LONG.sentence!!, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue("hidden after $moved ms", moved <= 10_000)
+        absent("Pour checklist")
     }
 
     @Test

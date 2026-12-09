@@ -500,6 +500,24 @@ class JmapTest {
     }
 
     @Test
+    fun j35OnlyBytesOfTheKindAreShown() {
+        fun b(vararg v: Int) = ByteArray(v.size) { v[it].toByte() } + ByteArray(8)
+        assertTrue(Jmap.looksLike(DriveView.PDF, "%PDF-1.7\n".toByteArray()))
+        assertTrue(Jmap.looksLike(DriveView.PICTURE, b(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)))
+        assertTrue(Jmap.looksLike(DriveView.PICTURE, b(0xFF, 0xD8, 0xFF, 0xE0)))
+        assertTrue(Jmap.looksLike(DriveView.PICTURE, "GIF89a".toByteArray()))
+        assertTrue(Jmap.looksLike(DriveView.PICTURE, "RIFF\u0000\u0000\u0000\u0000WEBPVP8 ".toByteArray()))
+        // A page or a program named as a picture or a PDF, a RIFF that is no WEBP, too few bytes, another kind: never.
+        assertFalse(Jmap.looksLike(DriveView.PDF, "<html>".toByteArray()))
+        assertFalse(Jmap.looksLike(DriveView.PICTURE, "MZ\u0090\u0000".toByteArray()))
+        assertFalse(Jmap.looksLike(DriveView.PICTURE, "RIFF\u0000\u0000\u0000\u0000WAVEfmt ".toByteArray()))
+        assertFalse(Jmap.looksLike(DriveView.PDF, "%PD".toByteArray()))
+        assertFalse(Jmap.looksLike(DriveView.PICTURE, "%PDF-1.7".toByteArray()))
+        assertFalse(Jmap.looksLike(DriveView.COMPUTER_ONLY, "%PDF-1.7".toByteArray()))
+        assertEquals(DriveFiles.CANNOT_SHOW, MailTrouble.CANNOT_SHOW.sentence)
+    }
+
+    @Test
     fun mailValuesNeverGoIntoALog() {
         val opened = (Jmap.opened(openAnswer(openedMail), session) as MailResult.Got).value
         for (value in listOf<Any>(session, kept, kept.mails.first(), kept.folders.first(), session.accounts.first(), opened, opened.parts.first(), opened.attachments.first(), Tokens("secret-a", "secret-r", 0), MailReply.Answer(200, mapOf("x" to "Pour")))) {

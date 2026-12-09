@@ -228,7 +228,12 @@ class MailLink(
             http.mailFile(address, access, part, attachment.size)
         }
         val result: MailResult<java.io.File> = when (got) {
-            Fetched.Whole -> if (synchronized(MAIL_LOCK) { generation == mine && Session.isOpen }) MailResult.Got(part) else MailResult.Failed(MailTrouble.SIGNED_OUT)
+            Fetched.Whole -> when {
+                !synchronized(MAIL_LOCK) { generation == mine && Session.isOpen } -> MailResult.Failed(MailTrouble.SIGNED_OUT)
+                // J35: only the bytes of the kind it says are ever shown.
+                !Jmap.looksLike(Jmap.view(attachment), head(part)) -> MailResult.Failed(MailTrouble.CANNOT_SHOW)
+                else -> MailResult.Got(part)
+            }
             Fetched.Damaged, Fetched.RangeRefused -> MailResult.Failed(MailTrouble.FILE_DAMAGED)
             is Fetched.Lost -> MailResult.Failed(if (got.reason == "cut short") MailTrouble.FILE_DAMAGED else MailTrouble.NO_CONNECTION)
             is Fetched.Refused -> MailResult.Failed(
@@ -244,6 +249,21 @@ class MailLink(
         }
         if (result !is MailResult.Got) folder.deleteRecursively()
         return result
+    }
+
+    private fun head(file: java.io.File): ByteArray = try {
+        file.inputStream().use { input ->
+            val head = ByteArray(12)
+            var have = 0
+            while (have < head.size) {
+                val n = input.read(head, have, head.size - have)
+                if (n < 0) break
+                have += n
+            }
+            head.copyOf(have)
+        }
+    } catch (e: java.io.IOException) {
+        ByteArray(0)
     }
 
     /** Before the sign-out's wipe: what it returns runs after it, off the main thread (the renewal revoked, best effort). */

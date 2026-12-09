@@ -580,6 +580,20 @@ class Account(
     fun copiesHidden(): Boolean = offlineDue(mark())
 
     /**
+     * b74 (review 6): about how long until [copiesHidden] turns true, for a screen to ask again at that moment; 0 when
+     * it is true now. Only a time to look again: the answer itself is always [copiesHidden]'s (a wrong guess here only
+     * means one more look).
+     */
+    fun copiesHiddenInMs(): Long {
+        val now = mark()
+        val answer = lastAnswer()
+        if (answer == null || offlineDue(now)) return 0
+        val limit = LockRules.offlineMs(prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
+        val used = if (SignIn.sameStart(answer, now)) now.sinceBootMs - answer.sinceBootMs else now.wallMs - (answer.serverMs ?: return 0)
+        return (limit - used).coerceAtLeast(0)
+    }
+
+    /**
      * b34: the server's time now, counted on from the last start answer by the time since the phone started; after a
      * restart of the phone (or before any answer) the phone's clock. Only the time a kept copy is "as of".
      * ponytail: the phone's clock after a restart; read the server's `Date` of each answer if that ever matters.

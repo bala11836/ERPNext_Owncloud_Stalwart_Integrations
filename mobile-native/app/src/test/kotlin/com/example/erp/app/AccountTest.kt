@@ -2788,6 +2788,24 @@ class AccountTest {
         assertNotNull("the sign-in stays for the next answer", stored(Account.TOKENS))
     }
 
+    /** b74 (review 6): the time until nothing kept is shown agrees with [Account.copiesHidden], in one start and after a restart. */
+    @Test
+    fun b46TheTimeUntilTheOfflineHoursEndAgreesWithTheRule() = Pretend().use { server ->
+        val account = offlineAfterAnAnswer(server)
+        running += 2 * 3_600_000L
+        val left = account.copiesHiddenInMs()
+        assertTrue("about an hour left: $left", left in 3_600_000L - 60_000L..3_600_000L)
+        running += left - 1
+        assertFalse(account.copiesHidden())
+        running += 2
+        assertTrue(account.copiesHidden())
+        assertEquals(0L, account.copiesHiddenInMs())
+        // After a restart the server's time at the answer counts, as in the rule.
+        boot = 2
+        running = 1_000L
+        assertTrue(account.copiesHiddenInMs() <= 3 * 3_600_000L)
+    }
+
     @Test
     fun b46ARestartWithTheClockSetBackShowsNothingKept() = Pretend().use { server ->
         val account = offlineAfterAnAnswer(server)

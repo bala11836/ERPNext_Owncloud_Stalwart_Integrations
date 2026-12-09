@@ -575,7 +575,7 @@ class MainActivity : FragmentActivity() {
                         } else null,
                         // b74: the real Mail only in a build with the mail values; the gate decides everything else each time.
                         mail = if (now is Door.In && mail.config.ready) {
-                            MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) })
+                            MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                     ),
                     sign = ::sign,

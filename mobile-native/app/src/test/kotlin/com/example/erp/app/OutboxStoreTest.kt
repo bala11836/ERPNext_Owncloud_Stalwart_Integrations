@@ -389,6 +389,53 @@ class OutboxStoreTest {
         assertEquals("Check in at Site A, without signal: no answer came in time, so it was not sent again. Check in again.", store().told.single().sentence)
     }
 
+    /** OUT-2: a lost own check-in, within its minutes, that never arrived is sent again by itself: the same ID, unchanged. */
+    @Test
+    fun out2_aLostOwnCheckInThatNeverArrivedIsSentAgainUnchanged() {
+        val lost = checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true)
+        store().keep(lost)
+        wall = T0 + 60_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(wall, 50_000 + 60_000, 3) }
+        val server = Server(Requests.STATUS to notReceived, Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("asked first, then sent", listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+        assertEquals(mapOf("request_id" to ID), server.calls[0].second)
+        assertEquals("exactly what was kept", lost.args, server.calls[1].second)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
+    /** OUT-2: the app's recovery pass runs the outbox while a lost own check-in waits; nothing else starts it. */
+    @Test
+    fun out2_aPassSendsALostOwnCheckInByItself() {
+        Recover.reset()
+        Recover.known(true)
+        try {
+            val server = Server(Requests.STATUS to notReceived, Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+            var runs = 0
+            compose.setContent { ResendLost(store()) { runs++; flush(store(), server) } }
+            store().keep(checkIn()) // an offline check-in waits for a network, not for a pass
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals("nothing lost: a pass runs nothing", 0, runs)
+            store().forget()
+            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals("the pass sent the lost one", 1, runs)
+            assertEquals(listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+            assertTrue(store().waiting.isEmpty())
+            passNow()
+            compose.waitForIdle()
+            assertEquals("nothing lost waits: no more runs", 1, runs)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
+    }
+
     /** Re-review 6: a lost online check-in's minutes run on the time since boot; a wall clock set back keeps it no longer. */
     @Test
     fun ob8_theWallClockSetBackKeepsALostOnlineCheckInNoLonger() {

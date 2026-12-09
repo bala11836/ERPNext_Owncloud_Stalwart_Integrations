@@ -1785,6 +1785,19 @@ class MobileNativeTests(unittest.TestCase):
             if ' ' in text:
                 self.assertNotIn('server', text.lower(), text)
 
+    def test_b69_lost_own_check_in_resend_and_mail_sound_follow_the_server(self):
+        # OUT-2: the passes run the outbox while a lost own check-in waits; the outbox asks before it resends (I4).
+        self.assertIn('ResendLost(outbox, ::sendWaiting)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        box = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('AutoRecover(outbox.waiting.any { it.online }, send)', box)
+        self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
+        # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
+        alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        self.assertIn('if (data["sound"] == "normal") Strength.ALERT else Strength.QUIET', alerts)
+        self.assertIn('"read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"])', alerts)
+        # 2.62a: the old clock-offset step is gone.
+        self.assertNotIn('clock-offset', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

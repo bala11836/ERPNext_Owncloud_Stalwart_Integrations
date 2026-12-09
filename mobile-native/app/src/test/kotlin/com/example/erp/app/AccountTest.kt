@@ -2414,14 +2414,6 @@ class AccountTest {
         assertTrue("the server's time decides: in", again.door is Door.In)
     }
 
-    /** Second review of bf3fcd47: the stale clock offset of b5014ac8 goes on upgrade. */
-    @Test
-    fun theOldClockOffsetGoesOnUpgrade() = Pretend().use { server ->
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putLong(Account.OLD_CLOCK_OFFSET, 5L).commit()
-        account(server)
-        assertFalse(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.OLD_CLOCK_OFFSET))
-    }
-
     /** SF1, 401: the server ended the access token before the phone's expiry: one renewal, then the address and the revoke with it. */
     @Test
     fun signOutRenewsOnceWhenTheServerRefusesTheTokenEarly() = Pretend().use { server ->

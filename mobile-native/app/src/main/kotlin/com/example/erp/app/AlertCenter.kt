@@ -45,7 +45,8 @@ enum class AlertKind(val id: String, val title: String, val text: String, val im
     REJECTED("rejected", "Rejected", "Something you sent was rejected. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     WORK("work", "Tasks", "Work given to you, or overdue. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
     CHAT("chat", "Chat", "A message for you. Normal sound.", NotificationManager.IMPORTANCE_DEFAULT),
-    MAIL("mail", "Mail", "New mail. No sound.", NotificationManager.IMPORTANCE_LOW),
+    /** P149: the mail sender says `normal` or `silent` for each mail, so this kind can sound; a quiet mail is shown silently. */
+    MAIL("mail-sound", "Mail", "New mail. Normal sound, or no sound for a quiet one.", NotificationManager.IMPORTANCE_DEFAULT),
     NOTICES("notices", "Notices", "Information. No sound.", NotificationManager.IMPORTANCE_LOW),
 }
 
@@ -139,6 +140,7 @@ object AlertCenter {
     private const val PAGE_GAP_MS = 60_000L
     private const val OPEN_TOKEN = "open-token"
     private const val PREFS = "alerts"
+    internal const val OLD_MAIL_KIND = "mail"
     private const val FIELD = "signal:"
     private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -170,6 +172,8 @@ object AlertCenter {
             }
             manager.createNotificationChannel(channel)
         }
+        // P149: the earlier mail kind could never sound, and the phone keeps a kind's sound once made: it goes.
+        manager.deleteNotificationChannel(OLD_MAIL_KIND)
         noReminders(context) // a real build: a reminder alarm an older build left goes
     }
 
@@ -321,6 +325,8 @@ object AlertCenter {
         .setAutoCancel(true)
         // A ringing alert makes its sound through its ringing entry; a count that only goes down makes none.
         .setOnlyAlertOnce(alert.strength != Strength.ALERT)
+        // Mail's kind can sound (P149): a mail the sender marked quiet, or a count going down, is shown silently.
+        .apply { if (alert.slot == Slot.MAIL && alert.strength == Strength.QUIET) setSilent(true) }
         .setCategory(NotificationCompat.CATEGORY_STATUS)
         // Safe to show in full on a locked phone, because it holds nothing private.
         .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)

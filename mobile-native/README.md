@@ -63,7 +63,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     HR, number checks, away-day incidents, other sign-ins (by `Why`), Tasks' list and the faces' agreement and workers
     (by the answer's code, R13). Cockpit's attendance, My attendance, My team, Inbox, approvals and sign-up checks do
     not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row).
-    Nothing that decides, approves, pays, signs or sends a write is automatic.
+    Nothing that decides, approves, pays or signs is automatic. One write is (OUT-2, MD 8 Dec): an own check-in or
+    check-out whose answer was lost waits in the outbox for its minutes, and while it waits each pass runs the outbox,
+    which asks `request_status` and sends the same request, unchanged, only when it never arrived (`ResendLost`).
 
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
   font size (all sizes in sp, none below 15; the design's type of 6 December 2026 on every screen: page titles 24,
@@ -707,7 +709,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
 
 - **The normal alerts** (chat, mail, notices): one alert per kind with a count ("New messages in 2 chats", "3 new
   mails"); chats are counted by chat, not by message; a message in a busy room makes no sound, one to
-  the person alone does; mail never does. (A "notice" kind exists in the rules but is not used: no notice signal
+  the person alone does; mail sounds only when its signal says `sound: normal` (P149; `silent`, none or anything
+  else: no sound). (A "notice" kind exists in the rules but is not used: no notice signal
   comes from the server; a notice arrives as a chat alert for the Notices room.) With one chat or one mail the tap opens exactly that one, after
   the fingerprint. "Read elsewhere" lowers the count or removes the alert; looking at Chat or Mail removes that
   place's alert; approvals go by a decision only. The chat server's own signal shape (a room number and an unread

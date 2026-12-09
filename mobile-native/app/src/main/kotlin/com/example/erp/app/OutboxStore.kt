@@ -390,6 +390,15 @@ class OutboxStore private constructor(private val app: Context) {
 }
 
 /**
+ * OUT-2 (MD, 8 Dec): an own check-in or check-out whose answer was lost waits in the outbox (OB8, `online`) and is sent
+ * again by itself at every recovery pass (5 s, 15 s, 60 s, then every 5 min) until its minutes run out. [send] runs the
+ * outbox, which asks `request_status` first and sends the same request, unchanged, only when it never arrived (I4).
+ * Locked, nothing waits that can be read, so nothing is sent.
+ */
+@Composable
+internal fun ResendLost(outbox: OutboxStore, send: () -> Unit) = AutoRecover(outbox.waiting.any { it.online }, send)
+
+/**
  * I6: over the bottom of the open app: "Saved on this phone, N waiting to send." while anything waits, and each answer
  * the person has not read yet, with OK. Shown only inside the open app (rule 7: past the offline hours nothing is).
  */

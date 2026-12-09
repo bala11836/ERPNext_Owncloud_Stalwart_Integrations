@@ -238,6 +238,25 @@ class AlertsTest {
         assertEquals(waiting, Alerts.handle(signal("read", "what" to "chat"), waiting).first.copy(chats = emptySet()))
     }
 
+    /** P149, row 2.71: the owner's mail shape, `mark` = the mail account, `sound` normal or silent, no count, no `what`. */
+    @Test
+    fun mailFollowsTheOwnersSoundAndAReadWithoutWhatIsIgnored() {
+        val account = "made-up-account-1"
+        val (state, actions) = run(
+            signal("mail", "v" to "2", "mark" to account, "sound" to "normal"),
+            signal("mail", "v" to "2", "mark" to account, "sound" to "silent"),
+            signal("mail", "v" to "2", "mark" to account, "sound" to "loud"),
+            signal("mail", "v" to "2", "mark" to account),
+        )
+        assertEquals(AlertAction.Show(Slot.MAIL, "New mail", Strength.ALERT), actions[0])
+        assertEquals(AlertAction.Show(Slot.MAIL, "2 new mails", Strength.QUIET), actions[1])
+        assertEquals(AlertAction.Show(Slot.MAIL, "3 new mails", Strength.QUIET), actions[2]) // unknown sound: quiet
+        assertEquals(AlertAction.Show(Slot.MAIL, "4 new mails", Strength.QUIET), actions[3]) // none: quiet
+        // Today's mail `read` carries no `what` (ML-A1 asked): ignored, the count stays.
+        assertEquals(state to AlertAction.Ignore, Alerts.handle(signal("read", "v" to "2", "mark" to account), state))
+        assertEquals(AlertAction.Remove(Slot.MAIL), Alerts.handle(signal("read", "v" to "2", "mark" to account, "what" to "mail"), state).second)
+    }
+
     @Test
     fun chatMailAndNoticesHaveTheirOwnWordsAndStrengths() {
         assertEquals(AlertAction.Show(Slot.MESSAGE, "New message", Strength.ALERT), Alerts.handle(signal("message"), AlertState()).second)

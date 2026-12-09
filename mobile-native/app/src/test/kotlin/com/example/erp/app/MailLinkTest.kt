@@ -61,7 +61,20 @@ class MailLinkTest {
             synchronized(mails) { mails += Triple(address, json, bearer) }
             return answer(address, json, bearer)
         }
+
+        /** b74: the attachments asked for (address, bearer) and what the mail host sends back. */
+        val files = mutableListOf<Pair<String, String>>()
+        var file: (part: java.io.File, bearer: String) -> Fetched = { part, _ -> part.writeBytes(PDF); Fetched.Whole }
+
+        override fun mailFile(address: String, bearer: String, part: java.io.File, size: Long): Fetched {
+            synchronized(files) { files += address to bearer }
+            return file(part, bearer)
+        }
     }
+
+    private val PDF = "%PDF-1.4 made up".toByteArray()
+    private val pdf = com.example.erp.core.MailAttachment("blob-1", "plan.pdf", "application/pdf", PDF.size.toLong())
+    private val opened get() = java.io.File(app.filesDir, DriveOpen.FOLDER)
 
     private fun good(access: String, refresh: String?, seconds: Int = 300) =
         Reply.Answer(200, fields = listOfNotNull("access_token" to access, refresh?.let { "refresh_token" to it }, "token_type" to "Bearer", "expires_in" to "$seconds").toMap())
@@ -114,6 +127,7 @@ class MailLinkTest {
 
     @After
     fun lock() {
+        DriveOpen.sweep(app)
         Safe.wipe(app)
         Session.lock()
     }
@@ -366,6 +380,87 @@ class MailLinkTest {
         tell()
         assertEquals(MailSignIn.REVOKE, net.forms.single().first)
         assertTrue("token=r1" in net.forms.single().second)
+    }
+
+    @Test
+    fun anAttachmentIsFetchedWholeIntoTheOpenedFilesFolderOnly() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        val got = (mail.file(session, "a", pdf, DriveOpen.root(app)) as MailResult.Got).value
+        assertEquals("plan.pdf", got.name)
+        assertEquals(DriveOpen.root(app).canonicalPath, got.parentFile!!.parentFile!!.canonicalPath)
+        assertTrue(PDF.contentEquals(got.readBytes()))
+        // The session's own download address, on the mail host, with the mail sign-in.
+        assertEquals("https://$mailHost/jmap/download/a/blob-1/plan.pdf?type=application%2Fpdf" to "a1", net.files.single())
+        // Closing the viewer, a lock, a start or any wipe empties it (DriveOpen.sweep, F14).
+        DriveOpen.sweep(app)
+        assertFalse(opened.exists())
+    }
+
+    @Test
+    fun anAttachmentNotShownOrTooBigIsNeverFetched() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        val exe = com.example.erp.core.MailAttachment("b", "bill.exe", "application/x-msdownload", 10)
+        assertEquals(MailTrouble.FILE_NOT_SHOWN, (mail.file(session, "a", exe, DriveOpen.root(app)) as MailResult.Failed).why)
+        assertEquals(MailTrouble.FILE_TOO_BIG, (mail.file(session, "a", pdf.copy(size = Jmap.FILE_BYTES + 1), DriveOpen.root(app)) as MailResult.Failed).why)
+        assertEquals(MailTrouble.BOX_GONE, (mail.file(session, "z", pdf, DriveOpen.root(app)) as MailResult.Failed).why)
+        assertTrue(net.files.isEmpty())
+    }
+
+    @Test
+    fun aFailedAttachmentLeavesNothingAndA401RenewsOnce() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        for ((answer, why) in listOf(
+            Fetched.Lost("SocketException") to MailTrouble.NO_CONNECTION, Fetched.Lost("cut short") to MailTrouble.FILE_DAMAGED,
+            Fetched.Damaged to MailTrouble.FILE_DAMAGED, Fetched.Refused(404, null) to MailTrouble.GONE, Fetched.Refused(503, null) to MailTrouble.FAILED,
+            Fetched.Unsafe(clock = true) to MailTrouble.CLOCK,
+        )) {
+            net.file = { part, _ -> part.writeBytes(PDF); answer }
+            assertEquals(answer.toString(), why, (mail.file(session, "a", pdf, DriveOpen.root(app)) as MailResult.Failed).why)
+            assertTrue("nothing stays after $answer", opened.listFiles().orEmpty().isEmpty())
+        }
+        net.files.clear()
+        net.token = { good("a2", "r2") }
+        net.file = { part, bearer -> if (bearer == "a1") Fetched.Refused(401, null) else { part.writeBytes(PDF); Fetched.Whole } }
+        assertTrue(mail.file(session, "a", pdf, DriveOpen.root(app)) is MailResult.Got)
+        assertEquals(listOf("a1", "a2"), net.files.map { it.second })
+    }
+
+    @Test
+    fun aWipeWhileAnAttachmentComesKeepsNothingOfIt() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        val inCall = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        net.file = { part, _ -> part.writeBytes(PDF); inCall.countDown(); release.await(5, TimeUnit.SECONDS); Fetched.Whole }
+        var result: MailResult<java.io.File>? = null
+        val fetching = thread { result = mail.file(session, "a", pdf, DriveOpen.root(app)) }
+        assertTrue(inCall.await(5, TimeUnit.SECONDS))
+        Safe.wipe(app) // sign-out, another person, the key erased
+        release.countDown()
+        fetching.join(5_000)
+        assertEquals(MailTrouble.SIGNED_OUT, (result as MailResult.Failed).why)
+        assertTrue(opened.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
+    fun aWipeForgetsTheEndingAndTheNote() {
+        val mail = link()
+        signedIn(mail)
+        net.answer = { _, _, _ -> MailReply.Answer(401, null) }
+        net.token = { Reply.Answer(400, fields = mapOf("error" to "invalid_grant")) }
+        mail.session(listOf(me), fresh = true)
+        assertTrue(mail.ended)
+        mail.note = MailSignInFailure.TOO_LATE
+        mail.forget()
+        assertFalse(mail.ended)
+        assertNull(mail.note)
     }
 
     @Test

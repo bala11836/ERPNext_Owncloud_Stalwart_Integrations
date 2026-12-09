@@ -65,12 +65,21 @@ import java.time.format.DateTimeParseException
  * |     |                                                                | scripts and styles dropped                                  |      |
  * | J30 | an attachment's name                                           | cleaned: no folders, no control or direction marks, at most | j30  |
  * |     |                                                                | 120 characters, "Attachment" when nothing is left          |      |
+ * | J31 | the folder a list opens on (b74, phase 3)                      | the received mail (`role` inbox); without one the first     | j31  |
+ * |     |                                                                | folder; none: no folder                                     |      |
+ * | J32 | the mails of one folder                                        | only those the folder holds, newest first                   | j32  |
+ * | J33 | an attachment tapped                                           | a picture (png, jpeg, gif, webp) or a PDF is shown inside   | j33  |
+ * |     |                                                                | the app; any other kind, an app to install or a script      |      |
+ * |     |                                                                | never: "open the mail on the web"; never to another app     |      |
+ * | J34 | an attachment larger than FILE_BYTES                           | not fetched: FILE_TOO_BIG                                   | j34  |
  */
 
 /** What one request to the mail address ended with (the app's `HttpTransport.mail`). */
 sealed interface MailReply {
     /** [body]: the answer as plain values; null when it was not a JSON object (a page from something in between). */
-    data class Answer(val status: Int, val body: Map<String, Any?>?) : MailReply
+    data class Answer(val status: Int, val body: Map<String, Any?>?) : MailReply {
+        override fun toString() = "Answer($status)" // never the mail itself in a log
+    }
 
     data object NoConnection : MailReply
 
@@ -97,12 +106,17 @@ enum class MailTrouble(val sentence: String) {
     UNREADABLE("The mail could not be read. Try again later. If it stays, tell the admin."),
     GONE("This mail is no longer there. It may have been moved or deleted."),
     TOO_BIG("This mail is too long to show in the app. Open it on the web."),
+    FILE_TOO_BIG("This file is too big to open on the phone. Open the mail on the web."),
+    FILE_NOT_SHOWN("The app cannot show this kind of file. Open the mail on the web."),
+    FILE_DAMAGED("The file arrived damaged. Try again."),
     NOT_SAFE(UNSAFE),
     CLOCK(CLOCK_WRONG),
 }
 
 /** One mailbox the person reaches (a JMAP account; shared mailboxes too). [readOnly]: nothing can be changed there. */
-data class MailAccount(val id: String, val name: String, val readOnly: Boolean)
+data class MailAccount(val id: String, val name: String, val readOnly: Boolean) {
+    override fun toString() = "MailAccount" // never the mailbox's address in a log
+}
 
 data class MailSession(
     val username: String,
@@ -119,7 +133,9 @@ data class MailSession(
 }
 
 /** A folder of one account. [role] is the mail standard's (`inbox`, `sent`, ...), null for the person's own. */
-data class MailFolder(val id: String, val name: String, val role: String?, val sortOrder: Int, val unread: Int)
+data class MailFolder(val id: String, val name: String, val role: String?, val sortOrder: Int, val unread: Int) {
+    override fun toString() = "MailFolder($unread)" // never the folder's name in a log
+}
 
 /** One mail in a list: the list fields only. */
 data class MailItem(
@@ -186,6 +202,9 @@ object Jmap {
     /** A mail's text as first opened, and with "Show all" (the answer must still fit the app's mail limit of 2 MiB). */
     const val BODY_BYTES = 65_536
     const val ALL_BYTES = 1_000_000
+
+    /** J34: the largest attachment fetched to be shown on the phone (25 MB, the plan's blob limit). */
+    const val FILE_BYTES = 25_000_000L
 
     private val TEMPLATE = Regex("[{][A-Za-z]+[}]")
 
@@ -538,6 +557,38 @@ object Jmap {
         val clean = name.orEmpty().substringAfterLast('/').substringAfterLast('\\')
             .filterNot { Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() }.trim().trim('.').trim()
         return clean.take(120).ifEmpty { "Attachment" }
+    }
+
+    // ---- The screens (J31 to J34) ----
+
+    /** J31: the folder a list opens on: the received mail, else the first; null when the account has none. */
+    fun firstFolder(window: MailWindow): MailFolder? = window.folders.firstOrNull { it.role == "inbox" } ?: window.folders.firstOrNull()
+
+    /** J32: the mails [folder] holds, newest first (the window is). */
+    fun inFolder(window: MailWindow, folder: String): List<MailItem> = window.mails.filter { folder in it.mailboxIds }
+
+    private val PICTURES = setOf("image/png", "image/jpeg", "image/jpg", "image/gif", "image/webp")
+    private val PICTURE_ENDINGS = setOf("png", "jpg", "jpeg", "gif", "webp")
+
+    /**
+     * J33: how a tapped attachment opens: inside the app (a picture, a PDF) or not on the phone at all. A mail's file
+     * is never handed to another app (it may come from anyone); the kind it says and its name's ending must agree.
+     */
+    fun view(attachment: MailAttachment): DriveView {
+        val type = attachment.type.trim().lowercase(java.util.Locale.ENGLISH)
+        val ending = attachment.name.substringAfterLast('.', "").lowercase(java.util.Locale.ENGLISH)
+        return when {
+            type in PICTURES && ending in PICTURE_ENDINGS -> DriveView.PICTURE
+            type == "application/pdf" && ending == "pdf" -> DriveView.PDF
+            else -> DriveView.COMPUTER_ONLY
+        }
+    }
+
+    /** J33, J34: why an attachment is not fetched; null: it may be. */
+    fun notFetched(attachment: MailAttachment): MailTrouble? = when {
+        view(attachment) == DriveView.COMPUTER_ONLY -> MailTrouble.FILE_NOT_SHOWN
+        attachment.size > FILE_BYTES -> MailTrouble.FILE_TOO_BIG
+        else -> null
     }
 
     // ---- The kept copy (J18) ----

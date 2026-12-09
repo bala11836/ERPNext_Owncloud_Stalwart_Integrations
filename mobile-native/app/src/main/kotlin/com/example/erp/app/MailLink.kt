@@ -2,6 +2,7 @@ package com.example.erp.app
 
 import android.content.Context
 import com.example.erp.core.Jmap
+import com.example.erp.core.MailAttachment
 import com.example.erp.core.MailGate
 import com.example.erp.core.MailReply
 import com.example.erp.core.MailResult
@@ -45,6 +46,7 @@ class MailLink(
     /** [made]: the wipe count when it began; a wipe in between means its pair is never stored. */
     private class Attempt(val state: String, val verifier: String, val startedAt: Long, val user: String, val made: Int)
 
+    @Volatile
     private var attempt: Attempt? = null
 
     /** The mail sign-in ended (renewal refused, a 401 after a renewal): "Sign in to mail again" until the next one. */
@@ -144,15 +146,21 @@ class MailLink(
         ended = true
     }
 
-    /** One mail call with the pair; a 401 renews once and the call goes once more; a second 401 ends mail. */
-    private fun call(address: String, json: Map<String, Any?>?): MailReply {
-        val http = http ?: return MailReply.NoConnection
-        val first = pair() ?: return MailReply.Answer(401, null)
-        val reply = http.mail(address, json, first.access)
-        if (reply !is MailReply.Answer || reply.status != 401) return reply
-        val second = pair(refused = first.access) ?: return if (ended) reply else MailReply.NoConnection
-        return http.mail(address, json, second.access).also { if (it is MailReply.Answer && it.status == 401) end() }
+    /**
+     * One mail call with the pair; a 401 renews once and the call goes once more; a second 401 ends mail. [none]: no
+     * pair; [lost]: the renewal got no answer.
+     */
+    private fun <T> withPair(none: T, lost: T, refused: (T) -> Boolean, send: (HttpTransport, String) -> T): T {
+        val http = http ?: return lost
+        val first = pair() ?: return none
+        val reply = send(http, first.access)
+        if (!refused(reply)) return reply
+        val second = pair(refused = first.access) ?: return if (ended) reply else lost
+        return send(http, second.access).also { if (refused(it)) end() }
     }
+
+    private fun call(address: String, json: Map<String, Any?>?): MailReply =
+        withPair(MailReply.Answer(401, null), MailReply.NoConnection, { it is MailReply.Answer && it.status == 401 }) { http, access -> http.mail(address, json, access) }
 
     /** J1-J5: the session, read again when [fresh] or when none is kept. OTHER_PERSON: the mail sign-in is not kept. */
     fun session(mailboxes: List<String>, fresh: Boolean = false): MailResult<MailSession> {
@@ -203,6 +211,41 @@ class MailLink(
         if (session.accounts.none { it.id == account }) MailResult.Failed(MailTrouble.BOX_GONE)
         else Jmap.opened(call(session.apiUrl, Jmap.open(account, mail, all)), session)
 
+    /**
+     * J17, J33, J34 (b74): one attachment of an opened mail, fetched whole into a new random folder under [root] (the
+     * folder of files opened on the phone, `DriveOpen`: private storage, deleted when the viewer closes, at lock, at every
+     * start and in every wipe). Only a picture or a PDF the mail calls small enough is ever fetched. Any failure, and a
+     * wipe or a lock while it came, deletes the folder; nothing of it stays.
+     */
+    fun file(session: MailSession, account: String, attachment: MailAttachment, root: java.io.File): MailResult<java.io.File> {
+        if (session.accounts.none { it.id == account }) return MailResult.Failed(MailTrouble.BOX_GONE)
+        Jmap.notFetched(attachment)?.let { return MailResult.Failed(it) }
+        val address = Jmap.download(session, account, attachment) ?: return MailResult.Failed(MailTrouble.NOT_SET_UP)
+        val mine = generation
+        val folder = DriveOpen.folder(root)
+        val part = java.io.File(folder, Jmap.fileName(attachment.name))
+        val got = withPair<Fetched>(Fetched.Refused(401, null), Fetched.Lost("no answer"), { it is Fetched.Refused && it.status == 401 }) { http, access ->
+            http.mailFile(address, access, part, attachment.size)
+        }
+        val result: MailResult<java.io.File> = when (got) {
+            Fetched.Whole -> if (synchronized(MAIL_LOCK) { generation == mine && Session.isOpen }) MailResult.Got(part) else MailResult.Failed(MailTrouble.SIGNED_OUT)
+            Fetched.Damaged, Fetched.RangeRefused -> MailResult.Failed(MailTrouble.FILE_DAMAGED)
+            is Fetched.Lost -> MailResult.Failed(if (got.reason == "cut short") MailTrouble.FILE_DAMAGED else MailTrouble.NO_CONNECTION)
+            is Fetched.Refused -> MailResult.Failed(
+                when (got.status) {
+                    401 -> MailTrouble.SIGNED_OUT
+                    403 -> MailTrouble.BOX_GONE
+                    404 -> MailTrouble.GONE
+                    429, in 500..599 -> MailTrouble.FAILED
+                    else -> MailTrouble.UNREADABLE
+                },
+            )
+            is Fetched.Unsafe -> MailResult.Failed(if (got.clock) MailTrouble.CLOCK else MailTrouble.NOT_SAFE)
+        }
+        if (result !is MailResult.Got) folder.deleteRecursively()
+        return result
+    }
+
     /** Before the sign-out's wipe: what it returns runs after it, off the main thread (the renewal revoked, best effort). */
     fun beforeSignOut(): () -> Unit {
         val pair = Tokens.parse(safe.get(TOKENS))
@@ -214,7 +257,14 @@ class MailLink(
     @Synchronized
     fun forget() {
         attempt = null
+        reset()
         wipe(app)
+    }
+
+    /** What this phone knew of the last mail sign-in goes with every wipe (cleanup 2.88 g). */
+    private fun reset() {
+        ended = false
+        note = null
     }
 
     private fun plain(text: String): Map<String, Any?>? = try {
@@ -239,6 +289,8 @@ class MailLink(
         /** Everything of mail on this phone goes (works while locked); calls on their way write nothing afterwards. */
         fun wipe(context: Context) = synchronized(MAIL_LOCK) {
             generation++
+            // No lock on the link here (forget holds it while it waits for this one): its fields are volatile.
+            one?.let { it.attempt = null; it.reset() }
             Safe.clear(context, Safe.MAIL)
         }
 

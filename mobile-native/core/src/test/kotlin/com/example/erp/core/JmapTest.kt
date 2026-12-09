@@ -463,11 +463,48 @@ class JmapTest {
     }
 
     @Test
+    fun j31TheListOpensOnTheReceivedMail() {
+        assertEquals("i", Jmap.firstFolder(kept)?.id)
+        val noInbox = kept.copy(folders = listOf(MailFolder("s", "Sent", "sent", 2, 0), MailFolder("x", "Site", null, 3, 0)))
+        assertEquals("s", Jmap.firstFolder(noInbox)?.id)
+        assertNull(Jmap.firstFolder(kept.copy(folders = emptyList())))
+    }
+
+    @Test
+    fun j32OnlyTheFoldersOwnMailsNewestFirst() {
+        val window = (Jmap.window(firstAnswer(mailOf("m1", "2026-12-08T09:00:00Z"), mailOf("m2", "2026-12-08T10:00:00Z", box = "s"), mailOf("m3", "2026-12-08T11:00:00Z")), session, "a") as MailResult.Got).value
+        assertEquals(listOf("m3", "m1"), Jmap.inFolder(window, "i").map { it.id })
+        assertEquals(listOf("m2"), Jmap.inFolder(window, "s").map { it.id })
+        assertEquals(emptyList<MailItem>(), Jmap.inFolder(window, "none"))
+    }
+
+    @Test
+    fun j33PicturesAndPdfsInsideTheAppNothingElse() {
+        fun file(name: String, type: String) = MailAttachment("b", name, type, 1_000)
+        assertEquals(DriveView.PICTURE, Jmap.view(file("site.JPG", "image/jpeg")))
+        assertEquals(DriveView.PICTURE, Jmap.view(file("plan.png", " Image/PNG ")))
+        assertEquals(DriveView.PDF, Jmap.view(file("bill.pdf", "application/pdf")))
+        // A kind and a name that do not agree, a drawing that can carry a script, an app, an office file: not shown.
+        for ((name, type) in listOf("bill.pdf.exe" to "application/pdf", "photo.jpg" to "application/octet-stream", "logo.svg" to "image/svg+xml",
+            "app.apk" to "application/vnd.android.package-archive", "sheet.xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Attachment" to "image/png")) {
+            assertEquals(name, DriveView.COMPUTER_ONLY, Jmap.view(file(name, type)))
+            assertEquals(name, MailTrouble.FILE_NOT_SHOWN, Jmap.notFetched(file(name, type)))
+        }
+        assertNull(Jmap.notFetched(file("bill.pdf", "application/pdf")))
+    }
+
+    @Test
+    fun j34ATooLargeFileIsNotFetched() {
+        assertNull(Jmap.notFetched(MailAttachment("b", "plan.pdf", "application/pdf", Jmap.FILE_BYTES)))
+        assertEquals(MailTrouble.FILE_TOO_BIG, Jmap.notFetched(MailAttachment("b", "plan.pdf", "application/pdf", Jmap.FILE_BYTES + 1)))
+    }
+
+    @Test
     fun mailValuesNeverGoIntoALog() {
         val opened = (Jmap.opened(openAnswer(openedMail), session) as MailResult.Got).value
-        for (value in listOf<Any>(session, kept, kept.mails.first(), opened, opened.parts.first(), opened.attachments.first(), Tokens("secret-a", "secret-r", 0))) {
+        for (value in listOf<Any>(session, kept, kept.mails.first(), kept.folders.first(), session.accounts.first(), opened, opened.parts.first(), opened.attachments.first(), Tokens("secret-a", "secret-r", 0), MailReply.Answer(200, mapOf("x" to "Pour")))) {
             val text = value.toString()
-            for (word in listOf(me, "Pour", "Please", "drawing", "secret", "site@")) assertFalse(text, text.contains(word))
+            for (word in listOf(me, "Pour", "Please", "drawing", "secret", "site@", "Inbox")) assertFalse(text, text.contains(word))
         }
     }
 }

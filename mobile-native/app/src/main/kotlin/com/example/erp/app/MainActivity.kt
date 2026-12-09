@@ -117,6 +117,10 @@ class MainActivity : FragmentActivity() {
     /** b61: mail, its own sign-in and its kept recent mail (core `Jmap`). */
     private val mail by lazy { MailLink.of(this) }
 
+    /** b74: moves when a mail sign-in's return was used and when a mail alert arrives in the open app: Mail reads again. */
+    private var mailVersion by mutableIntStateOf(0)
+    private val inAppMail: () -> Unit = { runOnUiThread { mailVersion++ } }
+
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
 
@@ -353,7 +357,7 @@ class MainActivity : FragmentActivity() {
                 when {
                     ChatAttempt.isChatReturn(link) -> chatLink.returned(link, SystemClock.elapsedRealtime()) { chatVersion++ }
                     // b61: the mail sign-in's return goes to mail only.
-                    mail.isReturn(link) -> work { mail.returned(link) }
+                    mail.isReturn(link) -> work { mail.returned(link); runOnUiThread { mailVersion++ } }
                     !desk.link(link, keys) -> work { account.returned(link) }
                 }
             }
@@ -426,6 +430,7 @@ class MainActivity : FragmentActivity() {
         watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
+        AlertCenter.inAppMail = inAppMail
         if (!asking) readLock()
         readAlerts()
     }
@@ -452,6 +457,7 @@ class MainActivity : FragmentActivity() {
         // Only this activity's own hooks: an older instance stopping late must not clear a newer one's (as onAccount).
         if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
         if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
+        if (AlertCenter.inAppMail === inAppMail) AlertCenter.inAppMail = null
         line = null
         watch.stop()
         Recover.unlisten(onPass)
@@ -566,6 +572,10 @@ class MainActivity : FragmentActivity() {
                         chat = if (now is Door.In) {
                             ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) })
                         } else null,
+                        // b74: the real Mail only in a build with the mail values; the gate decides everything else each time.
+                        mail = if (now is Door.In && mail.config.ready) {
+                            MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) })
+                        } else null,
                     ),
                     sign = ::sign,
                     alertActions = AlertActions(
@@ -580,7 +590,7 @@ class MainActivity : FragmentActivity() {
                         registerAgain = ::registerAgain,
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
-                        seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what)) },
+                        seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },
                         waitingMarks = { AlertCenter.waitingMarks(applicationContext) },
                         noLongerWaiting = { known -> AlertCenter.noLongerWaiting(applicationContext, known) },
                     ),

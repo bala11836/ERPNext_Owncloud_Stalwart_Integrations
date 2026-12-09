@@ -246,6 +246,10 @@ object AlertCenter {
     @Volatile
     var inAppGone: (() -> Unit)? = null
 
+    /** b74: also set while the app is open and unlocked: a mail alert (new or read elsewhere) arrived, so Mail reads again. */
+    @Volatile
+    var inAppMail: (() -> Unit)? = null
+
     @SuppressLint("MissingPermission") // checked by allowed(), which the check tool does not follow
     /**
      * @param page whether this alert may open the full page over a phone in use: only something new, the person's
@@ -311,6 +315,8 @@ object AlertCenter {
         // A removal of something in Inbox: the open app reads its number again. Not for Inbox's own reading ([tell]).
         val slot = (action as? AlertAction.Remove)?.slot ?: (action as? AlertAction.Show)?.slot
         if (tell && data["kind"] == "remove" && slot?.lead == Lead.INBOX && Session.isOpen) inAppGone?.invoke()
+        // Cleanup 2.88 e: a mail alert, new or read elsewhere, makes the open Mail read again (never the app's own "seen").
+        if (tell && slot == Slot.MAIL && Session.isOpen) inAppMail?.invoke()
     }
 
     /** The entry that stays in the list. Only the rule's fixed words: no second line, no name, no amount. */

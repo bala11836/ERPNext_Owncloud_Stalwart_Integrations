@@ -244,7 +244,8 @@ object Alerts {
      * as "rejected"), `given` and `overdue` (work for the person, under Tasks), `reminder`, `remove`. `message` and `mail` are for the chat and mail senders. `notice` is
      * not used: the owner said on 28 November 2026 that no notice signal comes from the server; a notice arrives
      * as a chat alert for the Notices room.
-     * `test` is the phone's own. `read` (with `what`: chat, mail or notice) says that something was read elsewhere.
+     * `test` is the phone's own. `read` (with `what`: chat, mail or notice) says that something was read elsewhere; without `what` it is the mail
+     * sender's (b74, cleanup 2.88 e: the chat sender says `read-chat` or names a room, a notice says `what`).
      * The chat server's own sender does not use these kinds: it names a room (`room_id`) and gives the unread count
      * (`unread`), so that shape is read too.
      */
@@ -354,7 +355,7 @@ object Alerts {
                 return state.copy(notices = count) to AlertAction.Show(Slot.NOTICE, noticeWords(count), Strength.QUIET)
             }
             // Read here or on another device: the alert goes, or its count goes down without a sound.
-            "read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"]) {
+            "read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"] ?: "mail") {
                 "chat" -> {
                     val room = reference(data["room"])
                     val left = if (room == null) emptySet() else state.chats - fingerprint(room)

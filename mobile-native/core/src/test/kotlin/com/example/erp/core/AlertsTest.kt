@@ -233,6 +233,8 @@ class AlertsTest {
         assertEquals(AlertState(), state)
         assertEquals(AlertAction.Remove(Slot.MAIL), Alerts.handle(signal("mail", "count" to "0"), AlertState(mails = 4)).second)
         assertEquals(AlertAction.Ignore, Alerts.handle(signal("read", "what" to "everything"), AlertState()).second)
+        // b74: the mail sender's `read` names no `what`: it is read as mail, and the count goes.
+        assertEquals(AlertState() to AlertAction.Remove(Slot.MAIL), Alerts.handle(signal("read"), AlertState(mails = 3)))
         // Approvals are never cleared by "read": only a decision removes them.
         val waiting = run(approval(1)).first
         assertEquals(waiting, Alerts.handle(signal("read", "what" to "chat"), waiting).first.copy(chats = emptySet()))

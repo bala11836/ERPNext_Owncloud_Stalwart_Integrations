@@ -970,7 +970,7 @@ once, one try; background reads (lane 3: Cockpit's readings and the bar's number
 and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the
 busy hold (a kept copy with its "Shown as of" line, else "Please try again later."), and the same read within 5 s is not
 sent again unless the person tapped or something arrived in between; big transfers (lane 4: the face files, through
-`Account.fetch`) go one at a time and wait while attendance waits to be sent or the busy hold is on (at most 30 min).
+`Account.fetch`) go one at a time and wait while waiting attendance is being sent or the busy hold is on (at most 30 min).
 The busy hold is one shared "come back after" time from any 429 or 503 with Retry-After (b56 `SlowDown`, steady clock,
 so a change of the phone's clock does not move it); every sign-out, ending and key erase clears it.
 

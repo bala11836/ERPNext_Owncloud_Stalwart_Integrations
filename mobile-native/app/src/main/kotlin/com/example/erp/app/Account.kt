@@ -365,9 +365,10 @@ class Account(
      * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
      */
     fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null): Fetched =
-        // b58 (core `Lanes` L6, L7): a big transfer (lane 4): one at a time, paused while attendance waits to be sent or
-        // the server asked to wait.
-        com.example.erp.core.Lanes.SHARED.big({ outbox.waiting.isNotEmpty() }) { fetchNow(method, args, part, size, progress, expect) }
+        // b58 (core `Lanes` L6, L7): a big transfer (lane 4): one at a time, paused while waiting attendance is being sent
+        // or the server asked to wait. Not for marks that merely wait (no signal, or refused for now): those may wait for
+        // hours, and a run starts at every unlock, return and new network anyway.
+        com.example.erp.core.Lanes.SHARED.big({ outbox.sending }) { fetchNow(method, args, part, size, progress, expect) }
 
     private fun fetchNow(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int?): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")

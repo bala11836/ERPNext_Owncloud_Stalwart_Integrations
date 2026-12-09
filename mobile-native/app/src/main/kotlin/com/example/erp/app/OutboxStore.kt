@@ -92,6 +92,9 @@ class OutboxStore private constructor(private val app: Context) {
 
     private val running = AtomicBoolean(false)
 
+    /** b58 (lane 4, L7): a run is sending what waits now; big transfers wait for it. */
+    val sending: Boolean get() = running.get()
+
     /** OB10: the IDs (no content) of items refused without a lasting code, in memory until the next start answer. */
     private val parked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 

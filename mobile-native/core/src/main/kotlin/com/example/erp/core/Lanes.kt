@@ -22,7 +22,8 @@ import java.util.concurrent.Semaphore
  * | L5  | the same background read again within [REPEAT_MS], no tap   | the answer just read, not sent again; a tap in between |
  * |     | in between                                                  | (lane 2) forgets it, so a change is read anew          |
  * | L6  | lane 4: a big transfer (the face files; Drive, mail later)  | one at a time                                          |
- * | L7  | a big transfer while marks wait or the busy hold is on      | paused (checked each [STEP_MS]), at most [PAUSE_MAX_MS]|
+ * | L7  | a big transfer while waiting marks are being sent, or the   | paused (checked each [STEP_MS]), at most [PAUSE_MAX_MS]|
+ * |     | busy hold is on                                             |                                                        |
  * | L8  | a 429 or 503 with Retry-After on any call                   | the busy hold until then; the latest time wins         |
  * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go           |
  * | L10 | the phone's clock is changed during the hold                | the hold keeps its length (the steady clock)           |
@@ -57,9 +58,10 @@ class Lanes(private val slowDown: SlowDown = SlowDown.SHARED, private val clock:
     }
 
     /**
-     * L6, L7: a big transfer: one at a time, paused while [marks] says attendance waits to be sent or the busy hold is on.
-     * ponytail: the pause ends after [PAUSE_MAX_MS] even if a mark still waits (one the server keeps refusing must not
-     * stop the face files for good); tie it to the outbox's own state if that proves too short.
+     * L6, L7: a big transfer: one at a time, paused while [marks] says waiting attendance is being sent (the app passes
+     * the outbox's run) or the busy hold is on.
+     * ponytail: the pause ends after [PAUSE_MAX_MS] whatever [marks] says, so a stuck run never stops the face files for
+     * good.
      */
     fun <T> big(marks: () -> Boolean, pause: (Long) -> Unit = { Thread.sleep(it) }, send: () -> T): T {
         big.acquireUninterruptibly()

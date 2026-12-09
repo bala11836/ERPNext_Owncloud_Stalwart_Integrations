@@ -624,4 +624,164 @@ class HttpTransportTest {
             }
         }
     }
+
+    /**
+     * b59: a server that takes the connection and never finishes an answer. [trickle]: it sends the start of an answer
+     * and then one byte every 100 ms, so no single read ever waits 30 s. [read]: it reads what is sent (else it reads
+     * nothing, so a large body's write blocks).
+     */
+    private class Hang(private val trickle: Boolean = false, private val read: Boolean = true) : AutoCloseable {
+        private val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        private val clients = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+
+        init {
+            thread(isDaemon = true) {
+                while (!socket.isClosed) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: break
+                    clients += client
+                    thread(isDaemon = true) {
+                        runCatching {
+                            if (read) thread(isDaemon = true) { runCatching { val input = client.getInputStream(); val buffer = ByteArray(8192); while (input.read(buffer) >= 0) Unit } }
+                            if (trickle) {
+                                val out = client.getOutputStream()
+                                out.write("HTTP/1.1 200 Answer\r\nContent-Length: 1000000\r\n\r\n{".toByteArray())
+                                while (!client.isClosed) { out.write(' '.code); out.flush(); Thread.sleep(100) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val base: String get() = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+
+        override fun close() {
+            socket.close()
+            clients.forEach { runCatching { it.close() } }
+        }
+    }
+
+    /** Every call's total limit [ms] instead of the real ones (none stays none: the face download's pages). */
+    private fun short(ms: Long) = { method: String, save: Boolean -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { ms } }
+
+    private fun timed(block: () -> Reply): Pair<Reply, Long> {
+        val started = System.nanoTime()
+        val reply = block()
+        return reply to (System.nanoTime() - started) / 1_000_000
+    }
+
+    /** b59, L1: a read from a server that trickles bytes (each read gets some, so no read ever times out) ends at its limit. */
+    @Test
+    fun aTricklingReadEndsAtItsTotalLimitAsNoAnswer() {
+        Hang(trickle = true).use { server ->
+            val (reply, took) = timed { HttpTransport(server.base, limit = short(400)).callAs("t", "frappe.ping", emptyMap(), id, read = true) }
+            assertTrue("$reply", reply is Reply.NoConnection)
+            assertFalse("a read sends no body", (reply as Reply.NoConnection).sent)
+            assertTrue("ended at the limit, not after 30 s: $took ms", took in 350..5_000)
+        }
+    }
+
+    /** b59, L2: a save whose server never answers ends at its limit; the body had gone out, so it may have been done. */
+    @Test
+    fun aSaveWithNoAnswerEndsAtItsLimitAndSaysItMayHaveArrived() {
+        Hang().use { server ->
+            val (reply, took) = timed { HttpTransport(server.base, limit = short(400)).call("custom_hr.api.self_check_in", mapOf("site" to "SITE-0001"), id) }
+            assertEquals(Reply.NoConnection("past the call's time limit", sent = true), (reply as Reply.NoConnection).copy(tookMs = 0))
+            assertTrue("$took ms", took in 350..5_000)
+            // The saving layer reads it as any lost answer: "may have been done", never "nothing was sent".
+            val result = Saver(Tracer(), HttpTransport(server.base, limit = short(400))).save(id, "Check-in", "custom_hr.api.self_check_in", emptyMap())
+            assertEquals(Outcome.NO_CONNECTION, result.outcome)
+            assertFalse(result.sentence, result.sentence.contains("Nothing was sent"))
+        }
+    }
+
+    /**
+     * b59 review SF3 (a): the limit passes before the connection is made (here a handshake the other end never answers):
+     * the gate is closed before the body write, so no body ever leaves the phone, and the reply says nothing was sent.
+     */
+    @Test
+    fun aLimitPassedBeforeTheConnectionSendsNoBody() {
+        val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        val received = java.util.concurrent.atomic.AtomicLong()
+        thread(isDaemon = true) {
+            while (!socket.isClosed) {
+                val client = runCatching { socket.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) {
+                    runCatching {
+                        val input = client.getInputStream()
+                        val buffer = ByteArray(8192)
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            received.addAndGet(n.toLong())
+                        }
+                    }
+                }
+            }
+        }
+        try {
+            val base = URI("https", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+            val photo = "A".repeat(256 * 1024)
+            val (reply, took) = timed { HttpTransport(base, limit = short(400)).call("custom_hr.api.self_check_in", mapOf("photo" to photo), id) }
+            assertEquals(Reply.NoConnection("past the call's time limit", sent = false), (reply as Reply.NoConnection).copy(tookMs = 0))
+            assertTrue("$took ms", took in 350..5_000)
+            Thread.sleep(500) // anything sent late would arrive by now
+            assertTrue("only the handshake's first message arrived, never the body: ${received.get()} bytes", received.get() < 16 * 1024)
+        } finally {
+            socket.close()
+        }
+    }
+
+    /** b59: a body the server never reads (the write blocks once the buffers are full) ends at the limit too. */
+    @Test
+    fun aBodyWriteThatBlocksEndsAtTheLimit() {
+        Hang(read = false).use { server ->
+            val photo = "A".repeat(16 * 1_048_576) // far more than the sockets' buffers
+            val (reply, took) = timed { HttpTransport(server.base, limit = short(500)).call("custom_hr.api.self_check_in", mapOf("photo" to photo), id) }
+            assertTrue("$reply", reply is Reply.NoConnection)
+            assertTrue("the body had begun to go out", (reply as Reply.NoConnection).sent)
+            assertTrue("$took ms", took in 450..5_000)
+        }
+    }
+
+    /** b59, L3: the face download's pages keep only the per-read limit: a slow but steady page is never cut at a total. */
+    @Test
+    fun theFaceDownloadsPagesHaveNoTotalLimit() {
+        val socket = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
+        val worker = thread(isDaemon = true) {
+            runCatching {
+                socket.accept().use { client ->
+                    val input = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                    var length = 0
+                    while (true) {
+                        val line = input.readLine() ?: break
+                        if (line.isEmpty()) break
+                        if (line.startsWith("Content-Length:", ignoreCase = true)) length = line.substringAfter(":").trim().toInt()
+                    }
+                    repeat(length) { input.read() }
+                    Thread.sleep(800) // longer than the test's limit
+                    val body = """{"message": {"ok": true}}""".toByteArray()
+                    client.getOutputStream().apply { write("HTTP/1.1 200 Answer\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray() + body); flush() }
+                }
+            }
+        }
+        try {
+            val base = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+            val reply = HttpTransport(base, limit = short(300)).call(com.example.erp.core.FacePhone.DOWNLOAD, emptyMap(), id)
+            assertEquals(Reply.Answer(200, null, mapOf("ok" to "true")), (reply as Reply.Answer).copy(tookMs = 0))
+        } finally {
+            worker.join(3000)
+            socket.close()
+        }
+    }
+
+    /** b59: a sign-in step (P82) has the read limit too: no answer, as for a lost connection. */
+    @Test
+    fun aSignInStepEndsAtItsLimit() {
+        Hang(trickle = true).use { server ->
+            val started = System.nanoTime()
+            assertNull(HttpTransport(server.base, limit = short(400)).hop(java.net.CookieManager(), server.base + "/api/method/frappe.ping"))
+            assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
+        }
+    }
 }

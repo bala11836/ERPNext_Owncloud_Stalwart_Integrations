@@ -96,8 +96,12 @@ class SignInTest {
     @Test
     fun s6ACodeTheServerRefusesGivesNothing() {
         // A code for another client, a used one, an old one: the server says no, whatever it adds.
-        for (status in listOf(400, 401, 403, 417)) {
+        for (status in listOf(400, 401)) {
             assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(status, "error" to "invalid_grant", "access_token" to "never-used"), 0))
+        }
+        // b59, Opus S1: only 400 and 401 carry OAuth's clear no; another status is the server failing (nothing is kept either way).
+        for (status in listOf(403, 417)) {
+            assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(status, "error" to "invalid_grant", "access_token" to "never-used"), 0))
         }
         assertEquals(SignInFailure.REFUSED, SignIn.failure(TokenAnswer.Refused))
     }
@@ -139,7 +143,17 @@ class SignInTest {
 
     @Test
     fun s13OnlyAClearNoFromTheServerEndsASignIn() {
-        for (status in listOf(400, 401, 403)) assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(status), 0, before = Tokens("a", "r", 1)))
+        for (status in listOf(400, 401)) for (error in listOf("invalid_grant", "invalid_client"))
+            assertEquals("$status $error", TokenAnswer.Refused, SignIn.tokens(tokenReply(status, "error" to error), 0, before = Tokens("a", "r", 1)))
+    }
+
+    /** b59, Opus S1: a rate limit, a codeless refusal or another OAuth error is no clear "no": the sign-in stays. */
+    @Test
+    fun s14ARateLimitOrARefusalWithoutAClearNoKeepsTheSignIn() {
+        val before = Tokens("a", "r", 1)
+        for (reply in listOf(tokenReply(429), tokenReply(429, "error" to "invalid_grant"), tokenReply(400), tokenReply(401), tokenReply(403, "error" to "invalid_grant"),
+            tokenReply(400, "error" to "invalid_request"), tokenReply(400, "error" to "temporarily_unavailable"), tokenReply(404)))
+            assertEquals("$reply", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(reply, 0, before = before))
     }
 
     @Test

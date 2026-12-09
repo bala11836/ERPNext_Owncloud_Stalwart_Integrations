@@ -283,11 +283,8 @@ class OutboxStore private constructor(private val app: Context) {
                 if (reply is Reply.NoConnection || reply is Reply.Unsafe || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
                 // Q14: nothing is decided from an answer that cannot be read.
                 val status = Requests.status(reply)
-                // OB8: a lost own check-in past its minutes is closed even while its answer stays unknown, so it never
-                // waits (and keeps the recovery passes coming) for ever.
-                val lostPast = own == null && item.online && Outbox.onlinePast(item, phoneClock())
+                // Unreadable (a server failure, busy): kept and asked again, so a late "done" still says sent.
                 if (status == null) {
-                    if (lostPast) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
                     held += item.doc
                     continue
                 }
@@ -296,7 +293,9 @@ class OutboxStore private constructor(private val app: Context) {
                     // A sender reads the first answer by sending again under the same ID (TM-S3).
                     NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
                     NextStep.ASK_AGAIN_LATER -> {
-                        if (lostPast) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
+                        // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
+                        // it may be saved, so the person looks at My days first.
+                        if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue }
                         held += item.doc; again = true; continue
                     }
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit

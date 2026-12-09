@@ -468,20 +468,53 @@ class OutboxStoreTest {
         }
     }
 
-    /** Review of e31c8bc9: past its minutes a lost own check-in is closed also while its answer stays unknown. */
+    private val busy = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress"))
+
+    /** Re-check of dc4cfe4d, S1: past its minutes and still being saved, it is closed with "look first" words. */
     @Test
-    fun ob8_pastItsMinutesALostCheckInIsClosedWhateverTheStatusSays() {
-        for (answer in listOf(Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress")), Reply.Answer(200, fields = mapOf("state" to "nonsense")))) {
-            store().forget()
-            store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, 3) }
-            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
-            store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
-            val server = Server(Requests.STATUS to answer, Attendance.CHECK_IN to Reply.Answer(200))
-            flush(store(), server)
-            assertEquals("asked, never sent again", 0, server.count(Attendance.CHECK_IN))
-            assertTrue(store().waiting.isEmpty())
-            assertEquals("Check in at Site A, without signal: no answer came in time, so it was not sent again. Check in again.", store().told.single().sentence)
-        }
+    fun ob8_pastItsMinutesAndStillBeingSavedItIsClosedAndThePersonLooksFirst() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_IN to Reply.Answer(200))
+        flush(store(), server)
+        assertEquals("asked, never sent again", 0, server.count(Attendance.CHECK_IN))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals("This check-in may already be saved. Look at My days before you check in again.", store().told.single().sentence)
+    }
+
+    /** S2: within its minutes and still being saved, it waits and is asked again soon. */
+    @Test
+    fun ob8_withinItsMinutesAndStillBeingSavedItWaits() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 60_000, 3) }
+        val server = Server(Requests.STATUS to busy)
+        flush(store(), server)
+        assertEquals("asked again in the same run (again == true)", 3, server.count(Requests.STATUS))
+        assertEquals(1, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+    }
+
+    /** S1, S2: past its minutes with an answer that cannot be read, it is kept and asked again (a late "done" still says sent). */
+    @Test
+    fun ob8_pastItsMinutesWithAnUnreadableAnswerItIsKept() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        flush(store(), Server(Requests.STATUS to Reply.Answer(503)))
+        assertEquals(1, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+        flush(store(), Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done"))))
+        assertTrue(store().waiting.isEmpty())
+        assertTrue("a late done says sent", store().told.single().ok)
+    }
+
+    /** S1: without a boot count, a first in_progress is never closed for that alone. */
+    @Test
+    fun ob8_noBootCountNeverClosesAFirstInProgress() {
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, -1) }
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 60_000, -1) }
+        flush(store(), Server(Requests.STATUS to busy))
+        assertEquals(1, store().waiting.size)
     }
 
     /** Review of e31c8bc9: past its minutes a lost own check-in no longer starts passes. */

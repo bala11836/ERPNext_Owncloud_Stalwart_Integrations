@@ -42,6 +42,8 @@ package com.example.erp.core
  * | OB8  | an own check-in or check-out made online | kept only `location_max_age_minutes` (else 10), settled by            |
  * |      | whose answer was lost (no phone time)    | `request_status`; past it removed, its selfie with it: "Check in      |
  * |      |                                          | again"                                                                |
+ * |      |                                          | `in_progress` past its minutes (surely, in one boot: `busyPast`):     |
+ * |      |                                          | closed, "may already be saved"; unreadable: kept and asked again      |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
@@ -271,6 +273,25 @@ object Outbox {
         val limit = item.limitMs ?: return true
         return at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs || now.sinceBootMs - at.sinceBootMs >= limit
     }
+
+    /**
+     * OB8 with `in_progress` (review of dc4cfe4d): the server is still saving a lost online item. It is closed only when
+     * its minutes have surely run out within the same boot, on the time since boot; a missing boot count is not a
+     * restart here. Anything else (no mark, another boot, a time since boot that went back) keeps it waiting, so a late
+     * answer still counts.
+     */
+    fun busyPast(item: Pending, now: ClockMark): Boolean {
+        val at = item.mark ?: return false
+        val limit = item.limitMs ?: return false
+        if (at.boot >= 0 && now.boot >= 0 && now.boot != at.boot) return false
+        if (now.sinceBootMs < at.sinceBootMs) return false
+        return now.sinceBootMs - at.sinceBootMs >= limit
+    }
+
+    /** OB8 with `in_progress`, closed past its minutes: it may already be saved, so the person looks before doing it again. */
+    fun maybeSavedWords(item: Pending): String =
+        if (item.method == Attendance.CHECK_OUT) "This check-out may already be saved. Look at My days before you check out again."
+        else "This check-in may already be saved. Look at My days before you check in again."
 
     /**
      * OB9: an offline check-in is refused on the phone when its clock cannot be trusted since the last start answer

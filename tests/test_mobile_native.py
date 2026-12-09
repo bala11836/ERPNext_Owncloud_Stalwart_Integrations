@@ -2130,7 +2130,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (Build.VERSION.SDK_INT < 30) return', crashes)
         self.assertIn('setProcessStateSummary(', crashes)
         self.assertIn('        try {\n            readExits(context)\n        } catch (e: Exception) {', crashes)
-        self.assertIn('file(context).delete()\n        seen(context, maxOf(now, ends(context)?.maxOfOrNull { it.timestamp } ?: now))', crashes)
+        self.assertIn('file(context).delete()\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
         self.assertIn('head(it, CrashReport.TRACE_BYTES)', crashes)
         self.assertIn('context.noBackupFilesDir, SEEN', crashes)
         rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')

@@ -84,7 +84,8 @@ object Crashes {
     @Synchronized
     fun forget(context: Context, now: Long = System.currentTimeMillis()) {
         file(context).delete()
-        seen(context, maxOf(now, ends(context)?.maxOfOrNull { it.timestamp } ?: now))
+        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null
+        seen(context, maxOf(now, newest ?: now))
     }
 
     /** The phone's record of how the app's runs ended (Android 11 and later), or null. */

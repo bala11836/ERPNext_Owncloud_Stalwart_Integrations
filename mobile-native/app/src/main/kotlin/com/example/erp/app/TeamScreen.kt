@@ -823,6 +823,8 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
             when {
                 !entry.hasPhoto -> Text("No photo was kept.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 shown != null -> {
+                    // A person's photo: kept off screenshots and the recent-apps picture while it shows, in every build.
+                    KeepOffScreenshots()
                     Image(shown, contentDescription = "The photo of this entry", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
                     OutlineButton("Hide the photo", { picture = null; pictureAsked = false })
                 }

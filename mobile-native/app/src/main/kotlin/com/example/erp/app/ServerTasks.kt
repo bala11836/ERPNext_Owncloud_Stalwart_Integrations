@@ -245,7 +245,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
     val scope = rememberCoroutineScope()
     when {
-        !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks from the server.") }
+        !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks.") }
         // The design's sizes, as the screen itself has them.
         shown == null -> CockpitType {
             Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {

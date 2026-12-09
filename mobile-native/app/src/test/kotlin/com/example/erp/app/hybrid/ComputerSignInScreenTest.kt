@@ -4,7 +4,7 @@ import android.bluetooth.BluetoothManager
 import android.content.pm.PackageManager
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -12,7 +12,6 @@ import com.example.erp.app.AppKey
 import com.example.erp.app.ErpTheme
 import com.example.erp.app.KeyOutcome
 import com.example.erp.core.Asserted
-import com.example.erp.core.Created
 import com.example.erp.core.KeyScope
 import com.example.erp.core.Palettes
 import com.example.erp.core.hybrid.Answer
@@ -153,6 +152,17 @@ class ComputerSignInScreenTest {
     @Test
     fun theRouteIsOfferedOnAPhoneThatCanAdvertiseAndNeverOnATablet() {
         val app = RuntimeEnvironment.getApplication()
+        // Switched off until the live test with real Chrome passes (b66): offered nowhere, whatever the phone.
+        assertEquals(com.example.erp.app.COMPUTER_LATER, HybridRoute.why(app, scope))
+        HybridRoute.ON = true
+        try {
+            offeredWhereThePhoneCan(app)
+        } finally {
+            HybridRoute.ON = false
+        }
+    }
+
+    private fun offeredWhereThePhoneCan(app: android.app.Application) {
         assertNotNull("the reader is in every build", HybridRoute.reader)
         assertEquals(com.example.erp.app.COMPUTER_LATER, HybridRoute.why(app, scope = null))
         // No Bluetooth LE on this phone.
@@ -173,16 +183,15 @@ class ComputerSignInScreenTest {
 
     @Test
     fun eachWayTheKeyEndsHasItsCtapStatus() {
-        val created = Created(ByteArray(16), null, ByteArray(148), byteArrayOf(1), listOf(byteArrayOf(2)))
         val asserted = Asserted(ByteArray(16), null, ByteArray(37), byteArrayOf(1), byteArrayOf(2))
-        assertTrue(answerOf(KeyOutcome.Done(created)) is Answer.Made)
         assertTrue(answerOf(KeyOutcome.Done(asserted)) is Answer.Signed)
         for ((outcome, status, sentence) in listOf(
             Triple(KeyOutcome.Cancelled, Hybrid.STATUS_OPERATION_DENIED, HybridWords.CANCELLED),
             Triple(KeyOutcome.Gone, Hybrid.STATUS_NO_CREDENTIALS, HybridWords.NO_KEY),
             Triple(KeyOutcome.NotNamed, Hybrid.STATUS_NO_CREDENTIALS, com.example.erp.app.SignupDesk.NOT_NAMED),
-            Triple(KeyOutcome.AlreadyRegistered, Hybrid.STATUS_CREDENTIAL_EXCLUDED, HybridWords.ALREADY_HERE),
-            Triple(KeyOutcome.NotSupported, Hybrid.STATUS_UNSUPPORTED_ALGORITHM, HybridWords.NO_ES256),
+            // Outcomes of making a key: never reached (no key is made on this route, H11), refused as a fault if ever.
+            Triple(KeyOutcome.AlreadyRegistered, Hybrid.STATUS_OPERATION_DENIED, HybridWords.FAULT),
+            Triple(KeyOutcome.NotSupported, Hybrid.STATUS_OPERATION_DENIED, HybridWords.FAULT),
             Triple(KeyOutcome.Trouble(AppKey.CHIP), Hybrid.STATUS_OPERATION_DENIED, AppKey.CHIP),
             Triple(KeyOutcome.Trouble(AppKey.WRONG_SERVICE), Hybrid.STATUS_NO_CREDENTIALS, HybridWords.NOT_OUR_SITE),
         )) {
@@ -194,13 +203,8 @@ class ComputerSignInScreenTest {
 
     @Test
     fun eachAskBecomesTheKeysOwnRequestOnlyForThisSite() {
-        val make = Ask.Make("login.example.org", ByteArray(32) { 1 }, byteArrayOf(5), listOf(-7L), listOf(ByteArray(16) { 4 }))
-        val request = requestOf(scope, make) as com.example.erp.core.CreateRequest
-        assertTrue(request.takesEs256)
-        assertTrue(request.excludes(ByteArray(16) { 4 }))
-        assertFalse(request.enrolment) // the QR route never re-keys: an excluded key held here is refused (CTAP "credential excluded")
+        val request = requestOf(scope, Ask.Sign("login.example.org", ByteArray(32) { 1 }, emptyList()))!!
         assertNull(request.clientData.json) // the computer's browser wrote the client data; the app invents none
-        assertTrue(requestOf(scope, Ask.Sign("login.example.org", ByteArray(32), emptyList())) is com.example.erp.core.GetRequest)
         assertNull(requestOf(scope, Ask.Sign("example.org", ByteArray(32), emptyList())))
     }
 }

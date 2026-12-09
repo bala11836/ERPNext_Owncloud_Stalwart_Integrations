@@ -14,11 +14,10 @@ against stand-ins.
   site asks, a selfie; a rejected day is final, P155) and "My team" (mark the workers by hand, present with a photo or
   absent with a reason, and send the sheet for approval with one fingerprint). A real build shows them only while
   someone is signed in and reads `custom_hr` on the server: reading calls as GET (`bootstrap`, `my_attendance`,
-  `team`, `my_records`, `entry`), saves as POST with their request IDs, refusals by their `code`. The place is one
+  `team`, `my_records`, `entry`, and `entry_photo` as a picture in memory only), saves as POST with their request IDs, refusals by their `code`. The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
-  the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, only when the
-  frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** an entry's
-  photo on the team's entry page (`entry_photo` is an image download the connection does not read), face
+  the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, taken by itself with no button once the
+  frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** face
   attendance, working without a connection. Re-registration is asked from My team by the worker's own supervisor
   only (the team row's `supervisor`): an engineer cannot ask it there until the server gives a per-row flag.
 
@@ -48,6 +47,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
     app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
+  - Bounded reads (b55, 8 Dec 2026; app `OfflineReads`): the reads through `OfflineReads.read` (Cockpit and its figures,
+    My attendance, My team, HR's first page, Inbox and an entry, Tasks and a task page, other sign-ins) and the bar's
+    Inbox and Tasks numbers end within 40 s, all their calls together. Past that the screen is answered as without a
+    connection (a kept copy where there is one) and reads again by itself (Recovery); Cockpit, My attendance and My
+    team say "No answer in time." (with a copy: "No answer in time. Shown as of ..."). Not bounded beyond each call's
+    own limits yet: the one-call reads of away-day incidents, number checks, payslips, pay, exceptions, phones, access
+    requests, an approval's page and face registration's workers (cleanup list).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after
@@ -154,7 +160,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   once per request ID). The record has no check code (kept as "-"; a code with the face states, or none with the
   identity states, is unreadable). "Take the face check" asks `rekey_cue` (only `turn_left` / `turn_right`, the
   person's own side, mapped in one function `Signup.rekeyCue`) and opens `FaceCamera`'s pair mode (default off; the
-  check-in's camera is unchanged) in a secure dialog: the straight photo by tap while one face looks straight on,
+  check-in's camera is unchanged) in a secure dialog: the straight photo by itself while one face looks straight on,
   the turned one by itself once per `CueJudge` pass and only if the photo itself is turned past the goal to the side
   asked; both go at once to `rekey_face`, unmirrored. Cue and photos are in memory only, dropped at the answer, at
   the cue's end (at most 120 s, checked again on every resume), when the phone erases its lock key and with every
@@ -198,8 +204,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `request_status`, asked by the outbox before every resend, and `face_capture_states` for the offline face work, not built yet). It reads ERPNext's answers: the record's
   fields, the server's own refusal sentence, 401 as signed out, 403 as not allowed; a page where an answer should
   be (a hotspot's or a sign-in page) is never taken for "saved". Numbers are written out in full (never "1.25E7"),
-  so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
-  test builds have "Try the connection" on Data trace, which makes one real call and shows where it stopped.
+  so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in).
 
 - **The face files and the phone's face registration from the server** (`core` `FaceAddon`, `FacePhone`; `app`
   `face/FaceFiles.kt`, `face/PhoneFaces.kt`; P135, P159): a regular build carries no face models. For a person whose
@@ -399,7 +404,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   PKCE round (`MatrixSignIn`), then reading only (phase 1, cleanup 2.86); its own TLS with the four roots; a refused
   certificate says "Chat cannot connect safely. Update the app." (or the wrong-clock sentence, C22). The chat server,
   issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
-  default: chat shut. Nothing calls `ChatLink` yet (cleanup row 2.80).
+  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is one parameter (`MainActivity.chatName`): none in a real build until the start answer carries it (row 22, C5), so Chat stays a test-build place; test builds use a stand-in (cleanup 2.87). **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -479,6 +484,27 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Save to the phone" appears only when its setting is on (off by default, owner's decision). **Not live:** there is no mail sign-in
   yet, so the screens run against a stand-in (`MailPreview.kt`) that only test builds can reach; nothing is sent,
   no link is opened, and there is no file viewer and no picture loading yet.
+  **Our own JMAP reading, rules only** (b61 phase 1, `core` `Jmap`, path table J1-J30; no library): the session is
+  believed only when its addresses are https on its own host and its mail sign-in is one of `bootstrap` `mailboxes`;
+  every mail account it lists is shown (shared mailboxes). One request per refresh (`Mailbox/get`, `Email/query`
+  newest first without a total, `Email/get` by result reference, list fields only, always named); later refreshes ask
+  `Email/changes` from the kept state, and when that cannot be told only the newest 100 are read again. A mail's text
+  only when opened (64 KB, "Show all" up to 1 MB), never its HTML parts or pictures; attachments listed, fetched only on
+  a tap. An inline picture in the text is left out; an HTML-only mail is turned into plain text in `core` (no web
+  view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to open the mail on the web; the mail
+  types never print their contents in a log. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile
+  offline_access office_mail`, return `/mail-signed-in` on the ERP's host.
+  **The mail sign-in** (b61 phase 2, `app` `MailLink.kt`): a second sign-in in the phone's browser with the same sign-in
+  service as the ERP's, back through its own App Link path; it is finished only for the person who started it, within
+  10 minutes, and only while the app is open. The pair, the session and the kept recent mail live in their own sealed
+  file (`Safe.MAIL`), renewed one at a time with the new renewal stored before it is used; a refused renewal or a second
+  refused access ends mail only. Mail is emptied with every wipe (sign-out, another person, the key erased or made
+  anew) and with any ending of the ERP sign-in, `account_disabled` and `no_access` too, all through `MailLink.wipe`:
+  every write of mail checks the wipe count under the same lock, so a call on its way never undoes a wipe. A return
+  while the app is locked exchanges nothing and keeps the attempt; a pair that cannot be kept is revoked. Mail calls
+  go through `HttpTransport.mail` (the mail host only, the same trust roots, 2 MiB, 40 s in all by `CallLimits`). The mail values (`erpMailClientId`,
+  `erpMailSession`, `erpMailLinkPath`) are private build settings, empty in git; without them Mail says to open it on
+  the web. No screen uses it yet (phase 3).
 
 - **Cockpit, the first place** (`core` `Today`, `app` `TodayScreen.kt`): cards made by one rule from what the server
   says exists for the person, never from a job title: my attendance, my team, returned to me, waiting to send, to
@@ -856,21 +882,33 @@ tap leads to a finished screen. This folder currently holds the foundation every
   number on record to call; the page confirms with a reason (5 to 280 characters) and the fingerprint
   (`number_check_in_person`, through the Saver, Try again with the same request ID), each refusal in plain words.
   Everything kept (the start's ID, the live code, the in-person IDs) is in memory and goes at sign-out.
-- **Signing in on a computer, the own QR route (P82; ported from sir's trial `Hybrid.kt`, 2 Dec; switched on 5 Dec):**
-  the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core` `hybrid/` (the QR code, the advert, the
-  Noise KNpsk0 handshake, the encrypted channel, CTAP2 makeCredential and getAssertion, the time limits, one sign-in
-  at a time, each code once; path table H1-H21) and `app` `hybrid/` (the relay's WebSocket over the phone's own TLS,
-  the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The crypto is the
-  platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and tested. The
-  relay is the standard's number 0 (Google's; owner's decision). The code is read by `hybrid/QrReader.kt` (MD, 5 Dec
-  2026): ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no
-  photo taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is
-  left; only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
+- **Signing in on a computer, the own QR route (P82; ported from sir's trial `Hybrid.kt`, 2 Dec; switched off again
+  9 Dec, b66, until the live test):** the phone side of the FIDO hybrid transport (CTAP 2.2, 11.5) in `core`
+  `hybrid/` (the QR code, the advert, the Noise KNpsk0 handshake, the encrypted channel, CTAP2 getAssertion, the time
+  limits, one sign-in at a time, each code once; path table H1-H23) and `app` `hybrid/` (the relay's WebSocket over
+  the phone's own TLS, the Bluetooth advert, the screen More, "Sign in on a computer", the key through `AppKey`). The
+  crypto is the platform's; HKDF, the Noise steps, the point decompression and the CBOR reader are written here and
+  tested, also against fixed outside values: RFC 5869 cases 1-3, Chromium's KnownQRs point in full and SEC 2's base
+  point G, 40 Wycheproof P-256 point cases (Apache-2.0, as data), and an advert built from fixed parts. The relay is
+  the standard's number 0 (Google's; owner's decision). The code is read by `hybrid/QrReader.kt` (MD, 5 Dec 2026):
+  ZXing core 3.5.4 (QR codes only) on the brightness of the app's own CameraX frames, with a preview and no photo
+  taken or saved; the camera is asked for as the in-app camera asks it and stops on Back and when the screen is left;
+  only a `FIDO:/` code goes on, any other says "This is not a computer's sign-in code. ..." and reading goes on.
   A computer's sign-in is signed with the app's key after the fingerprint, with an even counter (sir's P173, AppKey
-  PK34). One switch (`HybridRoute.ON`); offered (More, and Cockpit's QR button) where `erpSignInHost` is set, on a
-  phone (never a tablet: K15c, refused until the owner says otherwise) that can send Bluetooth LE adverts. Not yet
-  run against a real computer, and whether the test site's sign-in service accepts a computer signed in through the
-  app's key is not known here.
+  PK34); the fingerprint question adds "Only if you just scanned the code on the computer in front of you."
+  Tightened after an outside review (9 Dec, b66): **no key is ever made on this route** (makeCredential gets CTAP
+  "invalid command" and the sign-in ends before any fingerprint is asked); getAssertion with "up" false is refused
+  ("invalid option"); getInfo claims only "FIDO_2_0"; the tunnel ID is upper-case hex as Chromium writes it; list
+  entries of another type than "public-key" are skipped; the end fills the code's secret, the handshake's keys and
+  the channel's keys with zeros. One switch (`HybridRoute.ON`, now false: More and Cockpit's QR button say it is not
+  ready); when on, offered where `erpSignInHost` is set, on a phone (never a tablet: K15c, refused until the owner
+  says otherwise) that can send Bluetooth LE adverts. It goes back on only after a live sign-in against current
+  Chrome on the Samsung passes (Android 13 and 15; CLEANUP-AND-TEMPORARY.md). Whether the test site's sign-in service
+  accepts a computer signed in through the app's key is not known here.
+  Risk notes: (L6) the Bluetooth nearness check proves that the computer heard this phone's advert, not that it is in
+  the room: someone with a Bluetooth relay near the phone can forward the advert to a computer far away, and the
+  protocol cannot stop that. What limits it: the person must have just scanned that computer's code, the fingerprint
+  question says so, each code works once, and the sign-in ends after 3 minutes.
 
 ## Settings
 
@@ -963,6 +1001,87 @@ The app ID defaults to the neutral `com.example.erp.next`. A deployment sets its
 `gradle.properties` (`erpAppId=...`), never in this repository. Signing keys and service files stay outside the
 repository (`.gitignore`).
 
+## Release build
+
+Release plan of 6 December 2026 (HERP `docs/plans/native-app-release-build-plan-2026-12-06.md`), step 2 (builder b44).
+Decided by Claude under the project rule "decide tooling yourself" (recorded in the plan's section 8):
+
+- **Version** (plan section 1): `versionName` `MAJOR.MINOR.PATCH`, Release 1 = `1.0.0`; `versionCode` =
+  `MAJOR*10000 + MINOR*100 + PATCH` (1.0.0 = 10000), never reused, never lowered; a way back is a new, higher number
+  with the old code. Every build that is not a production release says `-test` after it (`1.0.0-test`): test builds
+  always, a release built without `-PerpProduction=true` as well. A file whose version ends in `-test` is never
+  published. `checkReleaseContents` checks that name and number agree.
+- **R8 on** (RC2): code and resources shrunk, nothing renamed (`-dontobfuscate`, plan question 2: a crash report stays
+  readable without a mapping file), file names and line numbers kept, `Log.v/d/i` removed (`app/proguard-rules.pro`).
+  R8 still merges, inlines and outlines code, so a frame can name the class code was merged into: the build's
+  `app/build/outputs/mapping/release/mapping.txt` is kept privately with each production release to read reports
+  with `retrace` (R8 ignores `-optimizations`; its no-merging options are test-only). Protocol buffer messages keep
+  their fields (read by name).
+  ONNX Runtime and MediaPipe ship no keep rules and their native code finds Java classes by name: both are kept whole;
+  `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
+- **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
+  signs it with `apksigner` (v2 and v3); the signed file is checked again with
+  `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path> -PsigningCertSha256=<digest>` (RC13): the SDK's
+  `apksigner verify --print-certs` accepts it and its only signer certificate has the release key's SHA-256 (given
+  privately, never in the repository and never printed); its version (read with `aapt2`) has no `-test`; it is the
+  frozen unsigned file apart from the signature (every entry by the SHA-256 of its bytes); no test material, the
+  notices, 16 KB pages. `checkReleaseContents` tries these on every build: a forged copy that keeps an entry's old CRC
+  is caught, apksigner refuses the unsigned file, aapt2 reads its version. If the release key is ever rotated, give the new key's
+  digest: the check accepts exactly one signer certificate.
+- **Certificate trust** is not changed here: `network_security.xml`'s roots are a separate piece. Checked here (RC6):
+  no cleartext, no user-added certificates, no debug overrides.
+
+**A production release** (plan step 5) is built with `gradle :app:checkReleaseContents -PerpProduction=true` and the
+production values in the private `gradle.properties`, plus `erpTestServer` (the test site's address, private too).
+It refuses to build (RC5) when `erpAppId`, `erpServer`, `erpClientId`, `erpSignInHost`, one of the four alert values
+or `erpTestServer` is empty (or spaces only), when one of `erpServer`, `erpSignInHost` and `erpAppLinkHost` (the
+server's when not set) has no host or has a test site's host (`erpTestServer`, and `erpTestSignInHost` when set, both
+private) (compared in any letter case, a port, a path or a final
+dot ignored), or when `erpFaceModels` is set (RC16: the regular app only). `checkProductionGuard` (part of `checkAll`)
+runs the guard over made-up cases. The messages name the setting, never its value. `gradle checkAll` builds the same release without
+the switch, with the building PC's values and a `-test` version.
+
+`checkReleaseContents` (part of `checkAll`) checks the unsigned release APK: no signature (RC1), no test material
+(RC3, RC4), the version rule, the notices against the release libraries (RC10), the native libraries' Java classes
+(RC2), 16 KB alignment (RC13), and on the **merged** release manifest (the app's and every library's): not debuggable
+(RC4), only `MainActivity` open to other apps besides Google's alerts receiver and AndroidX's profile installer, each
+behind its permission (RC8), and every permission (`uses-permission` and `uses-permission-sdk-23`) with its reason
+below (RC9). It also tries `checkSignedApk`'s comparison on copies of the APK.
+
+**Size (RC16), 8 Dec 2026, b44 (main f795f70c merged):** the unsigned release APK is 109,618,947 bytes (104.5 MiB), without face models;
+nearly all of it is the native engines for two phone kinds (64-bit and 32-bit ARM), stored uncompressed and 16 KB-aligned
+so the phone maps them in place (ONNX Runtime alone about 62 MB). The scan finds 19 Java classes named inside the
+engines' native code (ONNX Runtime 13, MediaPipe 6): all inside.
+
+Still open from the list: RC14 (the production contract fingerprint goes into `KNOWN_CONTRACTS` when the batch that
+goes live is known: a step of the freeze, plan step 5), and the release-day reviews (RC10-RC12 are checked on every
+build already; the MASVS review is plan step 4).
+
+### Permissions in the release
+
+The merged release manifest asks for exactly these (the app's own ID is written APP); `checkReleaseContents` fails
+when one is added or removed without its line here.
+
+| Permission | Why |
+|:--|:--|
+| `android.permission.INTERNET` | The connection to the one server of the build |
+| `android.permission.ACCESS_NETWORK_STATE` | The face files download by themselves on Wi-Fi only (P135); Google's alerts library checks the connection |
+| `android.permission.POST_NOTIFICATIONS` | Alerts (asked on Android 13 and newer) |
+| `android.permission.USE_FULL_SCREEN_INTENT` | The full page over a locked screen when an approval rings |
+| `android.permission.SYSTEM_ALERT_WINDOW` | The same page while the phone is in use, only when the person switched it on; nothing else |
+| `android.permission.RECEIVE_BOOT_COMPLETED` | "Remind me in 2 hours" set again after a restart |
+| `android.permission.USE_BIOMETRIC` | The fingerprint lock |
+| `android.permission.USE_FINGERPRINT` | The same on Android 9 (added by AndroidX Biometric) |
+| `android.permission.ACCESS_FINE_LOCATION` | Attendance: where the phone is at check-in, while the app is in use |
+| `android.permission.ACCESS_COARSE_LOCATION` | The same, when the person allows only the approximate place |
+| `android.permission.CAMERA` | The in-app camera: selfie, the worker's photo, the computer sign-in's QR code |
+| `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
+| `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
+| `android.permission.BLUETOOTH_ADVERTISE` | The same (Android 12 and newer, "Nearby devices") |
+| `android.permission.WAKE_LOCK` | Google's alerts library: an alert is handled while the phone sleeps |
+| `com.google.android.c2dm.permission.RECEIVE` | Google's alerts library: receiving alerts |
+| `APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX: the app's own in-app receivers stay closed to other apps |
+
 ## Tests
 
 ```
@@ -970,7 +1089,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (998), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1344, one of them skipped) and a
+runs the rules module's unit tests (1046), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1418, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

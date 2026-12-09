@@ -19,7 +19,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -186,7 +186,11 @@ class ExceptionsScreenTest {
         reach(compose.onAllNodesWithText(text, substring = true)[0]).assertIsDisplayed()
     }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
-    private fun type(text: String) = compose.onNode(hasSetTextAction()).performTextInput(text)
+    private fun type(text: String) {
+        // b62: the field is there only once the entry is read.
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).performTextInput(text)
+    }
     private fun waitSent(n: Int) = compose.waitUntil(WAIT_MS) { sent.size >= n }
 
     /** Everything that can be tapped is at least 48 dp tall, and no text reaches past the window's side. */

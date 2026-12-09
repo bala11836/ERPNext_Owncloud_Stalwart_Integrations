@@ -258,6 +258,9 @@ class AccountTest {
     /** True for a call (method, token) refused as not safe, as a certificate the app does not trust would be. */
     @Volatile private var callUnsafe: (String, String?) -> Boolean = { _, _ -> false }
 
+    /** Runs while a picture is on its way (cleanup 2.40). */
+    @Volatile private var duringPicture: () -> Unit = {}
+
     /** [limitMs]: every call's total time limit (b59) instead of the real ones; [renewWaitMs]: a call's wait for a renewal on its way. */
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
         Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, transport = { base, v ->
@@ -270,6 +273,10 @@ class AccountTest {
 
                 override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: ((String?, Long) -> Unit)?): Fetched =
                     if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
+
+                // Cleanup 2.40: a picture answered by the test itself; [duringPicture] runs while it is on its way.
+                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String): ByteArray? =
+                    duringPicture().let { "JPEG".toByteArray() }
             }
         })
 
@@ -601,6 +608,16 @@ class AccountTest {
         while (server.revoked == 0 && System.currentTimeMillis() < told) Thread.sleep(10)
         assertEquals("the renewed pair was ended on the server", 1, server.revoked)
         assertFalse("and never used", ping in server.asked)
+    }
+
+    /** Cleanup 2.40: a picture comes with the sign-in; one whose person changed while it came is never handed on. */
+    @Test
+    fun aPictureOfASignInThatEndedMeanwhileIsDropped() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        assertEquals("JPEG", account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1"))?.let { String(it) })
+        duringPicture = { account.signOut(null) }
+        assertNull(account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1")))
+        assertNull("signed out: nothing is asked", account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1")))
     }
 
     /** b59: waits until [check] holds (another thread's call has reached the server), at most 5 s. */
@@ -1491,11 +1508,13 @@ class AccountTest {
         val account = signedInAndOpen(server)
         val box = OutboxStore.of(app)
         assertTrue(box.keep(waitingCheckIn()))
+        val chat = chatHeld()
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
+        chatGone(chat) // review of b60, L1: chat goes with a deactivation
     }
 
     /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
@@ -1510,6 +1529,7 @@ class AccountTest {
         try {
             val box = OutboxStore.of(app)
             assertTrue(box.keep(waitingCheckIn("sup@example.com")))
+            val chat = chatHeld()
             server.boot = null
             server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
             account.start()
@@ -1517,9 +1537,68 @@ class AccountTest {
             assertTrue("the grants stay", account.granted.isNotEmpty())
             assertTrue("the downloaded faces stay", faces.exists())
             assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            assertTrue("chat stays", chat.exists())
+            assertEquals("a chat session", stored(ChatStore.SESSION))
         } finally {
+            ChatStore.forget(app)
             held.deleteRecursively()
         }
+    }
+
+    /** b61: mail kept on the phone (its own sealed file); the paths below must each empty it. */
+    private fun mailKept() = assertTrue(app.getSharedPreferences(Safe.MAIL, Context.MODE_PRIVATE).edit().putString(MailLink.TOKENS, "sealed").commit())
+    private fun mailGone() = assertEquals("mail is emptied", nothing, plain(Safe.MAIL))
+
+    @Test
+    fun mailGoesAtSignOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        mailKept()
+        account.signOut()()
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheErpSignInEnds() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        mailKept()
+        server.valid.clear()
+        server.renewStatus = 400
+        assertEquals(Outcome.NOT_SIGNED_IN, Saver(Tracer(), account.transport).save(callId, "Check-in", ping, emptyMap()).outcome)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheAccountIsSwitchedOff() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        mailKept()
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheAccountMayNotUseTheApp() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        mailKept()
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheKeyIsErasedAfterMisses() = Pretend().use { server ->
+        signedInAndOpen(server)
+        mailKept()
+        val lock = PhoneLock(app)
+        var erased = false
+        repeat(20) { if (!erased) erased = lock.countMiss() }
+        assertTrue(erased)
+        mailGone()
     }
 
     /** DA-1 (sir's PR #286): a 401 with `account_disabled`: no renewal; copies, grants, faces and unsent work go. */
@@ -1532,6 +1611,7 @@ class AccountTest {
         val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            val chat = chatHeld()
             server.valid.clear()
             server.tokenCode = "account_disabled"
             server.requests.clear()
@@ -1543,6 +1623,7 @@ class AccountTest {
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
             assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
             assertNull("the tokens go", stored(Account.TOKENS))
+            chatGone(chat)
         } finally {
             held.deleteRecursively()
         }
@@ -1560,7 +1641,9 @@ class AccountTest {
         val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            val chat = chatHeld()
             call(account)
+            chatGone(chat) // every switching off ends chat too (review of b60, L1)
             assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
             assertFalse("the downloaded faces go", faces.exists())
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))

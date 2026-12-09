@@ -225,10 +225,13 @@ class PhoneLock(context: Context) {
      * One touch signs with the app's own sign-in key ([AppKey], P82): the same strong-fingerprint question as the
      * door. Misses count in the same row as the door's and the set number erases the key (owner, 26 Nov: 5 misses in
      * a row erase the key and the person onboards again); a match resets the row. Gives back how to close the question
-     * (the own QR route closes it when its sign-in ends first; closing counts as cancelled, not as a miss).
+     * (the own QR route closes it when its sign-in ends first; closing counts as cancelled, not as a miss). [what]: the
+     * question's second line (the own QR route's, [AppKey.SIGN_ON_COMPUTER_WHAT]); display only.
      */
-    internal fun sign(activity: FragmentActivity, title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult): () -> Unit =
-        ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done) { crypto ->
+    internal fun sign(
+        activity: FragmentActivity, title: String, signature: Signature, done: (LockResult) -> Unit, onMatch: (Signature) -> LockResult, what: String? = null,
+    ): () -> Unit =
+        ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what) { crypto ->
             onMatch(crypto.signature!!).also { prefs.edit(commit = true) { remove(MISSES) } }
         }
 
@@ -419,6 +422,8 @@ object Session {
         askOnArrival = true
         // Nothing the outbox opened stays in memory after the lock (core `Outbox`; Opus review of b35).
         OutboxStore.dropMemory()
+        // C6: chat's client, with the store it holds open, and a chat sign-in under way close with the lock (the store and the session stay).
+        ChatStore.locked()
     }
 
     /**

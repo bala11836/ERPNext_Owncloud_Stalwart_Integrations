@@ -494,4 +494,29 @@ class SignupTest {
         // The closing states and approved are both's.
         assertEquals(rekeyRecord(SignupState.APPROVED), SignupRecord.parse("$id - approved $end"))
     }
+
+    /** RK25 (cleanup 2.47): no button; the camera's own shots. */
+    @Test
+    fun rk25_thePhotoIsTakenByItselfOncePerPassOrWhenTheFrameTurnsGood() {
+        // With a step: once per pass, none while a photo is on its way, none without a pass.
+        val step = PairShot()
+        assertFalse(step.auto(ready = true, taking = false, step = true, passedAt = null, nowMs = 0))
+        assertFalse(step.auto(ready = true, taking = true, step = true, passedAt = 5, nowMs = 0))
+        assertTrue(step.auto(ready = true, taking = false, step = true, passedAt = 5, nowMs = 0))
+        assertFalse("the same pass once", step.auto(ready = true, taking = false, step = true, passedAt = 5, nowMs = 10))
+        assertTrue("a new pass is a new try", step.auto(ready = true, taking = false, step = true, passedAt = 9, nowMs = 20))
+        // Without a step: only when the frame turns from not good to good.
+        val plain = PairShot()
+        assertFalse(plain.auto(ready = false, taking = false, step = false, passedAt = null, nowMs = 0))
+        assertTrue(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 10))
+        assertFalse("still good: no second shot", plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 20))
+        plain.auto(ready = false, taking = false, step = false, passedAt = null, nowMs = 30)
+        assertFalse("none while one is taken", plain.auto(ready = true, taking = true, step = false, passedAt = null, nowMs = 40))
+        assertTrue(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 50))
+        // A failed photo: the next good frame only after the pause, never in a tight loop.
+        plain.failed(1_000)
+        assertFalse(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 1_000 + PairShot.RETRY_MS - 1))
+        assertTrue(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 1_000 + PairShot.RETRY_MS))
+        assertFalse(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 9_000))
+    }
 }

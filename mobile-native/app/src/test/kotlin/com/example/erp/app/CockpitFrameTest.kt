@@ -13,7 +13,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -379,6 +379,16 @@ class CockpitFrameTest {
      */
     @Test
     fun withBluetoothAdvertisingMoreListsTheRouteAndTheQrButtonOpensIt() {
+        // The route is switched off until the live test with real Chrome passes (b66); here as it will be offered.
+        com.example.erp.app.hybrid.HybridRoute.ON = true
+        try {
+            routeOffered()
+        } finally {
+            com.example.erp.app.hybrid.HybridRoute.ON = false
+        }
+    }
+
+    private fun routeOffered() {
         val app = org.robolectric.RuntimeEnvironment.getApplication()
         org.robolectric.Shadows.shadowOf(app.packageManager).setSystemFeature(android.content.pm.PackageManager.FEATURE_BLUETOOTH_LE, true)
         org.robolectric.Shadows.shadowOf(app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter).setEnabled(true)
@@ -641,7 +651,7 @@ class CockpitFrameTest {
             compose.runOnUiThread { other = true }
             compose.waitForIdle()
             // The other person's readings are on their way: nothing of the first person's is shown meanwhile.
-            waitFor("Reading your day from the server.")
+            waitFor("Reading your day.")
             absent("3 waiting")
             assertEquals(listOf(null, null), listOf(badge(Place.INBOX), badge(Place.TASKS)))
             assertEquals(0, compose.onAllNodesWithContentDescription("Your account, Vasu Dev").fetchSemanticsNodes().size)
@@ -653,6 +663,24 @@ class CockpitFrameTest {
         compose.waitUntil(WAIT_MS) { badge(Place.INBOX) == "Inbox: 1" }
         assertEquals(null, badge(Place.TASKS))
         absent("3 waiting")
+    }
+
+    /** b55 (Samsung, 8 Dec): Inbox and Tasks never answer: Cockpit stops saying "Reading your day." in bounded time. */
+    @Test
+    fun cockpitEndsWhenTheFramesReadingsNeverAnswer() {
+        val held = CountDownLatch(1)
+        gate = held
+        OfflineReads.limitMs = 2_500
+        try {
+            show()
+            waitFor("Your tasks could not be read just now.")
+            absent("Reading your day.")
+            shown("Pretend Site")
+        } finally {
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+            gate = null
+            held.countDown()
+        }
     }
 
     /**
@@ -803,10 +831,10 @@ class CockpitFrameTest {
     @Test
     fun aReadingOnItsWayIsNotAFailureAndTheVaultIsOnlyForWhatWaits() {
         cockpit(inbox = Reading(), tasks = Reading())
-        waitFor("Reading your day from the server.")
+        waitFor("Reading your day.")
         compose.waitUntil(WAIT_MS) { reads("team") >= 1 }
         compose.waitForIdle()
-        shown("Reading your day from the server.")
+        shown("Reading your day.")
         absent("could not be read")
         absent("Could not be read")
     }

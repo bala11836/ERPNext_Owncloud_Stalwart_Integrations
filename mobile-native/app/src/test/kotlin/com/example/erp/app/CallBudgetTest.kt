@@ -6,7 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -219,7 +219,11 @@ class CallBudgetTest {
 
     private fun bar(place: Place) = compose.onNode(hasText(place.label) and isSelectable()).performClick()
 
-    private fun row(title: String) = compose.onNode(hasText(title) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
+    private fun row(title: String) {
+        // b62: the row itself is waited for; a screen still reading has no button yet.
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(title) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText(title) and hasClickAction()).also { runCatching { it.performScrollTo() } }.performClick()
+    }
 
     /** One step and what it cost: the calls by name, and the most on their way at once during it. */
     private fun step(action: () -> Unit): Map<String, Int> {
@@ -408,18 +412,28 @@ class CallBudgetTest {
     @Test
     fun cb9_theNumberCheckAsksOnlyWhileShownAndSpread() {
         NumberCheckIds.clear()
-        val counted = Meter(numberServer, answerMs = 0)
+        // b62: each status answer says another number of tries (2, 3, 4, 2, ...), so the test sees when the screen has the
+        // latest answer, not only that the call came back (the answer is still read on the worker after that).
+        val statusAnswers = AtomicInteger()
+        fun tries(n: Int) = 2 + (n - 1) % 3
+        val counted = Meter({ method, args, id ->
+            val reply = numberServer.call(method, args, id)
+            if (method == com.example.erp.core.NumberCheck.START || method == com.example.erp.core.NumberCheck.PENDING) reply
+            else (reply as Reply.Answer).copy(fields = reply.fields + ("tries_left" to "${tries(statusAnswers.incrementAndGet())}"))
+        }, answerMs = 0)
+        fun answered() = statusAnswers.get().let { n -> n > 0 && compose.onAllNodesWithText("${tries(n)} tries left today").fetchSemanticsNodes().isNotEmpty() }
         val server = ServerNumberCheck(counted, counted, Tracer()) { _, _ -> true }
         var onScreen by androidx.compose.runtime.mutableStateOf(true)
         try {
             compose.setContent { Owned { ErpTheme(Palettes.LIGHT) { if (onScreen) NumberCheckScreen(server, { _, done -> done(true, null) }, onLeave = {}, clock = { 1_000_000L }) } } }
             row("Verify my number")
             waitFor("left")
+            compose.waitUntil(WAIT_MS) { counted.onWay.get() == 0 && answered() }
             val before = counted.calls.count { it == "number_check_status" }
             // A second at a time: each status question goes off the main thread and the countdown waits for it.
             repeat(120) {
                 compose.mainClock.advanceTimeBy(1_000)
-                compose.waitUntil(WAIT_MS) { counted.onWay.get() == 0 }
+                compose.waitUntil(WAIT_MS) { counted.onWay.get() == 0 && answered() }
                 compose.waitForIdle()
             }
             val asked = counted.calls.count { it == "number_check_status" } - before

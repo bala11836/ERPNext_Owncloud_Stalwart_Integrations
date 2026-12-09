@@ -41,25 +41,19 @@ import androidx.lifecycle.lifecycleScope
 import com.example.erp.core.Access
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
-import com.example.erp.core.Format
 import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockRules
 import com.example.erp.core.Maker
 import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
-import com.example.erp.core.Point
-import com.example.erp.core.Reply
-import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.Slot
 import com.example.erp.core.Trace
 import com.example.erp.core.Tracer
-import com.example.erp.core.Transport
 import com.example.erp.core.Welcome
 import com.example.erp.core.signedOut
 import java.time.LocalDateTime
-import java.util.UUID
 import kotlin.concurrent.thread
 import kotlinx.coroutines.launch
 
@@ -76,7 +70,7 @@ class MainActivity : FragmentActivity() {
     private val keptReader by lazy { copies.around(account.reader) }
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart) }
+    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart, picture = account::picture) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }
@@ -92,6 +86,26 @@ class MainActivity : FragmentActivity() {
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
     /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
+    /**
+     * Chat (P1b): the library's client and its sign-in round, on the chat server built in. [chatVersion] moves when a
+     * chat sign-in's return was used, so the Chat place starts chat again.
+     */
+    private val chatLink by lazy {
+        ChatLink(
+            this, ChatAttempt.CONFIG, connect = { MatrixChat(it) },
+            // ponytail: nothing told at sign-out yet (no pusher before phase 4; the chat session ends with the wipe on this phone); cleanup 2.87.
+            tell = { _, _ -> },
+            round = { dir, key, roots -> MatrixSignIn(dir, key, BuildConfig.CHAT_SERVER, roots, ChatAttempt.CONFIG, "https://" + BuildConfig.APP_LINK_HOST) },
+        )
+    }
+    private var chatVersion by mutableIntStateOf(0)
+
+    /**
+     * The person's chat name (C5), one parameter: the server's once its start answer carries it (row 22; sir is asked).
+     * Until then a real build has none, so chat stays shut, and a test build a stand-in.
+     */
+    private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null
+
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
@@ -99,6 +113,9 @@ class MainActivity : FragmentActivity() {
     private val serverFiles by lazy {
         ServerFiles(account.reader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }, DriveOpen.root(applicationContext))
     }
+
+    /** b61: mail, its own sign-in and its kept recent mail (core `Jmap`). */
+    private val mail by lazy { MailLink.of(this) }
 
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
@@ -169,22 +186,6 @@ class MainActivity : FragmentActivity() {
     private var asking = false
     private var traces by mutableStateOf(emptyList<Trace>())
 
-    /**
-     * Every call of the app goes through this one saving layer and this one connection, with the sign-in token
-     * ([Account.transport]). Only the stand-in build, where nobody can sign in, calls without one.
-     */
-    private val saver by lazy {
-        val server = BuildConfig.SERVER
-        Saver(
-            tracer,
-            when {
-                account.config.ready -> account.transport
-                server.isEmpty() -> Transport { _, _, _ -> Reply.NoConnection("no server address is set in this build") }
-                else -> HttpTransport(server, BuildConfig.VERSION_NAME)
-            },
-        )
-    }
-
     /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
@@ -243,10 +244,11 @@ class MainActivity : FragmentActivity() {
 
     /** The phone is wiped at once; the server is told afterwards, when it can be reached. */
     private fun signOut() {
+        val tellMail = mail.beforeSignOut() // read before the wipe; runs after it
         val tellServer = account.signOut()
         traces = tracer.all()
         readLock()
-        work(tellServer)
+        work { tellServer(); tellMail() }
     }
 
     /**
@@ -264,14 +266,6 @@ class MainActivity : FragmentActivity() {
         false
     }
 
-    /** Test builds: one real call to the server's "are you there" function, so the path can be seen in Data trace. */
-    private fun tryConnection() {
-        // ponytail: one thread per tap is enough for a test button; real features get a shared worker with sign-in.
-        thread {
-            saver.save(UUID.randomUUID().toString(), "Connection test", "frappe.ping", emptyMap())
-            runOnUiThread { traces = tracer.all() }
-        }
-    }
     private var alerts by mutableStateOf(AlertsView())
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
@@ -357,7 +351,9 @@ class MainActivity : FragmentActivity() {
             // A chat sign-in's return goes to chat only, never to the ERP sign-in (sir, C2).
             intent.dataString?.let { link ->
                 when {
-                    ChatAttempt.isChatReturn(link) -> ChatAttempt.returned(link, SystemClock.elapsedRealtime())
+                    ChatAttempt.isChatReturn(link) -> chatLink.returned(link, SystemClock.elapsedRealtime()) { chatVersion++ }
+                    // b61: the mail sign-in's return goes to mail only.
+                    mail.isReturn(link) -> work { mail.returned(link) }
                     !desk.link(link, keys) -> work { account.returned(link) }
                 }
             }
@@ -386,15 +382,6 @@ class MainActivity : FragmentActivity() {
         opened(intent)
     }
 
-    private val safe by lazy { Safe(this) }
-    private var safeNote by mutableStateOf<String?>(null)
-
-    /** Test builds: the note is stored as a time and shown the app's way of writing times. */
-    private fun readSafeNote() {
-        val saved = safe.get(TEST_NOTE)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        safeNote = saved?.let { "A note saved ${Format.dateTime(it, LocalDateTime.now())} was read back from the safe." }
-    }
-
     private fun readLock(trouble: String? = null) {
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
         // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
@@ -414,7 +401,6 @@ class MainActivity : FragmentActivity() {
                 if (account.opened()) starting { account.start() }
                 sendWaiting()
             }
-            readSafeNote()
             readLock((result as? LockResult.Trouble)?.sentence)
         }
     }
@@ -441,7 +427,6 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
-        readSafeNote()
         readAlerts()
     }
 
@@ -546,7 +531,6 @@ class MainActivity : FragmentActivity() {
                     FrameState(
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
                         hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux,
-                        safeNote = safeNote,
                         alerts = alerts,
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
@@ -580,6 +564,9 @@ class MainActivity : FragmentActivity() {
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
+                        chat = if (now is Door.In) {
+                            ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) })
+                        } else null,
                     ),
                     sign = ::sign,
                     alertActions = AlertActions(
@@ -615,8 +602,6 @@ class MainActivity : FragmentActivity() {
                     onAddSample = { addSample(); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it; settings.edit { putBoolean("outdoor-automatic", it) } },
                     onForcedOutdoor = { forced = it; settings.edit { putBoolean("outdoor-forced", it) } },
-                    onTryConnection = ::tryConnection,
-                    onSafeNote = { safe.put(TEST_NOTE, LocalDateTime.now().toString()); readSafeNote() },
                     onSettings = { SettingsInUse.now = it },
                     onSignOut = if (now is Door.In) ::signOut else null,
                     onOpenWeb = if (account.config.ready) ({ openWeb() }) else null,
@@ -692,11 +677,12 @@ class MainActivity : FragmentActivity() {
         desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }
     }
 
-    /** Test builds only: one failed and one complete trace, so the screen can be checked before real calls exist (Phase 1). */
+    /** Test builds only: one failed and one complete trace, so the screen can be checked without a server. */
     private fun addSample(): Trace? = TestParts.sampleTraces(tracer)
 }
 
-private const val TEST_NOTE = "test-note"
+/** Test builds' stand-in chat name, until the start answer carries the person's own (cleanup 2.87). */
+private const val TEST_CHAT_NAME = "test"
 private const val ASK_ALERTS = 7
 
 /**

@@ -18,6 +18,8 @@ package com.example.erp.core
  * |    |                                                                | the face files do (Range resume)               |
  * | L4 | the token endpoint (a code for tokens, a renewal)              | [SAVE_MS] in all: a renewal whose answer is    |
  * |    |                                                                | lost may cost the sign-in (review SF1)         |
+ * | L5 | a mail request ([MAIL], b61): the session, a refresh, a mail   | [MAIL_MS] in all (a mail's text with "Show     |
+ * |    | opened                                                         | all" may be up to 2 MiB)                       |
  */
 object CallLimits {
     /**
@@ -29,9 +31,16 @@ object CallLimits {
     /** A save may carry a selfie of about 0.5 MB (base64 inside JSON) on a slow mobile link. */
     const val SAVE_MS = 60_000L
 
+    /** Mail (b61): one JMAP request, up to 2 MiB of answer, as the screens' 40 s. */
+    const val MAIL_MS = 40_000L
+
+    /** The name a mail request is limited by; never a server method name. */
+    const val MAIL = "jmap"
+
     /** [save]: a POST of the app's own calls (not a sign-in form). Null: no total limit. */
     fun totalMs(method: String, save: Boolean): Long? = when {
         method == FacePhone.DOWNLOAD -> null
+        method == MAIL -> MAIL_MS
         save || method == SignIn.TOKEN -> SAVE_MS
         else -> READ_MS
     }

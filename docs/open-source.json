@@ -682,7 +682,7 @@
       ],
       "status": "adopted",
       "note": "the phone finds the face and its points with face_landmarker.task (model float16/1, SHA-256 64184e22...0bc9ff): pinned by commit and SHA-256 in deployment/face-models.json (phone_sources) and served read-only to field attendance phones (tools/fetch_face_addon.py, P135), licence file from the repository at release v1.2.3 (1b9800ed); the native app's in-app camera runs it with tasks-vision 1.2.3, whose usage statistics to Google are blocked: the data transport's backend is removed in the manifest and Google's logging addresses are refused by the network security config, for the uploader in its native engine (MD, 30 November 2026); its engine (libmediapipe_tasks_jni.so, from tasks-core) carries its own OpenCV 5.1.0 (Apache-2.0) and other third-party code, all named in its NOTICE, which mobile-native/THIRD-PARTY-NOTICES.md holds word for word; adopted 30 November 2026",
-      "not_watched": "the model is fetched from Google's versioned model URL and pinned by SHA-256; tasks-vision is pinned by version (1.2.3) and checksum in gradle/verification-metadata.xml; a new version only through a pull request, with the statistics blocks checked again (mobile-native/README.md)"
+      "not_watched": "the model is fetched from Google's versioned model URL and pinned by SHA-256 (the app's copy is kept unchanged in mobile-native/app/src/main/assets/, MD 9 December 2026); tasks-vision is pinned by version (1.2.3) and checksum in gradle/verification-metadata.xml; a new version only through a pull request, with the statistics blocks checked again (mobile-native/README.md)"
     },
     {
       "name": "OpenCV (opencv-python-headless)",

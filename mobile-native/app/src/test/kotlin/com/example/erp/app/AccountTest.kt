@@ -567,9 +567,30 @@ class AccountTest {
         again.transport.call(ping, emptyMap(), callId)
         assertEquals(Door.Out(SignInFailure.ENDED.sentence), again.door)
         assertEquals("the tokens are gone", null, stored(Account.TOKENS))
-        // Sign-out wipes it: the next person starts from the default no.
+        assertTrue("an ending keeps it for the same person", prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        // The next sign-in starts from the default: gone at the exchange, even one that fails.
+        server.codeStatus = 400
+        signIn(again, server)
+        assertFalse("gone at the next sign-in", prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+        // Sign-out wipes it too: the next person starts from the default no.
+        prefs.edit().putBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true).commit()
         again.signOut()
         assertFalse(prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+    }
+
+    /** S35: a kept yes is replaced by the server's next word, no. */
+    @Test
+    fun s35ALaterStartAnswerOfNoReplacesAKeptYes() = Pretend().use { server ->
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertTrue(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        server.settings = """{"signout_on_unauthorized_client": "no"}"""
+        account.start()
+        until("the new start answer is used") { !SettingsInUse.now.signoutOnUnauthorizedClient }
+        assertTrue(prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+        assertFalse(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true))
     }
 
     @Test
@@ -1540,7 +1561,9 @@ class AccountTest {
     @Test
     fun s19bNoAccessErasesTheUnsentWorkAndSaysHowMuch() = Pretend().use { server ->
         OutboxStoreTest.newStore()
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
         val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
         val box = OutboxStore.of(app)
         assertTrue(box.keep(waitingCheckIn()))
         server.bootstrapStatus = 403
@@ -1548,6 +1571,8 @@ class AccountTest {
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
+        // S35 (Opus N2): `no_access` keeps the tokens, so B70's kept word stays for a restart.
+        assertTrue(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
     }
 
     /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
@@ -1595,6 +1620,7 @@ class AccountTest {
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
             assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
             assertNull("the tokens go", stored(Account.TOKENS))
+            assertFalse("B70's kept word goes (S35)", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
         } finally {
             held.deleteRecursively()
         }

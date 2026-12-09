@@ -217,7 +217,8 @@ class Account(
     /**
      * B70 for a renewal (MD, 9 Dec, A): the server's last word, kept in plain prefs (yes or no, not secret), so a renewal
      * after a restart, before any start answer, follows it. Gone with every wipe (sign-out, another person, through
-     * [wipe]), with `account_disabled` and `no_access`, and at the next sign-in (a key erase signs the person in again).
+     * [wipe]), with `account_disabled`, and at the next sign-in (a key erase signs the person in again; the exchange
+     * itself always takes the default). `no_access` keeps it, as it keeps the tokens.
      */
     private fun unauthorizedClientEnds(): Boolean = SettingsInUse.now.signoutOnUnauthorizedClient || prefs.getBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, false)
 
@@ -307,7 +308,7 @@ class Account(
         show(Door.Busy)
         // B70 (MD, 9 Dec, A): a new sign-in starts from the default; the kept switch is the last sign-in's.
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
-        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall(), unauthorizedClientEnds = SettingsInUse.now.signoutOnUnauthorizedClient)
+        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall(), unauthorizedClientEnds = false)
         if (answer !is TokenAnswer.Got) {
             show(Door.Out(SignIn.failure(answer)?.sentence)) // S6, S28
             return
@@ -644,7 +645,7 @@ class Account(
                     // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
                     // never erases the next person's outbox.
                     val erased = eraseOutbox()
-                    prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
+                    // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
                     granted = emptyList()
                     grantedBy++

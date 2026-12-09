@@ -14,11 +14,10 @@ against stand-ins.
   site asks, a selfie; a rejected day is final, P155) and "My team" (mark the workers by hand, present with a photo or
   absent with a reason, and send the sheet for approval with one fingerprint). A real build shows them only while
   someone is signed in and reads `custom_hr` on the server: reading calls as GET (`bootstrap`, `my_attendance`,
-  `team`, `my_records`, `entry`), saves as POST with their request IDs, refusals by their `code`. The place is one
+  `team`, `my_records`, `entry`, and `entry_photo` as a picture in memory only), saves as POST with their request IDs, refusals by their `code`. The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
-  the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, only when the
-  frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** an entry's
-  photo on the team's entry page (`entry_photo` is an image download the connection does not read), face
+  the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, taken by itself with no button once the
+  frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** face
   attendance, working without a connection. Re-registration is asked from My team by the worker's own supervisor
   only (the team row's `supervisor`): an engineer cannot ask it there until the server gives a per-row flag.
 
@@ -152,7 +151,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   once per request ID). The record has no check code (kept as "-"; a code with the face states, or none with the
   identity states, is unreadable). "Take the face check" asks `rekey_cue` (only `turn_left` / `turn_right`, the
   person's own side, mapped in one function `Signup.rekeyCue`) and opens `FaceCamera`'s pair mode (default off; the
-  check-in's camera is unchanged) in a secure dialog: the straight photo by tap while one face looks straight on,
+  check-in's camera is unchanged) in a secure dialog: the straight photo by itself while one face looks straight on,
   the turned one by itself once per `CueJudge` pass and only if the photo itself is turned past the goal to the side
   asked; both go at once to `rekey_face`, unmirrored. Cue and photos are in memory only, dropped at the answer, at
   the cue's end (at most 120 s, checked again on every resume), when the phone erases its lock key and with every
@@ -939,7 +938,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (965), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1293, one of them skipped) and a
+runs the rules module's unit tests (971), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1295, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

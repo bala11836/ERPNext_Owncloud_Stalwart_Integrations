@@ -284,6 +284,54 @@ open class HttpTransport(
         }
     }
 
+    /**
+     * One picture the server answers as an image (cleanup 2.40: `entry_photo`), read into memory only: never a file,
+     * never the gallery, never logged. The same rules as every call: the one server, encrypted, no redirect, the token
+     * in the header only, the waiting check-in's header with a sign-in. Null when there is no picture: no connection, a
+     * certificate not trusted, a refusal, an answer that is not an image, or one larger than [PICTURE_BYTES].
+     */
+    open fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String): ByteArray? {
+        require(METHOD.matches(method)) { "not a server method name" }
+        require(TRACKING.matches(trackingId)) { "not a tracking number" }
+        val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
+        val connection = try {
+            root.resolve("/api/method/$method?$query").toURL().openConnection() as HttpURLConnection
+        } catch (e: IOException) {
+            return null
+        }
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_MS
+            connection.readTimeout = READ_MS
+            connection.useCaches = false
+            connection.setRequestProperty("Accept", "image/*")
+            connection.setRequestProperty("X-Request-ID", trackingId)
+            connection.setRequestProperty("X-App-Version", appVersion)
+            bearer?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            if (bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }
+            // Whole bytes, and only an image: a page or a JSON answer is not a picture.
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            if (connection.responseCode != 200 || connection.contentType?.startsWith("image/") != true) return null
+            return connection.inputStream.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(FILE_CHUNK)
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    if (out.size() + n > PICTURE_BYTES) return null
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
+            }
+        } catch (e: IOException) {
+            return null
+        } catch (e: RuntimeException) {
+            return null // some phones' network code throws unchecked errors (as in [send])
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private companion object {
         const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"
         const val ERROR_CODE = "X-Error-Code"
@@ -298,6 +346,8 @@ open class HttpTransport(
         const val MAX_BYTES = 1_048_576
         /** ponytail: 200 workers of 10 templates is about 7 MB sealed; raise it if the server's pages grow. */
         const val FACE_PAGE_BYTES = 32 * 1_048_576
+        /** ponytail: an entry's photo is at most 1,920 px (`photo_max_side_px`), well below this; raise it if photos grow. */
+        const val PICTURE_BYTES = 8 * 1_048_576
         const val FILE_CHUNK = 1 shl 16
         val METHOD = Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*")
         val TRACKING = Regex("[A-Za-z0-9_-]{16,80}")

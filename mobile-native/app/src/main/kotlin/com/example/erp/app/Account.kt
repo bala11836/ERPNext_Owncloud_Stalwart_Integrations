@@ -363,6 +363,18 @@ class Account(
     }
 
     /**
+     * One picture of the signed-in person's server (cleanup 2.40: `entry_photo`), in memory only; null when there is
+     * none. A refusal is no picture: nothing is renewed or ended here (the screens' own calls do that), and a picture
+     * of a sign-in that changed meanwhile is never handed on.
+     */
+    fun picture(method: String, args: Map<String, String?>): ByteArray? {
+        val http = http ?: return null
+        val mine = generation
+        val first = usable(mine) ?: return null
+        return http.picture(first.access, method, args, id())?.takeIf { generation == mine }
+    }
+
+    /**
      * DA-1: a 401 says the account is switched off. A write's 401 often comes without its body (the phone's HTTP code
      * drops it on a streamed POST), so a write's 401 not saying `account_disabled` is followed by one GET with the same token, the
      * start call (`require_user`), and its code decides (Opus M1). Once per refusal, never a loop; nothing else is read.

@@ -85,6 +85,23 @@ class MobileNativeTests(unittest.TestCase):
         for page in ('MainActivity.kt', 'RingActivity.kt'):  # the app, and its full page over a locked phone
             self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / page).read_text(encoding='utf-8'), page)
 
+    def test_b68_no_photo_button_the_entry_photo_in_memory_and_held_faces_sealed(self):
+        # Cleanup 2.47 (MD): no "Take the photo" button anywhere in the camera; the photo is taken by itself.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        self.assertNotIn('MainButton("Take the photo"', camera)
+        self.assertIn('LaunchedEffect(autoShot) { if (autoShot > 0) take() }', camera)
+        # Cleanup 2.40: the entry's photo is read into memory only and decoded there; never written to a file.
+        attendance = (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8')
+        self.assertIn('photo = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } }', attendance)
+        transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        picture = transport.split('open fun picture(')[1].split('\n    }\n')[0]
+        self.assertIn('connection.instanceFollowRedirects = false', picture)
+        self.assertNotRegex(picture, r'FileOutputStream|MediaStore|openFileOutput|\bLog\.')
+        # Cleanup 2.65 c, h: the held faces are plain numbers, sealed with the same Seal and the same file name.
+        faces = (KOTLIN.parent / 'face/PhoneFaces.kt').read_text(encoding='utf-8')
+        self.assertIn('private fun keepFaces(context: Context, set: FaceSet) = write(context, FACES, HeldFaces.encode(set))', faces)
+        self.assertIn('val sealed = try { Seal.seal(dataKey, name, plain) } finally { dataKey.fill(0) }', faces)
+
     def test_the_face_files_are_checked_and_never_in_a_backup(self):
         # P135: the downloaded face files and faces live in the no-backup folder; MiniFASNet's sums are the manifest's.
         files = (KOTLIN.parent / 'face/FaceFiles.kt').read_text(encoding='utf-8')

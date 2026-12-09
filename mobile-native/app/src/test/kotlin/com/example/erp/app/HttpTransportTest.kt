@@ -95,6 +95,29 @@ class HttpTransportTest {
         }
     }
 
+    /** Cleanup 2.40: `entry_photo` answers the picture itself: its bytes in memory; anything else is no picture. */
+    @Test
+    fun anEntrysPictureIsReadAsBytesAndOnlyAnImageIsAPicture() {
+        Pretend(200, "JPEG-BYTES", "Content-Type: image/jpeg\r\n").use { server ->
+            val got = HttpTransport(server.base).picture("token-abc", "custom_hr.api.entry_photo", mapOf("name" to "FAE-1"), id)
+            assertEquals("JPEG-BYTES", got?.let { String(it) })
+            val sent = server.request
+            assertTrue(sent, sent.startsWith("GET /api/method/custom_hr.api.entry_photo?name=FAE-1 HTTP/1.1"))
+            assertTrue(sent, sent.contains("Authorization: Bearer token-abc"))
+            assertFalse("the token is never part of an address", sent.lineSequence().first().contains("token"))
+        }
+        // A JSON answer, a refusal and a redirect are no picture.
+        Pretend(200, """{"message": {}}""", "Content-Type: application/json\r\n").use { server ->
+            assertNull(HttpTransport(server.base).picture("t", "custom_hr.api.entry_photo", mapOf("name" to "FAE-1"), id))
+        }
+        Pretend(404, """{"code": "not_found"}""", "Content-Type: application/json\r\n").use { server ->
+            assertNull(HttpTransport(server.base).picture("t", "custom_hr.api.entry_photo", mapOf("name" to "FAE-1"), id))
+        }
+        Pretend(302, "", "Location: /elsewhere/x.jpg\r\nContent-Type: image/jpeg\r\n").use { server ->
+            assertNull(HttpTransport(server.base).picture("t", "custom_hr.api.entry_photo", mapOf("name" to "FAE-1"), id))
+        }
+    }
+
     @Test
     fun aCallCarriesItsTrackingNumberAndTokenAndReadsTheRecordBack() {
         Pretend(200, """{"message": {"name": "FAE-1", "state": "Submitted", "remarks": null, "count": 3}}""").use { server ->

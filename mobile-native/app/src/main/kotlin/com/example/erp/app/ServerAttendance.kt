@@ -16,6 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import android.graphics.BitmapFactory
 import androidx.compose.ui.platform.LocalContext
 import com.example.erp.face.FaceKit
 import com.example.erp.face.FaceRegister
@@ -68,6 +71,8 @@ class ServerAttendance(
      * saved for on the phone (core `Outbox`); null: none. Nothing else is shown from it.
      */
     private val kept: () -> Map<String, Any?>? = { null },
+    /** Cleanup 2.40: one picture the server answers as an image (`Account.picture`), in memory only; null: none. */
+    private val picture: (method: String, args: Map<String, String?>) -> ByteArray? = { _, _ -> null },
     // Last, as before, so a trailing lambda is still the clock.
     private val now: () -> LocalDateTime = LocalDateTime::now,
 ) {
@@ -168,6 +173,21 @@ class ServerAttendance(
     fun entry(name: String): EntryPage? = read(ENTRY, mapOf("name" to name))?.let(Attendance::entryPage)
 
     /**
+     * Cleanup 2.40: `entry_photo`, the entry's photo, decoded in memory only (never a file, never the gallery); null
+     * when it cannot be loaded or is not a picture. At most [PHOTO_SIDE] px on its longer side, so a large one never
+     * fills the memory.
+     */
+    fun photo(name: String): ImageBitmap? {
+        val bytes = picture(ENTRY_PHOTO, mapOf("name" to name)) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PHOTO_SIDE) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+    }
+
+    /**
      * `request_status` (GET, P157): what happened to one of the person's own request IDs (a pick's under
      * `Requests.pickKey`), for the outbox before it resends anything; null when it could not be read. No screen yet.
      */
@@ -195,6 +215,10 @@ class ServerAttendance(
         const val TEAM = API + "team"
         const val MY_RECORDS = API + "my_records"
         const val ENTRY = API + "entry"
+        const val ENTRY_PHOTO = API + "entry_photo"
+
+        /** The longest side an entry's photo is decoded at: the largest `photo_max_side_px` (S2: 640 to 1920). */
+        private const val PHOTO_SIDE = 1920
 
         /**
          * The fields that are lists in these answers; every other field stays text, so a remark that happens to
@@ -338,9 +362,8 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     val scope = rememberCoroutineScope()
     val pages = EntryPages(
         entry = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.entry(name) }) } },
-        // ponytail: the photo is a GET download of an image, which the connection does not read yet; the page says
-        // it cannot be shown. Read `entry_photo`'s bytes when supervisors need it on the phone (README, "Not yet").
-        photo = { _, done -> done(null) },
+        // Cleanup 2.40: read and decoded off the main thread, kept in memory only while the page shows it.
+        photo = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } },
     )
     var serverFaces by remember { mutableStateOf<Map<String, WorkerFace>?>(null) }
     var serverPeople by remember { mutableStateOf<List<FacePerson>>(emptyList()) }

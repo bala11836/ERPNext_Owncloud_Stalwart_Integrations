@@ -422,6 +422,8 @@ object Session {
         askOnArrival = true
         // Nothing the outbox opened stays in memory after the lock (core `Outbox`; Opus review of b35).
         OutboxStore.dropMemory()
+        // C6: chat's client, with the store it holds open, and a chat sign-in under way close with the lock (the store and the session stay).
+        ChatStore.locked()
     }
 
     /**

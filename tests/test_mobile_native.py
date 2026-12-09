@@ -55,7 +55,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('<data android:host="${appLinkHost}" />', chat)
         self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> ChatAttempt.returned('), activity.index('work { account.returned(link) }'))
+        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> chatLink.returned('), activity.index('work { account.returned(link) }'))
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
         self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
@@ -1668,6 +1668,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        # Chat's client closes with the lock too (C6), and a real build has no chat name until the server sends one (C5).
+        self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('ChatStore.locked()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)
         # The status is asked before a resend of anything that may have left the phone.
@@ -1846,8 +1850,23 @@ class MobileNativeTests(unittest.TestCase):
         # and fenced; arm64 only; the library's own TLS with the four roots and nothing else; no Sentry, no DSN.
         users = sorted(p.relative_to(NATIVE).as_posix() for p in NATIVE.rglob('*.kt')
                        if 'build' not in p.parts and re.search(r'^import (org\.matrix\.rustcomponents|uniffi\.)', p.read_text(encoding='utf-8'), re.M))
-        self.assertEqual(users, ['app/src/main/kotlin/com/example/erp/app/MatrixChat.kt'])
+        # b60 (S5): MatrixChatTest uses the bindings' own classes as stand-ins (`NoHandle`: no native code runs).
+        self.assertEqual(users, ['app/src/main/kotlin/com/example/erp/app/MatrixChat.kt', 'app/src/test/kotlin/com/example/erp/app/MatrixChatTest.kt'])
+        stand_ins = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/MatrixChatTest.kt').read_text(encoding='utf-8')
+        self.assertNotIn('ClientBuilder', stand_ins)
         chat = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
+        # P1b must-fixes: one job makes and takes down everything (S1); builders closed (S3); a failed read skipped (M1).
+        self.assertRegex(chat, r'withContext\(NonCancellable\) \{\s+open\.after\?\.join\(\)\s+takeDown\(\)')
+        self.assertIn('open.after?.join()', chat)
+        self.assertIn('if (o is ClientBuilder) o.close() else if (o is SqliteStoreBuilder) o.close()', chat)
+        self.assertIn('?: last[space.roomId]', chat)
+        # Phase 2 sending: through the library's queue; Try again retries the same transaction, never a second message.
+        self.assertIn('w.timeline.retrySend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event)', chat)
+        self.assertIn('MessageType.Text(TextMessageContent(text, null))', chat)
+        link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
+        # S2: the folder deleted only after the client closed it; S4: the store's key before the chat sign-in.
+        self.assertIn('open.invokeOnCompletion {', link)
+        self.assertIn('if (!Session.isOpen || safe.get(ChatStore.STORE_KEY) == null) return false', link)
         self.assertIn('Reference.reachabilityFence(o)', chat)
         self.assertIn('b.addRootCertificates(roots)', chat)
         self.assertIn('b.disableBuiltInRootCertificates()', chat)

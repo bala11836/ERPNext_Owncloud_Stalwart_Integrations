@@ -86,6 +86,26 @@ class MainActivity : FragmentActivity() {
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
     /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
+    /**
+     * Chat (P1b): the library's client and its sign-in round, on the chat server built in. [chatVersion] moves when a
+     * chat sign-in's return was used, so the Chat place starts chat again.
+     */
+    private val chatLink by lazy {
+        ChatLink(
+            this, ChatAttempt.CONFIG, connect = { MatrixChat(it) },
+            // ponytail: nothing told at sign-out yet (no pusher before phase 4; the chat session ends with the wipe on this phone); cleanup 2.87.
+            tell = { _, _ -> },
+            round = { dir, key, roots -> MatrixSignIn(dir, key, BuildConfig.CHAT_SERVER, roots, ChatAttempt.CONFIG, "https://" + BuildConfig.APP_LINK_HOST) },
+        )
+    }
+    private var chatVersion by mutableIntStateOf(0)
+
+    /**
+     * The person's chat name (C5), one parameter: the server's once its start answer carries it (row 22; sir is asked).
+     * Until then a real build has none, so chat stays shut, and a test build a stand-in.
+     */
+    private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null
+
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
@@ -331,7 +351,7 @@ class MainActivity : FragmentActivity() {
             // A chat sign-in's return goes to chat only, never to the ERP sign-in (sir, C2).
             intent.dataString?.let { link ->
                 when {
-                    ChatAttempt.isChatReturn(link) -> ChatAttempt.returned(link, SystemClock.elapsedRealtime())
+                    ChatAttempt.isChatReturn(link) -> chatLink.returned(link, SystemClock.elapsedRealtime()) { chatVersion++ }
                     // b61: the mail sign-in's return goes to mail only.
                     mail.isReturn(link) -> work { mail.returned(link) }
                     !desk.link(link, keys) -> work { account.returned(link) }
@@ -543,6 +563,9 @@ class MainActivity : FragmentActivity() {
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
+                        chat = if (now is Door.In) {
+                            ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) })
+                        } else null,
                     ),
                     sign = ::sign,
                     alertActions = AlertActions(
@@ -657,6 +680,8 @@ class MainActivity : FragmentActivity() {
     private fun addSample(): Trace? = TestParts.sampleTraces(tracer)
 }
 
+/** Test builds' stand-in chat name, until the start answer carries the person's own (cleanup 2.87). */
+private const val TEST_CHAT_NAME = "test"
 private const val ASK_ALERTS = 7
 
 /**

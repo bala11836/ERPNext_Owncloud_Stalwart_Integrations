@@ -92,7 +92,10 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
      */
     INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX),
 
-    /** The chat screens against a stand-in, until the chat server and sign-in exist. Test builds only. */
+    /**
+     * Chat: the library's own while someone is signed in ([FrameState.chat]); a test build without a server shows the
+     * stand-in. Test builds only until the start answer carries the person's chat name (row 22, C5; sir is asked).
+     */
     CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat", screen = Screen.CHAT),
 
     /** Always there, whatever modules are on (A12). */
@@ -330,6 +333,8 @@ class FrameState(
     val person: String? = null,
     /** This build's sign-in host and key scope (P82; [AppKey.scope]): where "Sign in on a computer" may run. Null: none. */
     val signInScope: com.example.erp.core.KeyScope? = AppKey.scope(),
+    /** Chat against the library (P1b), while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val chat: ChatHere? = null,
 )
 
 /**
@@ -648,7 +653,11 @@ fun AppFrame(
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
-                Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                Place.CHAT -> {
+                    val server = state.chat
+                    if (server != null) ServerChatScreen(server, sign, settings, asked = jump?.id, onOpened = { jump = null })
+                    else MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                }
                 Place.MORE -> more()
             }
           }

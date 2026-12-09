@@ -83,11 +83,10 @@ class ScreensTest {
             var traces by androidx.compose.runtime.remember { mutableStateOf(tracer.all()) }
             var automatic by androidx.compose.runtime.remember { mutableStateOf(true) }
             var forced by androidx.compose.runtime.remember { mutableStateOf(false) }
-            var note by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
                 AppFrame(
-                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
+                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
                     alertActions = AlertActions(
                         fix = { alertCalls += "fix ${it.name}" },
                         openKind = { alertCalls += "kind ${it.id}" },
@@ -106,8 +105,6 @@ class ScreensTest {
                     onAddSample = { TestParts.sampleTraces(tracer); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it },
                     onForcedOutdoor = { forced = it },
-                    onTryConnection = { tracer.start("req_0123456789abcdef", "Connection test"); tracer.mark("req_0123456789abcdef", com.example.erp.core.Point.NETWORK, false, "no answer"); traces = tracer.all() },
-                    onSafeNote = { note = "A note saved Today, 10:42 was read back from the safe." },
                     onSignOut = if (signedIn != null) ({ signOuts++ }) else null,
                 )
             }
@@ -694,25 +691,6 @@ class ScreensTest {
         assertEquals(0, compose.onAllNodesWithText("Safe", substring = true).fetchSemanticsNodes().size)
         tool(Tool.DISPLAY)
         assertEquals(0, compose.onAllNodesWithText("lux", substring = true).fetchSemanticsNodes().size)
-    }
-
-    @Test
-    fun theSafeTestCardSaysWhatIsInTheSafeAndOnlyInTestBuilds() {
-        show(Palettes.LIGHT)
-        tool(Tool.PHONE)
-        shown("Empty.")
-        tap("Save a test note in the safe")
-        shown("was read back from the safe")
-        checkLayout("safe test card")
-    }
-
-    @Test
-    fun tryingTheConnectionAddsARowThatSaysWhereItStopped() {
-        show(Palettes.LIGHT, withTraces = false)
-        tool(Tool.TRACE)
-        tap("Try the connection (test builds)")
-        compose.onNode(hasText("Connection test") and hasText("Failed") and hasText("Stopped at 3. Network") and hasClickAction()).assertIsDisplayed()
-        checkLayout("after a connection test")
     }
 
     @Test

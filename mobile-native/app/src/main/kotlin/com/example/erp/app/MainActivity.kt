@@ -40,25 +40,19 @@ import androidx.fragment.app.FragmentActivity
 import com.example.erp.core.Access
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
-import com.example.erp.core.Format
 import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockRules
 import com.example.erp.core.Maker
 import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
-import com.example.erp.core.Point
-import com.example.erp.core.Reply
-import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.Slot
 import com.example.erp.core.Trace
 import com.example.erp.core.Tracer
-import com.example.erp.core.Transport
 import com.example.erp.core.Welcome
 import com.example.erp.core.signedOut
 import java.time.LocalDateTime
-import java.util.UUID
 import kotlin.concurrent.thread
 
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
@@ -163,22 +157,6 @@ class MainActivity : FragmentActivity() {
     private var asking = false
     private var traces by mutableStateOf(emptyList<Trace>())
 
-    /**
-     * Every call of the app goes through this one saving layer and this one connection, with the sign-in token
-     * ([Account.transport]). Only the stand-in build, where nobody can sign in, calls without one.
-     */
-    private val saver by lazy {
-        val server = BuildConfig.SERVER
-        Saver(
-            tracer,
-            when {
-                account.config.ready -> account.transport
-                server.isEmpty() -> Transport { _, _, _ -> Reply.NoConnection("no server address is set in this build") }
-                else -> HttpTransport(server, BuildConfig.VERSION_NAME)
-            },
-        )
-    }
-
     /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
@@ -258,14 +236,6 @@ class MainActivity : FragmentActivity() {
         false
     }
 
-    /** Test builds: one real call to the server's "are you there" function, so the path can be seen in Data trace. */
-    private fun tryConnection() {
-        // ponytail: one thread per tap is enough for a test button; real features get a shared worker with sign-in.
-        thread {
-            saver.save(UUID.randomUUID().toString(), "Connection test", "frappe.ping", emptyMap())
-            runOnUiThread { traces = tracer.all() }
-        }
-    }
     private var alerts by mutableStateOf(AlertsView())
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
@@ -380,15 +350,6 @@ class MainActivity : FragmentActivity() {
         opened(intent)
     }
 
-    private val safe by lazy { Safe(this) }
-    private var safeNote by mutableStateOf<String?>(null)
-
-    /** Test builds: the note is stored as a time and shown the app's way of writing times. */
-    private fun readSafeNote() {
-        val saved = safe.get(TEST_NOTE)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        safeNote = saved?.let { "A note saved ${Format.dateTime(it, LocalDateTime.now())} was read back from the safe." }
-    }
-
     private fun readLock(trouble: String? = null) {
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
         // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
@@ -408,7 +369,6 @@ class MainActivity : FragmentActivity() {
                 if (account.opened()) starting { account.start() }
                 sendWaiting()
             }
-            readSafeNote()
             readLock((result as? LockResult.Trouble)?.sentence)
         }
     }
@@ -435,7 +395,6 @@ class MainActivity : FragmentActivity() {
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
-        readSafeNote()
         readAlerts()
     }
 
@@ -536,7 +495,6 @@ class MainActivity : FragmentActivity() {
                     FrameState(
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
                         hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux,
-                        safeNote = safeNote,
                         alerts = alerts,
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
@@ -604,8 +562,6 @@ class MainActivity : FragmentActivity() {
                     onAddSample = { addSample(); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it; settings.edit { putBoolean("outdoor-automatic", it) } },
                     onForcedOutdoor = { forced = it; settings.edit { putBoolean("outdoor-forced", it) } },
-                    onTryConnection = ::tryConnection,
-                    onSafeNote = { safe.put(TEST_NOTE, LocalDateTime.now().toString()); readSafeNote() },
                     onSettings = { SettingsInUse.now = it },
                     onSignOut = if (now is Door.In) ::signOut else null,
                     onOpenWeb = if (account.config.ready) ({ openWeb() }) else null,
@@ -680,11 +636,10 @@ class MainActivity : FragmentActivity() {
         desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }
     }
 
-    /** Test builds only: one failed and one complete trace, so the screen can be checked before real calls exist (Phase 1). */
+    /** Test builds only: one failed and one complete trace, so the screen can be checked without a server. */
     private fun addSample(): Trace? = TestParts.sampleTraces(tracer)
 }
 
-private const val TEST_NOTE = "test-note"
 private const val ASK_ALERTS = 7
 
 /**

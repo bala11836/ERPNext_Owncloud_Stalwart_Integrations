@@ -415,7 +415,7 @@ class ChatLinkTest {
 
     /** The library's half of a sign-in, as the stand-in: [address] made, [session] given back (or [fails]), its closings counted. */
     private inner class Round(val address: String, val fails: Boolean = false) : ChatSignInRound {
-        var closed = 0
+        @Volatile var closed = 0
 
         override suspend fun address() = address
 
@@ -503,13 +503,20 @@ class ChatLinkTest {
         val chat = link()
         assertTrue(signIn(chat))
         assertEquals(ChatGate.RUN, start(chat))
-        var closed = 0
-        ChatStore.signingIn(AutoCloseable { closed++ })
-        ChatAttempt.begin(roundAddress, 1_000, config)
+        val closedOn = java.util.concurrent.LinkedBlockingQueue<Thread>()
+        val round = Round(roundAddress)
+        ChatStore.signingIn(AutoCloseable { closedOn += Thread.currentThread() })
+        ChatAttempt.begin(roundAddress, 1_000, config, round)
         Session.lock()
         assertTrue("the client closed", made.single().closed)
         assertNull(ChatStore.client())
-        assertEquals("the sign-in's client closed", 1, closed)
+        // The sign-in's client is closed off the thread that locked (no native close on the lock path).
+        val on = closedOn.poll(5, java.util.concurrent.TimeUnit.SECONDS)
+        assertNotNull("the sign-in's client closed", on)
+        assertTrue("not on the locking thread", on !== Thread.currentThread())
+        val until = System.currentTimeMillis() + 5_000
+        while (round.closed == 0 && System.currentTimeMillis() < until) Thread.sleep(10)
+        assertEquals("the attempt's round closed once", 1, round.closed)
         assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(roundReturn, 2_000, config))
     }
 

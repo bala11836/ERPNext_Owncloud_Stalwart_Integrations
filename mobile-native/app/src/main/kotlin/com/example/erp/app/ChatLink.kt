@@ -131,10 +131,14 @@ object ChatStore {
     @Synchronized
     fun locked() {
         close()
-        signingIn?.close()
+        // The sign-in's client is taken out under this lock and closed off the main thread: no native close on the lock path.
+        val rounds = listOfNotNull(signingIn, ChatAttempt.drop()).distinct()
         signingIn = null
-        ChatAttempt.forget()
+        if (rounds.isNotEmpty()) closing.launch { for (r in rounds) r.close() }
     }
+
+    /** Where [locked] closes a sign-in's client. */
+    private val closing = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** The app locked (C6) or chat paused: the client closed; the store and what waits in it stay. */
     @Synchronized
@@ -226,9 +230,14 @@ object ChatAttempt {
 
     @Synchronized
     internal fun forget() {
+        drop()?.close()
+    }
+
+    /** The attempt ended; its round handed back unclosed, for the caller to close where it may. */
+    @Synchronized
+    internal fun drop(): ChatSignInRound? {
         state = null
-        round?.close()
-        round = null
+        return round.also { round = null }
     }
 }
 

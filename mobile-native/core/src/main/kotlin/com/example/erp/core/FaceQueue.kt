@@ -35,6 +35,8 @@ import java.time.LocalDateTime
  * | Q8  | the admin's `face_approve_on_phone` (B69)           | no (default): no approve button, [APPROVE_LATER], Reject;   |
  * |     |                                                     | yes: the button where Q3 allows it, under "The photo is not |
  * |     |                                                     | shown in the app. Check it on a computer before you approve"|
+ * |     |                                                     | yes, a face match but `can_approve` false: "Another approver|
+ * |     |                                                     | decides this one." and Reject                               |
  * | Q7  | the photo                                           | never fetched, never on the phone: "Open the photo on the   |
  * |     |                                                     | web" where the row has one                                  |
  */
@@ -87,6 +89,12 @@ object FaceQueue {
     fun approveShown(capture: QueuedCapture, me: String?, onPhone: Boolean): Boolean = onPhone && resolveArgs(capture, me, "") != null
 
     const val CHECK_PHOTO_FIRST = "The photo is not shown in the app. Check it on a computer before you approve."
+
+    /** Q8: the switch on and a face match, but the server says this person may not approve it (`can_approve` false). */
+    const val ANOTHER_DECIDES = "Another approver decides this one."
+
+    /** Q8: [ANOTHER_DECIDES] is said for this photo. */
+    fun anotherDecides(capture: QueuedCapture, onPhone: Boolean): Boolean = onPhone && capture.suggested != null && !capture.canApprove
     const val APPROVE_LATER = "Approving here comes later, when the app can show the photo. Look at the photo on a computer. If it is not this worker, reject it here."
 
     const val OPEN_ON_WEB = "Open the photo on the web"

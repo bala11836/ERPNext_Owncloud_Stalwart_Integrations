@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.erp.core.Access
+import com.example.erp.core.AppSettings
 import com.example.erp.core.FaceQueue
 import com.example.erp.core.FaceRegistration
 import com.example.erp.core.Palette
@@ -241,6 +242,17 @@ class FaceChecksScreenTest {
     }
 
     @Test
+    fun withTheSwitchOn_aMatchThisPersonMayNotApprove_saysAnotherApproverDecides() {
+        queue = queue.replaceFirst("\"can_approve\": true}", "\"can_approve\": false}")
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.ANOTHER_DECIDES)
+        absent("Yes, it is")
+        absent(FaceQueue.APPROVE_LATER)
+        shown("Reject")
+    }
+
+    @Test
     fun aPhotoWithoutAFaceMatch_canOnlyBeRejected() {
         show()
         tap("Taken by Eve Engineer")
@@ -415,5 +427,37 @@ class FaceChecksScreenTest {
         tap(Tool.FACE_CHECKS.title)
         shown("Registrations to confirm")
         compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    /** B69 through the frame: AppFrame hands the server's `face_approve_on_phone` to Faces to check. */
+    private fun throughTheFrame(settings: AppSettings) {
+        val pm = Access.facts(mapOf("user" to "a@example.com", "employee" to "E1", "sites" to listOf(mapOf("name" to "S1", "approver" to true))))
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                val state = FrameState(
+                    Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                    settings = settings, faceChecks = if (Access.faceChecks(pm)) server else null,
+                )
+                AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.onNode(hasText("More") and isSelectable()).performClick()
+        compose.waitForIdle()
+        tap(Tool.FACE_CHECKS.title)
+        tap("Taken by Sam Supervisor")
+    }
+
+    @Test
+    fun theFramePassesTheAdminsApproveSwitch_off() {
+        throughTheFrame(AppSettings.DEFAULTS)
+        shown(FaceQueue.APPROVE_LATER)
+        absent("Yes, it is")
+    }
+
+    @Test
+    fun theFramePassesTheAdminsApproveSwitch_on() {
+        throughTheFrame(AppSettings.DEFAULTS.with(AppSettings.FACE_APPROVE_ON_PHONE, true)!!)
+        shown(FaceQueue.CHECK_PHOTO_FIRST)
+        shown("Yes, it is Worker Two")
     }
 }

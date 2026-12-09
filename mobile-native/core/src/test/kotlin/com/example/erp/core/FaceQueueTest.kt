@@ -125,5 +125,10 @@ class FaceQueueTest {
         assertFalse("on, but the person took it", FaceQueue.approveShown(one(), "sup@example.com", onPhone = true))
         assertFalse(AppSettings.DEFAULTS.faceApproveOnPhone)
         assertEquals("The photo is not shown in the app. Check it on a computer before you approve.", FaceQueue.CHECK_PHOTO_FIRST)
+        assertTrue("on, a match, can_approve false: another approver", FaceQueue.anotherDecides(one("can_approve" to false), onPhone = true))
+        assertFalse("off: the approve line instead", FaceQueue.anotherDecides(one("can_approve" to false), onPhone = false))
+        assertFalse("no match: nothing to approve", FaceQueue.anotherDecides(one("can_approve" to false, "suggested_employee" to null), onPhone = true))
+        assertFalse("may approve", FaceQueue.anotherDecides(one(), onPhone = true))
+        assertEquals("Another approver decides this one.", FaceQueue.ANOTHER_DECIDES)
     }
 }

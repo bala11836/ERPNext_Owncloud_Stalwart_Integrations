@@ -379,6 +379,8 @@ private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolea
         // NP-9: the photo is never shown here, so the note stays while approving is on.
         Notice(StatusKind.WARN, FaceQueue.CHECK_PHOTO_FIRST)
         MainButton(FaceQueue.approveWords(c), onApprove)
+    } else if (FaceQueue.anotherDecides(c, approveOnPhone)) {
+        Notice(StatusKind.INFO, FaceQueue.ANOTHER_DECIDES)
     } else if (!approveOnPhone && c.suggested != null) {
         Notice(StatusKind.INFO, FaceQueue.APPROVE_LATER)
     }

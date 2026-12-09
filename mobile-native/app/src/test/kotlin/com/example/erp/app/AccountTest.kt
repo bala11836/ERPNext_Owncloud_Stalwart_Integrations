@@ -90,6 +90,8 @@ class AccountTest {
         @Volatile var boot: String? = null
         @Volatile var codeStatus = 200
         @Volatile var renewStatus = 200
+        /** The OAuth `error` of a refused renewal (S13, S35). */
+        @Volatile var renewError = "invalid_grant"
         @Volatile var challenge: String? = null
 
         /** Holds a renewal's answer until opened, to play a renewal that is still on its way. */
@@ -148,7 +150,7 @@ class AccountTest {
                     }
                     "refresh_token" -> when {
                         renewGate?.await(5, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
-                        renewStatus != 200 -> renewStatus to refused
+                        renewStatus != 200 -> renewStatus to """{"error": "$renewError"}"""
                         form["refresh_token"] == "refresh-$issued" -> 200 to issue().also { onRenew() }
                         else -> 400 to refused
                     }
@@ -258,9 +260,10 @@ class AccountTest {
     /** True for a call (method, token) refused as not safe, as a certificate the app does not trust would be. */
     @Volatile private var callUnsafe: (String, String?) -> Boolean = { _, _ -> false }
 
-    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null) =
-        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }) { base, v ->
-            object : HttpTransport(base, v) {
+    /** [limitMs]: every call's total time limit (b59) instead of the real ones; [renewWaitMs]: a call's wait for a renewal on its way. */
+    private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
+        Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, transport = { base, v ->
+            object : HttpTransport(base, v, limit = { method, save -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { limitMs ?: it } }) {
                 override fun form(method: String, fields: String, trackingId: String, bearer: String?): Reply =
                     tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer)
 
@@ -270,7 +273,7 @@ class AccountTest {
                 override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit): Fetched =
                     if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress)
             }
-        }
+        })
 
     private fun param(address: String, name: String) = address.substringAfter("?").split("&").first { it.startsWith("$name=") }.substringAfter("=")
 
@@ -347,9 +350,10 @@ class AccountTest {
         assertTrue(stored(Account.START).orEmpty().contains("a@example.com"))
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
-        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets).
+        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets); S35: B70's
+        // last word, yes or no.
         assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
-            "last-answer-server", "last-answer-since-boot", "last-answer-boot"), plain(Account.FILE).keys)
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -519,6 +523,55 @@ class AccountTest {
         assertEquals(3, server.asked.size)
     }
 
+    /** S35: `unauthorized_client` ends the sign-in only with the admin's switch (B70); by default the tokens are kept. */
+    @Test
+    fun s35UnauthorizedClientSignsOutOnlyWithTheAdminsSwitch() = Pretend().use { server ->
+        try {
+            val account = signedInAndOpen(server)
+            server.valid.clear()
+            server.renewStatus = 400
+            server.renewError = "unauthorized_client"
+            // The default (no): kept, as no answer.
+            assertTrue(account.transport.call(ping, emptyMap(), callId) is Reply.NoConnection)
+            assertEquals("a@example.com", person(account.door))
+            assertEquals("access-1", Tokens.parse(stored(Account.TOKENS))?.access)
+            // The admin's switch on: the same answer ends the sign-in, as S13.
+            SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true)!!
+            account.transport.call(ping, emptyMap(), callId)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertEquals("the tokens are gone", nothing, storedRaw())
+        } finally {
+            SettingsInUse.now = settingsBefore
+        }
+    }
+
+    /**
+     * S35 (MD, 9 Dec, A): the server's last word on B70 is kept on the phone, so a renewal after a restart, before any
+     * start answer, follows it; sign-out takes it away and the next sign-in starts from the default.
+     */
+    @Test
+    fun s35TheKeptSwitchHoldsAfterARestartAndGoesWithTheSignOut() = Pretend().use { server ->
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
+        val first = signedInAndOpen(server)
+        until("the start answer is used") { first.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertTrue(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        // A restart: the settings in memory are the door's again, the kept word stays.
+        SettingsInUse.now = settingsBefore
+        Session.lock()
+        server.valid.clear()
+        server.renewStatus = 400
+        server.renewError = "unauthorized_client"
+        val again = account(server)
+        open(again)
+        again.transport.call(ping, emptyMap(), callId)
+        assertEquals(Door.Out(SignInFailure.ENDED.sentence), again.door)
+        assertEquals("the tokens are gone", null, stored(Account.TOKENS))
+        // Sign-out wipes it: the next person starts from the default no.
+        again.signOut()
+        assertFalse(prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+    }
+
     @Test
     fun s14ARenewalWithoutAnAnswerKeepsTheSignIn() = Pretend().use { server ->
         val account = signedInAndOpen(server)
@@ -600,6 +653,171 @@ class AccountTest {
         while (server.revoked == 0 && System.currentTimeMillis() < told) Thread.sleep(10)
         assertEquals("the renewed pair was ended on the server", 1, server.revoked)
         assertFalse("and never used", ping in server.asked)
+    }
+
+    /** b59: waits until [check] holds (another thread's call has reached the server), at most 5 s. */
+    private fun until(check: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!check() && System.currentTimeMillis() < end) Thread.sleep(10)
+    }
+
+    /** b59, two threads: two calls that both need a renewal spend the renewal token once; both go on with the new pair. */
+    @Test
+    fun twoCallsThatNeedARenewalAtOnceRenewOnce() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.requests.clear()
+        wall += 3_600_000 // both calls find the token due
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.renewGate = gate
+        val replies = CopyOnWriteArrayList<Reply>()
+        val first = thread { replies += account.transport.call(ping, emptyMap(), callId) }
+        until { SignIn.TOKEN in server.asked }
+        val second = thread { replies += account.transport.call(ping, emptyMap(), callId) }
+        Thread.sleep(200) // the second call is waiting for the first one's renewal, not making its own
+        gate.countDown()
+        first.join(5_000)
+        second.join(5_000)
+        assertEquals("one renewal", 1, server.asked.count { it == SignIn.TOKEN })
+        assertEquals(listOf(200, 200), replies.map { (it as Reply.Answer).status })
+        assertEquals("both with the new pair", listOf("access-2", "access-2"), server.requests.filter { it.path.endsWith(ping) }.map { it.bearer })
+        assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+    }
+
+    /**
+     * b59, lost answer: a renewal past its time limit is "no answer". The sign-in stays with its pair, nothing is wiped,
+     * and a call that waited for it is never told "signed out"; the next call renews again.
+     */
+    @Test
+    fun aRenewalPastItsLimitKeepsTheSignInAndTheNextCallRenews() = Pretend().use { server ->
+        val account = account(server, limitMs = 400).also { signIn(it, server); open(it) }
+        server.requests.clear()
+        server.valid.clear() // the server refuses the token: the call renews
+        // The renewal is held (never opened: after 5 s the server answers it with a failure, renewing nothing).
+        server.renewGate = java.util.concurrent.CountDownLatch(1)
+        val reply = account.reader.call(ping, emptyMap(), callId)
+        assertEquals(Reply.NoConnection("the renewal got no answer"), reply)
+        assertEquals("a@example.com", person(account.door))
+        assertEquals("access-1", Tokens.parse(stored(Account.TOKENS))?.access)
+        server.renewGate = null
+        assertEquals(200, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+    }
+
+    /** b59, Opus S1: a rate limit (429) at the token endpoint is no "no": the sign-in, its pair and its kept copies stay. */
+    @Test
+    fun aRenewalAnsweredWithARateLimitKeepsTheSignIn() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.valid.clear()
+        server.renewStatus = 429 // with `invalid_grant` in its body, as the pretend server sends: still not a clear no
+        assertEquals(Reply.NoConnection("the renewal got no answer"), account.reader.call(ping, emptyMap(), callId))
+        assertEquals("a@example.com", person(account.door))
+        assertEquals("access-1", Tokens.parse(stored(Account.TOKENS))?.access)
+        server.renewStatus = 400 // a clear no ends it, as before (S13)
+        account.reader.call(ping, emptyMap(), callId)
+        assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+    }
+
+    /**
+     * b59: a call waiting for a renewal on its way waits only its own time: "no answer", the sign-in kept, and no second
+     * renewal beside the first (which goes on and is kept when it answers).
+     */
+    @Test
+    fun aCallWaitingForARenewalOnItsWayWaitsOnlyItsOwnTime() = Pretend().use { server ->
+        val account = account(server, renewWaitMs = 200).also { signIn(it, server); open(it) }
+        server.requests.clear()
+        wall += 3_600_000
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.renewGate = gate
+        val first = thread { account.transport.call(ping, emptyMap(), callId) }
+        until { SignIn.TOKEN in server.asked }
+        val started = System.nanoTime()
+        val reply = account.reader.call(ping, emptyMap(), callId)
+        val took = (System.nanoTime() - started) / 1_000_000
+        assertEquals("then sent with the pair it has, which the server still takes", 200, (reply as Reply.Answer).status)
+        assertTrue("waited its own time, not the renewal's: $took ms", took < 2_000)
+        assertEquals("a@example.com", person(account.door))
+        assertEquals("never a second renewal beside it", 1, server.asked.count { it == SignIn.TOKEN })
+        gate.countDown()
+        first.join(5_000)
+        assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+    }
+
+    /** b59 review SF3: two calls due at once; the first renews (held at the server), the second waits for it. */
+    private fun renewalWithAWaiter(account: Account, server: Pretend, replies: MutableList<Reply>): Triple<java.util.concurrent.CountDownLatch, Thread, Thread> {
+        server.requests.clear()
+        wall += 3_600_000
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.renewGate = gate
+        val first = thread { account.transport.call(ping, emptyMap(), callId) }
+        until { SignIn.TOKEN in server.asked }
+        val waiter = thread { replies += account.reader.call(ping, emptyMap(), callId) }
+        Thread.sleep(200) // the waiter is waiting for the first call's renewal
+        return Triple(gate, first, waiter)
+    }
+
+    /**
+     * b59 review SF3 (b): the renewal answers after the app locked while a call waits for it: the waiter gets nothing
+     * and sends nothing; the new pair waits in memory under the current key and is sealed at the next opening.
+     */
+    @Test
+    fun aRenewalAnsweringWhileLockedGivesTheWaitingCallNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val replies = CopyOnWriteArrayList<Reply>()
+        val (gate, first, waiter) = renewalWithAWaiter(account, server, replies)
+        Session.lock()
+        gate.countDown()
+        first.join(5_000)
+        waiter.join(5_000)
+        server.renewGate = null
+        assertEquals("the waiter: nothing for nobody", listOf<Reply>(Reply.Answer(401)), replies)
+        assertFalse("never sent with the old or the new pair", server.requests.any { it.path.endsWith(ping) && it.bearer == "access-1" })
+        assertEquals(1, server.asked.count { it == SignIn.TOKEN })
+        assertTrue("the new pair waits in memory", account.waiting)
+        open(account) // the same key
+        assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+        assertFalse(account.waiting)
+    }
+
+    /** b59 review SF3 (c): sign-out during a renewal with a call waiting: nothing is sent, kept or handed out. */
+    @Test
+    fun aSignOutDuringARenewalWithACallWaitingKeepsNothing() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val replies = CopyOnWriteArrayList<Reply>()
+        val (gate, first, waiter) = renewalWithAWaiter(account, server, replies)
+        account.signOut(null)
+        gate.countDown()
+        first.join(5_000)
+        waiter.join(5_000)
+        server.renewGate = null
+        assertEquals(listOf<Reply>(Reply.Answer(401)), replies)
+        assertFalse("no call went out", ping in server.asked)
+        until { server.revoked > 0 }
+        assertEquals("the renewed pair was ended on the server", 1, server.revoked)
+        assertEquals(nothing, storedRaw())
+        assertFalse(account.waiting)
+        assertEquals(Door.Out(Account.SIGNED_OUT), account.door)
+    }
+
+    /** b59: the account is switched off while a renewal is on its way: its pair is ended, never kept, and nothing comes back. */
+    @Test
+    fun anAccountSwitchedOffDuringARenewalKeepsNothingOfIt() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.requests.clear()
+        server.valid.clear() // refused: the write renews
+        val gate = java.util.concurrent.CountDownLatch(1)
+        server.renewGate = gate
+        val call = thread { account.transport.call(ping, emptyMap(), callId) }
+        until { SignIn.TOKEN in server.asked }
+        server.tokenCode = "account_disabled"
+        assertEquals(401, (account.reader.call("custom_hr.api.other", emptyMap(), callId) as Reply.Answer).status)
+        assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence), account.door)
+        gate.countDown()
+        call.join(5_000)
+        until { server.revoked > 0 }
+        assertEquals("the renewed pair was ended on the server", 1, server.revoked)
+        assertEquals(nothing, storedRaw())
+        assertFalse(account.waiting)
+        assertFalse("the call was never sent again with the renewed pair", server.requests.any { it.path.endsWith(ping) && it.bearer == "access-2" })
     }
 
     /** Review, 30 Nov: a link for another address leaves the sign-in in progress alone. */

@@ -37,9 +37,11 @@ import java.util.Base64
  * | S10 | the sign-in page itself reports a problem in the return    | "not finished" for a refusal there, else "reported a problem"       | SignInTest s10 |
  * | S11 | the token expired (by the clock)                           | renewed before the call; the new pair replaces the old in one write | SignInTest s11; AccountTest s11 |
  * | S12 | the token refused (401) although the clock said valid      | one renewal, the call once more                                     | AccountTest s12 |
- * | S13 | 401 and the renewal refused                                | signed out: the tokens go; the person's other data stays for them   | SignInTest s13; AccountTest s13 |
+ * | S13 | 401 and the renewal refused: 400 or 401 with `error`       | signed out: the tokens go; the person's other data stays for them   | SignInTest s13; AccountTest s13 |
+ * |     | `invalid_grant` or `invalid_client` only; also             |                                                                     | |
+ * |     | `unauthorized_client` while the admin's switch is yes (S35)|                                                                     | |
  * | S14 | the renewal got no answer (no connection, server failure,  | the tokens are kept; not signed out                                 | SignInTest s14; AccountTest s14 |
- * |     | a page instead of an answer, a redirect)                   |                                                                     | |
+ * |     | a 429 or any other refusal, a page, a redirect)            |                                                                     | |
  * | S15 | 401 again right after a good renewal                       | signed out (never a loop)                                           | AccountTest s15 |
  * | S16 | sign-out (asked once in a dialog)                          | everything is wiped (the list is at `Account.wipe`), then the server| AccountTest s16 |
  * |     |                                                            | is told, best effort (alert address removed, then the token         | |
@@ -372,20 +374,16 @@ object SignIn {
     fun renewForm(config: SignInConfig, refresh: String): Map<String, String> = linkedMapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to config.clientId)
 
     /**
-     * The token endpoint's answer. Only a clear "no" from the server ends a sign-in (S13); no connection, a server
-     * failure, a redirect or a page keep what the phone has (S14). [before] is the pair being renewed: a server that
+     * The token endpoint's answer. Only a clear "no" from the server ends a sign-in (S13): a 400 or 401 whose OAuth
+     * `error` is `invalid_grant` or `invalid_client`, or `unauthorized_client` when [unauthorizedClientEnds] (S35). No connection, a server failure, a redirect, a page, a rate limit
+     * (429) or any other refusal without that code keep what the phone has (S14; b59, Opus S1: a 429 signed people out). [before] is the pair being renewed: a server that
      * sends no new renewal token means the old one stays.
      */
     fun tokens(reply: Reply, now: Long, before: Tokens? = null, unauthorizedClientEnds: Boolean = false): TokenAnswer {
         if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
-        // S35: the admin's switch alone decides `unauthorized_client` (B70); it comes before every other refusal rule.
-        // ponytail: b59 (not in main yet) narrows the line below to `invalid_grant`/`invalid_client`; at its merge keep
-        // both lines, this one first.
-        if ((reply.status == 400 || reply.status == 401) && reply.fields["error"] == UNAUTHORIZED_CLIENT) {
-            return if (unauthorizedClientEnds) TokenAnswer.Refused else TokenAnswer.NoAnswer(failed = true)
-        }
-        if (reply.status in 400..499) return TokenAnswer.Refused
+        // S13, S35: only a clear "no" ends a sign-in; `unauthorized_client` only with the admin's switch (B70).
+        if ((reply.status == 400 || reply.status == 401) && (reply.fields["error"] in CLEAR_NO || (unauthorizedClientEnds && reply.fields["error"] == UNAUTHORIZED_CLIENT))) return TokenAnswer.Refused
         if (reply.status !in 200..299) return TokenAnswer.NoAnswer(failed = true)
         val access = reply.fields["access_token"].orEmpty()
         if (access.isEmpty() || !reply.fields["token_type"].orEmpty().equals("bearer", ignoreCase = true)) return TokenAnswer.Refused
@@ -393,6 +391,8 @@ object SignIn {
         return TokenAnswer.Got(Tokens(access, reply.fields["refresh_token"]?.takeIf { it.isNotEmpty() } ?: before?.refresh, if (seconds == null) 0 else now + seconds * 1000))
     }
 
+    /** The OAuth errors (RFC 6749 5.2) that say the pair or this app is not taken any more: the only ones that end a sign-in. */
+    private val CLEAR_NO = setOf("invalid_grant", "invalid_client")
     private const val UNAUTHORIZED_CLIENT = "unauthorized_client"
 
     /** True when the clock says the token is about to run out and there is something to renew it with (S11). */

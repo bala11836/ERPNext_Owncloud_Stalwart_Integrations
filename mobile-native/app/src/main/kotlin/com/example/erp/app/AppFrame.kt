@@ -36,8 +36,6 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,7 +92,10 @@ enum class Place(val label: String, val title: String, val icon: Int, val testOn
      */
     INBOX("Inbox", "Inbox", R.drawable.ic_inbox, module = "inbox", screen = Screen.INBOX),
 
-    /** The chat screens against a stand-in, until the chat server and sign-in exist. Test builds only. */
+    /**
+     * Chat: the library's own while someone is signed in ([FrameState.chat]); a test build without a server shows the
+     * stand-in. Test builds only until the start answer carries the person's chat name (row 22, C5; sir is asked).
+     */
     CHAT("Chat", "Chat", R.drawable.ic_chat, testOnly = true, module = "chat", screen = Screen.CHAT),
 
     /** Always there, whatever modules are on (A12). */
@@ -282,8 +283,6 @@ class FrameState(
     val automaticOutdoor: Boolean,
     val forcedOutdoor: Boolean,
     val lux: Float?,
-    /** Test builds: what the test note in the safe says, or null when the safe is empty. */
-    val safeNote: String? = null,
     val alerts: AlertsView = AlertsView(),
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
@@ -334,6 +333,8 @@ class FrameState(
     val person: String? = null,
     /** This build's sign-in host and key scope (P82; [AppKey.scope]): where "Sign in on a computer" may run. Null: none. */
     val signInScope: com.example.erp.core.KeyScope? = AppKey.scope(),
+    /** Chat against the library (P1b), while someone is signed in; null otherwise (a test build then shows the stand-in). */
+    val chat: ChatHere? = null,
 )
 
 /**
@@ -371,8 +372,6 @@ fun AppFrame(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
-    onSafeNote: (() -> Unit)? = null,
-    onTryConnection: (() -> Unit)? = null,
     goTo: Place? = null,
     goTool: Tool? = null,
     onWent: () -> Unit = {},
@@ -490,7 +489,7 @@ fun AppFrame(
         if (firstRead) counts.remove(Place.INBOX)
         firstRead = false
         val ticket = inboxOrder.start()
-        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
+        val (items, failed) = OfflineReads.within({ null to true }) { server.list() }
         inboxOrder.answer(ticket, items?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
@@ -516,7 +515,7 @@ fun AppFrame(
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         readOn.set(today())
-        tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
+        tasksRead = Reading(true, OfflineReads.within({ null }) { server.own() })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null
@@ -598,7 +597,7 @@ fun AppFrame(
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(
-                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onSafeNote, onTryConnection, sign,
+                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, sign,
                     testState, unreadMail = mailCount(counts),
                     mail = { leave -> MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) } },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
@@ -654,7 +653,11 @@ fun AppFrame(
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
-                Place.CHAT -> MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                Place.CHAT -> {
+                    val server = state.chat
+                    if (server != null) ServerChatScreen(server, sign, settings, asked = jump?.id, onOpened = { jump = null })
+                    else MadeUp(madeUp) { TestParts.Chat(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.CHAT] = it }, sign = sign, settings = settings) }
+                }
                 Place.MORE -> more()
             }
           }
@@ -757,8 +760,6 @@ private fun MoreScreen(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
-    onSafeNote: (() -> Unit)?,
-    onTryConnection: (() -> Unit)?,
     sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,
     testState: Any,
     unreadMail: Int,
@@ -882,8 +883,8 @@ private fun MoreScreen(
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
                 Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
-                Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
-                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
+                Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
+                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()
                 Tool.COMPUTER -> ComputerScreen(state.signInScope)
                 Tool.WELCOME -> TestParts.Welcome()

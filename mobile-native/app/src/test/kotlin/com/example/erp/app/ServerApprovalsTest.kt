@@ -7,7 +7,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -163,7 +163,11 @@ class ServerApprovalsTest {
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
-    private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
+    /** b62: the button is waited for first; a list still being read has no row to tap yet. */
+    private fun tap(label: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
+    }
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
 
@@ -498,6 +502,8 @@ class ServerApprovalsTest {
         answers += Reply.NoConnection("timeout", sent = true)
         statuses += refusedFirst("no_check_in")
         showInbox()
+        // b55: the list is read off the screen's own coroutine: tapped once it is there (failed twice on a busy VM).
+        waitFor("Payment to approve")
         tap("Payment to approve")
         waitFor("Title of payment")
         approve()

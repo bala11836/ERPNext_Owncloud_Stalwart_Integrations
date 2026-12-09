@@ -261,7 +261,7 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     var asking by remember { mutableStateOf<((String?) -> Unit)?>(null) }
     asking?.let { ask -> ProofCamera { photo -> if (asking === ask) { asking = null; ask(photo) } } }
     when {
-        !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks from the server.") }
+        !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks.") }
         // The design's sizes, as the screen itself has them.
         shown == null -> CockpitType {
             Column(Modifier.fillMaxSize().padding(Look.Gap), verticalArrangement = Arrangement.spacedBy(12.dp)) {

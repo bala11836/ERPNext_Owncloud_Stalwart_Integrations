@@ -381,6 +381,19 @@ class Account(
     }
 
     /**
+     * One picture of the signed-in person's server (cleanup 2.40: `entry_photo`), in memory only; null when there is
+     * none. The token is renewed ahead of time by the clock, like every call ([usable]), but never on a 401: a refusal
+     * is no picture, and nothing is renewed or ended for it (the screens' own calls do that). A picture of a sign-in
+     * that changed meanwhile is never handed on.
+     */
+    fun picture(method: String, args: Map<String, String?>): ByteArray? {
+        val http = http ?: return null
+        val mine = generation
+        val first = usable(mine) ?: return null
+        return http.picture(first.access, method, args, id())?.takeIf { generation == mine }
+    }
+
+    /**
      * DA-1: a 401 says the account is switched off. A write's 401 often comes without its body (the phone's HTTP code
      * drops it on a streamed POST), so a write's 401 not saying `account_disabled` is followed by one GET with the same token, the
      * start call (`require_user`), and its code decides (Opus M1). Once per refusal, never a loop; nothing else is read.
@@ -519,6 +532,8 @@ class Account(
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
+        // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
+        MailLink.wipe(app)
         // Only the account's switch-off ends face work on this phone (P135, DA-1). Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
@@ -644,7 +659,9 @@ class Account(
                 }
                 KeptCopies.wipe(app)
                 forgetServerFiles(app) // DF14
+                MailLink.wipe(app) // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
+                ChatStore.forget(app) // a deactivation ends chat on this phone too (C19; review of b60, L1)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
@@ -944,6 +961,8 @@ class Account(
      * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too);
  * 12. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
  *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
+ * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
+ *     `Safe.wipe` through `lock.forget`; b61, `MailLink`).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */

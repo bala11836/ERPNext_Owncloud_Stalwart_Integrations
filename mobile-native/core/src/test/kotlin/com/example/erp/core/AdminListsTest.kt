@@ -19,7 +19,7 @@ class AdminListsTest {
     private fun phone(vararg more: Pair<String, Any?>) = AdminLists.phones(listOf(phoneRow(*more)))!!.single()
 
     private fun receiverRow(vararg more: Pair<String, Any?>) = mapOf(
-        "name" to "NCR-1", "user" to "rec@example.com", "full_name" to "Receiver One", "number" to "+919876504321", "enabled" to true,
+        "name" to "NCR-1", "user" to "rec@example.com", "full_name" to "Receiver One", "number" to "+919000004321", "enabled" to true,
         "state" to "Confirmed", "battery_pct" to 45, "charging" to true, "last_heard" to "2026-12-08 10:40:00", "last_used_at" to null,
     ) + more
 
@@ -142,10 +142,10 @@ class AdminListsTest {
 
     @Test
     fun al9TheNumber() {
-        assertEquals("Number ending 4321", AdminLists.numberEnding("+919876504321"))
+        assertEquals("Number ending 4321", AdminLists.numberEnding("+919000004321"))
         assertEquals("No number", AdminLists.numberEnding("+91"))
         assertEquals("No number", AdminLists.numberEnding(null))
-        assertFalse(AdminLists.numberEnding("+919876504321").contains("98765"))
+        assertFalse(AdminLists.numberEnding("+919000004321").contains("90000"))
     }
 
     @Test
@@ -169,10 +169,10 @@ class AdminListsTest {
 
     @Test
     fun al12TheTestMessage() {
-        assertEquals(TestMessage("+919876504321", "VERIFY ab12 cd34"), AdminLists.testMessage(mapOf("to" to "+919876504321", "text" to "VERIFY ab12 cd34")))
+        assertEquals(TestMessage("+919000004321", "VERIFY ab12 cd34"), AdminLists.testMessage(mapOf("to" to "+919000004321", "text" to "VERIFY ab12 cd34")))
         assertNull(AdminLists.testMessage(mapOf("text" to "VERIFY X")))
-        assertNull(AdminLists.testMessage(mapOf("to" to "+91 98765 04321", "text" to "VERIFY X")))
-        assertNull(AdminLists.testMessage(mapOf("to" to "+919876504321", "text" to " ")))
+        assertNull(AdminLists.testMessage(mapOf("to" to "+91 90000 04321", "text" to "VERIFY X")))
+        assertNull(AdminLists.testMessage(mapOf("to" to "+919000004321", "text" to " ")))
     }
 
     @Test

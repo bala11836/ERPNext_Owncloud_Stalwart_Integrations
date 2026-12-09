@@ -127,6 +127,48 @@ class CrashesTest {
     }
 
     @Test
+    fun c16_aSentReportIsNotReadAgain() {
+        end(ApplicationExitInfo.REASON_ANR, at = 2_000)
+        Crashes.readExits(app)
+        assertTrue(Crashes.kept(app) != null)
+        // As a successful send does: only the report file goes, the last-read time stays.
+        java.io.File(app.noBackupFilesDir, "crash-report.txt").delete()
+        Crashes.readExits(app)
+        assertNull("the last-read time moved on: the same freeze is not read again", Crashes.kept(app))
+    }
+
+    @Test
+    fun c16_aSignOutWithTheClockSetBackStillCutsAtTheNewestEnd() {
+        end(ApplicationExitInfo.REASON_ANR, at = 5_000)
+        Crashes.forget(app, now = 3_000) // the clock is behind the newest recorded end
+        end(ApplicationExitInfo.REASON_CRASH_NATIVE, at = 4_000)
+        Crashes.readExits(app)
+        assertNull("from before the sign-out: never", Crashes.kept(app))
+        end(ApplicationExitInfo.REASON_ANR, at = 6_000)
+        Crashes.readExits(app)
+        assertEquals("anr", report()?.getString("kind"))
+    }
+
+    @Test
+    fun c15_aFaultyOrHugeTraceFileStillReportsTheFreeze() {
+        val broken = object : java.io.InputStream() {
+            override fun read(): Int = throw IllegalStateException("broken")
+        }
+        shadowOf(app.getSystemService(ActivityManager::class.java)).addApplicationExitInfo(
+            ApplicationExitInfoBuilder.newBuilder().setProcessName(app.packageName).setPid(2).setReason(ApplicationExitInfo.REASON_ANR).setTimestamp(2_000).setTraceInputStream(broken).build(),
+        )
+        Crashes.readExits(app)
+        assertEquals(CrashReport.ANR, report()?.getString("stack"))
+
+        // The main thread after more than the byte cap: never reached, the first line only.
+        Crashes.forget(app, now = 2_000)
+        val huge = "x".repeat(CrashReport.TRACE_BYTES) + "\n\"main\" prio=5 tid=1 Blocked\n  at com.example.erp.app.Late.run(Late.kt:1)\n"
+        end(ApplicationExitInfo.REASON_ANR, at = 3_000, trace = huge)
+        Crashes.readExits(app)
+        assertEquals(CrashReport.ANR, report()?.getString("stack"))
+    }
+
+    @Test
     fun c16_theFirstReadEverOnlyMarksTheTime() {
         java.io.File(app.noBackupFilesDir, "crash-exits-seen.txt").delete()
         end(ApplicationExitInfo.REASON_ANR, at = 2_000)

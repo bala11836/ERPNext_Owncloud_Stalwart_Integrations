@@ -148,14 +148,18 @@ class CrashReportTest {
                 CrashReport.ANR,
                 "\tat com.example.erp.app.TeamScreen.saveMark(TeamScreen.kt:212)",
                 "\tat com.example.erp.app.TeamScreenKt\$TeamScreen\$1.invoke(Unknown Source)",
-                "\tat android.os.MessageQueue.nativePollOnce(Native Method)",
-                "\tat android.os.Looper.loop(Looper.java:288)",
             ),
             stack.split("\n"),
         )
-        for (other in listOf("4321", "Worker A", "0x", "a@example.com", "Upload", "libc", "samsung", "Blocked", "sysTid")) assertFalse(other, other in stack)
+        for (other in listOf("4321", "Worker A", "0x", "a@example.com", "Upload", "libc", "samsung", "Blocked", "sysTid", "android.os")) assertFalse(other, other in stack)
+        // The app's own frames, at most 20, as for a crash (C2).
         val deep = (listOf("\"main\" prio=5 tid=1 Native") + List(100) { "  at com.example.erp.app.Deep.step$it(Deep.kt:1)" }).asSequence()
-        assertEquals(1 + CrashReport.MOST_ANR_FRAMES, CrashReport.anrStack(deep).split("\n").size)
+        assertEquals(1 + CrashReport.MOST_FRAMES, CrashReport.anrStack(deep).split("\n").size)
+        // None of the app's: the platform's frames, the first 40.
+        val platform = (listOf("\"main\" prio=5 tid=1 Native") + List(100) { "  at android.os.Looper.step$it(Looper.java:1)" }).asSequence()
+        val kept = CrashReport.anrStack(platform).split("\n")
+        assertEquals(1 + CrashReport.MOST_ANR_FRAMES, kept.size)
+        assertEquals("\tat android.os.Looper.step0(Looper.java:1)", kept[1])
         assertEquals("no main thread: the first line only", CrashReport.ANR, CrashReport.anrStack(sequenceOf("\"Signal Catcher\" daemon", "  at a.b.c(C.kt:1)")))
         val report = CrashReport.report("0b6f7a3e-9c1d-4e2f-8a5b-6c7d8e9f0a1b", "anr", stack, "0.1.0", 1, 35, null, Instant.EPOCH, "COCKPIT")
         assertTrue(report, report.contains("\"kind\":\"anr\"") && report.contains("\"screen\":\"COCKPIT\""))

@@ -77,12 +77,20 @@ object Crashes {
 
     /**
      * Sign-out and a different person (`Account.wipe`): a kept report goes too, and an earlier end of the app is never
-     * read for the next person (C16).
+     * read for the next person (C16): the cut is now, or the newest end the phone recorded when that is later (a
+     * clock set back).
      */
     @Synchronized
     fun forget(context: Context, now: Long = System.currentTimeMillis()) {
         file(context).delete()
-        seen(context, now)
+        seen(context, maxOf(now, ends(context)?.maxOfOrNull { it.timestamp } ?: now))
+    }
+
+    /** The phone's record of how the app's runs ended (Android 11 and later), or null. */
+    private fun ends(context: Context): List<ApplicationExitInfo>? = if (Build.VERSION.SDK_INT < 30) {
+        null
+    } else {
+        runCatching { context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 0) }.getOrNull()
     }
 
     private fun seen(context: Context, at: Long) = try {
@@ -107,7 +115,7 @@ object Crashes {
         } catch (e: IOException) {
             return // unreadable now: tried again at the next start
         }
-        val ends = runCatching { context.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(context.packageName, 0, 0) }.getOrNull() ?: return
+        val ends = ends(context) ?: return
         if (before == null) return seen(context, now)
         val fresh = ends.filter { it.timestamp > before }
         // ponytail: by the phone's clock; a clock set back can hide an end until it passes the kept time again.
@@ -116,9 +124,9 @@ object Crashes {
         if (newest == null || newest.reason == ApplicationExitInfo.REASON_CRASH) return
         val stack = if (newest.reason == ApplicationExitInfo.REASON_ANR) {
             try {
-                newest.traceInputStream?.bufferedReader()?.use { CrashReport.anrStack(it.lineSequence()) }
-            } catch (e: IOException) {
-                null
+                newest.traceInputStream?.use { CrashReport.anrStack(String(head(it, CrashReport.TRACE_BYTES)).lineSequence()) }
+            } catch (e: Exception) {
+                null // any fault of the phone's trace file: the freeze is still reported, by its first line
             } ?: CrashReport.ANR
         } else {
             CrashReport.NATIVE
@@ -126,6 +134,18 @@ object Crashes {
         val id = UUID.randomUUID().toString()
         val summary = newest.processStateSummary?.let { String(it) }
         write(context, id, CrashReport.report(id, KINDS.getValue(newest.reason), stack, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE, Build.VERSION.SDK_INT, CrashReport.device(Build.MANUFACTURER, Build.MODEL), Instant.ofEpochMilli(newest.timestamp), summary))
+    }
+
+    /** At most the first [most] bytes of [stream] (C12: the main thread is near the start of the trace file). */
+    private fun head(stream: java.io.InputStream, most: Int): ByteArray {
+        val bytes = ByteArray(most)
+        var read = 0
+        while (read < most) {
+            val n = stream.read(bytes, read, most - read)
+            if (n < 0) break
+            read += n
+        }
+        return bytes.copyOf(read)
     }
 
     private val KINDS = mapOf(ApplicationExitInfo.REASON_ANR to "anr", ApplicationExitInfo.REASON_CRASH_NATIVE to "native", ApplicationExitInfo.REASON_CRASH to "crash")
@@ -168,7 +188,11 @@ object Crashes {
      * Blocks: off the main thread.
      */
     fun send(context: Context, transport: Transport, tracer: Tracer) {
-        readExits(context)
+        try {
+            readExits(context)
+        } catch (e: Exception) {
+            // The phone's exit record failed to read: a kept report still goes; the record is read again next start.
+        }
         val (id, report) = kept(context) ?: return
         val codes = RefusalCodes(transport)
         val result = Saver(tracer, codes).save(id, "Crash report", CrashReport.METHOD, CrashReport.args(report))

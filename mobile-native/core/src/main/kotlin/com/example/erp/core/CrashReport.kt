@@ -6,9 +6,10 @@ import java.time.temporal.ChronoUnit
 /*
  * Crash reports (P150; owner, 1 December 2026: sent only to our own server): `phone_app.api.report_crash`, for a
  * signed-in person only, one report per crash, sent at the next start after the app died. The report says that the
- * app failed and where in its own code, never who used it or what they were doing: the fields are exactly the
- * server's list (phone_app README at #218 1dd261c8), and the stack holds only the exception's class (never its
- * message, which can carry a name, a number or an address) and the frames of this app's own code.
+ * app failed, where in its own code and on which screen (a fixed code name such as `COCKPIT`, never what was on it),
+ * never who used it or what they entered or saw: the fields are exactly the server's list (phone_app README at #218
+ * 1dd261c8), and the stack holds only the exception's class (never its message, which can carry a name, a number or
+ * an address) and the frames of this app's own code (a freeze of the platform's own code: its main thread's frames).
  *
  * Path table (one test per row in CrashReportTest; the phone's side in AccountTest):
  *
@@ -31,9 +32,9 @@ import java.time.temporal.ChronoUnit
  * | C10 | nobody signed in                                              | nothing is sent; the report waits for a sign-in          |
  * | C11 | the screen on show (`screen`)                                 | its fixed code name; one the server would refuse (another |
  * |     |                                                               | character, three digits in a row, too long) is left out  |
- * | C12 | a freeze (ANR, kind `anr`), with the phone's trace file       | [ANR] and the main thread's frames only, at most 40, as  |
- * |     |                                                               | names and file:line; no other thread, lock, address,     |
- * |     |                                                               | native line or other text of the file                    |
+ * | C12 | a freeze (ANR, kind `anr`), with the phone's trace file       | [ANR] and the main thread's own frames (at most 20; none |
+ * |     |                                                               | of the app's: its first 40), as names and file:line; no  |
+ * |     |                                                               | other thread, lock, address, native line or other text   |
  * | C13 | a native crash (kind `native`)                                | [NATIVE] only: the phone's tombstone is not read         |
  *
  * C14 to C17 (the phone's own record of how the app ended, Android 11 and later: kinds, once each, a sign-out, below
@@ -100,20 +101,24 @@ object CrashReport {
     /** How far into the trace file the main thread is looked for: it is the first thread Android writes. */
     private const val TRACE_LINES = 2000
 
+    /** At most this much of the trace file is read (the app's side caps the bytes; this caps the lines). */
+    const val TRACE_BYTES = 64 * 1024
+
     /**
      * C12: of the phone's trace file of a freeze, the main thread's frames only (from its `"main"` line to the next
      * blank line or thread), each as `at class.method(File.kt:12)`; any other line (locks, addresses, native lines,
-     * the other threads) is never read into the report. The file is read only that far.
+     * the other threads) is never read into the report. The file is read only that far. As for a crash (C2), only
+     * this app's own frames (at most 20); a freeze without any (the platform's own code blocked) keeps the first 40.
      */
     fun anrStack(trace: Sequence<String>): String {
-        val lines = mutableListOf(ANR)
+        val frames = mutableListOf<String>()
         var main = false
         for (line in trace.take(TRACE_LINES)) {
             if (!main) {
                 main = line.startsWith("\"main\" ")
                 continue
             }
-            if (line.isBlank() || line.startsWith("\"") || lines.size > MOST_ANR_FRAMES) break
+            if (line.isBlank() || line.startsWith("\"")) break
             val frame = TRACE_FRAME.matchEntire(line) ?: continue
             val where = frame.groupValues[2].let {
                 when {
@@ -122,9 +127,10 @@ object CrashReport {
                     else -> "Unknown Source"
                 }
             }
-            lines += "\tat ${frame.groupValues[1]}($where)"
+            frames += "\tat ${frame.groupValues[1]}($where)"
         }
-        return lines.joinToString("\n")
+        val own = frames.filter { it.startsWith("\tat $OWN") }
+        return (listOf(ANR) + if (own.isEmpty()) frames.take(MOST_ANR_FRAMES) else own.take(MOST_FRAMES)).joinToString("\n")
     }
 
     /** C4: the report as the one JSON object `report_crash` takes. */

@@ -1096,7 +1096,8 @@ class AttendanceScreensTest {
 
     @Test
     fun o21_notAllowedSignedOutAndAServerFailure_eachSayWhatHappened() {
-        val script = Script(Reply.Answer(403, "You cannot check in at this site."), Reply.Answer(401), Reply.Answer(500, "Traceback"))
+        // b56 (opus B2): a refusal says so when the server named it; a codeless 403 waits instead (b56_aWaitingCheckIn...).
+        val script = Script(Reply.Answer(403, "You cannot check in at this site.", mapOf("code" to "not_allowed")), Reply.Answer(401), Reply.Answer(500, "Traceback"))
         showOwn(script)
         tap("Check in")
         shown("You cannot check in at this site.")
@@ -2241,7 +2242,7 @@ class AttendanceScreensTest {
         val box = outbox()
         try {
             val draft = AttendanceDraft()
-            val script = Script(Reply.NoConnection("lost", sent = true), Reply.Answer(429), Reply.Answer(404), signing = true, outbox = box)
+            val script = Script(Reply.NoConnection("lost", sent = true), Reply.Answer(429), Reply.Answer(404), Reply.Answer(417, "x", mapOf("code" to "something_new")), signing = true, outbox = box)
             showOwn(script, me, settings = fingerprintOn, draft = draft)
             tap("Take a selfie and check in, with your fingerprint")
             shown("No answer yet")
@@ -2255,6 +2256,9 @@ class AttendanceScreensTest {
             shown(Outbox.NOT_TAKEN_YET)
             assertEquals("kept after a codeless 404", id, box.waiting.single().id)
             assertTrue(draft.unanswered != null)
+            tap("Try again")
+            shown(Outbox.NOT_TAKEN_YET)
+            assertEquals("a waiting one is kept after a code the app does not know", id, box.waiting.single().id)
             assertEquals("the same request each time", setOf(id), script.sent.map { it.id }.toSet())
         } finally {
             box.forget()

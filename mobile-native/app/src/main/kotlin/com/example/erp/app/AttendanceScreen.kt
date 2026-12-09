@@ -343,8 +343,10 @@ internal fun sendOnce(
                 draft.noAnswer(request)
                 actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } }
             }
-            // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits.
-            val waits = Outbox.keeps(request.method) && !Outbox.lasting(request.method, code)
+            // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits. A
+            // new tap refused with a code the app does not know still shows the server's words (nothing waited yet).
+            val waiting = actions.outbox?.waiting?.any { it.id == request.id } == true
+            val waits = Outbox.keeps(request.method) && !Outbox.lasting(request.method, code) && (code == null || waiting)
             when (answer.outcome) {
                 Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                     actions.outbox?.remove(request.id)

@@ -203,8 +203,8 @@ class OutboxStoreTest {
     @Test
     fun b56_aHeldCallHoldsOnlyItsOwnDocument() {
         store().keep(checkIn())
-        val task = checkIn(id = "req-0000000000000002").copy(method = Tasks.ACT, doc = Outbox.taskDoc("T-1"), key = "task|T-1", what = "Start: Fix the gate")
-        store().keep(task)
+        val task = checkIn(id = "req-0000000000000002").copy(method = Tasks.ACT, args = mapOf("action" to "start", "request_id" to "req-0000000000000002"), doc = Outbox.taskDoc("T-1"), key = "task|T-1", what = "Start: Fix the gate", header = null)
+        assertTrue(store().keep(task))
         var now = 0L
         store().slowDown = com.example.erp.core.SlowDown { now }.also { it.note(Attendance.CHECK_IN, 429, "60", T0) }
         try {

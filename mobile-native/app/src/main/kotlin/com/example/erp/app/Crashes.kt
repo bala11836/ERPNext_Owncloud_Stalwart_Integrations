@@ -1,6 +1,7 @@
 package com.example.erp.app
 
 import android.app.ActivityManager
+import android.annotation.SuppressLint
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
@@ -148,6 +149,8 @@ object Crashes {
         return bytes.copyOf(read)
     }
 
+    // The REASON_ constants are ints the compiler copies in, and KINDS is only read under SDK_INT >= 30.
+    @SuppressLint("InlinedApi")
     private val KINDS = mapOf(ApplicationExitInfo.REASON_ANR to "anr", ApplicationExitInfo.REASON_CRASH_NATIVE to "native", ApplicationExitInfo.REASON_CRASH to "crash")
 
     /** C9: the report of [error], replacing any kept one: one report at a time, the newest. */

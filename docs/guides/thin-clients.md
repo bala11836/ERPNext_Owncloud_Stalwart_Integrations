@@ -110,6 +110,13 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   start (`thinclient-vault.service`), waiting for a TPM the firmware lists. The desktop installer turns off Windows'
   Fast startup, which leaves the Wi-Fi card unusable, and the uninstaller puts it back. Broadcom Wi-Fi firmware is in
   every image.
+- **Production sticks update themselves** (owner, 9 December 2026: "i need this built into the image now
+  regardless"; before: production images had no update address, so every fix meant writing each stick again). Every
+  production image carries `update_url` (`https://<vpn host>/thinclient/updates`) and the public key of a key used only
+  for updates. A stick fetches the signed list about 10 minutes after a start and every 6 hours, writes a new version
+  into its idle slot only when the signature and every checksum match, and falls back to the good slot by itself if
+  the new one does not start twice. The settings server serves the updates; nothing else is added. The first image
+  with the address still has to be written onto each stick once.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 

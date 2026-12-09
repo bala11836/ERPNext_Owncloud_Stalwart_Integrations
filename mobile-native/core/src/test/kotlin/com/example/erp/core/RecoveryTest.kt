@@ -218,7 +218,7 @@ class RecoveryTest {
 
     @Test
     fun r11_onlyNoConnectionAndServerFailuresAreReadAgainByThemselves() {
-        assertEquals(setOf(Why.NO_CONNECTION, Why.SERVER_FAILED), Why.entries.filter(Recovery::auto).toSet())
+        assertEquals("b56: and a 429 (Why.SLOW_DOWN)", setOf(Why.NO_CONNECTION, Why.SERVER_FAILED, Why.SLOW_DOWN), Why.entries.filter(Recovery::auto).toSet())
     }
 
     private val now = LocalDateTime.of(2026, 12, 6, 9, 0)

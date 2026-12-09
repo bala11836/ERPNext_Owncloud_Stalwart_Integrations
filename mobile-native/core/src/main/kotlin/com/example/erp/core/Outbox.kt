@@ -50,8 +50,10 @@ package com.example.erp.core
  * |      | whose answer was lost (no phone time)    | `request_status`; past it removed, its selfie with it: "Check in      |
  * |      |                                          | again"                                                                |
  * | OB12 | an own online check-in or check-out held| sent at the latest [LAST_CALL_MS] before its minutes end, whatever the|
- * |      | (Retry-After) or parked (OB10)           | hold or the park says (b56 review B1: never a missed check-in); a     |
- * |      |                                          | refusal then keeps it as before; never made an offline check-in       |
+ * |      | (Retry-After) or parked (OB10)           | hold or the park says (b56 review B1), with its `request_status`; only|
+ * |      |                                          | while the app is open (no background send yet). Refused again (a 429):|
+ * |      |                                          | kept only until its minutes end, then OB8 ("Check in again"); never   |
+ * |      |                                          | made an offline check-in                                              |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
@@ -360,6 +362,9 @@ object Outbox {
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
+
+    /** OB12: said on the screen when an own online check-in or check-out is kept for a hold (it has only minutes). */
+    const val KEPT_ONLINE = "Saved on this phone. It is sent in the next few minutes while the app is open."
 
     /** OB10: why an item still waits after such a refusal; also said on the screen where it was tapped. */
     const val NOT_TAKEN_YET = "The company system did not take this yet. It is kept and tried again."

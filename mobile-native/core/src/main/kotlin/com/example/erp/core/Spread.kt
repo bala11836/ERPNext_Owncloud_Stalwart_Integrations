@@ -64,7 +64,7 @@ class Spread(private val random: (() -> Double)? = SecureRandom()::nextDouble) {
 
 /**
  * S6 to S11: what the server asked to wait for, per call (method name), on a steady clock in milliseconds that counts
- * deep sleep (the app passes `SystemClock.elapsedRealtime`; one record for the app lives in `HttpTransport.HOLDS`).
+ * deep sleep (the app passes `SystemClock.elapsedRealtime`; the app's one record is `APP_HOLDS` in HttpTransport.kt).
  */
 class SlowDown(private val clock: () -> Long) {
     private val until = ConcurrentHashMap<String, Long>()

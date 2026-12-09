@@ -514,7 +514,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             onlineLimitMs = Outbox.onlineLimitMs(settings.locationMaxAgeMinutes),
             onKept = {
                 trouble = null
-                result = Outbox.KEPT
+                // Kept online: only its minutes, and only while the app is open (OB12); Outbox.KEPT stays for offline items.
+                result = Outbox.KEPT_ONLINE
                 resultKind = StatusKind.WAIT
             },
             onRefused = { answer, code ->

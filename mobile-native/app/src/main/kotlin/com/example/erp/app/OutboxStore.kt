@@ -324,7 +324,9 @@ class OutboxStore private constructor(private val app: Context) {
                 continue
             }
             if (lastCall == 0L) {
+                // Its `request_status` too, so the question before the resend is not held either.
                 slowDown.release(item.method)
+                slowDown.release(Requests.STATUS)
                 parked -= item.id
             }
             if (item.tried) {

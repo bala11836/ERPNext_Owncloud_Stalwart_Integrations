@@ -144,8 +144,23 @@ class MainActivity : FragmentActivity() {
     private val sendLater = Runnable { sendWaiting() }
 
     /** b56 review S1: the outbox's own later send (a hold's end, an own check-in's last call, OB12). */
-    private val sendHeld = Runnable { sendWaiting(wait = true) }
-    private val sendInHook: (Long) -> Unit = { ms -> later.post { later.removeCallbacks(sendHeld); later.postDelayed(sendHeld, ms) } }
+    private val sendHeld = Runnable {
+        heldAt = Long.MAX_VALUE
+        sendWaiting(wait = true)
+    }
+
+    /** When the posted [sendHeld] runs (uptime); the sooner of two asks wins. */
+    private var heldAt = Long.MAX_VALUE
+    private val sendInHook: (Long) -> Unit = { ms ->
+        later.post {
+            val at = android.os.SystemClock.uptimeMillis() + ms
+            if (at < heldAt) {
+                heldAt = at
+                later.removeCallbacks(sendHeld)
+                later.postAtTime(sendHeld, at)
+            }
+        }
+    }
     private val tracer by lazy { account.tracer }
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
@@ -240,6 +255,7 @@ class MainActivity : FragmentActivity() {
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         later.removeCallbacks(sendLater)
         later.removeCallbacks(sendHeld)
+        heldAt = Long.MAX_VALUE
         // Only this activity's own hook: an older instance ending late must not clear a newer one's.
         if (outbox.sendIn === sendInHook) outbox.sendIn = {}
         super.onDestroy()

@@ -2260,7 +2260,8 @@ class AttendanceScreensTest {
                 shown("No answer yet")
                 val id = box.waiting.single().id
                 tap("Try again")
-                shown(Outbox.KEPT)
+                shown(Outbox.KEPT_ONLINE)
+                absent("when there is signal")
                 assertEquals("kept after $second", id, box.waiting.single().id)
                 assertTrue(box.waiting.single().tried)
                 assertNull("no unanswered page: it is sent by itself", draft.unanswered)
@@ -2283,7 +2284,7 @@ class AttendanceScreensTest {
             val draft = AttendanceDraft()
             showOwn(Script(Reply.Answer(429), signing = true, outbox = box), me, settings = fingerprintOn, draft = draft)
             tap("Take a selfie and check in, with your fingerprint")
-            shown(Outbox.KEPT)
+            shown(Outbox.KEPT_ONLINE)
             val kept = box.waiting.single()
             assertFalse("nothing reached the server: its first send asks nothing first", kept.tried)
             assertTrue("kept for its minutes", kept.online)

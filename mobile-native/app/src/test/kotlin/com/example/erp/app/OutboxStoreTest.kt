@@ -211,20 +211,23 @@ class OutboxStoreTest {
         assertTrue(store().keep(online))
         var now = 0L
         val asked = mutableListOf<Long>()
-        store().slowDown = com.example.erp.core.SlowDown { now }.also { it.note(Attendance.CHECK_IN, 503, "1800", T0) }
+        // Both the check-in and its `request_status` held for 30 minutes, through a transport that honours the hold.
+        val hold = com.example.erp.core.SlowDown { now }.also { it.note(Attendance.CHECK_IN, 503, "1800", T0); it.note(Requests.STATUS, 429, "1800", T0) }
+        store().slowDown = hold
         store().sendIn = { asked += it }
         try {
             val server = Server(
                 Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
                 Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")),
             )
-            flush(store(), server)
+            val honouring = holding(server, hold)
+            store().flush(honouring, honouring, Tracer(), now = { wall }, pause = {})
             assertTrue("held: nothing went", server.calls.isEmpty())
             assertEquals("one send by itself at the last call, not at the hold's end", listOf(9 * 60_000L), asked)
             // The phone's own later send, a minute before the minutes end.
             boot += 9 * 60_000L
             now += 9 * 60_000L
-            flush(store(), server)
+            store().flush(honouring, honouring, Tracer(), now = { wall }, pause = {})
             assertEquals(listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
             assertTrue(store().waiting.isEmpty())
             boot += 2 * 60_000L
@@ -237,7 +240,38 @@ class OutboxStoreTest {
         }
     }
 
-    /** OB12: still refused at the last call: kept as before (the hold does not drop it), and the run stops. */
+    /** OB12: a parked item (OB10) at its last call goes too, before the next start answer. */
+    @Test
+    fun ob12_aParkedOnlineCheckInGoesAtItsLastCall() {
+        var boot = 50_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, boot, 3) }
+        assertTrue(store().keep(checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null)))
+        val asked = mutableListOf<Long>()
+        store().sendIn = { asked += it }
+        try {
+            val server = Server(
+                Attendance.CHECK_IN to Reply.Answer(404),
+                Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")),
+                Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
+            )
+            flush(store(), server)
+            assertEquals("parked after a codeless 404", ID, store().waiting.single().id)
+            flush(store(), server)
+            assertEquals("parked: not sent at a resume", 1, server.count(Attendance.CHECK_IN))
+            assertEquals("its last call asked for", 9 * 60_000L, asked.last())
+            boot += 9 * 60_000L
+            flush(store(), server)
+            assertEquals(2, server.count(Attendance.CHECK_IN))
+            assertTrue(store().waiting.isEmpty())
+        } finally {
+            store().sendIn = {}
+        }
+    }
+
+    /** A transport that answers a held call as `HttpTransport` does: 429 at once, nothing sent. */
+    private fun holding(server: Server, hold: com.example.erp.core.SlowDown) = Transport { method, args, id -> if (hold.held(method)) Reply.Answer(429) else server.call(method, args, id) }
+
+    /** OB12: still refused at the last call: kept (the hold does not drop it) until its minutes end, and the run stops. */
     @Test
     fun ob12_stillRefusedAtTheLastCallStaysKept() {
         store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000L + 9 * 60_000L, 3) }

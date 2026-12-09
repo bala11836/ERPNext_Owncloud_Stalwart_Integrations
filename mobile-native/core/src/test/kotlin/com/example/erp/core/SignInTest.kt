@@ -143,6 +143,20 @@ class SignInTest {
     }
 
     @Test
+    fun s35UnauthorizedClientEndsTheSignInOnlyWithTheAdminsSwitch() {
+        for (status in listOf(400, 401)) {
+            val reply = tokenReply(status, "error" to "unauthorized_client")
+            assertEquals("$status off (the default): kept, as no answer", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(reply, 0, before = Tokens("a", "r", 1)))
+            assertEquals("$status on: signed out", TokenAnswer.Refused, SignIn.tokens(reply, 0, before = Tokens("a", "r", 1), unauthorizedClientEnds = true))
+        }
+        // The switch changes nothing else: another error is decided as before, a 403 with this word too.
+        assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(400, "error" to "invalid_grant"), 0))
+        assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(403, "error" to "unauthorized_client"), 0))
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(503, "error" to "unauthorized_client"), 0, unauthorizedClientEnds = true))
+        assertFalse(AppSettings.DEFAULTS.signoutOnUnauthorizedClient)
+    }
+
+    @Test
     fun s14NoAnswerKeepsWhatThePhoneHas() {
         assertEquals(TokenAnswer.NoAnswer(failed = false), SignIn.tokens(Reply.NoConnection("timeout"), 0))
         // A server failure, the page of a hotspot (read as 502 by the connection), a redirect.

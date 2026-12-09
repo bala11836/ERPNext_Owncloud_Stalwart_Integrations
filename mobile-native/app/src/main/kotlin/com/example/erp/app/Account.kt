@@ -280,7 +280,7 @@ class Account(
             return
         }
         show(Door.Busy)
-        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall())
+        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall(), unauthorizedClientEnds = SettingsInUse.now.signoutOnUnauthorizedClient)
         if (answer !is TokenAnswer.Got) {
             show(Door.Out(SignIn.failure(answer)?.sentence)) // S6, S28
             return
@@ -398,7 +398,7 @@ class Account(
             ended(mine, serverSaid = serverSaid)
             return null
         }
-        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
+        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now, unauthorizedClientEnds = SettingsInUse.now.signoutOnUnauthorizedClient)) {
             is TokenAnswer.Got -> {
                 val kept = synchronized(this) {
                     // Signed out, ended or someone else signed in while it was on its way: the pair is nobody's now.
@@ -843,7 +843,7 @@ class Account(
             // too: only `get_token` is open), so a pair past its life is renewed once first, and once more on a 401.
             var pair = last
             fun renewed(p: Tokens): Tokens? = p.refresh?.let { refresh ->
-                (SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = p) as? TokenAnswer.Got)?.tokens
+                (SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = p, unauthorizedClientEnds = SettingsInUse.now.signoutOnUnauthorizedClient) as? TokenAnswer.Got)?.tokens
             }
             fun refused(reply: Reply) = reply is Reply.Answer && reply.status == 401
             pair?.let { p -> if (SignIn.renewDue(p, wall()) || p.expiresAt in 1..wall()) pair = renewed(p) ?: p }

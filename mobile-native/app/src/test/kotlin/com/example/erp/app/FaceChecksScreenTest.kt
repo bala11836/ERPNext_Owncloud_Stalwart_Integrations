@@ -29,7 +29,6 @@ import com.example.erp.core.Why
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -111,8 +110,8 @@ class FaceChecksScreenTest {
     @Before
     fun forget() = FaceCheckIds.clear()
 
-    private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
-        ErpTheme(palette) { FaceChecksScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}) }
+    private fun show(palette: Palette = Palettes.LIGHT, approveOnPhone: Boolean = false) = compose.setContent {
+        ErpTheme(palette) { FaceChecksScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}, approveOnPhone = approveOnPhone) }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -209,7 +208,7 @@ class FaceChecksScreenTest {
 
     @Test
     fun aPhotoWithAFaceMatch_isNotApprovedHereUntilThePhotoCanBeShown_andThePhotoIsOnlyNamed() {
-        assertFalse("NP-9: approve stays off on the phone", FaceQueue.APPROVE_ON_PHONE)
+        // B69 off (the default): approving stays off on the phone.
         show()
         tap("Taken by Sam Supervisor")
         shown("Taken without signal.")
@@ -226,6 +225,19 @@ class FaceChecksScreenTest {
         assertEquals(FaceQueue.REJECT, sent.single().method)
         // Nothing but the lists was read: never the photo.
         assertTrue(reads.none { it.second.values.any { v -> v?.contains("/private/") == true } })
+    }
+
+    @Test
+    fun withTheAdminsSwitchOn_theFaceMatchIsApprovedOnThePhone_underThePhotoNote() {
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.CHECK_PHOTO_FIRST)
+        absent(FaceQueue.APPROVE_LATER)
+        tap("Yes, it is Worker Two")
+        shown("Saved. Worker Two is marked present for this shift.")
+        val one = sent.single()
+        assertEquals(FaceQueue.RESOLVE, one.method)
+        assertEquals(mapOf("name" to "FFC-1", "employee" to "EMP-2", "request_id" to one.id), one.args)
     }
 
     @Test

@@ -815,7 +815,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.FACE_CHECKS) {
-        state.faceChecks?.let { FaceChecksScreen(it, sign, onLeave = { onTool(null) }) }
+        state.faceChecks?.let { FaceChecksScreen(it, sign, onLeave = { onTool(null) }, approveOnPhone = settings.faceApproveOnPhone) }
         return
     }
     if (tool == Tool.SESSIONS) {

@@ -83,6 +83,8 @@ import java.util.Base64
  * |     |                                                            | Same start: by the time since boot since the last answer; after a   | |
  * |     |                                                            | restart the phone's clock only with automatic time on, not before   | |
  * |     |                                                            | the last use and within the hours of the answer's server time       | |
+ * | S35 | 400 or 401 with the OAuth `error` `unauthorized_client`    | the admin's `signout_on_unauthorized_client` (B70, default no): yes | SignInTest s35 |
+ * |     | (the login service no longer accepts this app)             | ends the sign-in as S13; no keeps the tokens as S14 (no answer)     | |
  * | S33 | the return path                                            | `/signed-in` by default (sir, 1 Dec: `/app/signed-in` is refused);  | test_mobile_native.py |
  * |     |                                                            | the App Link filter takes the same setting                          | |
  */
@@ -374,9 +376,15 @@ object SignIn {
      * failure, a redirect or a page keep what the phone has (S14). [before] is the pair being renewed: a server that
      * sends no new renewal token means the old one stays.
      */
-    fun tokens(reply: Reply, now: Long, before: Tokens? = null): TokenAnswer {
+    fun tokens(reply: Reply, now: Long, before: Tokens? = null, unauthorizedClientEnds: Boolean = false): TokenAnswer {
         if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
+        // S35: the admin's switch alone decides `unauthorized_client` (B70); it comes before every other refusal rule.
+        // ponytail: b59 (not in main yet) narrows the line below to `invalid_grant`/`invalid_client`; at its merge keep
+        // both lines, this one first.
+        if ((reply.status == 400 || reply.status == 401) && reply.fields["error"] == UNAUTHORIZED_CLIENT) {
+            return if (unauthorizedClientEnds) TokenAnswer.Refused else TokenAnswer.NoAnswer(failed = true)
+        }
         if (reply.status in 400..499) return TokenAnswer.Refused
         if (reply.status !in 200..299) return TokenAnswer.NoAnswer(failed = true)
         val access = reply.fields["access_token"].orEmpty()
@@ -384,6 +392,8 @@ object SignIn {
         val seconds = reply.fields["expires_in"]?.toDoubleOrNull()?.takeIf { it > 0 && it < 366 * 86_400.0 }?.toLong()
         return TokenAnswer.Got(Tokens(access, reply.fields["refresh_token"]?.takeIf { it.isNotEmpty() } ?: before?.refresh, if (seconds == null) 0 else now + seconds * 1000))
     }
+
+    private const val UNAUTHORIZED_CLIENT = "unauthorized_client"
 
     /** True when the clock says the token is about to run out and there is something to renew it with (S11). */
     fun renewDue(tokens: Tokens, now: Long): Boolean = tokens.refresh != null && tokens.expiresAt != 0L && now >= tokens.expiresAt - RENEW_BEFORE_MS

@@ -142,7 +142,11 @@ private fun regTitle(r: WaitingRegistration) = r.employeeName ?: r.employee
  * fingerprint. From 840 dp the list stays at the left (40 %) and the open one at the right (60 %). No screenshot.
  */
 @Composable
-fun FaceChecksScreen(server: ServerFaceChecks, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) {
+fun FaceChecksScreen(
+    server: ServerFaceChecks, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit,
+    /** The admin's `face_approve_on_phone` (B69, core `FaceQueue` Q8); the server still decides each approval. */
+    approveOnPhone: Boolean = false,
+) {
     KeepOffScreenshots()
     var version by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<Part<FaceChecks>?>(null) }
@@ -166,7 +170,7 @@ fun FaceChecksScreen(server: ServerFaceChecks, sign: (String, (Boolean, String?)
         val o = open ?: return@remember null
         movableContentOf {
             DecisionPage(
-                server, o.checks, o.reg, o.cap, { what, done -> currentSign(what, done) },
+                server, o.checks, o.reg, o.cap, approveOnPhone, { what, done -> currentSign(what, done) },
                 onBack = { open = null },
                 onRefused = { sentence -> said = sentence; open = null; again() },
             )
@@ -236,8 +240,8 @@ private fun FaceLists(checks: FaceChecks, selected: String?, onOpen: (Opened) ->
  */
 @Composable
 private fun DecisionPage(
-    server: ServerFaceChecks, checks: FaceChecks, reg: WaitingRegistration?, cap: QueuedCapture?, sign: (String, (Boolean, String?) -> Unit) -> Unit,
-    onBack: () -> Unit, onRefused: (String) -> Unit,
+    server: ServerFaceChecks, checks: FaceChecks, reg: WaitingRegistration?, cap: QueuedCapture?, approveOnPhone: Boolean,
+    sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onRefused: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var reason by remember { mutableStateOf("") }
@@ -319,7 +323,7 @@ private fun DecisionPage(
                         "$word the face of ${regTitle(reg)}" + args["reason"]?.let { ". Reason: ${Inbox.short(it)}" }.orEmpty()))
                 }
             }
-            cap != null -> CaptureButtons(cap, checks.me, reason, { reason = it }, onApprove = {
+            cap != null -> CaptureButtons(cap, checks.me, approveOnPhone, reason, { reason = it }, onApprove = {
                 FaceQueue.resolveArgs(cap, checks.me, "")?.let { args ->
                     send(Decision(FaceQueue.RESOLVE, "Approve team photo", listOf(FaceQueue.RESOLVE, cap.name, args["employee"]).joinToString("\n"), args - "request_id",
                         FaceQueue.approved(cap), "${FaceQueue.approveWords(cap)}: team photo, ${FaceQueue.taken(cap)}"))
@@ -366,14 +370,16 @@ private fun CaptureFacts(c: QueuedCapture) {
 }
 
 @Composable
-private fun CaptureButtons(c: QueuedCapture, me: String?, reason: String, onReason: (String) -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
+private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolean, reason: String, onReason: (String) -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
     if (!FaceQueue.open(c, me)) {
         Notice(StatusKind.INFO, if (me != null && c.capturedBy == me) FaceQueue.OWN else "Nothing to decide.")
         return
     }
-    if (FaceQueue.APPROVE_ON_PHONE) {
-        if (FaceQueue.resolveArgs(c, me, "") != null) MainButton(FaceQueue.approveWords(c), onApprove)
-    } else if (c.suggested != null) {
+    if (FaceQueue.approveShown(c, me, approveOnPhone)) {
+        // NP-9: the photo is never shown here, so the note stays while approving is on.
+        Notice(StatusKind.WARN, FaceQueue.CHECK_PHOTO_FIRST)
+        MainButton(FaceQueue.approveWords(c), onApprove)
+    } else if (!approveOnPhone && c.suggested != null) {
         Notice(StatusKind.INFO, FaceQueue.APPROVE_LATER)
     }
     ReasonField(reason, onReason, "Reason to reject (up to 500 characters)")

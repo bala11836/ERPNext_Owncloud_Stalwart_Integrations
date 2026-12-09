@@ -116,4 +116,14 @@ class FaceQueueTest {
         // Nothing in the rules reads or keeps the photo's address: only whether there is one.
         assertFalse(QueuedCapture::class.java.declaredFields.any { it.name.contains("photo", ignoreCase = true) && it.type == String::class.java })
     }
+
+    @Test
+    fun q8_approvingOnThePhoneOnlyWithTheAdminsSwitch() {
+        assertFalse("the switch off (the default): no button", FaceQueue.approveShown(one(), "pm@example.com", onPhone = false))
+        assertTrue("on: the button where the server allows it", FaceQueue.approveShown(one(), "pm@example.com", onPhone = true))
+        assertFalse("on, but can_approve false", FaceQueue.approveShown(one("can_approve" to false), "pm@example.com", onPhone = true))
+        assertFalse("on, but the person took it", FaceQueue.approveShown(one(), "sup@example.com", onPhone = true))
+        assertFalse(AppSettings.DEFAULTS.faceApproveOnPhone)
+        assertEquals("The photo is not shown in the app. Check it on a computer before you approve.", FaceQueue.CHECK_PHOTO_FIRST)
+    }
 }

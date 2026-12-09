@@ -551,9 +551,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in use now."; Confirm or Reject with a reason of 1 to 500 characters, only with `may_decide`) and the team photos to
   check (`face_queue_pending` for each site where the person is `approver`: who took it and when, the shift, "Taken
   without signal.", the place's accuracy, the note, the face match; Reject with a reason; never a photo the person took).
-  "Yes, it is <name>" (only with `can_approve`, never another worker) is built but off (`FaceQueue.APPROVE_ON_PHONE`)
-  until the photo can be shown in the app (NP-9): the page says "Approving here comes later, when the app can show the
-  photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
+  "Yes, it is <name>" (only with `can_approve`, never another worker) shows only when the admin's setting
+  `face_approve_on_phone` is yes (B69, default no; `FaceQueue` Q8), under "The photo is not shown in the app. Check it
+  on a computer before you approve." (NP-9). With it off the page says "Approving here comes later, when the app can
+  show the photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
   fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
   back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
   the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).
@@ -872,6 +873,10 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   the nearest limit (and a problem); a wrong type is the default.
 - **A module that is off** is not in the bar or under More, a Cockpit card does not lead to it, More says no mail
   count without Mail, and "Make a task" in chat needs Tasks; More and its own screens always stay.
+- **Two admin switches (the MD, 9 Dec; not in the server's settings table yet, so the default "no" holds until it sends
+  them):** `face_approve_on_phone` (B69: project managers approve team photos on the phone, see Faces to check) and
+  `signout_on_unauthorized_client` (B70: when the login service answers a token request with `unauthorized_client`,
+  yes signs the person out like `invalid_grant`, no keeps the sign-in and treats it as no answer; `SignIn` S35).
 - **A step for someone else is always signed** (A7): the fingerprint settings for one's own requests and for small
   task steps cover only the person's own leave and their own tasks.
 - **Test builds only:** More → Test builds only → *Settings preview* shows every setting, its value and whether it
@@ -939,7 +944,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (965), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1293, one of them skipped) and a
+runs the rules module's unit tests (969), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1294, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -311,6 +311,7 @@ class OutboxStore private constructor(private val app: Context) {
                 if (reply is Reply.NoConnection || reply is Reply.Unsafe || (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399))) return again
                 // Q14: nothing is decided from an answer that cannot be read.
                 val status = Requests.status(reply)
+                // Unreadable (a server failure, busy): kept and asked again, so a late "done" still says sent.
                 if (status == null) {
                     held += item.doc
                     continue
@@ -319,7 +320,12 @@ class OutboxStore private constructor(private val app: Context) {
                 when (status.next) {
                     // A sender reads the first answer by sending again under the same ID (TM-S3).
                     NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
-                    NextStep.ASK_AGAIN_LATER -> { held += item.doc; again = true; continue }
+                    NextStep.ASK_AGAIN_LATER -> {
+                        // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
+                        // it may be saved, so the person looks at My days first.
+                        if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue }
+                        held += item.doc; again = true; continue
+                    }
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit
                 }
             }
@@ -435,6 +441,18 @@ class OutboxStore private constructor(private val app: Context) {
         }
     }
 }
+
+/**
+ * OUT-2 (MD, 8 Dec): an own check-in or check-out whose answer was lost waits in the outbox (OB8, `online`) and is sent
+ * again by itself at every recovery pass (5 s, 15 s, 60 s, then every 5 min) until its minutes run out. [send] runs the
+ * outbox, which asks `request_status` first and sends the same request, unchanged, only when it never arrived (I4).
+ * Locked, nothing waits that can be read, so nothing is sent. Past its minutes it no longer counts (the next outbox run,
+ * at unlock, a return or a network, closes it).
+ */
+@Composable
+internal fun ResendLost(outbox: OutboxStore, send: () -> Unit) =
+    // Only while within its minutes: one whose answer never settles cannot keep every screen's passes slow.
+    AutoRecover(outbox.waiting.any { it.online && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)
 
 /**
  * I6: over the bottom of the open app: "Saved on this phone, N waiting to send." while anything waits, and each answer

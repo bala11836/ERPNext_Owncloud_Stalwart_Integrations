@@ -279,6 +279,34 @@ class AlertCenterTest {
         assertEquals(emptyMap<Int, String?>(), shown())
     }
 
+    /** P149, row 2.71: mail has a kind that can sound; the sender's `silent` shows it without a sound; the old kind goes. */
+    @Test
+    fun mailSoundsOnlyWhenTheSenderSaysNormal() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(android.app.NotificationChannel(AlertCenter.OLD_MAIL_KIND, "Mail", NotificationManager.IMPORTANCE_LOW))
+        AlertCenter.prepare(app)
+        assertNull("the old mail kind that could never sound goes", manager.getNotificationChannel(AlertCenter.OLD_MAIL_KIND))
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, manager.getNotificationChannel(AlertKind.MAIL.id).importance)
+        fun entry() = manager.activeNotifications.single { it.id == Slot.MAIL.id }.notification
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "mail", "mark" to "made-up-account-1", "sound" to "normal"))
+        assertEquals(AlertKind.MAIL.id, entry().channelId)
+        assertEquals("normal: it sounds", Notification.GROUP_ALERT_ALL, entry().groupAlertBehavior)
+        AlertCenter.receive(app, mapOf("v" to "2", "kind" to "mail", "mark" to "made-up-account-1", "sound" to "silent"))
+        assertEquals(mapOf(4 to "2 new mails"), shown())
+        assertEquals("silent: no sound", Notification.GROUP_ALERT_SUMMARY, entry().groupAlertBehavior)
+    }
+
+    /** Review of e31c8bc9: the person switched the old mail kind off; the new one starts off too. */
+    @Test
+    fun mailSwitchedOffStaysOffOnTheNewKind() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(AlertKind.MAIL.id)
+        manager.createNotificationChannel(android.app.NotificationChannel(AlertCenter.OLD_MAIL_KIND, "Mail", NotificationManager.IMPORTANCE_NONE))
+        AlertCenter.prepare(app)
+        assertNull(manager.getNotificationChannel(AlertCenter.OLD_MAIL_KIND))
+        assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(AlertKind.MAIL.id).importance)
+    }
+
     @Test
     fun whatInboxNoLongerListsGoesAsIfItsRemovalHadCome() {
         val leave = approval(STAND_IN_LEAVE, "leave")

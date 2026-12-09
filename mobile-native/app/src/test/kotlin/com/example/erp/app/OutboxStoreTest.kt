@@ -555,6 +555,141 @@ class OutboxStoreTest {
         assertEquals("Check in at Site A, without signal: no answer came in time, so it was not sent again. Check in again.", store().told.single().sentence)
     }
 
+    /** OUT-2: a lost own check-in, within its minutes, that never arrived is sent again by itself: the same ID, unchanged. */
+    @Test
+    fun out2_aLostOwnCheckInThatNeverArrivedIsSentAgainUnchanged() {
+        val lost = checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true)
+        store().keep(lost)
+        wall = T0 + 60_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(wall, 50_000 + 60_000, 3) }
+        val server = Server(Requests.STATUS to notReceived, Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("asked first, then sent", listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+        assertEquals(mapOf("request_id" to ID), server.calls[0].second)
+        assertEquals("exactly what was kept", lost.args, server.calls[1].second)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
+    /** OUT-2: the app's recovery pass runs the outbox while a lost own check-in waits; nothing else starts it. */
+    @Test
+    fun out2_aPassSendsALostOwnCheckInByItself() {
+        Recover.reset()
+        Recover.known(true)
+        try {
+            val server = Server(Requests.STATUS to notReceived, Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+            var runs = 0
+            compose.setContent { ResendLost(store()) { runs++; flush(store(), server) } }
+            store().keep(checkIn()) // an offline check-in waits for a network, not for a pass
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals("nothing lost: a pass runs nothing", 0, runs)
+            store().forget()
+            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals("the pass sent the lost one", 1, runs)
+            assertEquals(listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+            assertTrue(store().waiting.isEmpty())
+            passNow()
+            compose.waitForIdle()
+            assertEquals("nothing lost waits: no more runs", 1, runs)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
+    }
+
+    private val busy = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress"))
+
+    /** Re-check of dc4cfe4d, S1: past its minutes and still being saved, it is closed with "look first" words. */
+    @Test
+    fun ob8_pastItsMinutesAndStillBeingSavedItIsClosedAndThePersonLooksFirst() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_IN to Reply.Answer(200))
+        flush(store(), server)
+        assertEquals("asked, never sent again", 0, server.count(Attendance.CHECK_IN))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals("This check-in may already be saved. Look at My days before you check in again.", store().told.single().sentence)
+    }
+
+    /** S2: within its minutes and still being saved, it waits and is asked again soon. */
+    @Test
+    fun ob8_withinItsMinutesAndStillBeingSavedItWaits() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 60_000, 3) }
+        val server = Server(Requests.STATUS to busy)
+        flush(store(), server)
+        assertEquals("asked again in the same run (again == true)", 3, server.count(Requests.STATUS))
+        assertEquals(1, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+    }
+
+    /** S1, S2: past its minutes with an answer that cannot be read, it is kept and asked again (a late "done" still says sent). */
+    @Test
+    fun ob8_pastItsMinutesWithAnUnreadableAnswerItIsKept() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        flush(store(), Server(Requests.STATUS to Reply.Answer(503)))
+        assertEquals(1, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+        flush(store(), Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done"))))
+        assertTrue(store().waiting.isEmpty())
+        assertTrue("a late done says sent", store().told.single().ok)
+    }
+
+    /** Re-check of dc50d42e: after a known restart a check-in still being saved is closed, and the day's check-out behind it goes. */
+    @Test
+    fun ob8_aKnownRestartClosesAStillSavingCheckInAndTheCheckOutBehindItGoes() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        val out = checkIn(id = "req-0000000000000002").copy(method = Attendance.CHECK_OUT, what = "Check out at Site A, without signal", key = "out|SITE-A|2026-12-06", header = null)
+        store().keep(out)
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 1_000, 4) } // restarted: another boot count
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_OUT to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("the check-in is never sent again", 0, server.count(Attendance.CHECK_IN))
+        assertEquals("the check-out behind it goes", 1, server.count(Attendance.CHECK_OUT))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(
+            listOf("This check-in may already be saved. Look at My days before you check in again.", "Sent: Check out at Site A, without signal."),
+            store().told.map { it.sentence },
+        )
+    }
+
+    /** S1: without a boot count, a first in_progress is never closed for that alone. */
+    @Test
+    fun ob8_noBootCountNeverClosesAFirstInProgress() {
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, -1) }
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 60_000, -1) }
+        flush(store(), Server(Requests.STATUS to busy))
+        assertEquals(1, store().waiting.size)
+    }
+
+    /** Review of e31c8bc9: past its minutes a lost own check-in no longer starts passes. */
+    @Test
+    fun out2_pastItsMinutesALostCheckInStartsNoPass() {
+        Recover.reset()
+        Recover.known(true)
+        try {
+            var runs = 0
+            compose.setContent { ResendLost(store()) { runs++ } }
+            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+            store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+            store().keepClock(0) // a change, so the page reads the outbox again
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals(0, runs)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
+    }
+
     /** Re-review 6: a lost online check-in's minutes run on the time since boot; a wall clock set back keeps it no longer. */
     @Test
     fun ob8_theWallClockSetBackKeepsALostOnlineCheckInNoLonger() {

@@ -2172,6 +2172,19 @@ class MobileNativeTests(unittest.TestCase):
         # Only a task step's photo goes to its own file: an own check-in's selfie stays as it was (re-check of b4cf45cb).
         self.assertIn('val photo = item.args[PHOTO]?.takeIf { item.method == Tasks.ACT } ?: return change', outbox)
 
+    def test_b69_lost_own_check_in_resend_and_mail_sound_follow_the_server(self):
+        # OUT-2: the passes run the outbox while a lost own check-in waits; the outbox asks before it resends (I4).
+        self.assertIn('ResendLost(outbox, ::sendWaiting)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        box = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('AutoRecover(outbox.waiting.any { it.online && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
+        self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
+        # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
+        alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        self.assertIn('if (data["sound"] == "normal" && count > state.mails) Strength.ALERT else Strength.QUIET', alerts)
+        self.assertIn('"read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"])', alerts)
+        # 2.62a: the old clock-offset step is gone.
+        self.assertNotIn('clock-offset', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+
     def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
         # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these
         # values, and a JSON error (its message holds the text it read) is logged by its kind only.

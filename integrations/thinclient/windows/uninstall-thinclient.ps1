@@ -71,6 +71,13 @@ if ($max -gt (Get-Partition -DriveLetter C).Size) {
   Say 'Growing C: back'
   Resize-Partition -DriveLetter C -Size $max
 }
+# Fast startup as it was before the setup (recorded by install-thinclient.ps1 since 8 December 2026).
+if ($null -ne $s.hiberboot_before) {
+  $power = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+  if ($s.hiberboot_before -eq 'unset') { Remove-ItemProperty -Path $power -Name HiberbootEnabled -ErrorAction SilentlyContinue }
+  else { Set-ItemProperty -Path $power -Name HiberbootEnabled -Value ([int]$s.hiberboot_before) -Type DWord }
+  Say 'Fast startup is set back as it was'
+}
 Remove-Item -Force $state
 if (Reached 'entry') {
   Say 'Done. The PC starts Windows as before. Delete its node on the private network server.'

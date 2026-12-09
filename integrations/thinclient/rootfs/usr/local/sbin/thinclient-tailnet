@@ -560,8 +560,28 @@ def cmd_enabled():
     return 0
 
 
+TPM_TABLE = os.environ.get('THINCLIENT_TPM_TABLE', '/sys/firmware/acpi/tables/TPM2')
+TPM_WAIT = 30   # seconds
+
+
+def wait_for_tpm():
+    """The vault now opens early in the start (8 December 2026), and a TPM's device can appear a few seconds after the
+    disks. A PC whose firmware lists a TPM 2.0 waits for it, so the vault is never wrongly bound to the hardware
+    fingerprint or made anew (which would cost the stick its approval)."""
+    if not os.path.exists(TPM_TABLE):
+        return
+    for _ in range(TPM_WAIT):
+        if os.path.exists(TPM_DEVICE):
+            return
+        time.sleep(1)
+    log('the firmware lists a TPM 2.0 but it did not appear in time; the vault waits for an approval if it does not open')
+
+
 def cmd_prepare():
     os.makedirs(RUN, mode=0o755, exist_ok=True)
+    if vault_status() == 'open' and mounted(VAULT):
+        return 0   # already opened by thinclient-vault.service at the start
+    wait_for_tpm()
     if os.path.exists(DATA_LABEL) and not data_mounted():
         os.makedirs(DATA, mode=0o700, exist_ok=True)
         done = subprocess.run(['mount', '-o', 'rw,nosuid,nodev,noexec', DATA_LABEL, DATA], capture_output=True)

@@ -7470,3 +7470,31 @@ check themselves in keep their existing workflows.
   the builder's. Calls are not routed on production yet: chat starts without calls.
 - **Where:** `deployment/production/chat.traefik.yaml`, `tests/test_rebuild_templates.py`. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/guides/chat.md`, section 2, step 4; no new manual step.
+
+### Thin client: Wi-Fi chosen from a list and kept in the stick's vault (P194, 8 December 2026)
+
+- **Why (owner):** people had to type the network name and password at every start; the page was plain; one laptop
+  that dual-boots Windows would not connect.
+- **Decision (owner: "go with A and fallback to B for the PCs with no tpm", "the card should be in working state",
+  "ok, go"):**
+  - the page switches the Wi-Fi card on (soft block lifted, iwd's adapter and device powered), names a card that
+    cannot be used (no driver, a hardware switch, Fast startup), and lists the networks in range, strongest first;
+  - the person picks one and types the password once; iwd's answer decides; a refused password is not kept;
+  - an accepted network is kept in the stick's vault (TPM 2.0 seal; on a PC without one, the hardware-ID key), at most
+    five, and put back at every start; a stick moved to another PC asks once more; without a vault, memory only;
+  - every network name works: files follow iwd's own naming (names with spaces or dots were written under the wrong
+    file name before, a likely cause of the laptop's failure);
+  - the vault opens early (`thinclient-vault.service`), waiting up to 30 seconds for a TPM the firmware lists, so a
+    slow TPM never makes the vault anew;
+  - the Windows installer turns off Fast startup (recorded, set back by the uninstaller); Broadcom firmware
+    (`firmware-brcm80211`) joins the image; `install.cmd` runs the installer as administrator with the build's
+    fingerprint, which the build prints for the release record.
+- **Trade-off accepted:** on a PC without a TPM, the stick together with that PC (or its serial numbers) opens the
+  vault. A stick alone opens nowhere.
+- **Replaces:** "the Wi-Fi password is typed at each start, kept in memory only" (6 December 2026).
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-wifi`, `thinclient-tailnet`,
+  `rootfs/etc/systemd/system/thinclient-vault.service`, `thinclient-wifi.service`, `customize.sh`, `thinclient.py`,
+  `build_desktop.sh`, `windows/install-thinclient.ps1`, `uninstall-thinclient.ps1`, `install.cmd`, `README.txt`, the
+  module README, `tests/test_thinclient_wifi.py`, `tests/test_thinclient_desktop.py`, `tests/test_thinclient.py`.
+  AI-assisted by Claude Code.
+- **Where (SOP, guide):** `docs/sop/thin-client-image.md` steps 9 and 10; `docs/guides/thin-clients.md` sections 4 and 5.

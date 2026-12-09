@@ -102,6 +102,14 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   signature, the last good copy kept; a rebuild is needed only for software, the settings address or the signing key.
   The per-device network key is never in the file or the image. A stick keeps its node's state, so the key is used once and removed; a lost or retired
   stick's node is removed by an administrator.
+- **Wi-Fi is chosen from a list and typed once** (owner, 8 December 2026; replaces "typed at every start, kept in
+  memory only", 6 December 2026). The page lists the networks in range after switching the card on, and names a card
+  that cannot be used instead of an empty list. An accepted network is kept in the stick's vault: sealed to the PC's
+  TPM 2.0, or on a PC without one bound to a key made from its hardware IDs. A stick found alone reveals nothing; on a
+  PC without a TPM, someone with both the stick and that PC could open it (accepted). The vault now opens early in the
+  start (`thinclient-vault.service`), waiting for a TPM the firmware lists. The desktop installer turns off Windows'
+  Fast startup, which leaves the Wi-Fi card unusable, and the uninstaller puts it back. Broadcom Wi-Fi firmware is in
+  every image.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
@@ -116,6 +124,9 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `rootfs/etc/systemd/system/thinclient-kiosk.service` | cage and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
+| `rootfs/usr/local/sbin/thinclient-wifi` (+ `thinclient-wifi.service`) | The Wi-Fi page: the card switched on, the list of networks from iwd over D-Bus, one password, the network kept in the vault and put back at the next start; reasons for a card that cannot be used |
+| `rootfs/etc/systemd/system/thinclient-vault.service` | Opens the stick's vault at the start, before Wi-Fi and the node |
+| `windows/install.cmd` | One click: the Windows installer as administrator with the build's fingerprint |
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |
 | `build_desktop.sh`, `desktop_in_container.sh`, `templates/desktop-grub.cfg`, `windows/`, `linux/` | An office desktop without a stick: the bundle and the Windows and Linux install and uninstall scripts (P195; SOP "Office desktop without a stick", and its part "A Linux PC": TC_DATA only in unallocated space, never a shrink) |
 | `integrations/headscale/approve-thinclient.sh`, `expire_thinclients.py` | On the control server: approve a waiting stick by its code; thin-client nodes expire after `HEADSCALE_THINCLIENT_EXPIRY_DAYS` (30, 1 to 365) (P194) |

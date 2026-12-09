@@ -1,7 +1,7 @@
 # The start-up Wi-Fi page (P166, the USB stick): local only, runs as root to write iwd's settings in memory.
 [Unit]
 Description=Thin client Wi-Fi page (127.0.0.1 only)
-After=iwd.service
+After=iwd.service thinclient-vault.service
 Wants=iwd.service
 # Debian 13 keeps iwd's daemon in /usr/libexec (the old /usr/sbin path left the page off: owner's PC, 7 December 2026).
 ConditionPathExists=/usr/libexec/iwd

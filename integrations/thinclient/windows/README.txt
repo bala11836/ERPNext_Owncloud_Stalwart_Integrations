@@ -14,11 +14,14 @@ Before you start
 
 Set up
 1. Copy this whole folder to the PC (or run it from the USB stick).
-2. Start PowerShell as administrator, go to the folder, and run:
-     Set-ExecutionPolicy -Scope Process Bypass
-     .\install-thinclient.ps1 -SumsSha256 <the value from the release record>
-   (the SHA-256 of SHA256SUMS; read it from the release record, not from this folder).
-   If a step fails, the script undoes what it made and stops: the PC is as before.
+2. Right-click install.cmd and choose "Run as administrator". It runs install-thinclient.ps1 with this build's
+   fingerprint (the SHA-256 of SHA256SUMS, written into install.cmd when the bundle was built). Compare the
+   fingerprint it prints with the one in the release record or the administrator's message: install.cmd sits in
+   the same folder, so on its own it catches a damaged copy, not a changed one.
+   (By hand: PowerShell as administrator, Set-ExecutionPolicy -Scope Process Bypass, then
+   .\install-thinclient.ps1 -SumsSha256 <fingerprint>.)
+   The setup also turns off Windows' Fast startup, so the Wi-Fi card works in the thin client; the uninstall puts
+   it back. If a step fails, the script undoes what it made and stops: the PC is as before.
 3. Restart. The thin client starts. Give the code on the screen to the administrator.
 
 Undo

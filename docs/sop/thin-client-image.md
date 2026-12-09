@@ -280,8 +280,14 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
    not open sends the browser back to the Desk, which shows the sign-in page. The website does not need to be in
    `allowed_hosts`.
 9. **A PC without a cable:** every image has Wi-Fi (on by default since 7 December 2026). With no network after
-   20 seconds it shows "Connect to Wi-Fi"; the password is kept in memory only. Without settings or network the start
-   page says what it waits for; it is never blank.
+   20 seconds it shows "Choose a Wi-Fi network": pick the network and type its password once. The PC keeps it in the
+   stick's vault and connects by itself from then on (8 December 2026). If the page names a problem with the card:
+   "no driver" means a card this image does not support (tell the administrator the PC's model); "switched off" means
+   a Wi-Fi switch or key, or Windows' Fast startup on a PC that also runs Windows (the desktop installer turns it
+   off; on an older setup start Windows, choose Restart, then start the thin client). A stick moved to another PC
+   asks once more there. Without settings or network the start page says what it waits for; it is never blank.
+10. **Office desktop bundle:** right-click `install.cmd`, "Run as administrator". It passes the build's fingerprint
+   (printed by `build_desktop.sh`, written in the release record); compare the printed fingerprint with the record.
 
 ### Support with the person's consent (P194)
 

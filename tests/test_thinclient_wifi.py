@@ -87,30 +87,138 @@ class WifiSettings(unittest.TestCase):
 class WifiHelper(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.mkdtemp()
+        self.vault = tempfile.mkdtemp()
+        self.run = tempfile.mkdtemp()
         self.mod = load(self.folder)
+        self.mod.VAULT, self.mod.RUN = self.vault, self.run
+        self.ready = {'ok': True, 'reason': '', 'text': '', 'station': '/net/connman/iwd/0/3'}
+
+    def open_vault(self):
+        Path(self.run, 'vault-status').write_text('open\n', encoding='utf-8')
+        return mock.patch.object(self.mod.os.path, 'ismount', side_effect=lambda p: p == self.vault)
+
+    def connect(self, ssid, password, security='psk', bus=(True, None)):
+        with mock.patch.object(self.mod, 'card', return_value=self.ready), \
+                mock.patch.object(self.mod, 'network_path', return_value='/net/connman/iwd/0/3/x_psk'), \
+                mock.patch.object(self.mod, 'bus', return_value=bus) as call:
+            return self.mod.connect(ssid, password, security), call
 
     def test_a_password_is_written_in_memory_only_and_never_logged(self):
-        with mock.patch.object(self.mod, 'wifi_devices', return_value=['wlan0']), \
-                mock.patch.object(self.mod.subprocess, 'run'), mock.patch.object(self.mod.subprocess, 'Popen') as popen:
-            self.assertEqual(self.mod.connect('Office Net', 'correct horse'), '')
-        path = Path(self.folder) / 'Office Net.psk'
+        (error, saved), call = self.connect('Office_Net', 'correct horse')
+        self.assertEqual((error, saved), ('', False))   # no vault: memory only
+        path = Path(self.folder) / 'Office_Net.psk'
         if os.name == 'posix':   # file modes mean nothing on a Windows checkout
             self.assertEqual(oct(path.stat().st_mode & 0o777), '0o600')
         self.assertIn('Passphrase=correct horse', path.read_text(encoding='utf-8'))
-        self.assertNotIn('correct horse', ' '.join(popen.call_args[0][0]))
+        self.assertNotIn('correct horse', ' '.join(map(str, call.call_args[0])))
+
+    def test_names_with_spaces_and_dots_get_iwds_own_file_name(self):
+        """iwd reads a plain file name only for letters, digits, '-' and '_' (owner, 8 December 2026: a laptop did
+        not connect; a name with a space was written under the wrong file name)."""
+        self.assertEqual(self.mod.iwd_file('Office_Net-2', 'psk'), 'Office_Net-2.psk')
+        self.assertEqual(self.mod.iwd_file('Office Net', 'psk'), '=' + 'Office Net'.encode().hex() + '.psk')
+        self.assertEqual(self.mod.iwd_file('café.wifi', 'open'), '=' + 'café.wifi'.encode().hex() + '.open')
+        (error, _), _ = self.connect('Office Net 5G', 'longenough')
+        self.assertEqual(error, '')
+        self.assertTrue((Path(self.folder) / self.mod.iwd_file('Office Net 5G', 'psk')).exists())
 
     def test_bad_names_and_passwords_are_refused(self):
-        with mock.patch.object(self.mod, 'wifi_devices', return_value=['wlan0']):
-            for ssid in ('', 'a/b', '../x', 'x' * 33, 'name\nx'):
-                self.assertTrue(self.mod.connect(ssid, 'longenough'), ssid)
-            for password in ('', 'short', 'x' * 64, 'p' * 64 + 'q', 'tab\tinside1'):
-                self.assertTrue(self.mod.connect('Net', password), password)
+        for ssid in ('', 'x' * 33, 'name\nx', 'tab\tx'):
+            self.assertTrue(self.connect(ssid, 'longenough')[0][0], ssid)
+        for password in ('', 'short', 'x' * 64, 'p' * 64 + 'q', 'tab\tinside1'):
+            self.assertTrue(self.connect('Net', password)[0][0], password)
+        self.assertIn('802.1X', self.connect('Corp', 'longenough', '8021x')[0][0])
         self.assertEqual(os.listdir(self.folder), [])
 
-    def test_no_adapter_means_no_file(self):
-        with mock.patch.object(self.mod, 'wifi_devices', return_value=[]):
-            self.assertTrue(self.mod.connect('Net', 'longenough'))
+    def test_an_open_network_needs_no_password(self):
+        (error, _), _ = self.connect('Guest', '', 'open')
+        self.assertEqual(error, '')
+        self.assertTrue((Path(self.folder) / 'Guest.open').exists())
+
+    def test_a_refused_password_is_not_kept_and_the_reason_is_shown(self):
+        with self.open_vault():
+            (error, saved), _ = self.connect('Office', 'wrongpassword', bus=(False, 'net.connman.iwd.Failed'))
+        self.assertIn('Check the password', error)
+        self.assertFalse(saved)
         self.assertEqual(os.listdir(self.folder), [])
+        self.assertFalse(Path(self.vault, 'wifi').exists())
+
+    def test_an_accepted_network_is_kept_in_the_vault_and_put_back_at_the_next_start(self):
+        with self.open_vault():
+            (error, saved), _ = self.connect('Office Net', 'correct horse')
+            self.assertEqual((error, saved), ('', True))
+            name = self.mod.iwd_file('Office Net', 'psk')
+            kept = Path(self.vault, 'wifi', name)
+            self.assertIn('Passphrase=correct horse', kept.read_text(encoding='utf-8'))
+            if os.name == 'posix':
+                self.assertEqual(oct(kept.stat().st_mode & 0o777), '0o600')
+            os.remove(Path(self.folder, name))           # a new start: memory is empty
+            self.assertEqual(self.mod.restore(), 1)
+            self.assertTrue(Path(self.folder, name).exists())
+            self.assertEqual(self.mod.preferred(), 'Office Net')
+
+    def test_without_an_open_vault_nothing_is_kept_on_the_stick(self):
+        Path(self.run, 'vault-status').write_text('locked\n', encoding='utf-8')
+        (error, saved), _ = self.connect('Office', 'longenough')
+        self.assertEqual((error, saved), ('', False))
+        self.assertEqual(os.listdir(self.vault), [])
+        self.assertEqual(self.mod.restore(), 0)
+
+    def test_only_the_newest_networks_are_kept(self):
+        with self.open_vault():
+            for n in range(self.mod.SAVED_MAX + 2):
+                self.connect(f'Net{n}', 'longenough')
+                os.utime(Path(self.vault, 'wifi', f'Net{n}.psk'), (1000 + n, 1000 + n))
+            self.connect('Net99', 'longenough')
+        self.assertEqual(len(os.listdir(Path(self.vault, 'wifi'))), self.mod.SAVED_MAX)
+        self.assertNotIn('Net0.psk', os.listdir(Path(self.vault, 'wifi')))
+
+    def test_a_card_that_cannot_be_used_is_named_not_an_empty_list(self):
+        """Owner, 8 December 2026: the card must be in a working state before networks are shown."""
+        with mock.patch.object(self.mod, 'unblock', return_value=False), \
+                mock.patch.object(self.mod, 'wifi_devices', return_value=[]), \
+                mock.patch.object(self.mod, 'card_without_driver', return_value=True):
+            state, found = self.mod.networks()
+        self.assertEqual((state['reason'], found), ('no-driver', []))
+        with mock.patch.object(self.mod, 'unblock', return_value=True), \
+                mock.patch.object(self.mod, 'wifi_devices', return_value=['wlan0']):
+            self.assertEqual(self.mod.card()['reason'], 'switched-off')
+        with mock.patch.object(self.mod, 'unblock', return_value=False), \
+                mock.patch.object(self.mod, 'wifi_devices', return_value=[]), \
+                mock.patch.object(self.mod, 'card_without_driver', return_value=False):
+            self.assertEqual(self.mod.card()['reason'], 'no-card')
+            self.assertTrue(self.mod.connect('Net', 'longenough', 'psk')[0])
+
+    def test_the_card_is_switched_on_before_it_scans(self):
+        objs = {'/net/connman/iwd/0': {'net.connman.iwd.Adapter': {'Powered': False}},
+                '/net/connman/iwd/0/3': {'net.connman.iwd.Device': {'Powered': False}, 'net.connman.iwd.Station': {}}}
+        with mock.patch.object(self.mod, 'unblock', return_value=False), \
+                mock.patch.object(self.mod, 'wifi_devices', return_value=['wlan0']), \
+                mock.patch.object(self.mod, 'objects', return_value=objs), \
+                mock.patch.object(self.mod, 'bus', return_value=(True, None)) as call:
+            state = self.mod.card()
+        self.assertTrue(state['ok'])
+        powered = [c[0] for c in call.call_args_list if 'set-property' in c[0]]
+        self.assertEqual({c[3] for c in powered}, {'net.connman.iwd.Adapter', 'net.connman.iwd.Device'})
+
+    def test_the_list_is_strongest_first_without_repeats(self):
+        objs = {'/n/a': {'net.connman.iwd.Network': {'Name': 'Office', 'Type': 'psk'}},
+                '/n/b': {'net.connman.iwd.Network': {'Name': 'Guest', 'Type': 'open'}},
+                '/n/c': {'net.connman.iwd.Network': {'Name': 'Office', 'Type': 'psk'}},
+                '/n/d': {'net.connman.iwd.Network': {'Name': 'Corp', 'Type': 'wep'}}}
+        ordered = {'type': 'a(on)', 'data': [[['/n/a', -4500], ['/n/c', -5000], ['/n/b', -8000], ['/n/d', -6000]]]}
+
+        def bus(*args, timeout=15):
+            if 'GetOrderedNetworks' in args:
+                return True, ordered
+            if 'Scanning' in args:
+                return True, {'type': 'b', 'data': False}
+            return True, None
+        with mock.patch.object(self.mod, 'card', return_value=self.ready), \
+                mock.patch.object(self.mod, 'objects', return_value=objs), mock.patch.object(self.mod, 'bus', bus):
+            _, found = self.mod.networks()
+        self.assertEqual([(n['name'], n['security']) for n in found], [('Office', 'psk'), ('Guest', 'open')])
+        self.assertGreater(found[0]['signal'], found[1]['signal'])
 
     def test_the_page_answers_only_the_page_itself(self):
         server = self.mod.ThreadingHTTPServer(('127.0.0.1', 0), self.mod.Handler)
@@ -127,6 +235,7 @@ class WifiHelper(unittest.TestCase):
             own = f'127.0.0.1:{port}'
             self.assertEqual(ask('GET', '/', {'Host': own}), 200)
             self.assertEqual(ask('GET', '/', {'Host': 'evil.example'}), 403)
+            self.assertEqual(ask('GET', '/networks', {'Host': 'evil.example'}), 403)
             self.assertEqual(ask('POST', '/connect', {'Host': own, 'Origin': 'https://evil.example'}, b'{}'), 403)
             self.assertEqual(ask('POST', '/connect', {'Host': own, 'Origin': f'http://{own}'}, b'{}'), 400)
         finally:
@@ -134,6 +243,16 @@ class WifiHelper(unittest.TestCase):
 
     def test_the_page_never_logs(self):
         self.assertIsNone(self.mod.Handler.log_message(None))
+
+    def test_the_vault_opens_before_the_wifi_page_and_waits_for_the_tpm(self):
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-vault.service').read_text(encoding='utf-8')
+        self.assertIn('Before=thinclient-wifi.service thinclient-tailscaled.service', unit)
+        self.assertIn('ExecStart=/usr/local/sbin/thinclient-tailnet prepare', unit)
+        wifi = (MODULE / 'rootfs/etc/systemd/system/thinclient-wifi.service').read_text(encoding='utf-8')
+        self.assertIn('thinclient-vault.service', wifi)
+        self.assertIn('thinclient-vault.service', (MODULE / 'customize.sh').read_text(encoding='utf-8'))
+        tailnet = (MODULE / 'rootfs/usr/local/sbin/thinclient-tailnet').read_text(encoding='utf-8')
+        self.assertIn('def wait_for_tpm', tailnet)
 
 
 if __name__ == '__main__':

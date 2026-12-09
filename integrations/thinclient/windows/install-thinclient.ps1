@@ -6,7 +6,9 @@
 .DESCRIPTION
   Run from the bundle folder, in PowerShell as administrator:  .\install-thinclient.ps1
   1. Checks: UEFI, the bundle's checksums, room to shrink C:, no other Linux boot files on the EFI partition.
-  2. Suspends BitLocker for the next restart only (a changed boot order may otherwise ask for the recovery key).
+  2. Suspends BitLocker for the next restart only (a changed boot order may otherwise ask for the recovery key), and
+     turns off Windows' Fast startup, which leaves the Wi-Fi card half asleep for the thin client (owner, 8 December
+     2026); the uninstaller puts the old setting back.
   A record (install.json) is written before C: changes and updated at every step. If a step fails, what was made so far
   is undone at once by uninstall-thinclient.ps1, which also cleans up after a setup that stopped part-way.
   3. Shrinks C: by -PartitionMB (default 2048) and makes one FAT32 partition, label TC_DATA, without a drive letter.
@@ -109,6 +111,15 @@ function Save-Record { $rec | ConvertTo-Json | Set-Content $state }
 Save-Record
 
 try {
+  # ---- Fast startup off: Windows otherwise hibernates its drivers at shutdown and the Wi-Fi card stays unusable ----
+  $power = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
+  $before = (Get-ItemProperty -Path $power -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
+  $rec.hiberboot_before = $(if ($null -eq $before) { 'unset' } else { [int]$before }); Save-Record
+  if ($before -ne 0) {
+    Say 'Turning off Fast startup (Windows starts a few seconds slower; the Wi-Fi card works in the thin client)'
+    Set-ItemProperty -Path $power -Name HiberbootEnabled -Value 0 -Type DWord
+  }
+
   # ---- 3. the thin client's partition ----
   Say "Shrinking C: by $PartitionMB MB"
   Resize-Partition -DriveLetter C -Size $newSize

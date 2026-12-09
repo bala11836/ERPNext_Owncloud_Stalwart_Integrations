@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -108,11 +108,17 @@ class SessionsScreenTest {
         gate?.countDown()
     }
 
-    private fun show(palette: Palette = Palettes.LIGHT, admin: Boolean = false) = compose.setContent {
-        ErpTheme(palette) {
-            if (on) SessionsScreen(server, { what, done -> signed += what; if (holdSign) late = done else done(fingerprint, if (fingerprint) null else "Not recognised.") }, admin = admin, onLeave = {}, now = { LocalDateTime.of(2026, 12, 5, 12, 0) }, zone = ZoneOffset.UTC)
+    private fun show(palette: Palette = Palettes.LIGHT, admin: Boolean = false) {
+        compose.setContent {
+            ErpTheme(palette) {
+                if (on) SessionsScreen(server, { what, done -> signed += what; if (holdSign) late = done else done(fingerprint, if (fingerprint) null else "Not recognised.") }, admin = admin, onLeave = {}, now = { LocalDateTime.of(2026, 12, 5, 12, 0) }, zone = ZoneOffset.UTC)
+            }
         }
+        listIn()
     }
+
+    /** b62: the list is in before anything is tapped or looked at: rows arriving later move the button down and away. */
+    private fun listIn() = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Reading your other sign-ins.").fetchSemanticsNodes().isEmpty() }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
@@ -287,6 +293,7 @@ class SessionsScreenTest {
         compose.waitForIdle()
         absent("Sign out other devices")
         on = true
+        listIn()
         shown(Sessions.EARLIER_UNANSWERED)
         shown("Try again (the earlier request)")
         absent("End other sessions with your fingerprint")
@@ -318,6 +325,7 @@ class SessionsScreenTest {
         assertEquals(0, sent.size)
         // No request ID was made either: coming back offers the plain button.
         on = true
+        listIn()
         shown("End other sessions with your fingerprint")
         absent("Try again (the earlier request)")
     }

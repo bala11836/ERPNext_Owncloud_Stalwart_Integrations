@@ -12,7 +12,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -166,6 +166,7 @@ class CockpitCardsTest {
         shown("Leave applications waiting. $WEB_FOR_NOW")
         assertEquals(1, compose.onAllNodesWithText("Opens the full list", substring = true).fetchSemanticsNodes().size)
         browser = false
+        waitFor("₹12,34,567.89") // b62: the card's words come with the list, its figure after its own reading
         reach(compose.onNode(hasText("₹12,34,567.89") and hasClickAction())).performClick()
         assertEquals(listOf("/desk/payment-entry"), opened.toList())
         shown(NO_BROWSER)
@@ -298,8 +299,9 @@ class CockpitCardsTest {
         cockpitPage()
         shown("Reading your figures from the server.")
         absent("Nothing is waiting")
-        held!!.countDown()
+        // b62: the figures are set before the list is let go; the list's reading asks for them at once, on its own thread.
         healthy()
+        held!!.countDown()
         shown("₹12,34,567.89")
     }
 

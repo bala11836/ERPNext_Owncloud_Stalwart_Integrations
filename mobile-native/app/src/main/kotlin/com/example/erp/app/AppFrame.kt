@@ -194,6 +194,8 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
     HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
+    /** Piece 2: a site's project manager confirms face registrations and decides team photos; shown only with the server's lists. */
+    FACE_CHECKS("Faces to check", "Confirm new faces and check team photos the face match was not sure about.", R.drawable.ic_person, Group.WORK, module = "hr"),
     /** Away-day incidents (P173): HR and the admin decide them on the key phone; shown only with the server's list. */
     PRESENCE("Away-day incidents", "People away who used the app that day: suspend, clear or lift, with a reason.", R.drawable.ic_shield, Group.WORK, module = "hr"),
     /** AD3: rejected days and the server's reviews (core `Access.exceptions`: the admin, HR, a project manager); only with the server's part. */
@@ -299,6 +301,8 @@ class FrameState(
     val cockpit: ServerCockpit? = null,
     /** Presence incidents against the server, for HR and the admin while signed in; null otherwise (never a stand-in). */
     val presence: ServerPresence? = null,
+    /** Piece 2: Faces to check against the server, for a site's project manager (core `Access.faceChecks`); null otherwise (never a stand-in). */
+    val faceChecks: ServerFaceChecks? = null,
     /** The kill switch (P183) against the server, while someone is signed in; null otherwise (never a stand-in). */
     val sessions: ServerSessions? = null,
     /** The admin (core `Facts.manager`): "Allow a tablet again" on the kill switch's screen, and the computer note under Admin (AD0). */
@@ -381,7 +385,7 @@ fun AppFrame(
     onOpenWeb: (() -> Boolean)? = null,
     /** Opens one Inbox item's own page on the server's web; null for a build without a server. */
     onOpenItem: ((com.example.erp.core.WaitingItem) -> Boolean)? = null,
-    /** The phone's day, asked once a minute: when it changes, the tasks are read again so "due today" turns to "overdue". */
+    /** The phone's day, asked when a screen opens (b57: never on a timer): when it changed, the tasks are read again so "due today" turns to "overdue". */
     today: () -> LocalDate = LocalDate::now,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
@@ -397,7 +401,7 @@ fun AppFrame(
     val computerWhy = HybridRoute.why(LocalContext.current, state.signInScope)
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
-            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.SESSIONS || state.sessions != null) &&
+            (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
             (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null)
@@ -486,24 +490,25 @@ fun AppFrame(
     LaunchedEffect(settings.tasksCount) { if (state.testBuild && state.tasks == null) TestParts.counts(LocalDateTime.now(), settings.tasksCount)[Place.TASKS]?.let { counts[Place.TASKS] = it } }
     // With the server's Tasks the bar's number is counted from the person's own tasks (`mine` alone, never the team's
     // board): read once here, again when Tasks was left (a task may have been done there), when something arrived or
-    // the app came back ([inboxChanged]), when the day changes (the book is counted on the server's day of its
+    // the app came back ([inboxChanged]), when a screen opens on a new day (the book is counted on the server's day of its
     // reading, so "due today" turns to "overdue" only with a new one) and at "Try again"; not on every return to
     // Cockpit. While Tasks is on screen its own reading says the number. The same reading goes to Cockpit's "Tasks
     // Today": one reading, one number. Kept for one sign-in only, as the Inbox list is.
     var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }
     val onTasks = place == Place.TASKS
     val countsTasks = state.tasks != null && tasksShown
+    // b57: the day is looked at when a screen opens, never on a timer, so no phone reads its tasks at midnight on its
+    // own (every open phone at once); an arrival ([inboxChanged]) reads them too.
     var day by remember { mutableStateOf(today()) }
-    LaunchedEffect(countsTasks) {
-        while (countsTasks) {
-            delay(60_000)
-            day = today()
-        }
-    }
+    // The day of the last reading (not a key): a reading for any reason (an arrival after a resume past midnight) counts
+    // for the new day, so the next screen opened does not read again.
+    val readOn = remember { java.util.concurrent.atomic.AtomicReference(today()) }
+    LaunchedEffect(place, tool) { if (countsTasks) today().let { if (it != readOn.get()) day = it } }
     LaunchedEffect(state.tasks, tasksShown, onTasks, inboxChanged, reload, day) {
         if (state.tasks == null && !state.testBuild) counts.remove(Place.TASKS)
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
+        readOn.set(today())
         tasksRead = Reading(true, OfflineReads.within({ null }) { server.own() })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
@@ -807,6 +812,10 @@ private fun MoreScreen(
         state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
     }
+    if (tool == Tool.FACE_CHECKS) {
+        state.faceChecks?.let { FaceChecksScreen(it, sign, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.SESSIONS) {
         state.sessions?.let { SessionsScreen(it, sign, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
         return
@@ -861,7 +870,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.SESSIONS, Tool.NUMBER, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

@@ -33,6 +33,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.example.erp.core.CheckStart
 import com.example.erp.core.CheckState
 import com.example.erp.core.CheckStatus
+import com.example.erp.core.PollSpread
 import com.example.erp.core.HrRead
 import com.example.erp.core.NumberCheck
 import com.example.erp.core.Outcome
@@ -188,10 +189,17 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
     LaunchedEffect(live) {
         if (live == null) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // b57: each wait is the gap +-20 % (core PollSpread), so phones that started together do not ask together.
+            val nextAsk = { PollSpread.of(NumberCheck.POLL_S * 1_000, kotlin.random.Random.nextDouble()) / 1_000 }
             var tick = 0L
+            var ask = nextAsk()
             while (NumberCheck.secondsLeft(live.start.expiresInS, clock() - live.startedAt) > 0) {
                 now = clock()
-                if (++tick % NumberCheck.POLL_S == 0L) status = withContext(Dispatchers.IO) { server.status() }
+                if (++tick >= ask) {
+                    tick = 0
+                    ask = nextAsk()
+                    status = withContext(Dispatchers.IO) { server.status() }
+                }
                 delay(1_000)
             }
             now = clock()

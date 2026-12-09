@@ -6,6 +6,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
 import com.google.zxing.Reader
 import com.google.zxing.Result
+import com.google.zxing.multi.MultipleBarcodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -23,7 +24,7 @@ import org.robolectric.annotation.Config
 /**
  * The QR reader's decoding ([readQr], [isSignInCode]) on frames made here with ZXing's own encoder: no camera. A
  * computer's code reads back exactly and is taken; any other code is read but refused; a damaged or empty frame gives
- * nothing; a reader that fails inside (a crafted code) gives nothing and takes nothing down. The camera itself
+ * nothing; either reader failing inside (a crafted code) gives nothing and takes nothing down. The camera itself
  * (permission, preview, Back) is only seen on a phone. Robolectric only for the log line.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -93,10 +94,12 @@ class QrReaderTest {
         return readQr(bytes, wide, wide, side)
     }
 
-    /** Two different sign-in codes in one frame: refused, never guessed between. */
+    /** Two different sign-in codes in one frame: refused, never guessed between; the screen asks for one (S6). */
     @Test
     fun twoSignInCodesInOneFrameAreRefused() {
-        assertNull(twoCodes(computersCode(), computersCode()))
+        val read = twoCodes(computersCode(), computersCode())
+        assertEquals(TWO_SIGN_IN_CODES, read)
+        assertFalse(isSignInCode(read!!))
     }
 
     /** A sign-in code beside another code (a poster, a Wi-Fi code): the sign-in code is read, on either side. */
@@ -137,6 +140,12 @@ class QrReaderTest {
                 override fun reset() = Unit
             }
             assertNull(fault.javaClass.simpleName, readQr(frame(computersCode()), stride, side, side, failing))
+            // The second pass (the multi-code reader) failing inside: nothing either, and no crash.
+            val failingMulti = object : MultipleBarcodeReader {
+                override fun decodeMultiple(image: BinaryBitmap): Array<Result> = throw fault
+                override fun decodeMultiple(image: BinaryBitmap, hints: Map<DecodeHintType, *>?): Array<Result> = throw fault
+            }
+            assertNull(fault.javaClass.simpleName, readQr(frame(computersCode()), stride, side, side, multi = failingMulti))
         }
     }
 }

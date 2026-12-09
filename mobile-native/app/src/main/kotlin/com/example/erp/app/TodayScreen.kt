@@ -404,8 +404,10 @@ fun ServerCockpitScreen(
     LaunchedEffect(version) {
         val kept = OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
             coroutineScope {
-                val own = async { server.own() }
-                val team = async { server.team() }
+                // b57: the start answer once for both halves (it was read twice at the same moment), then both at once.
+                val boot = server.read(ServerAttendance.BOOTSTRAP)
+                val own = async { server.own(boot) }
+                val team = async { server.team(boot) }
                 own.await() to team.await()
             }
         }

@@ -160,6 +160,13 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
         self.assertIn('(it != Tool.EXCEPTIONS || state.exceptions != null)', frame)
+        # R19 (b51, b53): Faces to check only with the server's part for a project manager, never a stand-in; read live
+        # (never a kept copy), no screenshot, never a face photo drawn.
+        self.assertIn('(it != Tool.FACE_CHECKS || state.faceChecks != null)', frame)
+        face_checks = (KOTLIN / 'FaceChecksScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('KeepOffScreenshots()', face_checks)
+        self.assertNotRegex(face_checks, r'Image\(|Bitmap')
+        self.assertIn('ServerFaceChecks(account.reader, ', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         # Attendance is real: a real build shows it only while someone is signed in, a test build the stand-in otherwise.
         self.assertEqual(re.findall(r'^    ([A-Z]+)\([^\n]*needsServer = true[,)]', tool_block, re.M), ['ATTENDANCE', 'TEAM'])
         self.assertIn('if (server != null) ServerAttendanceScreen(server, sign', frame)
@@ -1480,7 +1487,10 @@ class MobileNativeTests(unittest.TestCase):
         for photo in ('ImageCapture', 'takePicture', 'MediaStore', 'FileOutputStream', 'compress('):
             self.assertNotIn(photo, reader)
         self.assertIn('alive.compareAndSet(true, false) -> onRead(text)', reader)
-        self.assertIn('!isSignInCode(text) -> if (alive.get()) refusedCode = true', reader)
+        self.assertIn('!isSignInCode(text) -> if (alive.get()) refused = if (text == TWO_SIGN_IN_CODES) QrWords.ONE_CODE else HybridWords.NOT_A_CODE', reader)
+        # Two sign-in codes are never handed on: the marker is not a sign-in code (S6 said instead).
+        self.assertIn('internal const val TWO_SIGN_IN_CODES = "two sign-in codes"', reader)
+        self.assertIn('multi: MultipleBarcodeReader = QRCodeMultiReader()', reader)
         # A computer's sign-in counts even (sir's P173, AppKey PK34); a tablet is refused (K15c, not answered by the owner).
         self.assertIn('key.getAssertion(request, ask, AppKey.SIGN_ON_COMPUTER, AppKey.Route.COMPUTER, done)', app['HybridRun.kt'])
         self.assertIn('context.resources.configuration.smallestScreenWidthDp >= 600 -> ComputerWords.TABLET', app['HybridRun.kt'])
@@ -1501,7 +1511,7 @@ class MobileNativeTests(unittest.TestCase):
         # The words by the mode (the re-key never says "check in"); the check-in keeps its own.
         self.assertIn('!pair -> if (missed) Attendance.STEP_NOT_SEEN + "' + chr(92) + 'n" + cue!!.say else cue!!.say', camera)
         self.assertIn('line = notSeen(true, judge.started)' + chr(10) + '            return' + chr(10), before)
-        said = 'line = notSeen(true, true)'
+        said = 'line = notSeen(true, judge.started)'
         # In the callback (SF1, SF2): the photo itself is read (a small copy), and only the same pass with the same face
         # hands it on (`CueJudge.photoFits`, tested in core).
         self.assertIn('judge.still(', callback)
@@ -1537,6 +1547,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(queued, [
             ('Attendance.CHECK_IN', 'null'), ('Attendance.CHECK_OUT', 'null'), ('Tasks.ADD', 'null'),
             ('Tasks.ACT', '"start"'), ('Tasks.ACT', '"wait"'), ('Tasks.ACT', '"done"'),
+            # C12 (b38): a team mark taken without signal, sent later by its capture ID only.
+            ('FACE + "face_sync"', 'null'),
         ])
         # A late save carries when it was made, and only from the outbox (never on a send made now).
         tasks = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
@@ -1745,6 +1757,47 @@ class MobileNativeTests(unittest.TestCase):
         build = (NATIVE / 'gradle/libs.versions.toml')
         if build.exists():
             self.assertNotIn('connectivity', build.read_text(encoding='utf-8').lower())
+
+    def test_team_marks_without_signal_are_sealed_wiped_and_every_x_row_has_a_test(self):
+        core = NATIVE / 'core' / 'src'
+        offline = (core / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'core' / 'TeamOffline.kt').read_text(encoding='utf-8')
+        rows = sorted(set(re.findall(r'^ \* \| (X\d+) ', offline, re.M)), key=lambda r: int(r[1:]))
+        self.assertEqual(rows, [f'X{n}' for n in range(1, 32)])
+        tests = ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'core' / 'src' / 'test').rglob('*.kt'))
+        tests += ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'app' / 'src' / 'test').rglob('*.kt'))
+        for row in rows:
+            self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
+        marks = (KOTLIN.parent / 'face' / 'TeamMarks.kt').read_text(encoding='utf-8')
+        # In the no-backup folder beside PhoneFaces' (a withdrawal keeps the unsent marks; sign-out, another person and a
+        # key erase take them: B2), sealed with the data key, never readable locked.
+        self.assertIn('File(context.applicationContext.noBackupFilesDir, DIR)', marks)
+        faces = (KOTLIN.parent / 'face' / 'PhoneFaces.kt').read_text(encoding='utf-8')
+        self.assertIn('if (files) TeamMarks.wipe(app)', faces)
+        self.assertIn('override fun forget() = wipe(context)', marks)
+        self.assertIn('Seal.seal(key, "$DIR/$name"', marks)
+        self.assertIn('if (user == null || !Session.isOpen || !PhoneFaces.inTime(context)) return emptyList()', marks)
+        self.assertNotIn('runCatching', marks)
+        # The phone matches with the server's numbers only, never the trial's own.
+        self.assertNotIn('MATCH_AURA', offline)
+        self.assertIn('top.second >= limits.matchLine', offline)
+        self.assertIn('>= limits.matchMargin', offline)
+        # Phase 2: one queue for the app: each mark is an outbox item (C12) holding only its capture's ID; the bytes
+        # stay sealed in their own folder. The sender and the last sync are registered by the Account (once); a
+        # withdrawal of the faces never drops the marks (B2: no onWipe hook).
+        self.assertIn('val next = item(mark, limitDays * TeamOffline.DAY)', marks)
+        self.assertIn('store.keep(next)', marks)
+        self.assertIn('mapOf(CAPTURE to mark.captureId)', marks)
+        account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
+        self.assertIn('TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app)', account)
+        self.assertIn('if (teamLastSync !in com.example.erp.face.PhoneFaces.beforeRoleWipe)', account)
+        self.assertNotIn('PhoneFaces.onWipe', account)
+        # Simple words (MD, 8 Dec): the team-mark sentences never say "server" or "sync".
+        code = [line for line in offline.split('object TeamOffline')[1].splitlines() if not line.strip().startswith(('*', '/'))]
+        said = [t for line in code for t in re.findall(r'"([^"]*)"', line)]
+        for text in said:
+            if ' ' in text:
+                self.assertNotIn('server', text.lower(), text)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

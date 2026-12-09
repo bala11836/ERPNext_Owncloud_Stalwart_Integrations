@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -11,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.ClockMark
 import com.example.erp.core.Outbox
@@ -27,6 +29,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -55,6 +58,26 @@ class OutboxStore private constructor(private val app: Context) {
         ClockMark(System.currentTimeMillis(), SystemClock.elapsedRealtime(), Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1))
     }
 
+    /**
+     * A save whose answer is not one outcome for the item but one per capture (the team's `face_sync`, b38): it sends
+     * itself and says what its answer means. It judges its own age (on its own true times), and a first answer
+     * `request_status` reports is read by sending again under the same ID (the server gives the first answer, TM-S3).
+     * Never throws: a write that fails is a [Settled.Keep].
+     */
+    interface Sender {
+        fun send(item: Pending, writer: Transport): Settled
+
+        /** Before each run: its own store and the outbox agree (an item for every kept capture, B4). */
+        fun mend() {}
+
+        /** The outbox went (`no_access`): its own store goes too. */
+        fun forget() {}
+    }
+
+    /** By method: the saves that send themselves ([Sender]); every other save goes through `Saver`. */
+    @Volatile
+    var senders: Map<String, Sender> = emptyMap()
+
     /** Goes up with every change, so the screens that read [waiting] and [told] are drawn again. */
     var changes by mutableIntStateOf(0)
         private set
@@ -66,6 +89,9 @@ class OutboxStore private constructor(private val app: Context) {
     private var memo: Pair<String, Kept>? = null
 
     private val running = AtomicBoolean(false)
+
+    /** Items gone through by any run: a run waiting for another ([flush] `wait`) sees it get on. */
+    private val passed = AtomicLong(0)
 
     /**
      * What the safe holds: empty when nothing is stored; null when something is stored that cannot be opened now
@@ -167,19 +193,29 @@ class OutboxStore private constructor(private val app: Context) {
     /**
      * Signed out by the server's word that the account may not use the app (`no_access`, `account_disabled`): the outbox
      * goes. How many went; null while locked: nothing is erased uncounted, the caller asks again once it opens (S-b).
+     * Each sender's own store goes before the outbox, outside this store's lock (a sender's store takes its own lock):
+     * an item a sender keeps meanwhile is either here when the outbox goes, or its sender sees its store gone and takes
+     * it back (b38).
      */
-    @Synchronized
     fun forget(): Int? {
         // Opus S-1: something kept is counted first; a lock in between (nothing opens) erases nothing.
-        val count = if (safe.sealed(NAME) == null) 0 else opened()?.items?.size ?: return null
-        safe.remove(NAME)
-        forgetMemory()
-        return count
+        val count = synchronized(this) { if (safe.sealed(NAME) == null) 0 else opened()?.items?.size } ?: return null
+        for (own in senders.values) own.forget()
+        return synchronized(this) {
+            safe.remove(NAME)
+            forgetMemory()
+            count
+        }
     }
 
     /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
     private fun settle(item: Pending, told: Told) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) }
+    }
+
+    /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
+    private fun replace(item: Pending, next: Pending?) {
+        change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id } + listOfNotNull(next)) }
     }
 
     /** I4: noted before the item leaves, so a stop in the middle asks `request_status` first. False: not noted. */
@@ -197,21 +233,40 @@ class OutboxStore private constructor(private val app: Context) {
      * Sends what waits (I4, I7, I8, OB1-OB5), through [writer] and [reader] of the sign-in that is open now, so nothing
      * goes under another person's sign-in. Asked again a few times while the server says `in_progress`. Blocks. The pass
      * uses only this store and the credential in [writer] and [reader] (BG-1 later runs it from a background job).
+     * [progress]: called after each item. [wait]: a run on its way is waited for, then this one runs (the last sync
+     * before a wipe, G4); otherwise this call does nothing then. Never throws: a failure is logged and ends the run.
      */
-    fun flush(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep) {
-        if (!running.compareAndSet(false, true)) return
+    fun flush(
+        writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long = System::currentTimeMillis, pause: (Long) -> Unit = Thread::sleep,
+        progress: () -> Unit = {}, wait: Boolean = false,
+    ) {
+        var mine = false
         try {
+            while (!running.compareAndSet(false, true)) {
+                if (!wait) return
+                val seen = passed.get()
+                pause(WAIT_MS)
+                if (passed.get() != seen) progress()
+            }
+            mine = true
+            for (owner in senders.values) owner.mend()
             for (round in 1..ROUNDS) {
-                if (!once(writer, reader, tracer, now) || round == ROUNDS) return
+                if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
                 pause(AGAIN_MS)
             }
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Log.e(TAG, "an outbox run was stopped; what waits stays", e)
+        } catch (e: Exception) {
+            // Kept as it was: the next run starts from what is stored (MainActivity runs this on a bare thread).
+            Log.e(TAG, "an outbox run failed; what waits stays", e)
         } finally {
-            running.set(false)
+            if (mine) running.set(false)
         }
     }
 
     /** One pass over what waits; true when something waits for `in_progress` (or a server failure) and is asked again soon. */
-    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long): Boolean {
+    private fun once(writer: Transport, reader: Transport, tracer: Tracer, now: () -> Long, progress: () -> Unit): Boolean {
         val me = user() ?: return false
         val held = mutableSetOf<String>()
         var keepDays = Requests.KEEP_DAYS
@@ -219,6 +274,9 @@ class OutboxStore private constructor(private val app: Context) {
         for (item in Outbox.order(kept().items, me)) {
             // I7: a document's later items wait for the one before them.
             if (item.doc in held) continue
+            passed.incrementAndGet()
+            progress()
+            val own = senders[item.method]
             if (item.tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())
                 // OB5: no signal, refused as not safe, signed out or locked: nothing more this run.
@@ -231,22 +289,31 @@ class OutboxStore private constructor(private val app: Context) {
                 }
                 keepDays = status.keepDays
                 when (status.next) {
-                    NextStep.TAKE_THE_FIRST_ANSWER -> { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
+                    // A sender reads the first answer by sending again under the same ID (TM-S3).
+                    NextStep.TAKE_THE_FIRST_ANSWER -> if (own == null) { settle(item, Told(item.id, Outbox.doneWords(item), ok = true)); continue }
                     NextStep.ASK_AGAIN_LATER -> { held += item.doc; again = true; continue }
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit
                 }
             }
             // I8: never sent past its limit (the server would do it again, or refuse it); the person is told what to do.
-            val old = Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock()))
-            if (old) { settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false)); continue }
+            // A sender judges its own age.
+            val old = own == null && (Outbox.tooOld(item, now(), keepDays, clockOffsetS) || (item.online && Outbox.onlinePast(item, phoneClock())))
+            if (old) {
+                settle(item, Told(item.id, Outbox.tooOldWords(item), ok = false))
+                continue
+            }
             if (!markTried(item)) return again
-            // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
-            val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
-            val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
-            // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
-            if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
-            when (val settled = Outbox.settle(item, result, codes.take(item.id))) {
+            val settled = own?.send(item, writer) ?: run {
+                // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
+                val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
+                val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
+                // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
+                if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
+                Outbox.settle(item, result, codes.take(item.id))
+            }
+            when (settled) {
                 is Settled.Done -> settle(item, settled.told)
+                is Settled.Replaced -> replace(item, settled.next)
                 is Settled.Keep -> {
                     if (settled.stop) return again
                     held += item.doc
@@ -264,6 +331,10 @@ class OutboxStore private constructor(private val app: Context) {
         /** `in_progress`: asked again this often in one run, this far apart. */
         private const val ROUNDS = 3
         private const val AGAIN_MS = 5_000L
+
+        /** A run waiting for another ([flush] `wait`) looks this often. */
+        private const val WAIT_MS = 500L
+        private const val TAG = "OutboxStore"
 
         @SuppressLint("StaticFieldLeak") // the application's context only
         @Volatile
@@ -323,7 +394,8 @@ class OutboxStore private constructor(private val app: Context) {
  * the person has not read yet, with OK. Shown only inside the open app (rule 7: past the offline hours nothing is).
  */
 @Composable
-fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier) {
+fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier, online: (Context) -> Boolean = com.example.erp.face.PhoneEnv::online) {
+    val context = LocalContext.current
     val waiting = outbox.waiting
     val told = outbox.told
     if (waiting.isEmpty() && told.isEmpty()) return
@@ -333,7 +405,28 @@ fun OutboxLines(outbox: OutboxStore, modifier: Modifier = Modifier) {
             LineBar(each.sentence, "OK", { outbox.dismiss(each.id) }, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
         }
         if (waiting.isNotEmpty()) Notice(StatusKind.WAIT, Outbox.line(waiting.size), Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        // Team marks (b38): offline they wait for signal; online an answer held them and they go again later.
+        if (waiting.any { it.method == com.example.erp.core.TeamOffline.SYNC }) {
+            val words = if (rememberOnline(context, online).value) com.example.erp.core.TeamOffline.MARKS_AGAIN else com.example.erp.core.TeamOffline.MARKS_WAITING
+            Notice(StatusKind.WAIT, words, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp))
+        }
     }
+}
+
+/** Whether the phone has a network now, drawn again when the phone's default network comes or goes. */
+@Composable
+private fun rememberOnline(context: Context, online: (Context) -> Boolean): androidx.compose.runtime.State<Boolean> {
+    val state = androidx.compose.runtime.remember(context) { androidx.compose.runtime.mutableStateOf(online(context)) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val net = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) { state.value = true }
+            override fun onLost(network: android.net.Network) { state.value = false }
+        }
+        net?.registerDefaultNetworkCallback(callback)
+        onDispose { net?.unregisterNetworkCallback(callback) }
+    }
+    return state
 }
 
 /** The sign-out question's part about what waits (I2): the count, and with [list] what each is. Null: nothing waits. */

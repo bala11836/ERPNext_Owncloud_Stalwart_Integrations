@@ -580,16 +580,17 @@ class Account(
     fun copiesHidden(): Boolean = offlineDue(mark())
 
     /**
-     * b74 (review 6): about how long until [copiesHidden] turns true, for a screen to ask again at that moment; 0 when
-     * it is true now. Only a time to look again: the answer itself is always [copiesHidden]'s (a wrong guess here only
+     * b74 (review 6): about how long until [copiesHidden] turns true, for a screen to ask again at that moment.
+     * [Long.MAX_VALUE] when it is true already or cannot turn true by the clock alone (no start answer, no server time):
+     * nothing to wait for, so a screen looks again only at its own pace (battery). Only a time to look again: the answer itself is always [copiesHidden]'s (a wrong guess here only
      * means one more look).
      */
     fun copiesHiddenInMs(): Long {
         val now = mark()
         val answer = lastAnswer()
-        if (answer == null || offlineDue(now)) return 0
+        if (answer == null || offlineDue(now)) return Long.MAX_VALUE
         val limit = LockRules.offlineMs(prefs.getInt(OFFLINE, AppSettings.OFFLINE_LOCK_HOURS.default))
-        val used = if (SignIn.sameStart(answer, now)) now.sinceBootMs - answer.sinceBootMs else now.wallMs - (answer.serverMs ?: return 0)
+        val used = if (SignIn.sameStart(answer, now)) now.sinceBootMs - answer.sinceBootMs else now.wallMs - (answer.serverMs ?: return Long.MAX_VALUE)
         return (limit - used).coerceAtLeast(0)
     }
 

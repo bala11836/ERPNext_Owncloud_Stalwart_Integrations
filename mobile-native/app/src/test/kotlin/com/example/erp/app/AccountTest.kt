@@ -2799,7 +2799,8 @@ class AccountTest {
         assertFalse(account.copiesHidden())
         running += 2
         assertTrue(account.copiesHidden())
-        assertEquals(0L, account.copiesHiddenInMs())
+        // Hidden already: nothing to wait for, so a screen looks again only every minute, never every 250 ms (battery).
+        assertEquals(Long.MAX_VALUE, account.copiesHiddenInMs())
         // After a restart the server's time at the answer counts, as in the rule.
         boot = 2
         running = 1_000L

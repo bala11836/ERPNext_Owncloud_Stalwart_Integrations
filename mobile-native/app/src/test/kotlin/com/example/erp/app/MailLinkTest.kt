@@ -432,6 +432,16 @@ class MailLinkTest {
     }
 
     @Test
+    fun aFileWhoseFirstBytesAreNotItsKindIsDeleted() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        net.file = { part, _ -> part.writeBytes("<html>not a pdf</html>".toByteArray()); Fetched.Whole }
+        assertEquals(MailTrouble.CANNOT_SHOW, (mail.file(session, "a", pdf.copy(size = 22), DriveOpen.root(app)) as MailResult.Failed).why)
+        assertTrue("its folder is deleted", opened.listFiles().orEmpty().isEmpty())
+    }
+
+    @Test
     fun aWipeWhileAnAttachmentComesKeepsNothingOfIt() {
         val mail = link()
         signedIn(mail)

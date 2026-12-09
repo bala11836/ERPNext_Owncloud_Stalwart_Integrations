@@ -51,10 +51,10 @@ object SheetReview {
     /** The sheet as read: [rows], or [trouble] in words; [again] when reading again by itself may help. */
     data class Read(val rows: List<Row>?, val trouble: String? = null, val again: Boolean = false)
 
-    const val NO_CONNECTION = "No connection, or the server did not answer. Nothing could be read."
+    const val NO_CONNECTION = "No connection, or the company system did not answer. Nothing could be read."
     const val NOT_ALLOWED = "You may not see this site's sheet. Nothing was decided."
     const val DAMAGED = "The sheet came back damaged, so it is not shown. Nothing was decided."
-    const val NOT_GIVEN = "The server did not give the sheet. Nothing was decided."
+    const val NOT_GIVEN = "The company system did not give the sheet. Nothing was decided."
     const val WARNINGS_NOT_KNOWN = "Its warnings could not all be read. Open it on its own to see them."
     const val NOT_TOLD = "No answer came for this one, so the app cannot tell whether it was approved. Read the sheet again."
 
@@ -121,7 +121,7 @@ object SheetReview {
 
     /** S7: one entry's refusal in plain words: the rule's own code first (P158), then the three codes; the same table as `review`. */
     fun entrySentence(code: String, rule: String?, error: String?): String {
-        val refused = SaveResult(Outcome.REFUSED, readable(error) ?: "The server did not accept this one, and gave no reason.", NO_TRACE)
+        val refused = SaveResult(Outcome.REFUSED, readable(error) ?: "The company system did not accept this one, and gave no reason.", NO_TRACE)
         return Approvals.said(Verdict.APPROVE, refused, rule?.takeIf { it.isNotEmpty() && it != "refused" } ?: code).sentence
     }
 

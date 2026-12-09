@@ -95,7 +95,7 @@ class SheetReviewTest {
             ("refused" to null) to "The server's own sentence.",
         )
         for ((codes, sentence) in words) assertEquals("$codes", sentence, SheetReview.entrySentence(codes.first, codes.second, "The server's own sentence."))
-        assertEquals("The server did not accept this one, and gave no reason.", SheetReview.entrySentence("refused", null, null))
+        assertEquals("The company system did not accept this one, and gave no reason.", SheetReview.entrySentence("refused", null, null))
         // `ok` and `code` decide; the sentence never does.
         val odd = SheetReview.results(listOf(mapOf("name" to "A", "ok" to false, "code" to "done", "error" to "Approved."), mapOf("name" to "B", "ok" to true, "code" to "refused", "error" to "Approved.")), listOf("A", "B"))
         assertEquals(listOf(false, false), odd.map { it.done })

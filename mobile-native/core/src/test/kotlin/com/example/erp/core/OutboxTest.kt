@@ -128,7 +128,7 @@ class OutboxTest {
         val lost = item().copy(online = true, limitMs = Outbox.onlineLimitMs(5), mark = ClockMark(1_000_000, 50_000, 3))
         assertFalse(Outbox.busyPast(lost, ClockMark(0, 50_000 + 60_000, 3)))
         assertTrue(Outbox.busyPast(lost, ClockMark(0, 50_000 + 5 * 60_000, 3)))
-        assertFalse("another boot: it waits", Outbox.busyPast(lost, ClockMark(0, 50_000 + 9 * 60_000, 4)))
+        assertTrue("a known restart: closed, so the day's next item can go", Outbox.busyPast(lost, ClockMark(0, 1_000, 4)))
         assertFalse("the time since boot went back: it waits", Outbox.busyPast(lost, ClockMark(0, 40_000, 3)))
         assertFalse("no mark: it waits", Outbox.busyPast(lost.copy(mark = null), ClockMark(0, 50_000 + 9 * 60_000, 3)))
         val noBoot = lost.copy(mark = ClockMark(1_000_000, 50_000, -1))

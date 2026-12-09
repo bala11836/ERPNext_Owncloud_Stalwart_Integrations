@@ -507,6 +507,24 @@ class OutboxStoreTest {
         assertTrue("a late done says sent", store().told.single().ok)
     }
 
+    /** Re-check of dc50d42e: after a known restart a check-in still being saved is closed, and the day's check-out behind it goes. */
+    @Test
+    fun ob8_aKnownRestartClosesAStillSavingCheckInAndTheCheckOutBehindItGoes() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        val out = checkIn(id = "req-0000000000000002").copy(method = Attendance.CHECK_OUT, what = "Check out at Site A, without signal", key = "out|SITE-A|2026-12-06", header = null)
+        store().keep(out)
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 1_000, 4) } // restarted: another boot count
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_OUT to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("the check-in is never sent again", 0, server.count(Attendance.CHECK_IN))
+        assertEquals("the check-out behind it goes", 1, server.count(Attendance.CHECK_OUT))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(
+            listOf("This check-in may already be saved. Look at My days before you check in again.", "Sent: Check out at Site A, without signal."),
+            store().told.map { it.sentence },
+        )
+    }
+
     /** S1: without a boot count, a first in_progress is never closed for that alone. */
     @Test
     fun ob8_noBootCountNeverClosesAFirstInProgress() {

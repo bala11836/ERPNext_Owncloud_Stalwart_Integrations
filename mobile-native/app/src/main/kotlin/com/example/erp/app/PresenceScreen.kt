@@ -161,7 +161,7 @@ fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> 
     }
     Page(onLeave, "Away-day incidents") {
         when (val now = current) {
-            null -> Status(StatusKind.WAIT, "Reading the incidents from the server.")
+            null -> Status(StatusKind.WAIT, "Reading the incidents.")
             is Part.Missing -> MissingRead(now.why, again)
 
             is Part.Shown -> {

@@ -48,6 +48,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
     app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
   - `Format`: the fixed ways of writing dates ("26 Nov 2026", "Today, 08:57") and waiting times ("12 min", "3 h",
     counted from when the thing started waiting), and cutting long text at a word.
+  - Bounded reads (b55, 8 Dec 2026; app `OfflineReads`): the reads through `OfflineReads.read` (Cockpit and its figures,
+    My attendance, My team, HR's first page, Inbox and an entry, Tasks and a task page, other sign-ins) and the bar's
+    Inbox and Tasks numbers end within 40 s, all their calls together. Past that the screen is answered as without a
+    connection (a kept copy where there is one) and reads again by itself (Recovery); Cockpit, My attendance and My
+    team say "No answer in time." (with a copy: "No answer in time. Shown as of ..."). Not bounded beyond each call's
+    own limits yet: the one-call reads of away-day incidents, number checks, payslips, pay, exceptions, phones, access
+    requests, an approval's page and face registration's workers (cleanup list).
   - `Recovery` (b42, 6 Dec 2026): automatic recovery while the app is open and unlocked. One watcher in the app
     (`ConnectionWatch`: the platform's default-network callback, validated networks only, no library) gives one
     "pass" 2 s after the connection returns, at the start, the unlock and every return to the front, and again after

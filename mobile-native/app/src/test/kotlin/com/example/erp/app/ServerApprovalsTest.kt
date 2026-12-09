@@ -498,6 +498,8 @@ class ServerApprovalsTest {
         answers += Reply.NoConnection("timeout", sent = true)
         statuses += refusedFirst("no_check_in")
         showInbox()
+        // b55: the list is read off the screen's own coroutine: tapped once it is there (failed twice on a busy VM).
+        waitFor("Payment to approve")
         tap("Payment to approve")
         waitFor("Title of payment")
         approve()

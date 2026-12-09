@@ -198,7 +198,7 @@ fun ServerHrScreen(server: ServerHr, onLeave: () -> Unit, settings: AppSettings,
     val shown = home
     val me = shown?.me
     when {
-        shown == null -> Page(onLeave, "HR") { Status(StatusKind.WAIT, "Reading your HR from the server.") }
+        shown == null -> Page(onLeave, "HR") { Status(StatusKind.WAIT, "Reading your HR.") }
         page == HrPage.SLIPS && settings.payslips && me != null -> SlipsPage(server, me, back)
         page == HrPage.PAY && me != null -> PayPage(server, back)
         else -> HomePage(server, shown, settings, today, onLeave, onSlips = { page = HrPage.SLIPS }, onPay = { page = HrPage.PAY }, onAgain = { home = null; version++ }, asOf = asOf)
@@ -301,7 +301,7 @@ private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(o
     var shown by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(version) { slips = withContext(Dispatchers.IO) { server.slips(me) } }
     when (val read = slips) {
-        null -> Status(StatusKind.WAIT, "Reading your payslips from the server.")
+        null -> Status(StatusKind.WAIT, "Reading your payslips.")
         is Part.Missing -> MissingRead(read.why, { slips = null; version++ })
         is Part.Shown -> {
             Notice(StatusKind.INFO, "Amounts stay hidden until you show them. Nothing of them is kept on this phone.")
@@ -337,7 +337,7 @@ private fun PayPage(server: ServerHr, onBack: () -> Unit) = Page(onBack, "Pay an
     var shown by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(version) { pay = withContext(Dispatchers.IO) { server.pay() } }
     when (val read = pay) {
-        null -> Status(StatusKind.WAIT, "Reading your pay and bank details from the server.")
+        null -> Status(StatusKind.WAIT, "Reading your pay and bank details.")
         is Part.Missing -> MissingRead(read.why, { pay = null; version++ })
 
         is Part.Shown -> {

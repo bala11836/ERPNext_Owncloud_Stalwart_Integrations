@@ -368,7 +368,7 @@ internal fun ServerFaceRegister(
                 if (!peopleRetry || com.example.erp.app.Recover.slow) OutlinedButton(onClick = { loadPeople() }, modifier = Modifier.height(56.dp)) { Text("Try again", fontSize = 16.sp) }
 
             }
-            list == null -> Text("Reading the workers from the server.", fontSize = 16.sp, color = Color.Black)
+            list == null -> Text("Reading the workers.", fontSize = 16.sp, color = Color.Black)
             list.isEmpty() -> Text("Nobody is on the list to register.", fontSize = 16.sp, color = Color.Black)
         }
         for (p in list.orEmpty().takeIf { !faceOff }.orEmpty()) {

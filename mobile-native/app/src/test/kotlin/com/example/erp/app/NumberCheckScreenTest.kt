@@ -211,8 +211,8 @@ class NumberCheckScreenTest {
         tap("Verify my number")
         shown("5 min 0 s left")
         val before = statusReads.get()
-        // Every 20 s while the code lives the status is read again.
-        compose.mainClock.advanceTimeBy(21_000)
+        // Every 20 s (+-20 %, b57) while the code lives the status is read again.
+        compose.mainClock.advanceTimeBy(25_000)
         compose.waitUntil(WAIT_MS) { statusReads.get() > before }
         // Over its time: the loop ends, and nothing is read again however long the screen stays open.
         clockMs += 400_000

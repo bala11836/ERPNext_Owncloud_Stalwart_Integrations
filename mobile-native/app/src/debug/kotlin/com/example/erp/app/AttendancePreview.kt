@@ -258,7 +258,7 @@ class PretendAttendance(val now: () -> LocalDateTime = LocalDateTime::now) : Tra
 
     fun teamFacts(online: Boolean): TeamFacts {
         val boot = bootstrap()
-        return TeamFacts(boot["employee"] as? String, Attendance.teamSites(boot), mapOf(SITE_A to Attendance.teamSheet(team())), Attendance.records(myRecords()), Attendance.clockOffset(boot, now()) ?: 0, online, syncedAt = android.os.SystemClock.elapsedRealtime())
+        return TeamFacts(boot["employee"] as? String, Attendance.teamSites(boot), mapOf(SITE_A to Attendance.teamSheet(team())), Attendance.records(myRecords()), Attendance.clockOffset(boot, now()) ?: 0, online)
     }
 
     // ---- Saving.

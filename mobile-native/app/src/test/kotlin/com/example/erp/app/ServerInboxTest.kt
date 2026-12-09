@@ -164,6 +164,10 @@ class ServerInboxTest {
                 else -> Reply.Answer(404)
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
+            com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
+                "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
+                "location_missing": 0, "face_chosen_by": null}]"""))
             com.example.erp.core.Exceptions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             com.example.erp.core.Exceptions.DETAIL -> Reply.Answer(200, fields = mapOf(
                 "name" to "FAX-7", "kind" to "Rejection", "opened_at" to "2026-12-02 09:00:00", "site" to "Site A", "entry" to "FAE-7", "employee_name" to "Worker Seven",
@@ -325,6 +329,23 @@ class ServerInboxTest {
         tap("Read it again")
         waitFor("could not be read again")
         absent("No other requests")
+    }
+
+    /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
+    @Test
+    fun b72_aWarnedEntryOfTheSheetOpensTheSingleReviewPage() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a whole sheet")
+        tap("Approve a whole sheet")
+        waitFor("Decide these one by one")
+        absent("Approve all")
+        tap("Open Worker Two")
+        waitFor("I have looked at everything above")
+        shown("Worker Two")
+        assertTrue(read.any { it.method == Approvals.ENTRY && it.args["name"] == "FAE-2" })
+        assertEquals(0, sent.size)
     }
 
     /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */

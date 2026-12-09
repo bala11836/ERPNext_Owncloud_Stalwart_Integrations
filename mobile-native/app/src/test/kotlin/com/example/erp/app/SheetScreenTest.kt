@@ -1,5 +1,8 @@
 package com.example.erp.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -46,17 +49,33 @@ class SheetScreenTest {
     private val sites = """[{"name": "SITE-A", "label": "Site A", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [],
         "shifts": [{"name": "SHIFT-DAY", "label": "Day", "start": "08:00", "end": "20:00", "attendance_date": "2026-12-01"}]}]"""
 
-    private fun row(name: String, worker: String, mine: Boolean, revision: Int = 2, extra: String = "") =
-        """{"name": "$name", "employee_name": "$worker", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present",
-            "revision": $revision, "can_review": $mine$extra}"""
+    /** Every warning field the entry page reads, plain, except those [extra] sets (a JSON object has each key once). */
+    private fun plain(extra: String) = SheetReview.WARNING_FIELDS.filter { "\"$it\"" !in extra }.joinToString("") { """, "$it": null""" }
 
-    private val sheet = "[" + listOf(row("FAE-1", "Worker One", true), row("FAE-2", "Worker Two", true, 5, """, "verification_flagged": 1"""), row("FAE-3", "Worker Three", false)).joinToString(",") + "]"
+    private fun row(name: String, worker: String, mine: Boolean, revision: Int = 2, extra: String = "", warnings: String = plain(extra)) =
+        """{"name": "$name", "employee_name": "$worker", "site": "SITE-A", "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY",
+            "attendance_status": "Present", "revision": $revision, "can_review": $mine$warnings$extra}"""
+
+    @Volatile
+    private var sheetReply: Reply? = null
+
+    @Volatile
+    private var sheetValue: String? = null
+
+    private val sheet get() = sheetValue ?: "[" + listOf(
+        row("FAE-1", "Worker One", true),
+        row("FAE-2", "Worker Two", true, 5),
+        // MD, option A: a warned entry is never in "Approve all"; it is decided one by one.
+        row("FAE-4", "Worker Four", true, 3, """, "verification_flagged": 1, "verification_remarks": "Wrong helmet""""),
+        // What this repo's `approvals` sends today: some warning fields are missing.
+        row("FAE-3", "Worker Three", false, warnings = """, "location_missing": 0, "face_chosen_by": null"""),
+    ).joinToString(",") + "]"
 
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("sites" to sites))
-            SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to sheet))
+            SheetReview.APPROVALS -> sheetReply ?: Reply.Answer(200, fields = mapOf("value" to sheet))
             else -> Reply.Answer(404)
         }
     }
@@ -68,15 +87,21 @@ class SheetScreenTest {
 
     private fun results(vararg rows: String) = Reply.Answer(200, fields = mapOf("results" to rows.joinToString(",", "[", "]"), "request_id" to "x"))
 
-    private fun show() {
+    /** The fingerprint's answer: true, or false with this reason. */
+    private var refuse: String? = null
+    private var open by mutableStateOf(true)
+    private var decided = 0
+    private val opened = CopyOnWriteArrayList<String>()
+
+    private fun show(until: String = "I have looked at every entry above") {
         InboxIds.clear()
         val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                SheetPage(server, { what, done -> signed += what; if (hold) held = done else done(true, null) }, onBack = {}, onDecided = {})
+                if (open) SheetPage(server, { what, done -> signed += what; if (hold) held = done else done(refuse == null, refuse) }, onBack = {}, onDecided = { decided++ }, onOne = { opened += it })
             }
         }
-        waitFor("I have looked at every entry above")
+        waitFor(until)
     }
 
     private fun waitFor(text: String) = compose.waitUntil(30_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -93,8 +118,10 @@ class SheetScreenTest {
     fun allDoneSendsOnlyMineWithRevisionsAndOneRequestId() {
         answers += results("""{"name": "FAE-1", "ok": true, "code": "done", "state": "Approved"}""", """{"name": "FAE-2", "ok": true, "code": "done", "state": "Approved"}""")
         show()
-        shown("2 to approve. 1 you cannot decide here; they are left out.")
-        shown("Flagged by the engineer.")
+        shown("2 to approve together. 1 with a warning to decide one by one. 1 you cannot decide here; they are left out.")
+        // The entry page's own warnings; a row without every warning field says they are not all known.
+        shown("Flagged by the engineer: Wrong helmet")
+        shown(SheetReview.WARNINGS_NOT_KNOWN)
         approveAll()
         waitFor("2 approved.")
         assertEquals(listOf("Approve 2 attendance entries: Site A"), signed)
@@ -152,6 +179,8 @@ class SheetScreenTest {
         waitFor("Try again")
         tap("Try again")
         waitFor("2 approved.")
+        // Signed again for the resend; the same request.
+        assertEquals(2, signed.size)
         assertEquals(2, sent.size)
         assertEquals(sent[0].args["request_id"], sent[1].args["request_id"])
     }
@@ -170,5 +199,98 @@ class SheetScreenTest {
         compose.waitForIdle()
         assertEquals(1, sent.size)
         assertFalse(compose.onAllNodesWithText("Approve all 2 with your fingerprint").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun aRefusedFingerprintSendsNothingAndSaysWhy() {
+        refuse = "Not recognised. 4 tries left."
+        show()
+        approveAll()
+        waitFor("Not recognised. 4 tries left.")
+        assertEquals(1, signed.size)
+        assertEquals(0, sent.size)
+        // The button is offered again.
+        refuse = null
+        tap("Approve all 2 with your fingerprint")
+        compose.waitUntil(30_000) { sent.size == 1 }
+    }
+
+    @Test
+    fun thePageClosingWhileTheFingerprintIsAskedSendsNothing() {
+        hold = true
+        show()
+        approveAll()
+        compose.waitForIdle()
+        open = false
+        compose.waitForIdle()
+        compose.runOnIdle { held!!(true, null) }
+        compose.waitForIdle()
+        assertEquals(1, signed.size)
+        assertEquals(0, sent.size)
+    }
+
+    @Test
+    fun anEmptyOrUnreadableListIsNeverOkAndEachEntrySaysTheAppCannotTell() {
+        answers += Reply.Answer(200, fields = mapOf("results" to "not a list", "request_id" to "x"))
+        show()
+        approveAll()
+        waitFor("For 2 the app cannot tell: read the sheet again.")
+        assertEquals(2, compose.onAllNodesWithText(SheetReview.NOT_TOLD, substring = true).fetchSemanticsNodes().size)
+        // The list is read again: something may have been done.
+        compose.waitUntil(30_000) { decided == 1 }
+    }
+
+    @Test
+    fun aSheetThatIsNotAllowedOrDamagedIsNotNoConnection() {
+        sheetReply = Reply.Answer(403, "Not permitted")
+        show(SheetReview.NOT_ALLOWED)
+        assertEquals(0, compose.onAllNodesWithText("No connection", substring = true).fetchSemanticsNodes().size)
+        sheetReply = Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-9"}]"""))
+        tap("Read the sheet again")
+        waitFor(SheetReview.DAMAGED)
+        assertEquals(0, compose.onAllNodesWithText("No connection", substring = true).fetchSemanticsNodes().size)
+        sheetReply = Reply.NoConnection("no signal")
+        tap("Read the sheet again")
+        waitFor(SheetReview.NO_CONNECTION)
+    }
+
+    @Test
+    fun fortyEntriesWithThreeWarnedSendOnlyTheThirtySeven() {
+        sheetValue = "[" + List(40) { i ->
+            when (i) {
+                3 -> row("FAE-$i", "Worker $i", true, extra = """, "verification_flagged": 1""")
+                17 -> row("FAE-$i", "Worker $i", true, extra = """, "location_missing": 1""")
+                29 -> row("FAE-$i", "Worker $i", true, warnings = """, "location_missing": 0""")
+                else -> row("FAE-$i", "Worker $i", true)
+            }
+        }.joinToString(",") + "]"
+        show()
+        shown("37 to approve together. 3 with a warning to decide one by one.")
+        tap("I have looked at every entry above")
+        tap("Approve all 37 with your fingerprint")
+        compose.waitUntil(30_000) { sent.size == 1 }
+        assertEquals(listOf("Approve 37 attendance entries: Site A"), signed)
+        val names = sent.single().args["names"].orEmpty()
+        assertEquals(37, names.count { it == '{' })
+        for (w in listOf("FAE-3\"", "FAE-17\"", "FAE-29\"")) assertFalse(w, w in names)
+    }
+
+    @Test
+    fun aWarnedEntryOpensOnItsOwnPage() {
+        show()
+        shown("Decide these one by one")
+        shown("Flagged by the engineer: Wrong helmet")
+        tap("Open Worker Four")
+        assertEquals(listOf("FAE-4"), opened)
+        assertEquals(0, sent.size)
+    }
+
+    @Test
+    fun whenEveryEntryIsWarnedThereIsNoApproveAll() {
+        sheetValue = "[" + row("FAE-1", "Worker One", true, warnings = "") + "," + row("FAE-2", "Worker Two", true, extra = """, "other_team_mark": 1""") + "]"
+        show("Decide these one by one")
+        shown("2 with a warning to decide one by one.")
+        assertEquals(0, compose.onAllNodesWithText("Approve all", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("I have looked at every entry above").fetchSemanticsNodes().size)
     }
 }

@@ -933,7 +933,8 @@ class MobileNativeTests(unittest.TestCase):
         # b72: `review_many`, only online, never queued; signed with the count; one request ID per sheet as seen.
         page = (KOTLIN / 'SheetScreen.kt').read_text(encoding='utf-8')
         approve = page.split('fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {')[1].split('\n    }\n')[0]
-        self.assertIn('if (busy || mine.isEmpty()) return', approve)
+        self.assertIn('if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return', approve)
+        self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
         self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
@@ -942,7 +943,15 @@ class MobileNativeTests(unittest.TestCase):
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
         self.assertIn('"decision" to Verdict.APPROVE.server', rules)
-        self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.canReview && it.revision != null }', rules)
+        self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }', rules)
+        # One warning list for both pages (Approvals.cautions); a field `approvals` lacks: the warnings are not known.
+        self.assertIn('Approvals.cautions(row.page, sites)', rules)
+        self.assertIn('WARNING_FIELDS.all { it in row }', rules)
+        self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
+        # MD, 9 Dec (option A): "Approve all" takes only entries with no warning; warned ones are decided one by one.
+        self.assertIn('fun clean(rows: List<Row>, sites: List<TeamSite>): List<Row> = mine(rows).filter { warnings(it, sites).isEmpty() }', rules)
+        self.assertIn('if (seen) MainButton("Approve all ${clean.size} with your fingerprint", { onApprove(clean) })', page)
+        self.assertNotIn('SheetReview.mine(', page)
         outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
         self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)
 

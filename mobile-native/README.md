@@ -636,7 +636,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, `core` `SheetReview` rows S1-S9, `SheetScreen.kt`):
   "Approve a whole sheet" under a live list with an attendance entry to approve; one site's `approvals` read live
   (never kept), the entries the person may decide counted ("2 to approve. 1 you cannot decide here; they are left
-  out."), "I have looked at every entry above", then "Approve all N with your fingerprint" (the question says the
+  out."), each with the entry page's own warnings (an entry whose warning fields `approvals` does not send says
+  so). MD, 9 Dec (option A): "Approve all" takes only the entries with no warning; every warned entry (also "warnings
+  not known") is listed under "Decide these one by one" and opens the single review page. Then "I have looked at every entry above", then "Approve all N with your fingerprint" (the question says the
   count and the site); one `review_many` call with each entry's revision and one request ID, only online, never
   queued (Outbox C15); the answer per entry by its `code` and `rule`. Approve only: a rejection stays per entry.
   **Not built:** "Remind me", "Delegate",

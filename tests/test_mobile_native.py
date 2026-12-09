@@ -1514,7 +1514,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
         # Chat's client closes with the lock too (C6), and a real build has no chat name until the server sends one (C5).
         self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
-        self.assertIn('ChatStore.close()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('ChatStore.locked()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
         self.assertIn('private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)

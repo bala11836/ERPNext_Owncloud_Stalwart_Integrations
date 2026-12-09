@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.ChatGate
 import java.time.LocalDateTime
+import kotlinx.coroutines.delay
 
 /**
  * Chat against the library (P1b), for the frame: the activity's [link], started with the facts only the activity has
@@ -27,6 +28,9 @@ import java.time.LocalDateTime
  * address (false: no browser). [version] moves when a chat sign-in's return was used, so the place starts chat again.
  */
 class ChatHere(val link: ChatLink, val version: Int, val start: () -> ChatGate, val open: (String) -> Boolean)
+
+/** How often the open Chat place reads the lock and the offline limit again by itself. */
+private const val RECHECK_MS = 60_000L
 
 /** The chat sign-in button. */
 const val SIGN_IN_TO_CHAT = "Sign in to chat"
@@ -39,19 +43,22 @@ const val SIGN_IN_TO_CHAT = "Sign in to chat"
 fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) -> Unit, settings: AppSettings, asked: String?, onOpened: () -> Unit) {
     val link = here.link
     var tick by remember { mutableIntStateOf(0) }
-    var gate by remember { mutableStateOf<ChatGate?>(null) }
     var busy by remember { mutableStateOf(false) }
-    LaunchedEffect(here.version, tick) {
-        gate = here.start()
-        link.front(true) // after the start: the client is there now
+    // SF2: the gate is the link's Compose state, so an ending by the server or a pause redraws at once. Each change the
+    // library tells starts chat again (the lock and the offline limit are read anew), and so does every minute here, so
+    // nothing of chat stays on the screen past the offline limit without a word from the library (rule 7).
+    val changed = link.changes()?.collectAsState()?.value
+    LaunchedEffect(here.version, tick, changed) {
+        while (true) {
+            here.start()
+            link.front(true) // after the start: the client is there now
+            delay(RECHECK_MS)
+        }
     }
     DisposableEffect(link) { onDispose { link.front(false) } }
     Column(Modifier.fillMaxSize()) {
-        when (val g = gate) {
-            null -> Unit
+        when (val g = link.gate) {
             ChatGate.RUN -> {
-                // Drawn again whenever the library said something changed.
-                link.changes()?.collectAsState()?.value
                 link.trouble()?.let { Notice(StatusKind.WARN, it, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp)) }
                 link.actions(sign)?.let { actions ->
                     Box(Modifier.weight(1f)) {

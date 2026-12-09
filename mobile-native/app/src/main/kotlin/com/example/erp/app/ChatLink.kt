@@ -2,6 +2,9 @@ package com.example.erp.app
 
 import android.content.Context
 import android.os.Build
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.example.erp.core.ChatConnect
 import com.example.erp.core.ChatFacts
 import com.example.erp.core.ChatGate
@@ -119,6 +122,18 @@ object ChatStore {
     @Synchronized
     internal fun hold(open: ChatClient) {
         client = open
+    }
+
+    /**
+     * The app locked (C6): the client closed, and a chat sign-in under way ended (its client too; its return is then
+     * not expected). The store and the session stay.
+     */
+    @Synchronized
+    fun locked() {
+        close()
+        signingIn?.close()
+        signingIn = null
+        ChatAttempt.forget()
     }
 
     /** The app locked (C6) or chat paused: the client closed; the store and what waits in it stay. */
@@ -248,7 +263,8 @@ class ChatLink(
     var storageFull = false
         private set
 
-    var gate: ChatGate = ChatGate.LOCKED
+    /** Compose state (SF2): an ending by the server, a pause or a new start redraws the Chat place at once. */
+    var gate: ChatGate by mutableStateOf(ChatGate.LOCKED)
         private set
 
     /** C1, C2: the bundled roots, only when they are exactly the four of [ChatTrust.ROOTS]. */
@@ -332,6 +348,7 @@ class ChatLink(
             return done()
         }
         work.launch {
+            ChatAttempt.forget() // SF3: an earlier attempt's client is closed before a second one opens the store
             val attempt = round(ChatStore.dir(app), key, roots)
             val address = try {
                 attempt.address()
@@ -359,14 +376,24 @@ class ChatLink(
             }
             is ChatReturned.Use -> {
                 val attempt = ChatAttempt.take() ?: return done()
+                // SF1: locked, the session could not be kept: the return is not used at all.
+                if (!Session.isOpen) {
+                    attempt.close()
+                    signInNote = NOT_KEPT
+                    return done()
+                }
                 work.launch {
+                    var kept = false
                     signInNote = try {
-                        if (signedIn(attempt.finish(answer.link))) null else NOT_KEPT
+                        kept = signedIn(attempt.finish(answer.link))
+                        if (kept) null else NOT_KEPT
                     } catch (e: Exception) {
                         ChatConnect.trouble(e.message) ?: ChatSignInFailure.PAGE_PROBLEM.sentence
                     } finally {
                         attempt.close()
                     }
+                    // SF1: a sign-in not kept leaves nothing behind; the next try starts on a clean store.
+                    if (!kept) ChatStore.forget(app)
                     done()
                 }
             }

@@ -3,6 +3,7 @@ package com.example.erp.app
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import com.example.erp.core.ChatGate
 import com.example.erp.core.ChatReturned
@@ -60,6 +61,9 @@ class ChatLinkTest {
         /** Its shutting down; done at once unless a test holds it. */
         var shutting: kotlinx.coroutines.CompletableJob = kotlinx.coroutines.Job().apply { complete() }
         val pushers = mutableListOf<String?>()
+
+        /** The library telling that something changed. */
+        override val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
 
         override fun spaces() = listOf(
             Space("site-a", "Site A", listOf(Room("r1", "Engineers", RoomKind.DEPARTMENT, member = true, mayPost = true, listOf(ChatThread("t1", listOf(Message("m1", "Engineer", false, "Concrete at 11:00", now.minusMinutes(5)))))))),
@@ -409,13 +413,13 @@ class ChatLinkTest {
     private val roundAddress get() = "https://$signInHost/authorize?response_type=code&client_id=chat-app-client&redirect_uri=" +
         java.net.URLEncoder.encode(config.returnLink, "UTF-8") + "&state=state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
 
-    /** The library's half of a sign-in, as the stand-in: [address] made, [session] given back, its closings counted. */
-    private inner class Round(val address: String) : ChatSignInRound {
+    /** The library's half of a sign-in, as the stand-in: [address] made, [session] given back (or [fails]), its closings counted. */
+    private inner class Round(val address: String, val fails: Boolean = false) : ChatSignInRound {
         var closed = 0
 
         override suspend fun address() = address
 
-        override suspend fun finish(link: String) = session
+        override suspend fun finish(link: String) = if (fails) throw IllegalStateException("refused") else session
 
         override fun close() {
             closed++
@@ -461,6 +465,118 @@ class ChatLinkTest {
         assertEquals(ChatLink.NO_BROWSER_FOR_CHAT, chat.signInNote)
         assertTrue("no attempt waits for a return", good.closed > 0)
         assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(config.returnLink + "?code=code-1&state=state-1", 2_000, config))
+    }
+
+    private val roundReturn get() = config.returnLink + "?code=code-1&state=state-1"
+
+    /** Review SF1: a return while locked is not used; the round is closed and nothing is kept. */
+    @Test
+    fun sf1AReturnWhileLockedIsNotUsed() {
+        val round = Round(roundAddress)
+        val chat = roundLink(round)
+        assertNotNull(chat.storeKey())
+        Session.lock()
+        assertEquals(roundAddress, ChatAttempt.begin(roundAddress, 1_000, config, round))
+        waited { done -> chat.returned(roundReturn, 2_000, done) }
+        assertEquals(ChatLink.NOT_KEPT, chat.signInNote)
+        assertTrue(round.closed > 0)
+        unlock()
+        assertNull("no session kept", Safe(app).get(ChatStore.SESSION))
+    }
+
+    /** Review SF1: a finish whose session was not kept wipes chat, so the next try starts on a clean store. */
+    @Test
+    fun sf1ASignInNotKeptLeavesACleanStore() {
+        val round = Round(roundAddress, fails = true)
+        val chat = roundLink(round)
+        waited { done -> chat.signIn({ 1_000L }, { true }, done) }
+        File(folder.apply { mkdirs() }, "store.sqlite3").writeText("half made")
+        waited { done -> chat.returned(roundReturn, 2_000, done) }
+        assertEquals(ChatSignInFailure.PAGE_PROBLEM.sentence, chat.signInNote)
+        assertNull("the store's key gone", Safe(app).get(ChatStore.STORE_KEY))
+        assertFalse("the folder gone", folder.exists())
+    }
+
+    /** Review SF1: the lock closes chat's client and a chat sign-in under way; its return is then not expected. */
+    @Test
+    fun sf1TheLockClosesChatAndTheSignInUnderWay() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        assertEquals(ChatGate.RUN, start(chat))
+        var closed = 0
+        ChatStore.signingIn(AutoCloseable { closed++ })
+        ChatAttempt.begin(roundAddress, 1_000, config)
+        Session.lock()
+        assertTrue("the client closed", made.single().closed)
+        assertNull(ChatStore.client())
+        assertEquals("the sign-in's client closed", 1, closed)
+        assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(roundReturn, 2_000, config))
+    }
+
+    /** Review SF3: a second tap closes the first attempt's client before a second one opens the store. */
+    @Test
+    fun sf3ASecondTapClosesTheFirstRound() {
+        val first = Round(roundAddress)
+        val second = Round(roundAddress)
+        val rounds = mutableListOf(first, second)
+        val chat = ChatLink(app, config, connect = { Stand(it).also(made::add) }, tell = { _, _ -> }, round = { _, _, _ -> rounds.removeAt(0) }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
+        waited { done -> chat.signIn({ 1_000L }, { true }, done) }
+        assertEquals(0, first.closed)
+        waited { done -> chat.signIn({ 1_100L }, { true }, done) }
+        assertTrue("the first round closed", first.closed > 0)
+        assertEquals(0, second.closed)
+    }
+
+    private fun showChat(chat: ChatLink, open: () -> Boolean = { Session.isOpen }, offline: () -> Boolean = { false }) = compose.setContent {
+        ServerChatScreen(
+            ChatHere(chat, 0, start = { chat.start(modules, name, open(), offline()) }, open = { true }),
+            sign = { _, done -> done(true, null) }, settings = com.example.erp.core.AppSettings.DEFAULTS, asked = null, onOpened = {},
+        )
+    }
+
+    private fun shows(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** Review SF2: the server ending chat redraws the place to its sentence and the sign-in, with nothing of chat left. */
+    @Test
+    fun sf2AnEndingByTheServerRedrawsAtOnce() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        showChat(chat)
+        compose.waitUntil(5_000) { shows("Site A") }
+        made.single().with.ended()
+        compose.waitForIdle()
+        assertTrue(shows(ChatGate.ENDED.sentence!!))
+        assertTrue(shows(SIGN_IN_TO_CHAT))
+        assertFalse(shows("Site A"))
+    }
+
+    /** Review SF2: a renewal the safe could not keep pauses chat, and the place says so at once. */
+    @Test
+    fun sf2APauseRedrawsAtOnce() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        // The app stays open for chat's start; the safe is made unable to keep the renewal by locking it.
+        showChat(chat, open = { true })
+        compose.waitUntil(5_000) { shows("Site A") }
+        Session.lock()
+        assertFalse(made.single().with.renewed(session))
+        compose.waitForIdle()
+        assertTrue(shows(ChatGate.PAUSED.sentence!!))
+        assertFalse(shows("Site A"))
+    }
+
+    /** Review SF2, rule 7: past the offline limit the next change hides chat and says why. */
+    @Test
+    fun sf2PastTheOfflineLimitNothingOfChatStays() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        var offline = false
+        showChat(chat, offline = { offline })
+        compose.waitUntil(5_000) { shows("Site A") }
+        offline = true
+        made.single().changes.value++
+        compose.waitUntil(5_000) { shows(ChatGate.OFFLINE_TOO_LONG.sentence!!) }
+        assertFalse(shows("Site A"))
     }
 
     /** Sir, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */

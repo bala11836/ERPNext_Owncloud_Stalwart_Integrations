@@ -432,9 +432,12 @@ private fun RefuseSheet(reason: String, onReason: (String) -> Unit, beforeCheck:
     }
 }
 
-/** The person's face photo for the identity check, decoded in memory only, off the main thread, never larger than the screen needs. */
+/**
+ * A photo held in memory (the person's face for the identity check, a task's proof photo), decoded in memory only, off
+ * the main thread, never larger than the screen needs.
+ */
 @Composable
-private fun Photo(dataUrl: String) {
+internal fun Photo(dataUrl: String, description: String = "The person's photo") {
     var loaded by remember(dataUrl) { mutableStateOf(false) }
     var bitmap by remember(dataUrl) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(dataUrl) {
@@ -443,7 +446,7 @@ private fun Photo(dataUrl: String) {
     }
     val shown = bitmap
     when {
-        shown != null -> Image(shown.asImageBitmap(), contentDescription = "The person's photo", modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
+        shown != null -> Image(shown.asImageBitmap(), contentDescription = description, modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp))
         loaded -> Notice(StatusKind.NONE, PHOTO_NOT_SHOWN)
     }
 }

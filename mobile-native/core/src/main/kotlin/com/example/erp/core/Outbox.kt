@@ -42,6 +42,9 @@ package com.example.erp.core
  * | OB8  | an own check-in or check-out made online | kept only `location_max_age_minutes` (else 10), settled by            |
  * |      | whose answer was lost (no phone time)    | `request_status`; past it removed, its selfie with it: "Check in      |
  * |      |                                          | again"                                                                |
+ * |      |                                          | `in_progress` past its minutes (surely, in one boot), or after a      |
+ * |      |                                          | known restart (`busyPast`): closed, "may already be saved", so the    |
+ * |      |                                          | day's next item goes; no boot count or unreadable: kept, asked again  |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
@@ -153,7 +156,7 @@ object Outbox {
         Route("C12", FACE + "face_sync", null, SendClass.QUEUE, true, "team marks without signal (b38): one item per capture, the photo in its own sealed file (TeamMarks), its answer read per capture"),
         Route("C13", Approvals.REVIEW, null, SendClass.NEVER, false, "a decision (approve, reject)"),
         Route("C14", Approvals.VERIFY, null, SendClass.NEVER, false, "a decision (verify)"),
-        Route("C15", HR + "review_many", null, SendClass.NEVER, false, "decisions"),
+        Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false, "decisions (a whole sheet, b72: only online, one request ID)"),
         Route("C16", Approvals.HR_CONFIRM, null, SendClass.NEVER, false, "a decision (HR's confirmation)"),
         Route("C17", HR + "attendance_exception_review", null, SendClass.NEVER, false, "a decision"),
         Route("C18", HR + "team_request_decide", null, SendClass.NEVER, false, "a decision"),
@@ -271,6 +274,27 @@ object Outbox {
         val limit = item.limitMs ?: return true
         return at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs || now.sinceBootMs - at.sinceBootMs >= limit
     }
+
+    /**
+     * OB8 with `in_progress` (reviews of dc4cfe4d and dc50d42e): the server is still saving a lost online item. It is
+     * closed when its minutes have surely run out within the same boot, on the time since boot, or when the phone is
+     * known to have restarted since (both boot counts known and different), so it never holds that day's next item
+     * (I7) for the server's keep days. A missing boot count is not a restart: it keeps waiting, as do no mark and a
+     * time since boot that went back, so a late answer still counts.
+     */
+    fun busyPast(item: Pending, now: ClockMark): Boolean {
+        val at = item.mark ?: return false
+        val limit = item.limitMs ?: return false
+        if (at.boot >= 0 && now.boot >= 0 && now.boot != at.boot) return true
+        // Belt and braces: within one boot the time since boot never goes back; if it does, nothing is judged from it.
+        if (now.sinceBootMs < at.sinceBootMs) return false
+        return now.sinceBootMs - at.sinceBootMs >= limit
+    }
+
+    /** OB8 with `in_progress`, closed past its minutes: it may already be saved, so the person looks before doing it again. */
+    fun maybeSavedWords(item: Pending): String =
+        if (item.method == Attendance.CHECK_OUT) "This check-out may already be saved. Look at My days before you check out again."
+        else "This check-in may already be saved. Look at My days before you check in again."
 
     /**
      * OB9: an offline check-in is refused on the phone when its clock cannot be trusted since the last start answer

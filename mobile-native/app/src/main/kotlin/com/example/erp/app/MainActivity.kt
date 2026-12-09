@@ -491,6 +491,7 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }
 
         setContent {
+            ResendLost(outbox, ::sendWaiting)
             var automatic by remember { mutableStateOf(settings.getBoolean("outdoor-automatic", true)) }
             var forced by remember { mutableStateOf(settings.getBoolean("outdoor-forced", false)) }
             var bright by remember { mutableStateOf(false) }

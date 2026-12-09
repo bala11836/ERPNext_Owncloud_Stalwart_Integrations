@@ -122,6 +122,22 @@ class OutboxTest {
         assertTrue("no mark", Outbox.onlinePast(lost.copy(mark = null), ClockMark(1_000_000, 50_000, 3)))
     }
 
+    /** OB8 with `in_progress` (re-check of dc4cfe4d): closed only when surely past within one boot; else it waits. */
+    @Test
+    fun ob8_stillBeingSavedIsClosedOnlyWhenSurelyPastItsMinutes() {
+        val lost = item().copy(online = true, limitMs = Outbox.onlineLimitMs(5), mark = ClockMark(1_000_000, 50_000, 3))
+        assertFalse(Outbox.busyPast(lost, ClockMark(0, 50_000 + 60_000, 3)))
+        assertTrue(Outbox.busyPast(lost, ClockMark(0, 50_000 + 5 * 60_000, 3)))
+        assertTrue("a known restart: closed, so the day's next item can go", Outbox.busyPast(lost, ClockMark(0, 1_000, 4)))
+        assertFalse("the time since boot went back: it waits", Outbox.busyPast(lost, ClockMark(0, 40_000, 3)))
+        assertFalse("no mark: it waits", Outbox.busyPast(lost.copy(mark = null), ClockMark(0, 50_000 + 9 * 60_000, 3)))
+        val noBoot = lost.copy(mark = ClockMark(1_000_000, 50_000, -1))
+        assertFalse("no boot count: not past after one minute", Outbox.busyPast(noBoot, ClockMark(0, 50_000 + 60_000, -1)))
+        assertTrue("no boot count: judged on the time since boot", Outbox.busyPast(noBoot, ClockMark(0, 50_000 + 5 * 60_000, -1)))
+        assertEquals("This check-in may already be saved. Look at My days before you check in again.", Outbox.maybeSavedWords(lost))
+        assertEquals("This check-out may already be saved. Look at My days before you check out again.", Outbox.maybeSavedWords(lost.copy(method = Attendance.CHECK_OUT)))
+    }
+
     @Test
     fun ob9_anOfflineCheckInTrustsThePhonesClockOnlySinceTheLastAnswer() {
         val at = ClockMark(1_000_000, 50_000, 3)

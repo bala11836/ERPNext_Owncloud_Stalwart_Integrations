@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.example.erp.core.About
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.EntryPage
@@ -44,6 +45,7 @@ import com.example.erp.core.TeamSite
 import com.example.erp.core.ThenStep
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
+import com.example.erp.core.SheetReview
 import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
 import java.time.LocalDateTime
@@ -124,6 +126,14 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
     /** One decision, and the refusal's `code` when the server gave one. */
     fun decide(id: String, verdict: Verdict, args: Map<String, String?>): Pair<SaveResult, String?> =
         saver.save(id, "${verdict.word} attendance", verdict.method, args) to codes.take(id)
+
+    /** b72: one site's sheet, read live (`approvals`), or why not. Never kept on the phone. */
+    fun sheet(site: String): SheetReview.Read = reader.call(SheetReview.APPROVALS, mapOf("site" to site), UUID.randomUUID().toString())
+        .let { SheetReview.read(it, (it as? Reply.Answer)?.let { a -> ServerAttendance.nested(a.fields["value"]) }) }
+
+    /** b72: the whole sheet in one call (`review_many`), and the top refusal's `code` when the server gave one. */
+    fun reviewMany(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =
+        saver.save(id, "Approve a sheet", SheetReview.METHOD, args) to codes.take(id)
 }
 
 /**
@@ -331,6 +341,9 @@ fun ServerInboxScreen(
         note = if (found == null) "That ${asked.about?.noun?.lowercase() ?: "one"} is already decided, or no longer waits for you." else null
         onJumped()
     }
+    // b72: a whole site's sheet, approved in one signed step. A warned entry opens on its own page (MD, option A);
+    // Back from it comes to the sheet again, read anew.
+    var sheet by remember { mutableStateOf(false) }
     val item = open
     if (item != null) {
         // PP3 (review of a86903af): said on the item's own page, above its buttons, whichever way it was opened (a
@@ -345,6 +358,15 @@ fun ServerInboxScreen(
         if (OtherApprovals.opensHere(item)) ApprovalPage(server.other, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, onCheckIn = onCheckIn, onSignOut = onSignOut, above = above, sentVersion = sent?.version)
         else ItemView(server, item, sign, onOpenItem, now(), sending, onSending = { sending = it }, onBack = { open = null }, onDecided = { version++ }, above = above, sentVersion = sent?.version, onCheckIn = onCheckIn, onSignOut = onSignOut, rowAsOf = openFrom,
             hrNotRead = openFrom != null && listAsOf == null && hrFailed)
+        return
+    }
+    if (sheet) {
+        SheetPage(server, sign, onBack = { sheet = false }, onDecided = { version++ }, onOne = { name ->
+            // Its row of the list when the list has it (its alert's mark); otherwise the entry by its name alone.
+            open = list?.firstOrNull { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" && it.name == name }
+                ?: WaitingItem("sheet:$name", "approval", About.ATTENDANCE, Approvals.ATTENDANCE, name, null, null)
+            openFrom = null
+        })
         return
     }
     InboxPage {
@@ -391,6 +413,8 @@ fun ServerInboxScreen(
                     if (sent != null && Approvals.changedSince(sent, InboxIds.shownVersion(row.mark))) Status(StatusKind.WARN, Approvals.CHANGED_SINCE)
                 }
             }
+            // b72: offered on a live list with an attendance entry to approve; the sheet itself is read live.
+            if (loaded && listAsOf == null && items.orEmpty().any { it.doctype == Approvals.ATTENDANCE && it.reason == "approval" }) OutlineButton("Approve a whole sheet", { sheet = true })
             if (loaded && items != null && pending == null) Notice(StatusKind.NONE, "Which approvals were sent from your computer could not be read. Each one still waits here.")
             if (loaded && hrFailed) {
                 Notice(StatusKind.NONE, "Check-ins waiting for HR could not be read. ${Recovery.BY_ITSELF}")

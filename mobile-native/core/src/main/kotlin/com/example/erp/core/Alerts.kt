@@ -244,8 +244,7 @@ object Alerts {
      * as "rejected"), `given` and `overdue` (work for the person, under Tasks), `reminder`, `remove`. `message` and `mail` are for the chat and mail senders. `notice` is
      * not used: the owner said on 28 November 2026 that no notice signal comes from the server; a notice arrives
      * as a chat alert for the Notices room.
-     * `test` is the phone's own. `read` (with `what`: chat, mail or notice) says that something was read elsewhere; without `what` it is the mail
-     * sender's (b74, cleanup 2.88 e: the chat sender says `read-chat` or names a room, a notice says `what`).
+     * `test` is the phone's own. `read` (with `what`: chat, mail or notice) says that something was read elsewhere.
      * The chat server's own sender does not use these kinds: it names a room (`room_id`) and gives the unread count
      * (`unread`), so that shape is read too.
      */
@@ -344,18 +343,23 @@ object Alerts {
                 return state.copy(chats = chats) to AlertAction.Show(Slot.MESSAGE, chatWords(chats.size), strength, item = room.takeIf { chats.size == 1 })
             }
             "mail" -> {
-                // The sender's own count wins; without one, each signal is one more.
+                // The sender's own count wins; without one (the owner's mail sender sends none), each signal is one more.
                 val count = number(data["count"], MAX_COUNT) ?: (state.mails + 1).coerceAtMost(MAX_COUNT)
                 if (count == 0) return state.copy(mails = 0) to AlertAction.Remove(Slot.MAIL)
-                return state.copy(mails = count) to AlertAction.Show(Slot.MAIL, mailWords(count), Strength.QUIET, item = reference(data["mail"]).takeIf { count == 1 })
+                // The owner's mail shape (P149): `sound` is `normal` or `silent`. Only `normal` makes a sound, and only
+                // when the count went up; a missing or unknown one stays quiet, as before.
+                val strength = if (data["sound"] == "normal" && count > state.mails) Strength.ALERT else Strength.QUIET
+                return state.copy(mails = count) to AlertAction.Show(Slot.MAIL, mailWords(count), strength, item = reference(data["mail"]).takeIf { count == 1 })
             }
             "notice" -> {
                 val count = number(data["count"], MAX_COUNT) ?: (state.notices + 1).coerceAtMost(MAX_COUNT)
                 if (count == 0) return state.copy(notices = 0) to AlertAction.Remove(Slot.NOTICE)
                 return state.copy(notices = count) to AlertAction.Show(Slot.NOTICE, noticeWords(count), Strength.QUIET)
             }
-            // Read here or on another device: the alert goes, or its count goes down without a sound.
-            "read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"] ?: "mail") {
+            // Read here or on another device: the alert goes, or its count goes down without a sound. A `read` without
+            // `what` is ignored, also the owner's mail `read` (P149) that has only `mark` today: `what: "mail"` was
+            // asked for (ML-A1). Nothing is guessed from the mark.
+            "read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"]) {
                 "chat" -> {
                     val room = reference(data["room"])
                     val left = if (room == null) emptySet() else state.chats - fingerprint(room)

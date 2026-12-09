@@ -758,8 +758,10 @@ class MobileNativeTests(unittest.TestCase):
         # clock, the time since boot, the boot count): numbers only. And a fingerprint of the registered address (never
         # the address), so the Alerts screen can say whether this run's address is the one registered (second review of b87ff11).
         # And (S-b, Opus on e94e6986) a yes that the unsent work is still to be erased at the next opening: no content.
+        # And (b65, MD 9 Dec, A) B70's last word from the server, yes or no, for a renewal after a restart.
         self.assertEqual(re.findall(r'put(?:String|Int|Long|Boolean|StringSet)\((\w+),', account),
-                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS'])
+                         ['ERASE_DUE', 'LAST_USED', 'LAST_USED_WALL', 'LAST_USED_SINCE_BOOT', 'LAST_USED_BOOT', 'ALERTS_TOLD', 'ALERTS_FOR', 'USER', 'NAME', 'ANSWER_SERVER', 'ANSWER_SINCE_BOOT', 'ANSWER_BOOT', 'AWAY', 'MISSES', 'OFFLINE', 'UNUSED_DAYS', 'SIGNOUT_ON_UNAUTHORIZED_CLIENT'])
+        self.assertIn('putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)', account)
         self.assertIn('putString(ALERTS_FOR, told(address))', account)
         self.assertIn(r'digest("alerts-told\n$address".toByteArray())', account)
         self.assertIn('putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)', account)
@@ -1073,6 +1075,32 @@ class MobileNativeTests(unittest.TestCase):
         # Only an attendance entry opens on the phone; no amount is read anywhere.
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
+
+    def test_a_whole_sheet_is_approved_only_online_after_the_fingerprint_once_per_request(self):
+        # b72: `review_many`, only online, never queued; signed with the count; one request ID per sheet as seen.
+        page = (KOTLIN / 'SheetScreen.kt').read_text(encoding='utf-8')
+        approve = page.split('fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {')[1].split('\n    }\n')[0]
+        self.assertIn('if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return', approve)
+        self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
+        self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
+        self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
+        self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
+        self.assertIn('val id = InboxIds.of(key)', approve)
+        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
+        self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        self.assertIn('"decision" to Verdict.APPROVE.server', rules)
+        self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }', rules)
+        # One warning list for both pages (Approvals.cautions); a field `approvals` lacks: the warnings are not known.
+        self.assertIn('Approvals.cautions(row.page, sites)', rules)
+        self.assertIn('WARNING_FIELDS.all { it in row }', rules)
+        self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
+        # MD, 9 Dec (option A): "Approve all" takes only entries with no warning; warned ones are decided one by one.
+        self.assertIn('fun clean(rows: List<Row>, sites: List<TeamSite>): List<Row> = mine(rows).filter { warnings(it, sites).isEmpty() }', rules)
+        self.assertIn('if (seen) MainButton("Approve all ${clean.size} with your fingerprint", { onApprove(clean) })', page)
+        self.assertNotIn('SheetReview.mine(', page)
+        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)
 
     def test_inbox_follows_every_change_while_the_app_is_open(self):
         """b9 and b11 (reviews of 460c9ba, d98318e, b87ff11): an arrival, a removal and a return to the app each read
@@ -2126,6 +2154,67 @@ class MobileNativeTests(unittest.TestCase):
         for text in said:
             if ' ' in text:
                 self.assertNotIn('server', text.lower(), text)
+
+    def test_crash_reports_freezes_and_native_crashes_are_the_phones_own_record_only(self):
+        # b73: ANR and native crashes from Android 11's exit record (no crash library), one report kept, the record
+        # read only before a signed-in person's start answer sends, and nothing from before a sign-out.
+        crashes = (KOTLIN / 'Crashes.kt').read_text(encoding='utf-8')
+        self.assertIn('getHistoricalProcessExitReasons(context.packageName, 0, 0)', crashes)
+        self.assertIn('if (Build.VERSION.SDK_INT < 30) return', crashes)
+        self.assertIn('setProcessStateSummary(', crashes)
+        self.assertIn('        try {\n            readExits(context)\n        } catch (e: Exception) {', crashes)
+        self.assertIn('file(context).delete()\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
+        self.assertIn('head(it, CrashReport.TRACE_BYTES)', crashes)
+        self.assertIn('context.noBackupFilesDir, SEEN', crashes)
+        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')
+        rows = sorted(set(re.findall(r'^ \* \| (C\d+) ', rule, re.M)), key=lambda r: int(r[1:]))
+        self.assertEqual(rows, [f'C{n}' for n in range(1, 14)])
+        tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/CrashReportTest.kt').read_text(encoding='utf-8')
+        tests += (NATIVE / 'app/src/test/kotlin/com/example/erp/app/CrashesTest.kt').read_text(encoding='utf-8')
+        for row in ['C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'C17']:
+            self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
+        # The screen is a fixed code name from the frame's own enums, never text from the screen.
+        self.assertIn('val screenCode = tool?.let { "MORE.${it.name}" } ?: place.name', (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8'))
+
+    def test_a_tasks_proof_photo_stays_on_the_phone_sealed_and_never_in_the_clear(self):
+        # 2.63a: the proof camera is a secure screen, takes the photo in memory only (never a file or the gallery), and
+        # the photo never goes into state that is saved beside the app; it is kept only by the sealed outbox.
+        camera = (KOTLIN / 'ProofCamera.kt').read_text(encoding='utf-8')
+        self.assertIn('securePolicy = SecureFlagPolicy.SecureOn', camera)
+        self.assertIn('OnImageCapturedCallback', camera)
+        self.assertNotRegex(camera, r'OutputFileOptions|MediaStore|File\(|SharedPreferences')
+        screen = (KOTLIN / 'TasksScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('var photo by remember(task.name, action)', screen)
+        self.assertNotRegex(screen, r'photo by rememberSaveable')
+        # The photo is never written out in full in a request's key or a log line: its fingerprint stands for it.
+        tasks = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Tasks.kt').read_text(encoding='utf-8')
+        self.assertIn('photo=${photo?.let(Tasks::fingerprint)}', tasks)
+        # Second review of a2b1354a: a waiting photo is its own sealed file in the no-backup folder, never inside the
+        # outbox's one value; it goes with every wipe of the safe and of the outbox.
+        photos = (KOTLIN / 'ProofPhotos.kt').read_text(encoding='utf-8')
+        self.assertIn('noBackupFilesDir', photos)
+        self.assertIn('Session.withKey { Seal.seal(it, "$DIR/$name"', photos)
+        self.assertNotIn('copyOf', photos)
+        self.assertIn('UUID.randomUUID()', photos)
+        self.assertIn('ProofPhotos.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
+        outbox = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('ProofPhotos.wipe(app)', outbox)
+        self.assertIn('val name = ProofPhotos.put(app, photo) ?: return false', outbox)
+        # Only a task step's photo goes to its own file: an own check-in's selfie stays as it was (re-check of b4cf45cb).
+        self.assertIn('val photo = item.args[PHOTO]?.takeIf { item.method == Tasks.ACT } ?: return change', outbox)
+
+    def test_b69_lost_own_check_in_resend_and_mail_sound_follow_the_server(self):
+        # OUT-2: the passes run the outbox while a lost own check-in waits; the outbox asks before it resends (I4).
+        self.assertIn('ResendLost(outbox, ::sendWaiting)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        box = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('AutoRecover(outbox.waiting.any { it.online && !Outbox.onlinePast(it, outbox.phoneClock()) }, send)', box)
+        self.assertIn('NextStep.SEND_AGAIN_UNCHANGED -> Unit', box)
+        # P149: mail sounds only for the server's `sound: normal`; a `read` is cleared only by its `what`, never by a guess.
+        alerts = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Alerts.kt').read_text(encoding='utf-8')
+        self.assertIn('if (data["sound"] == "normal" && count > state.mails) Strength.ALERT else Strength.QUIET', alerts)
+        self.assertIn('"read", "read-chat" -> when (if (kind == "read-chat") "chat" else data["what"])', alerts)
+        # 2.62a: the old clock-offset step is gone.
+        self.assertNotIn('clock-offset', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
 
     def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
         # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these

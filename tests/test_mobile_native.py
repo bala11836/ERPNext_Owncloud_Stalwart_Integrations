@@ -1014,7 +1014,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
-        self.assertIn('val back = { if (!busy) onBack() }', screen)
+        # b77: Back waits only while the decision is on its way, never for a fingerprint question that does not answer.
+        self.assertIn('val back = { if (!sending) onBack() }', screen)
         self.assertIn('BackHandler(onBack = back)', screen)
         # An alert's tap is resolved only against a list read after it.
         self.assertIn('if (readFor !== asked || sending) return@LaunchedEffect', screen)
@@ -1054,6 +1055,16 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
+        # b77: one answer per question; a fingerprint step that fails to open frees the page and sends nothing.
+        self.assertLess(approve.index('if (!answered.compareAndSet(false, true)) return@sign'), approve.index('if (!shown.get()) return@sign'))
+        self.assertIn('if (!answered.compareAndSet(false, true)) throw e', approve)
+        self.assertIn('trouble = FINGERPRINT_NOT_OPENED', approve)
+        self.assertIn('val back = { if (!sending) onBack() }', page)
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        signing = main.split('private fun sign(what: String, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
+        self.assertLess(signing.index('if (!answered.compareAndSet(false, true)) return@confirm'), signing.index('asking = false'))
+        self.assertIn('if (!answered.compareAndSet(false, true)) throw e', signing)
+        self.assertIn('done(false, FINGERPRINT_NOT_OPENED)', signing)
         self.assertIn('val id = InboxIds.of(key)', approve)
         self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
@@ -1131,7 +1142,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val id = InboxIds.of(key)', decide)
         self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
         self.assertIn('server.firstAnswer(id)', decide)
-        self.assertIn('val back = { if (!busy) onBack() }', screen)
+        # b77: Back waits only while the decision is on its way, never for a fingerprint question that does not answer.
+        self.assertIn('val back = { if (!sending) onBack() }', screen)
         # Nothing of it is written to the phone; money only through Money.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|BigDecimal|toDouble')
         # No "Decide later" in the Inbox (MD, 28 Nov): Back goes back and sends nothing.
@@ -2063,7 +2075,8 @@ class MobileNativeTests(unittest.TestCase):
         # Not read by a person: logs, programming checks, the reason inside a no-connection reply, the outbox table.
         not_shown = re.compile(r'Log\.\w\(|require\(|NoConnection\(|Fetched\.Lost\(|Route\("C|^\s*(//|\*|/\*)')
         # ponytail: security files left out of a words-only piece (b63 report lists their sentences); empty this set when changed.
-        later = {'AppKey.kt', 'KeyFlow.kt', 'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
+        # b77: AppKey and KeyFlow done (3.48 a).
+        later = {'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
         roots = [APP / 'kotlin', NATIVE / 'app/src/debug/kotlin', NATIVE / 'core/src/main/kotlin']
         found = []
         for path in sorted(p for r in roots for p in r.rglob('*.kt')):

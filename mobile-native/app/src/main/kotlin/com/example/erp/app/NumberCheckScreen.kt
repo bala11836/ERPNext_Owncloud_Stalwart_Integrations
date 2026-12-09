@@ -313,7 +313,8 @@ private fun InPersonPage(server: ServerNumberCheck, person: PendingCheck, sign: 
     val shown = remember(person.check) { AtomicBoolean(true) }
     DisposableEffect(person.check) { onDispose { shown.set(false) } }
     fun busy() = asking || onWay
-    val back = { if (!busy()) (if (sent) onFresh() else onBack()) }
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!onWay) (if (sent) onFresh() else onBack()) }
 
     fun send(what: Confirmation) {
         if (busy()) return

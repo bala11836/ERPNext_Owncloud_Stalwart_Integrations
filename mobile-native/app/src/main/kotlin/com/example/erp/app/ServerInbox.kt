@@ -473,7 +473,8 @@ private fun ItemView(
     // Whether this view is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(item.mark) { java.util.concurrent.atomic.AtomicBoolean(true) }
     DisposableEffect(item.mark) { onDispose { shown.set(false) } }
-    val back = { if (!busy) onBack() }
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!sending) onBack() }
     BackHandler(onBack = back)
     // The entry and the sites' names are read side by side; the entry shows first, the names fill in when they come.
     if (Approvals.opensHere(item)) {

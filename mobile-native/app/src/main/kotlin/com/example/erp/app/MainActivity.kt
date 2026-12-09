@@ -57,6 +57,9 @@ import java.time.LocalDateTime
 import kotlin.concurrent.thread
 import kotlinx.coroutines.launch
 
+/** b77: a decision's fingerprint question failed to open (it threw before it answered); nothing was signed or sent. */
+internal const val FINGERPRINT_NOT_OPENED = "The fingerprint question did not open. Nothing was sent. Try again."
+
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
 private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null, val oldKey: Boolean = false)
 
@@ -410,12 +413,23 @@ class MainActivity : FragmentActivity() {
         // Another question is open: this one is answered at once, so no screen waits for ever with its button switched off.
         if (asking) { done(false, "Another fingerprint question is open. Try again."); return }
         asking = true
-        lock.confirm(this, what) { result ->
+        // b77: one answer per question, and the question is freed when the phone's fingerprint step fails to open (it
+        // threw before it answered): the decision page is told, and nothing is signed or sent. A later answer is dropped.
+        val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+        try {
+            lock.confirm(this, what) { result ->
+                if (!answered.compareAndSet(false, true)) return@confirm
+                asking = false
+                // The misses allowed (a setting, 3 to 10) erase the key here too; the app is then locked and shows why.
+                if (result is LockResult.Erased) readLock()
+                // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
+                done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))
+            }
+        } catch (e: RuntimeException) {
+            // Already answered: the trouble came from the page's own handling of the answer, not from the question.
+            if (!answered.compareAndSet(false, true)) throw e
             asking = false
-            // The misses allowed (a setting, 3 to 10) erase the key here too; the app is then locked and shows why.
-            if (result is LockResult.Erased) readLock()
-            // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
-            done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))
+            done(false, FINGERPRINT_NOT_OPENED)
         }
     }
 

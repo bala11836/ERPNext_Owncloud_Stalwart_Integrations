@@ -454,8 +454,27 @@ class ServerInboxTest {
         assertEquals(0, sent.size)
     }
 
+    /** b77: Back no longer waits for an open fingerprint question (one that never answers would hold the page); its late answer sends nothing. */
     @Test
-    fun a11_backWaitsWhileTheFingerprintIsAskedAndALateAnswerForAnItemNoLongerShownSendsNothing() {
+    fun a11_backLeavesWhileTheFingerprintIsAskedAndItsLateAnswerSendsNothing() {
+        holdFingerprint = true
+        show()
+        tapAlert(approve)
+        waitFor("Worker Two")
+        look()
+        tap("Reject with your fingerprint")
+        compose.waitForIdle()
+        assertEquals(1, signed.size)
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Reject with your fingerprint").fetchSemanticsNodes().isEmpty() }
+        compose.runOnIdle { held!!(true, null) }
+        compose.waitForIdle()
+        assertEquals("no request is made for a page that went", emptyList<Pair<String, String>>(), InboxIds.under(""))
+        assertEquals(0, sent.size)
+    }
+
+    @Test
+    fun a11_aLateAnswerForAnItemNoLongerShownSendsNothing() {
         holdFingerprint = true
         newOneFromRead = 2
         show()
@@ -464,10 +483,6 @@ class ServerInboxTest {
         look()
         tap("Reject with your fingerprint")
         compose.waitForIdle()
-        // Back is ignored while the question is open.
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitForIdle()
-        shown("Worker Two")
         // A new alert is tapped while the question is open: the same view now shows the other item.
         tapAlert(fresh)
         waitFor("Worker Four")

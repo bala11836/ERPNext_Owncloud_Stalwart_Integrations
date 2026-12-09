@@ -146,6 +146,8 @@ fun SignupRequestPage(
     // Set: sheetTrouble came from the reason's own checks (empty, too long), so typing takes it away; a failed fingerprint's stays.
     var sheetTroubleFromTyping by remember(key) { mutableStateOf(false) }
     var busy by remember(key) { mutableStateOf(false) }
+    // b77: the fingerprint question is open (part of [busy]); Back does not wait for it, so one that never answers never holds the page.
+    var asking by remember(key) { mutableStateOf(false) }
     var trouble by remember(key) { mutableStateOf<String?>(null) }
     var said by remember(key) { mutableStateOf<Pair<SignupDecision, SignupSaid>?>(null) }
     val shown = remember(key) { java.util.concurrent.atomic.AtomicBoolean(true) }
@@ -156,7 +158,7 @@ fun SignupRequestPage(
         }
     }
     LaunchedEffect(busy) { onSending(busy) }
-    val back = { if (!busy) onBack() }
+    val back = { if (!busy || asking) onBack() }
     BackHandler(onBack = back)
     LaunchedEffect(key, readAgain) {
         loaded = false
@@ -181,8 +183,10 @@ fun SignupRequestPage(
         trouble = null
         sheetTrouble = null
         busy = true
+        asking = true
         sign(SignupChecks.question(decision, current, document, com.example.erp.core.AppName.shown(BuildConfig.APP_NAME))) { signed, why ->
             if (!shown.get()) return@sign
+            asking = false
             if (!signed) {
                 busy = false
                 if (refusing) {

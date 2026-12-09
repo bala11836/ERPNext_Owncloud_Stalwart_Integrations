@@ -123,7 +123,8 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
     val shown = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { shown.set(false) } }
     fun busy() = asking || sending
-    val back = { if (!busy()) onLeave() }
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!sending) onLeave() }
     BackHandler(onBack = back)
 
     /** One signed request: the fingerprint, then [send] under the request ID of [key]; the ID is kept while the answer may still come. */

@@ -7,8 +7,9 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -45,6 +46,10 @@ class SheetScreenTest {
     private val signed = CopyOnWriteArrayList<String>()
     private var held: ((Boolean, String?) -> Unit)? = null
     private var hold = false
+
+    /** b77: the fingerprint step fails to open (it throws), after keeping its answer in [held] when [hold] is set too. */
+    private var throws = false
+    private var backs = 0
 
     private val sites = """[{"name": "SITE-A", "label": "Site A", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [],
         "shifts": [{"name": "SHIFT-DAY", "label": "Day", "start": "08:00", "end": "20:00", "attendance_date": "2026-12-01"}]}]"""
@@ -98,7 +103,12 @@ class SheetScreenTest {
         val server = ServerInbox(reader, writer, Tracer()) { null }
         compose.setContent {
             ErpTheme(Palettes.LIGHT) {
-                if (open) SheetPage(server, { what, done -> signed += what; if (hold) held = done else done(refuse == null, refuse) }, onBack = {}, onDecided = { decided++ }, onOne = { opened += it })
+                if (open) SheetPage(server, { what, done ->
+                    signed += what
+                    if (hold) held = done
+                    if (throws) throw IllegalStateException("the fingerprint step did not open")
+                    if (!hold) done(refuse == null, refuse)
+                }, onBack = { backs++ }, onDecided = { decided++ }, onOne = { opened += it })
             }
         }
         waitFor(until)
@@ -226,6 +236,9 @@ class SheetScreenTest {
         compose.runOnIdle { held!!(true, null) }
         compose.waitForIdle()
         assertEquals(1, signed.size)
+        // b77: this could not fail before (a closed page's sending part is stopped anyway). The answer itself must be
+        // dropped: no request ID is ever made for it.
+        assertEquals(emptyList<Pair<String, String>>(), InboxIds.under("review_many"))
         assertEquals(0, sent.size)
     }
 
@@ -234,7 +247,7 @@ class SheetScreenTest {
         answers += Reply.Answer(200, fields = mapOf("results" to "not a list", "request_id" to "x"))
         show()
         approveAll()
-        waitFor("For 2 the app cannot tell: read the sheet again.")
+        waitFor("2 with no answer: the app cannot tell whether they were approved. Read the sheet again.")
         assertEquals(2, compose.onAllNodesWithText(SheetReview.NOT_TOLD, substring = true).fetchSemanticsNodes().size)
         // The list is read again: something may have been done.
         compose.waitUntil(30_000) { decided == 1 }
@@ -292,5 +305,52 @@ class SheetScreenTest {
         shown("2 with a warning to decide one by one.")
         assertEquals(0, compose.onAllNodesWithText("Approve all", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText("I have looked at every entry above").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun aFingerprintStepThatFailsToOpenFreesThePageAndSendsNothing() {
+        throws = true
+        show()
+        approveAll()
+        waitFor(FINGERPRINT_NOT_OPENED)
+        assertEquals(0, sent.size)
+        // Freed: the next tap asks again, and that one is sent once.
+        throws = false
+        tap("Approve all 2 with your fingerprint")
+        compose.waitUntil(30_000) { sent.size == 1 }
+        assertEquals(2, signed.size)
+    }
+
+    @Test
+    fun anAnswerThatComesAfterTheStepFailedSendsNothing() {
+        hold = true
+        throws = true
+        show()
+        approveAll()
+        waitFor(FINGERPRINT_NOT_OPENED)
+        // A late "yes" from the question that failed never sends: no decision goes without its own fingerprint.
+        compose.runOnIdle { held!!(true, null) }
+        compose.waitForIdle()
+        assertEquals(emptyList<Pair<String, String>>(), InboxIds.under("review_many"))
+        assertEquals(0, sent.size)
+        shown(FINGERPRINT_NOT_OPENED)
+    }
+
+    @Test
+    fun aFingerprintQuestionThatNeverAnswersDoesNotHoldThePage() {
+        hold = true
+        show()
+        approveAll()
+        compose.waitForIdle()
+        assertEquals(1, signed.size)
+        // Back works while the question is open; the page then goes and its late answer sends nothing.
+        reach(compose.onNodeWithContentDescription("Back")).performClick()
+        compose.waitUntil(30_000) { backs == 1 }
+        open = false
+        compose.waitForIdle()
+        compose.runOnIdle { held!!(true, null) }
+        compose.waitForIdle()
+        assertEquals(emptyList<Pair<String, String>>(), InboxIds.under("review_many"))
+        assertEquals(0, sent.size)
     }
 }

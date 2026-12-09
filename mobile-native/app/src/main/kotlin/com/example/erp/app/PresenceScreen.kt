@@ -199,7 +199,8 @@ private fun IncidentPage(
     // Whether this page is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(incident.name) { AtomicBoolean(true) }
     DisposableEffect(incident.name) { onDispose { shown.set(false) } }
-    val back = { if (!busy()) (if (sent) onFresh() else onBack()) }
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!(onWay || PresenceIds.sending)) (if (sent) onFresh() else onBack()) }
 
     fun send(what: Kept) {
         if (busy()) return

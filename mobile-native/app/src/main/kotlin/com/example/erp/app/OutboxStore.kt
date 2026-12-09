@@ -324,6 +324,11 @@ class OutboxStore private constructor(private val app: Context) {
                         // OB8: a lost own check-in still being saved past its minutes (surely, within one boot) is closed;
                         // it may be saved, so the person looks at My days first.
                         if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue }
+                        // OB11 (b77): an offline own check-in or check-out still being saved past its one day (OF-1) is
+                        // closed the same way, so it never holds the day's next item until the server's keep days run out.
+                        if (own == null && !item.online && item.method in Outbox.OWN_DAY && Outbox.tooOld(item, now(), keepDays, clockOffsetS)) {
+                            settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue
+                        }
                         held += item.doc; again = true; continue
                     }
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit

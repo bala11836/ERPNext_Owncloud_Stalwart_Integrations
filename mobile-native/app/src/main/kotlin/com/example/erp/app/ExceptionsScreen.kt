@@ -302,7 +302,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (onBack != null) TopBar(onBack = { if (!busy()) onBack() })
+            if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
             answer?.let { (kind, words) -> Notice(kind, words) }
             when (val now = read) {
                 null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the exception.")

@@ -10,7 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -870,7 +870,7 @@ class ServerInboxTest {
         // HR's part is not known: the foot does not say that nothing else waits. A row that did not come back has no "Needs fix".
         absent("No other requests")
         absent("Needs fix")
-        absent("No connection, or the server did not answer")
+        absent("No connection, or no answer came")
         // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
         // frame's reading and the screen's were made.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.HR_CONFIRMATIONS } >= 2 }
@@ -1180,7 +1180,7 @@ class ServerInboxTest {
         absent("could not be read again")
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
-        waitFor("The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
+        waitFor("The list could not be read again: no connection, or no answer came. This is the list as it was last read.")
         shown("Attendance to verify")
         // An alert tapped now is not looked up in the older list: its item opens only from a list read after the tap.
         val reads = waitingReads()

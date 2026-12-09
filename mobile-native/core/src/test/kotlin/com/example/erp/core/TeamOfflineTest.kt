@@ -154,7 +154,7 @@ class TeamOfflineTest {
     fun x16_aCaptureRefusedAlone_isToldAndCleared_neverResent() {
         val a = TeamOffline.apply(listOf(frozen()!!), emptyList(), listOf(answer(result = "refused", code = "phone_sync_too_old")), 2_000L) { error("no new ID") }
         assertTrue(a.waiting.isEmpty())
-        assertEquals("Not recorded for Worker One: this phone had not synced for too long when it was taken.", a.rows.single().words)
+        assertEquals("Not recorded for Worker One: this phone had not been online for too long when it was taken.", a.rows.single().words)
         assertEquals("an unknown code: the server's own sentence", "Not recorded for Worker One: Ask HR.", TeamOffline.refusedWords("new_code", "Worker One", "Ask HR."))
         assertEquals("Not recorded for Worker One: it was not accepted.", TeamOffline.refusedWords("new_code", "Worker One", null))
         assertEquals(WholeSync.DROP, TeamOffline.whole(403, "not_your_worker"))

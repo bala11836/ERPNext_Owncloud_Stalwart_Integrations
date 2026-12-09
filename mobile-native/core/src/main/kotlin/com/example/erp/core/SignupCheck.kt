@@ -320,9 +320,9 @@ object SignupChecks {
         listOf("signup", item.name, item.version, decision.action, code.trim(), document.orEmpty(), reason.trim()).joinToString("\u0000")
 
     /** SC6. */
-    fun question(decision: SignupDecision, item: SignupItem, document: String?): String = when (decision) {
+    fun question(decision: SignupDecision, item: SignupItem, document: String?, appName: String): String = when (decision) {
         SignupDecision.CONFIRM -> "Confirm that you met ${item.personName} in person, checked their original ${document ?: "document"}, and that only their fingerprints and face are on their phone."
-        SignupDecision.APPROVE -> "Approve ERP Mobile for ${item.personName} on the phone they asked from."
+        SignupDecision.APPROVE -> "Approve $appName for ${item.personName} on the phone they asked from."
         SignupDecision.CONFIRM_REKEY -> "Confirm the new key for ${item.personName}: you spoke with them and they asked for it. Their face matched the face registered for them."
         SignupDecision.REFUSE -> "Refuse the phone sign-up of ${item.personName}."
     }
@@ -354,7 +354,7 @@ object SignupChecks {
             )
         }
         return when (code) {
-            "busy", "in_progress" -> SignupSaid("Nothing was done yet: the server was busy with this request. Tap Try again: it is the same request, so it is done once.", keepId = true)
+            "busy", "in_progress" -> SignupSaid("Nothing was done yet: the company system was busy with this request. Tap Try again: it is the same request, so it is done once.", keepId = true)
             "check_code_wrong" -> SignupSaid("That is not the code on the person's phone. Read it again from their screen and type it again.")
             "decided" -> SignupSaid("This request was decided already, or it moved on. Read it again.", reread = true)
             "changed" -> SignupSaid("This request changed since you opened it. Read it again.", reread = true)
@@ -372,15 +372,15 @@ object SignupChecks {
             "reason_needed" -> SignupSaid("Say why the request is refused.")
             "version_needed" -> SignupSaid("This copy of the app sent the decision without the request's version. Update the app.")
             "second_approver_needed" -> SignupSaid("You confirmed this person's identity, so another admin approves.")
-            "no_erp_user" -> SignupSaid("The person has no ERP user yet. Make it with their full mail address, then approve.")
+            "no_erp_user" -> SignupSaid("The person has no user in the company system yet. Make it with their full mail address, then approve.")
             "account_changed" -> SignupSaid("The person's account is not the one fixed at the identity check. Check it on the web.")
-            "no_signin_account" -> SignupSaid("The person has no account in the sign-in service yet. Add it there first, then approve.")
+            "no_signin_account" -> SignupSaid("The person has no account in the login service yet. Add it there first, then approve.")
             "signin_admin_account" -> SignupSaid("The person is a sign-in administrator: their key is issued by a sign-in administrator, not here.")
-            "signin_service_not_configured" -> SignupSaid("The sign-in service is not set up for phone sign-up. Tell the operator. Nothing was approved.")
-            "signin_service_error" -> SignupSaid("The sign-in service did not answer or refused. Nothing was approved. Try again later.")
-            "not_available" -> SignupSaid("Phone sign-up is switched off on the server.")
+            "signin_service_not_configured" -> SignupSaid("The login service is not set up for phone sign-up. Tell the operator. Nothing was approved.")
+            "signin_service_error" -> SignupSaid("The login service did not answer or refused. Nothing was approved. Try again later.")
+            "not_available" -> SignupSaid("Phone sign-up is switched off in the company system.")
             null -> SignupSaid(fallback, keepId = outcome == Outcome.NO_CONNECTION || outcome == Outcome.SERVER_FAILED)
-            else -> Requests.sentence(code)?.let { SignupSaid(it, keepId = code == "in_progress") } ?: SignupSaid("The server did not take this. Ask your admin.")
+            else -> Requests.sentence(code)?.let { SignupSaid(it, keepId = code == "in_progress") } ?: SignupSaid("The company system did not take this. Ask your admin.")
         }
     }
 }

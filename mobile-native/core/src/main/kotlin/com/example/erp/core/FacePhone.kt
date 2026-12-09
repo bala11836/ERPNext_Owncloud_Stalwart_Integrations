@@ -168,6 +168,9 @@ object FacePhone {
     const val RSA = "RSA-OAEP-256+A256GCM"
     private val HKDF_INFO = "custom_hr face download v1".toByteArray(Charsets.US_ASCII)
     const val TEMPLATE_BYTES = 2048
+
+    /** The longest employee ID and name a held face may carry (ERPNext's own field length). */
+    const val NAME_MOST = 140
     const val MOST_CERTIFICATES = 10
 
     // ---------- phone_state and limits (P1, P2) ----------
@@ -304,7 +307,7 @@ object FacePhone {
 
     const val REVOKED = "HR or the admin removed face work from this phone. Its faces were deleted. Ask HR if this is wrong."
     const val ROLE_GONE = "Your role no longer uses face work. The faces on this phone were deleted."
-    const val UNREADABLE = "The server's answer about this phone could not be read. Nothing was changed. Try again later."
+    const val UNREADABLE = "The answer about this phone could not be read. Nothing was changed. Try again later."
     const val NO_CONNECTION = "No connection. The phone check runs again at the next start with signal."
 
     /** P8 to P10: the plain sentence of a refusal of the phone calls. [attestation] is never shown, only traced. */
@@ -315,11 +318,11 @@ object FacePhone {
         "phone_key_unsupported" -> "This phone's secure chip cannot receive the faces. It cannot do face work. Ask your admin."
         "phone_not_registered" -> "This phone is not registered for face work yet. It registers again at the next start."
         "challenge_expired" -> "The phone check took too long. It runs again at the next start."
-        "attestation_not_configured" -> "The server is not set up to check phones yet. Ask your admin."
-        "attestation_list_stale" -> "The server cannot check phones right now. The admin is told. Try again later."
+        "attestation_not_configured" -> "The company system is not set up to check phones yet. Ask your admin."
+        "attestation_list_stale" -> "The company system cannot check phones right now. The admin is told. Try again later."
         "not_allowed" -> "You may not do this. Ask your admin."
         "limit_reached" -> "Too many tries in the last hour. Try again later."
-        else -> "The server could not take this now. Try again later."
+        else -> "The company system could not take this now. Try again later."
     }
 
     // ---------- the download (P11 to P17) ----------
@@ -459,9 +462,10 @@ object FacePhone {
         val workers = (value["workers"] as? List<*>)?.map { w ->
             val m = w as? Map<*, *> ?: return null
             if (!textOrNull(m, "employee_name")) return null
+            // At most 140 each, as the server's fields: the phone keeps them (core HeldFaces), never a text of any length.
             FaceWorker(
-                employee = (m["employee"] as? String)?.takeIf { it.isNotEmpty() } ?: return null,
-                name = text(m, "employee_name"),
+                employee = (m["employee"] as? String)?.takeIf { it.isNotEmpty() && it.length <= NAME_MOST } ?: return null,
+                name = text(m, "employee_name")?.also { if (it.length > NAME_MOST) return null },
                 registration = templates(m["registration"]) ?: return null,
                 adaptive = templates(m["adaptive"]) ?: return null,
             )

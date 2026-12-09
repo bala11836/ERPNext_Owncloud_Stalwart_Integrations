@@ -91,6 +91,9 @@ import java.util.Base64
  * | RK23 | a re-key's `status` with a check code, or a sign-up's     | unreadable, nothing changed; a kept line of either with the     |
  * |      | without one                                               | other's states is no record                                     |
  * | RK24 | sign-out, another person, the key lost during a re-key    | the form, the cue and the photos go at once                     |
+ * | RK25 | the camera's frame is good (cleanup 2.47: no button)      | the photo is taken by itself: with a step once per pass, never  |
+ * |      |                                                           | while one is taken; without a step only when the frame turns    |
+ * |      |                                                           | from not good to good, and not within 2 s of a failed photo     |
  */
 
 /** `status`'s `state` (API.md), with what it means for the person. */
@@ -185,12 +188,39 @@ enum class RekeyNext {
 }
 
 /**
- * The re-key's camera (RK6, RK7): the straight photo is taken by the person's tap, only while the face looks straight
- * on; the turned one by itself, once for each of `CueJudge`'s passes (its `passedAt` token), so a pass that was
- * refused is never taken twice and a new pass is a new try. Used on the main thread only.
+ * The camera's own shots (RK6, RK7, RK25): no photo is ever tapped. The re-key's straight photo, and every photo
+ * without a step, by itself when the frame turns good; the turned one, and a check-in's after its step, once for each
+ * of `CueJudge`'s passes (its `passedAt` token), so a pass that was refused is never taken twice and a new pass is a
+ * new try. Used on the main thread only.
  */
 class PairShot {
     private var shotFor: Long? = null
+
+    // RK25: without a step, a shot waits for a frame that was not good first; after a failed photo also for the pause.
+    private var armed = true
+    private var restUntil = Long.MIN_VALUE
+
+    /**
+     * RK25: whether the camera takes a photo now. [ready]: the frame is good (and the step seen, where there is one);
+     * [taking]: a photo is on its way; [step]: a step is judged, [passedAt] its pass; [nowMs]: the running time.
+     */
+    fun auto(ready: Boolean, taking: Boolean, step: Boolean, passedAt: Long?, nowMs: Long): Boolean {
+        if (!ready) {
+            armed = true
+            return false
+        }
+        if (taking) return false
+        if (step) return shoot(passedAt)
+        if (!armed || nowMs < restUntil) return false
+        armed = false
+        return true
+    }
+
+    /** RK25: a photo failed: the next one comes with the next good frame after [RETRY_MS], never in a tight loop. */
+    fun failed(nowMs: Long) {
+        armed = true
+        restUntil = nowMs + RETRY_MS
+    }
 
     /** True once for each new pass [token]; false without a pass. */
     fun shoot(token: Long?): Boolean {
@@ -208,6 +238,9 @@ class PairShot {
      * margin would only make honest turns harder. Both photos are judged absolutely, as the server judges them.
      */
     companion object {
+        /** RK25: the pause after a failed photo before the next is taken by itself. */
+        const val RETRY_MS = 2_000L
+
         const val TURN = 0.15
         const val STRAIGHT = TURN / 2
 
@@ -462,18 +495,18 @@ object Signup {
 
     /** SU7: every refusal code of `request` and `status` (API.md) to its sentence. */
     fun refusal(code: String?): SignupAnswer.Refused = when (code) {
-        "not_available" -> SignupAnswer.Refused("Sign-up from the app is switched off on the server. Ask your admin.")
+        "not_available" -> SignupAnswer.Refused("Sign-up from the app is switched off in the company system. Ask your admin.")
         "install_id_invalid" -> SignupAnswer.Refused("This copy of the app could not identify itself. Update the app.")
         "request_id_needed", "request_id_invalid" -> SignupAnswer.Refused(Requests.sentence(code)!!, newId = true)
         "request_id_mismatch" -> SignupAnswer.Refused(Requests.sentence(code)!!, newId = true)
         "rate_limited" -> SignupAnswer.Refused("Too many requests from this phone or network just now. Wait a while, then try again.")
-        "email_invalid" -> SignupAnswer.Refused("The server could not use this mail address. Enter your work mail address.", newId = true)
-        "mobile_invalid" -> SignupAnswer.Refused("The server could not use this mobile number. Enter your mobile number.", newId = true)
-        "name_invalid" -> SignupAnswer.Refused("The server could not use this name. Enter it as on your identity document, in English letters (A to Z).", newId = true)
+        "email_invalid" -> SignupAnswer.Refused("The company system could not use this mail address. Enter your work mail address.", newId = true)
+        "mobile_invalid" -> SignupAnswer.Refused("The company system could not use this mobile number. Enter your mobile number.", newId = true)
+        "name_invalid" -> SignupAnswer.Refused("The company system could not use this name. Enter it as on your identity document, in English letters (A to Z).", newId = true)
         "confirmation_needed" -> SignupAnswer.Refused("Confirm with your fingerprint that only your own fingerprints and face are on this phone.", newId = true)
-        "photo_invalid" -> SignupAnswer.Refused("The server could not use this photo. Take the photo of your face again.", newId = true)
-        "not_found" -> SignupAnswer.Refused("The server no longer knows this request. Ask for access again.", forget = true)
-        else -> SignupAnswer.Refused("The server did not take this. Ask your admin.")
+        "photo_invalid" -> SignupAnswer.Refused("The company system could not use this photo. Take the photo of your face again.", newId = true)
+        "not_found" -> SignupAnswer.Refused("The company system no longer knows this request. Ask for access again.", forget = true)
+        else -> SignupAnswer.Refused("The company system did not take this. Ask your admin.")
     }
 
     /** RK2-RK11: every refusal code of `rekey_request`, `rekey_cue` and `rekey_face` (round 8) to its sentence. */
@@ -481,17 +514,17 @@ object Signup {
 
     private fun rekeyWords(code: String?): SignupAnswer.Refused = when (code) {
         "rekey_reason_needed" -> SignupAnswer.Refused(REASON_NEEDED, newId = true)
-        "not_found" -> SignupAnswer.Refused("The server no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
+        "not_found" -> SignupAnswer.Refused("The company system no longer knows this request, or it ran out. Ask for a new key again.", forget = true)
         "decided" -> SignupAnswer.Refused("Your face check is already done. Waiting for your project manager.", next = RekeyNext.POLL)
         "cue_expired" -> SignupAnswer.Refused("Time is up. Tap Take the face check.")
         "cue_invalid" -> SignupAnswer.Refused("This check was already used. Tap Take the face check.")
-        "photo_invalid" -> SignupAnswer.Refused("The server could not use the photos. Take the face check again.")
+        "photo_invalid" -> SignupAnswer.Refused("The company system could not use the photos. Take the face check again.")
         "no_clear_face" -> SignupAnswer.Refused("Your face was not clear in a photo. Face the light, hold still, and take the face check again.")
         "not_live" -> SignupAnswer.Refused("The photos did not look like a live person. Use this phone's own camera in good light, with no screen or print in front of it.")
         "cue_not_followed" -> SignupAnswer.Refused("We did not see your head turn. Turn your head as shown and try again.")
         "face_not_matched" -> SignupAnswer.Refused(FACE_NOT_MATCHED)
         "rekey_tries_exceeded" -> SignupAnswer.Refused("Too many face checks today. Try again tomorrow, or ask your project manager or HR.", next = RekeyNext.TOMORROW)
-        "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working on the server right now. Try again later or ask your admin.")
+        "engine_off", "rekey_not_available" -> SignupAnswer.Refused("The face check is not working in the company system right now. Try again later or ask your admin.")
         else -> refusal(code)
     }
 

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,6 +91,15 @@ class OfflineCopiesScreensTest {
     @Volatile
     private var due = LocalDate.now()
 
+    /** b55: the server never answers (until the test ends), or answers every call as signed out. */
+    @Volatile
+    private var hang = false
+
+    @Volatile
+    private var signedOut = false
+
+    private val never = java.util.concurrent.CountDownLatch(1)
+
     private val writes = CopyOnWriteArrayList<String>()
     private val today = LocalDate.now()
     private val shift = """[{"name": "DAY", "label": "Day", "start": "00:00", "end": "23:59", "attendance_date": "$today"}]"""
@@ -111,6 +120,8 @@ class OfflineCopiesScreensTest {
 
     /** One pretend server for every covered screen, by the call's last name; without a connection, nothing answers. */
     private val server = Transport { method, args, _ ->
+        if (hang) never.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        if (signedOut) return@Transport Reply.Answer(401)
         if (!connected) return@Transport Reply.NoConnection("no route")
         when (method.substringAfterLast('.')) {
             "bootstrap" -> ok(
@@ -165,6 +176,8 @@ class OfflineCopiesScreensTest {
 
     @After
     fun close() {
+        never.countDown()
+        OfflineReads.limitMs = OfflineReads.LIMIT_MS
         Session.lock()
         Safe.wipe(app)
         OfflineReads.hiddenRule = { false }
@@ -301,7 +314,7 @@ class OfflineCopiesScreensTest {
         shown("Worker Two")
         shown(NEEDS_CONNECTION_DECIDE)
         absent("I have looked at everything above")
-        pastTheHours("Attendance to approve", "No connection, or the server did not answer. Nothing could be read.")
+        pastTheHours("Attendance to approve", "No connection, or no answer came. Nothing could be read.")
         assertTrue(writes.isEmpty())
     }
 
@@ -451,6 +464,93 @@ class OfflineCopiesScreensTest {
         shown("Leave applications waiting")
         absent("Nothing is waiting")
         pastTheHours("Leave applications waiting", com.example.erp.core.Why.NO_CONNECTION.sentence)
+    }
+
+    /** b55 (Samsung, 8 Dec): the answer never comes: My attendance ends in bounded time with why, never "Reading" for ever. */
+    @Test
+    fun myAttendanceEndsWhenTheAnswerNeverComes() {
+        hang = true
+        OfflineReads.limitMs = 1_000
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
+        shown("Reading your attendance.")
+        shown("Your check-in sites could not be loaded.")
+        absent("Reading your attendance.")
+        // b55 follow-up (OC12): why, in words that fit a phone with signal.
+        shown(com.example.erp.core.OfflineCopies.LATE)
+        absent(AS_OF_LINE)
+    }
+
+    /** b55 follow-up (OC12): a late read with a kept copy: "No answer in time. Shown as of ...". */
+    @Test
+    fun myAttendanceLateWithAKeptCopySaysNoAnswerInTimeWithItsTime() {
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
+        waitFor("Pretend Site")
+        hang = true
+        OfflineReads.limitMs = 1_000
+        again()
+        shown("No answer in time. Shown as of")
+        absent(AS_OF_LINE)
+        waitFor("Pretend Site")
+    }
+
+    @Test
+    fun myAttendanceNotSignedInSaysWhy() {
+        signedOut = true
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
+        shown("Your check-in sites could not be loaded.")
+        absent("Reading your attendance.")
+    }
+
+    @Test
+    fun aRealNoConnectionStillSaysNoConnection() {
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
+        waitFor("Pretend Site")
+        offline()
+        shown(AS_OF_LINE)
+        absent(com.example.erp.core.OfflineCopies.LATE)
+    }
+
+    @Test
+    fun myAttendanceNormal() {
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerAttendanceScreen(attendance, { _, done -> done(true, null) }, onLeave = {}, AppSettings.DEFAULTS) }
+        waitFor("Pretend Site")
+        absent("Reading your attendance.")
+        absent("Your check-in sites could not be loaded.")
+    }
+
+    /** b55: Cockpit's own read never answers: it ends in bounded time as offline, with the figures saying why. */
+    @Test
+    fun cockpitEndsWhenTheAnswerNeverComes() {
+        hang = true
+        OfflineReads.limitMs = 1_000
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader) { true }) }
+        shown("Reading your day.")
+        shown("Offline")
+        shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+        shown(com.example.erp.core.OfflineCopies.LATE)
+    }
+
+    @Test
+    fun cockpitNotSignedInSaysWhy() {
+        signedOut = true
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader) { true }) }
+        shown("Offline")
+    }
+
+    @Test
+    fun cockpitNormal() {
+        val attendance = ServerAttendance(reader, writer, Tracer())
+        show { ServerCockpitScreen(attendance, onOpen = {}, open = emptySet(), figures = ServerCockpit(reader) { true }) }
+        shown("Leave applications waiting")
+        shown("Online")
+        absent("Reading your day.")
     }
 
     /** OC5: the offline hours pass while a kept copy is on screen: it goes, and only why is said. */

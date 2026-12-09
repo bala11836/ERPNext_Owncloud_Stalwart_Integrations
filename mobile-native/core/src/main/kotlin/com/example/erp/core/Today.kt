@@ -365,7 +365,7 @@ object Today {
             Tone.PLAIN to "No connection$waiting$age."
         }
         kotlin.math.abs(facts.clockOffMinutes) >= 5 ->
-            Tone.CARE to "Your phone's clock is ${kotlin.math.abs(facts.clockOffMinutes)} minutes ${if (facts.clockOffMinutes > 0) "ahead" else "behind"}. Attendance uses the server's time."
+            Tone.CARE to "Your phone's clock is ${kotlin.math.abs(facts.clockOffMinutes)} minutes ${if (facts.clockOffMinutes > 0) "ahead" else "behind"}. Attendance uses the company system's time."
         // Never "Up to date" above "Could not check" (walk F14).
         facts.failed.isNotEmpty() -> Tone.CARE to "Some numbers could not be checked."
         else -> Tone.GOOD to "Up to date."

@@ -14,6 +14,7 @@ import android.os.Looper
 import android.os.ParcelUuid
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
 import androidx.fragment.app.FragmentActivity
 import com.example.erp.app.AppKey
@@ -23,8 +24,6 @@ import com.example.erp.app.KeyOutcome
 import com.example.erp.app.PhoneLock
 import com.example.erp.app.SignupDesk
 import com.example.erp.core.Asserted
-import com.example.erp.core.CreateRequest
-import com.example.erp.core.Created
 import com.example.erp.core.GetRequest
 import com.example.erp.core.KeyScope
 import com.example.erp.core.hybrid.Answer
@@ -53,7 +52,13 @@ typealias QrReader = @Composable (onRead: (String?) -> Unit) -> Unit
  * three Bluetooth lines in the manifest.
  */
 object HybridRoute {
-    const val ON = true
+    /**
+     * Off until the live sign-in against current Chrome on the Samsung (Android 13 and 15) passes; then back to true
+     * (CLEANUP-AND-TEMPORARY.md, b66). Only the tests switch it, to check the route as it will be offered.
+     */
+    @Volatile
+    var ON = false
+        @VisibleForTesting internal set
 
     /** The QR reader: ZXing core on the app's own CameraX (MD, 5 Dec 2026; [QrScanner]). */
     val reader: QrReader? = { onRead -> QrScanner(onRead) }
@@ -86,38 +91,31 @@ sealed interface RunState {
 }
 
 /**
- * The CTAP status and the person's sentence for each way the key's use ended (H11, H13, H19); the key's own sentence
- * where it has one.
+ * The CTAP status and the person's sentence for each way the key's use ended (H13, H19); the key's own sentence where
+ * it has one. No key is made on this route (H11), so a sign-in's outcomes only.
  */
-internal fun answerOf(outcome: KeyOutcome<*>): Answer = when (outcome) {
-    is KeyOutcome.Done -> when (val value = outcome.value) {
-        is Created -> Answer.Made(value)
-        is Asserted -> Answer.Signed(value)
-        else -> Answer.Refused(Hybrid.STATUS_OPERATION_DENIED, AppKey.CHIP)
-    }
+internal fun answerOf(outcome: KeyOutcome<Asserted>): Answer = when (outcome) {
+    is KeyOutcome.Done -> Answer.Signed(outcome.value)
     KeyOutcome.Cancelled -> Answer.Refused(Hybrid.STATUS_OPERATION_DENIED, HybridWords.CANCELLED)
     KeyOutcome.Gone -> Answer.Refused(Hybrid.STATUS_NO_CREDENTIALS, HybridWords.NO_KEY)
     // The computer named other keys, not this phone's: no key for it here; this phone's key is kept (PK19).
     KeyOutcome.NotNamed -> Answer.Refused(Hybrid.STATUS_NO_CREDENTIALS, SignupDesk.NOT_NAMED)
-    KeyOutcome.AlreadyRegistered -> Answer.Refused(Hybrid.STATUS_CREDENTIAL_EXCLUDED, HybridWords.ALREADY_HERE)
-    KeyOutcome.NotSupported -> Answer.Refused(Hybrid.STATUS_UNSUPPORTED_ALGORITHM, HybridWords.NO_ES256)
+    // Outcomes of making a key only; never reached here.
+    KeyOutcome.AlreadyRegistered, KeyOutcome.NotSupported -> Answer.Refused(Hybrid.STATUS_OPERATION_DENIED, HybridWords.FAULT)
     // Another relying party, or no sign-in host in this build: there is no key for it here.
     is KeyOutcome.Trouble -> if (outcome.sentence == AppKey.WRONG_SERVICE) Answer.Refused(Hybrid.STATUS_NO_CREDENTIALS, HybridWords.NOT_OUR_SITE)
     else Answer.Refused(Hybrid.STATUS_OPERATION_DENIED, outcome.sentence)
 }
 
-/** The request types of the app's key for one [Ask]; null only when `fromHybrid` refuses it (then "the request could not be read"). */
-internal fun requestOf(scope: KeyScope, ask: Ask): Any? = when (ask) {
-    is Ask.Make -> CreateRequest.fromHybrid(scope, ask.rpId, ask.clientDataHash, ask.userHandle, ask.algorithms, ask.excluded)
+/** The request type of the app's key for one [Ask]; null only when `fromHybrid` refuses it (then "the request could not be read"). */
+internal fun requestOf(scope: KeyScope, ask: Ask): GetRequest? = when (ask) {
     is Ask.Sign -> GetRequest.fromHybrid(scope, ask.rpId, ask.clientDataHash, ask.allowed)
 }
 
 /** What a sign-in needs from the phone: the real ones by [HybridRun.start], pretend ones in the tests. */
 internal class RunParts(
-    /** The app's own key: one fingerprint question each; [discard] removes a made key that never reached anyone. */
-    val make: (CreateRequest, (KeyOutcome<Created>) -> Unit) -> Unit,
+    /** The app's own key: one fingerprint question per sign-in. */
     val sign: (GetRequest, (KeyOutcome<Asserted>) -> Unit) -> Unit,
-    val discard: (ByteArray) -> Boolean,
     /** Connects [raw] and opens the tunnel at the path; [raw] is closed from outside to stop it at any moment. */
     val relay: (raw: Socket, path: String) -> RelaySocket,
     /** Starts the Bluetooth advert; gives back how to stop it. */
@@ -134,16 +132,14 @@ internal class RunParts(
         key: AppKey, ask: AskFingerprint, relay: (Socket, String) -> RelaySocket, announce: (ByteArray, (String) -> Unit) -> (() -> Unit),
         closePrompt: () -> Unit = {}, now: () -> Long = SystemClock::elapsedRealtime,
     ) : this(
-        make = { request, done -> key.makeCredential(request, ask, AppKey.MAKE, done) },
         sign = { request, done -> key.getAssertion(request, ask, AppKey.SIGN_ON_COMPUTER, AppKey.Route.COMPUTER, done) },
-        discard = key::discard, relay = relay, announce = announce, closePrompt = closePrompt, now = now,
+        relay = relay, announce = announce, closePrompt = closePrompt, now = now,
     )
 }
 
 /**
  * One sign-in on a computer on this phone: moves the [Session]'s bytes between the relay ([RelaySocket]) and the
- * Bluetooth advert, and asks the fingerprint through [AppKey]. The session, and every decision about a made key, runs
- * on one thread ([worker]); the relay is opened and read on their own threads; Bluetooth and the fingerprint question
+ * Bluetooth advert, and asks the fingerprint through [AppKey]. The session runs on one thread ([worker]); the relay is opened and read on their own threads; Bluetooth and the fingerprint question
  * on the main thread. The log gets the session's notes only (types and numbers; never a key, a site or a name) and
  * exception class names.
  *
@@ -151,11 +147,8 @@ internal class RunParts(
  * ends, when Back is not taken up within a second, and at the sign-in's hard end, which unblocks a connect, a TLS
  * handshake, a header read or a stalled write at once.
  *
- * A key made for the computer: never confirmed here (the server's acceptance is not visible on this route; AppKey
- * confirms it only when a route reports that the server accepted it, never on the server merely naming the key, PK17);
- * discarded when its answer never left the phone (the sign-in ended first, or the write failed). The remaining limit:
- * a write the phone's network stack accepted counts as sent ([Session.sent]) although it can still be lost on the way;
- * such a key stays here as new, and a later key of the same person replaces it (PK33).
+ * No key is ever made on this route (H11): the computer's makeCredential is refused by the [Session] before any
+ * fingerprint is asked.
  */
 class HybridRun internal constructor(private val session: Session, private val scope: KeyScope, private val parts: RunParts, private val onState: (RunState) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
@@ -165,7 +158,6 @@ class HybridRun internal constructor(private val session: Session, private val s
 
     // On the worker only.
     private var relay: RelaySocket? = null
-    private var made: ByteArray? = null
 
     @Volatile
     private var ended = false // written on the worker only
@@ -197,7 +189,7 @@ class HybridRun internal constructor(private val session: Session, private val s
             step()
         } catch (e: Exception) {
             Log.e(TAG, "a fault in the sign-in: ${e.javaClass.simpleName}")
-            // After the answer the session's own words (signed or made) and done; an ended session keeps its end.
+            // After the answer the session's own words (signed) and done; an ended session keeps its end.
             if (!ended) finish(session.failed(HybridWords.FAULT, "a fault in the sign-in").end ?: session.ending ?: fault())
         }
     }
@@ -278,7 +270,7 @@ class HybridRun internal constructor(private val session: Session, private val s
                 // A refusal that could not be written still ends with its own words (the session already ended). A
                 // write cut by Back or by the hard end ends with their words (cancelled, too slow). Otherwise an
                 // answer that could not be written was never given: the session is still asking and ends as "the
-                // computer ended it", a made key discarded.
+                // computer ended it".
                 val cutEnd = cutFor?.let { session.failed(it, "a write cut from outside").end }
                 return finish(out.end ?: cutEnd ?: session.closed().end ?: session.ending ?: fault())
             }
@@ -313,33 +305,13 @@ class HybridRun internal constructor(private val session: Session, private val s
     /** On the main thread: the fingerprint question; its outcome is handed to the worker. */
     private fun askKey(ask: Ask) {
         if (ended) return // the sign-in ended before the question could open
-        when (val request = requestOf(scope, ask)) {
-            is CreateRequest -> {
-                asking = true
-                parts.make(request) { outcome ->
-                    asking = false
-                    // The sign-in ended before this could run: the new key never reaches anyone.
-                    later(rejected = { if (outcome is KeyOutcome.Done) discard(outcome.value.credentialId) }) {
-                        if (outcome is KeyOutcome.Done) {
-                            if (ended) discard(outcome.value.credentialId) else made = outcome.value.credentialId
-                        }
-                        apply(session.answered(answerOf(outcome), now()))
-                    }
-                }
-            }
-            is GetRequest -> {
-                asking = true
-                parts.sign(request) { outcome ->
-                    asking = false
-                    later { apply(session.answered(answerOf(outcome), now())) }
-                }
-            }
-            else -> later { apply(session.answered(Answer.Refused(Hybrid.STATUS_INVALID_CBOR, HybridWords.BAD_REQUEST), now())) }
+        val request = requestOf(scope, ask)
+            ?: return later { apply(session.answered(Answer.Refused(Hybrid.STATUS_INVALID_CBOR, HybridWords.BAD_REQUEST), now())) }
+        asking = true
+        parts.sign(request) { outcome ->
+            asking = false
+            later { apply(session.answered(answerOf(outcome), now())) }
         }
-    }
-
-    private fun discard(id: ByteArray) {
-        if (!parts.discard(id)) Log.w(TAG, "the made key was not discarded")
     }
 
     /**
@@ -353,7 +325,6 @@ class HybridRun internal constructor(private val session: Session, private val s
             Log.i(TAG, if (end.done) "ended: answered" else "ended: not answered")
             cut()
             relay?.let(::closeQuietly)
-            if (!end.done) made?.let(::discard)
         } finally {
             // Whatever failed above, the gate never stays shut and the screen is told.
             Gate.leave()
@@ -382,9 +353,12 @@ class HybridRun internal constructor(private val session: Session, private val s
          */
         fun start(activity: FragmentActivity, scope: KeyScope, text: String, onState: (RunState) -> Unit): HybridRun? {
             val key = AppKey(activity)
-            // AppKey's own strong-fingerprint question, with its canceller kept (main thread only).
+            // AppKey's own strong-fingerprint question, with its canceller kept (main thread only); L5: its second line
+            // says to answer only for the code just scanned on the computer in front of the person.
             var open: (() -> Unit)? = null
-            val ask: AskFingerprint = { title, signature, done, onMatch -> open = PhoneLock(activity.applicationContext).sign(activity, title, signature, done, onMatch) }
+            val ask: AskFingerprint = { title, signature, done, onMatch ->
+                open = PhoneLock(activity.applicationContext).sign(activity, title, signature, done, onMatch, what = AppKey.SIGN_ON_COMPUTER_WHAT)
+            }
             val parts = RunParts(
                 key, ask,
                 relay = { raw, path -> RelaySocket.open(RelaySocket.tls(raw, Hybrid.CONNECT_MS.toInt()), Hybrid.RELAY_HOST, path) },

@@ -7,7 +7,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -163,7 +163,11 @@ class ServerApprovalsTest {
 
     private fun reach(node: SemanticsNodeInteraction) = node.also { runCatching { it.performScrollTo() } }
 
-    private fun tap(label: String) = reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
+    /** b62: the button is waited for first; a list still being read has no row to tap yet. */
+    private fun tap(label: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasText(label) and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        reach(compose.onNode(hasText(label) and hasClickAction())).performClick()
+    }
 
     private fun shown(text: String) = reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
 
@@ -370,7 +374,7 @@ class ServerApprovalsTest {
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
         assertEquals("nothing is sent again", 1, sent.size)
         absent("with your fingerprint")
-        absent("did not reach the server")
+        absent("did not reach the company system")
     }
 
     @Test
@@ -384,7 +388,7 @@ class ServerApprovalsTest {
         waitFor("Waiting for me")
         tap("Payment to approve")
         waitFor(OtherApprovals.CHECK_FAILED)
-        absent("did not reach the server")
+        absent("did not reach the company system")
         absent("with your fingerprint")
         tap("Try again")
         waitSent(2)
@@ -420,7 +424,7 @@ class ServerApprovalsTest {
         tap("Back to the list")
         waitFor("Waiting for me")
         tap("Payment to approve")
-        waitFor("Your earlier decision (Approve) did not reach the server, or its answer was lost.")
+        waitFor("Your earlier decision (Approve) did not reach the company system, or its answer was lost.")
         assertEquals(sent[0].args["request_id"], read.single { it.method == Requests.STATUS }.args["request_id"])
         approve()
         waitSent(2)
@@ -463,7 +467,7 @@ class ServerApprovalsTest {
         // Someone changed the document meanwhile; the server never got the decision.
         version = "2026-12-01 10:00:00.000003"
         tap("Payment to approve")
-        waitFor("Your earlier decision (Approve) did not reach the server. Nothing was decided. Decide again.")
+        waitFor("Your earlier decision (Approve) did not reach the company system. Nothing was decided. Decide again.")
         absent("the same choice is the same request")
         approve()
         waitSent(2)
@@ -498,6 +502,8 @@ class ServerApprovalsTest {
         answers += Reply.NoConnection("timeout", sent = true)
         statuses += refusedFirst("no_check_in")
         showInbox()
+        // b55: the list is read off the screen's own coroutine: tapped once it is there (failed twice on a busy VM).
+        waitFor("Payment to approve")
         tap("Payment to approve")
         waitFor("Title of payment")
         approve()
@@ -520,7 +526,7 @@ class ServerApprovalsTest {
         waitFor(NO_ANSWER)
         tap("Back to the list")
         tap("Payment to approve")
-        waitFor("Your earlier decision (Approve) did not reach the server, or its answer was lost.")
+        waitFor("Your earlier decision (Approve) did not reach the company system, or its answer was lost.")
         look()
         tap("Reject with your fingerprint")
         waitSent(2)

@@ -34,6 +34,8 @@ import java.time.LocalDateTime
  * |      |                          | details (`my_pay_details`)                                 | number checks, a field named like a token or secret  |
  * | OC11 | a copy's server clock    | the server's time fields of a kept answer are not handed   |                                                      |
  * |      |                          | on: a copy is never the server's clock now                 |                                                      |
+ * | OC12 | a read past its time     | (b55) the line says "No answer in time." (the phone may    | with a copy: "No answer in time. Shown as of today,  |
+ * |      |                          | have signal), never "No connection."                       | 10:42."                                              |
  */
 object OfflineCopies {
     private const val HR = "erpnext_drive_integrations.custom_hr.api."
@@ -66,19 +68,23 @@ object OfflineCopies {
     private val SECRET_WORDS = listOf("token", "secret", "password", "otp")
 
     /** OC3: why a screen shows a copy: no connection, or (an Inbox row) HR's part of the live list could not be read. */
-    enum class Why { NO_CONNECTION, HR_NOT_READ }
+    enum class Why { NO_CONNECTION, HR_NOT_READ, LATE }
 
     /** OC3: the one line at the top of a screen shown from a copy; [at] the server's time of the kept answer. */
     fun line(at: LocalDateTime, now: LocalDateTime, why: Why = Why.NO_CONNECTION): String {
         val words = when (why) {
             Why.NO_CONNECTION -> "No connection."
             Why.HR_NOT_READ -> "Check-ins waiting for HR could not be read."
+            Why.LATE -> LATE
         }
         return "$words Shown as of ${Format.inSentence(at, now)}."
     }
 
+    /** OC12: a screen's read that did not end in time (app `OfflineReads`), with or without a copy. */
+    const val LATE = "No answer in time."
+
     /** OC5: past the offline hours, said where a copy was on screen. */
-    const val HIDDEN = "No connection for too long. What this phone kept is hidden until the server answers again."
+    const val HIDDEN = "No connection for too long. What this phone kept is hidden until the company system answers again."
 
     /** OC1, OC10: whether this call's answer may be kept at all. */
     fun keeps(method: String, args: Map<String, String?>): Boolean =

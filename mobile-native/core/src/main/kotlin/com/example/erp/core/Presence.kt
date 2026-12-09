@@ -159,7 +159,7 @@ object Presence {
         "not_allowed" -> "Only HR or the admin decides this, and never the person it concerns."
         "changed" -> "This incident changed after you opened it. Refresh before deciding."
         "decided" -> "This incident is already decided. Refresh the list."
-        "signin_service_error" -> "The sign-in service could not do it. Nothing was changed. Try again later."
+        "signin_service_error" -> "The login service could not do it. Nothing was changed. Try again later."
         "phone_only" -> "Decide this on your key phone."
         "no_check_in" -> "Check in for today first, then decide."
         "away_today" -> "You are absent or on leave today, so you cannot decide this."

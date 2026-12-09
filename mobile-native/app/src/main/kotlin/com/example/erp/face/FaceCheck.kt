@@ -236,7 +236,7 @@ private fun rememberCheck(s: Session, selfie: Boolean, who: FaceWho?, people: Li
             FaceOutcome.ACCEPTED -> if (check.own || shown == null) "Recognised" else "Recognised: $shown"
             FaceOutcome.ACCEPTED_FAILED_ATTEMPT -> "Sent"
             FaceOutcome.HAND_MARK, FaceOutcome.BLOCKED_BY_HAND -> "Marked by hand: ${shown ?: "this worker"}"
-            FaceOutcome.NOT_REGISTERED -> if (check.own) "Sent for the server's check" else "Not registered"
+            FaceOutcome.NOT_REGISTERED -> if (check.own) "Sent to be checked" else "Not registered"
             FaceOutcome.FAILED_CHECK -> if (check.notSure) "Not sure who this is" else "Not recognised"
             FaceOutcome.TO_PM, FaceOutcome.TO_PM_AND_HR -> "Not accepted"
             FaceOutcome.TAKE_AGAIN -> "Take it again"

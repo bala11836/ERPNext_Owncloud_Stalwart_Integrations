@@ -21,6 +21,12 @@ class CallLimitsTest {
     }
 
     @Test
+    fun l5AMailRequestHasTheMailLimit() {
+        assertEquals(40_000L, CallLimits.MAIL_MS)
+        assertEquals(CallLimits.MAIL_MS, CallLimits.totalMs(CallLimits.MAIL, save = false))
+    }
+
+    @Test
     fun l4TheTokenEndpointHasTheSaveLimit() {
         assertEquals(CallLimits.SAVE_MS, CallLimits.totalMs(SignIn.TOKEN, save = false))
     }

@@ -71,8 +71,8 @@ object FaceIdentify {
         // Refused as not safe: nothing was sent, and it is never "no signal".
         if (reply is Reply.Unsafe) return Identified.Refused(null, reply.sentence)
         if (reply !is Reply.Answer) return Identified.NoConnection
-        if (reply.status >= 500) return Identified.Refused(reply.fields["code"], "The server has a problem right now. Nothing was counted. Try again in a few minutes.")
-        if (reply.status !in 200..299) return Identified.Refused(reply.fields["code"], readable(reply.message) ?: "The server did not accept this face check.")
+        if (reply.status >= 500) return Identified.Refused(reply.fields["code"], "The company system has a problem right now. Nothing was counted. Try again in a few minutes.")
+        if (reply.status !in 200..299) return Identified.Refused(reply.fields["code"], readable(reply.message) ?: "The company system did not accept this face check.")
         if (picked) {
             val pick = reply.fields["pick"] ?: return Identified.NoConnection
             fun flag(name: String) = Regex("\"$name\"\\s*:\\s*true").containsMatchIn(pick)
@@ -107,7 +107,7 @@ object TeamCapture {
         return when (answer) {
             is Identified.Match ->
                 if (who == null || answer.employee == who) CaptureStep(d(FaceOutcome.ACCEPTED, "Recognised. Accepted."), session.recognised(), FaceMark(FaceMark.MATCHED, attemptId = attempt))
-                else CaptureStep(d(FaceOutcome.TO_PM_AND_HR, "Not accepted: the server recognised someone else. Tell your project manager and HR."), session)
+                else CaptureStep(d(FaceOutcome.TO_PM_AND_HR, "Not accepted: the company system recognised someone else. Tell your project manager and HR."), session)
             else -> {
                 val withThis = session.failed(attempt)
                 val n = withThis.failedAttempts.size

@@ -22,7 +22,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -307,7 +307,7 @@ class AccessRequestsScreenTest {
         val one = sent.single()
         assertEquals(SignupChecks.APPROVE, one.method)
         assertEquals(mapOf("name" to "PSR-A", "version" to "v1", "request_id" to one.id), one.args)
-        assertEquals("Approve ERP Mobile for Worker A on the phone they asked from.", signed.single())
+        assertEquals("Approve ${com.example.erp.core.AppName.shown(BuildConfig.APP_NAME)} for Worker A on the phone they asked from.", signed.single())
         compose.waitUntil(WAIT_MS) { pendingReads.get() > reads }
     }
 

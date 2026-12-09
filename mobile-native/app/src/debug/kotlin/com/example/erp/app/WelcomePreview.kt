@@ -55,9 +55,9 @@ enum class Situation(val label: String) {
     MISS("after a miss"),
     UNLOCK_OFFLINE("key, offline"),
     GONE("key gone"),
-    REKEY_FORM("re-key, the form"),
-    FACE_NEEDED("re-key, face check"),
-    FACE_MATCHED("re-key, face matched"),
+    REKEY_FORM("new phone, the form"),
+    FACE_NEEDED("new phone, face check"),
+    FACE_MATCHED("new phone, face matched"),
 }
 
 @Composable

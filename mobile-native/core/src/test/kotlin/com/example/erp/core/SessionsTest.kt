@@ -57,7 +57,7 @@ class SessionsTest {
             listOf(
                 "2 other sign-ins were ended. This phone stays signed in.",
                 "3 approvals sent to this phone were cancelled.",
-                "The sign-in service could not be asked, so sign-ins to the other applications may stay until they expire. The admin has been told.",
+                "The login service could not be asked, so sign-ins to the other applications may stay until they expire. The admin has been told.",
                 "The tablet's key could not be blocked. The admin has been told.",
             ),
             Sessions.sentences(two),
@@ -65,7 +65,7 @@ class SessionsTest {
         val one = Sessions.ended(mapOf("ended" to listOf(row()), "not_ended" to emptyList<String>(), "tablet_blocked" to true, "cancelled_requests" to 1))!!
         assertEquals(listOf("1 other sign-in was ended. This phone stays signed in.", "1 approval sent to this phone was cancelled.", Sessions.TABLET_BLOCKED), Sessions.sentences(one))
         assertEquals(listOf("No other sign-in was open. Nothing was ended."), Sessions.sentences(Sessions.ended(mapOf("ended" to emptyList<Any>()))!!))
-        assertEquals("The sign-in service signed out the second devices only, not the other applications. The admin has been told.", Sessions.notEnded("other_apps"))
+        assertEquals("The login service signed out the second devices only, not the other applications. The admin has been told.", Sessions.notEnded("other_apps"))
         assertEquals("Something could not be ended. The admin has been told.", Sessions.notEnded("<script>"))
         // Damaged: no list, a code that is not text, a count that is not one.
         assertNull(Sessions.ended(mapOf("count" to 2)))
@@ -114,7 +114,7 @@ class SessionsTest {
             "own_request" to "You cannot allow your own tablet. Ask another admin. Nothing was changed.",
             "reason_needed" to "Give the reason in 5 to 1,000 characters.",
             "not_found" to "No such user was found. Nothing was changed.",
-            "signin_service_error" to "The sign-in service could not do it. Nothing was changed. Try again later.",
+            "signin_service_error" to "The login service could not do it. Nothing was changed. Try again later.",
             "phone_only" to Sessions.PHONE_ONLY,
             "apple_pay_limit" to Sessions.PHONE_ONLY,
             "no_check_in" to "Check in for today first. Nothing was changed.",

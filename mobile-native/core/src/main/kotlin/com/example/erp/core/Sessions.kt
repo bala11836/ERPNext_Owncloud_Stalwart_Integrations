@@ -60,7 +60,7 @@ object Sessions {
     const val NONE_OPEN = "No other sign-in is open."
     const val PHONE_ONLY = "Only your key phone can do this, and this is not it. Nothing was changed."
     const val SIGNED_OUT = "You are signed out. Sign in again; nothing was changed."
-    const val REFUSED = "The server did not accept this. Nothing was changed."
+    const val REFUSED = "The company system did not accept this. Nothing was changed."
     const val DONE_UNREAD = "Done. The answer could not be read in full: read the list again."
 
     /** KS4: the server answered its first answer again (`repeated`): said before what was done. */
@@ -70,7 +70,7 @@ object Sessions {
     const val EARLIER_UNANSWERED = "An earlier request to end the other sign-ins got no answer. Try again: it is the same request, so nothing is done twice."
 
     /** KS7: a 2xx answer that does not say `done`. */
-    const val TABLET_UNREAD = "The server's answer could not be read, so the app cannot tell whether the tablet is allowed again. Ask the person to try the tablet."
+    const val TABLET_UNREAD = "The answer could not be read, so the app cannot tell whether the tablet is allowed again. Ask the person to try the tablet."
     const val TABLET_DONE = "The tablet is allowed again."
     const val TABLET_BLOCKED = "The tablet's key is blocked until the admin allows it again."
 
@@ -146,8 +146,8 @@ object Sessions {
 
     /** KS4: `not_ended` codes, each a fixed sentence; the admin is alerted by the server in every case. */
     fun notEnded(code: String): String = when (code) {
-        "signin_service" -> "The sign-in service could not be asked, so sign-ins to the other applications may stay until they expire. The admin has been told."
-        "other_apps" -> "The sign-in service signed out the second devices only, not the other applications. The admin has been told."
+        "signin_service" -> "The login service could not be asked, so sign-ins to the other applications may stay until they expire. The admin has been told."
+        "other_apps" -> "The login service signed out the second devices only, not the other applications. The admin has been told."
         "tablet_block" -> "The tablet's key could not be blocked. The admin has been told."
         else -> "Something could not be ended. The admin has been told."
     }
@@ -200,7 +200,7 @@ object Sessions {
         "own_request" -> "You cannot allow your own tablet. Ask another admin. Nothing was changed."
         "reason_needed" -> "Give the reason in 5 to 1,000 characters."
         "not_found" -> "No such user was found. Nothing was changed."
-        "signin_service_error" -> "The sign-in service could not do it. Nothing was changed. Try again later."
+        "signin_service_error" -> "The login service could not do it. Nothing was changed. Try again later."
         "phone_only" -> PHONE_ONLY
         "no_check_in" -> "Check in for today first. Nothing was changed."
         "away_today" -> "You are absent or on leave today, so this was refused. Nothing was changed."

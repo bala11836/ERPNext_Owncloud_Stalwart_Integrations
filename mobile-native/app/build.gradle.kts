@@ -102,6 +102,19 @@ android {
         manifestPlaceholders["appLinkHost"] = linkHost
         manifestPlaceholders["appLinkPath"] = linkPath
         manifestPlaceholders["chatLinkPath"] = chatLinkPath
+        // Mail (b61; plan #226): the mail sign-in's return, an https App Link on the same host, `/mail-signed-in` by
+        // default; the webmail's own client at the sign-in service (erpMailClientId) and the JMAP session address
+        // (erpMailSession), both set privately, never in this repository. Either empty: Mail says "Open this on the web for now."
+        val mailLinkPath = providers.gradleProperty("erpMailLinkPath").getOrElse("/mail-signed-in")
+        require(Regex("(/[A-Za-z0-9._-]+)+").matches(mailLinkPath) && mailLinkPath != linkPath && mailLinkPath != chatLinkPath) { "erpMailLinkPath must be a plain path of its own" }
+        buildConfigField("String", "MAIL_LINK_PATH", "\"$mailLinkPath\"")
+        manifestPlaceholders["mailLinkPath"] = mailLinkPath
+        val mailClient = providers.gradleProperty("erpMailClientId").getOrElse("")
+        require(Regex("[A-Za-z0-9_-]*").matches(mailClient)) { "erpMailClientId holds a character that does not belong in it" }
+        buildConfigField("String", "MAIL_CLIENT_ID", "\"$mailClient\"")
+        val mailSession = providers.gradleProperty("erpMailSession").getOrElse("")
+        require(mailSession.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?").matches(mailSession)) { "erpMailSession must be https, a host and at most a plain path" }
+        buildConfigField("String", "MAIL_SESSION", "\"$mailSession\"")
         // Alerts: the four values Google's messaging needs to know this app. Set privately like the server address
         // (erpAlertsApp, erpAlertsKey, erpAlertsProject, erpAlertsSender), never in this repository; there is no
         // settings file in the project and no build plug-in for it. Empty: the build receives no alerts.

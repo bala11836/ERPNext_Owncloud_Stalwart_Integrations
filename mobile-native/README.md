@@ -447,7 +447,16 @@ tap leads to a finished screen. This folder currently holds the foundation every
   a tap. An inline picture in the text is left out; an HTML-only mail is turned into plain text in `core` (no web
   view, nothing loaded); attachment names are cleaned; an answer past 2 MiB says to open the mail on the web; the mail
   types never print their contents in a log. The mail sign-in's rules (`MailSignIn`): the webmail's own client, PKCE S256, scopes `openid email profile
-  offline_access office_mail`, return `/mail-signed-in` on the ERP's host. Nothing in the app uses them yet.
+  offline_access office_mail`, return `/mail-signed-in` on the ERP's host.
+  **The mail sign-in** (b61 phase 2, `app` `MailLink.kt`): a second sign-in in the phone's browser with the same sign-in
+  service as the ERP's, back through its own App Link path; it is finished only for the person who started it, within
+  10 minutes, and only while the app is open. The pair, the session and the kept recent mail live in their own sealed
+  file (`Safe.MAIL`), renewed one at a time with the new renewal stored before it is used; a refused renewal or a second
+  refused access ends mail only. Mail is emptied with every wipe (sign-out, another person, the key erased or made
+  anew) and with any ending of the ERP sign-in, `account_disabled` and `no_access` too. Mail calls go through
+  `HttpTransport.mail` (the mail host only, the same trust roots, 2 MiB, 40 s in all). The mail values (`erpMailClientId`,
+  `erpMailSession`, `erpMailLinkPath`) are private build settings, empty in git; without them Mail says to open it on
+  the web. No screen uses it yet (phase 3).
 
 - **Cockpit, the first place** (`core` `Today`, `app` `TodayScreen.kt`): cards made by one rule from what the server
   says exists for the person, never from a job title: my attendance, my team, returned to me, waiting to send, to

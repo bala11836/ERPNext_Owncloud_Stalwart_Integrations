@@ -93,6 +93,9 @@ class MainActivity : FragmentActivity() {
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
 
+    /** b61: mail, its own sign-in and its kept recent mail (core `Jmap`). */
+    private val mail by lazy { MailLink.of(this) }
+
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
 
@@ -236,10 +239,11 @@ class MainActivity : FragmentActivity() {
 
     /** The phone is wiped at once; the server is told afterwards, when it can be reached. */
     private fun signOut() {
+        val tellMail = mail.beforeSignOut() // read before the wipe; runs after it
         val tellServer = account.signOut()
         traces = tracer.all()
         readLock()
-        work(tellServer)
+        work { tellServer(); tellMail() }
     }
 
     /**
@@ -351,6 +355,8 @@ class MainActivity : FragmentActivity() {
             intent.dataString?.let { link ->
                 when {
                     ChatAttempt.isChatReturn(link) -> ChatAttempt.returned(link, SystemClock.elapsedRealtime())
+                    // b61: the mail sign-in's return goes to mail only.
+                    mail.isReturn(link) -> work { mail.returned(link) }
                     !desk.link(link, keys) -> work { account.returned(link) }
                 }
             }

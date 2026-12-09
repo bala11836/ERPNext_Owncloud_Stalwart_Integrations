@@ -301,7 +301,7 @@ class OfflineCopiesScreensTest {
         shown("Worker Two")
         shown(NEEDS_CONNECTION_DECIDE)
         absent("I have looked at everything above")
-        pastTheHours("Attendance to approve", "No connection, or the server did not answer. Nothing could be read.")
+        pastTheHours("Attendance to approve", "No connection, or no answer came. Nothing could be read.")
         assertTrue(writes.isEmpty())
     }
 

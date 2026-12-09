@@ -604,7 +604,7 @@ object Approvals {
     private val REJECTS = setOf(Verdict.REJECT, Verdict.HR_REJECT)
 
     /** N26: the server asked a reason for a rejection (`reason_needed`): it is typed on the page, then sent. */
-    const val REASON_ASKED = "The server asks for a reason. Write it below, then reject again."
+    const val REASON_ASKED = "The company system asks for a reason. Write it below, then reject again."
 
     /**
      * F3, F4: why a remark cannot go; null when it can. A flag needs one; a rejection only when the server asked for a
@@ -667,9 +667,9 @@ object Approvals {
         code == "reason_needed" && verdict in REJECTS -> Said(REASON_ASKED, false, reason = true)
         code == "reason_needed" -> Said("Write what is wrong. A flag needs a remark.", false)
         code == "remarks_too_long" -> Said("The remark is too long: at most 2,000 characters.", false)
-        code == "return_off" || code == "decision_unknown" -> Said("The server does not take this decision. Nothing was decided. Update the app.", false)
+        code == "return_off" || code == "decision_unknown" -> Said("The company system does not take this decision. Nothing was decided. Update the app.", false)
         // P157: the ID is spent or belongs to other content: a new one next time (keepId false); needed: update.
-        code == "request_id_used" -> Said("The server could not take this request. Open it again and decide again.", false)
+        code == "request_id_used" -> Said("The company system could not take this request. Open it again and decide again.", false)
         code == "request_id_mismatch" || code == "request_id_needed" || code == "request_id_invalid" -> Said(Requests.sentence(code)!!, false)
         result.outcome == Outcome.REFUSED -> Said(result.sentence, false)
         // No connection, a lost answer, signed out, a server failure: it may have been done, so a retry is the same request.

@@ -263,10 +263,10 @@ class AttendanceDraft(private val newId: () -> String = { UUID.randomUUID().toSt
 internal const val NO_CONNECTION_NOW = "No connection: this cannot be recorded now. Nothing is kept on this phone to send later."
 
 /** Without signal, with the outbox: a check-in or check-out is kept on the phone (I6). */
-internal const val NO_CONNECTION_KEPT = "No connection. A check-in or check-out is saved on this phone and sent by itself when there is signal. It counts only when the server answers."
+internal const val NO_CONNECTION_KEPT = "No connection. A check-in or check-out is saved on this phone and sent by itself when there is signal. It counts only when the company system answers."
 
 /** Without signal, `check_in_offline_allowed` off: only a check-out is kept on the phone. */
-internal const val NO_CONNECTION_OUT_KEPT = "No connection: a check-in cannot be recorded now. A check-out is saved on this phone and sent by itself when there is signal. It counts only when the server answers."
+internal const val NO_CONNECTION_OUT_KEPT = "No connection: a check-in cannot be recorded now. A check-out is saved on this phone and sent by itself when there is signal. It counts only when the company system answers."
 
 /** The line without signal, from the same flags that decide the buttons offered. */
 internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
@@ -279,7 +279,7 @@ internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
 internal const val SERVER_TIME_CHANGED = "The time was checked again just now, so nothing was saved. Please check in or out again."
 
 /** No start answer ever gave the server's time, so an offline time could not be corrected (API.md "A time"). */
-internal const val NO_SERVER_TIME = "The phone does not know the server's time yet, so nothing can be saved to send later. Check in once where there is signal."
+internal const val NO_SERVER_TIME = "The phone has not checked the time with the company system yet, so nothing can be saved to send later. Check in once where there is signal."
 
 /**
  * I1, I2: the outbox's item for [request], made now on the phone's clock [now]; null when it is not an own check-in or
@@ -291,9 +291,9 @@ internal fun pendingOf(request: Unsent, user: String, now: LocalDateTime, tried:
     val made = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     return Pending(request.id, request.method, request.args, request.what, doc, request.key, user, made, limitMs, tried, request.header, offsetS = offsetS, online = online)
 }
-internal const val ASKING_STEP = "Asking the server for your check-in step."
-internal const val SENDING = "Sending. It counts only when the server answers."
-private const val NO_ANSWER = "No answer came from the server."
+internal const val ASKING_STEP = "Getting your check-in step."
+internal const val SENDING = "Sending. It counts only when the company system answers."
+private const val NO_ANSWER = "No answer came."
 
 internal fun attendanceKind(tone: Tone) = when (tone) {
     Tone.GOOD -> StatusKind.OK
@@ -404,7 +404,7 @@ internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean,
     Notice(
         StatusKind.WARN,
         "This was sent, but no answer came, so it may already have arrived. Try again sends exactly the same request and cannot record it twice. " +
-            "Discard forgets it on this phone only: it may still exist on the server, so check $checkWhere.",
+            "Discard forgets it on this phone only: it may still have arrived, so check $checkWhere.",
     )
     Panel { Text(request.what, style = MaterialTheme.typography.titleMedium) }
     if (trouble != null) RefusalNotice(trouble)
@@ -728,7 +728,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                     draft.discard()
                     trouble = null
                     resultKind = StatusKind.WARN
-                    result = "Discarded on this phone. The first request may already be recorded on the server: check My days before you try again."
+                    result = "Discarded on this phone. The first request may already be recorded: check My days before you try again."
                     actions.refresh()
                 },
             )

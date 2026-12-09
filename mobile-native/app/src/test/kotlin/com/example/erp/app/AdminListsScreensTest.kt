@@ -274,7 +274,7 @@ class AdminListsScreensTest {
         tap("Supervisor One")
         reason("Phone lost on site")
         tap("Remove the face part with your fingerprint")
-        shown("Saved. The server already had this request, so it was done only once.")
+        shown("Saved. The company system already had this request, so it was done only once.")
     }
 
     @Test

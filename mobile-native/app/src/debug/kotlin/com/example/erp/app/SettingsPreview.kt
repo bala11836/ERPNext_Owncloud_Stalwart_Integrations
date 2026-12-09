@@ -45,8 +45,8 @@ fun SettingsPreviewScreen(settings: AppSettings, problems: List<String>, onChang
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings preview", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Notice(StatusKind.INFO, "Test builds only. In a real build the server's settings decide. A change here is for this phone's stand-ins and is forgotten when the app closes.")
-            for (problem in problems) Notice(StatusKind.WARN, "The server sent: $problem")
+            Notice(StatusKind.INFO, "Test builds only. In a real build the company system's settings decide. A change here is for this phone's stand-ins and is forgotten when the app closes.")
+            for (problem in problems) Notice(StatusKind.WARN, "The company system sent: $problem")
             for (setting in AppSettings.ALL) Panel { SettingRow(setting, settings, onChange) }
         }
     }
@@ -61,7 +61,7 @@ private fun SettingRow(setting: Setting<*>, settings: AppSettings, onChange: (Ap
     Text("${setting.register}. ${setting.title}", style = MaterialTheme.typography.titleMedium)
     Text(state.substringAfter(". "), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     when (setting) {
-        AppSettings.CHAT_ANNOUNCEMENT_POSTERS -> Text("The server says for each room who may post; the app only follows it.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        AppSettings.CHAT_ANNOUNCEMENT_POSTERS -> Text("The company system says for each room who may post; the app only follows it.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         is YesNo -> Unit // above
         is Whole -> {
             val n = value as Int

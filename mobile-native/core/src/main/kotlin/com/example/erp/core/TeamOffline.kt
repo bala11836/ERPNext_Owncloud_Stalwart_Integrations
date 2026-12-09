@@ -432,7 +432,7 @@ object TeamOffline {
     /** X15, X16: why the server did not take one capture, in plain words. */
     fun refusedWords(code: String?, name: String, message: String?): String = "Not recorded for $name: " + when (code) {
         "already_marked" -> "already recorded by another supervisor."
-        "phone_sync_too_old" -> "this phone had not synced for too long when it was taken."
+        "phone_sync_too_old" -> "this phone had not been online for too long when it was taken."
         "face_not_registered" -> "the worker's face is not registered."
         "mark_by_hand_not_open" -> "the failed face checks that allow marking by hand were not sent. Mark again."
         "capture_invalid" -> "this mark could not be read. Mark again."

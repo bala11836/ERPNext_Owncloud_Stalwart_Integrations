@@ -142,7 +142,7 @@ object FacePicks {
             recognised != null -> d(FaceOutcome.TO_PM_AND_HR,
                 (if (own) "Not sent" else "Not accepted") + ": the phone recognised someone else. Tell your project manager and HR.", pick = open)
             score == null -> d(FaceOutcome.NOT_REGISTERED,
-                if (own) "Your face is not registered on this phone. The photo is sent and the server checks it." else NOT_REGISTERED_WORDS)
+                if (own) "Your face is not registered on this phone. The photo is sent and the company system checks it." else NOT_REGISTERED_WORDS)
             !own && !open -> d(FaceOutcome.FAILED_CHECK,
                 "Not recognised. Take it again. Marking by hand opens after $after failed checks of this person ($failedChecks so far).", check = true)
             // Below the floor, or a broken score (NaN): the face is not theirs, so it is no failed attempt of theirs.

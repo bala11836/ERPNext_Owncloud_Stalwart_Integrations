@@ -109,11 +109,11 @@ object OtherApprovals {
 
     /** P4, P26: what cannot be decided in the app (and the web decides nothing either, P173). */
     const val WEB = "This cannot be decided in the app yet."
-    const val NO_ANSWER_READ = "The server's answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
+    const val NO_ANSWER_READ = "The answer could not be read, so the app cannot tell whether it was done. Tap Try again: it is the same request, so it is done only once."
     const val PHONE_ONLY = "Decisions are made only on the phone that holds your key, and this is not it. Nothing was decided."
     const val CHECK_IN_FIRST = "Check in first: a decision needs today's check-in. Nothing was decided."
-    const val AWAY_TODAY = "You are marked absent or on leave today, so the server ended your sign-in. Nothing was decided. Sign out; ask HR if this is wrong."
-    const val KEY_SUSPENDED = "Your key is suspended, so the server refuses every request. Nothing was decided. Sign out, and ask HR or the administrator."
+    const val AWAY_TODAY = "You are marked absent or on leave today, so the company system ended your sign-in. Nothing was decided. Sign out; ask HR if this is wrong."
+    const val KEY_SUSPENDED = "Your key is suspended, so the company system refuses every request. Nothing was decided. Sign out, and ask HR or the administrator."
 
     /** P24, P25: what the person can do next after a refusal by [code]; null when there is nothing beyond the sentence. */
     fun next(code: String?): ThenStep? = when (code) {
@@ -123,7 +123,7 @@ object OtherApprovals {
     }
 
     const val SIGNED_OUT = "You are signed out. Sign in again; nothing was decided."
-    const val UNREADABLE = "This could not be read: no connection, or the server's answer was damaged. Nothing was decided."
+    const val UNREADABLE = "This could not be read: no connection, or the answer was damaged. Nothing was decided."
 
     /** P3: the kinds this app opens and decides; everything else is not decided in the app yet (P4). */
     private val PHONE = setOf(About.PAYMENT, About.PURCHASE, About.LEAVE, About.PETTY_CASH, About.STORE)
@@ -354,7 +354,7 @@ object OtherApprovals {
         code == "key_suspended" -> Said(KEY_SUSPENDED, false)
         code == "no_workflow" -> Said("This has no approval steps any more. Nothing was decided.", false, reread = true)
         code == "not_found" -> Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true)
-        code == "action_missing" || code == "version_needed" -> Said("This copy of the app sent the decision without what the server needs. Nothing was decided. Update the app.", false)
+        code == "action_missing" || code == "version_needed" -> Said("This copy of the app sent the decision without what the company system needs. Nothing was decided. Update the app.", false)
         Requests.sentence(code) != null -> Said(Requests.sentence(code)!!, false)
         code == "not_allowed" -> Said("You may not take this action on it now. Nothing was decided.", false, reread = true)
         else -> null
@@ -374,16 +374,16 @@ object OtherApprovals {
         "no_workflow" -> "it had no approval steps"
         "not_found" -> "it could not be found"
         "action_missing", "version_needed", "request_id_needed", "request_id_invalid" -> "the app was out of date"
-        else -> "the server refused it"
+        else -> "the company system refused it"
     }
 
     /** P18c: the reopened page's line when an earlier decision's answer was lost and the server never got it. */
     fun resumed(action: String): String =
-        "Your earlier decision (${Inbox.short(action)}) did not reach the server, or its answer was lost. Decide again: the same choice is the same request, so it is done only once."
+        "Your earlier decision (${Inbox.short(action)}) did not reach the company system, or its answer was lost. Decide again: the same choice is the same request, so it is done only once."
 
     /** P18c: the kept decision was on an older version ([refused] null), or the server refused it with the code [refused]: a new decision. */
     fun resumedAnew(action: String, refused: String?): String =
-        "Your earlier decision (${Inbox.short(action)}) " + (refused?.let { "was refused at the time: ${refusalReason(it)}." } ?: "did not reach the server.") + " Nothing was decided. Decide again."
+        "Your earlier decision (${Inbox.short(action)}) " + (refused?.let { "was refused at the time: ${refusalReason(it)}." } ?: "did not reach the company system.") + " Nothing was decided. Decide again."
 
     /** P24: no_check_in when this app does not show My attendance for the person. */
     const val CHECK_IN_WHERE = "This app does not show My attendance for you, so you cannot check in here. Ask your admin."

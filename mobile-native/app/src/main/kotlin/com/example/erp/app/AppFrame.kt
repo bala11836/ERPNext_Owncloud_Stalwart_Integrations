@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -422,6 +423,13 @@ fun AppFrame(
     var fromCockpit by rememberSaveable { mutableStateOf(false) }
     val place = chosen.takeIf { it in places } ?: places.first()
     val tool = chosenTool?.takeIf { it in tools }
+    // The screen on show, by its fixed code name, for a crash report (C11); none once the frame is gone (a lock, sign-out).
+    val context = LocalContext.current
+    val screenCode = tool?.let { "MORE.${it.name}" } ?: place.name
+    DisposableEffect(screenCode) {
+        Crashes.at(context, screenCode)
+        onDispose { Crashes.at(context, null) }
+    }
     fun go(to: Place) { chosen = to }
     // The away-day incident (P173) or attendance exception (AD3) an Inbox row or an alert asked for; forgotten when anything else behind More opens.
     var incident by remember { mutableStateOf<String?>(null) }

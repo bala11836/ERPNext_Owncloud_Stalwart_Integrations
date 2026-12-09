@@ -1292,7 +1292,7 @@ class AccountTest {
         assertEquals("through the signed connection", "access-1", sent.bearer)
         val report = org.json.JSONObject(org.json.JSONObject(sent.body).getString("report"))
         assertTrue(report.keys().asSequence().toSet().containsAll(setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "occurred_at", "stack")))
-        assertTrue("only the server's fields", setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "device", "occurred_at", "stack").containsAll(report.keys().asSequence().toSet()))
+        assertTrue("only the server's fields", setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "device", "occurred_at", "screen", "stack").containsAll(report.keys().asSequence().toSet()))
         assertEquals("its report ID is the request's", report.getString("report_id"), requestId(sent))
         assertEquals("crash", report.getString("kind"))
         assertEquals(BuildConfig.VERSION_NAME, report.getString("app_version"))

@@ -2122,6 +2122,27 @@ class MobileNativeTests(unittest.TestCase):
             if ' ' in text:
                 self.assertNotIn('server', text.lower(), text)
 
+    def test_crash_reports_freezes_and_native_crashes_are_the_phones_own_record_only(self):
+        # b73: ANR and native crashes from Android 11's exit record (no crash library), one report kept, the record
+        # read only before a signed-in person's start answer sends, and nothing from before a sign-out.
+        crashes = (KOTLIN / 'Crashes.kt').read_text(encoding='utf-8')
+        self.assertIn('getHistoricalProcessExitReasons(context.packageName, 0, 0)', crashes)
+        self.assertIn('if (Build.VERSION.SDK_INT < 30) return', crashes)
+        self.assertIn('setProcessStateSummary(', crashes)
+        self.assertIn('        try {\n            readExits(context)\n        } catch (e: Exception) {', crashes)
+        self.assertIn('file(context).delete()\n        seen(context, maxOf(now, ends(context)?.maxOfOrNull { it.timestamp } ?: now))', crashes)
+        self.assertIn('head(it, CrashReport.TRACE_BYTES)', crashes)
+        self.assertIn('context.noBackupFilesDir, SEEN', crashes)
+        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')
+        rows = sorted(set(re.findall(r'^ \* \| (C\d+) ', rule, re.M)), key=lambda r: int(r[1:]))
+        self.assertEqual(rows, [f'C{n}' for n in range(1, 14)])
+        tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/CrashReportTest.kt').read_text(encoding='utf-8')
+        tests += (NATIVE / 'app/src/test/kotlin/com/example/erp/app/CrashesTest.kt').read_text(encoding='utf-8')
+        for row in ['C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'C17']:
+            self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
+        # The screen is a fixed code name from the frame's own enums, never text from the screen.
+        self.assertIn('val screenCode = tool?.let { "MORE.${it.name}" } ?: place.name', (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8'))
+
     def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
         # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these
         # values, and a JSON error (its message holds the text it read) is logged by its kind only.

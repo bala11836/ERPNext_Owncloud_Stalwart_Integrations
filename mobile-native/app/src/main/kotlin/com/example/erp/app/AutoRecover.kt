@@ -85,6 +85,8 @@ internal object Recover {
     fun tick(open: Boolean) {
         val now = clock()
         rule.failing(failing.isNotEmpty(), now)
+        // b58 (R15): the server asked to wait: one pass at the hold's end, so a held reading comes back on time.
+        rule.held(com.example.erp.core.SlowDown.SHARED.busyMs(), now)
         if (rule.pass(now, open)) {
             pulse++
             listeners.forEach { it() }
@@ -187,7 +189,7 @@ internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentenc
     AutoRecover(true, again)
     Panel {
         Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text)
-        Text(Recovery.BY_ITSELF, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+        Text(Recovery.byItself(why), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         QuietRetry(again)
     }
 }

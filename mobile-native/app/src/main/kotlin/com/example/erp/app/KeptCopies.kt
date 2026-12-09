@@ -73,8 +73,7 @@ internal class KeptCopies(
         val live = if (OfflineReads.inBackground) {
             lanes.read(name?.let { "$made $it" }, { held = true; Lanes.HELD }) { reader.call(method, args, id) }
         } else {
-            lanes.tap()
-            reader.call(method, args, id)
+            lanes.tap { reader.call(method, args, id) }
         }
         if (batch == null || name == null) return@Transport live
         // The server refuses it now (403) or it is no longer there (404): what was kept of it goes (second review of ff253f9a).
@@ -228,16 +227,17 @@ internal object OfflineReads {
     private val now = ThreadLocal<Batch?>()
 
     /** b58: set inside [background]. */
-    private val lane3 = ThreadLocal<Boolean?>()
+    private val lane3Now = ThreadLocal<Boolean?>()
 
     /** b58 (core `Lanes` L3): this read is a background one (lane 3), not the person's tap. */
-    val inBackground: Boolean get() = lane3.get() == true
+    val inBackground: Boolean get() = lane3Now.get() == true
 
     /**
      * b58: [block] off the main thread as background reads (lane 3; core `Lanes`): Cockpit's readings and the bar's
      * numbers. Its reads through [KeptCopies.around] (also in a [read] inside it, and its child coroutines) take that lane.
+     * [lane3] false: the person asked for this reading (lane 2).
      */
-    suspend fun <T> background(block: suspend () -> T): T = withContext(Dispatchers.IO + lane3.asContextElement(true)) { block() }
+    suspend fun <T> background(lane3: Boolean = true, block: suspend () -> T): T = withContext(Dispatchers.IO + lane3Now.asContextElement(lane3)) { block() }
 
     fun current(): Batch? = now.get()
 

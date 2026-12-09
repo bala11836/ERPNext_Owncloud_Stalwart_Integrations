@@ -15,15 +15,17 @@ import java.util.concurrent.Semaphore
  * |-----|-------------------------------------------------------------|--------------------------------------------------------|
  * | L1  | lane 1: a check-in, a team mark, the outbox                 | never passes here: never held by lanes 2 to 4 or the   |
  * |     |                                                             | busy hold; only its own call's hold (b56 S10)          |
- * | L2  | lane 2: the person's tap (a screen opened, Try again there) | goes at once, one try; no cap, no busy hold            |
+ * | L2  | lane 2: the person's tap (a screen opened, Try again there, | goes at once, one try ([tap]); no cap, no busy hold;   |
+ * |     | a save that was saved)                                      | the answers kept for L5 go                             |
  * | L3  | lane 3: a background read (Cockpit, the bar's numbers)      | at most [READS] on their way; the next waits for one   |
  * | L4  | a background read during the busy hold                      | not sent: answered at once (a kept copy, else "Please  |
- * |     |                                                             | try again later."); read again by itself later (b42)   |
+ * |     |                                                             | try again later."); read again by itself at the hold's |
+ * |     |                                                             | end (core `Recovery` R15)                              |
  * | L5  | the same background read again within [REPEAT_MS], no tap   | the answer just read, not sent again; a tap in between |
  * |     | in between                                                  | (lane 2) forgets it, so a change is read anew          |
  * | L6  | lane 4: a big transfer (the face files; Drive, mail later)  | one at a time                                          |
- * | L7  | a big transfer while waiting marks are being sent, or the   | paused (checked each [STEP_MS]), at most [PAUSE_MAX_MS]|
- * |     | busy hold is on                                             |                                                        |
+ * | L7  | a big transfer not started yet, while waiting marks are     | waits before it starts (checked each [STEP_MS]), at    |
+ * |     | being sent or the busy hold is on                           | most [PAUSE_MAX_MS]; one on its way is not stopped     |
  * | L8  | a 429 or 503 with Retry-After on any call                   | the busy hold until then; the latest time wins         |
  * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go           |
  * | L10 | the phone's clock is changed during the hold                | the hold keeps its length (the steady clock)           |
@@ -37,6 +39,12 @@ class Lanes(private val slowDown: SlowDown = SlowDown.SHARED, private val clock:
 
     /** L2, L5: the person tapped: a background answer read before it is never handed out again. */
     fun tap() = last.clear()
+
+    /** L2: the person's own call: [send] at once, one try, in no lane and no hold; what L5 kept goes first. */
+    fun <T> tap(send: () -> T): T {
+        tap()
+        return send()
+    }
 
     /**
      * L3 to L5: a background read named [name] (null: never handed out again): [send] sends it, [held] answers it
@@ -58,7 +66,7 @@ class Lanes(private val slowDown: SlowDown = SlowDown.SHARED, private val clock:
     }
 
     /**
-     * L6, L7: a big transfer: one at a time, paused while [marks] says waiting attendance is being sent (the app passes
+     * L6, L7: a big transfer: one at a time, and before it starts, paused while [marks] says waiting attendance is being sent (the app passes
      * the outbox's run) or the busy hold is on.
      * ponytail: the pause ends after [PAUSE_MAX_MS] whatever [marks] says, so a stuck run never stops the face files for
      * good.

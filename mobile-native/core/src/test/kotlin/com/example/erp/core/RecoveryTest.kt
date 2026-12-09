@@ -184,6 +184,33 @@ class RecoveryTest {
     }
 
     @Test
+    fun r15_theServersWaitIsOnePassAtItsEnd() {
+        val rule = Recovery().apply { known(true) }
+        // A held reading fails at 1 s; the hold has 30 s to go, told at every tick.
+        rule.failing(true, 1_000)
+        for (now in 1_000L until 31_000L step 1_000) {
+            rule.held(31_000 - now, now)
+            assertFalse("no pass during the hold ($now)", rule.pass(now, open))
+        }
+        assertTrue("one pass at the hold's end", rule.pass(31_000, open))
+        rule.held(0, 32_000)
+        assertFalse("a hold that is over sets nothing", (32_000L..34_000L).any { rule.pass(it, open) })
+        // Locked at the end: none until the unlock (R3); a known lost network: none until its return (R7).
+        val locked = Recovery().apply { known(true); held(5_000, 0) }
+        assertFalse(locked.pass(5_000, false))
+        assertTrue(locked.pass(6_000, true))
+        val lost = Recovery().apply { known(false); held(5_000, 0) }
+        assertFalse(lost.pass(5_000, open))
+        // A later hold moves the pass to its end; an earlier one does not bring it forward.
+        val two = Recovery().apply { known(true); held(10_000, 0); held(2_000, 1_000) }
+        assertFalse(two.pass(9_999, open))
+        assertTrue(two.pass(10_000, open))
+        // The words: "shortly" for a wait, "when the connection is back" for the rest.
+        assertEquals("It is read again by itself shortly.", Recovery.byItself(Why.SLOW_DOWN))
+        assertEquals(Recovery.BY_ITSELF, Recovery.byItself(Why.NO_CONNECTION))
+    }
+
+    @Test
     fun r13_onlyTheConnectionOrAServerFailureIsReadAgain() {
         assertTrue(Recovery.retries(Reply.NoConnection("timeout")))
         assertTrue(Recovery.retries(Reply.Answer(500)))

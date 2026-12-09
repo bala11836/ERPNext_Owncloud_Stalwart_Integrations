@@ -33,6 +33,10 @@ package com.example.erp.core
  * |     | without a refusal code                                        | not allowed, not there, a good answer: not             |
  * | R14 | the app's own recovery ([Spread.SHARED]; tests use none)      | R1's 2 s plus 0 to 10 s at random; R5's waits 0.7 to   |
  * |     |                                                               | 1.3 times (Spread S1 to S3); R2's arrival stays now    |
+ * | R15 | the server asked to wait (b58: `SlowDown`'s busy hold)       | one pass at the hold's end, not before (a pass then    |
+ * |     |                                                               | would only be answered "held"); locked or without a    |
+ * |     |                                                               | network: as R3, R7. Said: "read again by itself        |
+ * |     |                                                               | shortly" ([byItself])                                  |
  * | L1  | the place is still being read                                 | nothing more is asked                                  |
  * | L2  | a fix inside the site, or found where no fence is set         | done                                                   |
  * | L3  | a fix the phone marks as made up                              | done: the person reads it                              |
@@ -116,6 +120,20 @@ class Recovery(private val spread: Spread = Spread.NONE) {
         }
     }
 
+    /**
+     * R15: the busy hold has [leftMs] to go at [now] (told at every tick; 0: none): the next pass is at its end, not
+     * before. Told again with the same end, nothing changes; after the pass, a hold that is over sets nothing.
+     */
+    fun held(leftMs: Long, now: Long) {
+        if (leftMs <= 0) return
+        val end = now + leftMs
+        val at = due
+        if (at == null || at < end) {
+            due = end
+            kind = Kind.NETWORK
+        }
+    }
+
     /** R10: the waits, and R12's minute, start again. */
     private fun restart() {
         step = 0
@@ -162,6 +180,12 @@ class Recovery(private val spread: Spread = Spread.NONE) {
 
         /** Said under a reading that a pass reads again (R11). */
         const val BY_ITSELF = "It is read again by itself when the connection is back."
+
+        /** R15: said under a reading the server asked to wait for. */
+        const val BY_ITSELF_SOON = "It is read again by itself shortly."
+
+        /** R11, R15: what is said under a reading that failed for [why] and is read again by itself. */
+        fun byItself(why: Why): String = if (why == Why.SLOW_DOWN) BY_ITSELF_SOON else BY_ITSELF
 
         // ---- The place (L rows).
 

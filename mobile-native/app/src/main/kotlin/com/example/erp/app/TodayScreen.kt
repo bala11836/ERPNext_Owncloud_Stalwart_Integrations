@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.Card
 import com.example.erp.core.CardKind
 import com.example.erp.core.Format
+import com.example.erp.core.Lanes
 import com.example.erp.core.Lead
 import com.example.erp.core.Today
 import com.example.erp.core.TodayFacts
@@ -400,9 +401,12 @@ fun ServerCockpitScreen(
     // b34: the attendance cards from the copies kept on the phone (no connection): their time; the page says Offline.
     var asOf by remember { mutableStateOf<Long?>(null) }
     var figuresAsOf by remember { mutableStateOf<Long?>(null) }
+    // b58 (core `Lanes` L2): this reading was asked by the person's "Try again".
+    var tapped by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
-        // b58: Cockpit's readings are background reads (lane 3, core `Lanes`).
-        val kept = OfflineReads.background { OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
+        val byTap = tapped.also { tapped = false }
+        // b58: Cockpit's readings are background reads (lane 3, core `Lanes`); after "Try again", the person's (lane 2).
+        val kept = OfflineReads.background(lane3 = !byTap) { OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
             coroutineScope {
                 // b57: the start answer once for both halves (it was read twice at the same moment), then both at once.
                 val boot = server.read(ServerAttendance.BOOTSTRAP)
@@ -449,7 +453,8 @@ fun ServerCockpitScreen(
     // b42: whatever Cockpit names as not read (attendance, its later reads too, approvals, tasks), or read without a
     // connection, is read again by itself (the frame's Inbox and tasks with it).
     AutoRecover(!facts.online || facts.failed.isNotEmpty()) { read = null; quiet = figures == null; version++; onReload() }
-    val again = { read = null; quiet = figures == null; version++; onReload() }
+    // b58 (L2, L5): the person's tap: read at once, nothing just read handed out again.
+    val again = { Lanes.SHARED.tap(); tapped = true; read = null; quiet = figures == null; version++; onReload() }
     KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true) {
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,

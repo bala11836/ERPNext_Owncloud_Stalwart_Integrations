@@ -45,11 +45,15 @@ class LanesTest {
         }
         val until = System.currentTimeMillis() + 10_000
         while (onWay.get() < 2 && System.currentTimeMillis() < until) Thread.sleep(10)
-        // Two background reads on their way and a third waiting: a tap passes no lane and answers at once.
+        // Two background reads on their way and a third waiting for a place: the tap answers at once.
         val started = System.nanoTime()
-        lanes.tap()
-        assertSame(ok, send())
+        assertSame(ok, lanes.tap(::send))
         assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000)
+        assertEquals("the third still waits", 2, onWay.get())
+        // During the busy hold too: a tap is one try at once (each call's own hold is HttpTransport's, b56 S10).
+        busy(60)
+        assertSame(ok, lanes.tap(::send))
+        assertEquals(2, sent.get())
         gate.countDown()
         threads.forEach { it.join(10_000) }
     }
@@ -101,10 +105,19 @@ class LanesTest {
         read(null)
         read(null)
         assertEquals("a read without a name is never skipped", 6, sent.get())
+        // A save that was saved (a decision, a task done) is a tap too: the app's own lanes forget what they just read.
+        Lanes.SHARED.read("saved", { Lanes.HELD }, ::send)
+        Lanes.SHARED.read("saved", { Lanes.HELD }, ::send)
+        assertEquals("the repeat is not sent", 7, sent.get())
+        assertEquals(Outcome.SAVED, Saver(Tracer()) { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }.save("req-0000000000000058", "Approve", "app.decide", emptyMap()).outcome)
+        Lanes.SHARED.read("saved", { Lanes.HELD }, ::send)
+        assertEquals("after the save it is read anew", 8, sent.get())
+        Lanes.SHARED.clear()
+        assertEquals(8, sent.get())
         // A refusal or no connection is never handed out again.
         lanes.read("c", { Lanes.HELD }) { sent.incrementAndGet(); Reply.NoConnection("x") }
         lanes.read("c", { Lanes.HELD }) { sent.incrementAndGet(); Reply.NoConnection("x") }
-        assertEquals(8, sent.get())
+        assertEquals(10, sent.get())
     }
 
     @Test

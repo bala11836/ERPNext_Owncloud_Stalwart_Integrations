@@ -137,8 +137,11 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
         else done(started, Outcome.STORED_DIFFERENTLY, "Saved, but the server stored something different from what you entered. Please check it.", again.fields)
     }
 
-    private fun done(started: Trace, outcome: Outcome, sentence: String, fields: Map<String, String?> = emptyMap()) =
-        SaveResult(outcome, sentence, tracer.find(started.id) ?: started, fields)
+    private fun done(started: Trace, outcome: Outcome, sentence: String, fields: Map<String, String?> = emptyMap()): SaveResult {
+        // b58 (`Lanes` L2, L5): something changed on the server: no background answer read before is handed out again.
+        if (outcome == Outcome.SAVED) Lanes.SHARED.tap()
+        return SaveResult(outcome, sentence, tracer.find(started.id) ?: started, fields)
+    }
 }
 
 /** What a person reads when the server answered a repeat with its first answer (P157). */

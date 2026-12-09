@@ -1,0 +1,126 @@
+import json
+import re
+import unittest
+from pathlib import Path
+
+MODULE = Path(__file__).resolve().parents[1] / "integrations/headscale"
+
+
+class HeadscaleModuleTest(unittest.TestCase):
+    def test_image_is_pinned_by_version_and_digest(self):
+        compose = (MODULE / "compose.yml").read_text(encoding="utf-8")
+        self.assertRegex(compose, r"image: headscale/headscale:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}")
+
+    def test_published_port_is_bound_to_one_required_address(self):
+        compose = (MODULE / "compose.yml").read_text(encoding="utf-8")
+        ports = re.findall(r'-\s+"([^"]+):8080"', compose)
+        self.assertEqual(len(ports), 1)
+        self.assertTrue(ports[0].startswith("${HEADSCALE_BIND:?"), ports[0])
+        self.assertNotIn("0.0.0.0:", compose)
+
+    def test_config_template_holds_no_secret_and_no_open_listener_outside_the_container(self):
+        text = (MODULE / "config.yaml.template").read_text(encoding="utf-8")
+        for needle in ("client_secret:", "password", "private_key:"):
+            self.assertNotIn(needle, text)
+        self.assertIn("client_secret_path", text)
+        self.assertIn("metrics_listen_addr: 127.0.0.1", text)
+        self.assertIn("grpc_allow_insecure: false", text)
+        self.assertIn("v4: 100.100.0.0/16", text)
+
+    def test_policy_denies_by_default_and_phones_cannot_reach_each_other(self):
+        raw = (MODULE / "policy.hujson").read_text(encoding="utf-8")
+        policy = json.loads(re.sub(r"^\s*//.*$", "", raw, flags=re.M))
+        for rule in policy["acls"]:
+            self.assertEqual(rule["action"], "accept")
+        client_rules = [r for r in policy["acls"] if "tag:phone" in r["src"]]
+        self.assertEqual(len(client_rules), 1)
+        self.assertEqual(client_rules[0]["dst"], ["tag:server:443"])
+        for tag in ("tag:admin", "tag:phone", "tag:thinclient", "tag:server"):
+            self.assertIn(tag, policy["tagOwners"])
+
+
+import sys
+import tempfile
+
+sys.path.insert(0, str(MODULE))
+import render  # noqa: E402  (integrations/headscale/render.py, imported for real)
+
+PROFILE = {
+    "server_url": "https://vpn.example.com",
+    "base_domain": "nodes.example.internal",
+    "bind": "192.0.2.20",
+    "admins": ["admin-person@example.com"],
+    "oidc": {"issuer": "https://sso.example.com/application/o/headscale/", "client_id": "abc123",
+             "allowed_groups": ["vpn-admins"]},
+}
+
+
+def _policy(text):
+    return json.loads(re.sub(r"^\s*//.*$", "", text, flags=re.M))
+
+
+class RenderTest(unittest.TestCase):
+    """Production must be reproducible from the repository (owner, 7 December 2026): config, policy and route are
+    rendered from a profile that holds no secret."""
+
+    def test_config_from_the_profile_with_sign_in(self):
+        text = render.render_config(PROFILE)
+        self.assertIn("server_url: https://vpn.example.com", text)
+        self.assertIn("base_domain: nodes.example.internal", text)
+        self.assertIn("issuer: https://sso.example.com/application/o/headscale/", text)
+        self.assertIn("client_secret_path: /var/lib/headscale/oidc-client-secret", text)
+        self.assertIn("method: S256", text)
+        self.assertIn("allowed_groups: [vpn-admins]", text)
+        self.assertNotIn("client_secret:", text)
+        for line in text.splitlines():
+            if not line.lstrip().startswith("#"):
+                self.assertNotRegex(line, r"__[A-Z][A-Z0-9_]*__")
+
+    def test_config_without_sign_in_leaves_the_block_out(self):
+        profile = {k: v for k, v in PROFILE.items() if k not in ("oidc",)}
+        text = render.render_config(profile)
+        self.assertNotRegex(text, r"(?m)^oidc:")
+        self.assertIn("no sign-in", text)
+
+    def test_policy_names_the_admins_from_the_profile_and_lets_them_reach_every_node(self):
+        policy = _policy(render.render_policy(PROFILE))
+        self.assertEqual(policy["groups"]["group:admins"], ["admin@", "admin-person@example.com"])
+        self.assertIn({"action": "accept", "src": ["group:admins"], "dst": ["*:*"]}, policy["acls"])
+        self.assertEqual([r for r in policy["acls"] if "tag:phone" in r["src"]][0]["dst"], ["tag:server:443"])
+
+    def test_the_repository_policy_names_nobody(self):
+        policy = _policy((MODULE / "policy.hujson").read_text(encoding="utf-8"))
+        self.assertEqual(policy["groups"]["group:admins"], ["admin@"])
+
+    def test_route_from_the_profile(self):
+        text = render.render_route(PROFILE)
+        self.assertIn("Host(`vpn.example.com`)", text)
+        self.assertIn("url: http://192.0.2.20:8085", text)
+        self.assertIn("certResolver: letsencrypt", text)
+        repo = (render.ROUTE).read_text(encoding="utf-8")
+        self.assertIn("http://192.0.2.10:8085", repo)
+        self.assertNotRegex(repo, r"100\.\d+\.\d+\.\d+")
+
+    def test_refusals(self):
+        bad = [
+            dict(PROFILE, server_url="http://vpn.example.com"),
+            dict(PROFILE, base_domain="vpn.example.com"),
+            dict(PROFILE, admins=[]),
+            dict(PROFILE, prefix_v4="10.0.0.0/16"),
+            dict(PROFILE, oidc={"issuer": "https://sso.example.com/x/", "client_id": "a", "allowed_groups": []}),
+        ]
+        for profile in bad:
+            with self.assertRaises(render.ProfileError, msg=str(profile)):
+                render.render_config(profile)
+                render.render_policy(profile)
+        with self.assertRaises(render.ProfileError):
+            render.render(dict(PROFILE, oidc=dict(PROFILE["oidc"], client_secret="x")), tempfile.mkdtemp())
+
+    def test_render_writes_three_files(self):
+        out = Path(tempfile.mkdtemp())
+        render.render(PROFILE, out)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ["cloud-headscale.yaml", "config.yaml", "policy.hujson"])
+
+
+if __name__ == "__main__":
+    unittest.main()

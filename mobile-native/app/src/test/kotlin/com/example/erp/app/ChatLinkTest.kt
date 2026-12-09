@@ -406,6 +406,63 @@ class ChatLinkTest {
         assertTrue(told.isEmpty())
     }
 
+    private val roundAddress get() = "https://$signInHost/authorize?response_type=code&client_id=chat-app-client&redirect_uri=" +
+        java.net.URLEncoder.encode(config.returnLink, "UTF-8") + "&state=state-1&code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM&code_challenge_method=S256"
+
+    /** The library's half of a sign-in, as the stand-in: [address] made, [session] given back, its closings counted. */
+    private inner class Round(val address: String) : ChatSignInRound {
+        var closed = 0
+
+        override suspend fun address() = address
+
+        override suspend fun finish(link: String) = session
+
+        override fun close() {
+            closed++
+        }
+    }
+
+    private fun roundLink(round: Round) =
+        ChatLink(app, config, connect = { Stand(it).also(made::add) }, tell = { _, _ -> }, round = { _, _, _ -> round }, abis = listOf("arm64-v8a"), random = { ByteArray(32) { 3 } })
+
+    private fun waited(run: (() -> Unit) -> Unit) {
+        val done = java.util.concurrent.CountDownLatch(1)
+        run { done.countDown() }
+        assertTrue(done.await(5, java.util.concurrent.TimeUnit.SECONDS))
+    }
+
+    /** P1b wiring: the round's address goes to the browser once believed; its return signs in, and chat runs. */
+    @Test
+    fun p1bASignInRoundOpensItsAddressAndItsReturnSignsIn() {
+        val round = Round(roundAddress)
+        val chat = roundLink(round)
+        val opened = mutableListOf<String>()
+        waited { done -> chat.signIn({ 1_000L }, { opened += it; true }, done) }
+        assertEquals(listOf(roundAddress), opened)
+        assertNull(chat.signInNote)
+        waited { done -> chat.returned(config.returnLink + "?code=code-1&state=state-1", 2_000, done) }
+        assertNull(chat.signInNote)
+        assertTrue("the round ended once used", round.closed > 0)
+        assertEquals(ChatGate.RUN, start(chat))
+    }
+
+    @Test
+    fun p1bAnAddressNotBelievedOrNoBrowserOpensNothingAndEndsTheRound() {
+        val bad = Round(roundAddress.replace("S256", "plain"))
+        val opened = mutableListOf<String>()
+        val first = roundLink(bad)
+        waited { done -> first.signIn({ 1_000L }, { opened += it; true }, done) }
+        assertTrue(opened.isEmpty())
+        assertEquals(ChatSignInFailure.BAD_ADDRESS.sentence, first.signInNote)
+        assertTrue(bad.closed > 0)
+        val good = Round(roundAddress)
+        val chat = roundLink(good)
+        waited { done -> chat.signIn({ 1_000L }, { false }, done) }
+        assertEquals(ChatLink.NO_BROWSER_FOR_CHAT, chat.signInNote)
+        assertTrue("no attempt waits for a return", good.closed > 0)
+        assertEquals(ChatReturned.Refused(ChatSignInFailure.NOT_EXPECTED), ChatAttempt.returned(config.returnLink + "?code=code-1&state=state-1", 2_000, config))
+    }
+
     /** Sir, C2: the return on `/chat-signed-in` is chat's alone, and only this phone's own attempt's, once. */
     @Test
     fun c13TheChatReturnIsBelievedOnlyForThisPhonesOwnAttempt() {

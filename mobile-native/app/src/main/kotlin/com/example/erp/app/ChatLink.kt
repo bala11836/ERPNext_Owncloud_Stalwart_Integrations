@@ -14,7 +14,12 @@ import com.example.erp.core.SignIn
 import com.example.erp.core.Space
 import java.io.File
 import java.security.SecureRandom
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 /**
  * What [ChatLink] drives: the chat library's client ([MatrixChat], matrix-rust-sdk 26.11.17), and a stand-in in the tests. It turns the library's rooms and timelines into core [Space]s and the screen's
@@ -41,6 +46,22 @@ interface ChatClient {
 
     /** Why chat cannot reach its server, when it is the connection's safety ([ChatConnect.trouble]); null: none. */
     val trouble: String? get() = null
+
+    /** Counts up whenever [spaces] changed, so the screen draws again; null: the screen reads [spaces] when it is drawn. */
+    val changes: StateFlow<Long>? get() = null
+
+    /** The Chat screen came in front (true) or left: a read that failed is tried again only while it is in front. */
+    fun front(shown: Boolean) = Unit
+}
+
+/**
+ * The chat sign-in's library half for one attempt ([MatrixSignIn] in a real build): the address it made with its own
+ * PKCE verifier, then the session from the return. [close] ends it; it is used once.
+ */
+interface ChatSignInRound : AutoCloseable {
+    suspend fun address(): String
+
+    suspend fun finish(link: String): ChatSession
 }
 
 /**
@@ -151,6 +172,9 @@ object ChatAttempt {
     private var state: String? = null
     private var startedAt = 0L
 
+    /** The library's half of the attempt in progress (it holds the PKCE verifier); in memory only. */
+    private var round: ChatSignInRound? = null
+
     /** A link on the chat return's own host and path: chat's to judge, never the ERP sign-in's. */
     fun isChatReturn(link: String, config: ChatSignInConfig = CONFIG): Boolean = try {
         val (uri, ours) = java.net.URI(link) to java.net.URI(config.returnLink)
@@ -161,11 +185,18 @@ object ChatAttempt {
 
     /** C12: the library's address, believed or not; a new attempt makes an older one worthless. Null: not opened. */
     @Synchronized
-    fun begin(address: String, now: Long, config: ChatSignInConfig = CONFIG): String? {
+    fun begin(address: String, now: Long, config: ChatSignInConfig = CONFIG, round: ChatSignInRound? = null): String? {
         state = ChatConnect.checkAddress(config, address)
         startedAt = now
+        this.round?.takeIf { it !== round }?.close()
+        this.round = round.takeIf { state != null }
+        if (state == null) round?.close()
         return address.takeIf { state != null }
     }
+
+    /** The library's half of the attempt whose return was just let through; taken once. */
+    @Synchronized
+    internal fun take(): ChatSignInRound? = round.also { round = null }
 
     /**
      * C13-C15: a return. Used once: any answer but a wrong link ends the attempt, so a second copy finds none (as the
@@ -173,11 +204,16 @@ object ChatAttempt {
      */
     @Synchronized
     fun returned(link: String, now: Long, config: ChatSignInConfig = CONFIG): ChatReturned =
-        ChatConnect.checkReturn(config, state, startedAt, now, link).also { if (it != ChatReturned.Refused(ChatSignInFailure.WRONG_LINK)) state = null }
+        ChatConnect.checkReturn(config, state, startedAt, now, link).also {
+            if (it != ChatReturned.Refused(ChatSignInFailure.WRONG_LINK)) state = null
+            if (it is ChatReturned.Refused && it.why != ChatSignInFailure.WRONG_LINK) round?.close().also { round = null }
+        }
 
     @Synchronized
     internal fun forget() {
         state = null
+        round?.close()
+        round = null
     }
 }
 
@@ -194,6 +230,8 @@ class ChatLink(
     private val config: ChatSignInConfig,
     private val connect: (ChatOpen) -> ChatClient,
     private val tell: (session: ChatSession, address: String?) -> Unit,
+    /** The library's half of a chat sign-in, on the store folder with its key, trusting only the four roots. */
+    private val round: (dir: File, key: String, roots: List<ByteArray>) -> ChatSignInRound = { _, _, _ -> error("no chat sign-in in this build") },
     private val abis: List<String> = Build.SUPPORTED_ABIS.toList(),
     private val rootFiles: Map<String, Int> = ROOT_FILES,
     private val random: () -> ByteArray = { ByteArray(32).also { SecureRandom().nextBytes(it) } },
@@ -266,6 +304,75 @@ class ChatLink(
 
     fun spaces(): List<Space> = if (gate == ChatGate.RUN) ChatStore.client()?.spaces().orEmpty() else emptyList()
 
+    fun changes(): StateFlow<Long>? = if (gate == ChatGate.RUN) ChatStore.client()?.changes else null
+
+    fun trouble(): String? = if (gate == ChatGate.RUN) ChatStore.client()?.trouble else null
+
+    fun front(shown: Boolean) {
+        ChatStore.client()?.front(shown)
+    }
+
+    /** What the last chat sign-in came to, when it did not sign in (one of the sentences of [ChatSignInFailure]); in memory. */
+    @Volatile var signInNote: String? = null
+        private set
+
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * C12, S4: a chat sign-in begins. The store's key first, then the library's address on that store, believed only
+     * by [ChatAttempt.begin]; [open] gets it for the phone's browser (false: no browser). Off the main thread; [done]
+     * after, with the address opened or not.
+     */
+    fun signIn(now: () -> Long, open: (String) -> Boolean, done: () -> Unit) {
+        signInNote = null
+        val key = storeKey()
+        val roots = roots()
+        if (key == null || roots == null) {
+            signInNote = NOT_STARTED
+            return done()
+        }
+        work.launch {
+            val attempt = round(ChatStore.dir(app), key, roots)
+            val address = try {
+                attempt.address()
+            } catch (e: Exception) {
+                attempt.close()
+                signInNote = ChatConnect.trouble(e.message) ?: NOT_STARTED
+                return@launch done()
+            }
+            val opened = ChatAttempt.begin(address, now(), config, attempt)
+            signInNote = if (opened == null) ChatSignInFailure.BAD_ADDRESS.sentence else if (!open(opened)) NO_BROWSER_FOR_CHAT else null
+            if (opened != null && signInNote != null) ChatAttempt.forget()
+            done()
+        }
+    }
+
+    /**
+     * C13-C15: a link on the chat return opened the app. Used only when it is this phone's own attempt's; then the
+     * library takes the code and the session goes into the safe. [done] after, off the main thread.
+     */
+    fun returned(link: String, now: Long, done: () -> Unit) {
+        when (val answer = ChatAttempt.returned(link, now, config)) {
+            is ChatReturned.Refused -> {
+                signInNote = answer.why.sentence
+                done()
+            }
+            is ChatReturned.Use -> {
+                val attempt = ChatAttempt.take() ?: return done()
+                work.launch {
+                    signInNote = try {
+                        if (signedIn(attempt.finish(answer.link))) null else NOT_KEPT
+                    } catch (e: Exception) {
+                        ChatConnect.trouble(e.message) ?: ChatSignInFailure.PAGE_PROBLEM.sentence
+                    } finally {
+                        attempt.close()
+                    }
+                    done()
+                }
+            }
+        }
+    }
+
     fun actions(sign: (String, (Boolean, String?) -> Unit) -> Unit): ChatActions? = if (gate == ChatGate.RUN) ChatStore.client()?.actions(sign) else null
 
     /**
@@ -331,6 +438,15 @@ class ChatLink(
     }
 
     companion object {
+        /** The chat sign-in could not begin here (the app locked meanwhile, the store still shutting, no answer). */
+        const val NOT_STARTED = "Chat sign-in could not start. Try again."
+
+        /** The phone has no browser that may open the chat sign-in page. */
+        const val NO_BROWSER_FOR_CHAT = "This phone has no browser to sign in to chat."
+
+        /** Signed in at the chat sign-in page, but the phone could not keep it (locked meanwhile, or storage full). */
+        const val NOT_KEPT = "Chat sign-in could not be kept on this phone. Sign in to chat again."
+
         /** C1: the four roots in `res/raw`, by the names of [ChatTrust.ROOTS]. */
         val ROOT_FILES = mapOf(
             "chat_root_isrg_yr" to R.raw.chat_root_isrg_yr, "chat_root_isrg_x1" to R.raw.chat_root_isrg_x1,

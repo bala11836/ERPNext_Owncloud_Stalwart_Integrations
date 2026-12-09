@@ -32,7 +32,9 @@ import org.matrix.rustcomponents.sdk.RoomType
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SpaceRoom
 import org.matrix.rustcomponents.sdk.SpaceRoomList
+import org.matrix.rustcomponents.sdk.SpaceRoomListEntriesListener
 import org.matrix.rustcomponents.sdk.SpaceService
+import org.matrix.rustcomponents.sdk.SpaceServiceJoinedSpacesListener
 import org.matrix.rustcomponents.sdk.SyncService
 import org.matrix.rustcomponents.sdk.SyncServiceBuilder
 import org.matrix.rustcomponents.sdk.TaskHandle
@@ -118,6 +120,12 @@ class MatrixChatTest {
         val rooms = mutableMapOf<String, FakeRoom>()
         var started = 0
         var stopped = 0
+
+        /** The library's listeners for the spaces and for each space's rooms. */
+        val told = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+        /** The library telling that something changed. */
+        fun tell() = told.forEach { it() }
     }
 
     private inner class FakeClient(private val server: Server) : Client(NoHandle) {
@@ -158,16 +166,23 @@ class MatrixChatTest {
             return object : SpaceService(NoHandle) {
                 val closed = closer("space service")
 
-                override suspend fun topLevelJoinedSpaces(): List<SpaceRoom> = server.spaces.map { space(it) }
+                override suspend fun topLevelJoinedSpaces(): List<SpaceRoom> = if (server.serviceFails) throw ClientException.Generic("no signal", null) else server.spaces.map { space(it) }
+
+                override suspend fun subscribeToTopLevelJoinedSpaces(listener: SpaceServiceJoinedSpacesListener): TaskHandle =
+                    Handle().also { server.told += { listener.onUpdate(emptyList()) } }
 
                 override suspend fun spaceRoomList(spaceId: String): SpaceRoomList = object : SpaceRoomList(NoHandle) {
                     val closed = closer("space list $spaceId")
 
-                    override suspend fun paginate() {
-                        if (spaceId in server.failing) throw ClientException.Generic("error sending request", "a 502")
-                    }
+                    override suspend fun paginate() = Unit
 
-                    override suspend fun rooms(): List<SpaceRoom> = server.children[spaceId].orEmpty().map { space(it, RoomType.Room) } + space("$spaceId-left", RoomType.Room, Membership.LEFT)
+                    override suspend fun subscribeToRoomUpdate(listener: SpaceRoomListEntriesListener): TaskHandle =
+                        Handle().also { server.told += { listener.onUpdate(emptyList()) } }
+
+                    override suspend fun rooms(): List<SpaceRoom> {
+                        if (spaceId in server.failing) throw ClientException.Generic("error sending request", "a 502")
+                        return server.children[spaceId].orEmpty().map { space(it, RoomType.Room) } + space("$spaceId-left", RoomType.Room, Membership.LEFT)
+                    }
 
                     override fun close() {
                         closed.incrementAndGet()
@@ -189,8 +204,9 @@ class MatrixChatTest {
 
     private fun open(after: kotlinx.coroutines.Job? = null) = ChatOpen(File("unused"), "key", session, emptyList(), renewed = { true }, ended = {}, after = after)
 
-    private fun chat(server: Server, after: kotlinx.coroutines.Job? = null) =
-        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, structureMs = 0, snapshotMs = 10)
+    /** Chat on the stand-in [server]; [front]: the Chat screen in front, so a failed read is tried again (after 10 ms). */
+    private fun chat(server: Server, after: kotlinx.coroutines.Job? = null, front: Boolean = true) =
+        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, retryMs = { 10 }).also { if (front) it.front(true) }
 
     private fun waitFor(what: String, check: () -> Boolean) {
         val until = System.currentTimeMillis() + 5_000
@@ -210,10 +226,12 @@ class MatrixChatTest {
         // Site B cannot be read for a while, and Site A gets a new room meanwhile: A is read again, B keeps its room.
         server.failing += "site-b"
         server.children["site-a"] = listOf("a-eng", "a-store")
+        server.tell()
         waitFor("the new room of A") { rooms(chat)["site-a"] == listOf("a-eng", "a-store") }
         assertEquals(listOf("b-eng"), rooms(chat)["site-b"])
         // The whole hierarchy cannot be read: everything shown stays.
         server.serviceFails = true
+        server.tell()
         Thread.sleep(100)
         assertEquals(mapOf("site-a" to listOf("a-eng", "a-store"), "site-b" to listOf("b-eng")), rooms(chat))
         // Back: the reads never stopped.
@@ -222,9 +240,41 @@ class MatrixChatTest {
         server.children["site-b"] = listOf("b-eng", "b-hr")
         waitFor("B read again") { rooms(chat)["site-b"] == listOf("b-eng", "b-hr") }
         assertNull("no signal is never a safety problem", chat.trouble)
-        // A space the person left goes.
+        // A space the person left goes, and its rooms' timelines are closed at once (review L-b).
         server.spaces -= "site-a"
+        server.tell()
         waitFor("A gone") { rooms(chat).keys == setOf("site-b") }
+        waitFor("A's rooms closed") { listOf("a-eng", "a-store").all { server.rooms.getValue(it).closed.get() > 0 } }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** P2 of the peak design: no timer asks the server; what the library tells is shown, and the screen hears of it. */
+    @Test
+    fun p2AChangeTheLibraryTellsIsShownWithoutATimer() {
+        val server = Server()
+        val chat = chat(server, front = false)
+        waitFor("both spaces") { rooms(chat).size == 2 }
+        val seen = chat.changes.value
+        server.children["site-b"] = listOf("b-eng", "b-hr")
+        Thread.sleep(100)
+        assertEquals("nothing read without a word from the library", listOf("b-eng"), rooms(chat)["site-b"])
+        server.tell()
+        waitFor("told") { rooms(chat)["site-b"] == listOf("b-eng", "b-hr") }
+        assertTrue("the screen is told", chat.changes.value > seen)
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** A failed read is tried again only while the Chat screen is in front. */
+    @Test
+    fun p2AFailedReadWaitsWhileChatIsNotInFront() {
+        val server = Server()
+        server.children["site-a"] = listOf("bad-room")
+        val chat = chat(server, front = false)
+        waitFor("tried once") { (server.rooms["bad-room"]?.timelines?.size ?: 0) == 1 }
+        Thread.sleep(150)
+        assertEquals("not tried again out of sight", 1, server.rooms.getValue("bad-room").timelines.size)
+        chat.front(true)
+        waitFor("tried again in front") { server.rooms.getValue("bad-room").timelines.size >= 2 }
         runBlocking { withTimeout(5_000) { chat.close().join() } }
     }
 
@@ -251,7 +301,7 @@ class MatrixChatTest {
             opening.complete(Unit)
             withContext(NonCancellable) { gate.await() }
             FakeClient(server)
-        }, structureMs = 0, snapshotMs = 10)
+        }, retryMs = { 10 }).also { it.front(true) }
         runBlocking { withTimeout(5_000) { opening.await() } }
         val shut = chat.close()
         assertFalse("still opening", shut.isCompleted)
@@ -303,7 +353,7 @@ class MatrixChatTest {
                 override fun getRoom(roomId: String): LibraryRoom = real.getRoom(roomId)
                 override fun close() = Unit
             }
-        }, structureMs = 0, snapshotMs = 10)
+        }, retryMs = { 10 }).also { it.front(true) }
         waitFor("trouble") { chat.trouble == ChatGate.NOT_SAFE.sentence }
         refuse = false
         waitFor("trouble gone") { chat.trouble == null && rooms(chat).isNotEmpty() }
@@ -375,7 +425,7 @@ class MatrixChatTest {
                 override suspend fun spaceService(): SpaceService = throw refused("UnknownIssuer")
                 override fun close() = Unit
             }
-        }, structureMs = 0, snapshotMs = 10)
+        }, retryMs = { 10 }).also { it.front(true) }
         waitFor("trouble") { chat.trouble == ChatGate.NOT_SAFE.sentence }
         runBlocking { withTimeout(5_000) { chat.close().join() } }
     }

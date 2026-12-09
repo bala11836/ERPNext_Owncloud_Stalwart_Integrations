@@ -42,7 +42,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('<data android:host="${appLinkHost}" />', chat)
         self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> ChatAttempt.returned('), activity.index('work { account.returned(link) }'))
+        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> chatLink.returned('), activity.index('work { account.returned(link) }'))
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
         self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
@@ -1512,6 +1512,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        # Chat's client closes with the lock too (C6), and a real build has no chat name until the server sends one (C5).
+        self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('ChatStore.close()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)
         # The status is asked before a resend of anything that may have left the phone.

@@ -67,7 +67,7 @@ if [ "$TC_BLUETOOTH" = yes ]; then
   in_root systemctl enable bluetooth.service
 fi
 if [ "$TC_WIFI" = yes ]; then
-  in_root systemctl enable iwd.service thinclient-wifi.service
+  in_root systemctl enable iwd.service thinclient-wifi-restore.service thinclient-wifi.service
 fi
 in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).

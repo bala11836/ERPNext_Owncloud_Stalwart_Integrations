@@ -301,6 +301,10 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
    a Wi-Fi switch or key, or Windows' Fast startup on a PC that also runs Windows (the desktop installer turns it
    off; on an older setup start Windows, choose Restart, then start the thin client). A stick moved to another PC
    asks once more there. Without settings or network the start page says what it waits for; it is never blank.
+   At later starts a saved network connects by itself (the start page says "Connecting to <network>"; up to
+   45 seconds). **If it asks again at every start:** read `wifi-start.log` on the stick's data partition (TC_DATA,
+   on any computer) and give its last lines to the administrator: it says whether the vault was open, how many
+   networks were put back, and whether the network came up. It never holds a password.
 10. **Office desktop bundle:** right-click `install.cmd`, "Run as administrator". It passes the build's fingerprint
    (printed by `build_desktop.sh`, written in the release record); compare the printed fingerprint with the record.
 

@@ -1,0 +1,18 @@
+# Put the stick's saved Wi-Fi networks back before iwd starts, so iwd connects to one by itself at once (owner's HP,
+# 9 December 2026: a network saved at the first start was put back only after iwd had started, and the Wi-Fi page
+# asked for the password again). The vault is opened just before this by thinclient-vault.service.
+[Unit]
+Description=Thin client: put the saved Wi-Fi networks back for iwd
+DefaultDependencies=no
+After=local-fs.target thinclient-vault.service
+Before=iwd.service thinclient-wifi.service
+ConditionPathExists=/usr/libexec/iwd
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/thinclient-wifi restore
+TimeoutStartSec=30
+
+[Install]
+WantedBy=multi-user.target

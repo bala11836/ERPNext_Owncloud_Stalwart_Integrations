@@ -1695,10 +1695,26 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('tasks.register("checkSignedApk")', build)
         self.assertIn('check(hasSigningBlock(apk)) { "Not signed with apksigner', build)
         self.assertEqual(build.count('checkApk(apk, notices)'), 2, 'the same checks before and after signing')
-        # M1: the signed file is tied to the frozen unsigned one (every entry's name and CRC, the signature's files apart).
+        # M1/B1: the signed file is tied to the frozen unsigned one by the SHA-256 of every entry's bytes (a CRC is never
+        # checked on reading, so a changed entry with its old CRC would pass); a forged copy proves it on every build.
         self.assertIn('Name the frozen unsigned APK it was made from: -PunsignedApk=<path>', build)
         self.assertIn('check(sameContents(apk, unsigned))', build)
-        self.assertIn('.map { it.name to it.crc }', build)
+        same = build.split('fun sameContents(')[1].split('\n}\n')[0]
+        self.assertIn('MessageDigest.getInstance("SHA-256")', same)
+        self.assertNotIn('.crc', same)
+        self.assertIn('check(!sameContents(forged, apk))', build)
+        # S1: apksigner verifies the signed file and its only signer is the release key, given privately; S2: only a
+        # production version is signed. The digest is never in the repository and never printed.
+        self.assertIn('runTool(tool(tools, "apksigner"), "verify", "--print-certs", "--min-sdk-version", "$minSdk", apk.path)', build)
+        self.assertIn('check(signerDigests(out) == setOf(want))', build)
+        self.assertIn('-PsigningCertSha256=<64 hex digits>', build)
+        self.assertIn('check(version != null && !version.endsWith("-test"))', build)
+        signed = build.split('tasks.register("checkSignedApk")')[1].split('\n}\n')[0]
+        self.assertIn('val (code, out) = runTool(', signed)
+        self.assertNotRegex(signed, r'"[^"\n]*\$\{?(out|want|certSha256)')
+        for path in ROOT.rglob('*.properties'):
+            if 'build' not in path.parts and '.gradle' not in path.parts:
+                self.assertNotIn('signingCertSha256', path.read_text(encoding='utf-8', errors='replace'), path)
         # RC2: R8 shrinks, renames nothing, drops debug logs, and keeps the engines' JNI classes (checked in the APK).
         self.assertIn('isMinifyEnabled = true', release)
         self.assertIn('isShrinkResources = true', release)
@@ -1722,7 +1738,7 @@ class MobileNativeTests(unittest.TestCase):
         # Every host the app talks to or links to against the test site's, read as an address reader does (S1, S2).
         for name in ('erpServer', 'erpSignInHost', 'erpAppLinkHost'):
             self.assertIn(f'"{name}" to hostOf(', guard)
-        self.assertIn('val onTest = hosts.filterValues { it == test }.keys', guard)
+        self.assertIn('val onTest = hosts.filterValues { it in tests.values }.keys', guard)
         self.assertIn('host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }', build)
         self.assertIn('if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }', build)
         self.assertIn(r'Regex("https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?")', build, 'no empty label, no final dot in erpServer')
@@ -1730,13 +1746,16 @@ class MobileNativeTests(unittest.TestCase):
         # S4: the guard is RUN over made-up cases in checkAll (example.com only).
         self.assertIn('":app:checkProductionGuard"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
         cases = build.split('tasks.register("checkProductionGuard")')[1].split('\n}\n')[0]
-        for case in ('nothing set', 'a value of spaces only', 'test site in capitals with port and path', 'test site with a final dot', 'sign-in host on the test site', 'link host on the test site', 'test site without a host'):
+        for case in ('nothing set', 'a value of spaces only', 'test site in capitals with port and path', 'test site with a final dot', 'sign-in host on the test site', 'link host on the test site', 'test site without a host', 'sign-in host on the test sign-in host', 'test sign-in host without a host'):
             self.assertIn(f'Triple("{case}"', cases)
+        # Q1: the test site's sign-in host (private, optional) is one of the test hosts.
+        self.assertIn('mapOf("erpTestSignInHost" to hostOf(value("erpTestSignInHost")))', build)
+        self.assertIn('hosts.filterValues { it in tests.values }', build)
         hosts = re.findall(r'"([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\.?[:/"]', cases)
         self.assertIn('TEST.example.com', hosts, 'the scan finds the made-up hosts')
         for host in hosts:
             self.assertTrue(host.lower().endswith('.example.com') or host == 'com.example.erp.next', host)
-        for name in ('erpProduction', 'erpTestServer'):
+        for name in ('erpProduction', 'erpTestServer', 'erpTestSignInHost'):
             self.assertNotIn(name, (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
         # RC4 and RC8 on the merged release manifest; RC9 every permission with its reason in the README.
         self.assertIn('getAttributeNS(android, "debuggable") != "true"', build)

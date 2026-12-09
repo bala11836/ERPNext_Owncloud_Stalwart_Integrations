@@ -1,6 +1,7 @@
 import java.net.URI
 import java.net.URISyntaxException
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.nio.ByteOrder
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -36,7 +37,7 @@ fun hostOf(address: String): String? = try {
 /**
  * Why a production release must not be built with these private values (read through [value], trimmed), or null.
  * Every host the app talks to or links to (erpServer, erpSignInHost, erpAppLinkHost, which is erpServer's when not set)
- * is compared with the test site's. checkProductionGuard runs it over made-up cases.
+ * is compared with the test site's hosts. checkProductionGuard runs it over made-up cases.
  */
 fun productionProblem(value: (String) -> String, faceModels: String): String? {
     val needed = listOf("erpAppId", "erpServer", "erpClientId", "erpSignInHost", "erpAlertsApp", "erpAlertsKey", "erpAlertsProject", "erpAlertsSender", "erpTestServer")
@@ -47,10 +48,12 @@ fun productionProblem(value: (String) -> String, faceModels: String): String? {
         "erpSignInHost" to hostOf(value("erpSignInHost")),
         "erpAppLinkHost" to hostOf(value("erpAppLinkHost").ifEmpty { value("erpServer") }),
     )
-    val test = hostOf(value("erpTestServer"))
-    val missing = (hosts + ("erpTestServer" to test)).filterValues { it == null }.keys
+    // The test site's hosts: its ERP host, and its sign-in host when set (erpTestSignInHost, private and optional).
+    val tests = mapOf("erpTestServer" to hostOf(value("erpTestServer"))) +
+        (if (value("erpTestSignInHost").isEmpty()) emptyMap() else mapOf("erpTestSignInHost" to hostOf(value("erpTestSignInHost"))))
+    val missing = (hosts + tests).filterValues { it == null }.keys
     if (missing.isNotEmpty()) return "A production release needs a host name in these settings: $missing"
-    val onTest = hosts.filterValues { it == test }.keys
+    val onTest = hosts.filterValues { it in tests.values }.keys
     if (onTest.isNotEmpty()) return "A production release must not talk to the test site: these settings have its host: $onTest"
     if (faceModels.isNotEmpty()) return "A production release is the regular app: erpFaceModels must not be set"
     return null
@@ -85,6 +88,9 @@ tasks.register("checkProductionGuard") {
             Triple("link host set elsewhere", good + ("erpAppLinkHost" to "link.example.com"), null),
             Triple("test site without a host", good + ("erpTestServer" to web("/x")), noHost),
             Triple("test site that is no address", good + ("erpTestServer" to web("")), noHost),
+            Triple("sign-in host on the test sign-in host", good + ("erpTestSignInHost" to "SSO.example.com."), test),
+            Triple("test sign-in host elsewhere", good + ("erpTestSignInHost" to "test-sso.example.com"), null),
+            Triple("test sign-in host without a host", good + ("erpTestSignInHost" to web("/x")), noHost),
         )
         for ((name, values, want) in cases) {
             val got = productionProblem({ values[it].orEmpty().trim() }, "")
@@ -383,6 +389,8 @@ tasks.register("checkReleaseContents") {
     val versionName = releaseVersionName
     val versionCode = releaseVersionCode
     val productionBuild = production
+    val tools = buildTools()
+    val minSdk = android.defaultConfig.minSdk ?: error("minSdk is not set")
     inputs.file(manifest)
     doLast {
         // Every module of the release build has its row in the notices' section 2, and no other module does: adding or
@@ -423,6 +431,15 @@ tasks.register("checkReleaseContents") {
         check(sameContents(copy("META-INF/CERT.SF", false), apk)) { "checkSignedApk's comparison refuses a signature's own file" }
         check(!sameContents(copy("META-INF/CERT.SF", true), apk)) { "checkSignedApk's comparison misses a changed entry" }
         check(!sameContents(copy("assets/added.txt", false), apk)) { "checkSignedApk's comparison misses an added entry" }
+        // A forged copy: one byte of a stored library changed, its CRC left as it was (nothing checks a CRC on reading).
+        val at = storedOffsets(apk).entries.first { it.key.endsWith(".so") && it.value != null }.value!!.toInt() + 100
+        val forged = File(temporaryDir, "forged.apk").also { f -> f.writeBytes(apk.readBytes().also { it[at] = (it[at].toInt() xor 1).toByte() }) }
+        check(!sameContents(forged, apk)) { "checkSignedApk's comparison misses a changed entry whose CRC was kept" }
+        // checkSignedApk's tools, tried on this unsigned APK: apksigner refuses it, aapt2 reads its version.
+        check(runTool(tool(tools, "apksigner"), "verify", "--min-sdk-version", "$minSdk", apk.path).first != 0) { "apksigner accepts an unsigned APK: checkSignedApk cannot rely on it" }
+        check(badgingVersion(runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second) == versionName.get()) { "aapt2 does not read the release APK's version: checkSignedApk cannot check it" }
+        val sample = "Signer #1 certificate SHA-256 digest: " + "ab".repeat(32) + "\nSigner (minSdkVersion=33) certificate SHA-256 digest: " + "CD".repeat(32) + "\n"
+        check(signerDigests(sample) == setOf("ab".repeat(32), "cd".repeat(32))) { "checkSignedApk misreads apksigner's signer lines" }
         // Release plan section 1: MAJOR.MINOR.PATCH (each part two digits at most) and versionCode by the formula; "-test"
         // after it unless built with -PerpProduction=true.
         val name = versionName.get()
@@ -457,34 +474,72 @@ tasks.register("checkReleaseContents") {
     }
 }
 
-// RC13: the file the key holder signed and sent back, checked again before it is published: signed with apksigner
-// (scheme v2 or later; jarsigner alone would not do), the same file as the frozen unsigned one apart from the signature
-// (every entry with the same name and CRC), and everything checkApk checks (signing must not move the libraries off
-// their 16 KB boundaries). `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path>`.
+// RC13: the file the key holder signed and sent back, checked again before it is published: apksigner verifies it
+// (scheme v2 or later) and its signer is the release key (-PsigningCertSha256, private, never in the repository); it is
+// a production build (no "-test" version); it is the frozen unsigned file apart from the signature (every entry's
+// bytes, by SHA-256); and everything checkApk checks (signing must not move the libraries off their 16 KB boundaries).
+// `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path> -PsigningCertSha256=<digest>`.
 tasks.register("checkSignedApk") {
     group = "verification"
-    description = "Checks a signed release APK against its unsigned file: apksigner's signature, same entries, no test material, notices, 16 KB pages."
+    description = "Checks a signed release APK against its unsigned file: apksigner and the release key, production version, same entries, no test material, notices, 16 KB pages."
     val signedPath = providers.gradleProperty("signedApk")
     val unsignedPath = providers.gradleProperty("unsignedApk")
+    val certSha256 = providers.gradleProperty("signingCertSha256")
     val notices = rootProject.file("THIRD-PARTY-NOTICES.md")
+    val tools = buildTools()
+    val minSdk = android.defaultConfig.minSdk ?: error("minSdk is not set")
     doLast {
         val apk = File(signedPath.orNull ?: error("Name the signed APK: -PsignedApk=<path>"))
         val unsigned = File(unsignedPath.orNull ?: error("Name the frozen unsigned APK it was made from: -PunsignedApk=<path>"))
+        // The release key's certificate digest, given privately: 64 hex digits, colons and spaces allowed. Never printed.
+        val want = certSha256.orNull?.replace(Regex("[:\\s]"), "")?.lowercase()?.takeIf { Regex("[0-9a-f]{64}").matches(it) }
+            ?: error("Give the release key's certificate SHA-256 privately: -PsigningCertSha256=<64 hex digits>")
         check(apk.isFile) { "No such file: $apk" }
         check(unsigned.isFile) { "No such file: $unsigned" }
         check(hasSigningBlock(apk)) { "Not signed with apksigner (no signature of scheme v2 or later)" }
+        val (code, out) = runTool(tool(tools, "apksigner"), "verify", "--print-certs", "--min-sdk-version", "$minSdk", apk.path)
+        // apksigner's own words are not shown: they hold the certificate's digests.
+        check(code == 0) { "apksigner does not accept the signed APK (exit code $code)" }
+        check(signerDigests(out) == setOf(want)) { "The signed APK is not signed with the release key alone (signer certificate SHA-256 differs from -PsigningCertSha256)" }
+        val version = badgingVersion(runTool(tool(tools, "aapt2"), "dump", "badging", apk.path).second)
+        check(version != null && !version.endsWith("-test")) { "Only a production release is signed: this file's version is ${version ?: "unreadable"}" }
         check(!hasSigningBlock(unsigned) && !hasJarSignature(unsigned)) { "The file named as unsigned is signed" }
-        check(sameContents(apk, unsigned)) { "The signed APK is not the unsigned one: their entries differ (names or CRC)" }
+        check(sameContents(apk, unsigned)) { "The signed APK is not the unsigned one: their entries differ (names or contents)" }
         checkApk(apk, notices)
     }
 }
 
-/** Every entry of [a] and [b] by name and CRC, apart from a jar signature's own files (scheme v1). */
+/** Every entry of [a] and [b] by name and the SHA-256 of its bytes, apart from a jar signature's own files (scheme v1). */
 fun sameContents(a: File, b: File): Boolean {
     fun entries(f: File) = ZipFile(f).use { zip ->
         zip.entries().asSequence().filterNot { Regex("""META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))""").matches(it.name) }
-            .map { it.name to it.crc }.toList()
+            .map { e ->
+                val sha = MessageDigest.getInstance("SHA-256")
+                zip.getInputStream(e).use { input -> val buffer = ByteArray(1 shl 16); while (true) { val n = input.read(buffer); if (n < 0) break; sha.update(buffer, 0, n) } }
+                e.name to sha.digest().joinToString("") { "%02x".format(it) }
+            }.toList()
     }
     val one = entries(a)
     return one.map { it.first }.toSet().size == one.size && one.toSet() == entries(b).toSet()
 }
+
+/** The SDK's build-tools folder this build uses. */
+fun buildTools(): File = File(android.sdkDirectory, "build-tools/${android.buildToolsVersion}")
+
+/** A build tool by name (apksigner, aapt2), as the SDK ships it on this computer. */
+fun tool(dir: File, name: String): String =
+    listOf(name, "$name.bat", "$name.exe").map { File(dir, it) }.firstOrNull { it.isFile }?.path ?: error("$name is not in the SDK's build-tools ${dir.name}")
+
+/** Runs a tool and gives its exit code and its output (both streams). */
+fun runTool(vararg command: String): Pair<Int, String> {
+    val process = ProcessBuilder(*command).redirectErrorStream(true).start()
+    val out = process.inputStream.bufferedReader().readText()
+    return process.waitFor() to out
+}
+
+/** Every signer certificate's SHA-256 digest in apksigner's `verify --print-certs` output (any signer line). */
+fun signerDigests(out: String): Set<String> =
+    Regex("""^.*[Ss]igner.* certificate SHA-256 digest: ([0-9a-fA-F]{64})\r?$""", RegexOption.MULTILINE).findAll(out).map { it.groupValues[1].lowercase() }.toSet()
+
+/** The versionName in aapt2's `dump badging` output, or null. */
+fun badgingVersion(out: String): String? = Regex("""^package: .*\bversionName='([^']*)'""", RegexOption.MULTILINE).find(out)?.groupValues?.get(1)

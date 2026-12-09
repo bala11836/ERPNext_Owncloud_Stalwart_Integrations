@@ -918,9 +918,12 @@ Decided by Claude under the project rule "decide tooling yourself" (recorded in 
   `checkReleaseContents` checks that every Java class named inside a native library is still in the release.
 - **Unsigned** (RC1): the release has no signing setting; the output is `app-release-unsigned.apk`. The key holder
   signs it with `apksigner` (v2 and v3); the signed file is checked again with
-  `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path>` (RC13: apksigner's signature present, the same
-  file as the frozen unsigned one apart from the signature, every entry with its name and CRC; no test material, the
-  notices, 16 KB pages). The signing certificate's digest is compared privately with `apksigner verify --print-certs`.
+  `gradle :app:checkSignedApk -PsignedApk=<path> -PunsignedApk=<path> -PsigningCertSha256=<digest>` (RC13): the SDK's
+  `apksigner verify --print-certs` accepts it and its only signer certificate has the release key's SHA-256 (given
+  privately, never in the repository and never printed); its version (read with `aapt2`) has no `-test`; it is the
+  frozen unsigned file apart from the signature (every entry by the SHA-256 of its bytes); no test material, the
+  notices, 16 KB pages. `checkReleaseContents` tries these on every build: a forged copy that keeps an entry's old CRC
+  is caught, apksigner refuses the unsigned file, aapt2 reads its version. The signing certificate's digest is compared privately with `apksigner verify --print-certs`.
 - **Certificate trust** is not changed here: `network_security.xml`'s roots are a separate piece. Checked here (RC6):
   no cleartext, no user-added certificates, no debug overrides.
 
@@ -928,7 +931,8 @@ Decided by Claude under the project rule "decide tooling yourself" (recorded in 
 production values in the private `gradle.properties`, plus `erpTestServer` (the test site's address, private too).
 It refuses to build (RC5) when `erpAppId`, `erpServer`, `erpClientId`, `erpSignInHost`, one of the four alert values
 or `erpTestServer` is empty (or spaces only), when one of `erpServer`, `erpSignInHost` and `erpAppLinkHost` (the
-server's when not set) has no host or has the test site's host (compared in any letter case, a port, a path or a final
+server's when not set) has no host or has a test site's host (`erpTestServer`, and `erpTestSignInHost` when set, both
+private) (compared in any letter case, a port, a path or a final
 dot ignored), or when `erpFaceModels` is set (RC16: the regular app only). `checkProductionGuard` (part of `checkAll`)
 runs the guard over made-up cases. The messages name the setting, never its value. `gradle checkAll` builds the same release without
 the switch, with the building PC's values and a `-test` version.

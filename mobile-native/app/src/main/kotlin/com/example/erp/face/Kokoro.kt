@@ -157,7 +157,7 @@ class Kokoro(private val context: Context) {
         }
         file.delete() // empty or cut off (a power cut): made again (audit T-C5)
         val ids = spoken.mapNotNull { c -> vocab[c] ?: null.also { android.util.Log.w("Kokoro", "sound not in Kokoro's list, left out: $c") } }
-        check(ids.isNotEmpty()) { "no sounds for: $text" }
+        check(ids.isNotEmpty()) { "no sounds for the sentence" }
         val all = style(voice)
         val row = ids.size.coerceAtMost(all.size / 256 - 1)
         val styleRow = all.copyOfRange(row * 256, row * 256 + 256)

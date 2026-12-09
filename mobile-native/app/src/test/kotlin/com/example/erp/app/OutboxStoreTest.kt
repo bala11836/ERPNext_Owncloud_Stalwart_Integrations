@@ -392,6 +392,21 @@ class OutboxStoreTest {
         assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks().act("TT-S", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Start it"))
     }
 
+    /** Re-check of b4cf45cb: an own check-in's selfie stays inside the sealed outbox value, and a full photo store never blocks it. */
+    @Test
+    fun pp6_aCheckInsSelfieStaysAsBeforeAndIsNeverBlockedByTaskPhotos() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n"))
+        assertEquals(ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val selfie = photo(kb = 2, mark = "U2VsZmll")
+        val checkIn = checkIn().copy(args = checkIn().args + ("photo" to selfie))
+        assertTrue("kept although 40 task photos wait", store().keep(checkIn))
+        assertEquals("no file of its own", ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val kept = store().waiting.single { it.id == ID }
+        assertEquals(selfie, kept.args["photo"])
+        assertNull(kept.args[ProofPhotos.FILE])
+    }
+
     @Test
     fun pp5_everyWipeDeletesThePhotoFiles() {
         store().keepClock(0)

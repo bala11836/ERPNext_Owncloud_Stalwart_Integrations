@@ -156,7 +156,8 @@ class OutboxStore private constructor(private val app: Context) {
         if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false
         // OB8: an online item's minutes run from the phone's clocks now (the time since boot, not the wall clock).
         val stamped = if (item.online && item.mark == null) item.copy(mark = phoneClock()) else item
-        val photo = item.args[PHOTO] ?: return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + stamped) }
+        // Only a task step's proof photo goes to its own file; an own check-in's selfie stays in the value as before.
+        val photo = item.args[PHOTO]?.takeIf { item.method == Tasks.ACT } ?: return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + stamped) }
         // PP1: the photo in its own sealed file; here only its name and SHA-256. Under this store's lock, so a run's
         // clean-up never sees the file before its item.
         synchronized(this) {

@@ -1912,7 +1912,7 @@ class MobileNativeTests(unittest.TestCase):
         # outbox's one value; it goes with every wipe of the safe and of the outbox.
         photos = (KOTLIN / 'ProofPhotos.kt').read_text(encoding='utf-8')
         self.assertIn('noBackupFilesDir', photos)
-        self.assertIn('Seal.seal(key, "$DIR/$name"', photos)
+        self.assertIn('Session.withKey { Seal.seal(it, "$DIR/$name"', photos)
         self.assertIn('UUID.randomUUID()', photos)
         self.assertIn('ProofPhotos.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         outbox = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')

@@ -23,6 +23,7 @@ import java.util.UUID
  * | PP3 | the file is missing or damaged                    | nothing sent; told the photo was lost, take a new one |
  * | PP4 | [MAX_PHOTOS] or [MAX_BYTES] wait already          | not kept: said in plain words                         |
  * | PP5 | a wipe (the outbox's, the safe's)                 | every photo file deleted                              |
+ * | PP6 | an own check-in with its selfie                   | as before: inside the outbox value, never refused here|
  */
 object ProofPhotos {
     /** A safety limit for the phone's storage only; the MD's rule keeps everything below it (9 Dec). */
@@ -53,8 +54,8 @@ object ProofPhotos {
     fun put(context: Context, photo: String): String? {
         if (full(context, photo)) return null
         val name = UUID.randomUUID().toString()
-        val key = Session.withKey { it.copyOf() } ?: return null
-        val sealed = try { Seal.seal(key, "$DIR/$name", photo.toByteArray()) } finally { key.fill(0) }
+        // Sealed inside the session's own key use: the key is never copied out.
+        val sealed = Session.withKey { Seal.seal(it, "$DIR/$name", photo.toByteArray()) } ?: return null
         val f = file(context, name)
         val next = File(dir(context).apply { mkdirs() }, "$name.new")
         return try {

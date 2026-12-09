@@ -7,6 +7,7 @@ import com.example.erp.core.ChatThread
 import com.example.erp.core.Message
 import com.example.erp.core.Room
 import com.example.erp.core.RoomKind
+import com.example.erp.core.SendResult
 import com.example.erp.core.Space
 import com.example.erp.core.TaskResult
 import java.io.File
@@ -40,12 +41,16 @@ import org.matrix.rustcomponents.sdk.ClientSessionDelegate
 import org.matrix.rustcomponents.sdk.DateDividerMode
 import org.matrix.rustcomponents.sdk.EmbeddedEventDetails
 import org.matrix.rustcomponents.sdk.EventOrTransactionId
+import org.matrix.rustcomponents.sdk.EventSendState
 import org.matrix.rustcomponents.sdk.EventTimelineItem
 import org.matrix.rustcomponents.sdk.Membership
+import org.matrix.rustcomponents.sdk.MessageType
 import org.matrix.rustcomponents.sdk.MsgLikeKind
 import org.matrix.rustcomponents.sdk.OAuthConfiguration
 import org.matrix.rustcomponents.sdk.ProfileDetails
+import org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
 import org.matrix.rustcomponents.sdk.RoomType
+import org.matrix.rustcomponents.sdk.SendTarget
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SlidingSyncVersion
 import org.matrix.rustcomponents.sdk.SlidingSyncVersionBuilder
@@ -57,6 +62,7 @@ import org.matrix.rustcomponents.sdk.SpaceServiceJoinedSpacesListener
 import org.matrix.rustcomponents.sdk.SqliteStoreBuilder
 import org.matrix.rustcomponents.sdk.SyncService
 import org.matrix.rustcomponents.sdk.TaskHandle
+import org.matrix.rustcomponents.sdk.TextMessageContent
 import org.matrix.rustcomponents.sdk.Timeline
 import org.matrix.rustcomponents.sdk.TimelineConfiguration
 import org.matrix.rustcomponents.sdk.TimelineDiff
@@ -65,6 +71,7 @@ import org.matrix.rustcomponents.sdk.TimelineFocus
 import org.matrix.rustcomponents.sdk.TimelineItem
 import org.matrix.rustcomponents.sdk.TimelineItemContent
 import org.matrix.rustcomponents.sdk.TimelineListener
+import org.matrix.rustcomponents.sdk.messageEventContentNew
 import uniffi.matrix_sdk_common.BackgroundTaskFailureReason
 import uniffi.matrix_sdk_ui.TimelineReadReceiptTracking
 import org.matrix.rustcomponents.sdk.Room as LibraryRoom
@@ -199,7 +206,8 @@ class MatrixSignIn(
  * server. The snapshot is made again when the library says something changed (its spaces, a space's rooms, a
  * timeline), and [changes] tells the screen. Only a read that failed is tried again on a timer, and only while the
  * Chat screen is in front ([front]), after [retryMs] (30 to 60 s, a random spread so phones do not ask together).
- * Phase 1 reads only: no room may be written in (`mayPost` false), no task is made, no pusher is set (phase 4).
+ * Text is sent through the library's send queue where the room lets the person write ([send]); no task is made from a
+ * message yet, no pusher is set (phase 4).
  *
  * Its life (S1): one job makes everything (the client, the sync, the timelines) and, when chat closes, takes it all
  * down again in its own `finally`, so nothing made can outlive [close], however late it was made. A conversation
@@ -212,6 +220,7 @@ class MatrixChat internal constructor(
     private val open: ChatOpen,
     private val make: suspend (ChatOpen, ClientSessionDelegate) -> Client,
     private val retryMs: () -> Long,
+    private val content: (String) -> RoomMessageEventContentWithoutRelation = ::plainText,
 ) : ChatClient {
     constructor(open: ChatOpen) : this(open, { o, d -> build(o.dir, o.passphrase, o.session.homeserver, o.roots, d) }, { RETRY_MS + Random.nextLong(RETRY_MS) })
 
@@ -316,6 +325,9 @@ class MatrixChat internal constructor(
     private val rooms = java.util.concurrent.ConcurrentHashMap<String, Watched>()
     private val threads = java.util.concurrent.ConcurrentHashMap<String, Watched>()
     private val kinds = java.util.concurrent.ConcurrentHashMap<String, RoomKind>()
+
+    /** Per room ID: the person may write in it (the room's power levels, the server's own rule). */
+    private val posts = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
     /** A failed read: only the connection's safety is said (C22); anything else is tried again. */
     private fun failed(e: Exception) {
@@ -442,7 +454,9 @@ class MatrixChat internal constructor(
         try {
             val levels = held(room) { room.getPowerLevels() }
             val values = try {
-                held(levels) { levels.values() }
+                val mine = held(levels) { levels.userPowerLevels() }[current.userId]
+                // ponytail: the room's default level for messages; a level set for text messages alone is not read yet.
+                held(levels) { levels.values() }.also { v -> posts[roomId] = (mine ?: v.usersDefault) >= v.eventsDefault }
             } finally {
                 levels.close()
             }
@@ -490,7 +504,7 @@ class MatrixChat internal constructor(
                 val replies = full?.filter { it.id != root.message.id } ?: listOfNotNull(root.latest)
                 ChatThread(root.message.id, listOf(root.message) + replies)
             }
-            Room(id, name, kinds[id] ?: RoomKind.DEPARTMENT, member = true, mayPost = false, threads = conversations)
+            Room(id, name, kinds[id] ?: RoomKind.DEPARTMENT, member = true, mayPost = posts[id] == true, threads = conversations)
         })
     }
 
@@ -498,11 +512,62 @@ class MatrixChat internal constructor(
 
     override fun actions(sign: (what: String, done: (signed: Boolean, trouble: String?) -> Unit) -> Unit): ChatActions = ChatActions(
         opened = { threadId -> scope.launch { openThread(threadId) } },
-        send = { _, _, _, _ -> com.example.erp.core.SendResult.NotSent(READ_ONLY) },
-        delete = {},
+        send = ::send,
+        delete = ::delete,
         sign = sign,
-        makeTask = { TaskResult.Lost(READ_ONLY) },
+        makeTask = { TaskResult.Lost(TASK_LATER) },
     )
+
+    /**
+     * Phase 2 of the chat plan: text through the library's send queue (kept in the sealed store, sent by itself when
+     * the signal is back). A new conversation is a message on the room's timeline; a reply goes on the conversation's
+     * own timeline, which the library makes a thread reply. The library's transaction ID is the message's `clientId`:
+     * "Try again" on a message it could not send retries that same transaction, never a second message.
+     */
+    private fun send(roomId: String, threadId: String?, text: String, clientId: String): SendResult {
+        if (closed) return SendResult.NotSent(NOT_READY)
+        if (posts[roomId] != true) return SendResult.NotSent(CANNOT_WRITE)
+        val target = (if (threadId == null) rooms[roomId] else threads[threadId]) ?: return SendResult.NotSent(NOT_READY)
+        val again = synchronized(target.items) { target.items.any { it?.message?.let { m -> m.clientId == clientId && m.notSent != null } == true } }
+        scope.launch {
+            guard.withLock {
+                if (down) return@withLock
+                // ponytail: a send the library refuses at once (rare: it only queues) shows nothing; its own error line when one is seen.
+                tried(::failed) {
+                    if (again) {
+                        held(target.timeline) { target.timeline.retrySend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event) }
+                    } else {
+                        val made = content(text)
+                        try {
+                            held(target.timeline, made) { target.timeline.send(made) }.close()
+                        } finally {
+                            made.close()
+                        }
+                    }
+                }
+            }
+            poke()
+        }
+        // ponytail: a new conversation's ID is the library's, known only once its echo arrives; the room's list shows it.
+        return SendResult.Accepted(threadId ?: clientId)
+    }
+
+    /** "Delete" on the person's own message the library could not send: that transaction is taken out of the queue. */
+    private fun delete(clientId: String) {
+        val target = (rooms.values + threads.values).firstOrNull { w -> synchronized(w.items) { w.items.any { it?.message?.clientId == clientId } } } ?: return
+        scope.launch {
+            guard.withLock {
+                if (down) return@withLock
+                tried(::failed) { held(target.timeline) { target.timeline.abortSend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event) } }
+            }
+            poke()
+        }
+    }
+
+    /** For the tests: [message] as if a room's timeline showed it. */
+    internal fun shownForTest(roomId: String, message: Message) {
+        rooms[roomId]?.let { w -> synchronized(w.items) { w.items += Shown(message, null) } }
+    }
 
     /** An opened conversation: its own timeline, kept until chat closes; never made after the take-down (S1). */
     private suspend fun openThread(threadId: String) {
@@ -557,7 +622,16 @@ class MatrixChat internal constructor(
     }
 
     companion object {
-        const val READ_ONLY = "Writing in chat comes with the next version of the app. Use the web for now."
+        const val TASK_LATER = "Making a task from chat comes with a later version of the app. Use the web for now."
+
+        /** A send refused at once: the room's rules do not let the person write in it (chat plan, row 3). */
+        const val CANNOT_WRITE = "you cannot write in this room."
+
+        /** A send before the conversation was opened here, or while chat closes. */
+        const val NOT_READY = "chat is not ready yet. Try again in a moment."
+
+        /** The library gave up on a message (chat plan, row 4); "Try again" sends that same message again. */
+        const val NOT_GONE_THROUGH = "the message did not go through."
 
         /** A failed read is tried again after this, plus up to as much again at random (only while Chat is in front). */
         const val RETRY_MS = 30_000L
@@ -575,11 +649,26 @@ class MatrixChat internal constructor(
             is EventOrTransactionId.TransactionId -> of.transactionId
         }
 
+        /**
+         * The library's word on a message of the person's own still on the phone: waiting (not sent yet, or a failure
+         * the library tries again by itself once the signal is back), or not sent (it gave up: Try again / Delete).
+         */
+        internal fun sendState(state: EventSendState?): Pair<Boolean, String?> = when (state) {
+            is EventSendState.NotSentYet -> true to null
+            is EventSendState.SendingFailed -> if (state.isRecoverable) true to null else false to NOT_GONE_THROUGH
+            is EventSendState.Sent, null -> false to null
+        }
+
+        /** The person's words as they typed them: plain text, nothing read as formatting. */
+        private fun plainText(text: String): RoomMessageEventContentWithoutRelation = messageEventContentNew(MessageType.Text(TextMessageContent(text, null)))
+
         /** A text message as core's [Message]; anything else (a state change, an unreadable event) is null. */
         private fun shown(e: EventTimelineItem, me: String): Shown? {
             val like = (e.content as? TimelineItemContent.MsgLike)?.content ?: return null
             val text = (like.kind as? MsgLikeKind.Message)?.content?.body ?: return null
-            val message = Message(id(e.eventOrTransactionId), name(e.sender, e.senderProfile), e.isOwn, text, at(e.timestamp))
+            val (waiting, notSent) = sendState(e.localSendState)
+            val clientId = (e.eventOrTransactionId as? EventOrTransactionId.TransactionId)?.transactionId
+            val message = Message(id(e.eventOrTransactionId), name(e.sender, e.senderProfile), e.isOwn, text, at(e.timestamp), waiting, notSent, clientId)
             val latest = like.threadSummary?.let { summary -> held(summary) { summary.latestEvent() } }?.let { details ->
                 try {
                     (details as? EmbeddedEventDetails.Ready)?.let { r ->

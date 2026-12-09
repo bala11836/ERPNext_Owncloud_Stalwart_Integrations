@@ -5,6 +5,7 @@ import com.example.erp.core.ChatGate
 import com.example.erp.core.ChatSession
 import com.example.erp.core.CLOCK_WRONG
 import com.example.erp.core.Message
+import com.example.erp.core.SendResult
 import java.io.File
 import java.time.LocalDateTime
 import java.util.concurrent.atomic.AtomicInteger
@@ -22,13 +23,19 @@ import org.matrix.rustcomponents.sdk.Client
 import org.matrix.rustcomponents.sdk.ClientDelegate
 import org.matrix.rustcomponents.sdk.ClientException
 import org.matrix.rustcomponents.sdk.ClientSessionDelegate
+import org.matrix.rustcomponents.sdk.EventOrTransactionId
+import org.matrix.rustcomponents.sdk.EventSendState
 import org.matrix.rustcomponents.sdk.EventTimelineItem
 import org.matrix.rustcomponents.sdk.JoinRule
 import org.matrix.rustcomponents.sdk.Membership
 import org.matrix.rustcomponents.sdk.NoHandle
+import org.matrix.rustcomponents.sdk.QueueWedgeError
 import org.matrix.rustcomponents.sdk.RoomPowerLevels
 import org.matrix.rustcomponents.sdk.RoomPowerLevelsValues
+import org.matrix.rustcomponents.sdk.RoomMessageEventContentWithoutRelation
 import org.matrix.rustcomponents.sdk.RoomType
+import org.matrix.rustcomponents.sdk.SendHandle
+import org.matrix.rustcomponents.sdk.SendTarget
 import org.matrix.rustcomponents.sdk.Session
 import org.matrix.rustcomponents.sdk.SpaceRoom
 import org.matrix.rustcomponents.sdk.SpaceRoomList
@@ -80,6 +87,23 @@ class MatrixChatTest {
     private inner class FakeTimeline(private val failPage: Boolean) : Timeline(NoHandle) {
         val closed = closer("timeline")
         var listener: TimelineListener? = null
+        val sent = java.util.concurrent.CopyOnWriteArrayList<RoomMessageEventContentWithoutRelation>()
+        val retried = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val aborted = java.util.concurrent.CopyOnWriteArrayList<String>()
+
+        override suspend fun send(msg: RoomMessageEventContentWithoutRelation): SendHandle = object : SendHandle(NoHandle) {
+            val closed = closer("send handle")
+
+            override fun close() {
+                closed.incrementAndGet()
+            }
+        }.also { sent += msg }
+
+        override suspend fun retrySend(itemId: EventOrTransactionId, target: SendTarget): Boolean =
+            true.also { retried += (itemId as EventOrTransactionId.TransactionId).transactionId }
+
+        override suspend fun abortSend(itemId: EventOrTransactionId, target: SendTarget): Boolean =
+            true.also { aborted += (itemId as EventOrTransactionId.TransactionId).transactionId }
 
         override suspend fun addListener(listener: TimelineListener): TaskHandle = Handle().also { this.listener = listener }
 
@@ -90,7 +114,7 @@ class MatrixChatTest {
         }
     }
 
-    private inner class FakeRoom(val id: String, private val failPage: Boolean = false) : LibraryRoom(NoHandle) {
+    private inner class FakeRoom(val id: String, private val failPage: Boolean = false, private val posts: Boolean = true) : LibraryRoom(NoHandle) {
         val closed = closer("room $id")
         val timelines = mutableListOf<FakeTimeline>()
 
@@ -98,6 +122,8 @@ class MatrixChatTest {
             val closed = closer("levels $id")
 
             override fun values() = RoomPowerLevelsValues(50, 50, 50, 50, 0, 50, 0, 50, 50, 50, 50, 50, 50)
+
+            override fun userPowerLevels(): Map<String, Long> = if (posts) emptyMap() else mapOf(session.user to -1L)
 
             override fun close() {
                 closed.incrementAndGet()
@@ -195,7 +221,7 @@ class MatrixChatTest {
             }
         }
 
-        override fun getRoom(roomId: String): LibraryRoom = server.rooms.getOrPut(roomId) { FakeRoom(roomId, failPage = roomId.startsWith("bad")) }
+        override fun getRoom(roomId: String): LibraryRoom = server.rooms.getOrPut(roomId) { FakeRoom(roomId, failPage = roomId.startsWith("bad"), posts = !roomId.startsWith("notices")) }
 
         override fun close() {
             closed.incrementAndGet()
@@ -205,8 +231,74 @@ class MatrixChatTest {
     private fun open(after: kotlinx.coroutines.Job? = null) = ChatOpen(File("unused"), "key", session, emptyList(), renewed = { true }, ended = {}, after = after)
 
     /** Chat on the stand-in [server]; [front]: the Chat screen in front, so a failed read is tried again (after 10 ms). */
+    /** The message content the app hands the library, as a stand-in (the real one is made natively); [text] kept to check. */
+    private inner class Content(val text: String) : RoomMessageEventContentWithoutRelation(NoHandle) {
+        val closed = closer("content")
+
+        override fun close() {
+            closed.incrementAndGet()
+        }
+    }
+
     private fun chat(server: Server, after: kotlinx.coroutines.Job? = null, front: Boolean = true) =
-        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, retryMs = { 10 }).also { if (front) it.front(true) }
+        MatrixChat(open(after), { _, _: ClientSessionDelegate -> FakeClient(server) }, retryMs = { 10 }, content = { Content(it) }).also { if (front) it.front(true) }
+
+    private fun actions(chat: MatrixChat) = chat.actions { _, done -> done(true, null) }
+
+    private fun timeline(server: Server, room: String) = server.rooms.getValue(room).timelines.last()
+
+    /** Chat plan phase 2: a new conversation goes into the room's send queue as typed; everything handed over is closed. */
+    @Test
+    fun p3ANewConversationGoesIntoTheSendQueue() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 }
+        assertTrue("the room lets the person write", chat.spaces().flatMap { it.rooms }.first { it.id == "a-eng" }.mayPost)
+        assertEquals(SendResult.Accepted("c1"), actions(chat).send("a-eng", null, "Concrete at 11:00", "c1"))
+        waitFor("queued") { timeline(server, "a-eng").sent.size == 1 }
+        assertEquals("Concrete at 11:00", (timeline(server, "a-eng").sent.single() as Content).text)
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+        assertEquals("the content and the send handle closed too", emptyList<String>(), unclosed())
+    }
+
+    /** Chat plan row 3: a room the person may not write in refuses at once; nothing is queued, the text stays. */
+    @Test
+    fun p3ARoomThePersonMayNotWriteInRefusesAtOnce() {
+        val server = Server()
+        server.children["site-a"] = listOf("notices-a")
+        val chat = chat(server)
+        waitFor("rooms") { rooms(chat)["site-a"] == listOf("notices-a") && server.rooms.containsKey("notices-a") }
+        assertFalse(chat.spaces().flatMap { it.rooms }.first { it.id == "notices-a" }.mayPost)
+        assertEquals(SendResult.NotSent(MatrixChat.CANNOT_WRITE), actions(chat).send("notices-a", null, "Hello", "c1"))
+        Thread.sleep(100)
+        assertTrue(timeline(server, "notices-a").sent.isEmpty())
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** Chat plan row 4: "Try again" on a message the library gave up on retries that transaction; "Delete" takes it out. */
+    @Test
+    fun p3TryAgainRetriesTheSameTransactionAndDeleteTakesItOut() {
+        val server = Server()
+        val chat = chat(server)
+        waitFor("rooms") { rooms(chat).size == 2 && server.rooms.size == 2 }
+        chat.shownForTest("a-eng", Message("txn-1", "Me", true, "Concrete at 11:00", LocalDateTime.of(2026, 12, 9, 9, 0), notSent = MatrixChat.NOT_GONE_THROUGH, clientId = "txn-1"))
+        actions(chat).send("a-eng", null, "Concrete at 11:00", "txn-1")
+        waitFor("retried") { timeline(server, "a-eng").retried == listOf("txn-1") }
+        assertTrue("never a second message", timeline(server, "a-eng").sent.isEmpty())
+        actions(chat).delete("txn-1")
+        waitFor("taken out") { timeline(server, "a-eng").aborted == listOf("txn-1") }
+        runBlocking { withTimeout(5_000) { chat.close().join() } }
+    }
+
+    /** The library's send states in the app's words: waiting (also a failure it retries by itself), or not sent. */
+    @Test
+    fun p3TheLibrarysSendStatesInTheAppsWords() {
+        assertEquals(true to null, MatrixChat.sendState(EventSendState.NotSentYet(null)))
+        assertEquals(true to null, MatrixChat.sendState(EventSendState.SendingFailed(QueueWedgeError.GenericApiError("no signal"), isRecoverable = true)))
+        assertEquals(false to MatrixChat.NOT_GONE_THROUGH, MatrixChat.sendState(EventSendState.SendingFailed(QueueWedgeError.GenericApiError("refused"), isRecoverable = false)))
+        assertEquals(false to null, MatrixChat.sendState(EventSendState.Sent("\$event")))
+        assertEquals(false to null, MatrixChat.sendState(null))
+    }
 
     private fun waitFor(what: String, check: () -> Boolean) {
         val until = System.currentTimeMillis() + 5_000

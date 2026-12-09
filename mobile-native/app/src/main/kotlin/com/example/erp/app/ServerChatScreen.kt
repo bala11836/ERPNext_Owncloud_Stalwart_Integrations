@@ -62,7 +62,7 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
                 link.trouble()?.let { Notice(StatusKind.WARN, it, Modifier.padding(horizontal = Look.Gap, vertical = 8.dp)) }
                 link.actions(sign)?.let { actions ->
                     Box(Modifier.weight(1f)) {
-                        // Phase 1 reads only: nothing is written, so the signal and who may make a task do not count yet.
+                        // ponytail: the library's queue sends when the signal is back, so the screen's own signal line is not used; no task from chat yet.
                         ChatScreen(link.spaces(), LocalDateTime.now(), online = true, manager = false, people = emptyMap(), actions = actions, asked = asked, onOpened = onOpened, settings = settings)
                     }
                 }

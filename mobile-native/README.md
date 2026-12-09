@@ -985,7 +985,8 @@ Decided by Claude under the project rule "decide tooling yourself" (recorded in 
   privately, never in the repository and never printed); its version (read with `aapt2`) has no `-test`; it is the
   frozen unsigned file apart from the signature (every entry by the SHA-256 of its bytes); no test material, the
   notices, 16 KB pages. `checkReleaseContents` tries these on every build: a forged copy that keeps an entry's old CRC
-  is caught, apksigner refuses the unsigned file, aapt2 reads its version. The signing certificate's digest is compared privately with `apksigner verify --print-certs`.
+  is caught, apksigner refuses the unsigned file, aapt2 reads its version. If the release key is ever rotated, give the new key's
+  digest: the check accepts exactly one signer certificate.
 - **Certificate trust** is not changed here: `network_security.xml`'s roots are a separate piece. Checked here (RC6):
   no cleartext, no user-added certificates, no debug overrides.
 

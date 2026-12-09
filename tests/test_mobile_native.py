@@ -1810,6 +1810,103 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(text, r'transport\s*=\s*\{', path.name)
 
 
+    def test_the_release_is_unsigned_shrunk_numbered_and_guarded(self):
+        """Release plan (6 Dec 2026): RC1, RC2, RC4, RC5, RC6, RC8, RC9, RC13 and the version rule of section 1."""
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        release = build.split('        release {\n')[1].split('\n        }\n')[0]
+        # RC1: no signing setting at all; the APK must come out unsigned, and the signed file is checked again (RC13).
+        self.assertIn('signingConfig = null', release)
+        self.assertNotIn('signingConfigs', build)
+        self.assertIn('check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk))', build)
+        self.assertIn('tasks.register("checkSignedApk")', build)
+        self.assertIn('check(hasSigningBlock(apk)) { "Not signed with apksigner', build)
+        self.assertEqual(build.count('checkApk(apk, notices)'), 2, 'the same checks before and after signing')
+        # M1/B1: the signed file is tied to the frozen unsigned one by the SHA-256 of every entry's bytes (a CRC is never
+        # checked on reading, so a changed entry with its old CRC would pass); a forged copy proves it on every build.
+        self.assertIn('Name the frozen unsigned APK it was made from: -PunsignedApk=<path>', build)
+        self.assertIn('check(sameContents(apk, unsigned))', build)
+        same = build.split('fun sameContents(')[1].split('\n}\n')[0]
+        self.assertIn('MessageDigest.getInstance("SHA-256")', same)
+        self.assertNotIn('.crc', same)
+        self.assertIn('check(!sameContents(forged, apk))', build)
+        # S1: apksigner verifies the signed file and its only signer is the release key, given privately; S2: only a
+        # production version is signed. The digest is never in the repository and never printed.
+        self.assertIn('runTool(tool(tools, "apksigner"), "verify", "--print-certs", "--min-sdk-version", "$minSdk", apk.path)', build)
+        self.assertIn('check(signerDigests(out) == setOf(want))', build)
+        self.assertIn('-PsigningCertSha256=<64 hex digits>', build)
+        self.assertIn('check(version != null && !version.endsWith("-test"))', build)
+        signed = build.split('tasks.register("checkSignedApk")')[1].split('\n}\n')[0]
+        self.assertIn('val (code, out) = runTool(', signed)
+        self.assertNotRegex(signed, r'"[^"\n]*\$\{?(out|want|certSha256)')
+        for path in ROOT.rglob('*.properties'):
+            if 'build' not in path.parts and '.gradle' not in path.parts:
+                self.assertNotIn('signingCertSha256', path.read_text(encoding='utf-8', errors='replace'), path)
+        # RC2: R8 shrinks, renames nothing, drops debug logs, and keeps the engines' JNI classes (checked in the APK).
+        self.assertIn('isMinifyEnabled = true', release)
+        self.assertIn('isShrinkResources = true', release)
+        rules = (NATIVE / 'app/proguard-rules.pro').read_text(encoding='utf-8')
+        self.assertIn('-dontobfuscate', rules)
+        self.assertRegex(rules, r'-assumenosideeffects class android\.util\.Log \{\s+public static int v\(\.\.\.\);\s+public static int d\(\.\.\.\);\s+public static int i\(\.\.\.\);\s+\}')
+        self.assertNotRegex(rules, r'-dontshrink|-dontoptimize|-keep class \*\*|-keep class com\.example')
+        self.assertIn('Native libraries name Java classes that R8 left out', build)
+        self.assertIn('-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }', rules)
+        # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
+        code = int(re.search(r'versionCode = (\d+)', build)[1])
+        major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))
+        self.assertEqual(code, major * 10000 + minor * 100 + patch)
+        self.assertIn('if (!production) versionNameSuffix = "-test"', release)
+        self.assertIn('debug { versionNameSuffix = "-test" }', build)
+        # RC5: a production release refuses empty private values, the test site's host and the face models; the
+        # messages name settings, never values, and the switch and the test site's address are never in the repository.
+        guard = build.split('fun productionProblem(')[1].split('\n}\n')[0]
+        for name in ('erpAppId', 'erpServer', 'erpClientId', 'erpSignInHost', 'erpAlertsApp', 'erpAlertsKey', 'erpAlertsProject', 'erpAlertsSender', 'erpTestServer'):
+            self.assertIn(f'"{name}"', guard)
+        # Every host the app talks to or links to against the test site's, read as an address reader does (S1, S2).
+        for name in ('erpServer', 'erpSignInHost', 'erpAppLinkHost'):
+            self.assertIn(f'"{name}" to hostOf(', guard)
+        self.assertIn('val onTest = hosts.filterValues { it in tests.values }.keys', guard)
+        self.assertIn('host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }', build)
+        self.assertIn('if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }', build)
+        self.assertIn(r'Regex("https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?")', build, 'no empty label, no final dot in erpServer')
+        self.assertNotRegex(guard, r'\$\{?value|\$\{?host')
+        # S4: the guard is RUN over made-up cases in checkAll (example.com only).
+        self.assertIn('":app:checkProductionGuard"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
+        cases = build.split('tasks.register("checkProductionGuard")')[1].split('\n}\n')[0]
+        for case in ('nothing set', 'a value of spaces only', 'test site in capitals with port and path', 'test site with a final dot', 'sign-in host on the test site', 'link host on the test site', 'test site without a host', 'sign-in host on the test sign-in host', 'test sign-in host without a host'):
+            self.assertIn(f'Triple("{case}"', cases)
+        # Q1: the test site's sign-in host (private, optional) is one of the test hosts.
+        self.assertIn('mapOf("erpTestSignInHost" to hostOf(value("erpTestSignInHost")))', build)
+        self.assertIn('hosts.filterValues { it in tests.values }', build)
+        hosts = re.findall(r'"([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\.?[:/"]', cases)
+        self.assertIn('TEST.example.com', hosts, 'the scan finds the made-up hosts')
+        for host in hosts:
+            self.assertTrue(host.lower().endswith('.example.com') or host == 'com.example.erp.next', host)
+        for name in ('erpProduction', 'erpTestServer', 'erpTestSignInHost'):
+            self.assertNotIn(name, (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        # RC4 and RC8 on the merged release manifest; RC9 every permission with its reason in the README.
+        self.assertIn('getAttributeNS(android, "debuggable") != "true"', build)
+        self.assertIn('check(exported == allowed)', build)
+        self.assertIn('"com.example.erp.app.MainActivity" to ""', build)
+        readme = (NATIVE / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('### Permissions in the release', readme)
+        self.assertIn('check(asked == reasons)', build)
+        self.assertIn('elements("uses-permission-sdk-23")', build)
+        # RC8: every PendingIntent immutable (the app's and the face part's code).
+        for path in (APP / 'kotlin').rglob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            self.assertNotIn('FLAG_MUTABLE', text, path.name)
+            for call in re.findall(r'PendingIntent\.get\w+\([^\n]*', text):
+                self.assertTrue(call.rstrip(')').endswith('FLAGS'), call)
+        self.assertIn('private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
+        # RC6 (trust anchors are b39's): no cleartext, no user-added certificates; RC7 no backup.
+        security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
+        self.assertNotIn('src="user"', security)
+        self.assertNotIn('cleartextTrafficPermitted="true"', security)
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertIn('android:usesCleartextTraffic="false"', manifest)
+        self.assertIn('android:allowBackup="false"', manifest)
+        self.assertNotIn('android:debuggable', manifest)
+
     def test_automatic_recovery_reads_and_asks_only(self):
         # b42: one watcher (the platform's callback, validated networks), passes only while the app is unlocked, and a
         # pass never sends a write, a decision or a signature: it reads, asks `request_status` and looks for the place.

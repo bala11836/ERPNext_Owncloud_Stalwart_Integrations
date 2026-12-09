@@ -204,7 +204,7 @@ private sealed interface FilesPage {
 }
 
 /** A file being shown inside the app (DF9); its folder goes when it closes. */
-private class Opened(val file: File, val view: DriveView)
+private class OpenedFile(val file: File, val view: DriveView)
 
 /** Whether the phone is on mobile data now; unknown counts as mobile data, so a big file is asked about (DF19). */
 @Composable
@@ -347,7 +347,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
     var refetch by remember(page) { mutableStateOf(false) }
     var said by remember { mutableStateOf<DriveGot.No?>(null) }
     var asking by remember { mutableStateOf<DriveDetails?>(null) }
-    var opened by remember { mutableStateOf<Opened?>(null) }
+    var opened by remember { mutableStateOf<OpenedFile?>(null) }
     // DF14: the file shown goes when this page goes (Back, the frame at lock or sign-out).
     DisposableEffect(Unit) { onDispose { opened?.file?.parentFile?.deleteRecursively() } }
     // DF10: the file handed to another app, revoked and deleted when the person comes back from it.
@@ -395,7 +395,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
                 when (result) {
                     is DriveGot.No -> said = result
                     is DriveGot.Yes -> when (val view = DriveFiles.view(details)) {
-                        DriveView.PICTURE, DriveView.PDF -> opened = Opened(result.value, view)
+                        DriveView.PICTURE, DriveView.PDF -> opened = OpenedFile(result.value, view)
                         DriveView.OTHER_APP -> handOver(result.value, details)
                         // Never fetched (no Open button); deleted all the same.
                         DriveView.COMPUTER_ONLY -> result.value.parentFile?.deleteRecursively()

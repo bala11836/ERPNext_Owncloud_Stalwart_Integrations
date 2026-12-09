@@ -478,7 +478,7 @@ fun FacesScreen(server: ServerAttendance?, everywhere: Boolean, onLeave: () -> U
         registrar == null -> AttendancePage {
             TopBar(onBack = onLeave)
             Text("Faces of the team", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
-            Notice(StatusKind.INFO, "Not available yet. The worker list comes from the server, and it is not on this phone yet.")
+            Notice(StatusKind.INFO, "Not available yet. The worker list comes from the company system, and it is not on this phone yet.")
         }
         !loaded -> Reading("the workers")
         // The workers come from `face_people` (R5); nobody removes a face (P159).

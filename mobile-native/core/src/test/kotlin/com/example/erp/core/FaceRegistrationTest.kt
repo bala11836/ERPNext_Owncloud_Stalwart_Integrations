@@ -53,8 +53,8 @@ class FaceRegistrationTest {
             FaceRegistration.answered(Reply.Answer(403, "x", mapOf("code" to "hr_identity_check_needed"))))
         assertEquals(Enrolled.Refused("not_live", "Not live."), FaceRegistration.answered(Reply.Answer(417, "Not live.", mapOf("code" to "not_live"))))
         // An unreadable server text is never shown.
-        assertEquals("The server did not accept this.", (FaceRegistration.answered(Reply.Answer(417, "<html>Traceback (most recent call last)</html>")) as Enrolled.Refused).sentence)
-        assertEquals("The server asks for more photos than this phone takes. Ask your admin.", FaceRegistration.refusal("angles_missing", "x"))
+        assertEquals("The company system did not accept this.", (FaceRegistration.answered(Reply.Answer(417, "<html>Traceback (most recent call last)</html>")) as Enrolled.Refused).sentence)
+        assertEquals("The company system asks for more photos than this phone takes. Ask your admin.", FaceRegistration.refusal("angles_missing", "x"))
     }
 
     @Test
@@ -62,7 +62,7 @@ class FaceRegistrationTest {
         for (reply in listOf(Reply.NoConnection("x"), Reply.Answer(409, "x", mapOf("code" to "in_progress")), Reply.Answer(500), Reply.Answer(503), Reply.Answer(401), Reply.Answer(302), Reply.Answer(200)))
             assertTrue("$reply", FaceRegistration.answered(reply) is Enrolled.TryAgain)
         assertEquals(Enrolled.TryAgain(FaceRegistration.NEEDS_SERVER), FaceRegistration.answered(Reply.NoConnection("x")))
-        assertTrue((FaceRegistration.answered(Reply.Answer(500)) as Enrolled.TryAgain).sentence.startsWith("The server has a problem right now."))
+        assertTrue((FaceRegistration.answered(Reply.Answer(500)) as Enrolled.TryAgain).sentence.startsWith("The company system has a problem right now."))
     }
 
     @Test

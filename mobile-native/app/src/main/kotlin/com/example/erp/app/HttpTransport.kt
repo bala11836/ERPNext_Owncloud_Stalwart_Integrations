@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import com.example.erp.core.CallLimits
 import com.example.erp.core.FaceAddon
 import com.example.erp.core.FilePiece
 import com.example.erp.core.Page
@@ -11,6 +12,11 @@ import java.io.InputStream
 import java.net.CookieManager
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -25,7 +31,9 @@ import org.json.JSONObject
  *   the tracking number, so the header and the argument never differ (API.md "Every write, once", P157);
  * - the app's version travels with every call (`X-App-Version`, P158): from here only, the app's own API client, never
  *   from a web page the app shows (the app shows none: sign-in and web pages open in the phone's browser);
- * - the sign-in token, when there is one, goes only into the Authorization header, never into an address.
+ * - the sign-in token, when there is one, goes only into the Authorization header, never into an address;
+ * - every call but a face file has a total time limit (core [CallLimits]), name lookup and request body included: past
+ *   it the connection is ended and the call answers as "no answer", nothing more of it leaves the phone.
  * It must be called off the main thread.
  */
 open class HttpTransport(
@@ -33,6 +41,8 @@ open class HttpTransport(
     private val appVersion: String = BuildConfig.VERSION_NAME,
     /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
     signIn: String = "",
+    /** The total time limit of a call (core [CallLimits]); a test sets a short one. */
+    private val limit: (method: String, save: Boolean) -> Long? = CallLimits::totalMs,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -83,6 +93,10 @@ open class HttpTransport(
         } catch (e: IllegalArgumentException) {
             return null
         }
+        return bounded(limit("", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json) }
+    }
+
+    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?): Page? {
         try {
             connection.requestMethod = if (json == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
@@ -98,15 +112,25 @@ open class HttpTransport(
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(bytes.size)
+                connection.connect()
+                gate.pass(body = true)
                 connection.outputStream.use { it.write(bytes) }
+            } else {
+                connection.connect()
+                gate.pass(body = false)
             }
             val status = connection.responseCode
+            // Past the limit nothing of a late answer is kept in the session.
+            gate.pass(body = false)
             jar.put(uri, connection.headerFields)
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
-            val body = try {
+            // Nested too deep (b64, L3: JsonDepth) is unreadable as a page is, never a crash of the app.
+            val body = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try {
                 settingsMap(JSONObject(text))
             } catch (e: org.json.JSONException) {
                 null // a page, not an answer of the flow API: the rules read it as such
+            } catch (e: StackOverflowError) {
+                null // nested deeper than JsonDepth sees (single quotes, comments): unreadable, never a crash
             }
             return Page(status, connection.getHeaderField("Location"), body)
         } catch (e: IOException) {
@@ -154,6 +178,13 @@ open class HttpTransport(
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
+        // Past the limit: "no answer"; [sent] when the body had begun to go out, since all of it may have arrived.
+        return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate ->
+            sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, ::took)
+        }
+    }
+
+    private fun sendOn(connection: HttpURLConnection, gate: Gate, method: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, took: () -> Long): Reply {
         // Set once the whole request has gone out: an answer lost after that may mean it was done (review, 1 Dec).
         var sent = false
         try {
@@ -175,8 +206,14 @@ open class HttpTransport(
                 connection.doOutput = true
                 // Streamed with its length, so the body really leaves while it is written, not at the answer.
                 connection.setFixedLengthStreamingMode(bytes.size)
+                // Name lookup, connection and handshake first: past the limit there, nothing of the request has gone out.
+                connection.connect()
+                gate.pass(body = true)
                 connection.outputStream.use { it.write(bytes) }
                 sent = true
+            } else {
+                connection.connect()
+                gate.pass(body = false)
             }
             val status = connection.responseCode
             // The face download's pages carry many workers' face numbers (up to 200 a page, P135): a larger cap.
@@ -206,9 +243,10 @@ open class HttpTransport(
      * One face file (P135, `face_addon_file`) streamed into [part], continuing it where it stopped (HTTP Range,
      * `core` FaceAddon A10 to A16). [size] is the manifest's: nothing beyond it is ever written. The same rules as every
      * call: the one server, encrypted, no redirect, the token in the header only. [progress] gets the part file's
-     * length as it grows. The caller checks the whole file's SHA-256 before anything uses it.
+     * length as it grows. The caller checks the whole file's SHA-256 before anything uses it. [seen] gets a file
+     * answer's `X-File-SHA256` and `Content-Length` (-1: none) before its bytes (Drive's `fetch`, core DriveFiles DF6).
      */
-    open fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}): Fetched {
+    open fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: File, size: Long, trackingId: String, progress: (Long) -> Unit = {}, seen: ((String?, Long) -> Unit)? = null): Fetched {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val from = part.length()
@@ -248,6 +286,7 @@ open class HttpTransport(
                     return Fetched.Damaged
                 }
             }
+            seen?.invoke(connection.getHeaderField("X-File-SHA256"), connection.contentLengthLong)
             java.io.FileOutputStream(part, start > 0).use { out ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(FILE_CHUNK)
@@ -332,7 +371,69 @@ open class HttpTransport(
         }
     }
 
+    /**
+     * What the caller and the call's own thread agree on when the limit passes: once [close]d, [pass] stops the call
+     * before anything more of it leaves the phone (a name lookup that answers late sends nothing).
+     */
+    private class Gate {
+        private var closed = false
+        private var began = false
+
+        /** Before the request (or, with [body], its body) goes out; throws once the limit has passed. */
+        @Synchronized
+        fun pass(body: Boolean) {
+            if (closed) throw IOException(PAST_LIMIT)
+            if (body) began = true
+        }
+
+        /** The limit passed: whether a body had begun to go out (all of it may have arrived). */
+        @Synchronized
+        fun close(): Boolean {
+            closed = true
+            return began
+        }
+    }
+
+    /**
+     * [work] within [ms] in all ([CallLimits]), on a thread of its own, so even a name lookup that hangs (which ending
+     * the connection cannot stop) never holds the caller. Past it the connection is ended and [late] answers. Null [ms]:
+     * no total limit, on the caller's thread. Certificates and redirects are [work]'s, unchanged.
+     */
+    private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, work: (Gate) -> T): T {
+        val gate = Gate()
+        if (ms == null) return work(gate)
+        val task = FutureTask { work(gate) }
+        CALLS.execute(task)
+        return try {
+            task.get(ms, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            late(gate.close())
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            late(gate.close())
+        } catch (e: ExecutionException) {
+            // [work] answers every network fault itself; only an Error (out of memory) comes here.
+            throw e.cause ?: e
+        } finally {
+            if (!task.isDone) {
+                // Ends a connection, a handshake, a body write or a read that is on its way; its late answer is dropped.
+                // On a thread of its own: some platforms' disconnect waits for the read it ends to let go of the stream
+                // (a server trickling bytes held the caller for minutes in the tests), and the caller never waits.
+                task.cancel(true)
+                CALLS.execute { connection.disconnect() }
+            }
+        }
+    }
+
     private companion object {
+        const val PAST_LIMIT = "past the call's time limit"
+
+        /**
+         * The calls' own threads. ponytail: no cap of its own (the screens and the outbox start each call); a shared cap
+         * of about 4 in flight is the report's P1 pooled transport.
+         */
+        val CALLS = Executors.newCachedThreadPool { Thread(it, "erp-call").apply { isDaemon = true } }
+
         const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"
         const val ERROR_CODE = "X-Error-Code"
 
@@ -368,7 +469,7 @@ open class HttpTransport(
         }
 
         fun answer(status: Int, text: String, tookMs: Long, wrapped: Boolean): Reply {
-            val json = runCatching { JSONObject(text) }.getOrNull()
+            val json = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else runCatching { JSONObject(text) }.getOrNull() // b64, L3
             if (json == null) {
                 // The server's functions always answer in JSON. A "success" that is a page came from something in
                 // between (a sign-in page, a hotspot's page), so the function was not reached: never "saved".

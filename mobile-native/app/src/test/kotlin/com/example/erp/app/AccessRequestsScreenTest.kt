@@ -307,7 +307,7 @@ class AccessRequestsScreenTest {
         val one = sent.single()
         assertEquals(SignupChecks.APPROVE, one.method)
         assertEquals(mapOf("name" to "PSR-A", "version" to "v1", "request_id" to one.id), one.args)
-        assertEquals("Approve ERP Mobile for Worker A on the phone they asked from.", signed.single())
+        assertEquals("Approve ${com.example.erp.core.AppName.shown(BuildConfig.APP_NAME)} for Worker A on the phone they asked from.", signed.single())
         compose.waitUntil(WAIT_MS) { pendingReads.get() > reads }
     }
 

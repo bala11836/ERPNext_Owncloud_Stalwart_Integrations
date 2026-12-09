@@ -1,0 +1,54 @@
+# Headscale 0.29 configuration template (P29). Rendered by integrations/headscale/render.py from the
+# deployment profile. No secret is in this file: the sign-in client secret is read from a file.
+server_url: __SERVER_URL__            # the address the apps and nodes use, for example https://headscale-test.example.com
+listen_addr: 0.0.0.0:8080             # inside the container; the host side is bound by compose.yml
+metrics_listen_addr: 127.0.0.1:9090   # inside the container only
+grpc_listen_addr: 127.0.0.1:50443
+grpc_allow_insecure: false
+
+noise:
+  private_key_path: /var/lib/headscale/noise_private.key
+
+prefixes:
+  # A range apart from the existing company tailnet (which uses 100.64 to 100.121), so nodes of the two never clash.
+  v4: 100.100.0.0/16
+  v6: fd7a:115c:a1e0:ab12::/64
+  allocation: sequential
+
+derp:
+  server:
+    enabled: false                    # the trial uses the public relay list; an own relay is a later decision
+  urls:
+    - https://controlplane.tailscale.com/derpmap/default
+  auto_update_enabled: true
+  update_frequency: 24h
+
+disable_check_updates: true
+node:
+  ephemeral:
+    inactivity_timeout: 30m   # a removed phone's node is deleted after this idle time
+
+database:
+  type: sqlite
+  sqlite:
+    path: /var/lib/headscale/db.sqlite
+    write_ahead_log: true
+
+dns:
+  magic_dns: false                    # no names pushed to nodes in the trial
+  base_domain: __BASE_DOMAIN__        # must differ from server_url's host, for example nodes.example.net
+  override_local_dns: false
+  nameservers:
+    global: []
+
+unix_socket: /var/run/headscale/headscale.sock
+unix_socket_permission: "0770"
+
+policy:
+  mode: file
+  path: /etc/headscale/policy.hujson
+
+# Sign-in through authentik (the single sign-on service). integrations/headscale/render.py replaces the next line
+# with the oidc block from the profile (issuer, client id, allowed groups; client_secret_path is a root-only file in the data
+# volume, /var/lib/headscale/oidc-client-secret), or with a note that sign-in is off.
+# __OIDC_BLOCK__

@@ -132,7 +132,7 @@ private fun sampleSpaces(now: LocalDateTime): List<Space> {
                             from("e1a", "Design engineer", "Revised drawings for block B are on Drive.", 240),
                             from("e1b", "Project manager", "Thanks, I will check them today.", 200),
                             // The person's own message that the server did not take, to show "Try again" and "Delete".
-                            Message("c-sample", "You", mine = true, text = "Can we meet at 15:00?", at = now.minusMinutes(190), notSent = "the chat server did not take it.", clientId = "c-sample"),
+                            Message("c-sample", "You", mine = true, text = "Can we meet at 15:00?", at = now.minusMinutes(190), notSent = "the chat did not take it.", clientId = "c-sample"),
                         ),
                     ),
                 ),

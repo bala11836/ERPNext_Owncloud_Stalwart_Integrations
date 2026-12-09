@@ -519,6 +519,8 @@ class Account(
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
+        // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
+        MailLink.wipe(app)
         // Only the account's switch-off ends face work on this phone (P135, DA-1). Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
@@ -644,6 +646,7 @@ class Account(
                 }
                 KeptCopies.wipe(app)
                 forgetServerFiles(app) // DF14
+                MailLink.wipe(app) // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
@@ -944,6 +947,8 @@ class Account(
      * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too);
  * 12. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
  *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
+ * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
+ *     `Safe.wipe` through `lock.forget`; b61, `MailLink`).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */

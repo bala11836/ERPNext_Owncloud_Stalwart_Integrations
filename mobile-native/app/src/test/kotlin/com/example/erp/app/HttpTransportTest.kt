@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import com.example.erp.core.MailReply
 import com.example.erp.core.Outcome
 import com.example.erp.core.Point
 import com.example.erp.core.Reply
@@ -589,6 +590,63 @@ class HttpTransportTest {
                 part.delete()
             }
         }
+    }
+
+    /** b61: a mail request goes only to the mail host, with the mail pair in its header and JMAP's explicit nulls. */
+    @Test
+    fun aMailRequestGoesToTheMailHostOnly() {
+        Pretend(200, """{"methodResponses": [], "sessionState": "s1"}""").use { server ->
+            val reply = HttpTransport(server.base).mail(server.base + "/jmap/", mapOf("using" to listOf("a"), "ids" to null), "mail-access")
+            assertEquals(MailReply.Answer(200, mapOf("methodResponses" to emptyList<Any>(), "sessionState" to "s1")), reply)
+            val sent = server.request
+            assertTrue(sent, sent.startsWith("POST /jmap/ HTTP/1.1"))
+            assertTrue(sent, sent.contains("Authorization: Bearer mail-access"))
+            assertFalse("no app headers to the mail host", sent.contains("X-App-Version") || sent.contains("X-Request-ID"))
+            assertTrue(sent, sent.endsWith("""{"using":["a"],"ids":null}"""))
+        }
+        Pretend(200, "<html>hotspot</html>").use { server ->
+            assertEquals(MailReply.Answer(200, null), HttpTransport(server.base).mail(server.base + "/.well-known/jmap", null, "t"))
+            assertTrue(server.request.startsWith("GET /.well-known/jmap HTTP/1.1"))
+        }
+        Pretend(200, "{}").use { server ->
+            val other = address("http", "localhost:1/jmap")
+            assertEquals(MailReply.NoConnection, HttpTransport(server.base).mail(other, null, "t"))
+            assertEquals(MailReply.NoConnection, HttpTransport(server.base).mail(server.base.replace("//", "//x@") + "/jmap", null, "t"))
+        }
+    }
+
+    /** b61 review (J28): an answer past the mail limit is TooBig ("open it on the web"), never half read. */
+    @Test
+    fun aMailAnswerPastTheLimitIsTooBig() {
+        Pretend(200, "{\"v\": \"" + "x".repeat(2 * 1_048_576) /* the mail limit */ + "\"}").use { server ->
+            assertEquals(MailReply.TooBig, HttpTransport(server.base).mail(server.base + "/jmap/", null, "t"))
+        }
+    }
+
+    /** b61: a mail read is bounded in time, whatever the other end does. */
+    @Test
+    fun aMailReadThatDoesNotEndInTimeIsLate() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { socket ->
+            val silent = thread { runCatching { socket.accept().use { Thread.sleep(5_000) } } }
+            val base = URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString()
+            val started = System.nanoTime()
+            assertEquals(MailReply.Late, HttpTransport(base, limit = short(300)).mail("$base/jmap", null, "t"))
+            assertTrue((System.nanoTime() - started) / 1_000_000 < 4_000)
+            silent.interrupt()
+        }
+    }
+
+    /** b61: the mail sign-in's forms go to the sign-in service only, read as plain fields. */
+    @Test
+    fun aMailSignInFormGoesToTheSignInService() {
+        Pretend(200, """{"access_token": "a", "token_type": "Bearer", "expires_in": 300}""").use { sso ->
+            val reply = HttpTransport(address("https", "mail.example.com"), signIn = sso.base).signInForm("/application/o/token/", "grant_type=refresh_token&refresh_token=r")
+            assertEquals("a", (reply as Reply.Answer).fields["access_token"])
+            assertTrue(sso.request, sso.request.startsWith("POST /application/o/token/ HTTP/1.1"))
+            assertTrue(sso.request.endsWith("grant_type=refresh_token&refresh_token=r"))
+            assertFalse(sso.request.contains("Authorization"))
+        }
+        assertTrue(HttpTransport(address("https", "mail.example.com")).signInForm("/application/o/token/", "x") is Reply.NoConnection)
     }
 
     /**

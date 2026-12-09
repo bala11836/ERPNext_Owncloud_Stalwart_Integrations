@@ -1522,6 +1522,62 @@ class AccountTest {
         }
     }
 
+    /** b61: mail kept on the phone (its own sealed file); the paths below must each empty it. */
+    private fun mailKept() = assertTrue(app.getSharedPreferences(Safe.MAIL, Context.MODE_PRIVATE).edit().putString(MailLink.TOKENS, "sealed").commit())
+    private fun mailGone() = assertEquals("mail is emptied", nothing, plain(Safe.MAIL))
+
+    @Test
+    fun mailGoesAtSignOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        mailKept()
+        account.signOut()()
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheErpSignInEnds() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        mailKept()
+        server.valid.clear()
+        server.renewStatus = 400
+        assertEquals(Outcome.NOT_SIGNED_IN, Saver(Tracer(), account.transport).save(callId, "Check-in", ping, emptyMap()).outcome)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheAccountIsSwitchedOff() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        mailKept()
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheAccountMayNotUseTheApp() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        mailKept()
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheKeyIsErasedAfterMisses() = Pretend().use { server ->
+        signedInAndOpen(server)
+        mailKept()
+        val lock = PhoneLock(app)
+        var erased = false
+        repeat(20) { if (!erased) erased = lock.countMiss() }
+        assertTrue(erased)
+        mailGone()
+    }
+
     /** DA-1 (sir's PR #286): a 401 with `account_disabled`: no renewal; copies, grants, faces and unsent work go. */
     @Test
     fun da1_anAccountSwitchedOffTakesEverythingAndAsksNoRenewal() = Pretend().use { server ->

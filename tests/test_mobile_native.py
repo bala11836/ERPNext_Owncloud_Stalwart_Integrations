@@ -835,6 +835,21 @@ class MobileNativeTests(unittest.TestCase):
             text = (KOTLIN / name).read_text(encoding='utf-8')
             self.assertNotRegex(text, r'(body|subject|to|draft|asked|file) by rememberSaveable', name)
 
+    def test_mail_reads_only_and_always_names_what_it_asks_for(self):
+        jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
+        # Phase 1 (b61) reads only: no call that changes or sends a mail, never HTML parts or every body value.
+        for word in ('/set"', 'EmailSubmission', 'fetchHTMLBodyValues', 'fetchAllBodyValues', '"htmlBody"'):
+            self.assertNotIn(word, jmap)
+        # Every get names its properties (the default set is heavy and holds the bodies).
+        gets = re.split(r'"(?:Email|Mailbox)/get",', jmap)[1:]
+        self.assertGreaterEqual(len(gets), 6)
+        for call in gets:
+            self.assertIn('"properties" to', call.split('"o",')[0].split('"f")')[0][:400])
+        self.assertIn('"calculateTotal" to false', jmap)
+        # Only these methods are ever named (b61 review): anything else written as "Type/method" fails here.
+        named = set(re.findall(r'"([A-Z][A-Za-z]*/[a-z][A-Za-z]*)"', jmap))
+        self.assertEqual(named, {'Mailbox/get', 'Email/query', 'Email/get', 'Email/changes'})
+
     def test_today_shows_counts_only_and_its_stand_in_asks_no_server(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Today.kt').read_text(encoding='utf-8')
         # What Today knows holds no amount and no other person's name: counts, states and times only.
@@ -1303,11 +1318,14 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        # Three verified App Links: the sign-in's return, the chat sign-in's return (sir, C2) and the sign-up's
-        # invitation (P82, L9).
-        self.assertEqual(manifest.count('android:autoVerify='), 3)
+        # Four verified App Links: the sign-in's return, the chat sign-in's return (sir, C2), the mail sign-in's return
+        # (b61) and the sign-up's invitation (P82, L9).
+        self.assertEqual(manifest.count('android:autoVerify='), 4)
+        mail = manifest.split('<intent-filter android:autoVerify="true">')[3].split('</intent-filter>')[0]
+        self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', mail), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${mailLinkPath}')])
+        self.assertIn('MailLink.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
-        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https'])
+        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):
@@ -1385,7 +1403,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('task.get(ms, TimeUnit.MILLISECONDS)', net)
         self.assertIn('Reply.NoConnection(PAST_LIMIT, took(), sent = began)', net)
         # Nothing more of a call leaves the phone once its limit passed: the body only after the gate.
-        self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 2)
+        self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 3)
+        # b61: mail and the mail sign-in's forms have the same total limit and gate (L5, L4/L1).
+        self.assertIn('method == MAIL -> MAIL_MS', limits)
+        self.assertIn('bounded(limit(CallLimits.MAIL, false), connection, { MailReply.Late })', net)
+        self.assertIn('connection.connect()\n            gate.pass(body = true)\n            connection.outputStream.use', net)
+        self.assertNotIn('WATCH', net)
         # The renewal's network call holds no lock; a waiting call waits for it only its own time.
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         self.assertNotIn('Tokens? = synchronized(renewing) {', account)

@@ -3,6 +3,7 @@ package com.example.erp.app
 import com.example.erp.core.CallLimits
 import com.example.erp.core.FaceAddon
 import com.example.erp.core.FilePiece
+import com.example.erp.core.MailReply
 import com.example.erp.core.Page
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
@@ -377,6 +378,118 @@ open class HttpTransport(
         }
     }
 
+    /**
+     * Mail (b61, core `Jmap`): one JMAP request ([json] posted, or a GET without it) to an address on this transport's
+     * own host only (the mail host, from the private build settings), with the mail sign-in's [bearer] in the header
+     * only. The same rules as every call: encrypted, the same trust roots, no redirect; no app headers go to the mail
+     * host. The whole call has its total limit ([CallLimits.MAIL]); past it the answer is [MailReply.Late].
+     */
+    open fun mail(address: String, json: Map<String, Any?>?, bearer: String): MailReply {
+        val uri = try {
+            URI(address)
+        } catch (e: java.net.URISyntaxException) {
+            return MailReply.NoConnection
+        }
+        if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return MailReply.NoConnection
+        val connection = try {
+            uri.toURL().openConnection() as HttpURLConnection
+        } catch (e: IOException) {
+            return MailReply.NoConnection
+        }
+        return bounded(limit(CallLimits.MAIL, false), connection, { MailReply.Late }) { gate -> mailOn(connection, gate, json, bearer) }
+    }
+
+    private fun mailOn(connection: HttpURLConnection, gate: Gate, json: Map<String, Any?>?, bearer: String): MailReply {
+        try {
+            connection.requestMethod = if (json == null) "GET" else "POST"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_MS
+            connection.readTimeout = READ_MS
+            connection.useCaches = false
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer $bearer")
+            if (json != null) {
+                val bytes = jsonOf(json).toString().toByteArray()
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.doOutput = true
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.connect()
+                gate.pass(body = true)
+                connection.outputStream.use { it.write(bytes) }
+            } else {
+                connection.connect()
+                gate.pass(body = false)
+            }
+            val status = connection.responseCode
+            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, MAIL_BYTES + 1) }.orEmpty()
+            if (text.toByteArray().size > MAIL_BYTES) return MailReply.TooBig // J28: a sentence, never half an answer
+            val body = try {
+                settingsMap(JSONObject(text))
+            } catch (e: org.json.JSONException) {
+                null // a page from something in between, never an answer
+            }
+            return MailReply.Answer(status, body)
+        } catch (e: IOException) {
+            if (unsafe(e)) return MailReply.Unsafe(clockWrong(e))
+            return MailReply.NoConnection
+        } catch (e: RuntimeException) {
+            if (unsafe(e)) return MailReply.Unsafe(clockWrong(e))
+            return MailReply.NoConnection
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * The mail sign-in's own calls (core `MailSignIn`: the code for a pair, a renewal, a revoke): a form posted to [path]
+     * at the sign-in service only, answered as plain JSON fields. Null [signInRoot]: no answer. Its total limit is the
+     * app's own sign-in's: the token path as the token endpoint (L4), a revoke as a read (L1).
+     */
+    open fun signInForm(path: String, fields: String): Reply {
+        val at = signInRoot ?: return Reply.NoConnection("no sign-in address is set in this build")
+        require(Regex("(/[A-Za-z0-9._-]+)+/?").matches(path)) { "not a sign-in path" }
+        val started = System.nanoTime()
+        fun took() = (System.nanoTime() - started) / 1_000_000
+        val connection = try {
+            at.resolve(path).toURL().openConnection() as HttpURLConnection
+        } catch (e: IOException) {
+            return Reply.NoConnection(e.javaClass.simpleName, took())
+        }
+        val ms = limit(if (path == com.example.erp.core.MailSignIn.TOKEN) com.example.erp.core.SignIn.TOKEN else "", false)
+        return bounded(ms, connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate -> formOn(connection, gate, fields, ::took) }
+    }
+
+    private fun formOn(connection: HttpURLConnection, gate: Gate, fields: String, took: () -> Long): Reply {
+        var sent = false
+        try {
+            connection.requestMethod = "POST"
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_MS
+            connection.readTimeout = READ_MS
+            connection.useCaches = false
+            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+            val bytes = fields.toByteArray()
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(bytes.size)
+            connection.connect()
+            gate.pass(body = true)
+            connection.outputStream.use { it.write(bytes) }
+            sent = true
+            val status = connection.responseCode
+            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
+            return answer(status, text, took(), wrapped = false)
+        } catch (e: IOException) {
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
+            return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
+        } catch (e: RuntimeException) {
+            if (unsafe(e)) return Reply.Unsafe(e.javaClass.simpleName, took(), clock = clockWrong(e))
+            return Reply.NoConnection(e.javaClass.simpleName, took(), sent = sent)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private companion object {
         const val PAST_LIMIT = "past the call's time limit"
 
@@ -397,6 +510,10 @@ open class HttpTransport(
         const val CONNECT_MS = 10_000
         const val READ_MS = 30_000
         const val MAX_BYTES = 1_048_576
+
+        /** A mail answer: a mail's text with "Show all" (core `Jmap.ALL_BYTES`) and its JSON around it. */
+        const val MAIL_BYTES = 2 * 1_048_576
+
         /** ponytail: 200 workers of 10 templates is about 7 MB sealed; raise it if the server's pages grow. */
         const val FACE_PAGE_BYTES = 32 * 1_048_576
         const val FILE_CHUNK = 1 shl 16
@@ -475,6 +592,14 @@ private fun plain(value: Any?): Any? = when (value) {
     null, JSONObject.NULL -> null
     is JSONArray -> (0 until value.length()).map { plain(value.opt(it)) }
     is JSONObject -> settingsMap(value)
+    else -> value
+}
+
+/** Plain values as JSON for a request: a null stays an explicit null (JMAP's `ids: null` means "all"). */
+internal fun jsonOf(value: Any?): Any = when (value) {
+    null -> JSONObject.NULL
+    is Map<*, *> -> JSONObject().apply { for ((k, v) in value) put(k as String, jsonOf(v)) }
+    is List<*> -> JSONArray().apply { value.forEach { put(jsonOf(it)) } }
     else -> value
 }
 

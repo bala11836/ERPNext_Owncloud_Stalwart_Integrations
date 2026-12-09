@@ -1785,6 +1785,20 @@ class MobileNativeTests(unittest.TestCase):
             if ' ' in text:
                 self.assertNotIn('server', text.lower(), text)
 
+    def test_a_tasks_proof_photo_stays_on_the_phone_sealed_and_never_in_the_clear(self):
+        # 2.63a: the proof camera is a secure screen, takes the photo in memory only (never a file or the gallery), and
+        # the photo never goes into state that is saved beside the app; it is kept only by the sealed outbox.
+        camera = (KOTLIN / 'ProofCamera.kt').read_text(encoding='utf-8')
+        self.assertIn('securePolicy = SecureFlagPolicy.SecureOn', camera)
+        self.assertIn('OnImageCapturedCallback', camera)
+        self.assertNotRegex(camera, r'OutputFileOptions|MediaStore|File\(|SharedPreferences')
+        screen = (KOTLIN / 'TasksScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('var photo by remember(task.name, action)', screen)
+        self.assertNotRegex(screen, r'photo by rememberSaveable')
+        # The photo is never written out in full in a request's key or a log line: its fingerprint stands for it.
+        tasks = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Tasks.kt').read_text(encoding='utf-8')
+        self.assertIn('photo=${photo?.let(Tasks::fingerprint)}', tasks)
+
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

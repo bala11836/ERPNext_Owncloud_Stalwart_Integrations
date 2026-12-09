@@ -406,8 +406,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer is "could not be read", never an empty list); `act` and `add` go through the Saver with one request ID each
   (argument and `X-Request-ID`), kept in memory for Try again after a lost answer, a server failure or `in_progress`,
   so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
-  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R87.
-  **Not yet:** a photo as proof (finished on the web), the list of finished tasks. Test builds without a server keep
+  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R90.
+  A task that needs a file is finished with a photo of the work taken in the app (`ProofCamera.kt`: the rear camera,
+  no face check, in memory only, a screen no screenshot shows), sent as `act`'s `photo` with the same request ID; without
+  signal the step and its photo are kept sealed in the outbox and sent by itself (R90). "Finished tasks" (in the Team
+  view "Finished in your team") lists `finished`, newest first, 50 at a time with "Show more"; a task opened from it
+  goes back to it (R88, R89). Test builds without a server keep
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
   "New task" capsule beside it; Mine | Team as one segmented switch; the filter chips All, Overdue, Today, To confirm,
   48 dp high (the design's 32 to 40 is below our rule; no "Done" chip, since the server sends open work only); each
@@ -939,7 +943,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (965), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1293, one of them skipped) and a
+runs the rules module's unit tests (968), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1298, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

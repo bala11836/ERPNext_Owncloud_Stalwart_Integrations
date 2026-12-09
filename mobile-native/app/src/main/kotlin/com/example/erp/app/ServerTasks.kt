@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
+import com.example.erp.core.FinishedPage
 import com.example.erp.core.NewTask
 import com.example.erp.core.Opened
 import com.example.erp.core.Outbox
@@ -97,6 +98,16 @@ class ServerTasks(
      * team list and nobody to give a task to, so it is for counting only. Null: `mine` could not be read.
      */
     fun own(): TaskBook? = Tasks.book(read(Tasks.MINE).second, null, mapOf("ok" to "true", "people" to emptyList<Any?>()))
+
+    /**
+     * `finished` (R88): one page of the finished tasks, [scope] `mine` or `team`, from [start]; or null with why it cannot
+     * be read and whether reading it again may help (as [book]).
+     */
+    fun finished(scope: String, start: Int): Triple<FinishedPage?, String, Boolean> {
+        val (reply, fields) = read(Tasks.FINISHED, mapOf("scope" to scope, "start" to start.toString()))
+        val page = Tasks.finished(fields)
+        return if (page != null) Triple(page, "", false) else Triple(null, Tasks.unread(listOf(reply to fields)), Recovery.retries(reply))
+    }
 
     /** `task`: the task's own page with its history and the actions allowed now (R86). */
     fun open(name: String): Opened = read(Tasks.TASK, mapOf("name" to name)).let { (reply, fields) -> Tasks.opened(reply, fields) }
@@ -244,6 +255,9 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
     // The bar's number never from a kept copy (the frame's rule: never an older number).
     LaunchedEffect(shown, now.toLocalDate(), settings.tasksCount) { if (shown != null && asOf == null) onCount(Tasks.count(shown.lists, now.toLocalDate(), settings.tasksCount)) }
     val scope = rememberCoroutineScope()
+    // The proof photo's camera (2.63a): one ask at a time; its answer goes on once, to the page that asked.
+    var asking by remember { mutableStateOf<((String?) -> Unit)?>(null) }
+    asking?.let { ask -> ProofCamera { photo -> if (asking === ask) { asking = null; ask(photo) } } }
     when {
         !loaded -> Column(Modifier.fillMaxSize().padding(Look.Gap)) { Status(StatusKind.WAIT, "Reading your tasks from the server.") }
         // The design's sizes, as the screen itself has them.
@@ -297,6 +311,10 @@ fun ServerTasksScreen(server: ServerTasks, user: String, sign: (String, (Boolean
                 },
                 waiting = server::waiting,
                 clockOffsetS = server::clockOffsetS,
+                photo = { done -> if (asking == null) asking = done },
+                finished = { team, start, done ->
+                    scope.launch { done(withContext(Dispatchers.IO) { server.finished(if (team) "team" else "mine", start) }) }
+                },
             )
             // b42: the lists on screen are from an earlier reading (the last one failed): read again by itself.
             AutoRecover(!online && !reading && (retry || asOf != null)) { version++ }

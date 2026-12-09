@@ -277,6 +277,31 @@ class OutboxStoreTest {
         assertEquals(Outbox.taskDoc("TT-1"), store().waiting.single().doc)
     }
 
+    /** 2.63a: finishing with a photo without signal keeps the photo with the step, sealed, and sends it by itself, once, as taken. */
+    @Test
+    fun l1_aPhotoAsProofIsKeptWithItsStepAndSentAsTaken() {
+        store().keepClock(0)
+        val photo = "data:image/jpeg;base64," + "bWFkZS11cA==".repeat(200) // made-up bytes, not a picture
+        val input = TaskInput(hasFile = true, photo = photo)
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks().act("TT-1", 2, TaskAction.DONE, input, emptyMap(), title = "Photograph the shuttering"))
+        val kept = store().waiting.single()
+        assertEquals(photo, kept.args["photo"])
+        assertFalse("the key never carries the photo", photo in kept.key)
+        assertFalse("sealed, never plain", app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).all.values.any { "bWFkZS11cA==" in it.toString() })
+        // Tapped again with the same photo: the same request, kept already; nothing new.
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks().act("TT-1", 2, TaskAction.DONE, input.copy(), emptyMap(), title = "Photograph the shuttering"))
+        assertEquals(1, store().waiting.size)
+        val back = Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(store(), back)
+        assertEquals(listOf(Requests.STATUS, Tasks.ACT), back.calls.map { it.first })
+        assertEquals(photo, back.calls.last().second["photo"])
+        assertTrue(store().waiting.isEmpty())
+        // A sign-out's wipe takes a kept photo with the outbox.
+        tasks().act("TT-2", 1, TaskAction.DONE, input, emptyMap(), title = "Photograph the wall")
+        assertEquals(1, store().forget())
+        assertTrue(store().waiting.isEmpty())
+    }
+
     @Test
     fun l2_aLateSavesRefusalIsToldInItsWords() {
         store().keepClock(0)

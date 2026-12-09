@@ -43,7 +43,8 @@ import org.json.JSONObject
  * Sending blocks: [flush] runs off the main thread, one run at a time.
  *
  * ponytail: one sealed JSON value for everything, the waiting selfie included (sealed in the safe only while it waits;
- * at most one own check-in a day, about 0.5 MB at 1280 px). Split it by item if team captures make it large.
+ * at most one own check-in a day, about 0.5 MB at 1280 px), and a finished task's proof photo with its step (cleanup
+ * 2.91, no daily limit). Split it by item if team captures or proof photos make it large.
  */
 class OutboxStore private constructor(private val app: Context) {
     private val safe = Safe(app)

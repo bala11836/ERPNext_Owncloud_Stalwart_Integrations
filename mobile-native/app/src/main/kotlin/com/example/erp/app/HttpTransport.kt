@@ -364,8 +364,10 @@ open class HttpTransport(
         } finally {
             if (!task.isDone) {
                 // Ends a connection, a handshake, a body write or a read that is on its way; its late answer is dropped.
-                connection.disconnect()
+                // On a thread of its own: some platforms' disconnect waits for the read it ends to let go of the stream
+                // (a server trickling bytes held the caller for minutes in the tests), and the caller never waits.
                 task.cancel(true)
+                CALLS.execute { connection.disconnect() }
             }
         }
     }

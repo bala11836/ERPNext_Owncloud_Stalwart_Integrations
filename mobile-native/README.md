@@ -57,7 +57,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     (answered at once; a save says "Please try again later."). The outbox clears an item only for a lasting refusal
     the server named with a code this app knows (Outbox OB3, OB10, as the team marks' rule): a gateway's answer without
     a code (a 404 during a deploy, 408, 413, 425, a 403 page), an unknown or passing code, and any 429 keep it waiting
-    until its age limit; it is asked `request_status` first at the next chance.
+    until its age limit; it is asked `request_status` first at the next chance. An own online check-in or check-out goes at the latest a minute before
+    its minutes end, whatever a hold or that wait says (OB12); the outbox times its own next send (a hold's end, that
+    last call), and a slow-down on a screen says the kept words ("Saved on this phone. It is sent by itself ...").
   - Bounded reads (b55, 8 Dec 2026; app `OfflineReads`): the reads through `OfflineReads.read` (Cockpit and its figures,
     My attendance, My team, HR's first page, Inbox and an entry, Tasks and a task page, other sign-ins) and the bar's
     Inbox and Tasks numbers end within 40 s, all their calls together. Past that the screen is answered as without a

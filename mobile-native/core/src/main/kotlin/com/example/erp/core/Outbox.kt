@@ -49,6 +49,9 @@ package com.example.erp.core
  * | OB8  | an own check-in or check-out made online | kept only `location_max_age_minutes` (else 10), settled by            |
  * |      | whose answer was lost (no phone time)    | `request_status`; past it removed, its selfie with it: "Check in      |
  * |      |                                          | again"                                                                |
+ * | OB12 | an own online check-in or check-out held| sent at the latest [LAST_CALL_MS] before its minutes end, whatever the|
+ * |      | (Retry-After) or parked (OB10)           | hold or the park says (b56 review B1: never a missed check-in); a     |
+ * |      |                                          | refusal then keeps it as before; never made an offline check-in       |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
@@ -277,6 +280,19 @@ object Outbox {
         val at = item.mark ?: return true
         val limit = item.limitMs ?: return true
         return at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs || now.sinceBootMs - at.sinceBootMs >= limit
+    }
+
+    /** OB12: how long before an online item's minutes end it is sent whatever a hold or a park says. */
+    const val LAST_CALL_MS = 60_000L
+
+    /**
+     * OB12: the time until an own online check-in or check-out must go (0: now), on the time since boot; null for any
+     * other item, or one already past its minutes (OB8 settles it).
+     */
+    fun lastCallInMs(item: Pending, now: ClockMark): Long? {
+        if (!item.online || (item.method != Attendance.CHECK_IN && item.method != Attendance.CHECK_OUT) || onlinePast(item, now)) return null
+        val left = item.limitMs!! - (now.sinceBootMs - item.mark!!.sinceBootMs)
+        return maxOf(0L, left - LAST_CALL_MS)
     }
 
     /**

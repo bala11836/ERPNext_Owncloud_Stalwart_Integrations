@@ -38,13 +38,16 @@ import org.json.JSONObject
  *   it the connection is ended and the call answers as "no answer", nothing more of it leaves the phone.
  * It must be called off the main thread.
  */
+/** b56: the app's one record of what the server asked to wait for, on the steady clock that counts deep sleep. */
+internal val APP_HOLDS = SlowDown(android.os.SystemClock::elapsedRealtime)
+
 open class HttpTransport(
     base: String,
     private val appVersion: String = BuildConfig.VERSION_NAME,
     /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
     signIn: String = "",
     /** b56 (core `SlowDown`): what the server asked to wait for, per call; one record for the app, a test its own. */
-    private val slowDown: SlowDown = SlowDown.SHARED,
+    private val slowDown: SlowDown = APP_HOLDS,
     /** The total time limit of a call (core [CallLimits]); a test sets a short one. */
     private val limit: (method: String, save: Boolean) -> Long? = CallLimits::totalMs,
     private val token: () -> String? = { null },

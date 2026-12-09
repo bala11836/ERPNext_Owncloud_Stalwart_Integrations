@@ -171,7 +171,7 @@ class OutboxStoreTest {
             flush(store(), server)
             assertTrue("sent once the wait is over", store().waiting.isEmpty())
         } finally {
-            store().slowDown = com.example.erp.core.SlowDown.SHARED
+            store().slowDown = APP_HOLDS
         }
     }
 
@@ -199,6 +199,62 @@ class OutboxStoreTest {
         }
     }
 
+    /**
+     * OB12 (b56 review B1): an own online check-in held for 30 minutes goes at the latest a minute before its 10 minutes
+     * end, by itself (S1), and is never dropped as too old because of the hold.
+     */
+    @Test
+    fun ob12_aHeldOnlineCheckInGoesBeforeItsMinutesEnd() {
+        var boot = 50_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, boot, 3) }
+        val online = checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null, tried = true)
+        assertTrue(store().keep(online))
+        var now = 0L
+        val asked = mutableListOf<Long>()
+        store().slowDown = com.example.erp.core.SlowDown { now }.also { it.note(Attendance.CHECK_IN, 503, "1800", T0) }
+        store().sendIn = { asked += it }
+        try {
+            val server = Server(
+                Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
+                Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")),
+            )
+            flush(store(), server)
+            assertTrue("held: nothing went", server.calls.isEmpty())
+            assertEquals("one send by itself at the last call, not at the hold's end", listOf(9 * 60_000L), asked)
+            // The phone's own later send, a minute before the minutes end.
+            boot += 9 * 60_000L
+            now += 9 * 60_000L
+            flush(store(), server)
+            assertEquals(listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+            assertTrue(store().waiting.isEmpty())
+            boot += 2 * 60_000L
+            flush(store(), server)
+            assertEquals("sent, never too old", listOf("Sent: ${online.what}."), store().told.map { it.sentence })
+            assertFalse(store().told.any { it.sentence == Outbox.tooOldWords(online) })
+        } finally {
+            store().slowDown = APP_HOLDS
+            store().sendIn = {}
+        }
+    }
+
+    /** OB12: still refused at the last call: kept as before (the hold does not drop it), and the run stops. */
+    @Test
+    fun ob12_stillRefusedAtTheLastCallStaysKept() {
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000L + 9 * 60_000L, 3) }
+        val online = checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null, mark = com.example.erp.core.ClockMark(T0, 50_000L, 3))
+        assertTrue(store().keep(online))
+        store().slowDown = com.example.erp.core.SlowDown { 0L }.also { it.note(Attendance.CHECK_IN, 429, "1800", T0) }
+        try {
+            val server = Server(Attendance.CHECK_IN to Reply.Answer(429))
+            flush(store(), server)
+            assertEquals("sent whatever the hold said", 1, server.count(Attendance.CHECK_IN))
+            assertEquals(ID, store().waiting.single().id)
+            assertTrue(store().told.isEmpty())
+        } finally {
+            store().slowDown = APP_HOLDS
+        }
+    }
+
     /** Review S4: a held call holds only its own document; another call's items still go (I7). */
     @Test
     fun b56_aHeldCallHoldsOnlyItsOwnDocument() {
@@ -213,7 +269,7 @@ class OutboxStoreTest {
             assertEquals(listOf(Tasks.ACT), server.calls.map { it.first })
             assertEquals(ID, store().waiting.single().id)
         } finally {
-            store().slowDown = com.example.erp.core.SlowDown.SHARED
+            store().slowDown = APP_HOLDS
         }
     }
 
@@ -231,7 +287,7 @@ class OutboxStoreTest {
             flush(store(), server)
             assertEquals("sent once, nothing asked first", listOf(Attendance.CHECK_IN), server.calls.map { it.first })
         } finally {
-            store().slowDown = com.example.erp.core.SlowDown.SHARED
+            store().slowDown = APP_HOLDS
         }
     }
 
@@ -392,6 +448,17 @@ class OutboxStoreTest {
         val task = NewTask("Fix the gate", null, null, requestId = "req-0000000000000009")
         assertEquals(TaskResult.NoConnection, tasks().add(task, emptyMap()))
         assertTrue(store().waiting.isEmpty())
+    }
+
+    /** b56 review S3, S4: a task step asked to slow down keeps its request ID and is kept as a late save, sent by itself. */
+    @Test
+    fun b56_aTaskStepAskedToSlowDownIsKeptAsALateSave() {
+        store().keepClock(0)
+        val slow = ServerTasks(Server(Tasks.ACT to Reply.Answer(429)), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), slow.act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate"))
+        val kept = store().waiting.single()
+        assertEquals("Start: Fix the gate", kept.what)
+        assertEquals("the same request ID", kept.id, kept.args["request_id"])
     }
 
     @Test

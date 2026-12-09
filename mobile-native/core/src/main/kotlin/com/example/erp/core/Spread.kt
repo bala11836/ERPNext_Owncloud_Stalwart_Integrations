@@ -62,8 +62,11 @@ class Spread(private val random: (() -> Double)? = SecureRandom()::nextDouble) {
     }
 }
 
-/** S6 to S11: what the server asked to wait for, per call (method name), on a steady clock in milliseconds. */
-class SlowDown(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+/**
+ * S6 to S11: what the server asked to wait for, per call (method name), on a steady clock in milliseconds that counts
+ * deep sleep (the app passes `SystemClock.elapsedRealtime`; one record for the app lives in `HttpTransport.HOLDS`).
+ */
+class SlowDown(private val clock: () -> Long) {
     private val until = ConcurrentHashMap<String, Long>()
 
     /** S6 to S9: an answer of [status] to [method] with the header [retryAfter], read at [wallNow] (the phone's clock). */
@@ -84,15 +87,17 @@ class SlowDown(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
 
     fun held(method: String): Boolean = leftMs(method) > 0
 
+    /** Outbox OB12: an own check-in or check-out at the end of its minutes goes whatever the hold said. */
+    fun release(method: String) {
+        until.remove(method)
+    }
+
     companion object {
         /** S9. */
         const val CAP_MS = 30 * 60_000L
 
         /** S10: said for a save while it is held (no "server": API words stay out of sight). */
         const val SLOW_DOWN = "Please try again later."
-
-        /** The app's one record (the same server for every sign-in). */
-        val SHARED = SlowDown()
 
         /** S6 to S9: the wait Retry-After asks for, capped; null when it asks for none or cannot be read. */
         fun retryAfterMs(value: String?, wallNow: Long): Long? {

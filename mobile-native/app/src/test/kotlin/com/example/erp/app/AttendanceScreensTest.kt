@@ -2235,38 +2235,46 @@ class AttendanceScreensTest {
         }
     }
 
-    /** b56 review B1: "Try again" on a waiting check-in that gets "slow down" (429) or a codeless 404 never deletes it. */
+    /**
+     * b56 review B1, S2: "Try again" on a waiting check-in that gets "slow down" (429), a codeless 404 or a code the app
+     * does not know never deletes it: it stays kept on the phone, said in the kept words, with no Discard.
+     */
     @Test
-    fun b56_aWaitingCheckInStaysAfterSlowDownOrACodelessRefusal() {
-        Session.open(ByteArray(32) { 5 })
-        val box = outbox()
-        try {
-            val draft = AttendanceDraft()
-            val script = Script(Reply.NoConnection("lost", sent = true), Reply.Answer(429), Reply.Answer(404), Reply.Answer(417, "x", mapOf("code" to "something_new")), signing = true, outbox = box)
-            showOwn(script, me, settings = fingerprintOn, draft = draft)
-            tap("Take a selfie and check in, with your fingerprint")
-            shown("No answer yet")
-            val id = box.waiting.single().id
-            tap("Try again")
-            shown(com.example.erp.core.SlowDown.SLOW_DOWN)
-            assertEquals("kept after a 429", id, box.waiting.single().id)
-            assertTrue(box.waiting.single().tried)
-            assertTrue(draft.unanswered != null)
-            tap("Try again")
-            shown(Outbox.NOT_TAKEN_YET)
-            assertEquals("kept after a codeless 404", id, box.waiting.single().id)
-            assertTrue(draft.unanswered != null)
-            tap("Try again")
-            shown(Outbox.NOT_TAKEN_YET)
-            assertEquals("a waiting one is kept after a code the app does not know", id, box.waiting.single().id)
-            assertEquals("the same request each time", setOf(id), script.sent.map { it.id }.toSet())
-        } finally {
-            box.forget()
-            Session.lock()
+    fun b56_aWaitingCheckInStaysAfterSlowDown() = waitingCheckInStaysAfter(Reply.Answer(429))
+
+    @Test
+    fun b56_aWaitingCheckInStaysAfterACodelessRefusal() = waitingCheckInStaysAfter(Reply.Answer(404))
+
+    @Test
+    fun b56_aWaitingCheckInStaysAfterACodeTheAppDoesNotKnow() = waitingCheckInStaysAfter(Reply.Answer(417, "x", mapOf("code" to "something_new")))
+
+    private fun waitingCheckInStaysAfter(second: Reply) {
+        run {
+            Session.open(ByteArray(32) { 5 })
+            val box = outbox()
+            try {
+                val draft = AttendanceDraft()
+                val script = Script(Reply.NoConnection("lost", sent = true), second, signing = true, outbox = box)
+                showOwn(script, me, settings = fingerprintOn, draft = draft)
+                tap("Take a selfie and check in, with your fingerprint")
+                shown("No answer yet")
+                val id = box.waiting.single().id
+                tap("Try again")
+                shown(Outbox.KEPT)
+                assertEquals("kept after $second", id, box.waiting.single().id)
+                assertTrue(box.waiting.single().tried)
+                assertNull("no unanswered page: it is sent by itself", draft.unanswered)
+                absent("Discard")
+                absent("no answer came")
+                assertEquals("the same request each time", setOf(id), script.sent.map { it.id }.toSet())
+            } finally {
+                box.forget()
+                Session.lock()
+            }
         }
     }
 
-    /** b56 review S2: a new check-in tapped while the call is held is kept as waiting (nothing reached the server). */
+    /** b56 review S2: a new check-in tapped while the call is held is kept on the phone (nothing reached the server). */
     @Test
     fun b56_aNewCheckInDuringSlowDownWaitsOnThePhone() {
         Session.open(ByteArray(32) { 5 })
@@ -2275,10 +2283,12 @@ class AttendanceScreensTest {
             val draft = AttendanceDraft()
             showOwn(Script(Reply.Answer(429), signing = true, outbox = box), me, settings = fingerprintOn, draft = draft)
             tap("Take a selfie and check in, with your fingerprint")
-            shown(com.example.erp.core.SlowDown.SLOW_DOWN)
+            shown(Outbox.KEPT)
             val kept = box.waiting.single()
             assertFalse("nothing reached the server: its first send asks nothing first", kept.tried)
-            assertTrue(draft.unanswered != null)
+            assertTrue("kept for its minutes", kept.online)
+            assertNull(draft.unanswered)
+            absent("Please try again later.")
         } finally {
             box.forget()
             Session.lock()

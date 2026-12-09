@@ -2046,6 +2046,9 @@ class MobileNativeTests(unittest.TestCase):
         # opus B2: only a lasting code the server named clears an item; a codeless or unknown refusal keeps it.
         self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
         self.assertIn('if (code == null || code in PASSING) return false', outbox)
+        # Review B1: an own online check-in or check-out goes before its minutes end, whatever a hold or park says (OB12).
+        self.assertIn('if ((holdMs > 0 || item.id in parked) && lastCall != 0L) {', (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8'))
+        self.assertIn('internal val APP_HOLDS = SlowDown(android.os.SystemClock::elapsedRealtime)', http)
 
     def test_sentences_use_plain_words(self):
         """b63 (MD, 8 Dec): a sentence a person reads never says server, sync, token, re-key, ERP or sign-in service."""

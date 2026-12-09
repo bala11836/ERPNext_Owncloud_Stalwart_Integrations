@@ -109,6 +109,20 @@ class OutboxTest {
         assertEquals("Check out at Site A: no answer came in time, so it was not sent again. Check out again.", Outbox.tooOldWords(lost.copy(method = Attendance.CHECK_OUT, what = "Check out at Site A")))
     }
 
+    /** OB12 (b56 review B1): an own online check-in or check-out goes at the latest a minute before its minutes end. */
+    @Test
+    fun ob12_anOnlineCheckInGoesAMinuteBeforeItsMinutesEndWhateverAHoldSays() {
+        val at = ClockMark(t0, 50_000, 3)
+        val lost = item().copy(online = true, limitMs = Outbox.onlineLimitMs(10), mark = at)
+        assertEquals(9 * 60_000L, Outbox.lastCallInMs(lost, at))
+        assertEquals(0L, Outbox.lastCallInMs(lost, at.copy(sinceBootMs = at.sinceBootMs + 9 * 60_000L)))
+        assertEquals(0L, Outbox.lastCallInMs(lost, at.copy(sinceBootMs = at.sinceBootMs + 9 * 60_000L + 30_000)))
+        assertNull("past its minutes: OB8 settles it", Outbox.lastCallInMs(lost, at.copy(sinceBootMs = at.sinceBootMs + 10 * 60_000L)))
+        assertEquals(0L, Outbox.lastCallInMs(lost.copy(method = Attendance.CHECK_OUT), at.copy(sinceBootMs = at.sinceBootMs + 9 * 60_000L)))
+        assertNull("an offline item has its day", Outbox.lastCallInMs(lost.copy(online = false), at))
+        assertNull("a task step is no check-in", Outbox.lastCallInMs(lost.copy(method = Tasks.ACT), at))
+    }
+
     /** OB8 (re-review 6): the minutes run on the time since boot; a wall clock set back keeps nothing longer. */
     @Test
     fun ob8_theMinutesOfALostOnlineItemRunOnTheTimeSinceBoot() {

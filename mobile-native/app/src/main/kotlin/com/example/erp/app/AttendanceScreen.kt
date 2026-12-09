@@ -329,6 +329,11 @@ internal fun sendOnce(
     stillGood: () -> Boolean = { true },
     /** OB8: how long a lost own check-in or check-out stays in the outbox (its place's age, `location_max_age_minutes`). */
     onlineLimitMs: Long = Outbox.onlineLimitMs(null),
+    /**
+     * b56 review S2: kept on this phone to be sent by itself (a slow-down, or a refusal without a lasting code): the
+     * screen says so ([Outbox.KEPT]) instead of "no answer". Null: shown as an unanswered request (the team's marks).
+     */
+    onKept: (() -> Unit)? = null,
 ) {
     onTrouble(null)
     val go = go@{
@@ -342,6 +347,21 @@ internal fun sendOnce(
             val lost = { tried: Boolean ->
                 draft.noAnswer(request)
                 actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } }
+            }
+            // S2: kept and said so; the outbox looks again in a second, so the send is timed by itself (S1, OB12).
+            val keep = { tried: Boolean, why: String? ->
+                val box = actions.outbox
+                val item = box?.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true) }
+                if (onKept != null && box != null && item != null && box.keep(item)) {
+                    draft.answered(request.key, accepted = false)
+                    // I1: the outbox holds its ID now.
+                    draft.forget(request.key)
+                    box.sendIn(com.example.erp.core.Spread.MIN_MS)
+                    onKept()
+                } else {
+                    lost(tried)
+                    onTrouble(why)
+                }
             }
             // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits. A
             // new tap refused with a code the app does not know still shows the server's words (nothing waited yet).
@@ -364,27 +384,18 @@ internal fun sendOnce(
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
                 Outcome.REFUSED -> when {
                     // b56 (review B1, S2): asked to slow down (a 429, or the phone's own hold): kept as waiting, sent later.
-                    answer.slowDown -> {
-                        lost(false)
-                        onTrouble(answer.sentence)
-                    }
+                    answer.slowDown -> keep(false, answer.sentence)
                     code == "in_progress" -> {
                         lost(true)
                         onTrouble(com.example.erp.core.Requests.sentence(code))
                     }
-                    waits -> {
-                        lost(true)
-                        onTrouble(Outbox.NOT_TAKEN_YET)
-                    }
+                    waits -> keep(true, Outbox.NOT_TAKEN_YET)
                     else -> {
                         actions.outbox?.remove(request.id)
                         refused(draft, request, answer, code, onRefused)
                     }
                 }
-                Outcome.NOT_ALLOWED -> if (waits) {
-                    lost(true)
-                    onTrouble(Outbox.NOT_TAKEN_YET)
-                } else {
+                Outcome.NOT_ALLOWED -> if (waits) keep(true, Outbox.NOT_TAKEN_YET) else {
                     actions.outbox?.remove(request.id)
                     refused(draft, request, answer, code, onRefused)
                 }
@@ -501,6 +512,11 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             // A retry of an unanswered request ([at] null) is sent exactly as it was.
             stillGood = { at == null || !tooOld(at) },
             onlineLimitMs = Outbox.onlineLimitMs(settings.locationMaxAgeMinutes),
+            onKept = {
+                trouble = null
+                result = Outbox.KEPT
+                resultKind = StatusKind.WAIT
+            },
             onRefused = { answer, code ->
                 val without = request.noLocation
                 refusal = Attendance.refusal(

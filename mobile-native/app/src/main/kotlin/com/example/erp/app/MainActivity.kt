@@ -122,10 +122,10 @@ class MainActivity : FragmentActivity() {
     private val outbox by lazy { OutboxStore.of(this) }
 
     /** I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable). */
-    private fun sendWaiting() {
+    private fun sendWaiting(wait: Boolean = false) {
         if (!Session.isOpen) return
         val made = account.signInNumber
-        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer) }
+        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }
     }
 
     /**
@@ -142,6 +142,10 @@ class MainActivity : FragmentActivity() {
     }
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
     private val sendLater = Runnable { sendWaiting() }
+
+    /** b56 review S1: the outbox's own later send (a hold's end, an own check-in's last call, OB12). */
+    private val sendHeld = Runnable { sendWaiting(wait = true) }
+    private val sendInHook: (Long) -> Unit = { ms -> later.post { later.removeCallbacks(sendHeld); later.postDelayed(sendHeld, ms) } }
     private val tracer by lazy { account.tracer }
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
@@ -215,7 +219,12 @@ class MainActivity : FragmentActivity() {
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)
             // OB10 (b56): a new start answer sends what was refused without a lasting code again, once.
-            (door as? Door.In)?.takeIf { it !== startSeen }?.let { startSeen = it; outbox.unpark() }
+            // Review S1: sent at once, after any run on its way (the unlock's send may still run).
+            (door as? Door.In)?.takeIf { it !== startSeen }?.let {
+                startSeen = it
+                outbox.unpark()
+                sendWaiting(wait = true)
+            }
             traces = tracer.all()
             if (!asking) readLock()
             alerts = alerts.copy(registered = registered())
@@ -230,6 +239,9 @@ class MainActivity : FragmentActivity() {
         if (account.onChange === onAccount) account.onChange = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         later.removeCallbacks(sendLater)
+        later.removeCallbacks(sendHeld)
+        // Only this activity's own hook: an older instance ending late must not clear a newer one's.
+        if (outbox.sendIn === sendInHook) outbox.sendIn = {}
         super.onDestroy()
     }
 
@@ -415,8 +427,8 @@ class MainActivity : FragmentActivity() {
                 Session.open(result.dataKey)
                 Recover.arrived()
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
-                if (account.opened()) starting { account.start() }
-                sendWaiting()
+                // Review S1: with a sign-in to finish, what waits goes after its start answer (onAccount), not before it.
+                if (account.opened()) starting { account.start() } else sendWaiting()
             }
             readLock((result as? LockResult.Trouble)?.sentence)
         }
@@ -440,6 +452,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         Recover.listen(onPass)
+        outbox.sendIn = sendInHook
         watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone

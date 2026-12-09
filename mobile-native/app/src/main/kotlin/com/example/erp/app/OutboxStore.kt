@@ -96,7 +96,17 @@ class OutboxStore private constructor(private val app: Context) {
     private val parked: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /** b56: what the server asked to wait for (`HttpTransport` notes it); a test holds its own. */
-    internal var slowDown = SlowDown.SHARED
+    internal var slowDown = APP_HOLDS
+
+    /**
+     * S1 (b56 review): asks for one send by itself after this many ms: the end of a hold, or an own online check-in's last
+     * call (OB12). MainActivity posts it; nothing by default (a test reads it).
+     */
+    @Volatile
+    var sendIn: (Long) -> Unit = {}
+
+    /** The soonest send a run asked for ([sendIn]); [Long.MAX_VALUE]: none. */
+    private var nextSend = Long.MAX_VALUE
     /** Items gone through by any run: a run waiting for another ([flush] `wait`) sees it get on. */
     private val passed = AtomicLong(0)
 
@@ -269,6 +279,7 @@ class OutboxStore private constructor(private val app: Context) {
                 if (passed.get() != seen) progress()
             }
             mine = true
+            nextSend = Long.MAX_VALUE
             for (owner in senders.values) owner.mend()
             for (round in 1..ROUNDS) {
                 if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
@@ -282,7 +293,10 @@ class OutboxStore private constructor(private val app: Context) {
             // Kept as it was: the next run starts from what is stored (MainActivity runs this on a bare thread).
             Log.e(TAG, "an outbox run failed (${e.javaClass.simpleName}); what waits stays")
         } finally {
-            if (mine) running.set(false)
+            if (mine) {
+                running.set(false)
+                nextSend.takeIf { it != Long.MAX_VALUE }?.let { sendIn(maxOf(it, Spread.MIN_MS)) }
+            }
         }
     }
 
@@ -299,10 +313,19 @@ class OutboxStore private constructor(private val app: Context) {
             progress()
             val own = senders[item.method]
             // b56 S10: the server asked to slow down this call: its document waits (other calls still go, I7); never dropped.
-            // OB10: an item refused without a lasting code waits for the next start answer ([unpark]).
-            if (slowDown.held(item.method) || item.id in parked) {
+            // OB10: an item refused without a lasting code waits for the next start answer ([unpark]). OB12: an own online
+            // check-in or check-out goes at the latest a minute before its minutes end, whatever the hold or park says.
+            val lastCall = Outbox.lastCallInMs(item, phoneClock())
+            val holdMs = slowDown.leftMs(item.method)
+            if ((holdMs > 0 || item.id in parked) && lastCall != 0L) {
                 held += item.doc
+                // S1: one send by itself when the hold ends, or at the last call, whichever is first.
+                listOfNotNull(holdMs.takeIf { it > 0 }, lastCall).minOrNull()?.let { nextSend = minOf(nextSend, it) }
                 continue
+            }
+            if (lastCall == 0L) {
+                slowDown.release(item.method)
+                parked -= item.id
             }
             if (item.tried) {
                 val reply = reader.call(Requests.STATUS, Requests.statusArgs(item.id), UUID.randomUUID().toString())

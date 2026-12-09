@@ -6,7 +6,7 @@ Description=Thin client: open the stick's vault
 DefaultDependencies=no
 After=local-fs.target systemd-udev-settle.service systemd-udev-trigger.service
 Wants=systemd-udev-trigger.service
-Before=thinclient-wifi.service thinclient-tailscaled.service
+Before=thinclient-wifi-restore.service thinclient-wifi.service thinclient-tailscaled.service
 ConditionPathExists=/etc/thinclient/tailnet.json
 
 [Service]

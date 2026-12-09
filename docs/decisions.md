@@ -7498,3 +7498,26 @@ check themselves in keep their existing workflows.
   module README, `tests/test_thinclient_wifi.py`, `tests/test_thinclient_desktop.py`, `tests/test_thinclient.py`.
   AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/sop/thin-client-image.md` steps 9 and 10; `docs/guides/thin-clients.md` sections 4 and 5.
+
+### Thin client: a saved Wi-Fi network is used at the next start without asking (P194, 9 December 2026)
+
+- **Why (owner's HP, 9 December 2026):** the new image saved the network ("Connected. This PC will connect by itself
+  next time."), but the page asked for the password again at every later start. The vault itself survived (the stick
+  rejoined the private network with the same identity, without a new approval), so the saved network was there; it
+  went back to iwd only after iwd had started, the page gave up after 20 seconds, and it did not move on when the
+  network came up later.
+- **Decision (owner: "go"):**
+  - saved networks go back to iwd before iwd starts (`thinclient-wifi-restore.service`, after
+    `thinclient-vault.service`);
+  - a stick with a saved network waits up to 45 seconds (was 20) before it shows the page; the start page says
+    "Connecting to <network>" meanwhile; with a cable, or once the network is up, nothing waits;
+  - the Wi-Fi page moves on by itself as soon as any network is up;
+  - a saved network is written to the stick at once (file and folder synced), so a PC switched off right after
+    connecting keeps it;
+  - each start leaves a short note on the stick's data partition (`wifi-start.log`, last 200 lines: vault open or not,
+    networks put back, network up or page shown; never a password), because the stick's own log was out of reach.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-wifi`,
+  `rootfs/etc/systemd/system/thinclient-wifi-restore.service`, `thinclient-vault.service`, `customize.sh`,
+  `rootfs/usr/share/thinclient/pages/start.html` and `wifi.js`, the module README, `tests/test_thinclient_wifi.py`,
+  `tests/test_thinclient_start_screen.py`; SOP `docs/sop/thin-client-image.md` step 9; guide
+  `docs/guides/thin-clients.md` section 4. AI-assisted by Claude Code.

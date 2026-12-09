@@ -1805,6 +1805,9 @@ class MobileNativeTests(unittest.TestCase):
         # L3: a sign-in step's answer nested too deep is an unreadable answer, not a crash.
         hop = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8').split('fun hop(')[1].split('override fun call(')[0]
         self.assertIn('JsonDepth.tooDeep(text)', hop)
+        self.assertIn('catch (e: StackOverflowError)', hop)  # Opus S1: what JsonDepth cannot see (single quotes, comments)
+        self.assertIn('} catch (e: StackOverflowError) {', (face / 'FaceFiles.kt').read_text(encoding='utf-8').split('fun jsonOf(')[1])
+        self.assertIn('FacePhone.hkdf(dataKey, ByteArray(0), NAME_KEY.toByteArray(), 32)', kokoro)
         transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
         self.assertIn('val json = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else', transport.split('fun answer(')[1])
         self.assertIn('fun jsonOf(text: String): Any? = if (com.example.erp.core.JsonDepth.tooDeep(text)) null', (face / 'FaceFiles.kt').read_text(encoding='utf-8'))

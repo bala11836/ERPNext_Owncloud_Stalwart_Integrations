@@ -350,6 +350,8 @@ internal fun jsonOf(text: String): Any? = if (com.example.erp.core.JsonDepth.too
     }
 } catch (e: JSONException) {
     null
+} catch (e: StackOverflowError) {
+    null // nested deeper than JsonDepth sees (single quotes, comments): unreadable, never a crash
 }
 
 /** What the face part talks to the server with (a seam: the signed-in [Account] in the app, a pretend server in tests). */

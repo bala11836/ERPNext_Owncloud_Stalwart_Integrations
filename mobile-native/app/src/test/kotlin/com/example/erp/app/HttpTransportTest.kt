@@ -603,5 +603,12 @@ class HttpTransportTest {
         assertEquals(502, status(limit.replace("[1]", "[[1]]")))
         assertNull("the face pages' reader too", com.example.erp.face.jsonOf("[".repeat(500_000)))
         assertEquals(listOf(listOf("a")), com.example.erp.face.jsonOf("[[\"a\"]]"))
+        // Opus S1: a single-quoted string hides the brackets from JsonDepth; the reader's overflow is still caught.
+        assertNull(com.example.erp.face.jsonOf(HIDDEN_DEEP))
+    }
+
+    companion object {
+        /** Deep enough to overflow the reader, with a single-quoted '"' that JsonDepth reads as an open string. */
+        val HIDDEN_DEEP = "{'x':'\"','y':" + "[".repeat(200_000)
     }
 }

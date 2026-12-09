@@ -24,6 +24,8 @@ class JsonDepthTest {
     @Test
     fun d3_bracketsInAStringAreNotCounted() {
         assertFalse(JsonDepth.tooDeep("""{"a": "${"[{".repeat(200)}", "b": "x\"[[[[${"[".repeat(200)}"}"""))
+        // An escaped backslash just before the closing quote ends the string: the brackets after it count.
+        assertTrue(JsonDepth.tooDeep("{\"a\": \"x\\\\\", \"b\": " + "[".repeat(JsonDepth.LIMIT)))
     }
 
     @Test

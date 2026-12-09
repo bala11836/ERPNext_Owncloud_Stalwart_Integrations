@@ -216,16 +216,18 @@ class Kokoro(private val context: Context) {
          * from the data key, so the phone's files cannot be tested against a guessed name (b64). Null while locked.
          */
         internal fun madeName(spoken: String, voice: String, speed: Float): String? = com.example.erp.app.Session.withKey { key ->
-            val names = hmac(key, NAME_KEY.toByteArray())
+            val names = nameKey(key)
             try {
-                hmac(names, "$voice|$speed|$spoken".toByteArray()).take(16).joinToString("") { "%02x".format(it) } + ".f32"
+                Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(names, "HmacSHA256")) }
+                    .doFinal("$voice|$speed|$spoken".toByteArray()).take(16).joinToString("") { "%02x".format(it) } + ".f32"
             } finally {
                 names.fill(0)
             }
         }
 
-        private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
-            Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(key, "HmacSHA256")) }.doFinal(data)
+        /** The names' own key, drawn from the data key with HKDF (never the data key itself). */
+        internal fun nameKey(dataKey: ByteArray): ByteArray =
+            com.example.erp.core.FacePhone.hkdf(dataKey, ByteArray(0), NAME_KEY.toByteArray(), 32)
 
         /** The wipe count now: [writeMade] writes only while no wipe of the sentences came since. */
         internal fun madeToken(): Int = madeWipes
@@ -257,6 +259,7 @@ class Kokoro(private val context: Context) {
         internal fun emptyOld(made: File) = synchronized(MADE_LOCK) {
             val mark = File(made, MARK)
             if (!mark.exists() || mark.readText() != VERSION) {
+                madeWipes++ // a sentence being made under the old version is not written after the emptying
                 made.deleteRecursively()
                 made.mkdirs()
                 mark.writeText(VERSION)

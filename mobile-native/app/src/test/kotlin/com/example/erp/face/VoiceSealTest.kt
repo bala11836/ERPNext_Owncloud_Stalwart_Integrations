@@ -97,6 +97,12 @@ class VoiceSealTest {
         assertNotEquals(name, Kokoro.madeName("ˈɹʌvi", "af_heart", 0.95f))
         val plain = MessageDigest.getInstance("SHA-256").digest("af_heart|0.95|ˈbɑlə".toByteArray()).joinToString("") { "%02x".format(it) }
         assertFalse("no plain hash of the sounds", plain.startsWith(name!!.removeSuffix(".f32")))
+        val data = ByteArray(32) { 7 }
+        assertFalse("the names' key is drawn from the data key, never the data key", Kokoro.nameKey(data).contentEquals(data))
+        val direct = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(javax.crypto.spec.SecretKeySpec(data, "HmacSHA256")) }
+            .doFinal("af_heart|0.95|ˈbɑlə".toByteArray()).take(16).joinToString("") { "%02x".format(it) } + ".f32"
+        assertNotEquals("not keyed with the data key itself", direct, name)
+        assertArrayEquals(com.example.erp.core.FacePhone.hkdf(data, ByteArray(0), "voice file names".toByteArray(), 32), Kokoro.nameKey(data))
         Session.lock()
         assertNull("no name while locked: made, not kept", Kokoro.madeName("ˈbɑlə", "af_heart", 0.95f))
         Session.open(ByteArray(32) { 8 })

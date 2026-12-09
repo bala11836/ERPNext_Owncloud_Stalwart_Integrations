@@ -760,6 +760,9 @@ class MobileNativeTests(unittest.TestCase):
         for call in gets:
             self.assertIn('"properties" to', call.split('"o",')[0].split('"f")')[0][:400])
         self.assertIn('"calculateTotal" to false', jmap)
+        # Only these methods are ever named (b61 review): anything else written as "Type/method" fails here.
+        named = set(re.findall(r'"([A-Z][A-Za-z]*/[a-z][A-Za-z]*)"', jmap))
+        self.assertEqual(named, {'Mailbox/get', 'Email/query', 'Email/get', 'Email/changes'})
 
     def test_today_shows_counts_only_and_its_stand_in_asks_no_server(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Today.kt').read_text(encoding='utf-8')

@@ -126,6 +126,9 @@ data class Tokens(val access: String, val refresh: String?, val expiresAt: Long)
     /** One text for one write into the safe, so a renewed pair can never be half stored. */
     fun sealed(): String = listOf(access, refresh.orEmpty(), expiresAt.toString()).joinToString("\n")
 
+    /** Never the pair itself in a log or a crash report (b61 review). */
+    override fun toString() = "Tokens"
+
     companion object {
         /** Null for anything that is not what [sealed] wrote. */
         fun parse(text: String?): Tokens? {

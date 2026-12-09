@@ -57,6 +57,14 @@ import java.time.format.DateTimeParseException
  * | J18 | the kept copy of an account, read back                         | every part or nothing: a damaged copy is no copy            | j18  |
  * | J19 | a server that allows fewer calls in one request than a refresh | the later refresh is not sent: the window is read again;    | j19  |
  * |     | needs                                                          | fewer than the first refresh needs: UNREADABLE              |      |
+ * | J26 | a text part that is not text (an inline picture, sound, film)  | left out, never a damaged mail                              | j26  |
+ * | J27 | one call ID answered twice; a count, order or unread number    | UNREADABLE                                                  | j27  |
+ * |     | that is a fraction or below zero                               |                                                             |      |
+ * | J28 | an answer larger than the app's mail limit                     | TOO_BIG: "open it on the web"                               | j28  |
+ * | J29 | an HTML-only mail                                              | turned into plain text here (no web view, nothing loaded),  | j29  |
+ * |     |                                                                | scripts and styles dropped                                  |      |
+ * | J30 | an attachment's name                                           | cleaned: no folders, no control or direction marks, at most | j30  |
+ * |     |                                                                | 120 characters, "Attachment" when nothing is left          |      |
  */
 
 /** What one request to the mail address ended with (the app's `HttpTransport.mail`). */
@@ -71,13 +79,16 @@ sealed interface MailReply {
 
     /** Refused as not safe ([Reply.Unsafe]); [clock]: only for the certificate's dates. */
     data class Unsafe(val clock: Boolean) : MailReply
+
+    /** J28: more than the app's mail limit; nothing of it is read. */
+    data object TooBig : MailReply
 }
 
 /** Why mail could not be read. [sentence] is what the person reads; never a code. */
 enum class MailTrouble(val sentence: String) {
     NOT_SET_UP("Mail is not set up for this app. Tell the admin."),
     NO_CONNECTION("No connection, so mail could not be read. Try again when you have signal."),
-    LATE("No answer in time."),
+    LATE("No answer in time. Try again."),
     SIGNED_OUT("Your mail sign-in has ended. Sign in to mail again."),
     OTHER_PERSON("This mail sign-in is not yours, so it was not kept. Sign in to mail again with your own mail account."),
     NO_MAILBOX("No mailbox is open to you. Ask the admin."),
@@ -85,6 +96,7 @@ enum class MailTrouble(val sentence: String) {
     FAILED("Mail is not answering right now. Try again in a few minutes."),
     UNREADABLE("The mail could not be read. Try again later. If it stays, tell the admin."),
     GONE("This mail is no longer there. It may have been moved or deleted."),
+    TOO_BIG("This mail is too long to show in the app. Open it on the web."),
     NOT_SAFE(UNSAFE),
     CLOCK(CLOCK_WRONG),
 }
@@ -101,7 +113,10 @@ data class MailSession(
     val state: String,
     val maxCalls: Int,
     val maxObjectsInGet: Int,
-)
+) {
+    /** Never in a log or a crash report (who, where). */
+    override fun toString() = "MailSession(${accounts.size} accounts)"
+}
 
 /** A folder of one account. [role] is the mail standard's (`inbox`, `sent`, ...), null for the person's own. */
 data class MailFolder(val id: String, val name: String, val role: String?, val sortOrder: Int, val unread: Int)
@@ -116,16 +131,25 @@ data class MailItem(
     val seen: Boolean,
     val preview: String,
     val hasAttachment: Boolean,
-)
+) {
+    /** Never in a log or a crash report (who wrote, what about). */
+    override fun toString() = "MailItem"
+}
 
 /** What the phone holds of one account: its folders and its newest mail, newest first, and the state they are of. */
-data class MailWindow(val account: String, val state: String, val folders: List<MailFolder>, val mails: List<MailItem>)
+data class MailWindow(val account: String, val state: String, val folders: List<MailFolder>, val mails: List<MailItem>) {
+    override fun toString() = "MailWindow(${mails.size} mails)" // never the mail itself in a log
+}
 
 /** One attachment of an opened mail. Fetched only when tapped. */
-data class MailAttachment(val blobId: String, val name: String, val type: String, val size: Long)
+data class MailAttachment(val blobId: String, val name: String, val type: String, val size: Long) {
+    override fun toString() = "MailAttachment($size bytes)" // never the name in a log
+}
 
 /** One text part of an opened mail, in order. [html]: the mail has no plain text, so the app turns this into text. */
-data class TextPart(val text: String, val html: Boolean)
+data class TextPart(val text: String, val html: Boolean) {
+    override fun toString() = "TextPart" // never the text in a log
+}
 
 /** An opened mail. [cut]: longer than was asked ("Show all"). */
 data class OpenedMail(
@@ -138,7 +162,9 @@ data class OpenedMail(
     val parts: List<TextPart>,
     val cut: Boolean,
     val attachments: List<MailAttachment>,
-)
+) {
+    override fun toString() = "OpenedMail" // never the mail itself in a log
+}
 
 sealed interface MailResult<out T> {
     /** [sessionChanged]: J14, the session is read again before the next request. */
@@ -182,10 +208,18 @@ object Jmap {
     /** True for https on exactly [home]'s host and port, without a name before "@". */
     private fun sameHost(address: String, home: URI): Boolean {
         val it = uri(address) ?: return false
-        return it.scheme == "https" && it.rawUserInfo == null && it.rawAuthority != null && it.rawAuthority == home.rawAuthority
+        return it.scheme == "https" && it.rawUserInfo == null && !it.host.isNullOrEmpty() && it.rawAuthority == home.rawAuthority // a host the URI can read (never a registry name like a@b@c)
     }
 
-    private fun count(value: Any?): Int? = (value as? Number)?.toLong()?.takeIf { it in 1..Int.MAX_VALUE }?.toInt()
+    /** A whole number from [least] up, never a fraction (J27); null: not one. */
+    private fun whole(value: Any?, least: Long): Int? {
+        val n = value as? Number ?: return null
+        val long = n.toLong()
+        if (n.toDouble() != long.toDouble() || long !in least..Int.MAX_VALUE) return null
+        return long.toInt()
+    }
+
+    private fun count(value: Any?): Int? = whole(value, 1)
 
     /**
      * The session answer of [sessionUrl] (the address from the private build settings), checked. [mailboxes] are the
@@ -193,7 +227,7 @@ object Jmap {
      */
     fun session(answer: Map<String, Any?>?, sessionUrl: String, mailboxes: List<String>): MailResult<MailSession> {
         val bad = MailResult.Failed(MailTrouble.UNREADABLE)
-        val home = uri(sessionUrl)?.takeIf { it.scheme == "https" && it.rawUserInfo == null && it.rawAuthority != null } ?: return MailResult.Failed(MailTrouble.NOT_SET_UP)
+        val home = uri(sessionUrl)?.takeIf { it.scheme == "https" && it.rawUserInfo == null && !it.host.isNullOrEmpty() } ?: return MailResult.Failed(MailTrouble.NOT_SET_UP)
         if (answer == null) return bad
         val capabilities = answer["capabilities"] as? Map<*, *> ?: return bad
         val core = capabilities[CORE] as? Map<*, *> ?: return bad
@@ -270,7 +304,8 @@ object Jmap {
 
     /** J17: where an attachment is fetched; null when the filled-in address is not on the session's own host. */
     fun download(session: MailSession, account: String, attachment: MailAttachment): String? {
-        fun enc(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+        // A value of only dots would walk up the address: "." and ".." are written out as %2E.
+        fun enc(value: String) = if (value == "." || value == "..") value.replace(".", "%2E") else URLEncoder.encode(value, "UTF-8").replace("+", "%20")
         val address = session.downloadUrl.replace("{accountId}", enc(account)).replace("{blobId}", enc(attachment.blobId))
             .replace("{name}", enc(attachment.name)).replace("{type}", enc(attachment.type))
         val home = uri(session.apiUrl) ?: return null
@@ -292,6 +327,7 @@ object Jmap {
     private fun answers(reply: MailReply): Answers {
         if (reply is MailReply.Unsafe) throw Trouble(if (reply.clock) MailTrouble.CLOCK else MailTrouble.NOT_SAFE)
         if (reply is MailReply.Late) throw Trouble(MailTrouble.LATE)
+        if (reply is MailReply.TooBig) throw Trouble(MailTrouble.TOO_BIG)
         if (reply !is MailReply.Answer) throw Trouble(MailTrouble.NO_CONNECTION)
         when {
             reply.status == 401 -> throw Trouble(MailTrouble.SIGNED_OUT)
@@ -306,7 +342,7 @@ object Jmap {
             val triple = list(each)
             if (triple.size != 3) throw Damaged()
             val args = triple[1] as? Map<*, *> ?: throw Damaged()
-            byId.putIfAbsent(text(triple[2]), text(triple[0]) to args)
+            if (byId.put(text(triple[2]), text(triple[0]) to args) != null) throw Damaged() // one call ID answered twice (J27)
         }
         return Answers(byId, state)
     }
@@ -369,8 +405,8 @@ object Jmap {
     private fun folder(value: Any?): MailFolder {
         val it = value as? Map<*, *> ?: throw Damaged()
         return MailFolder(
-            text(it["id"]), text(it["name"]), it["role"]?.let(::text), (it["sortOrder"] as? Number ?: throw Damaged()).toInt(),
-            (it["unreadEmails"] as? Number ?: throw Damaged()).toInt(),
+            text(it["id"]), text(it["name"]), it["role"]?.let(::text), whole(it["sortOrder"], 0) ?: throw Damaged(),
+            whole(it["unreadEmails"], 0) ?: throw Damaged(),
         )
     }
 
@@ -418,17 +454,53 @@ object Jmap {
         val mail = list(got["list"]).firstOrNull() as? Map<*, *> ?: throw Trouble(MailTrouble.GONE)
         val values = mail["bodyValues"] as? Map<*, *> ?: throw Damaged()
         var cut = false
-        val parts = list(mail["textBody"]).map { part ->
+        val parts = list(mail["textBody"]).mapNotNull { part ->
             val p = part as? Map<*, *> ?: throw Damaged()
+            val type = text(p["type"]).lowercase()
+            if (!type.startsWith("text/")) return@mapNotNull null // J26: an inline picture, sound or film has no text
             val value = values[text(p["partId"])] as? Map<*, *> ?: throw Damaged()
             if (value["isTruncated"] == true) cut = true
-            TextPart(text(value["value"]), text(p["type"]).lowercase() == "text/html")
+            val html = type == "text/html"
+            TextPart(if (html) plainText(text(value["value"])) else text(value["value"]), html)
         }
         val attachments = list(mail["attachments"]).map { part ->
             val p = part as? Map<*, *> ?: throw Damaged()
-            MailAttachment(text(p["blobId"]), (p["name"] as? String)?.takeIf { it.isNotBlank() } ?: "Attachment", text(p["type"]), (p["size"] as? Number ?: throw Damaged()).toLong())
+            MailAttachment(text(p["blobId"]), fileName(p["name"] as? String), text(p["type"]), whole(p["size"], 0)?.toLong() ?: throw Damaged())
         }
         OpenedMail(text(mail["id"]), people(mail["from"]), people(mail["to"]), people(mail["cc"]), (mail["subject"] as? String).orEmpty(), time(mail["receivedAt"]), parts, cut, attachments)
+    }
+
+    private val DROPPED = Regex("(?is)<(script|style|head)\\b.*?</\\1\\s*>|<!--.*?-->")
+    private val BREAK = Regex("(?i)<br\\s*/?>|</?(p|div|tr|li|h[1-6]|blockquote|table)\\b[^>]*>")
+    private val TAG = Regex("<[^>]*>")
+    private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
+    private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+
+    /**
+     * J29: an HTML-only mail as plain text, here and not in a web view: nothing it names is ever loaded. Scripts,
+     * styles and notes go; line breaks stay; the common character names are written out.
+     */
+    fun plainText(html: String): String {
+        val text = html.replace(DROPPED, "").replace(BREAK, "\n").replace(TAG, "").replace(ENTITY) { m ->
+            val name = m.groupValues[1]
+            val code = when {
+                name.startsWith("#x", ignoreCase = true) -> name.substring(2).toIntOrNull(16)
+                name.startsWith("#") -> name.substring(1).toIntOrNull()
+                else -> null
+            }
+            when {
+                code != null -> if (Character.isValidCodePoint(code) && code >= 32) String(Character.toChars(code)) else ""
+                else -> NAMED[name.lowercase()] ?: m.value
+            }
+        }
+        return text.lines().joinToString("\n") { it.replace(Regex("[ \t\u00A0]+"), " ").trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
+    /** J30: an attachment's name fit to show and to save: no folders, no control or direction marks, not too long. */
+    fun fileName(name: String?): String {
+        val clean = name.orEmpty().substringAfterLast('/').substringAfterLast('\\')
+            .filterNot { Character.isISOControl(it) || Character.getType(it) == Character.FORMAT.toInt() }.trim().trim('.').trim()
+        return clean.take(120).ifEmpty { "Attachment" }
     }
 
     // ---- The kept copy (J18) ----
@@ -498,7 +570,7 @@ data class MailSignInConfig(val signIn: String, val clientId: String, val linkHo
 enum class MailGate(val sentence: String?) {
     NO_PLACE(null),
     LOCKED(null),
-    OFFLINE_TOO_LONG(SignInFailure.OFFLINE_TOO_LONG.sentence),
+    OFFLINE_TOO_LONG("The app was without a connection for too long, so mail is hidden. Connect, then try again."),
     WEB_FOR_NOW("Open this on the web for now."),
     ENDED(MailTrouble.SIGNED_OUT.sentence),
     SIGN_IN(null),

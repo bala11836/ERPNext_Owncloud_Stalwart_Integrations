@@ -69,6 +69,14 @@ class JmapTest {
     }
 
     @Test
+    fun j02ANameBeforeTheAtIsRefusedByItsOwnCheck() {
+        // The session address itself with a name before "@": refused before anything is compared.
+        assertEquals(MailTrouble.NOT_SET_UP, failed(Jmap.session(sessionAnswer(), "https://$me@$host/.well-known/jmap", listOf(me))))
+        val withName = session.copy(apiUrl = "https://$me@$host/jmap/")
+        assertNull(Jmap.download(withName.copy(downloadUrl = "https://$me@$host/d/{blobId}"), "a", MailAttachment("b", "n", "t/t", 1)))
+    }
+
+    @Test
     fun j02AddressesOffTheSessionsHost() {
         for (bad in listOf("https://$other/jmap/", "http://$host/jmap/", "https://$host:8443/jmap/", "https://$me@$host/jmap/", "/jmap/")) {
             assertEquals(bad, MailTrouble.NOT_SET_UP, failed(Jmap.session(sessionAnswer { this["apiUrl"] = bad }, home, listOf(me))))
@@ -265,6 +273,7 @@ class JmapTest {
             ("bodyValues" to mapOf("1" to mapOf("value" to "<p>Please</p>", "isTruncated" to true)))
         val got = (Jmap.opened(openAnswer(html), session) as MailResult.Got).value
         assertTrue(got.parts.single().html)
+        assertEquals("Please", got.parts.single().text) // J29: already plain text
         assertTrue(got.cut)
         assertEquals(MailTrouble.GONE, failed(Jmap.opened(openAnswer(null), session)))
         assertEquals(MailTrouble.UNREADABLE, failed(Jmap.opened(openAnswer(openedMail + ("bodyValues" to emptyMap<String, Any>())), session)))
@@ -276,6 +285,10 @@ class JmapTest {
         assertEquals("https://$host/jmap/download/a/b%2F2/site%20plan%20%231.pdf?accept=application%2Fpdf", Jmap.download(session, "a", file))
         assertNull(Jmap.download(session.copy(downloadUrl = "https://$other/d/{blobId}"), "a", file))
         assertNull(Jmap.download(session.copy(downloadUrl = "https://$host/d/{blobId}/{unknown}"), "a", file))
+        // A value of only dots never walks up the address.
+        assertEquals("https://$host/jmap/download/a/%2E%2E/%2E?accept=text%2Fplain", Jmap.download(session, "a", MailAttachment("..", ".", "text/plain", 1)))
+        // A name in the host part: the host is checked with it filled in, so the session is refused.
+        assertEquals(MailTrouble.NOT_SET_UP, failed(Jmap.session(sessionAnswer { this["downloadUrl"] = "https://{accountId}.$host/d/{blobId}" }, home, listOf(me))))
     }
 
     @Test
@@ -384,5 +397,71 @@ class JmapTest {
         assertFalse(SignIn.renewDue(pair, 339_999))
         assertTrue(SignIn.renewDue(pair, 340_000))
         assertFalse("nothing to renew with", SignIn.renewDue(pair.copy(refresh = null), 500_000))
+    }
+
+    // ---- Review of phase 1 (J26 to J30) ----
+
+    @Test
+    fun j26AnInlinePictureInTheTextIsLeftOut() {
+        val photo = openedMail + ("textBody" to listOf(
+            mapOf("partId" to "1", "blobId" to "b1", "type" to "text/plain", "size" to 10),
+            mapOf("partId" to "3", "blobId" to "b3", "type" to "image/jpeg", "name" to "site.jpg", "size" to 90_000),
+        ))
+        val mail = (Jmap.opened(openAnswer(photo), session) as MailResult.Got).value
+        assertEquals(listOf("Please check."), mail.parts.map { it.text })
+    }
+
+    @Test
+    fun j27RepeatedCallIdsAndNumbersThatAreNotWhole() {
+        val twice = ok(folders, folders, listOf("Email/query", emptyMap<String, Any>(), "q"), listOf("Email/get", mapOf("state" to "e1", "list" to emptyList<Any>()), "m"))
+        assertEquals(MailTrouble.UNREADABLE, failed(Jmap.window(twice, session, "a")))
+        for (bad in listOf<Any>(1.5, -1)) {
+            val box = listOf("Mailbox/get", mapOf("list" to listOf(folderOf("i", "Inbox", "inbox", 1, 0) + ("unreadEmails" to bad))), "f")
+            val order = listOf("Mailbox/get", mapOf("list" to listOf(folderOf("i", "Inbox", "inbox", 1, 0) + ("sortOrder" to bad))), "f")
+            for (f in listOf(box, order)) {
+                val answer = ok(f, listOf("Email/query", emptyMap<String, Any>(), "q"), listOf("Email/get", mapOf("state" to "e1", "list" to emptyList<Any>()), "m"))
+                assertEquals("$bad", MailTrouble.UNREADABLE, failed(Jmap.window(answer, session, "a")))
+            }
+            val limits = sessionAnswer { this["capabilities"] = mapOf(Jmap.CORE to mapOf("maxCallsInRequest" to 16, "maxObjectsInGet" to bad), Jmap.MAIL to emptyMap<String, Any>()) }
+            assertEquals("$bad", MailTrouble.UNREADABLE, failed(Jmap.session(limits, home, listOf(me))))
+        }
+        assertEquals(2.0.let { folderOf("i", "Inbox", "inbox", 1, 0) + ("unreadEmails" to it) }.let { f ->
+            (Jmap.window(ok(listOf("Mailbox/get", mapOf("list" to listOf(f)), "f"), listOf("Email/query", emptyMap<String, Any>(), "q"), listOf("Email/get", mapOf("state" to "e1", "list" to emptyList<Any>()), "m")), session, "a") as MailResult.Got).value.folders.single().unread
+        }, 2)
+    }
+
+    @Test
+    fun j28AnAnswerTooLargeSaysOpenItOnTheWeb() {
+        assertEquals(MailTrouble.TOO_BIG, failed(Jmap.opened(MailReply.TooBig, session)))
+        assertEquals("This mail is too long to show in the app. Open it on the web.", MailTrouble.TOO_BIG.sentence)
+        assertEquals("No answer in time. Try again.", MailTrouble.LATE.sentence)
+        assertFalse(MailGate.OFFLINE_TOO_LONG.sentence!!.contains("server"))
+    }
+
+    @Test
+    fun j29AnHtmlOnlyMailBecomesPlainText() {
+        val html = "<html><head><title>x</title><style>p{color:red}</style></head><body><script>alert(1)</script>" +
+            "<p>Pour at <b>10&nbsp;am</b> &amp; check &#8377;5,000</p><!-- note --><img src=\"https://$other/t.png\">Thanks<br>Site</body></html>"
+        assertEquals("Pour at 10 am & check \u20B95,000\nThanks\nSite", Jmap.plainText(html))
+        assertEquals("", Jmap.plainText("<script>x</script>"))
+    }
+
+    @Test
+    fun j30AttachmentNamesAreCleaned() {
+        assertEquals("plan.pdf", Jmap.fileName("../../etc/plan.pdf"))
+        assertEquals("plan.pdf", Jmap.fileName("C:\\x\\plan.pdf"))
+        assertEquals("invoicefdp.exe", Jmap.fileName("invoice\u202Efdp.exe")) // a direction mark that would show "exe.pdf"
+        assertEquals("Attachment", Jmap.fileName(" .. "))
+        assertEquals("Attachment", Jmap.fileName(null))
+        assertEquals(120, Jmap.fileName("a".repeat(300)).length)
+    }
+
+    @Test
+    fun mailValuesNeverGoIntoALog() {
+        val opened = (Jmap.opened(openAnswer(openedMail), session) as MailResult.Got).value
+        for (value in listOf<Any>(session, kept, kept.mails.first(), opened, opened.parts.first(), opened.attachments.first(), Tokens("secret-a", "secret-r", 0))) {
+            val text = value.toString()
+            for (word in listOf(me, "Pour", "Please", "drawing", "secret", "site@")) assertFalse(text, text.contains(word))
+        }
     }
 }

@@ -70,7 +70,18 @@ class SlowDown(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
     fun note(method: String, status: Int, retryAfter: String?, wallNow: Long) {
         if (status != 429 && status != 503) return
         val ms = retryAfterMs(retryAfter, wallNow) ?: return
-        until.merge(method, clock() + ms, ::maxOf)
+        val end = clock() + ms
+        until.merge(method, end, ::maxOf)
+        // b58 (core `Lanes` L8): the one shared "come back after" time of the busy hold, the latest wins.
+        until.merge(BUSY, end, ::maxOf)
+    }
+
+    /** b58 (`Lanes` L8, L10): how long the busy hold still lasts, on the steady clock; 0: none. */
+    fun busyMs(): Long = leftMs(BUSY)
+
+    /** b58 (`Lanes` L9): the busy hold ends (a sign-out, another person, the sign-in ended); each call's own hold stays. */
+    fun clearBusy() {
+        until.remove(BUSY)
     }
 
     /** S10, S11: how long [method] is still held; 0: it may go. */
@@ -85,6 +96,9 @@ class SlowDown(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
     fun held(method: String): Boolean = leftMs(method) > 0
 
     companion object {
+        /** The busy hold's entry: never a method name (those are letters, digits, `_` and dots). */
+        private const val BUSY = "*"
+
         /** S9. */
         const val CAP_MS = 30 * 60_000L
 

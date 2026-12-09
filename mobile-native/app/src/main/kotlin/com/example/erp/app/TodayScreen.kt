@@ -401,7 +401,8 @@ fun ServerCockpitScreen(
     var asOf by remember { mutableStateOf<Long?>(null) }
     var figuresAsOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
-        val kept = OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
+        // b58: Cockpit's readings are background reads (lane 3, core `Lanes`).
+        val kept = OfflineReads.background { OfflineReads.read({ (own, team): Pair<OwnFacts, TeamFacts> -> own.online && team.online }) {
             coroutineScope {
                 // b57: the start answer once for both halves (it was read twice at the same moment), then both at once.
                 val boot = server.read(ServerAttendance.BOOTSTRAP)
@@ -409,7 +410,7 @@ fun ServerCockpitScreen(
                 val team = async { server.team(boot) }
                 own.await() to team.await()
             }
-        }
+        } }
         asOf = kept.asOf
         read = kept.value.let { (own, team) -> if (kept.asOf != null) own.copy(online = false) to team.copy(online = false) else own to team }
     }

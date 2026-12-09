@@ -36,8 +36,6 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -472,6 +470,9 @@ fun AppFrame(
     // A person without the place (roles, a module that is off) has no number and no card for it: nothing is read.
     val inboxShown = Place.INBOX in places
     val tasksShown = Place.TASKS in places
+    // b58 (core `Lanes` L5): something arrived or the app came back: the background answers just read are not handed out
+    // again (the readings below wait INBOX_BURST_MS first).
+    LaunchedEffect(inboxChanged) { if (inboxChanged != 0) com.example.erp.core.Lanes.SHARED.tap() }
     LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload, inboxLeft) {
         val server = state.inbox
         if (server == null) {
@@ -485,7 +486,8 @@ fun AppFrame(
         if (firstRead) counts.remove(Place.INBOX)
         firstRead = false
         val ticket = inboxOrder.start()
-        val (items, failed) = withContext(Dispatchers.IO) { server.list() }
+        // b58: the bar's numbers are background reads (lane 3, core `Lanes`).
+        val (items, failed) = OfflineReads.background { server.list() }
         inboxOrder.answer(ticket, items?.takeIf { !failed })
     }
     // Test builds: what the Tasks number counts is a setting (B51); the stand-in's number follows a change at once.
@@ -511,7 +513,7 @@ fun AppFrame(
         val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect
         if (inboxChanged != 0) delay(INBOX_BURST_MS)
         readOn.set(today())
-        tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })
+        tasksRead = Reading(true, OfflineReads.background { server.own() })
     }
     // b42: a number lost to the connection is read again by itself (not while its own place is open: that place reads).
     val inboxLost = state.inbox != null && inboxShown && !onInbox && inboxRead.done && inboxRead.value == null

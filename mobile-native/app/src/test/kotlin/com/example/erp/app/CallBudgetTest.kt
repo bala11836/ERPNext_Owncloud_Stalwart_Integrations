@@ -11,12 +11,14 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.AppSettings
+import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
 import com.example.erp.core.CheckInSite
 import com.example.erp.core.Cockpit
 import com.example.erp.core.Cue
 import com.example.erp.core.CueAnswer
 import com.example.erp.core.Fence
+import com.example.erp.core.Lanes
 import com.example.erp.core.OwnFacts
 import com.example.erp.core.Palettes
 import com.example.erp.core.Pending
@@ -25,6 +27,8 @@ import com.example.erp.core.Reply
 import com.example.erp.core.Requests
 import com.example.erp.core.ServerCue
 import com.example.erp.core.SiteShift
+import com.example.erp.core.SlowDown
+import com.example.erp.core.Tasks
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import java.time.LocalDate
@@ -154,6 +158,7 @@ class CallBudgetTest {
 
     @After
     fun close() {
+        Lanes.SHARED.clear()
         Session.lock()
         Safe.wipe(app)
     }
@@ -241,13 +246,13 @@ class CallBudgetTest {
         meter.reset()
         showFrame()
         compose.waitUntil(WAIT_MS) { meter.calls.containsAll(listOf("bootstrap", "waiting", "mine")) && meter.onWay.get() == 1 }
-        atOnce("app open, Cockpit, first wave", 4)
+        // b58 (core `Lanes` L3): the open's reads are background reads, at most two on their way.
+        atOnce("app open, Cockpit, first wave", Lanes.READS)
         meter.reset()
         held.countDown()
         waitFor("Tasks Today")
         settle()
-        // Every read of an open goes at once today (no lanes): this is what b58 caps.
-        atOnce("app open, Cockpit, second wave", 4)
+        atOnce("app open, Cockpit, second wave", Lanes.READS)
         budget(
             "app open, Cockpit", mapOf(
                 "bootstrap" to 1, "my_attendance" to 1, "team" to 1, "my_records" to 1, "waiting" to 1, "mine" to 1, "cockpit_cards" to 1, "get_result" to 1,
@@ -470,6 +475,92 @@ class CallBudgetTest {
         compose.mainClock.advanceTimeBy(120_000)
         compose.waitForIdle()
         assertEquals("Call budget for the sign-up: nothing asked once the screen is left", left, checks.get())
+    }
+
+    // ---- b58: the lanes and the busy hold (core `Lanes`; the rules' own tests in LanesTest).
+
+    private fun id() = "lane-" + java.util.UUID.randomUUID().toString().replace("-", "")
+
+    /** A background read (lane 3), as Cockpit and the bar's numbers read; in a screen's read when [batch]. */
+    private fun background(reader: Transport, method: String, batch: Boolean = false): KeptRead<Reply> = kotlinx.coroutines.runBlocking {
+        OfflineReads.background { if (batch) OfflineReads.read({ true }) { reader.call(method, emptyMap(), id()) } else KeptRead(reader.call(method, emptyMap(), id()), null) }
+    }
+
+    /** LB1: busy, then free: during the hold a background read is not sent; Cockpit shows its kept copy with its line. */
+    @Test
+    fun lb1_busyThenFree() {
+        var steady = 0L
+        val slow = SlowDown { steady }
+        val lanes = Lanes(slow) { steady }
+        val reader = copies.around(meter, lanes)
+        assertEquals(null, background(reader, Cockpit.CARDS, batch = true).asOf)
+        slow.note(Cockpit.GET_RESULT, 429, "60", System.currentTimeMillis())
+        lanes.tap() // else the answer just read is handed out again (L5)
+        val before = meter.calls.size
+        val held = background(reader, Cockpit.CARDS, batch = true)
+        assertTrue("from the copy kept on the phone, with its time (the line 'Shown as of')", held.asOf != null && (held.value as Reply.Answer).status == 200)
+        assertEquals("a held background read without a copy: Please try again later.", 429, (background(reader, Approvals.WAITING).value as Reply.Answer).status)
+        assertEquals("nothing sent during the hold", before, meter.calls.size)
+        steady += 60_000
+        lanes.tap()
+        assertEquals(null, background(reader, Cockpit.CARDS, batch = true).asOf)
+        assertEquals(listOf("cockpit_cards"), meter.calls.drop(before))
+    }
+
+    /** LB2: busy during a send: the outbox (lane 1) sends as before; a background read waits. */
+    @Test
+    fun lb2_busyDuringASend() {
+        OutboxStoreTest.newStore()
+        val box = OutboxStore.of(app).apply { user = { ME }; phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, 3) }; forget() }
+        try {
+            SlowDown.SHARED.note("lane.test_only", 503, "60", System.currentTimeMillis())
+            assertTrue(box.keep(Pending(
+                "req-0000000000000077", Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"req-0000000000000077\",\"offline\":true}"), "Check in at Site 7, without signal",
+                com.example.erp.core.Outbox.ownDoc("SITE-7", LocalDate.of(2026, 12, 6)), "in|SITE-7|2026-12-06", ME, T0 + 7, com.example.erp.core.Outbox.ONE_DAY_MS, false, "eyJ1Ijoi.AQID",
+            )))
+            budget("a send during the busy hold", mapOf("self_check_in" to 1), step { box.flush(meter, meter, Tracer(), now = { T0 }, pause = {}) })
+            assertTrue(box.waiting.isEmpty())
+            budget("a background read during the busy hold", emptyMap(), step { background(copies.around(meter), Approvals.WAITING) })
+        } finally {
+            Lanes.SHARED.clear()
+            box.forget()
+        }
+    }
+
+    /** LB3: sign-out during the hold: every wipe clears it (KeptCopies.wipe, called by each sign-out and ending). */
+    @Test
+    fun lb3_signOutDuringTheHoldClearsIt() {
+        try {
+            SlowDown.SHARED.note("lane.test_only", 429, "600", System.currentTimeMillis())
+            val reader = copies.around(meter)
+            assertEquals(429, (background(reader, Approvals.WAITING).value as Reply.Answer).status)
+            KeptCopies.wipe(app)
+            assertEquals(0L, SlowDown.SHARED.busyMs())
+            assertEquals(200, (background(reader, Approvals.WAITING).value as Reply.Answer).status)
+            assertEquals(listOf("waiting"), meter.calls.toList())
+        } finally {
+            Lanes.SHARED.clear()
+        }
+    }
+
+    /** LB4: at most two background reads at once, and a tap is never held behind them. */
+    @Test
+    fun lb4_aTapIsNeverHeldBehindBackgroundReads() {
+        val lanes = Lanes(SlowDown())
+        val reader = copies.around(meter, lanes)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        meter.hold = "waiting" to gate
+        val reads = List(3) { kotlin.concurrent.thread { background(reader, Approvals.WAITING) } }
+        compose.waitUntil(WAIT_MS) { meter.onWay.get() == 2 }
+        Thread.sleep(3 * ANSWER_MS)
+        assertEquals("the third background read waits for a place", 2, meter.onWay.get())
+        val tap = kotlin.concurrent.thread { reader.call(Tasks.MINE, emptyMap(), id()) }
+        tap.join(WAIT_MS)
+        assertTrue("the tap answered while two background reads were on their way", !tap.isAlive && meter.calls.contains("mine"))
+        assertEquals(3, meter.most.get())
+        gate.countDown()
+        reads.forEach { it.join(WAIT_MS) }
+        assertEquals(3, meter.calls.count { it == "waiting" })
     }
 
     /** The screen's own lifecycle, so a test can send the app to the background (CREATED) without leaving the screen. */

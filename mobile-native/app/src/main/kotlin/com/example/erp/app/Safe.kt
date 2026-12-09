@@ -58,7 +58,7 @@ class Safe(context: Context, file: String = FILE) {
         /** Works while locked too: emptying needs no key. The kept copies go with it. */
         fun wipe(context: Context) {
             clear(context, FILE)
-            synchronized(KeptCopies.LOCK) { clear(context, COPIES) } // never between a copy's check and its write
+            KeptCopies.wipe(context) // under its lock: never between a copy's check and its write; the lanes' hold too (b58)
         }
 
         fun clear(context: Context, file: String) = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit(commit = true) { clear() }

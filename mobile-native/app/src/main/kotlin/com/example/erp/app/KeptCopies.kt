@@ -15,6 +15,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.Copy
+import com.example.erp.core.Lanes
 import com.example.erp.core.OfflineCopies
 import com.example.erp.core.Reply
 import com.example.erp.core.Transport
@@ -53,24 +54,41 @@ internal class KeptCopies(
     private val safe = Safe(context, Safe.COPIES)
     private val app = context.applicationContext
 
-    /** [reader] with the copies: OC1 keeps a good answer (once the screen's read is whole), OC3 to OC5 hand one back. */
-    fun around(reader: Transport): Transport = Transport { method, args, id ->
+    /**
+     * [reader] with the copies: OC1 keeps a good answer (once the screen's read is whole), OC3 to OC5 hand one back.
+     * b58 (core `Lanes`): every screen's read passes here, so the lanes are here too. A read inside
+     * [OfflineReads.background] is lane 3 (at most two on their way, held during the busy hold, a repeat within seconds
+     * not sent); any other read is the person's (lane 2): at once, one try. Attendance and the outbox (lane 1) never come
+     * through here.
+     */
+    fun around(reader: Transport): Transport = around(reader, Lanes.SHARED)
+
+    /** [around] on [lanes] (a test's own). */
+    fun around(reader: Transport, lanes: Lanes): Transport = Transport { method, args, id ->
         val batch = OfflineReads.current()
         val who = user()
-        if (batch == null || who == null || !OfflineCopies.keeps(method, args)) return@Transport reader.call(method, args, id)
         val made = signIn()
-        val name = OfflineCopies.name(who, method, args)
-        val live = reader.call(method, args, id)
+        val name = who?.takeIf { OfflineCopies.keeps(method, args) }?.let { OfflineCopies.name(it, method, args) }
+        var held = false
+        val live = if (OfflineReads.inBackground) {
+            lanes.read(name?.let { "$made $it" }, { held = true; Lanes.HELD }) { reader.call(method, args, id) }
+        } else {
+            lanes.tap()
+            reader.call(method, args, id)
+        }
+        if (batch == null || name == null) return@Transport live
         // The server refuses it now (403) or it is no longer there (404): what was kept of it goes (second review of ff253f9a).
         if (live is Reply.Answer && live.status in GONE) drop(name)
         OfflineCopies.keepable(live)?.let { fields ->
             val at = serverNow()
             batch.stage { keep(name, fields, at, made) }
         }
-        val offline = live is Reply.NoConnection
-        val (shown, at) = OfflineCopies.answer(live, if (offline && signIn() == made) copy(name) else null, offline && hidden())
+        // b58 L4: a background read held by the busy hold is shown from its copy as without a connection; without one, the
+        // held answer ("Please try again later.").
+        val offline = live is Reply.NoConnection || held
+        val (shown, at) = OfflineCopies.answer(if (held) Reply.NoConnection("busy") else live, if (offline && signIn() == made) copy(name) else null, offline && hidden())
         at?.let(batch::served)
-        shown
+        if (held && shown is Reply.NoConnection) live else shown
     }
 
     /**
@@ -153,8 +171,14 @@ internal class KeptCopies(
             }
         }
 
-        /** OC7: every copy goes (also while locked: removing needs no key). [Safe.wipe] does it too. */
-        fun wipe(context: Context) = synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
+        /**
+         * OC7: every copy goes (also while locked: removing needs no key). [Safe.wipe] does it too. With it the lanes'
+         * busy hold and the background answers just read (b58 L9): every sign-out, ending and key erase comes here.
+         */
+        fun wipe(context: Context) {
+            synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
+            Lanes.SHARED.clear()
+        }
 
         @SuppressLint("StaticFieldLeak") // holds only the application's context
         @Volatile
@@ -202,6 +226,18 @@ internal object OfflineReads {
     }
 
     private val now = ThreadLocal<Batch?>()
+
+    /** b58: set inside [background]. */
+    private val lane3 = ThreadLocal<Boolean?>()
+
+    /** b58 (core `Lanes` L3): this read is a background one (lane 3), not the person's tap. */
+    val inBackground: Boolean get() = lane3.get() == true
+
+    /**
+     * b58: [block] off the main thread as background reads (lane 3; core `Lanes`): Cockpit's readings and the bar's
+     * numbers. Its reads through [KeptCopies.around] (also in a [read] inside it, and its child coroutines) take that lane.
+     */
+    suspend fun <T> background(block: suspend () -> T): T = withContext(Dispatchers.IO + lane3.asContextElement(true)) { block() }
 
     fun current(): Batch? = now.get()
 

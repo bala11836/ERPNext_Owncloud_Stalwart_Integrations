@@ -105,13 +105,14 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
     // b34: the cards or a figure from the copies kept on the phone (no connection): the oldest one's time.
     var asOf by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(version) {
-        val kept = OfflineReads.read({ it is Part.Shown }) { server.cards() }
+        // b58: background reads (lane 3, core `Lanes`).
+        val kept = OfflineReads.background { OfflineReads.read({ it is Part.Shown }) { server.cards() } }
         val read = kept.value
         list = read
         asOf = kept.asOf
         figures = emptyMap()
         for (card in (read as? Part.Shown)?.value?.cards.orEmpty()) {
-            val one = OfflineReads.read({ it is Part.Shown }) { server.figure(card) }
+            val one = OfflineReads.background { OfflineReads.read({ it is Part.Shown }) { server.figure(card) } }
             one.asOf?.let { at -> asOf = minOf(asOf ?: at, at) }
             figures = figures + (card.name to one.value)
         }

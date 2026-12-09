@@ -956,10 +956,20 @@ debug build. CI runs the same command on every push and pull request (job `nativ
 
 **The call budget** (`CallBudgetTest`, b57) counts the server calls against a pretend server and fails, naming the
 call, when a change adds one: an app open on Cockpit makes 8 reads (the start answer once, not once per half of the
-attendance cards), in two waves of at most 4 on their way at once each (3 measured); the sign-in's own start answer at an unlock is 1 more (`AccountTest`
+attendance cards), in two waves of at most 2 on their way at once each (b58's lanes); the sign-in's own start answer at an unlock is 1 more (`AccountTest`
 cb0); one signed check-in makes 4 (step, check-in, then the start answer and the days again); three marks waiting
 when the signal returns are sent one at a time. Verify my number and a sign-up's waiting screen ask again only while
 shown, every 20 s +-20 % (core `PollSpread`), and the tasks are no longer read at midnight by a timer.
+
+**The lanes and the busy hold** (core `Lanes`, b58; path table L1-L10): attendance and the outbox (lane 1) pass no
+lane and wait only for their own call's "slow down"; the person's tap (lane 2: a screen opened, Try again there) goes at
+once, one try; background reads (lane 3: Cockpit's readings and the bar's numbers, marked by `OfflineReads.background`
+and decided in `KeptCopies.around`, where every screen read passes) go at most two at a time, are not sent during the
+busy hold (a kept copy with its "Shown as of" line, else "Please try again later."), and the same read within 5 s is not
+sent again unless the person tapped or something arrived in between; big transfers (lane 4: the face files, through
+`Account.fetch`) go one at a time and wait while attendance waits to be sent or the busy hold is on (at most 30 min).
+The busy hold is one shared "come back after" time from any 429 or 503 with Retry-After (b56 `SlowDown`, steady clock,
+so a change of the phone's clock does not move it); every sign-out, ending and key erase clears it.
 
 The screen tests run on the computer (Robolectric). **The robot that walks every link** opens every place in the
 frame and every item on it, in the light, dark and outdoor looks, at phone and tablet width and at normal and

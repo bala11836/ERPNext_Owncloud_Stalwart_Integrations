@@ -1764,6 +1764,25 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
         self.assertIn('if (code == null || code in PASSING) return false', outbox)
 
+    def test_lanes_and_the_busy_hold(self):
+        # b58: every path-table row of Lanes.kt has its test; the reads' lanes are decided in the one place they all pass
+        # (KeptCopies.around); the busy hold goes with every wipe; attendance and the outbox never pass a lane.
+        lanes = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Lanes.kt').read_text(encoding='utf-8')
+        rows = sorted(set(re.findall(r'^ \* \| (L\d+) ', lanes, re.M)), key=lambda r: int(r[1:]))
+        self.assertEqual(rows, [f'L{n}' for n in range(1, 11)])
+        tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/LanesTest.kt').read_text(encoding='utf-8')
+        for row in rows:
+            self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
+        self.assertIn('const val READS = 2', lanes)
+        self.assertIn('val HELD = Reply.Answer(429)', lanes)
+        kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
+        self.assertIn('val live = if (OfflineReads.inBackground) {', kept)
+        self.assertIn('Lanes.SHARED.clear()', kept)
+        self.assertIn('KeptCopies.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
+        self.assertIn('Lanes.SHARED.big({ outbox.waiting.isNotEmpty() })', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+        for name in ('OutboxStore.kt', 'ServerAttendance.kt', 'HttpTransport.kt'):
+            self.assertNotIn('Lanes', (KOTLIN / name).read_text(encoding='utf-8'), name)
+
     def test_team_marks_without_signal_are_sealed_wiped_and_every_x_row_has_a_test(self):
         core = NATIVE / 'core' / 'src'
         offline = (core / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'core' / 'TeamOffline.kt').read_text(encoding='utf-8')

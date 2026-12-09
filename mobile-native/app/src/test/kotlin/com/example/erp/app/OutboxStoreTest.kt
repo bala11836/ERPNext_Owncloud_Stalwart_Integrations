@@ -162,6 +162,38 @@ class OutboxStoreTest {
         assertTrue(store().waiting.isEmpty())
     }
 
+    /**
+     * b59: a send past its total time limit (a server that takes the check-in and never answers) answers as a lost
+     * answer: the item is kept as tried, and the outbox is free for the next run at once (its `running` mark is never held).
+     */
+    @Test
+    fun b59_aSendPastItsLimitFreesTheOutboxForTheNextRun() {
+        store().keep(checkIn())
+        val socket = java.net.ServerSocket(0, 4, java.net.InetAddress.getByName("127.0.0.1"))
+        val taken = java.util.concurrent.atomic.AtomicInteger()
+        val clients = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+        kotlin.concurrent.thread(isDaemon = true) {
+            while (!socket.isClosed) {
+                val client = runCatching { socket.accept() }.getOrNull() ?: break
+                clients += client
+                taken.incrementAndGet()
+                kotlin.concurrent.thread(isDaemon = true) { runCatching { val input = client.getInputStream(); val buffer = ByteArray(8192); while (input.read(buffer) >= 0) Unit } }
+            }
+        }
+        try {
+            val http = HttpTransport(java.net.URI("http", null, "127.0.0.1", socket.localPort, null, null, null).toString(), limit = { _, _ -> 300L })
+            val started = System.nanoTime()
+            store().flush(http, http, Tracer(), now = { wall }, pause = {})
+            assertTrue("ended at the limit", (System.nanoTime() - started) / 1_000_000 < 5_000)
+            assertTrue("kept, now marked as tried", store().waiting.single().tried)
+            store().flush(http, http, Tracer(), now = { wall }, pause = {})
+            assertEquals("the next run went out: the outbox was not held", 2, taken.get())
+        } finally {
+            socket.close()
+            clients.forEach { runCatching { it.close() } }
+        }
+    }
+
     @Test
     fun i4_theServerAlreadyHadItNothingIsSentAgain() {
         store().keep(checkIn(tried = true))
@@ -530,6 +562,22 @@ class OutboxStoreTest {
         store().keep(checkIn())
         compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store()) } }
         compose.onNodeWithText("Saved on this phone, 1 waiting to send.").assertIsDisplayed()
+    }
+
+    private fun teamMark() = Pending("req-team-0000000001", com.example.erp.core.TeamOffline.SYNC, mapOf("capture_id" to "capture-1"), "Mark Worker E1 present, without signal", "k", "k", "a@example.com", T0, null)
+
+    @Test
+    fun aWaitingTeamMark_offline_saysItGoesWhenOnline() {
+        assertTrue(store().keep(teamMark()))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store(), online = { false }) } }
+        compose.onNodeWithText(com.example.erp.core.TeamOffline.MARKS_WAITING).assertIsDisplayed()
+    }
+
+    @Test
+    fun aWaitingTeamMark_online_saysItIsSentAgainSoon() {
+        assertTrue(store().keep(teamMark()))
+        compose.setContent { ErpTheme(Palettes.LIGHT) { OutboxLines(store(), online = { true }) } }
+        compose.onNodeWithText(com.example.erp.core.TeamOffline.MARKS_AGAIN).assertIsDisplayed()
     }
 
     companion object {

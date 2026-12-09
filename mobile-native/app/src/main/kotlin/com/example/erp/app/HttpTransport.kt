@@ -1,5 +1,6 @@
 package com.example.erp.app
 
+import com.example.erp.core.CallLimits
 import com.example.erp.core.FaceAddon
 import com.example.erp.core.FilePiece
 import com.example.erp.core.MailReply
@@ -12,6 +13,11 @@ import java.io.InputStream
 import java.net.CookieManager
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,7 +32,9 @@ import org.json.JSONObject
  *   the tracking number, so the header and the argument never differ (API.md "Every write, once", P157);
  * - the app's version travels with every call (`X-App-Version`, P158): from here only, the app's own API client, never
  *   from a web page the app shows (the app shows none: sign-in and web pages open in the phone's browser);
- * - the sign-in token, when there is one, goes only into the Authorization header, never into an address.
+ * - the sign-in token, when there is one, goes only into the Authorization header, never into an address;
+ * - every call but a face file has a total time limit (core [CallLimits]), name lookup and request body included: past
+ *   it the connection is ended and the call answers as "no answer", nothing more of it leaves the phone.
  * It must be called off the main thread.
  */
 open class HttpTransport(
@@ -34,6 +42,8 @@ open class HttpTransport(
     private val appVersion: String = BuildConfig.VERSION_NAME,
     /** The sign-in service's https address (scheme and host), the one other place [hop] goes (P82); empty: none. */
     signIn: String = "",
+    /** The total time limit of a call (core [CallLimits]); a test sets a short one. */
+    private val limit: (method: String, save: Boolean) -> Long? = CallLimits::totalMs,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -84,6 +94,10 @@ open class HttpTransport(
         } catch (e: IllegalArgumentException) {
             return null
         }
+        return bounded(limit("", false), connection, { null }) { gate -> hopOn(connection, gate, jar, uri, json) }
+    }
+
+    private fun hopOn(connection: HttpURLConnection, gate: Gate, jar: CookieManager, uri: URI, json: Map<String, Any?>?): Page? {
         try {
             connection.requestMethod = if (json == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
@@ -99,9 +113,16 @@ open class HttpTransport(
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(bytes.size)
+                connection.connect()
+                gate.pass(body = true)
                 connection.outputStream.use { it.write(bytes) }
+            } else {
+                connection.connect()
+                gate.pass(body = false)
             }
             val status = connection.responseCode
+            // Past the limit nothing of a late answer is kept in the session.
+            gate.pass(body = false)
             jar.put(uri, connection.headerFields)
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use(::readCapped).orEmpty()
             val body = try {
@@ -155,6 +176,13 @@ open class HttpTransport(
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
+        // Past the limit: "no answer"; [sent] when the body had begun to go out, since all of it may have arrived.
+        return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate ->
+            sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, ::took)
+        }
+    }
+
+    private fun sendOn(connection: HttpURLConnection, gate: Gate, method: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, took: () -> Long): Reply {
         // Set once the whole request has gone out: an answer lost after that may mean it was done (review, 1 Dec).
         var sent = false
         try {
@@ -176,8 +204,14 @@ open class HttpTransport(
                 connection.doOutput = true
                 // Streamed with its length, so the body really leaves while it is written, not at the answer.
                 connection.setFixedLengthStreamingMode(bytes.size)
+                // Name lookup, connection and handshake first: past the limit there, nothing of the request has gone out.
+                connection.connect()
+                gate.pass(body = true)
                 connection.outputStream.use { it.write(bytes) }
                 sent = true
+            } else {
+                connection.connect()
+                gate.pass(body = false)
             }
             val status = connection.responseCode
             // The face download's pages carry many workers' face numbers (up to 200 a page, P135): a larger cap.
@@ -286,12 +320,66 @@ open class HttpTransport(
     }
 
     /**
+     * What the caller and the call's own thread agree on when the limit passes: once [close]d, [pass] stops the call
+     * before anything more of it leaves the phone (a name lookup that answers late sends nothing).
+     */
+    private class Gate {
+        private var closed = false
+        private var began = false
+
+        /** Before the request (or, with [body], its body) goes out; throws once the limit has passed. */
+        @Synchronized
+        fun pass(body: Boolean) {
+            if (closed) throw IOException(PAST_LIMIT)
+            if (body) began = true
+        }
+
+        /** The limit passed: whether a body had begun to go out (all of it may have arrived). */
+        @Synchronized
+        fun close(): Boolean {
+            closed = true
+            return began
+        }
+    }
+
+    /**
+     * [work] within [ms] in all ([CallLimits]), on a thread of its own, so even a name lookup that hangs (which ending
+     * the connection cannot stop) never holds the caller. Past it the connection is ended and [late] answers. Null [ms]:
+     * no total limit, on the caller's thread. Certificates and redirects are [work]'s, unchanged.
+     */
+    private fun <T> bounded(ms: Long?, connection: HttpURLConnection, late: (began: Boolean) -> T, work: (Gate) -> T): T {
+        val gate = Gate()
+        if (ms == null) return work(gate)
+        val task = FutureTask { work(gate) }
+        CALLS.execute(task)
+        return try {
+            task.get(ms, TimeUnit.MILLISECONDS)
+        } catch (e: TimeoutException) {
+            late(gate.close())
+        } catch (e: InterruptedException) {
+            Thread.currentThread().interrupt()
+            late(gate.close())
+        } catch (e: ExecutionException) {
+            // [work] answers every network fault itself; only an Error (out of memory) comes here.
+            throw e.cause ?: e
+        } finally {
+            if (!task.isDone) {
+                // Ends a connection, a handshake, a body write or a read that is on its way; its late answer is dropped.
+                // On a thread of its own: some platforms' disconnect waits for the read it ends to let go of the stream
+                // (a server trickling bytes held the caller for minutes in the tests), and the caller never waits.
+                task.cancel(true)
+                CALLS.execute { connection.disconnect() }
+            }
+        }
+    }
+
+    /**
      * Mail (b61, core `Jmap`): one JMAP request ([json] posted, or a GET without it) to an address on this transport's
      * own host only (the mail host, from the private build settings), with the mail sign-in's [bearer] in the header
      * only. The same rules as every call: encrypted, the same trust roots, no redirect; no app headers go to the mail
-     * host. The whole read is bounded: past [deadlineMs] the connection is ended and the answer is [MailReply.Late].
+     * host. The whole call has its total limit ([CallLimits.MAIL]); past it the answer is [MailReply.Late].
      */
-    open fun mail(address: String, json: Map<String, Any?>?, bearer: String, deadlineMs: Long = MAIL_DEADLINE_MS): MailReply {
+    open fun mail(address: String, json: Map<String, Any?>?, bearer: String): MailReply {
         val uri = try {
             URI(address)
         } catch (e: java.net.URISyntaxException) {
@@ -303,8 +391,10 @@ open class HttpTransport(
         } catch (e: IOException) {
             return MailReply.NoConnection
         }
-        val late = java.util.concurrent.atomic.AtomicBoolean(false)
-        val watch = WATCH.schedule({ late.set(true); connection.disconnect() }, deadlineMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+        return bounded(limit(CallLimits.MAIL, false), connection, { MailReply.Late }) { gate -> mailOn(connection, gate, json, bearer) }
+    }
+
+    private fun mailOn(connection: HttpURLConnection, gate: Gate, json: Map<String, Any?>?, bearer: String): MailReply {
         try {
             connection.requestMethod = if (json == null) "GET" else "POST"
             connection.instanceFollowRedirects = false
@@ -318,11 +408,15 @@ open class HttpTransport(
                 connection.setRequestProperty("Content-Type", "application/json")
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(bytes.size)
+                connection.connect()
+                gate.pass(body = true)
                 connection.outputStream.use { it.write(bytes) }
+            } else {
+                connection.connect()
+                gate.pass(body = false)
             }
             val status = connection.responseCode
             val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, MAIL_BYTES + 1) }.orEmpty()
-            if (late.get()) return MailReply.Late
             if (text.toByteArray().size > MAIL_BYTES) return MailReply.TooBig // J28: a sentence, never half an answer
             val body = try {
                 settingsMap(JSONObject(text))
@@ -331,22 +425,20 @@ open class HttpTransport(
             }
             return MailReply.Answer(status, body)
         } catch (e: IOException) {
-            if (late.get()) return MailReply.Late
             if (unsafe(e)) return MailReply.Unsafe(clockWrong(e))
             return MailReply.NoConnection
         } catch (e: RuntimeException) {
-            if (late.get()) return MailReply.Late
             if (unsafe(e)) return MailReply.Unsafe(clockWrong(e))
             return MailReply.NoConnection
         } finally {
-            watch.cancel(false)
             connection.disconnect()
         }
     }
 
     /**
      * The mail sign-in's own calls (core `MailSignIn`: the code for a pair, a renewal, a revoke): a form posted to [path]
-     * at the sign-in service only, answered as plain JSON fields. Null [signInRoot]: no answer.
+     * at the sign-in service only, answered as plain JSON fields. Null [signInRoot]: no answer. Its total limit is the
+     * app's own sign-in's: the token path as the token endpoint (L4), a revoke as a read (L1).
      */
     open fun signInForm(path: String, fields: String): Reply {
         val at = signInRoot ?: return Reply.NoConnection("no sign-in address is set in this build")
@@ -358,6 +450,11 @@ open class HttpTransport(
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
+        val ms = limit(if (path == com.example.erp.core.MailSignIn.TOKEN) com.example.erp.core.SignIn.TOKEN else "", false)
+        return bounded(ms, connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate -> formOn(connection, gate, fields, ::took) }
+    }
+
+    private fun formOn(connection: HttpURLConnection, gate: Gate, fields: String, took: () -> Long): Reply {
         var sent = false
         try {
             connection.requestMethod = "POST"
@@ -370,6 +467,8 @@ open class HttpTransport(
             val bytes = fields.toByteArray()
             connection.doOutput = true
             connection.setFixedLengthStreamingMode(bytes.size)
+            connection.connect()
+            gate.pass(body = true)
             connection.outputStream.use { it.write(bytes) }
             sent = true
             val status = connection.responseCode
@@ -387,6 +486,14 @@ open class HttpTransport(
     }
 
     private companion object {
+        const val PAST_LIMIT = "past the call's time limit"
+
+        /**
+         * The calls' own threads. ponytail: no cap of its own (the screens and the outbox start each call); a shared cap
+         * of about 4 in flight is the report's P1 pooled transport.
+         */
+        val CALLS = Executors.newCachedThreadPool { Thread(it, "erp-call").apply { isDaemon = true } }
+
         const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"
         const val ERROR_CODE = "X-Error-Code"
 
@@ -402,14 +509,6 @@ open class HttpTransport(
         /** A mail answer: a mail's text with "Show all" (core `Jmap.ALL_BYTES`) and its JSON around it. */
         const val MAIL_BYTES = 2 * 1_048_576
 
-        /**
-         * A mail read ends after this long, whatever the network does (as the screens' 40 s, b55).
-         * b59: when b59's total call limit (CallLimits) merges, it replaces this constant and the [WATCH] below.
-         */
-        const val MAIL_DEADLINE_MS = 40_000L
-
-        /** Ends late mail reads; one daemon thread that only closes connections. */
-        val WATCH: java.util.concurrent.ScheduledExecutorService = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { Thread(it, "mail-deadline").apply { isDaemon = true } }
         /** ponytail: 200 workers of 10 templates is about 7 MB sealed; raise it if the server's pages grow. */
         const val FACE_PAGE_BYTES = 32 * 1_048_576
         const val FILE_CHUNK = 1 shl 16

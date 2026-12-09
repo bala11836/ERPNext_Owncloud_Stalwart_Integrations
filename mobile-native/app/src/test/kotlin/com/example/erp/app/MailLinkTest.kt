@@ -57,7 +57,7 @@ class MailLinkTest {
             return token(fields)
         }
 
-        override fun mail(address: String, json: Map<String, Any?>?, bearer: String, deadlineMs: Long): MailReply {
+        override fun mail(address: String, json: Map<String, Any?>?, bearer: String): MailReply {
             synchronized(mails) { mails += Triple(address, json, bearer) }
             return answer(address, json, bearer)
         }

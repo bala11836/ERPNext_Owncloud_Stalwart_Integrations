@@ -1,6 +1,6 @@
 # General: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 2 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -91,6 +91,76 @@ logs. Production: with the next release, after the owner's go.
 
 **How it is tested:** 4 offline tests (35 in the file); on the test server the timer and a first run.
 
+### P139 — After a sign-out, Mail and chat sign in again by themselves inside the Desk
+
+**App:** general · **Also touches:** mail, chat, test-site · **State:** in progress
+
+**Why (owner, 1 December 2026, screenshots):** "mail stops here until i press that blue button"; "chat error"
+(Element's "Confirm your digital identity" after every sign-in); "go" for both.
+
+**Causes:** Mail's login page skips its automatic SSO after a sign-out (upstream #905, `consumeSignedOut`; the Desk's
+sign-out sets that flag for the tab), and its loop guard `sso_attempted` stayed set once the page had left for the
+sign-in service. Chat: an account with device-identity keys (only the owner's on test, made by an older device) gets
+Element's identity step after every new sign-in, even with encryption force-disabled.
+
+**What:** public #221 (`p139/signin-after-signout`, `db74ee7`): Mail keeps the #905 rule only outside the Desk, and its
+guard counts 30 s; chat finishes the identity step through `window.matrixChat.onCompleteSecurityE2eSetupFinished`.
+
+**How it is tested:** on test (receipts `p139-test-webmail-signin-e8100cb`, `p139-test-chat-identity-step-db74ee7`),
+headless as fake-engineer (mailbox; device-identity keys made for the check): Mail and chat open, the Desk's Sign out,
+sign in again in the same tab: Mail signs in by itself and opens the inbox inside the Desk; chat, a new device, goes
+straight to home.
+
+**State:** merged, not deployed: #221 merged on the owner's "go" (1 December 2026, merge commit `f1cae49`, head
+`6fee8d6`, checks green after one re-run of a Maven download failure); waits for the production batch (chat has no
+production stack yet, P70). Upstream post to make: the `sso_attempted` flag that never clears (Bulwark).
+
+**Depends on / with:** P133 (sign-out ends the sign-in session), P116 (Mail in the Desk), CHAT-2, CHAT-8.
+
+### P138 — Search in every business application; Drive's search stays and its pages never fail
+
+**App:** general · **Also touches:** erp, drive, test-site · **State:** in progress
+
+**Why (owner, 1 December 2026, with screenshots and a short video):** "search in all frappe apps is not added back.
+lets add this on all apps above 'my settings'"; "search is showing in drive only when it loads first time. once we
+start clicking on other left menu items, its disappears randomly. and at one point the page stops loading and shows
+error 'test-drive.example.undefined'"; "push this to production once we sort out these quirks"; "go".
+
+**Causes (reproduced in a headless browser on the test site, 1 December):**
+1. Frappe's own Search row was still hidden by `session.js` (the rule from the Desk's search box, withdrawn on 30
+   November).
+2. Drive's search element was moved into the left pane; the pane is dropped on Preferences and the element with
+   it; Drive never draws it again.
+3. The Preferences copy of the pane changed the page with an empty history record; vue-router's next change then
+   built "<Drive origin>" + "undefined" and loaded that address (Preferences, Deleted files, Spaces).
+4. The browser's "Sign in" box over Drive and Mail: our search and notification requests to Drive went without
+   `X-Requested-With`; with an expired token oCIS answers with a Basic challenge.
+
+**What:** public `p138/desk-search-drive` `f332a72`: a Search row first above My Settings that opens Frappe's own
+search; Drive's search shown over the pane, never moved; the copy keeps vue-router's record; requests say
+`X-Requested-With` and skip an expired token. Script `workspace-20261201-desk8.js`, module header v=7.
+
+**How it is tested:** unit tests; on the test site the owner's clicks repeated (14 changes, Preferences between them):
+search stays, no "undefined" address; the Search row in each business application opens Frappe's search, light
+and dark.
+
+**State:** public #220 (`f332a72`, `eea9f38`: desk8 showed the search was no longer lost but invisible, because its
+band was `display:none`; the band is now flattened, script desk9). On test: ERP `0d637e2` (receipt
+`p138-test-erp-search-row-0d637e2`), Drive script desk9 from `test/p138-desk` `7b794bd` (receipt
+`p138-test-drive-search-desk9-7b794bd`); Drive keeps oCIS 9.0.0-rc.3 (#192). Checked: the owner's clicks 14 times, search
+shown each time, no "undefined"; Search row in four business apps. Then the owner's look and merge; then the
+production batch the owner asked for.
+
+**Found along the way:** Mail stopping at "Sign in with SSO" after a sign-out became P139 (owner's "go").
+
+**Merged:** public #220 at `2d3098f` (owner: "merge #220 and #141", 1 December 2026; checks green; the tested files
+are identical to the head: ERP files to `0d637e2`, Drive files to `7b794bd`). Private #141 at `eec8ac6`. **Merged, not
+deployed:** reaches the ERP and Drive stacks with the production batch. **Open point for that batch:** the Drive part
+(desk9) was tested only on oCIS 9.0.0-rc.3; production Drive still runs the old oCIS that main pins. Either the Drive
+part waits for the 9.0 release (#192, after the final 9.0.0, from 4 December), or it is checked on the old oCIS first.
+
+**Depends on / with:** P53, P111 (the Desk), P126 (#192, Drive 9.0 on test), P133 (#211, in the same batch).
+
 ### P129 — The chat's sign-in and sign-out page is plain, not Element's photo
 
 **App:** general · **Also touches:** erp · **State:** in progress
@@ -118,6 +188,38 @@ an account that has an older device, although CHAT-8 says prompts are hidden; an
 page ("Continue to Chat in the Desk?") for several seconds before it went on by itself (CHAT-10).
 
 **Depends on / with:** P73 (chat), P111 (the Desk's look).
+
+### P133 — The Desk's sign-out ends the sign-in service's session again
+
+**App:** general · **Also touches:** erp, signin · **State:** in progress
+
+**Why (owner, 30 November 2026):** "logout landed me on example.com" and "signin again didn't chk for passkey"; then
+"go" on finding and fixing why the sign-in session survived. The example.com part was a test image built without
+the render step (acts-d1 rebuilt it, receipt `p108-test-erp-rendered-rebuild-e5f7e34`).
+
+**Cause:** `finish_logout`'s response changes the `cloud_logout_epoch` cookie while the Desk page is still on screen;
+the page's own guard (`session.js`, every 500 ms) sent it to `/signed-out`, which cancelled the sign-in service's
+sign-out page (`default-invalidation-flow`, user-logout stage) before it ran. The session stayed, so the next sign-in
+went straight in. Older than today's builds (8ffbd26 behaves the same).
+
+**What:** the Desk marks itself as leaving before it navigates to `finish_logout`; the guard waits and a second start
+does nothing (cleared after 20 s). Public #211 (`p133/signout-race`, `0b8d092`).
+
+**How it is tested:** on the test ERP (receipt `p133-test-erp-signout-daa2aa2`), the Desk's own Sign out button as a
+made-up person: the sign-in service's sign-out page runs, the session ends, the next visit to the Desk asks for the
+passkey sign-in.
+
+**Landing page (owner, 1 December 2026, "on the landing page", then "go"):** the test sign-in service had only the
+logout stage, so the browser stayed on its sign-in page, and signing in there opened its own app list. #211 `93e8259`:
+`configure_test_clients.py` makes `test-app-logout` (end the session, then the test ERP's `/signed-out`), production's
+two steps; applied on test (receipt `p133-test-identity-landing-93e8259`). Checked: sign-out ends on the test landing
+page, session ended, next visit asks for the passkey.
+
+**State:** merged, not deployed: #211 merged on the owner's "go" (1 December 2026, merge commit `c7f647b`, head
+`9d6fe07`); waits for the next production ERP batch. Production signs out through the proxy's `sign_out` path; check
+right after its release that the next sign-in asks for the passkey.
+
+**Depends on / with:** P53 (sign-out on the Desk), P108 batch (e5f7e34).
 
 ### P11 — Certificate issuance and renewal acceptance
 
@@ -422,6 +524,31 @@ that policy with the owner before enabling it.
 - **Owner decision:** trial the box on hosted Tailscale now and move it to Headscale later, or wait for P29.
 - The box also carries the project's cameras that can be wired back to it (P88).
 
+**A boot server at every branch, on this box (owner, 2 December 2026):** "we'll go with the option of having a tftp
+server at branch level … include this in that item". It replaces the earlier proposal of a separate always-on helper
+box per site (P166). The router box serves, on the branch network only:
+- **DHCP boot answers:** OPNsense's own DHCP (dnsmasq) tells a booting thin client where its boot loader is; the
+  answer differs by device type (PC firmware, UEFI HTTP boot, desk phones).
+- **TFTP for small files only:** the iPXE boot loader for thin clients (about 1 MB), and firmware for devices that
+  can fetch nothing else. TFTP has no password and no encryption, so it is never reachable from the internet or the
+  tailnet, and never carries a file with a password in it.
+- **HTTP for the thin-client system image** (P166), kept as a local copy on the box's SSD, so a morning of boots never
+  crosses the branch's internet line. New versions arrive over the tailnet from the master copy, signed, and the box
+  keeps the previous version for rollback.
+- **To check on the trial box before buying in bulk:** OPNsense's dnsmasq boot fields; TFTP through the community
+  `os-tftp` plugin or dnsmasq's own TFTP (and that it starts at boot); a small web server on the LAN interface only
+  (the `os-nginx` plugin); the third-party `os-netboot` plugin does all three but is a one-person project with no
+  release history (fails "actively maintained" today). Each one goes through "Choosing a tool" and our changes to
+  OPNsense go in the register.
+- **Desk phones (the office phone system, P167):** the same DHCP answers point IP desk phones to their provisioning
+  address, on a separate voice network. Phones that can fetch their settings over HTTPS take them from the phone
+  system itself, with a password; their settings hold the line's passwords, so they never go over TFTP. TFTP serves
+  phones only for firmware, or for a model that can do nothing else, with an encrypted settings file.
+- **Master copy and test:** the images are built from the public repository (P166) and kept on TrueNAS, with the test
+  copy. A TrueNAS app (a container) serves a test thin client on the home network, so a new image is tried there
+  before branches get it. TrueNAS's own TFTP service was removed in SCALE 23.10, so any TFTP there is an app. Nothing
+  boot-related runs on the VPS: a network boot starts with a local broadcast that cannot cross the internet.
+
 ### P57 — The platform survives restarts and reboots without an outage
 
 **App:** general · **Also touches:** drive, mail, editor · **State:** in progress
@@ -632,6 +759,9 @@ import the real module under test rather than a fake copy of it.
 ### P70 — Mail and WhatsApp domain split: `tenant.example` for production, `example.com` for the demo
 
 **App:** general · **Also touches:** mail, test-site, erp, signin · **State:** open
+
+**3 December 2026 (owner): no second WhatsApp number** (P178 replaces WhatsApp). The demo and test get their own Telegram bot.
+Chat on production is needed before the trial run.
 
 **Status:** owner decision 21 November 2026 ("tomorrow we'll have separate email domain for prod and separate email
 for unformat; separate WhatsApp also"); not started, waits for the owner to take it up. Shared foundation of **P19**
@@ -884,6 +1014,11 @@ the test site sends no mail), the Desk entry and the page pass their server-side
 ### P73 — Federated chat (Matrix or XMPP) in the mobile app, replacing Raven
 
 **App:** general · **Also touches:** mobile, raven, erp, signin · **State:** in progress · **Category:** long-term plan
+
+**Owner, 4 December 2026:** files in chat are saved to Drive and only a link is posted (P181); first release.
+
+**3 December 2026 (owner): before the trial run** (P178): each head-office department that deals with outsiders gets a second,
+outside room with selected members (not filled from designations), with permanent threads that are never archived.
 
 **Owner, 29 November 2026: the chat's layout and rules** (answers to the agent's four questions, and three
 instructions):
@@ -1255,6 +1390,8 @@ Waiting for the owner's merge (after #86).
 
 **App:** general · **Also touches:** editor, drive · **State:** in progress
 
+**3 December 2026 (owner): the planned WhatsApp wrapper is not going to be built** (P04 superseded by P178).
+
 **Why (found 26 November 2026, P89):** Collabora was retired with P42, but the Drive and deployment READMEs still
 tell readers to deploy it and the office ingress still guards Collabora admin paths; the ONLYOFFICE version is
 written three ways; the decision log describes a WhatsApp wrapper that was never built; public `docs/retained.md`
@@ -1526,6 +1663,9 @@ record of finished ones, and reach server alerts and logs.
 ### P108 — Remove Raven from ERPNext; all messages through our own channels
 
 **App:** erp · **Also touches:** raven, mail, mobile, portal, signin, general · **State:** open
+
+**3 December 2026 (owner): WhatsApp is replaced by the Telegram bot as the outside channel** (P178). Where this item says WhatsApp,
+read the bot; mail is the fallback, and for people who have not started the bot.
 
 **30 November 2026, evening (session acts-d1, owner "pr#181"): #181 merged at `48c4330`; merged, not deployed.**
 - Its settings commit `2774a1a` named the page Notification Settings, which is Frappe's own DocType: on the test
@@ -1814,3 +1954,129 @@ boot environment as the way back, decided by the owner.
 - copy `restore_drill.py` from main to the test VM's installed copy and remove the test files there.
 
 **Related:** P58, P124.
+
+### P160 — A leaver's personal files: kept 90 days, then deleted; the checklist on the separation record
+
+**App:** general · **Also touches:** drive, erp, mail · **State:** open
+
+**Why (owner, 1 December 2026, "both as recommended"):** the leaver SOP had two open points: how long a leaver's personal files are kept, and where the checklist lives. Until it is built, the admin does both by hand from the SOP.
+
+**What:**
+- **Retention:** a leaver's personal files are kept 90 days after they leave, then deleted. The number is an admin setting (default 90, a range checked on save, changes logged).
+  - Before deletion, the manager is reminded to move any work file they want kept into the team's space.
+  - A legal hold (a flag on the employee's separation record) keeps everything until the hold is lifted.
+- **After leaving, who may open what:** only the manager opens work files, only HR opens HR records, only the owner opens mail. Each access is recorded (who, when, what).
+- **The checklist** sits on ERPNext's own Employee Separation record, from a separation template with these activities:
+  - sign-in account deactivated (never deleted);
+  - phone;
+  - shared mailboxes and send-as rights;
+  - face (removed automatically on Left);
+  - files.
+
+  Each activity is ticked with who and when.
+
+**Tested by:** offline tests of the setting and the job; on the test site, a made-up leaver: the template, the reminder, the hold, and deletion on day N.
+
+**Related:** P159 (face removed on Left), the leaver SOP and guide (`docs/sop/leaver-offboarding.md`, `docs/guides/leavers.md`); public #230.
+
+### P161 — A check that fails when a decision is not written down
+
+**App:** general · **State:** in progress
+
+**Why (owner, 1 December 2026, "build the check"):** decisions reached the SOPs only when someone remembered. The owner: "i don't need to ask you repeatedly … make sure you're doing it for all of our work." The working-agreements rule "Every decision written down" (working-agreements #23) needs a control that does not rely on memory.
+
+**What:** a repository check, run on every pull request (and on forks), that fails when:
+- a decision-log entry has no "Where:" line naming the SOP or guide that carries it (or "no manual step: <reason>");
+- a named SOP or guide file does not exist;
+- an SOP or guide still holds an "Open:" point without a P item;
+- a pull request changes a module's behaviour (code, doctypes, settings, hooks) without changing that module's guide or SOP and without a "no doc change: <reason>" line in its description.
+
+Older entries are brought in by P162, so the check starts strict for new entries and is switched to all entries when P162 is done.
+
+**Tested by:** offline tests of each rule; a deliberate failing pull request.
+
+**Related:** P162; public #230; working-agreements #23.
+
+### P162 — Every decision since day one reflected in its SOP
+
+**App:** general · **Also touches:** every app · **State:** in progress
+
+**Why (owner, 1 December 2026):** "not from today … you need to go back and do it for all the work we're doing for this entire project. We need to reflect all decisions in the SOP. Make it a P item if required and work on it. I'll not remind you on this."
+
+**What:**
+- Go through every decision since the project began: the public decision log, the private work items (open and closed), handovers, deliberations, and pull request and issue discussions.
+- For each decision, the SOP that a person follows says it, and the workflow guide's rules part lists it with who decided, when and why. A replaced decision stays visible as replaced.
+- Each decision-log entry gets its "Where:" line (P161).
+- A decision with no manual step says so ("no manual step: <reason>").
+- Decisions that were never written into a work item or the log get an entry.
+- Conflicts between records go to the owner as one list.
+- Done by area:
+  - people and access;
+  - the workspace apps;
+  - operations;
+  - field attendance and the phone app, after P159 settles on #218.
+
+**Tested by:** P161's check passing on all entries; a person setting up from the SOPs alone without needing to ask.
+
+**Related:** P161; public #230, #218; working-agreements #23.
+
+### P166 — Diskless thin clients that boot from the branch network into a browser
+
+**App:** general · **Also touches:** signin, portal · **State:** open (system chosen: Debian 13)
+
+**Why (owner, 2 December 2026):** "the browser based erpnext along with mail, drive and chat we're using. does it work
+on a light weight linux based thinstation without hard disk probably booting off a tftp server?" … "make it a P item
+… compare all choices and lets decide on a light weight build". Office and branch desks need only a browser; a
+machine with no disk holds no company data, cannot be infected for longer than one boot, and is replaced in minutes.
+
+**What:**
+- **Boot:** the firmware's network boot (or UEFI HTTP boot) → the branch router's boot answers and TFTP for iPXE only
+  (P48) → iPXE fetches the signed system image over HTTP from the router's local copy → the whole system runs in
+  memory. Each boot is a clean machine.
+- **The system:** a minimal Linux built by a script in the public repository, pinned and tracked like every
+  upstream; a kiosk compositor (`cage`) that opens one full-screen Chromium on the Desk; printing; nothing else to
+  touch. Chromium, not Firefox: Firefox on Linux still cannot use a phone as the passkey (Mozilla bug 1543674 open).
+- **Sign-in:** passkeys through our single sign-on as on any computer. The thin client keeps nothing, so the passkey
+  is on a **USB security key (FIDO2) per person**, or on the person's phone over Bluetooth (works in Chrome on Linux,
+  with mixed reports, to be measured on the trial hardware). The browser starts empty at every boot.
+- **Updates:** a new image when Chromium or the system has a security fix; built, tried on the test thin client
+  (TrueNAS), then pushed to the branch routers, which keep the previous image for rollback.
+- **Hardware:** 8 GB memory (4 GB minimum); network boot or UEFI HTTP boot in the firmware; Bluetooth if phones are
+  used for sign-in. When buying a fleet, prefer a model with coreboot or Dasharo, which can carry our own iPXE in
+  the firmware and remove the TFTP step.
+- **System chosen: Debian 13, minimal, our own build (owner, 2 December 2026: "debian as recommended"); Alpine stays the
+  alternative on record. The comparison, with the checks of that day:**
+
+  | Option | Licence | Maintained | Size in memory | Browser updates | Verdict |
+  |:--|:--|:--|:--|:--|:--|
+  | **Debian 13, minimal, our own build** (`mkosi` or `live-build`) | free software | Debian releases, security team; stable until 2028, then LTS | about 400 MB image | Chromium in Debian's security updates | **Recommended:** long support, Chromium security fixes from the security team, one well-known system |
+  | **Alpine Linux, diskless mode, our own build** | free software | releases every 6 months; signed netboot | about 200 MB image | Chromium in the "community" repository: fixes only for about 6 months per release | **Alternative:** lightest, but a move to the next Alpine release twice a year, and Chromium on Alpine's C library carries extra patches |
+  | LTSP | GPL | last release 23.02 (February 2023), packaged in Debian and Ubuntu 26.04 | a full desktop image over NFS | from the base system | Out: no release in the last 3 months; needs a Linux server at each branch for the root file system |
+  | ThinStation | GPL | last tagged release 6.3.0 (kernel 6.6.56, late 2024), one maintainer | small | lags behind | Out: one maintainer, no recent release, old browser |
+  | Porteus Kiosk | free to use; automatic updates and custom builds are paid services | one company | small | through the paid update service | Out: security updates behind a paid service (licence file not fully read) |
+
+  Not checked yet: the image sizes above are estimates, to be measured on the trial build; memory use with the Desk,
+  mail, Drive with a document in the editor, and chat open together; Bluetooth phone sign-in on the trial hardware.
+
+**The trial (owner, 2 December 2026, "all is go"):**
+- **Boot at the office:** "freeswitch tftp will serve debian thin os also": the phone system's server (P167, a VM on
+  TrueNAS on the office network) serves the iPXE file from the same TFTP folder as the phones' firmware; a
+  proxy-DHCP service there answers only the PCs' boot request, so the ISP's router stays untouched; the image comes
+  over HTTP from the same server. Branches keep the router's boot server (P48).
+- **The trial machine:** an x86 PC about 10 years old, 64-bit, 4 GB memory (the minimum: measured on the trial),
+  legacy network boot (iPXE `undionly.kpxe`) or UEFI.
+- **Kiosk only:** "it should run browser in kiosk mode, nothing else".
+- **Passkey by QR:** Chromium's own phone sign-in (QR code, then Bluetooth nearness); the machine needs a Bluetooth
+  adapter (a USB dongle on an old PC). A USB security key stays the fallback.
+- **Printing:** CUPS with the office's two printers, an HP Laser MFP 136w and an HP LaserJet Pro M126nw, set up by
+  fixed address (a DHCP reservation each), not by discovery, since a sleeping printer may not answer it. Driverless
+  IPP first; HP's own drivers only if needed, after a licence check. The addresses come from the private deployment
+  profile, never the public repository.
+
+**Tested by:** one trial thin client booting from the test copy on TrueNAS, then from the trial branch router (P48):
+boot time, memory with every app open, sign-in by USB key and by phone, printing, a reboot leaving nothing behind, a
+rollback to the previous image.
+
+**Depends on:** P48 (the branch router and its boot server).
+
+**Related:** P48, P82 (computer sign-in), P29 (Headscale).

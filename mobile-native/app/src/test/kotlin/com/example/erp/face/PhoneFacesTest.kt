@@ -27,6 +27,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -51,7 +52,7 @@ class PhoneFacesTest {
     private val day = 86_400_000L
     private val min = 60_000L
     private val clockLocked = "Connect once after the restart to check the time for face matching. Marking by hand stays open."
-    private val pastDays = "No answer from the server for too long, so face matching is locked. Connect to the internet to open it again."
+    private val pastDays = "This phone has not been online for too long, so face matching is locked. Connect to the internet to open it again."
 
     /** The server's own clock against the phone's (0: the phone's clock is right), and whether its answers carry `server_now_utc`. */
     private var serverAhead = 0L
@@ -116,12 +117,19 @@ class PhoneFacesTest {
         PhoneFaces.key = key
         PhoneFaces.clock = clock
         Session.open(ByteArray(32) { 7 })
+        TeamMarks.lastFailedCheck = null
         PhoneFaces.wipe(app)
+        TeamMarks.wipe(app)
         app.getSharedPreferences("face-phone", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
     @After
     fun tearDown() {
+        PhoneFaces.wipeThread?.join(10_000)
+        PhoneFaces.wipeThread = null
+        com.example.erp.app.OutboxStore.of(app).forget()
+        com.example.erp.app.OutboxStore.of(app).senders = emptyMap()
+        TeamMarks.lastFailedCheck = null
         PhoneFaces.onWipe.clear()
         PhoneFaces.beforeRoleWipe.clear()
         PhoneFaces.key = ChipKey
@@ -182,11 +190,21 @@ class PhoneFacesTest {
 
     /** The server: a reply per method, in order of the calls; [onCall] runs at each call (to play a wipe on the way). */
     private inner class Server {
-        val calls = mutableListOf<String>()
+        val calls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        /** The last arguments of each method, and every call's in order. */
+        val args = java.util.concurrent.ConcurrentHashMap<String, Map<String, String?>>()
+        val every = java.util.Collections.synchronizedList(mutableListOf<Map<String, String?>>())
+        /** The tracking ID (the request header) of the last call of each method. */
+        val tracking = java.util.concurrent.ConcurrentHashMap<String, String>()
         val replies = mutableMapOf<String, ArrayDeque<() -> Reply>>()
         var onCall: (String) -> Unit = {}
+        /** Answers from the arguments, before the scripted ones; null: the script. */
+        var answer: (String, Map<String, String?>) -> Reply? = { _, _ -> null }
         fun on(method: String, vararg r: () -> Reply) { replies.getOrPut(method) { ArrayDeque() }.addAll(r) }
-        private val t = Transport { method, _, _ -> calls += method; onCall(method); replies[method]?.removeFirstOrNull()?.invoke() ?: Reply.NoConnection("nothing scripted") }
+        private val t = Transport { method, a, id ->
+            calls += method; args[method] = a; every += a; tracking[method] = id; onCall(method)
+            answer(method, a) ?: synchronized(replies) { replies[method]?.removeFirstOrNull() }?.invoke() ?: Reply.NoConnection("nothing scripted")
+        }
         val line = FaceLine(t, t, { _, _, _, _, _ -> Fetched.Lost("not here") })
     }
 
@@ -1177,6 +1195,569 @@ class PhoneFacesTest {
         PhoneFaces.contactNow(app, s.line)
         assertEquals(emptyList<String>(), s.calls)
         assertTrue(key.madeRsa.isEmpty())
+    }
+
+    // ---------- team marks without signal (TeamMarks; X rows of core TeamOffline.kt) ----------
+
+    private val me = "sup@example.com"
+
+    private fun teamMark(id: String = "capture-0000000000000001", user: String = me, employee: String = "E1") = com.example.erp.core.TeamMark(
+        id, "request-0000000000000001", user, employee, "Worker $employee", "SITE-A", "SHIFT-DAY", java.time.LocalDate.of(2026, 12, 6), clock.wall, false,
+        "[{\"capture_id\":\"$id\",\"photo\":\"data:image/jpeg;base64,AAAA\"}]", "[]",
+    )
+
+    private val marksDir get() = File(app.noBackupFilesDir, "team-marks")
+
+    private fun keep(mark: com.example.erp.core.TeamMark = teamMark()) = TeamMarks.keep(app, mark, PhoneFaces.wipeToken(), 3)
+
+    private fun closingSync() = ok(phoneAnswer() + mapOf("captures" to "[]", "attempts" to "[]"))
+
+    @Test
+    fun x29_nothingWaits_oneEmptyCompleteSync_startsTheSyncLimit_onTrueTimesAcrossARestart() {
+        PhoneFaces.marksTeam(app, true)
+        val first = registeredWithFaces()
+        assertTrue("the closing sync was asked", com.example.erp.core.TeamOffline.SYNC in first.calls)
+        assertFalse("no answer: never synced", PhoneFaces.syncFresh(app))
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        s.on(com.example.erp.core.TeamOffline.SYNC, closingSync())
+        PhoneFaces.contactNow(app, s.line)
+        val sent = s.args.getValue(com.example.erp.core.TeamOffline.SYNC)
+        assertEquals(listOf("true", "[]", "[]"), listOf(sent["complete"], sent["captures"], sent["attempts"]))
+        assertTrue(PhoneFaces.syncFresh(app))
+        // A restart: without the network's time nothing is proven, so nobody is marked; with it, the limit stands.
+        restart()
+        assertFalse(PhoneFaces.syncFresh(app))
+        clock.netAhead = 0
+        assertTrue(PhoneFaces.syncFresh(app))
+        // Two days on (by the network's time): past `days_without_sync_stop`, whatever the phone's clock says.
+        clock.netAhead = 2 * day
+        assertFalse(PhoneFaces.syncFresh(app))
+        // A mark waiting: no complete sync is sent.
+        clock.netAhead = 0
+        assertTrue(keep())
+        val t = Server()
+        t.on(FacePhone.STATUS, ok(phoneAnswer()))
+        PhoneFaces.contactNow(app, t.line)
+        assertFalse(com.example.erp.core.TeamOffline.SYNC in t.calls)
+    }
+
+    @Test
+    fun aClosingSyncWithoutAnAnswer_orRefused_startsNothing() {
+        PhoneFaces.marksTeam(app, true)
+        registeredWithFaces()
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        s.on(com.example.erp.core.TeamOffline.SYNC, ok(phoneAnswer() + mapOf("captures" to "[]")), no(409, "in_progress"))
+        PhoneFaces.contactNow(app, s.line)
+        assertFalse("an answer without attempts is unreadable", PhoneFaces.syncFresh(app))
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        PhoneFaces.contactNow(app, s.line)
+        assertFalse(PhoneFaces.syncFresh(app))
+        assertNotNull(PhoneFaces.faces(app))
+    }
+
+    @Test
+    fun x25_phoneRevoked_onTheSync_wipesAndUploadsNothing() {
+        PhoneFaces.marksTeam(app, true)
+        registeredWithFaces()
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        s.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        PhoneFaces.contactNow(app, s.line)
+        assertNull(PhoneFaces.faces(app))
+        assertNull(PhoneFaces.held(app))
+        assertEquals(FacePhone.REVOKED, PhoneFaces.now.value.words)
+    }
+
+    @Test
+    fun aTeamMark_isSealed_keptOnce_andShownAsWaiting() {
+        registeredWithFaces()
+        assertTrue(keep())
+        assertFalse("X10: the same worker, site, shift and day", keep(teamMark(id = "capture-0000000000000002")))
+        val file = File(marksDir, "capture-0000000000000001.sealed")
+        assertTrue(file.exists())
+        assertFalse("sealed: no plain text on the phone", String(file.readBytes(), Charsets.ISO_8859_1).contains("photo"))
+        val row = TeamMarks.shown(app, me).single()
+        assertEquals(com.example.erp.core.MarkState.WAITING, row.state)
+        assertEquals(com.example.erp.core.TeamOffline.WAITING, row.words)
+        assertTrue(TeamMarks.anyWaiting(app))
+    }
+
+    @Test
+    fun x7_pastTheDaysWithoutAnAnswer_theMarksAreHiddenAndLocked_notDeleted() {
+        registeredWithFaces()
+        assertTrue(keep())
+        clock.up += 8 * day
+        clock.wall += 8 * day
+        assertTrue(TeamMarks.shown(app, me).isEmpty())
+        assertTrue("kept, to be sent at the next contact", TeamMarks.anyWaiting(app))
+    }
+
+    @Test
+    fun x23_anotherPersonSeesNothingOfTheFirst() {
+        registeredWithFaces()
+        assertTrue(keep())
+        assertTrue(TeamMarks.shown(app, "other@example.com").isEmpty())
+        assertTrue(TeamMarks.shown(app, null).isEmpty())
+    }
+
+    @Test
+    fun x26_aKeyErase_takesTheMarksWithTheFaces() {
+        registeredWithFaces()
+        assertTrue(keep())
+        PhoneFaces.wipe(app, files = true)
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertFalse(marksDir.exists())
+    }
+
+    @Test
+    fun x27_whileLocked_nothingIsShownOrKept() {
+        registeredWithFaces()
+        assertTrue(keep())
+        Session.lock()
+        assertTrue(TeamMarks.shown(app, me).isEmpty())
+        assertFalse(keep(teamMark(id = "capture-0000000000000002", employee = "E2")))
+        assertTrue("kept", TeamMarks.anyWaiting(app))
+        Session.open(ByteArray(32) { 7 })
+        assertEquals(1, TeamMarks.shown(app, me).size)
+    }
+
+    @Test
+    fun aDamagedTeamMark_isNotSent_andARowSaysSo() {
+        registeredWithFaces()
+        assertTrue(keep())
+        // Another key's seal (a file moved in from elsewhere): it does not open.
+        File(marksDir, "capture-0000000000000001.sealed").writeBytes(com.example.erp.core.Seal.seal(ByteArray(32) { 9 }, "team-marks/capture-0000000000000001", "{}".toByteArray()))
+        val row = TeamMarks.shown(app, me).single()
+        assertEquals(com.example.erp.core.TeamOffline.DAMAGED, row.words)
+        assertFalse(TeamMarks.anyWaiting(app))
+    }
+
+    @Test
+    fun checking_thenTheStatesAnswer_recordsIt_andOkClearsTheRow() {
+        registeredWithFaces()
+        assertTrue(keep())
+        val id = "capture-0000000000000001"
+        TeamMarks.settle(app, listOf(com.example.erp.core.CaptureAnswer(id, "FC-1", "created", "Checking", null, null, null, null)), PhoneFaces.wipeToken(), clock.wall)
+        assertFalse("the photo went with the waiting mark", File(marksDir, "$id.sealed").exists())
+        assertEquals(com.example.erp.core.TeamOffline.CHECKING, TeamMarks.shown(app, me).single().words)
+        val s = Server()
+        val states = JSONArray().put(JSONObject().put("capture_id", id).put("name", "FC-1").put("state", "Matched")).toString()
+        assertEquals(listOf(id), com.example.erp.core.TeamOffline.states(mapOf("captures" to states), ::jsonOf)?.map { it.captureId })
+        s.on(com.example.erp.core.Requests.CAPTURE_STATES, ok(mapOf("captures" to states)))
+        TeamMarks.check(app, s.line, PhoneFaces.wipeToken(), clock.wall)
+        assertEquals("[\"$id\"]", s.args.getValue(com.example.erp.core.Requests.CAPTURE_STATES)["capture_ids"])
+        assertEquals("Recorded for Worker E1.", TeamMarks.shown(app, me).single().words)
+        TeamMarks.dismiss(app, id)
+        assertTrue(TeamMarks.shown(app, me).isEmpty())
+    }
+
+    // ---------- sending team marks through the one outbox (phase 2, b35's OutboxStore, C12) ----------
+
+    private val outbox get() = com.example.erp.app.OutboxStore.of(app)
+
+    /** The outbox as the app wires it (Account): this person's items, the team's sender. */
+    private fun wiredOutbox() = outbox.also {
+        it.forget()
+        it.user = { me }
+        it.senders = mapOf(com.example.erp.core.TeamOffline.SYNC to TeamMarks.Sender(app))
+    }
+
+    private fun syncAnswer(vararg captures: JSONObject) = ok(phoneAnswer() + mapOf("captures" to JSONArray(captures.toList()).toString(), "attempts" to "[]"))
+
+    private fun flush(s: Server) = outbox.flush(s.line.transport, s.line.reader, com.example.erp.core.Tracer(), pause = {})
+
+    @Test
+    fun aPersonWhoMarksNobody_orAnOpenSession_sendsNoClosingSync() {
+        val s = registeredWithFaces()
+        assertFalse("HR, admin: no closing sync", com.example.erp.core.TeamOffline.SYNC in s.calls)
+        PhoneFaces.marksTeam(app, true)
+        TeamMarks.failedCheck()
+        val t = Server()
+        t.on(FacePhone.STATUS, ok(phoneAnswer()))
+        PhoneFaces.contactNow(app, t.line)
+        assertFalse("a marking session without signal is open", com.example.erp.core.TeamOffline.SYNC in t.calls)
+    }
+
+    @Test
+    fun x22_signOut_listsEachMarkNotSent() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        assertEquals("Not sent yet, and erased by signing out: Mark Worker E1 present, without signal.", com.example.erp.app.unsentWords(outbox.waiting, list = true))
+        assertNull("no check-in header for a team mark", outbox.pendingCheckIn())
+    }
+
+    @Test
+    fun x17_tooOldToSend_isNotSent_itsFileGoes_andItsRowSaysWhoRecordsTheDay() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(TeamMarks.keep(app, teamMark(), PhoneFaces.wipeToken(), 0))
+        val s = Server()
+        flush(s)
+        assertTrue("nothing sent", s.calls.isEmpty())
+        assertTrue(outbox.waiting.isEmpty())
+        assertTrue(outbox.told.isEmpty())
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertEquals(com.example.erp.core.TeamOffline.tooOldWords("Worker E1"), TeamMarks.shown(app, me).single().words)
+    }
+
+    @Test
+    fun aKeptMark_isOneOutboxItem_sentWithItsExactBytes_thenChecking() {
+        registeredWithFaces()
+        wiredOutbox()
+        val mark = teamMark()
+        assertTrue(keep(mark))
+        val item = outbox.waiting.single()
+        assertEquals(listOf(mark.requestId, com.example.erp.core.TeamOffline.SYNC, mark.key), listOf(item.id, item.method, item.doc))
+        assertEquals("only the capture's ID in the outbox; the photo stays in its own sealed file", mapOf("capture_id" to mark.captureId), item.args)
+        assertEquals("Mark Worker E1 present, without signal", item.what)
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, syncAnswer(JSONObject().put("capture_id", mark.captureId).put("result", "created").put("state", "Checking")))
+        flush(s)
+        val sent = s.args.getValue(com.example.erp.core.TeamOffline.SYNC)
+        assertEquals(listOf(mark.requestId, "false", mark.captures, "[]"), listOf(sent["request_id"], sent["complete"], sent["captures"], sent["attempts"]))
+        assertEquals("the tracking header is the request ID", mark.requestId, s.tracking.getValue(com.example.erp.core.TeamOffline.SYNC))
+        assertTrue(outbox.waiting.isEmpty())
+        assertTrue("untold in the outbox: My team's rows tell", outbox.told.isEmpty())
+        assertEquals(com.example.erp.core.TeamOffline.CHECKING, TeamMarks.shown(app, me).single().words)
+        assertFalse(TeamMarks.anyWaiting(app))
+    }
+
+    @Test
+    fun x20_limitReachedInTheAnswer_isSentLaterWithANewRequestId_theSameBytes() {
+        registeredWithFaces()
+        wiredOutbox()
+        val mark = teamMark()
+        assertTrue(keep(mark))
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, syncAnswer(JSONObject().put("capture_id", mark.captureId).put("result", "refused").put("code", "limit_reached")))
+        flush(s)
+        val again = outbox.waiting.single()
+        assertNotEquals(mark.requestId, again.id)
+        assertFalse(again.tried)
+        val t = Server()
+        t.on(com.example.erp.core.TeamOffline.SYNC, syncAnswer(JSONObject().put("capture_id", mark.captureId).put("result", "created").put("state", "Checking")))
+        flush(t)
+        val sent = t.args.getValue(com.example.erp.core.TeamOffline.SYNC)
+        assertEquals(listOf(again.id, mark.captures), listOf(sent["request_id"], sent["captures"]))
+    }
+
+    @Test
+    fun aLostAnswer_asksRequestStatusFirst_thenReadsTheFirstAnswerBySendingAgainUnderTheSameId() {
+        registeredWithFaces()
+        wiredOutbox()
+        val mark = teamMark()
+        assertTrue(keep(mark))
+        flush(Server()) // no connection: noted as tried
+        val s = Server()
+        s.on(com.example.erp.core.Requests.STATUS, ok(mapOf("state" to "done", "received" to "true")))
+        // The server's first answer, given again for the same request ID: recorded, not assumed Checking.
+        s.on(com.example.erp.core.TeamOffline.SYNC, ok(phoneAnswer() + mapOf("repeated" to "true", "attempts" to "[]",
+            "captures" to JSONArray().put(JSONObject().put("capture_id", mark.captureId).put("result", "created").put("state", "Matched").put("name", "FC-1")).toString())))
+        flush(s)
+        assertEquals(listOf(com.example.erp.core.Requests.STATUS, com.example.erp.core.TeamOffline.SYNC), s.calls.toList())
+        assertEquals(mark.requestId, s.args.getValue(com.example.erp.core.TeamOffline.SYNC)["request_id"])
+        assertTrue(outbox.waiting.isEmpty())
+        assertEquals("Recorded for Worker E1.", TeamMarks.shown(app, me).single().words)
+    }
+
+    @Test
+    fun aWholeSyncRefusedForGood_isToldOnItsRow_andTheWipeCodesWipe() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, no(403, "not_your_worker"))
+        flush(s)
+        assertTrue(outbox.waiting.isEmpty())
+        assertEquals("Not recorded for Worker E1: this worker is not one you mark.", TeamMarks.shown(app, me).single().words)
+        assertTrue(keep(teamMark(id = "capture-0000000000000002", employee = "E2").copy(requestId = "request-0000000000000002")))
+        val t = Server()
+        t.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        flush(t)
+        assertNull(PhoneFaces.faces(app))
+        assertFalse("refused for good: its photo went", TeamMarks.anyWaiting(app))
+        assertTrue(outbox.waiting.isEmpty())
+        assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E2"), outbox.told.single().sentence)
+    }
+
+    @Test
+    fun afterAWithdrawal_theMarkIsStillSent_theServersCodeDecides_andTheOwnCheckInGoes() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        FaceKit.withdraw(app)
+        assertTrue("kept by the withdrawal", TeamMarks.anyWaiting(app))
+        val id = "own-0000000000000001"
+        val own = com.example.erp.core.Pending(
+            id, com.example.erp.core.Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"$id\",\"offline\":true}"), "Check in at Site A, without signal",
+            com.example.erp.core.Outbox.ownDoc("SITE-A", java.time.LocalDate.of(2026, 12, 6)), "in|SITE-A|2026-12-06", me, System.currentTimeMillis(),
+            com.example.erp.core.Outbox.ONE_DAY_MS, false, "eyJ1Ijoi.AQID",
+        )
+        assertTrue(outbox.keep(own))
+        // A 403 without a code (a gateway): the mark is kept for later; the own check-in still goes.
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, { Reply.Answer(403, "x", emptyMap()) })
+        s.on(com.example.erp.core.Attendance.CHECK_IN, { Reply.Answer(200, null, mapOf("name" to "FAE-1")) })
+        flush(s)
+        assertTrue("sent without a registration: the server decides", com.example.erp.core.TeamOffline.SYNC in s.calls)
+        assertTrue(com.example.erp.core.Attendance.CHECK_IN in s.calls)
+        assertTrue(TeamMarks.anyWaiting(app))
+        assertEquals(listOf(com.example.erp.core.TeamOffline.SYNC), outbox.waiting.map { it.method })
+        assertTrue(outbox.told.none { !it.ok })
+        // `phone_revoked`: refused for good, told once, its photo gone.
+        val t = Server()
+        t.on(com.example.erp.core.Requests.STATUS, ok(mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")))
+        t.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        flush(t)
+        assertTrue(outbox.waiting.isEmpty())
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E1"), outbox.told.single { !it.ok }.sentence)
+        val u = Server()
+        flush(u)
+        assertTrue("it does not loop", u.calls.isEmpty())
+    }
+
+    @Test
+    fun aNoAccessWipe_andAKeepAtTheSameTime_neverWaitForEachOther() {
+        registeredWithFaces()
+        wiredOutbox()
+        // Daemon threads with a short wait: a deadlock fails this test, it never holds up the rest.
+        val a = kotlin.concurrent.thread(isDaemon = true) {
+            repeat(30) { n -> keep(teamMark(id = "capture-00000000000001%02d".format(n), employee = "E$n").copy(requestId = "request-00000000000001%02d".format(n))) }
+        }
+        val b = kotlin.concurrent.thread(isDaemon = true) { repeat(30) { outbox.forget() } }
+        a.join(10_000)
+        b.join(10_000)
+        assertFalse("no deadlock", a.isAlive || b.isAlive)
+        // No worker's name outlives its mark: every team item left has its sealed file.
+        assertTrue(outbox.waiting.all { File(marksDir, "${it.args["capture_id"]}.sealed").exists() })
+        outbox.forget()
+        assertTrue(outbox.waiting.isEmpty())
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertTrue(marksDir.list().orEmpty().none { it.endsWith(".sealed") })
+    }
+
+    @Test
+    fun theSendersAnswers_phoneNotRegisteredKeeps_facePartNotGrantedTellsOnce() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val item = outbox.waiting.single()
+        val sender = TeamMarks.Sender(app)
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_not_registered"), no(403, "face_part_not_granted"))
+        assertEquals(com.example.erp.core.Settled.Keep(stop = false), sender.send(item, s.line.transport))
+        assertTrue(TeamMarks.anyWaiting(app))
+        val removed = sender.send(item, s.line.transport) as com.example.erp.core.Settled.Done
+        assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E1"), removed.told.sentence)
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertEquals("told once: its file went, so the item goes untold", com.example.erp.core.Settled.Replaced(null), sender.send(item, s.line.transport))
+    }
+
+    @Test
+    fun s2_aRefusalForGoodAfterAWipe_waitsAndTellsNothing() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val item = outbox.waiting.single()
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        s.onCall = { if (it == com.example.erp.core.TeamOffline.SYNC) PhoneFaces.countWipe() }
+        assertEquals(com.example.erp.core.Settled.Keep(stop = false), TeamMarks.Sender(app).send(item, s.line.transport))
+        assertTrue(outbox.told.isEmpty())
+    }
+
+    @Test
+    fun x24_beforeARoleWipe_aRemovedPhoneUploadsNothing_otherwiseTheMarksGoUp() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val revoked = Server()
+        revoked.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        TeamMarks.lastSync(app, revoked.line.transport, revoked.line.reader, com.example.erp.core.Tracer(), { true }) {}
+        assertEquals("the probe only", 1, revoked.calls.size)
+        assertEquals("false", revoked.args.getValue(com.example.erp.core.TeamOffline.SYNC)["complete"])
+        assertEquals("[]", revoked.args.getValue(com.example.erp.core.TeamOffline.SYNC)["captures"])
+        val ended = Server()
+        ended.on(com.example.erp.core.TeamOffline.SYNC, syncAnswer(), syncAnswer(JSONObject().put("capture_id", "capture-0000000000000001").put("result", "created").put("state", "Checking")))
+        TeamMarks.lastSync(app, ended.line.transport, ended.line.reader, com.example.erp.core.Tracer(), { true }) {}
+        assertEquals(2, ended.calls.size)
+        assertTrue(outbox.waiting.isEmpty())
+    }
+
+    /** A `face_sync` answer for every capture the call sent: created and checking; [wipe]: the phone's part says wipe. */
+    private fun echo(a: Map<String, String?>, wipe: Boolean): Reply {
+        val sent = JSONArray(a["captures"] ?: "[]")
+        val captures = JSONArray((0 until sent.length()).map { JSONObject().put("capture_id", sent.getJSONObject(it).getString("capture_id")).put("result", "created").put("state", "Checking") })
+        return Reply.Answer(200, null, phoneAnswer(facePart = !wipe, wipe = wipe) + mapOf("captures" to captures.toString(), "attempts" to "[]"))
+    }
+
+    private fun keepEight() = (1..8).map { n ->
+        teamMark(id = "capture-000000000000000$n", employee = "E$n").copy(requestId = "request-000000000000000$n").also { assertTrue(keep(it)) }
+    }
+
+    @Test
+    fun b1_aWipeOrderedInASyncAnswer_sendsEveryMarkFirst_throughTheRealPath() {
+        registeredWithFaces()
+        wiredOutbox()
+        val marks = keepEight()
+        val s = Server()
+        // As the app wires it (Account.teamLastSync): the last sync sends through the same server.
+        PhoneFaces.beforeRoleWipe += PhoneFaces.LastSync { c, _, same, progress -> TeamMarks.lastSync(c, s.line.transport, s.line.reader, com.example.erp.core.Tracer(), same, progress) }
+        s.answer = { method, a ->
+            when (method) {
+                com.example.erp.core.TeamOffline.SYNC -> echo(a, wipe = true)
+                com.example.erp.core.Requests.STATUS -> Reply.Answer(200, null, mapOf("state" to "done", "received" to "true"))
+                else -> null
+            }
+        }
+        flush(s)
+        PhoneFaces.wipeThread!!.join(30_000)
+        val sent = s.every.mapNotNull { it["captures"] }.flatMap { c -> JSONArray(c).let { j -> (0 until j.length()).map { j.getJSONObject(it).getString("capture_id") } } }.toSet()
+        assertEquals("every mark went up before the wipe", marks.map { it.captureId }.toSet(), sent)
+        assertNull("then the wipe", PhoneFaces.faces(app))
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertTrue(outbox.waiting.isEmpty())
+        val each = s.every.mapNotNull { it["captures"] }.flatMap { c -> JSONArray(c).let { j -> (0 until j.length()).map { j.getJSONObject(it).getString("capture_id") } } }
+        assertEquals("each mark sent once, none twice, none lost", marks.map { it.captureId }.sorted(), each.sorted())
+    }
+
+    @Test
+    fun b2_aWithdrawalKeepsTheMarks_aSignOutOrKeyEraseTakesThem() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        FaceKit.withdraw(app)
+        assertNull(PhoneFaces.faces(app))
+        assertTrue(TeamMarks.anyWaiting(app))
+        assertEquals(1, outbox.waiting.size)
+        PhoneFaces.wipe(app, files = true)
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertFalse(marksDir.exists())
+        // `no_access` (Account): the outbox goes, and the marks with it.
+        assertTrue(keep())
+        assertEquals(1, outbox.forget())
+        assertFalse(TeamMarks.anyWaiting(app))
+    }
+
+    @Test
+    fun b3_aLockWhileSending_keepsTheMarkAndNeverThrows() {
+        registeredWithFaces()
+        wiredOutbox()
+        val mark = teamMark()
+        assertTrue(keep(mark))
+        val s = Server()
+        s.answer = { method, a -> if (method == com.example.erp.core.TeamOffline.SYNC) echo(a, wipe = false).also { Session.lock() } else null }
+        flush(s)
+        Session.open(ByteArray(32) { 7 })
+        assertEquals("kept, sent again next time", 1, outbox.waiting.size)
+        assertTrue(File(marksDir, "${mark.captureId}.sealed").exists())
+    }
+
+    @Test
+    fun b3_aFullStorageWhileSending_keepsTheMarkAndNeverThrows() {
+        registeredWithFaces()
+        wiredOutbox()
+        val mark = teamMark()
+        assertTrue(keep(mark))
+        // The rows' file cannot be written (as a full storage): a folder with a file in it stands where it goes.
+        File(marksDir, "rows.sealed").apply { mkdirs() }.resolve("x").writeText("x")
+        val s = Server()
+        s.answer = { method, a ->
+            when (method) {
+                com.example.erp.core.TeamOffline.SYNC -> echo(a, wipe = false)
+                com.example.erp.core.Requests.STATUS -> Reply.Answer(200, null, mapOf("state" to "done", "received" to "true"))
+                else -> null
+            }
+        }
+        flush(s)
+        assertEquals(1, outbox.waiting.size)
+        assertTrue(File(marksDir, "${mark.captureId}.sealed").exists())
+        File(marksDir, "rows.sealed").deleteRecursively()
+        flush(s)
+        assertTrue(outbox.waiting.isEmpty())
+        assertEquals(com.example.erp.core.TeamOffline.CHECKING, TeamMarks.shown(app, me).single().words)
+    }
+
+    @Test
+    fun b4_aMarkWithoutItsOutboxItem_getsItAgain_andIsSent_andHalfWritesGo() {
+        registeredWithFaces()
+        wiredOutbox()
+        val mark = teamMark()
+        assertTrue(keep(mark))
+        outbox.remove(mark.requestId) // as a stop between the two writes
+        File(marksDir, "capture-0000000000000009.sealed.new").writeText("half")
+        assertTrue(outbox.waiting.isEmpty())
+        val s = Server()
+        s.answer = { method, a -> if (method == com.example.erp.core.TeamOffline.SYNC) echo(a, wipe = false) else null }
+        flush(s)
+        assertEquals(mark.requestId, s.args.getValue(com.example.erp.core.TeamOffline.SYNC)["request_id"])
+        assertFalse(TeamMarks.anyWaiting(app))
+        assertFalse(File(marksDir, "capture-0000000000000009.sealed.new").exists())
+    }
+
+    @Test
+    fun b4_aMarkNotReadableNow_keepsItsItem() {
+        registeredWithFaces()
+        wiredOutbox()
+        val mark = teamMark()
+        assertTrue(keep(mark))
+        val item = outbox.waiting.single()
+        val sender = TeamMarks.Sender(app)
+        Session.lock()
+        assertEquals(com.example.erp.core.Settled.Keep(stop = true), sender.send(item, Server().line.transport))
+        Session.open(ByteArray(32) { 7 })
+        // The storage cannot read it now (a folder stands in its place for the test): kept, nothing sent.
+        val file = File(marksDir, "${mark.captureId}.sealed")
+        val bytes = file.readBytes()
+        file.delete()
+        file.resolve("x").apply { parentFile!!.mkdirs() }.writeText("x")
+        val s = Server()
+        assertEquals(com.example.erp.core.Settled.Keep(stop = false), sender.send(item, s.line.transport))
+        assertTrue(s.calls.isEmpty())
+        file.deleteRecursively()
+        file.writeBytes(bytes)
+        assertEquals(1, outbox.waiting.size)
+        assertEquals(com.example.erp.core.TeamOffline.WAITING, TeamMarks.shown(app, me).single().words)
+    }
+
+    @Test
+    fun x17_aPhoneClockSetAhead_neverAgesAMarkOut() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        clock.wall += 30 * day // the wall clock only: the true time has not moved
+        val s = Server()
+        s.answer = { method, a -> if (method == com.example.erp.core.TeamOffline.SYNC) echo(a, wipe = false) else null }
+        flush(s)
+        assertTrue("sent, not aged out", com.example.erp.core.TeamOffline.SYNC in s.calls)
+        assertEquals(com.example.erp.core.TeamOffline.CHECKING, TeamMarks.shown(app, me).single().words)
+    }
+
+    @Test
+    fun theMarkingSession_closesAfterThirtyMinutes() {
+        assertFalse(TeamMarks.markingNow())
+        TeamMarks.failedCheck()
+        assertTrue(TeamMarks.markingNow())
+        TeamMarks.lastFailedCheck = System.nanoTime() / 1_000_000 - 31 * 60_000L
+        assertFalse(TeamMarks.markingNow())
+    }
+
+    @Test
+    fun x8_aPhoneThatNeverSentItsClosingSync_saysToOpenMyTeamWithSignal() {
+        registeredWithFaces()
+        assertEquals(PhoneFaces.NEVER_SYNCED, PhoneFaces.stopWords(app))
+        PhoneFaces.marksTeam(app, true)
+        val s = Server()
+        s.on(FacePhone.STATUS, ok(phoneAnswer()))
+        s.on(com.example.erp.core.TeamOffline.SYNC, closingSync())
+        PhoneFaces.contactNow(app, s.line)
+        assertNull(PhoneFaces.stopWords(app))
+        clock.netAhead = 2 * day
+        assertNotEquals("past the days: never the first-time sentence", PhoneFaces.NEVER_SYNCED, PhoneFaces.stopWords(app))
     }
 
     // ---------- the face files (FaceFiles.runNow) ----------

@@ -37,9 +37,10 @@ import java.util.Base64
  * | S10 | the sign-in page itself reports a problem in the return    | "not finished" for a refusal there, else "reported a problem"       | SignInTest s10 |
  * | S11 | the token expired (by the clock)                           | renewed before the call; the new pair replaces the old in one write | SignInTest s11; AccountTest s11 |
  * | S12 | the token refused (401) although the clock said valid      | one renewal, the call once more                                     | AccountTest s12 |
- * | S13 | 401 and the renewal refused                                | signed out: the tokens go; the person's other data stays for them   | SignInTest s13; AccountTest s13 |
+ * | S13 | 401 and the renewal refused: 400 or 401 with `error`       | signed out: the tokens go; the person's other data stays for them   | SignInTest s13; AccountTest s13 |
+ * |     | `invalid_grant` or `invalid_client` only                   |                                                                     | |
  * | S14 | the renewal got no answer (no connection, server failure,  | the tokens are kept; not signed out                                 | SignInTest s14; AccountTest s14 |
- * |     | a page instead of an answer, a redirect)                   |                                                                     | |
+ * |     | a 429 or any other refusal, a page, a redirect)            |                                                                     | |
  * | S15 | 401 again right after a good renewal                       | signed out (never a loop)                                           | AccountTest s15 |
  * | S16 | sign-out (asked once in a dialog)                          | everything is wiped (the list is at `Account.wipe`), then the server| AccountTest s16 |
  * |     |                                                            | is told, best effort (alert address removed, then the token         | |
@@ -373,20 +374,24 @@ object SignIn {
     fun renewForm(config: SignInConfig, refresh: String): Map<String, String> = linkedMapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to config.clientId)
 
     /**
-     * The token endpoint's answer. Only a clear "no" from the server ends a sign-in (S13); no connection, a server
-     * failure, a redirect or a page keep what the phone has (S14). [before] is the pair being renewed: a server that
+     * The token endpoint's answer. Only a clear "no" from the server ends a sign-in (S13): a 400 or 401 whose OAuth
+     * `error` is `invalid_grant` or `invalid_client`. No connection, a server failure, a redirect, a page, a rate limit
+     * (429) or any other refusal without that code keep what the phone has (S14; b59, Opus S1: a 429 signed people out). [before] is the pair being renewed: a server that
      * sends no new renewal token means the old one stays.
      */
     fun tokens(reply: Reply, now: Long, before: Tokens? = null): TokenAnswer {
         if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
-        if (reply.status in 400..499) return TokenAnswer.Refused
+        if ((reply.status == 400 || reply.status == 401) && reply.fields["error"] in CLEAR_NO) return TokenAnswer.Refused
         if (reply.status !in 200..299) return TokenAnswer.NoAnswer(failed = true)
         val access = reply.fields["access_token"].orEmpty()
         if (access.isEmpty() || !reply.fields["token_type"].orEmpty().equals("bearer", ignoreCase = true)) return TokenAnswer.Refused
         val seconds = reply.fields["expires_in"]?.toDoubleOrNull()?.takeIf { it > 0 && it < 366 * 86_400.0 }?.toLong()
         return TokenAnswer.Got(Tokens(access, reply.fields["refresh_token"]?.takeIf { it.isNotEmpty() } ?: before?.refresh, if (seconds == null) 0 else now + seconds * 1000))
     }
+
+    /** The OAuth errors (RFC 6749 5.2) that say the pair or this app is not taken any more: the only ones that end a sign-in. */
+    private val CLEAR_NO = setOf("invalid_grant", "invalid_client")
 
     /** True when the clock says the token is about to run out and there is something to renew it with (S11). */
     fun renewDue(tokens: Tokens, now: Long): Boolean = tokens.refresh != null && tokens.expiresAt != 0L && now >= tokens.expiresAt - RENEW_BEFORE_MS

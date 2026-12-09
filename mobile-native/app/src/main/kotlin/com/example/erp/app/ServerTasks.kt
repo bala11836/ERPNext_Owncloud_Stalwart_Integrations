@@ -157,6 +157,8 @@ class ServerTasks(
         if (check.noTime) return answer
         val offset = check.offsetS ?: return TaskResult.Lost(check.trouble ?: Outbox.TASK_CLOCK_RESTARTED)
         val me = box.user() ?: return answer
+        // PP4: the phone's storage limit for waiting photos, said plainly; Try again sends the same request.
+        if (args["photo"]?.let(box::photosFull) == true) return TaskResult.Lost(OutboxStore.PHOTOS_FULL)
         val made = clock()
         // I3's one accepted exception: the first try went now without a time; the late copy adds `made_at` and
         // `clock_offset_s` under the same ID, sent only after `request_status` said it never arrived (`tried`).

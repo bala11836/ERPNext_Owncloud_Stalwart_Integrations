@@ -409,7 +409,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R90.
   A task that needs a file is finished with a photo of the work taken in the app (`ProofCamera.kt`: the rear camera,
   no face check, in memory only, a screen no screenshot shows), sent as `act`'s `photo` with the same request ID; without
-  signal the step and its photo are kept sealed in the outbox and sent by itself (R90). "Finished tasks" (in the Team
+  signal the step is kept in the outbox and its photo in its own sealed file (`ProofPhotos.kt`, at most 40 or 80 MB),
+  sent by itself with the same bytes (R90, PP1-PP5); the photo taken is shown on the step's page. "Finished tasks" (in the Team
   view "Finished in your team") lists `finished`, newest first, 50 at a time with "Show more"; a task opened from it
   goes back to it (R88, R89). Test builds without a server keep
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a

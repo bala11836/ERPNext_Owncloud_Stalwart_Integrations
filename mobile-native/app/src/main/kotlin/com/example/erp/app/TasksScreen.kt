@@ -229,6 +229,11 @@ fun TasksScreen(
     var finishedReading by remember { mutableStateOf(false) }
     // Whose: the team's (from the Team view) or one's own, fixed when the list is opened.
     var finishedTeam by remember { mutableStateOf(false) }
+    // Each reading's number: only the answer to the newest is taken (should-fix 3). Where the next page starts, and
+    // whether the last page came back empty (nothing more to show, whatever `total` says).
+    var finishedAsk by remember { mutableIntStateOf(0) }
+    var finishedNext by remember { mutableIntStateOf(0) }
+    var finishedEnd by remember { mutableStateOf(false) }
     // A task opened from that list goes back to it.
     var fromFinished by remember { mutableStateOf(false) }
 
@@ -275,18 +280,25 @@ fun TasksScreen(
     /** Reads the finished tasks from [start] (0: from the newest again), adding the page to what is shown. */
     fun readFinished(start: Int) {
         val read = actions.finished ?: return
-        if (finishedReading) return
+        if (finishedReading && start > 0) return
+        val ask = ++finishedAsk
         finishedReading = true
         read(finishedTeam, start) { (page, why, retry) ->
+            // An answer to an older reading (the list opened again meanwhile) changes nothing.
+            if (ask != finishedAsk) return@read
             finishedReading = false
             finishedWhy = if (page == null) why to retry else null
-            // A later page is added under the ones shown (a task that moved up meanwhile is shown once).
-            if (page != null) finishedRead = finishedRead?.takeIf { start > 0 }?.let { it.copy(tasks = (it.tasks + page.tasks).distinctBy { t -> t.name }, total = page.total) } ?: page
+            if (page == null) return@read
+            // A later page is added under the ones shown (a task that moved up meanwhile is shown once); the next one
+            // starts after this page, as the server counted it (later 4).
+            finishedRead = finishedRead?.takeIf { start > 0 }?.let { it.copy(tasks = (it.tasks + page.tasks).distinctBy { t -> t.name }, total = page.total) } ?: page
+            finishedNext = start + page.tasks.size
+            finishedEnd = page.tasks.isEmpty()
         }
     }
     val toFinished = {
-        if (!busy && !sending && !finishedReading) {
-            step = TasksStep.FINISHED; openName = null; fromFinished = false; finishedRead = null; finishedWhy = null
+        if (!busy && !sending) {
+            step = TasksStep.FINISHED; openName = null; fromFinished = false; finishedRead = null; finishedWhy = null; finishedNext = 0; finishedEnd = false
             finishedTeam = view == TasksView.TEAM && lists.team != null
             readFinished(0)
         }
@@ -425,8 +437,8 @@ fun TasksScreen(
         })
         step == TasksStep.FINISHED -> ({
             BackHandler(onBack = toList)
-            val more = { readFinished(finishedRead?.tasks?.size ?: 0) }
-            FinishedList(finishedRead, finishedTeam, finishedWhy, finishedReading, today, names, me.user, onBack = toList, onMore = more) { name ->
+            val more = { readFinished(finishedNext) }
+            FinishedList(finishedRead, finishedTeam, finishedWhy, finishedReading, !finishedEnd, today, names, me.user, onBack = toList, onMore = more) { name ->
                 if (!busy && !sending) { openName = name; toTask(); fromFinished = true; detailVersion++ }
             }
         })
@@ -505,7 +517,7 @@ private const val FINISHED_TEAM = "Finished in your team"
  */
 @Composable
 private fun FinishedList(
-    page: FinishedPage?, team: Boolean, why: Pair<String, Boolean>?, reading: Boolean, today: LocalDate, names: Map<String, String>, me: String,
+    page: FinishedPage?, team: Boolean, why: Pair<String, Boolean>?, reading: Boolean, more: Boolean, today: LocalDate, names: Map<String, String>, me: String,
     onBack: () -> Unit, onMore: () -> Unit, onOpen: (String) -> Unit,
 ) = TasksPage {
     TopBar(onBack = onBack)
@@ -527,7 +539,7 @@ private fun FinishedList(
                 MainButton("Try again", onMore)
             }
         }
-        page != null && page.tasks.size < page.total -> OutlineButton("Show more", onMore)
+        more && page != null && page.tasks.size < page.total -> OutlineButton("Show more", onMore)
     }
     OutlineButton("Back to the list", onBack)
 }
@@ -673,7 +685,12 @@ private fun ActionPage(
                 TaskAction.DONE -> {
                     ReasonField(text, { text = it.take(Tasks.MAX_TEXT) }, if (task.needsProof == Proof.NOTE) "What was done (needed)" else "What was done (optional)")
                     if (needsPhoto) {
-                        if (photo != null) Status(StatusKind.OK, PHOTO_TAKEN) else Text(PHOTO_NEEDED, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                        val taken = photo
+                        if (taken != null) {
+                            // Should-fix 2 (second review of a2b1354a): the photo itself, so the person sees what is sent.
+                            Photo(taken, "The photo of the work")
+                            Status(StatusKind.OK, PHOTO_TAKEN)
+                        } else Text(PHOTO_NEEDED, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                         OutlineButton(if (photo == null) "Take a photo" else "Take it again", { if (!busy && !sending) takePhoto?.invoke { taken -> if (taken != null) photo = taken } })
                     }
                 }

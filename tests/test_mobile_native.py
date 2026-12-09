@@ -1798,6 +1798,16 @@ class MobileNativeTests(unittest.TestCase):
         # The photo is never written out in full in a request's key or a log line: its fingerprint stands for it.
         tasks = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Tasks.kt').read_text(encoding='utf-8')
         self.assertIn('photo=${photo?.let(Tasks::fingerprint)}', tasks)
+        # Second review of a2b1354a: a waiting photo is its own sealed file in the no-backup folder, never inside the
+        # outbox's one value; it goes with every wipe of the safe and of the outbox.
+        photos = (KOTLIN / 'ProofPhotos.kt').read_text(encoding='utf-8')
+        self.assertIn('noBackupFilesDir', photos)
+        self.assertIn('Seal.seal(key, "$DIR/$name"', photos)
+        self.assertIn('UUID.randomUUID()', photos)
+        self.assertIn('ProofPhotos.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
+        outbox = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('ProofPhotos.wipe(app)', outbox)
+        self.assertIn('val name = ProofPhotos.put(app, photo) ?: return false', outbox)
 
 
 if __name__ == '__main__':

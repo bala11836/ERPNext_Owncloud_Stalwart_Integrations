@@ -868,7 +868,10 @@ class TasksScreensTest {
     @Test
     fun aTaskThatNeedsAFileIsFinishedWithAPhotoTakenHere() {
         val task = oneTask.copy(title = "Photograph the shuttering", needsProof = com.example.erp.core.Proof.FILE, can = setOf(TaskAction.DONE))
-        val photos = ArrayDeque(listOf<String?>(null, "data:image/jpeg;base64,bWFkZS11cA==")) // Back first, then a made-up photo
+        // Back first, then a made-up photo: a plain grey picture, no person, no place.
+        val grey = android.graphics.Bitmap.createBitmap(160, 120, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.GRAY) }
+        val made = "data:image/jpeg;base64," + java.io.ByteArrayOutputStream().also { grey.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray().let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+        val photos = ArrayDeque(listOf<String?>(null, made))
         var asked = 0
         direct(sequenced(), TaskLists(listOf(task), emptyList(), emptyList(), null), photo = { done -> asked++; done(photos.removeFirst()) })
         tap("Photograph the shuttering")
@@ -884,13 +887,15 @@ class TasksScreensTest {
         shown(PHOTO_NEEDED)
         tap("Take a photo")
         shown(PHOTO_TAKEN)
+        // Should-fix 2: the photo itself is shown, from memory.
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of the work")).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(1, buttons("Take it again"))
-        assertTrue("48 dp", compose.onNode(hasText("Take it again") and hasClickAction()).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
+        assertTrue("48 dp", reach(compose.onNode(hasText("Take it again") and hasClickAction())).fetchSemanticsNode().boundsInRoot.height >= 48 * compose.density.density - 1)
         tap("Mark as done with your fingerprint")
         assertEquals(2, asked)
         assertEquals(listOf("Mark as done with a photo: Photograph the shuttering"), signed)
         val input = acts.single()[3] as com.example.erp.core.TaskInput
-        assertEquals("data:image/jpeg;base64,bWFkZS11cA==", input.photo)
+        assertEquals(made, input.photo)
         assertTrue(input.hasFile)
         // No answer: Try again sends exactly the same, the same photo.
         shown("No connection")
@@ -939,5 +944,33 @@ class TasksScreensTest {
         heading("Finished tasks")
         tap("Back to the list")
         heading("Tasks")
+    }
+
+    /** Should-fix 3 and later 4: an older reading's answer is dropped; the next page starts after the last one; an empty page ends "Show more". */
+    @Test
+    fun theFinishedListTakesOnlyTheNewestAnswerAndStopsAtAnEmptyPage() {
+        val day = now.toLocalDate().minusDays(1)
+        val first = oneTask.copy(name = "TASK-F1", title = "Fixed the gate", state = com.example.erp.core.TaskState.DONE, completedOn = day, can = emptySet())
+        val stale = first.copy(name = "TASK-OLD", title = "An older answer")
+        val waiting = mutableListOf<Pair<Int, (Triple<com.example.erp.core.FinishedPage?, String, Boolean>) -> Unit>>()
+        direct(sequenced(), TaskLists(listOf(oneTask), emptyList(), emptyList(), null), finished = { _, start, done -> waiting += start to done })
+        tap("Finished tasks")
+        back()
+        tap("Finished tasks")
+        compose.waitForIdle()
+        assertEquals(listOf(0, 0), waiting.map { it.first })
+        // The answer to the second reading, then the late one to the first: only the second is shown.
+        compose.runOnUiThread { waiting[1].second(Triple(com.example.erp.core.FinishedPage(listOf(first), 5, 30), "", false)) }
+        compose.runOnUiThread { waiting[0].second(Triple(com.example.erp.core.FinishedPage(listOf(stale), 9, 30), "", false)) }
+        shown("Fixed the gate")
+        absent("An older answer")
+        shown("newest first: 5.")
+        tap("Show more")
+        compose.waitForIdle()
+        assertEquals("after the one shown", 1, waiting[2].first)
+        // An empty page: nothing more to show, whatever the total said.
+        compose.runOnUiThread { waiting[2].second(Triple(com.example.erp.core.FinishedPage(emptyList(), 5, 30), "", false)) }
+        compose.waitForIdle()
+        absent("Show more")
     }
 }

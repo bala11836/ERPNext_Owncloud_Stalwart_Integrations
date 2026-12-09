@@ -20,6 +20,11 @@ stands up the server and its policy.
   none). Install: copy the script to `/opt/headscale/`, the two units to `/etc/systemd/system/`, then
   `systemctl enable --now headscale-thinclient-expiry.timer`.
 
+- `settings.compose.yml` and `settings-nginx.conf`: a small read-only web server for the thin clients (P194). It serves
+  only the signed settings file, its signature and the start-screen logo under `/thinclient/settings/`, and the
+  sticks' signed updates under `/thinclient/updates/` (`latest.json`, its signature and per version the three system
+  files; owner, 9 December 2026). Folders: `SETTINGS_FOLDER` and `UPDATES_FOLDER`. The route sends both paths there when
+  the profile names `settings_port`.
 - `signin-gate.compose.yml` and `signin-gate-nginx.conf`: the sign-in gate (P193), a private-network node
   (`tag:signin-gate`, reachable only from thin clients) that passes sign-in connections unchanged to the proxy from
   one fixed internal address, so the sign-in service can tell a thin client's sign-in from any other

@@ -91,6 +91,8 @@ class WifiHelper(unittest.TestCase):
         self.run = tempfile.mkdtemp()
         self.mod = load(self.folder)
         self.mod.VAULT, self.mod.RUN = self.vault, self.run
+        self.pages, self.data = tempfile.mkdtemp(), tempfile.mkdtemp()
+        self.mod.PAGES, self.mod.DATA = self.pages, self.data
         self.ready = {'ok': True, 'reason': '', 'text': '', 'station': '/net/connman/iwd/0/3'}
 
     def open_vault(self):
@@ -241,12 +243,70 @@ class WifiHelper(unittest.TestCase):
         finally:
             server.shutdown()
 
+    def test_saved_networks_go_back_before_iwd_starts(self):
+        """Owner's HP, 9 December 2026: the network saved at the first start was put back only after iwd started, and
+        the page asked for the password again at every later start."""
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-wifi-restore.service').read_text(encoding='utf-8')
+        self.assertIn('After=local-fs.target thinclient-vault.service', unit)
+        self.assertIn('Before=iwd.service thinclient-wifi.service', unit)
+        self.assertIn('ExecStart=/usr/local/sbin/thinclient-wifi restore', unit)
+        self.assertIn('thinclient-wifi-restore.service', (MODULE / 'customize.sh').read_text(encoding='utf-8'))
+        with self.open_vault():
+            self.connect('Office Net', 'correct horse')
+            name = self.mod.iwd_file('Office Net', 'psk')
+            os.remove(Path(self.folder, name))
+            self.assertEqual(self.mod.main(['thinclient-wifi', 'restore']), 0)
+            self.assertTrue(Path(self.folder, name).exists())
+
+    def test_a_stick_with_a_saved_network_waits_longer_before_the_page(self):
+        self.assertEqual(self.mod.wait_seconds(), self.mod.WAIT_SECONDS)
+        with self.open_vault():
+            self.connect('Office', 'longenough')
+            self.assertEqual(self.mod.wait_seconds(), self.mod.SAVED_WAIT_SECONDS)
+        self.assertGreater(self.mod.SAVED_WAIT_SECONDS, self.mod.WAIT_SECONDS)
+
+    def test_the_start_page_names_the_saved_network_it_connects_to(self):
+        with self.open_vault():
+            self.connect('Office Net', 'correct horse')
+            self.mod.restore()
+        hint = Path(self.pages, 'wifi.js').read_text(encoding='utf-8')
+        self.assertEqual(hint, 'window.TC_WIFI = {"saved": "Office Net"};\n')
+        self.assertNotIn('correct horse', hint)
+        page = (MODULE / 'rootfs/usr/share/thinclient/pages/start.html').read_text(encoding='utf-8')
+        self.assertIn('<script src="wifi.js"></script>', page)
+        self.assertIn("'Connecting to ' + savedWifi", page)
+        shipped = (MODULE / 'rootfs/usr/share/thinclient/pages/wifi.js').read_text(encoding='utf-8')
+        self.assertEqual(shipped, 'window.TC_WIFI = {"saved": ""};\n')
+
+    def test_a_saved_network_is_on_the_stick_at_once(self):
+        with self.open_vault(), mock.patch.object(self.mod.os, 'fsync', wraps=self.mod.os.fsync) as fsync:
+            (_, saved), _ = self.connect('Office', 'longenough')
+        self.assertTrue(saved)
+        # the file, and on Linux (the stick) its folder too; Windows cannot open a folder to sync it
+        self.assertGreaterEqual(fsync.call_count, 2 if os.name == 'posix' else 1)
+        self.assertEqual(os.listdir(Path(self.vault, 'wifi')), ['Office.psk'])   # no .new left behind
+
+    def test_each_start_leaves_a_note_without_the_password(self):
+        mounts = lambda p: p in (self.vault, self.data)
+        Path(self.run, 'vault-status').write_text('open\n', encoding='utf-8')
+        with mock.patch.object(self.mod.os.path, 'ismount', side_effect=mounts):
+            self.connect('Office', 'correct horse')
+            self.mod.main(['thinclient-wifi', 'restore'])
+        note = Path(self.data, self.mod.NOTE).read_text(encoding='utf-8')
+        self.assertIn('saved a network in the vault', note)
+        self.assertIn('vault open, 1 saved network(s) put back', note)
+        self.assertNotIn('correct horse', note)
+
+    def test_the_page_moves_on_by_itself_once_a_network_is_up(self):
+        self.assertIn("setInterval(async()=>{try{const d=await (await fetch('/status')).json();if(d.online)go(d)}",
+                      self.mod.PAGE)
+
     def test_the_page_never_logs(self):
         self.assertIsNone(self.mod.Handler.log_message(None))
 
     def test_the_vault_opens_before_the_wifi_page_and_waits_for_the_tpm(self):
         unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-vault.service').read_text(encoding='utf-8')
-        self.assertIn('Before=thinclient-wifi.service thinclient-tailscaled.service', unit)
+        self.assertIn('Before=thinclient-wifi-restore.service thinclient-wifi.service thinclient-tailscaled.service', unit)
         self.assertIn('ExecStart=/usr/local/sbin/thinclient-tailnet prepare', unit)
         wifi = (MODULE / 'rootfs/etc/systemd/system/thinclient-wifi.service').read_text(encoding='utf-8')
         self.assertIn('thinclient-vault.service', wifi)

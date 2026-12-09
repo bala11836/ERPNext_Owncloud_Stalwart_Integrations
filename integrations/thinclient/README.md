@@ -58,7 +58,11 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 - **Network and time:** systemd-networkd (DHCP on every wired port), systemd-resolved, systemd-timesyncd. The kiosk
   does not wait for either (7 December 2026): it starts at once with the start page, which waits until the Desk
   answers. The start waits at most `time_wait_seconds` (5) for the clock. On a PC without a cable, the Wi-Fi page's
-  own program sends the kiosk there after 20 seconds without network (it listens first).
+  own program sends the kiosk there after 20 seconds without network (45 seconds when the stick has a saved network;
+  it listens first). Saved networks go back to iwd before iwd starts (`thinclient-wifi-restore.service`), the start
+  page says "Connecting to <network>" meanwhile, and the Wi-Fi page moves on by itself once any network is up
+  (owner's HP, 9 December 2026). Each start leaves a short note, `wifi-start.log` on the stick's data partition
+  (vault open or not, networks put back, network up or page shown; never a password).
 - **Downloads (P190):** the browser downloads into `~/Downloads` in memory (`DownloadDirectory`, no prompt). The helper
   `thinclient-downloads` (service `thinclient-downloads`, user `kiosk`, `127.0.0.1:8765` only) lists finished files and
   serves or removes them for the Desk page, and only for the Desk's own address (`/etc/thinclient/desk-origin`,

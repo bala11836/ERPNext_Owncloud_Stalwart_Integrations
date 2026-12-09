@@ -9,9 +9,16 @@ Without a vault (no stick data) the password stays in this PC's memory only, as 
 
   thinclient-wifi needed   exit 0 when there is no network after waiting a little and a Wi-Fi adapter exists
                            (the kiosk launcher then opens this page instead of the Desk), else 1
-  thinclient-wifi serve    put the saved networks back for iwd, then serve the page on 127.0.0.1 only; when there is
-                           still no network after the wait and a Wi-Fi adapter exists, it marks
+  thinclient-wifi restore  put the vault's networks back where iwd reads them, before iwd starts
+                           (thinclient-wifi-restore.service), so iwd connects to a saved one by itself at once
+  thinclient-wifi serve    serve the page on 127.0.0.1 only; when there is still no network after the wait (20 s, or
+                           45 s when this stick has a saved network) and a Wi-Fi adapter exists, it marks
                            /run/thinclient/wifi-needed and restarts the kiosk (the kiosk never waits for this)
+
+- Each start leaves a short note on the stick's data partition (wifi-start.log, the last 200 lines): whether the vault
+  was open, how many networks were put back, and whether the PC got a network or the page was shown. No password is
+  ever in it (owner's HP, 9 December 2026: the saved network was not used at the next start, and the stick's own log
+  was out of reach).
 
 - Before it scans, the Wi-Fi card is switched on: a soft block is lifted and iwd's adapter and device are powered.
   A card that still cannot be used (no driver in this system, a hardware switch, or held by Windows' Fast startup)
@@ -38,6 +45,10 @@ PORT = int(os.environ.get('THINCLIENT_WIFI_PORT', '8766'))
 IWD_DIR = os.environ.get('THINCLIENT_IWD_DIR', '/var/lib/iwd')
 DESK_ORIGIN_FILE = os.environ.get('THINCLIENT_DESK_ORIGIN_FILE', '/etc/thinclient/desk-origin')
 WAIT_SECONDS = int(os.environ.get('THINCLIENT_WIFI_WAIT', '20'))
+SAVED_WAIT_SECONDS = int(os.environ.get('THINCLIENT_WIFI_SAVED_WAIT', '45'))   # a saved network: card, scan, join
+PAGES = os.environ.get('THINCLIENT_PAGES', '/usr/share/thinclient/pages')      # the start page reads wifi.js here
+NOTE = 'wifi-start.log'     # on the stick's data partition
+NOTE_LINES = 200
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
@@ -112,6 +123,8 @@ $('f').onsubmit=async e=>{e.preventDefault();if(!pick)return;say('Connecting...'
  $('p').value='';const d=await r.json();if(!r.ok)return say(d.error||'Not accepted',true);
  say(d.saved?'Connected. This PC will connect by itself next time.':'Connected.');poll(15)};
 fetch('/status').then(r=>r.json()).then(d=>{if(d.online)go(d);else look()});
+// A saved network can connect while this page is up: move on by itself then (owner's HP, 9 December 2026).
+setInterval(async()=>{try{const d=await (await fetch('/status')).json();if(d.online)go(d)}catch(e){}},3000);
 </script>"""
 
 
@@ -272,27 +285,89 @@ def save(name):
         return False
     folder = saved_dir()
     os.makedirs(folder, mode=0o700, exist_ok=True)
-    shutil.copyfile(os.path.join(IWD_DIR, name), os.path.join(folder, name))
-    os.chmod(os.path.join(folder, name), 0o600)
-    kept = sorted((os.path.getmtime(os.path.join(folder, f)), f) for f in os.listdir(folder))
+    with open(os.path.join(IWD_DIR, name), 'rb') as source:
+        data = source.read()
+    target = os.path.join(folder, name)
+    fd = os.open(target + '.new', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'wb') as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())   # on the stick now, not in a few seconds: a PC switched off at once keeps it
+    os.replace(target + '.new', target)
+    kept = sorted((os.path.getmtime(os.path.join(folder, f)), f) for f in os.listdir(folder) if SAVED_NAME.fullmatch(f))
     for _, old in kept[:-SAVED_MAX]:
         os.remove(os.path.join(folder, old))
+    sync_dir(folder)
+    note(f'saved a network in the vault ({len(kept[-SAVED_MAX:])} kept)')
     return True
 
 
-def restore():
-    """Put the vault's networks back where iwd reads them; iwd then connects to a known one in range by itself."""
+SAVED_NAME = re.compile(r'(=[0-9a-f]{2,64}|[A-Za-z0-9_-]{1,32})\.(psk|open)')
+
+
+def sync_dir(folder):
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def saved_names():
     if not vault_open() or not os.path.isdir(saved_dir()):
-        return 0
-    os.makedirs(IWD_DIR, mode=0o700, exist_ok=True)
-    count = 0
-    for name in os.listdir(saved_dir()):
-        if re.fullmatch(r'(=[0-9a-f]{2,64}|[A-Za-z0-9_-]{1,32})\.(psk|open)', name):
-            path = os.path.join(IWD_DIR, name)
-            shutil.copyfile(os.path.join(saved_dir(), name), path)
-            os.chmod(path, 0o600)
-            count += 1
-    return count
+        return []
+    return [name for name in os.listdir(saved_dir()) if SAVED_NAME.fullmatch(name)]
+
+
+def restore():
+    """Put the vault's networks back where iwd reads them; iwd then connects to a known one in range by itself.
+    Also tells the start page the network it waits for (wifi.js), so it says "Connecting to ..."."""
+    names = saved_names()
+    if names:
+        os.makedirs(IWD_DIR, mode=0o700, exist_ok=True)
+    for name in names:
+        path = os.path.join(IWD_DIR, name)
+        shutil.copyfile(os.path.join(saved_dir(), name), path)
+        os.chmod(path, 0o600)
+    start_page_hint(preferred() if names else '')
+    return len(names)
+
+
+def start_page_hint(name):
+    """wifi.js for the start page: the saved network it is connecting to, or nothing."""
+    try:
+        os.makedirs(PAGES, exist_ok=True)
+        with open(os.path.join(PAGES, '.wifi.js'), 'w', encoding='utf-8') as handle:
+            handle.write('window.TC_WIFI = ' + json.dumps({'saved': name}) + ';\n')
+        os.replace(os.path.join(PAGES, '.wifi.js'), os.path.join(PAGES, 'wifi.js'))
+    except OSError:
+        pass
+
+
+def note(text):
+    """One line in the start note on the stick's data partition (never a password); nothing without the partition."""
+    if not os.path.ismount(DATA):
+        return
+    path = os.path.join(DATA, NOTE)
+    try:
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            lines = handle.read().splitlines()[-(NOTE_LINES - 1):]
+    except OSError:
+        lines = []
+    lines.append(time.strftime('%Y-%m-%d %H:%M:%S ') + text)
+    try:
+        with open(path + '.new', 'w', encoding='utf-8') as handle:
+            handle.write('\n'.join(lines) + '\n')
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(path + '.new', path)
+    except OSError:
+        pass
 
 
 def preferred():
@@ -449,20 +524,30 @@ FLAG = os.environ.get('THINCLIENT_WIFI_FLAG', '/run/thinclient/wifi-needed')
 
 def watch():
     """After the wait: no network and a Wi-Fi adapter: show the page (flag, kiosk restart). Online again: clear it."""
+    started = time.time()
     if needed() == 0:
+        note(f'no network after {int(time.time() - started)} s: the Wi-Fi page is shown')
         os.makedirs(os.path.dirname(FLAG), exist_ok=True)
         open(FLAG, 'w').close()
         subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
         while not default_route():
             time.sleep(2)
+        note(f'network up {int(time.time() - started)} s after the page started')
+    else:
+        note(f'network up after {int(time.time() - started)} s' if default_route() else 'no Wi-Fi card and no network')
     try:
         os.remove(FLAG)
     except FileNotFoundError:
         pass
 
 
+def wait_seconds():
+    """Longer when this stick has a saved network: iwd needs the card, a scan and the join before the address."""
+    return SAVED_WAIT_SECONDS if saved_names() else WAIT_SECONDS
+
+
 def needed():
-    deadline = time.time() + WAIT_SECONDS
+    deadline = time.time() + wait_seconds()
     while time.time() < deadline:
         if default_route():
             return 1
@@ -470,13 +555,22 @@ def needed():
     return 0 if wifi_devices() or card_without_driver() else 1
 
 
+def cmd_restore():
+    unblock()
+    count = restore()
+    note(f'start: vault {"open" if vault_open() else "not open"}, {count} saved network(s) put back for iwd')
+    return 0
+
+
 def main(argv):
     if len(argv) == 2 and argv[1] == 'needed':
         return needed()
+    if len(argv) == 2 and argv[1] == 'restore':
+        return cmd_restore()
     if len(argv) == 2 and argv[1] == 'serve':
         import threading
         unblock()
-        restore()          # saved networks first, so iwd can connect during the wait
+        restore()          # again, in case the early step ran before the vault opened (iwd also reads it later)
         server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)   # listening before the kiosk is sent here
         threading.Thread(target=watch, daemon=True).start()
         server.serve_forever()

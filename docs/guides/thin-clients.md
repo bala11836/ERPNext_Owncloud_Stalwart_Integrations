@@ -110,6 +110,12 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   start (`thinclient-vault.service`), waiting for a TPM the firmware lists. The desktop installer turns off Windows'
   Fast startup, which leaves the Wi-Fi card unusable, and the uninstaller puts it back. Broadcom Wi-Fi firmware is in
   every image.
+- **A saved network is used at the next start without asking** (owner's HP, 9 December 2026: the password was
+  saved, but the page asked again at every start). Saved networks go back to iwd before iwd starts
+  (`thinclient-wifi-restore.service`, after the vault). A stick with a saved network waits up to 45 seconds instead
+  of 20 before it shows the page, and the start page says "Connecting to <network>". The page moves on by itself
+  as soon as any network is up. A saved network is written to the stick at once (synced), and each start leaves a
+  short note (`wifi-start.log` on the stick's data partition) to find the cause next time.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
@@ -124,7 +130,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `rootfs/etc/systemd/system/thinclient-kiosk.service` | cage and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
 | `rootfs/usr/local/sbin/thinclient-printers` (+ timer) | The printer queues from the profile; placeholders that refuse jobs until a printer answers |
-| `rootfs/usr/local/sbin/thinclient-wifi` (+ `thinclient-wifi.service`) | The Wi-Fi page: the card switched on, the list of networks from iwd over D-Bus, one password, the network kept in the vault and put back at the next start; reasons for a card that cannot be used |
+| `rootfs/usr/local/sbin/thinclient-wifi` (+ `thinclient-wifi.service`, `thinclient-wifi-restore.service`) | The Wi-Fi page: the card switched on, the list of networks from iwd over D-Bus, one password, the network kept in the vault and put back at the next start; reasons for a card that cannot be used |
 | `rootfs/etc/systemd/system/thinclient-vault.service` | Opens the stick's vault at the start, before Wi-Fi and the node |
 | `windows/install.cmd` | One click: the Windows installer as administrator with the build's fingerprint |
 | `rootfs/usr/local/sbin/thinclient-tailnet` (+ `thinclient-tailscaled`, `thinclient-tailnet` services) | The private-network node: state in the stick's vault sealed to the PC's TPM 2.0, join with the single-use key once, the approval page for a moved or expired stick, the VNC firewall rule (P194) |

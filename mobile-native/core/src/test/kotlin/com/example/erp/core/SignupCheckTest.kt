@@ -72,9 +72,19 @@ class SignupCheckTest {
 
     @Test
     fun sc6_theFingerprintQuestionNamesThePersonAndTheDecision() {
-        assertTrue(SignupChecks.question(SignupDecision.CONFIRM, item, "Passport").contains("Ravi Kumar") && SignupChecks.question(SignupDecision.CONFIRM, item, "Passport").contains("Passport"))
-        assertTrue(SignupChecks.question(SignupDecision.APPROVE, item, null).startsWith("Approve"))
-        assertTrue(SignupChecks.question(SignupDecision.REFUSE, item, null).startsWith("Refuse"))
+        assertTrue(SignupChecks.question(SignupDecision.CONFIRM, item, "Passport", AppName.DEFAULT).contains("Ravi Kumar") && SignupChecks.question(SignupDecision.CONFIRM, item, "Passport", AppName.DEFAULT).contains("Passport"))
+        assertTrue(SignupChecks.question(SignupDecision.APPROVE, item, null, AppName.DEFAULT).startsWith("Approve"))
+        assertTrue(SignupChecks.question(SignupDecision.REFUSE, item, null, AppName.DEFAULT).startsWith("Refuse"))
+    }
+
+    /** b63: the approval names the build's app name; not set, the neutral default. */
+    @Test
+    fun theApprovalNamesTheAppName_theDefaultWhenNotSet() {
+        assertEquals("ERP", AppName.shown(null))
+        assertEquals("ERP", AppName.shown("  "))
+        assertEquals("Example Works", AppName.shown(" Example Works "))
+        assertEquals("Approve ERP for Ravi Kumar on the phone they asked from.", SignupChecks.question(SignupDecision.APPROVE, item, null, AppName.shown("")))
+        assertEquals("Approve Example Works for Ravi Kumar on the phone they asked from.", SignupChecks.question(SignupDecision.APPROVE, item, null, AppName.shown("Example Works")))
     }
 
     @Test
@@ -93,7 +103,7 @@ class SignupCheckTest {
         assertEquals("erpnext_drive_integrations.phone_app.mobile_signup.confirm_rekey", SignupDecision.CONFIRM_REKEY.method)
         assertEquals(linkedMapOf("name" to "PSR-0001", "version" to item.version, "request_id" to "r-1"), SignupChecks.args(SignupDecision.CONFIRM_REKEY, rekey, "", null, "", "r-1"))
         assertNull(SignupChecks.problem(SignupDecision.CONFIRM_REKEY, "", null, false, ""))
-        assertTrue(SignupChecks.question(SignupDecision.CONFIRM_REKEY, rekey, null).contains("Ravi Kumar"))
+        assertTrue(SignupChecks.question(SignupDecision.CONFIRM_REKEY, rekey, null, AppName.DEFAULT).contains("Ravi Kumar"))
         assertTrue(SignupChecks.WHO_CONFIRMS in SignupChecks.checklist(rekey, null, now).map { it.words })
         val confirmed = rekey.copy(rekeyConfirmedAt = now, rekeyConfirmerRole = "line_manager")
         assertFalse(SignupChecks.WHO_CONFIRMS in SignupChecks.checklist(confirmed, null, now).map { it.words })

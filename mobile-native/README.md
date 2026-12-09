@@ -916,6 +916,12 @@ building blocks in `app` depend only on Compose Material 3.
 
 ## Configuration
 
+The app's name, as people see it on the launcher, the Welcome titles and the sign-up approval, is set privately:
+`erpAppName=...` in the user's own Gradle properties (for example `~/.gradle/gradle.properties`), never in this
+repository, because it is the company's name. Letters, digits, spaces, dots and dashes, at most 40. Not set, the app
+is called "ERP". A production build (a release with `erpServer` set) without `erpAppName` stops with a message that
+says so. Nothing the app does depends on the name.
+
 The server address is set privately as well (`erpServer=https://...` in the user's own Gradle properties, outside
 this repository). Without it the build reaches no server. The same holds for alerts: `erpAlertsApp`,
 `erpAlertsKey`, `erpAlertsProject` and `erpAlertsSender` (the app's values in the deployment's Google project).

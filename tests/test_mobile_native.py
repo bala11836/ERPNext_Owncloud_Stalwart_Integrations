@@ -21,7 +21,20 @@ class MobileNativeTests(unittest.TestCase):
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('providers.gradleProperty("erpAppId").getOrElse("com.example.erp.next")', build)
         self.assertIn('minSdk = 28', build)
-        self.assertEqual((APP / 'res/values/strings.xml').read_text(encoding='utf-8').count('>ERP<'), 1)
+        # b63: the app's name is the company's: set privately (erpAppName), never in this repository; default "ERP".
+        self.assertIn('val appName = providers.gradleProperty("erpAppName").getOrElse("").trim()', build)
+        self.assertIn('resValue("string", "app_name", appName.ifEmpty { "ERP" })', build)
+        self.assertIn('buildConfigField("String", "APP_NAME", "\\"$appName\\"")', build)
+        self.assertIn('resValues = true', build)
+        self.assertIn('if (production && providers.gradleProperty("erpAppName").getOrElse("").isBlank()) {', build)
+        self.assertNotIn('erpAppName', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        # No name written in a resource: the launcher label comes only from the build value.
+        for xml in (NATIVE / 'app/src').rglob('*.xml'):
+            self.assertNotIn('name="app_name"', xml.read_text(encoding='utf-8'), xml)
+        self.assertIn('android:label="@string/app_name"', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
+        self.assertIn('const val DEFAULT = "ERP"', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8'))
+        self.assertIn('Title(facts.appName, centre = true)', (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8'))
+        self.assertIn('"Approve $appName for ${item.personName}', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignupCheck.kt').read_text(encoding='utf-8'))
 
     def test_the_sign_in_returns_to_signed_in_and_the_app_link_follows_the_setting(self):
         # Contract 64089e43b406 (#218 1dd261c8): the return path is /signed-in; /app/signed-in is refused there.
@@ -1751,8 +1764,6 @@ class MobileNativeTests(unittest.TestCase):
         literal = re.compile(r'"((?:[^"\\$]|\\.|\$\{[^}]*\}|\$\w+|\$)*)"')
         # Not read by a person: logs, programming checks, the reason inside a no-connection reply, the outbox table.
         not_shown = re.compile(r'Log\.\w\(|require\(|NoConnection\(|Fetched\.Lost\(|Route\("C|^\s*(//|\*|/\*)')
-        # The app's name "ERP Mobile" stays until the MD names the app (listed for him, b63).
-        app_name = re.compile(r'\bERP Mobile\b')
         # ponytail: security files left out of a words-only piece (b63 report lists their sentences); empty this set when changed.
         later = {'AppKey.kt', 'KeyFlow.kt', 'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
         roots = [APP / 'kotlin', NATIVE / 'app/src/debug/kotlin', NATIVE / 'core/src/main/kotlin']
@@ -1767,7 +1778,7 @@ class MobileNativeTests(unittest.TestCase):
                 if 'StatusKind.WAIT, "Reading' in line or 'Text("Reading' in line:
                     continue
                 for m in literal.finditer(line):
-                    words = app_name.sub('', re.sub(r'\$\{[^}]*\}|\$\w+', '', m.group(1)))
+                    words = re.sub(r'\$\{[^}]*\}|\$\w+', '', m.group(1))
                     if ' ' in words.strip() and forbidden.search(words):
                         found.append(f'{path.name}:{number}: {m.group(1)}')
         self.assertEqual([], found)

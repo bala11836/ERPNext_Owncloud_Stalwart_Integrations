@@ -320,9 +320,9 @@ object SignupChecks {
         listOf("signup", item.name, item.version, decision.action, code.trim(), document.orEmpty(), reason.trim()).joinToString("\u0000")
 
     /** SC6. */
-    fun question(decision: SignupDecision, item: SignupItem, document: String?): String = when (decision) {
+    fun question(decision: SignupDecision, item: SignupItem, document: String?, appName: String): String = when (decision) {
         SignupDecision.CONFIRM -> "Confirm that you met ${item.personName} in person, checked their original ${document ?: "document"}, and that only their fingerprints and face are on their phone."
-        SignupDecision.APPROVE -> "Approve ERP Mobile for ${item.personName} on the phone they asked from."
+        SignupDecision.APPROVE -> "Approve $appName for ${item.personName} on the phone they asked from."
         SignupDecision.CONFIRM_REKEY -> "Confirm the new key for ${item.personName}: you spoke with them and they asked for it. Their face matched the face registered for them."
         SignupDecision.REFUSE -> "Refuse the phone sign-up of ${item.personName}."
     }

@@ -59,6 +59,12 @@ android {
         val server = providers.gradleProperty("erpServer").getOrElse("")
         require(server.isEmpty() || Regex("https://[A-Za-z0-9.-]+(:\\d{1,5})?").matches(server)) { "erpServer must be https, a host and nothing else" }
         buildConfigField("String", "SERVER", "\"$server\"")
+        // The app's name as people see it (launcher, Welcome, sign-up approval). Set privately (erpAppName=... in the
+        // user's own gradle.properties), never in this repository: it is the company's name. Not set: the neutral "ERP".
+        val appName = providers.gradleProperty("erpAppName").getOrElse("").trim()
+        require(Regex("[\\p{L}\\p{N} .-]{0,40}").matches(appName)) { "erpAppName may hold letters, digits, spaces, dots and dashes only, at most 40" }
+        resValue("string", "app_name", appName.ifEmpty { "ERP" })
+        buildConfigField("String", "APP_NAME", "\"$appName\"")
         // Sign-in: the server's public client ID for this app, and the https App Link through which the browser
         // hands the person back (its host and path, as registered on the server for that client). Set privately like
         // the server address (erpClientId, erpAppLinkHost, erpAppLinkPath), never in this repository. Without a
@@ -125,6 +131,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        resValues = true // app_name from the private erpAppName
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -201,6 +208,15 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18")
     testImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
+}
+
+// A production build (a release that reaches a server) carries the app's own name: without erpAppName it stops here.
+gradle.taskGraph.whenReady {
+    val release = allTasks.any { it.project == project && Regex("(assemble|bundle|package)Release").matches(it.name) }
+    val production = release && providers.gradleProperty("erpServer").getOrElse("").isNotEmpty()
+    if (production && providers.gradleProperty("erpAppName").getOrElse("").isBlank()) {
+        throw GradleException("This production build has no app name. Set erpAppName=<the app's name> in your own gradle.properties (never in this repository), then build again.")
+    }
 }
 
 // A release APK must hold none of the test material: the stand-ins, the made-up data, the face trial page, the

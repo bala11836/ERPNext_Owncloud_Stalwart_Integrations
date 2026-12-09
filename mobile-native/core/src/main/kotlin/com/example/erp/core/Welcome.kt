@@ -5,6 +5,16 @@ package com.example.erp.core
  * says about this phone's access request. The person never chooses a path, so they cannot land on a wrong one.
  */
 
+/**
+ * The app's name as people see it: set privately for each build (`erpAppName`, never in this repository), else the
+ * neutral [DEFAULT]. Nothing the app does depends on it.
+ */
+object AppName {
+    const val DEFAULT = "ERP"
+
+    fun shown(raw: String?): String = raw?.trim().orEmpty().ifEmpty { DEFAULT }
+}
+
 /** What this phone knows about its own key. */
 enum class KeyState { NONE, PRESENT, LOST }
 

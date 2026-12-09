@@ -617,6 +617,24 @@ class ScreensTest {
         assertTrue(NEW_KEY_QUESTION.contains("You then prove it's you with your face, and your project manager confirms."))
     }
 
+    /** b63: the titles show the build's app name (private `erpAppName`), the neutral default when it is not set. */
+    @Test
+    fun theWelcomeTitlesShowTheAppName_theDefaultWhenNotSet() {
+        var facts by mutableStateOf(WelcomeFacts(account = "", now = java.time.LocalDateTime.of(2026, 12, 5, 9, 0)))
+        var front by mutableStateOf<com.example.erp.core.Welcome>(com.example.erp.core.Welcome.RequestAccess)
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(front, facts, actions) } }
+        compose.onNodeWithText(com.example.erp.core.AppName.DEFAULT).assertIsDisplayed()
+        facts = facts.copy(appName = com.example.erp.core.AppName.shown("Example Works"))
+        compose.waitForIdle()
+        compose.onNodeWithText("Example Works").assertIsDisplayed()
+        front = com.example.erp.core.Welcome.NeedsSignIn()
+        compose.waitForIdle()
+        compose.onNodeWithText("Example Works").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText(com.example.erp.core.AppName.DEFAULT).fetchSemanticsNodes().size)
+    }
+
     /** SF2: the administrator's sentence only when an enrolled sign-in key went with the lock's key. */
     @Test
     fun theKeyGoneScreenNamesTheAdministratorOnlyWhenAnEnrolledKeyWasLost() {

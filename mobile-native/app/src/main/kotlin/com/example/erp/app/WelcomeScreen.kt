@@ -106,6 +106,8 @@ data class WelcomeFacts(
     val canSignIn: Boolean = true,
     /** Sign in: the server's name. */
     val server: String = "",
+    /** The app's name in the titles (`AppName`; the build's private `erpAppName`). */
+    val appName: String = com.example.erp.core.AppName.DEFAULT,
     /** Sign in: the user name the phone's key signs in as; Make the key: whom the invitation is for. */
     val keyFor: String? = null,
     /** The form: a problem per field (`Signup.problems`). */
@@ -176,7 +178,7 @@ private fun NeedsSignIn(welcome: Welcome.NeedsSignIn, facts: WelcomeFacts, actio
         content = {
             TopBar()
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
-            Title("ERP Mobile", centre = true)
+            Title(facts.appName, centre = true)
             Lead("Sign in with your fingerprint. This phone's key does it: no password.", centre = true)
             when {
                 !facts.canSignIn -> Notice(StatusKind.BAD, SignInFailure.NOT_SET_UP.sentence)
@@ -309,7 +311,7 @@ private fun RequestAccess(facts: WelcomeFacts, actions: WelcomeActions, onHelp: 
         content = {
             TopBar(onHelp = onHelp)
             KeyMark(Modifier.align(Alignment.CenterHorizontally))
-            Title("ERP Mobile", centre = true)
+            Title(facts.appName, centre = true)
             Lead("Your phone becomes your key.", centre = true)
             RowCard(R.drawable.ic_fingerprint, "Opens with your fingerprint", "No password to remember or share.")
             RowCard(R.drawable.ic_computer, "Opens your computer too", "Scan a code on the screen with this phone.")

@@ -42,7 +42,8 @@ class MailLink(
     private val app = context.applicationContext
     private val safe = Safe(app, Safe.MAIL)
 
-    private class Attempt(val state: String, val verifier: String, val startedAt: Long, val user: String)
+    /** [made]: the wipe count when it began; a wipe in between means its pair is never stored. */
+    private class Attempt(val state: String, val verifier: String, val startedAt: Long, val user: String, val made: Int)
 
     private var attempt: Attempt? = null
 
@@ -71,7 +72,7 @@ class MailLink(
     @Synchronized
     fun begin(): String? {
         val who = user() ?: return null
-        val made = Attempt(SignIn.secret(random()), SignIn.secret(random()), running(), who)
+        val made = Attempt(SignIn.secret(random()), SignIn.secret(random()), running(), who, generation)
         val address = MailSignIn.authorise(config, made.state, made.verifier) ?: return null
         attempt = made
         return address
@@ -91,15 +92,30 @@ class MailLink(
         val pending = synchronized(this) { attempt }
         val (code, why) = MailSignIn.checkReturn(config, pending?.state, pending?.startedAt ?: 0, running(), link)
         if (why == MailSignInFailure.WRONG_LINK && pending != null) return why
+        // Locked: nothing is exchanged, so no pair exists that could not be kept; the attempt stays for its 10 minutes.
+        if (code != null && pending != null && !Session.isOpen) return MailSignInFailure.LOCKED
         val made = synchronized(this) { if (attempt === pending) attempt.also { attempt = null } else null }
         if (code == null || made == null || made.user != user()) return why ?: MailSignInFailure.NOT_EXPECTED
         val http = http ?: return MailSignInFailure.NOT_EXPECTED
         val answer = SignIn.tokens(http.signInForm(MailSignIn.TOKEN, SignIn.form(MailSignIn.exchangeForm(config, code, made.verifier))), wall())
         MailSignIn.failure(answer)?.let { return it }
-        // Stored before it is used; nothing is kept while locked or when the phone cannot write it.
-        if (!Session.isOpen || !safe.put(TOKENS, (answer as TokenAnswer.Got).tokens.sealed())) return MailSignInFailure.NOT_EXPECTED
+        val got = (answer as TokenAnswer.Got).tokens
+        // Stored before it is used; a pair that cannot be kept (locked or wiped meanwhile, the phone cannot write it) is revoked.
+        if (!store(made.made, got)) return MailSignInFailure.NOT_EXPECTED.also { revoke(got) }
         ended = false
         return null
+    }
+
+    /** The pair written only while the app is open and no wipe came since [mine] (one lock with every wipe). */
+    private fun store(mine: Int, tokens: Tokens): Boolean = write(mine) { Session.isOpen && safe.put(TOKENS, tokens.sealed()) }
+
+    /** [block] under [MAIL_LOCK], only when no wipe came since [mine]: a call on its way never undoes a wipe. */
+    private fun write(mine: Int, block: () -> Boolean): Boolean = synchronized(MAIL_LOCK) { generation == mine && block() }
+
+    /** Best effort: a pair the phone could not keep is ended at the sign-in service. */
+    private fun revoke(tokens: Tokens) {
+        val refresh = tokens.refresh ?: return
+        http?.signInForm(MailSignIn.REVOKE, SignIn.form(MailSignIn.revokeForm(config, refresh)))
     }
 
     /**
@@ -107,6 +123,7 @@ class MailLink(
      * the mail host just refused. Null: none (locked, signed out, the renewal refused or not stored).
      */
     private fun pair(refused: String? = null): Tokens? = synchronized(renewing) {
+        val mine = generation
         val now = Tokens.parse(safe.get(TOKENS)) ?: return null
         // Another caller renewed meanwhile: its pair is the one to use.
         if (refused != null && now.access != refused) return now
@@ -114,7 +131,8 @@ class MailLink(
         val refresh = now.refresh ?: return null.also { if (refused != null) end() }
         val http = http ?: return null
         when (val answer = SignIn.tokens(http.signInForm(MailSignIn.TOKEN, SignIn.form(MailSignIn.renewForm(config, refresh))), wall(), before = now)) {
-            is TokenAnswer.Got -> if (safe.put(TOKENS, answer.tokens.sealed())) answer.tokens else null // the new renewal stored before use
+            // The new renewal stored before use; one that cannot be kept (a wipe came meanwhile) is revoked.
+            is TokenAnswer.Got -> if (store(mine, answer.tokens)) answer.tokens else null.also { revoke(answer.tokens) }
             TokenAnswer.Refused -> null.also { end() }
             is TokenAnswer.NoAnswer -> if (refused == null) now else null // kept; a refused access is not sent again
         }
@@ -139,6 +157,7 @@ class MailLink(
     /** J1-J5: the session, read again when [fresh] or when none is kept. OTHER_PERSON: the mail sign-in is not kept. */
     fun session(mailboxes: List<String>, fresh: Boolean = false): MailResult<MailSession> {
         if (!fresh) safe.get(SESSION)?.let(::plain)?.let { kept -> (Jmap.session(kept, config.session, mailboxes) as? MailResult.Got)?.let { return it } }
+        val mine = generation
         val reply = call(config.session, null)
         val answer = (reply as? MailReply.Answer)?.takeIf { it.status in 200..299 }
         if (answer == null) return MailResult.Failed(Jmap.trouble(reply))
@@ -149,10 +168,11 @@ class MailLink(
             forget()
             tell()
         }
-        if (got is MailResult.Got) {
+        if (got is MailResult.Got) write(mine) {
             safe.put(SESSION, jsonOf(answer.body).toString())
             val open = got.value.accounts.map { WINDOW + it.id }.toSet()
             safe.names().filter { it.startsWith(WINDOW) && it !in open }.forEach(safe::remove) // an account no longer open
+            true
         }
         return got
     }
@@ -167,11 +187,12 @@ class MailLink(
     fun refresh(session: MailSession, account: String): MailResult<MailWindow> {
         // Only an account the session lists is ever asked for; one no longer listed drops its copy.
         if (session.accounts.none { it.id == account }) return MailResult.Failed(MailTrouble.BOX_GONE).also { safe.remove(WINDOW + account) }
+        val mine = generation
         val kept = kept(account)
         val result = kept?.let { k -> Jmap.changes(session, k)?.let { Jmap.applyChanges(call(session.apiUrl, it), session, k) } } ?: MailResult.ReadAgain
         val got = if (result == MailResult.ReadAgain) Jmap.window(call(session.apiUrl, Jmap.refresh(session, account)), session, account) else result
         when {
-            got is MailResult.Got -> safe.put(WINDOW + account, jsonOf(Jmap.keep(got.value)).toString())
+            got is MailResult.Got -> write(mine) { safe.put(WINDOW + account, jsonOf(Jmap.keep(got.value)).toString()) }
             got is MailResult.Failed && got.why == MailTrouble.BOX_GONE -> safe.remove(WINDOW + account)
         }
         return got
@@ -193,7 +214,7 @@ class MailLink(
     @Synchronized
     fun forget() {
         attempt = null
-        Safe.clear(app, Safe.MAIL)
+        wipe(app)
     }
 
     private fun plain(text: String): Map<String, Any?>? = try {
@@ -206,6 +227,20 @@ class MailLink(
         const val TOKENS = "mail-tokens"
         const val SESSION = "mail-session"
         const val WINDOW = "mail-window-"
+
+        /** Every write of mail and every wipe of it take this lock (as KeptCopies' LOCK): a wipe never falls inside a write. */
+        internal val MAIL_LOCK = Any()
+
+        /** Moves with every wipe; a write started before it is dropped. */
+        @Volatile
+        internal var generation = 0
+            private set
+
+        /** Everything of mail on this phone goes (works while locked); calls on their way write nothing afterwards. */
+        fun wipe(context: Context) = synchronized(MAIL_LOCK) {
+            generation++
+            Safe.clear(context, Safe.MAIL)
+        }
 
         // Holds only the application's context and the app's one Account: no screen is kept alive by it.
         @android.annotation.SuppressLint("StaticFieldLeak")

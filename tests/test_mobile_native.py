@@ -1245,7 +1245,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(manifest.count('android:autoVerify='), 4)
         mail = manifest.split('<intent-filter android:autoVerify="true">')[3].split('</intent-filter>')[0]
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', mail), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${mailLinkPath}')])
-        self.assertIn('clear(context, MAIL)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
+        self.assertIn('MailLink.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
         self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)

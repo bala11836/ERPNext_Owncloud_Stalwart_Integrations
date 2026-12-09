@@ -165,10 +165,59 @@ class MailLinkTest {
         assertFalse(mail.signedIn)
         mail.begin()
         net.token = { good("a1", "r1") }
+        net.forms.clear()
         Session.lock()
-        assertEquals(MailSignInFailure.NOT_EXPECTED, mail.returned(back()))
+        assertEquals(MailSignInFailure.LOCKED, mail.returned(back()))
+        assertEquals("Unlock the app, then sign in to mail again.", MailSignInFailure.LOCKED.sentence)
+        assertTrue("nothing exchanged while locked", net.forms.isEmpty())
         Session.open(ByteArray(32) { 7 })
         assertFalse(mail.signedIn)
+        // The attempt kept its 10 minutes: the same return after unlocking finishes it.
+        assertNull(mail.returned(back()))
+        assertTrue(mail.signedIn)
+    }
+
+    /** SF1: a wipe while a renewal is on its way: the new pair is never written, and it is revoked. */
+    @Test
+    fun aWipeDuringARenewalMeansNothingIsWritten() {
+        val mail = link()
+        signedIn(mail, until = clock + 10_000)
+        val inRenewal = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        net.token = { fields -> if ("grant_type=refresh_token" in fields) { inRenewal.countDown(); release.await(5, TimeUnit.SECONDS) }; good("a2", "r2") }
+        val call = thread { mail.session(listOf(me), fresh = true) }
+        assertTrue(inRenewal.await(5, TimeUnit.SECONDS))
+        Safe.wipe(app) // sign-out, the key erased, another person
+        release.countDown()
+        call.join(5_000)
+        assertTrue("nothing written after the wipe", Safe(app, Safe.MAIL).names().isEmpty())
+        assertFalse(mail.signedIn)
+        assertEquals(MailSignIn.REVOKE, net.forms.last().first)
+        assertTrue("token=r2" in net.forms.last().second)
+    }
+
+    /** SF1: a wipe while a refresh is on its way: neither the session nor the recent mail is written. */
+    @Test
+    fun aWipeDuringARefreshMeansNothingIsWritten() {
+        val mail = link()
+        signedIn(mail)
+        val session = (mail.session(listOf(me)) as MailResult.Got).value
+        val inCall = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        net.answer = { a, j, _ -> inCall.countDown(); release.await(5, TimeUnit.SECONDS); serve(a, j) }
+        val refresh = thread { mail.refresh(session, "a") }
+        assertTrue(inCall.await(5, TimeUnit.SECONDS))
+        mail.forget()
+        release.countDown()
+        refresh.join(5_000)
+        assertTrue(Safe(app, Safe.MAIL).names().isEmpty())
+        val again = CountDownLatch(1)
+        signedIn(mail)
+        net.answer = { a, j, _ -> again.countDown(); release.await(5, TimeUnit.SECONDS); serve(a, j) }
+        val reading = thread { mail.session(listOf(me), fresh = true) }
+        assertTrue(again.await(5, TimeUnit.SECONDS))
+        reading.join(5_000)
+        assertNotNull("a session after the wipe is kept again", Safe(app, Safe.MAIL).get(MailLink.SESSION))
     }
 
     @Test

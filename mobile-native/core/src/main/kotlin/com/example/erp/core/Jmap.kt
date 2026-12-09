@@ -470,18 +470,55 @@ object Jmap {
         OpenedMail(text(mail["id"]), people(mail["from"]), people(mail["to"]), people(mail["cc"]), (mail["subject"] as? String).orEmpty(), time(mail["receivedAt"]), parts, cut, attachments)
     }
 
-    private val DROPPED = Regex("(?is)<(script|style|head)\\b.*?</\\1\\s*>|<!--.*?-->")
-    private val BREAK = Regex("(?i)<br\\s*/?>|</?(p|div|tr|li|h[1-6]|blockquote|table)\\b[^>]*>")
-    private val TAG = Regex("<[^>]*>")
+    private val SKIPPED = setOf("script", "style", "head")
+    private val BREAKS = setOf("br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "table")
     private val ENTITY = Regex("&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z]{2,8});")
     private val NAMED = mapOf("amp" to "&", "lt" to "<", "gt" to ">", "quot" to "\"", "apos" to "'", "nbsp" to " ")
+    private val SPACES = Regex("[ \t ]+")
+    private val BLANKS = Regex("\n{3,}")
+
+    /** The tags gone in one forward pass (indexOf only, never a backtracking pattern): anything unclosed ends the text. */
+    private fun withoutTags(html: String): String {
+        val out = StringBuilder(minOf(html.length, 1 shl 16))
+        var i = 0
+        while (i < html.length) {
+            val lt = html.indexOf('<', i)
+            if (lt < 0) {
+                out.append(html, i, html.length)
+                break
+            }
+            out.append(html, i, lt)
+            if (html.startsWith("<!--", lt)) {
+                val end = html.indexOf("-->", lt + 4)
+                if (end < 0) break
+                i = end + 3
+                continue
+            }
+            val gt = html.indexOf('>', lt + 1)
+            if (gt < 0) break
+            val closing = html.getOrNull(lt + 1) == '/'
+            var n = lt + if (closing) 2 else 1
+            while (n < gt && html[n].isLetterOrDigit()) n++
+            val name = html.substring(lt + if (closing) 2 else 1, n).lowercase()
+            i = gt + 1
+            if (name in BREAKS) out.append('\n')
+            if (!closing && name in SKIPPED) {
+                val end = html.indexOf("</$name", i, ignoreCase = true)
+                if (end < 0) break
+                val after = html.indexOf('>', end)
+                if (after < 0) break
+                i = after + 1
+            }
+        }
+        return out.toString()
+    }
 
     /**
      * J29: an HTML-only mail as plain text, here and not in a web view: nothing it names is ever loaded. Scripts,
      * styles and notes go; line breaks stay; the common character names are written out.
      */
     fun plainText(html: String): String {
-        val text = html.replace(DROPPED, "").replace(BREAK, "\n").replace(TAG, "").replace(ENTITY) { m ->
+        val text = withoutTags(html).replace(ENTITY) { m ->
             val name = m.groupValues[1]
             val code = when {
                 name.startsWith("#x", ignoreCase = true) -> name.substring(2).toIntOrNull(16)
@@ -493,7 +530,7 @@ object Jmap {
                 else -> NAMED[name.lowercase()] ?: m.value
             }
         }
-        return text.lines().joinToString("\n") { it.replace(Regex("[ \t\u00A0]+"), " ").trim() }.replace(Regex("\n{3,}"), "\n\n").trim()
+        return text.lines().joinToString("\n") { it.replace(SPACES, " ").trim() }.replace(BLANKS, "\n\n").trim()
     }
 
     /** J30: an attachment's name fit to show and to save: no folders, no control or direction marks, not too long. */
@@ -580,6 +617,7 @@ enum class MailGate(val sentence: String?) {
 /** Why a mail sign-in did not finish. [sentence] is what the person reads; the rest of the app is untouched. */
 enum class MailSignInFailure(val sentence: String) {
     NOT_EXPECTED("No mail sign-in was in progress on this phone, so that link was not used."),
+    LOCKED("Unlock the app, then sign in to mail again."),
     WRONG_LINK("That link did not belong to the mail sign-in this phone started, so it was not used. Sign in to mail again."),
     TOO_LATE("Signing in to mail took longer than 10 minutes, so it was stopped. Sign in to mail again."),
     NOT_FINISHED("The mail sign-in was not finished in the browser. Sign in to mail again."),

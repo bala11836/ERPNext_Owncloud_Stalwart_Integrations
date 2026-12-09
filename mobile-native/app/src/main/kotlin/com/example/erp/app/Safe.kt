@@ -62,7 +62,7 @@ class Safe(context: Context, file: String = FILE) {
         fun wipe(context: Context) {
             clear(context, FILE)
             synchronized(KeptCopies.LOCK) { clear(context, COPIES) } // never between a copy's check and its write
-            clear(context, MAIL)
+            MailLink.wipe(context) // under its lock: a mail call on its way writes nothing afterwards
         }
 
         fun clear(context: Context, file: String) = context.applicationContext.getSharedPreferences(file, Context.MODE_PRIVATE).edit(commit = true) { clear() }

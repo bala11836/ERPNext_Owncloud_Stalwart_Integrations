@@ -473,8 +473,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   10 minutes, and only while the app is open. The pair, the session and the kept recent mail live in their own sealed
   file (`Safe.MAIL`), renewed one at a time with the new renewal stored before it is used; a refused renewal or a second
   refused access ends mail only. Mail is emptied with every wipe (sign-out, another person, the key erased or made
-  anew) and with any ending of the ERP sign-in, `account_disabled` and `no_access` too. Mail calls go through
-  `HttpTransport.mail` (the mail host only, the same trust roots, 2 MiB, 40 s in all). The mail values (`erpMailClientId`,
+  anew) and with any ending of the ERP sign-in, `account_disabled` and `no_access` too, all through `MailLink.wipe`:
+  every write of mail checks the wipe count under the same lock, so a call on its way never undoes a wipe. A return
+  while the app is locked exchanges nothing and keeps the attempt; a pair that cannot be kept is revoked. Mail calls
+  go through `HttpTransport.mail` (the mail host only, the same trust roots, 2 MiB, 40 s in all by `CallLimits`). The mail values (`erpMailClientId`,
   `erpMailSession`, `erpMailLinkPath`) are private build settings, empty in git; without them Mail says to open it on
   the web. No screen uses it yet (phase 3).
 

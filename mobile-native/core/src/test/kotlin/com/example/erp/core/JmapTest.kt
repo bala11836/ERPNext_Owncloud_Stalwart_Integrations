@@ -444,6 +444,12 @@ class JmapTest {
             "<p>Pour at <b>10&nbsp;am</b> &amp; check &#8377;5,000</p><!-- note --><img src=\"https://$other/t.png\">Thanks<br>Site</body></html>"
         assertEquals("Pour at 10 am & check \u20B95,000\nThanks\nSite", Jmap.plainText(html))
         assertEquals("", Jmap.plainText("<script>x</script>"))
+        assertEquals("Hello", Jmap.plainText("Hello<SCRIPT>x</script >"))
+        assertEquals("a", Jmap.plainText("a<!-- never closed <p>b"))
+        // One forward pass: a megabyte of tags that never close (or never end) is done at once.
+        val started = System.nanoTime()
+        for (big in listOf("<a ".repeat(350_000), "<script>".repeat(130_000), "<p>x".repeat(260_000) + "<!--", "<!-- -- ".repeat(130_000))) Jmap.plainText(big)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000)
     }
 
     @Test

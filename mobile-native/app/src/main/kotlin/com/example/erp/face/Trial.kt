@@ -1097,7 +1097,7 @@ class Session(
     fun crash(t: Throwable) {
         if (done && ui.value.result != null) return
         done = true
-        Log.e(TAG, "session stopped", t)
+        Log.e(TAG, "session stopped: ${t.javaClass.simpleName}")
         val r = Result("Error: ${t.javaClass.simpleName}. Not saved.", false, listOf(t.message ?: "", "Nothing was saved. Try again; if it repeats, tell the developer."))
         ui.value = Ui(r.title, plan.size, plan.size, false, r)
     }
@@ -1258,7 +1258,7 @@ class Session(
             store.addAttempt(o)
             result
         } catch (t: Exception) {
-            Log.e(TAG, "the results line could not be saved", t)
+            Log.e(TAG, "the results line could not be saved: ${t.javaClass.simpleName}")
             Result(result.title, result.ok, result.lines + "The numbers of this attempt could not be saved (${t.message}).", result.failedFace)
         }
         if (speakResult) voice.say(shown.title)

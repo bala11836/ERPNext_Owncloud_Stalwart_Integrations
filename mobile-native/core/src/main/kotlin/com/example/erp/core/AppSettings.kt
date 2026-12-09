@@ -225,7 +225,7 @@ class Texts(
 }
 
 /** Where a setting's value came from. */
-enum class SettingSource(val words: String) { DEFAULT("default"), SERVER("server"), THIS_PHONE("changed on this phone (test build)") }
+enum class SettingSource(val words: String) { DEFAULT("default"), SERVER("company system"), THIS_PHONE("changed on this phone (test build)") }
 
 /** The settings and the lines that say what the server sent wrongly (each was replaced by its default). */
 class ParsedSettings(val settings: AppSettings, val problems: List<String>)
@@ -293,7 +293,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val CHAT_ONE_TO_ONE = YesNo("chat_one_to_one", "B36", "One-to-one chats", false)
 
         /** The server says per room who may post (`Room.mayPost`); the app keeps only the default, to show it. */
-        val CHAT_ANNOUNCEMENT_POSTERS = Texts("chat_announcement_posters", "B37", "Who may post in the announcements room (the server decides per room: every member, unless it says otherwise)", listOf("HR User", "Management"), what = "roles")
+        val CHAT_ANNOUNCEMENT_POSTERS = Texts("chat_announcement_posters", "B37", "Who may post in the announcements room (the company system decides per room: every member, unless it says otherwise)", listOf("HR User", "Management"), what = "roles")
         val CHAT_PIN_ANNOUNCEMENTS = YesNo("chat_pin_announcements", "B38", "The announcements room is pinned", true)
         val CHAT_PINNED_ROOMS = Texts("chat_pinned_rooms", "B38", "Other pinned rooms", emptyList(), what = "room IDs")
         val CHAT_OWN_SITE_FIRST = YesNo("chat_own_site_first", "B38", "The person's own site first", true)
@@ -319,17 +319,17 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
 
         // Team marking by face (P155, sir, #225, 1 Dec 2026): the server's names, from the face download's `limits`.
         val PICKS_BEFORE_BLOCK = Whole("picks_before_block", "B53", "Faces: picks of one worker's name before picking is blocked", 5, 1, 20, "picks")
-        val DAYS_WITHOUT_SYNC_STOP = Whole("days_without_sync_stop", "B55", "A phone that has not synced for this long marks nobody, by face or by hand", 2, 1, 3, "days")
+        val DAYS_WITHOUT_SYNC_STOP = Whole("days_without_sync_stop", "B55", "A phone that has not been online for this long marks nobody, by face or by hand", 2, 1, 3, "days")
         val FAILED_CHECKS_MARK_BY_HAND = Whole("failed_checks_mark_by_hand", "B23", "Marking by hand (or picking a name) only after this many failed face checks in one capture session", 5, 1, 5, "failed checks")
         val HAND_MARKS_BEFORE_REREGISTRATION = Whole("hand_marks_before_reregistration", "B57", "Hand marks of one worker in a rolling 7 days that open re-registration", 3, 3, 5, "hand marks")
-        val HAND_MARK_REVIEW_PERCENT = Whole("hand_mark_review_percent", "B54", "A supervisor whose hand marks pass this share of a week's marks goes on review (counted by the server)", 10, 5, 15, "percent")
+        val HAND_MARK_REVIEW_PERCENT = Whole("hand_mark_review_percent", "B54", "A supervisor whose hand marks pass this share of a week's marks goes on review (counted by the company system)", 10, 5, 15, "percent")
 
         // S1 (3da0443): the server's own table, names and ranges as it sends them.
         val LOCATION_MAX_AGE_MINUTES = Whole("location_max_age_minutes", "B58", "A place may be this old at a check-in, check-out or mark", 5, 1, 30, "minutes")
         val PHOTO_MAX_SIDE_PX = Whole("photo_max_side_px", "B59", "The longest side of a photo sent", 1280, 640, 1920, "px")
         val KEY_UNUSED_DAYS = Whole("key_unused_days", "B60", "Sign in again after the app was not opened for", 7, 1, 90, "days", toNearestLimit = true)
-        val AUTO_CHECK_OUT_HOURS = Whole("auto_check_out_hours", "B61", "Automatic check-out after a check-in (the server's)", 12, 1, 24, "hours")
-        val TRACE_VISIBLE_TO = OneOf("trace_visible_to", "B62", "Who sees a task's history (the server's)", "admin", listOf("admin", "all"))
+        val AUTO_CHECK_OUT_HOURS = Whole("auto_check_out_hours", "B61", "Automatic check-out after a check-in (the company system's)", 12, 1, 24, "hours")
+        val TRACE_VISIBLE_TO = OneOf("trace_visible_to", "B62", "Who sees a task's history (the company system's)", "admin", listOf("admin", "all"))
         val DATE_FORMATS = listOf("d MMM yyyy", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy-MM-dd")
         val DATE_FORMAT = OneOf("date_format", "B63", "How dates are written", "d MMM yyyy", DATE_FORMATS)
         val TIME_FORMAT = OneOf("time_format", "B64", "How times are written", "24h", listOf("24h", "12h"))
@@ -341,7 +341,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
 
         // Round 8: second devices only on the key phone's network; this phone's heartbeat (`Heartbeat`).
         val SAME_NETWORK_RULE = YesNo("same_network_rule", "B65", "Second devices only on the key phone's network", false)
-        val SAME_NETWORK_CHECK_MINUTES = Whole("same_network_check_minutes", "B66", "The key phone checks in with the server every", 15, 15, 30, "minutes")
+        val SAME_NETWORK_CHECK_MINUTES = Whole("same_network_check_minutes", "B66", "The key phone checks in with the company system every", 15, 15, 30, "minutes")
 
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,

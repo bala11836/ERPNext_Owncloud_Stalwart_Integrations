@@ -280,7 +280,7 @@ class OutboxStore private constructor(private val app: Context) {
             Log.e(TAG, "an outbox run was stopped; what waits stays", e)
         } catch (e: Exception) {
             // Kept as it was: the next run starts from what is stored (MainActivity runs this on a bare thread).
-            Log.e(TAG, "an outbox run failed; what waits stays", e)
+            Log.e(TAG, "an outbox run failed (${e.javaClass.simpleName}); what waits stays")
         } finally {
             if (mine) running.set(false)
         }

@@ -2,7 +2,6 @@ package com.example.erp.core.hybrid
 
 import com.example.erp.core.Asserted
 import com.example.erp.core.Cbor
-import com.example.erp.core.Created
 import com.example.erp.core.WebAuthn
 import java.math.BigInteger
 import java.nio.ByteBuffer
@@ -30,7 +29,8 @@ import javax.crypto.spec.SecretKeySpec
  * The own QR route (P82; owner 26 Nov 2026: "a separate, removable part, retired when no phone below Android 14 is
  * left"): the phone side of the FIDO hybrid transport (CTAP 2.2 section 11.5, earlier caBLE v2). A computer's browser
  * shows a QR code; the phone reads it, opens a tunnel at the relay, announces itself over Bluetooth, agrees an
- * encrypted channel with the computer and answers one makeCredential or getAssertion after one fingerprint match.
+ * encrypted channel with the computer and answers one getAssertion after one fingerprint match. No key is ever made on
+ * this route (makeCredential is refused before anything is asked, H11).
  * The two protections the owner kept: the Bluetooth nearness check (the channel's shared secret comes from the
  * advert, so only a computer that heard this phone can talk to it) and the browser's own origin check (the computer's
  * browser writes the client data and hands only its hash, `ClientData.supplied` without an origin).
@@ -61,11 +61,11 @@ import javax.crypto.spec.SecretKeySpec
  * | H7  | after the handshake a damaged, cut or replayed frame | ended: "damaged"; nothing signed |
  * | H8  | an empty frame | ended as H7 (the standard: a protocol error) |
  * | H9  | getInfo | answered, any time before the end |
- * | H10 | makeCredential or getAssertion for a site other than this deployment's sign-in host (`KeyScope`) | CTAP "operation denied", ended: "not our site"; no fingerprint asked |
- * | H11 | makeCredential without ES256, or naming a key this phone holds (AppKey's NotSupported, AlreadyRegistered) | CTAP "unsupported algorithm" / "credential excluded", ended; no fingerprint asked (app `HybridRun.answerOf`) |
- * | H12 | a request whose CBOR is damaged or lacks a required field | CTAP "invalid CBOR" / "missing parameter", ended |
+ * | H10 | getAssertion for a site other than this deployment's sign-in host (`KeyScope`) | CTAP "operation denied", ended: "not our site"; no fingerprint asked |
+ * | H11 | makeCredential (command 1), at any point | CTAP "invalid command" before anything is read, ended: "does not make keys for a computer"; no fingerprint asked, no key made |
+ * | H12 | a request whose CBOR is damaged or lacks a required field; option "up" false (S2) | CTAP "invalid CBOR" / "missing parameter" / "invalid option", ended |
  * | H13 | a good request | one ask for one fingerprint match; the answer sealed and counted as given only once it was sent (a failed send: not answered); nothing else is asked in this sign-in |
- * | H14 | a second makeCredential or getAssertion in the same sign-in | CTAP "operation denied"; the first stands |
+ * | H14 | a second getAssertion in the same sign-in | CTAP "operation denied"; the first stands |
  * | H15 | an unknown CTAP command, among them command 0 after the answer (the trial's two-byte message) | CTAP "invalid command"; logged as its type and command number only |
  * | H16 | an update message (type 2) or any other type | ignored, logged as its type only (no linking is offered) |
  * | H17 | shutdown (type 0) before the answer | ended: "the computer ended it"; nothing signed |
@@ -73,6 +73,8 @@ import javax.crypto.spec.SecretKeySpec
  * | H19 | fingerprint cancelled, no key here, chip trouble | the matching CTAP status sent, ended with the plain sentence |
  * | H20 | a time limit passing: the relay, the computer's first message, its request, the whole sign-in | ended: "did not answer in time" |
  * | H21 | more messages than a sign-in needs | ended as H7 |
+ * | H22 | credential-list entries whose type is not "public-key" (L2) | skipped; a list of only such entries: CTAP "no credentials", ended: "no key here" |
+ * | H23 | any end (L3) | the code's secret, the handshake's keys and the channel's keys filled with zeros; nothing is sealed afterwards |
  */
 object Hybrid {
     /** The standard's relay number 0, run by Google (owner, 26 Nov 2026: this relay until the route is retired). */
@@ -108,6 +110,9 @@ object Hybrid {
     class Qr internal constructor(val peerKey: ECPublicKey, secret: ByteArray, val requestType: String?) {
         private val bytes = secret.copyOf()
         val secret: ByteArray get() = bytes.copyOf()
+
+        /** L3: called when the sign-in ends. */
+        fun wipe() = bytes.fill(0)
 
         /** What [Gate] remembers of a used code: never the secret itself. */
         val fingerprint: String get() = WebAuthn.b64url(WebAuthn.sha256(bytes))
@@ -215,8 +220,8 @@ object Hybrid {
     fun tunnelId(qrSecret: ByteArray) = derive(qrSecret, ByteArray(0), 2, 16)
     fun psk(qrSecret: ByteArray, advertPlaintext: ByteArray) = derive(qrSecret, advertPlaintext, 3, 32)
 
-    /** The relay's address for a new tunnel: `/cable/new/<tunnel ID in lower-case hex>` (the trial's, as the relay answered it). */
-    fun tunnelPath(qrSecret: ByteArray): String = "/cable/new/" + tunnelId(qrSecret).joinToString("") { "%02x".format(it) }
+    /** The relay's address for a new tunnel: `/cable/new/<tunnel ID in upper-case hex>` (L1: Chromium's `base::HexEncode`). */
+    fun tunnelPath(qrSecret: ByteArray): String = tunnelId(qrSecret).let { id -> "/cable/new/" + id.joinToString("") { "%02X".format(it) }.also { id.fill(0) } }
 
     /** The routing ID from the relay's `X-Cable-Routing-Id` header: exactly 3 bytes in hex, else null (H4). */
     fun routingId(header: String?): ByteArray? {
@@ -262,30 +267,23 @@ object Hybrid {
     const val STATUS_INVALID_COMMAND = 0x01
     const val STATUS_INVALID_CBOR = 0x12
     const val STATUS_MISSING_PARAMETER = 0x14
-    const val STATUS_CREDENTIAL_EXCLUDED = 0x19
-    const val STATUS_UNSUPPORTED_ALGORITHM = 0x26
     const val STATUS_OPERATION_DENIED = 0x27
+    const val STATUS_INVALID_OPTION = 0x2c
     const val STATUS_NO_CREDENTIALS = 0x2e
 
     /** getInfo's options {"rk": true, "up": true, "uv": true}, canonical: the core writer takes no true or false. */
     private val OPTIONS = byteArrayOf(0xa3.toByte(), 0x62, 0x72, 0x6b, 0xf5.toByte(), 0x62, 0x75, 0x70, 0xf5.toByte(), 0x62, 0x75, 0x76, 0xf5.toByte())
 
     /**
-     * "Who are you" (the trial's, with sir's AAGUID): 1 versions, 3 AAGUID, 4 options (keys on the device, the person
+     * "Who are you" (the trial's, with sir's AAGUID): 1 versions (S3: only "FIDO_2_0", nothing of 2.1 is claimed), 3 AAGUID, 4 options (keys on the device, the person
      * verified by the phone), 9 transports; a map of 4 in canonical key order.
      */
     fun info(aaguid: ByteArray): ByteArray =
-        byteArrayOf(0xa4.toByte()) + Cbor.encode(1L) + Cbor.encode(listOf("FIDO_2_0", "FIDO_2_1")) + Cbor.encode(3L) + Cbor.encode(aaguid) +
+        byteArrayOf(0xa4.toByte()) + Cbor.encode(1L) + Cbor.encode(listOf("FIDO_2_0")) + Cbor.encode(3L) + Cbor.encode(aaguid) +
             Cbor.encode(4L) + OPTIONS + Cbor.encode(9L) + Cbor.encode(listOf("internal", "hybrid"))
 
     /** The first message after the handshake (no type byte, the standard's post-handshake message): key 1, getInfo. */
     fun greeting(aaguid: ByteArray): ByteArray = Cbor.encode(mapOf(1L to info(aaguid)))
-
-    /** A new key's answer (CTAP2 map: 1 fmt, 2 authData, 3 attStmt). */
-    fun createAnswer(made: Created): ByteArray =
-        byteArrayOf(STATUS_OK.toByte()) + Cbor.encode(
-            mapOf(1L to WebAuthn.FORMAT, 2L to made.authenticatorData, 3L to mapOf("alg" to WebAuthn.ES256, "sig" to made.signature, "x5c" to made.chain)),
-        )
 
     /** A sign-in's answer (1 credential, 2 authData, 3 signature, 4 user). */
     fun signInAnswer(signed: Asserted): ByteArray =
@@ -333,6 +331,13 @@ class Noise(peerStatic: ECPublicKey, psk: ByteArray) {
         key = it[1]
     }
 
+    /** L3: the handshake's secrets, filled with zeros once the channel is agreed or the sign-in ends. */
+    fun wipe() {
+        hash.fill(0)
+        chain.fill(0)
+        key.fill(0)
+    }
+
     private fun gcm(mode: Int, data: ByteArray): ByteArray =
         Cipher.getInstance("AES/GCM/NoPadding").apply {
             init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, ByteArray(12)))
@@ -356,8 +361,8 @@ class Noise(peerStatic: ECPublicKey, psk: ByteArray) {
         val mine = Hybrid.uncompressed(phone.public as ECPublicKey)
         mixHash(mine)
         mixKey(mine)
-        mixKey(Hybrid.sharedSecret(phone.private, theirKey)) // ee
-        mixKey(Hybrid.sharedSecret(phone.private, peerStatic)) // se
+        Hybrid.sharedSecret(phone.private, theirKey).let { mixKey(it); it.fill(0) } // ee
+        Hybrid.sharedSecret(phone.private, peerStatic).let { mixKey(it); it.fill(0) } // se
         val answer = gcm(Cipher.ENCRYPT_MODE, ByteArray(0))
         mixHash(answer)
         val keys = expand(ByteArray(0), 2)
@@ -392,13 +397,24 @@ class Noise(peerStatic: ECPublicKey, psk: ByteArray) {
  * A replayed or reordered message fails (H7): the counter has moved on.
  */
 class Channel(read: ByteArray, write: ByteArray) {
-    private val readKey = SecretKeySpec(read, "AES")
-    private val writeKey = SecretKeySpec(write, "AES")
+    // Owned, not copied: the channel's only copy of each key is the one [wipe] fills.
+    private val readKey = read
+    private val writeKey = write
     private var readCount = 0
     private var writeCount = 0
+    private var wiped = false
 
-    private fun cipher(mode: Int, key: SecretKeySpec, count: Int) = Cipher.getInstance("AES/GCM/NoPadding").apply {
-        init(mode, key, GCMParameterSpec(128, ByteBuffer.allocate(12).putInt(8, count).array()))
+    private fun cipher(mode: Int, key: ByteArray, count: Int) = Cipher.getInstance("AES/GCM/NoPadding").apply {
+        check(!wiped) { "channel ended" }
+        init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(128, ByteBuffer.allocate(12).putInt(8, count).array()))
+    }
+
+    /** L3: the keys filled with zeros; the channel refuses everything afterwards (never a zero key). */
+    @Synchronized
+    fun wipe() {
+        wiped = true
+        readKey.fill(0)
+        writeKey.fill(0)
     }
 
     /** Locked: a counter used twice would repeat an AES-GCM nonce. */

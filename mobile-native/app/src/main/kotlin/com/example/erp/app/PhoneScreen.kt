@@ -47,7 +47,7 @@ fun checkPhone(context: Context): PhoneCheck {
 
 @Composable
 fun PhoneScreen(
-    check: PhoneCheck, model: String, version: String, safeNote: String? = null, onSafeNote: (() -> Unit)? = null,
+    check: PhoneCheck, model: String, version: String,
     signedIn: String? = null, newerServer: Boolean = false, onSignOut: (() -> Unit)? = null,
     /** S32: the server offers a newer release; its download address is text to read, never a link the app opens. */
     updateNotice: String? = null,
@@ -61,18 +61,14 @@ fun PhoneScreen(
             Text("This phone", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
             Text(model, style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
             // Who this phone works for, and with which server (its name only).
-            RowCard(R.drawable.ic_person, "Signed in", signedIn ?: "Nobody: this test build has no server to sign in to, and what it shows is made up.")
-            if (newerServer) Notice(StatusKind.INFO, "The server is newer than this app. If something looks wrong, ask for the new version of the app.")
+            RowCard(R.drawable.ic_person, "Signed in", signedIn ?: "Nobody: this test build has nothing to sign in to, and what it shows is made up.")
+            if (newerServer) Notice(StatusKind.INFO, "The company system is newer than this app. If something looks wrong, ask for the new version of the app.")
             for (line in check.lines) RowCard(line.icon, line.title, line.text, pill = line.kind to line.kind.word)
             Notice(
                 if (check.usable) StatusKind.OK else StatusKind.WARN,
                 if (check.usable) "This phone can keep a fingerprint-locked key." else "This phone cannot keep a fingerprint-locked key yet.",
             )
             faceWork?.invoke()
-            if (onSafeNote != null) {
-                RowCard(R.drawable.ic_lock, "Safe (test builds)", safeNote ?: "Empty.")
-                OutlineButton("Save a test note in the safe", onSafeNote)
-            }
             Text("App version $version", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             updateNotice?.let { Notice(StatusKind.INFO, it) }
             if (onSignOut != null) {

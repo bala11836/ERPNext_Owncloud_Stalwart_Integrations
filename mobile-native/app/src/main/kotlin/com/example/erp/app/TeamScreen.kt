@@ -137,7 +137,7 @@ private fun stateLine(state: EntryState) = when (state) {
     EntryState.APPROVED -> "Approved."
     // No return for correction (P155): an older returned entry reads as rejected.
     EntryState.RETURNED, EntryState.REJECTED -> REJECTED_LINE
-    EntryState.UNKNOWN -> "The server gave a state this app does not know. Nothing can be done with it here."
+    EntryState.UNKNOWN -> "The answer has a state this app does not know. Nothing can be done with it here."
 }
 
 /**
@@ -382,7 +382,7 @@ fun TeamScreen(
                 draft.forget("capture|${unanswered.key}")
                 draft.discard()
                 noteKind = StatusKind.WARN
-                note = "Discarded on this phone. The first save may already be on the server: the team list shows it after a refresh."
+                note = "Discarded on this phone. The first save may already have arrived: the team list shows it after a refresh."
                 actions.refresh()
                 list()
             },
@@ -692,7 +692,7 @@ private fun MarkView(
     if (form.present != null && !offline) ReasonField(form.remarks, { onForm(form.copy(remarks = it.take(Attendance.MAX_REMARKS))) }, if (form.present == false) "Reason for the absence (needed)" else "Remarks (optional)")
     if (reregister != null) Reregistration(worker, online, reregister)
     PlacePart(site.fence, site.label, place, actions, onRead, next = placeNext)
-    if (place is PlaceRead.Fix && !place.mock && site.fence == null) Text("The server checks the place against the site.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    if (place is PlaceRead.Fix && !place.mock && site.fence == null) Text("The company system checks the place against the site.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
 
     val problem = Attendance.markProblem(form, if (offline) worker.copy(machineRequired = false) else worker, site, place, photo != null, presentOffered = noPresent == null)
     if (trouble != null) RefusalNotice(trouble)
@@ -746,7 +746,7 @@ private fun SendView(site: TeamSite, sheet: TeamSheet, online: Boolean, trouble:
     Text("${entries(drafts.size)}: ${site.label}, ${Attendance.shiftLine(site.shifts, site.shiftNow).orEmpty()}", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     Panel { for (worker in drafts) Text(worker.employeeName, style = MaterialTheme.typography.bodyLarge) }
     if (open > 0) Notice(StatusKind.INFO, (if (open == 1) "1 worker is" else "$open workers are") + " not marked yet. They can be sent later.")
-    Notice(StatusKind.INFO, "The server decides where each entry goes: to the engineer where the site has that check, otherwise to the approver. A sent entry can no longer be changed here.")
+    Notice(StatusKind.INFO, "The company system decides where each entry goes: to the engineer where the site has that check, otherwise to the approver. A sent entry can no longer be changed here.")
     if (trouble != null) RefusalNotice(trouble)
     when {
         sending -> Status(StatusKind.WAIT, SENDING)
@@ -823,6 +823,8 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
             when {
                 !entry.hasPhoto -> Text("No photo was kept.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
                 shown != null -> {
+                    // A person's photo: kept off screenshots and the recent-apps picture while it shows, in every build.
+                    KeepOffScreenshots()
                     Image(shown, contentDescription = "The photo of this entry", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
                     OutlineButton("Hide the photo", { picture = null; pictureAsked = false })
                 }

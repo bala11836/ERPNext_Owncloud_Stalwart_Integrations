@@ -41,7 +41,7 @@ class OutboxTest {
         assertEquals(NextStep.TAKE_THE_FIRST_ANSWER, RequestStatus(true, RequestProgress.DONE, 90).next)
         assertEquals(NextStep.ASK_AGAIN_LATER, RequestStatus(true, RequestProgress.IN_PROGRESS, 90).next)
         assertEquals(NextStep.SEND_AGAIN_UNCHANGED, RequestStatus(false, RequestProgress.NOT_RECEIVED, 90).next)
-        assertEquals("Sent: Check in at Site A. The server already had it.", Outbox.doneWords(item()))
+        assertEquals("Sent: Check in at Site A. The company system already had it.", Outbox.doneWords(item()))
     }
 
     @Test
@@ -236,8 +236,8 @@ class OutboxTest {
 
     @Test
     fun l2_aLateSavesRefusalsEachHaveTheirSentence() {
-        assertEquals("It waited on this phone longer than the server takes late saves, so it was not done. Do it again.", Outbox.lateRefusal("too_old_to_save"))
-        assertEquals("The server could not read when it was made, so it was not done. Do it again.", Outbox.lateRefusal("time_invalid"))
+        assertEquals("It waited on this phone longer than the company system takes late saves, so it was not done. Do it again.", Outbox.lateRefusal("too_old_to_save"))
+        assertEquals("The company system could not read when it was made, so it was not done. Do it again.", Outbox.lateRefusal("time_invalid"))
         for (clock in listOf("time_future", "clock_invalid")) assertEquals("The phone's clock is wrong, so it was not done. Set the phone to automatic time and do it again.", Outbox.lateRefusal(clock))
         assertEquals("A decision is made only with a connection, so it was not done. Do it again with signal.", Outbox.lateRefusal("online_only"))
         assertNull(Outbox.lateRefusal("changed"))

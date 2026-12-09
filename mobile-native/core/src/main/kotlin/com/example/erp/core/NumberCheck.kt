@@ -45,7 +45,7 @@ enum class CheckState(val server: String?, val word: String, val tone: Tone, val
     MATCHED("matched", "Verified", Tone.GOOD, "Your number is verified."),
     EXPIRED("expired", "Ran out", Tone.CARE, "The code ran out. Ask for a new one."),
     WRONG_NUMBER("wrong_number", "Other number", Tone.WRONG, "The message came from a different number. Use the SIM of the number on your record."),
-    UNKNOWN(null, "Unknown", Tone.CARE, "The server gave a state this app does not know. Ask your admin.");
+    UNKNOWN(null, "Unknown", Tone.CARE, "The answer has a state this app does not know. Ask your admin.");
 
     companion object {
         fun of(text: String?): CheckState = entries.firstOrNull { it.server != null && it.server == text?.trim() } ?: UNKNOWN
@@ -78,7 +78,7 @@ object NumberCheck {
     const val SMS_OPENS = "Your messaging app opens with the text ready. Press Send there, then come back."
     const val MANAGER_CALLS = "Your manager will call you to check your number."
     const val NO_MESSAGING = "No messaging app on this phone can send it."
-    const val BAD_NUMBER = "The server gave a number this app cannot use. Ask your admin."
+    const val BAD_NUMBER = "The answer has a number this app cannot use. Ask your admin."
     const val DONE_IN_PERSON = "Checked in person. The number is verified."
 
     private fun Map<String, Any?>.text(key: String): String? = (this[key] as? String)?.trim()?.takeIf { it.isNotEmpty() }

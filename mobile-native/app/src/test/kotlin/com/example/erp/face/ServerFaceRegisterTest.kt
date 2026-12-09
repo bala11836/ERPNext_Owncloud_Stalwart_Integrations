@@ -7,7 +7,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -129,12 +129,12 @@ class ServerFaceRegisterTest {
 
     @Test
     fun sendAgainIsTheSameRequest_aFinalAnswerEndsIt_aNewRegistrationIsANewRequest() {
-        answers += Enrolled.TryAgain("The server is still working on it. Try again in a moment: it is the same request.")
+        answers += Enrolled.TryAgain("The company system is still working on it. Try again in a moment: it is the same request.")
         answers += Enrolled.Done(waiting = false, kind = null)
         answers += Enrolled.Refused("hr_identity_check_needed", FaceRegistration.AFTER_DELETION)
         show()
         registerOne()
-        shown("The server is still working on it.")
+        shown("The company system is still working on it.")
         tap("Send again")
         assertEquals(saved[0].args, saved[1].args)
         shown("Registered.")

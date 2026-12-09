@@ -54,12 +54,15 @@
         android:supportsRtl="true"
         android:theme="@style/AppStart">
         <!-- The screen redraws itself on these changes and is not rebuilt, so the answer to a fingerprint question
-             always reaches the screen that asked. -->
+             always reaches the screen that asked. No task affinity (b64, L4): another app's screen can never be
+             placed in this app's task (task hijacking); the sign-in returns and the alerts still find this screen,
+             as the root of its own task. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density|fontScale|locale|layoutDirection|fontWeightAdjustment|colorMode|grammaticalGender"
             android:exported="true"
             android:launchMode="singleTask"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -88,6 +91,17 @@
                 <data android:scheme="https" />
                 <data android:host="${appLinkHost}" />
                 <data android:path="${chatLinkPath}" />
+            </intent-filter>
+            <!-- The mail sign-in's return (b61; plan #226): the same kind of verified https App Link on the same host, its
+                 own path. Believed only as the answer to the mail sign-in this phone started (`core` MailSignIn,
+                 app MailLink); never handed to the ERP sign-in. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="${appLinkHost}" />
+                <data android:path="${mailLinkPath}" />
             </intent-filter>
             <!-- The sign-up's invitation (P82, L9): a verified https App Link on the ERP host, path /erp-mobile-invite.
                  Its token is in the fragment, which a browser never sends; the app reads only that and runs the
@@ -139,6 +153,16 @@
              (mobile.events.data.microsoft.com, with the phone's Android ID) from this starter. The face trial never sent
              them because it had no Internet permission; this app has one, so the starter is removed and the address is
              refused in network_security.xml, as for MediaPipe (the MD's choice of 30 November for usage statistics). -->
+        <!-- Files (Drive door A): a project file that is not marked private may open in another app the person picks.
+             Not open to other apps: only a read grant for one file, for one opening, which the app takes back when the
+             person returns; the file is then deleted. Its paths name one folder of the app's private storage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
         <provider android:name="ai.onnxruntime.TelemetryInitializer" android:authorities="${applicationId}.onnxruntime_telemetry_initializer" tools:node="remove" />
     </application>
 </manifest>

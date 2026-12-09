@@ -8,22 +8,27 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
+import com.example.erp.core.Seal
 import org.json.JSONObject
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
-import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Kokoro (hexgrad, Apache-2.0) speaking on the phone through ONNX Runtime (Microsoft, MIT). The sounds of each word
  * come from misaki's dictionaries (hexgrad, Apache-2.0) only: no espeak, nothing GPL. A word missing from the
  * dictionaries is left out, so every sentence the app speaks is checked against them first (all 38 were, 30 Nov).
- * Sentences are made once and kept in the app's storage, so after the first start they play at once.
+ * Sentences are made once and kept in the app's storage, so after the first start they play at once. A kept sentence
+ * may say a worker's name, so each is sealed with the app's data key as every other store on the phone (b64, L2):
+ * unreadable while the app is locked (then it is made again and not kept), deleted with the face data at every wipe
+ * ([Store.wipe]), and one sealed under an erased key is deleted when read.
  */
 class Kokoro(private val context: Context) {
     @Volatile var ready = false
@@ -38,10 +43,12 @@ class Kokoro(private val context: Context) {
     private val dictionary = HashMap<String, String>(200_000)
     private val vocab = HashMap<Char, Long>()
     private val styles = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
-    private val made = File(context.filesDir, "voice")
+    private val made = File(context.filesDir, DIR)
 
     /** Slow (a few seconds): run it off the main thread. */
     fun load() {
+        // First, before anything that can fail: sentences of an older version (clear files before 5.13) never stay.
+        emptyOld(made)
         env = OrtEnvironment.getEnvironment()
         // A second guard beside the removed telemetry starter (manifest) and the refused address (network_security.xml):
         // ONNX Runtime's own switch for its usage statistics, off (second review, 1 Dec).
@@ -63,13 +70,6 @@ class Kokoro(private val context: Context) {
         val tokens = JSONObject(pinnedText("kokoro_tokenizer.json"))
             .getJSONObject("model").getJSONObject("vocab")
         for (key in tokens.keys()) if (key.length == 1) vocab[key[0]] = tokens.getLong(key)
-        // Sounds made by an older version of the rules or the model are never played again: the folder is emptied.
-        val mark = File(made, "version")
-        if (!mark.exists() || mark.readText() != VERSION) {
-            made.deleteRecursively()
-            made.mkdirs()
-            mark.writeText(VERSION)
-        }
         ready = true
     }
 
@@ -83,6 +83,7 @@ class Kokoro(private val context: Context) {
         // Android's pattern reader (ICU) needs the closing brace escaped too; the PC's Java does not (found 30 Nov).
         val tokens = Regex("\\{[^\\}]*\\}|[A-Za-z']+|[;:,.!?]").findAll(text).map { it.value }.toList()
         val out = StringBuilder()
+        var missing = 0
         for ((i, token) in tokens.withIndex()) {
             if (token.length == 1 && token[0] in ";:,.!?") { out.append(token); continue }
             if (token.startsWith("{")) {
@@ -96,10 +97,12 @@ class Kokoro(private val context: Context) {
                 "a" -> "ɐ"
                 "the" -> if (tokens.getOrNull(i + 1)?.let { lookup(it) }?.trimStart('ˈ', 'ˌ')?.firstOrNull()?.let { it in VOWELS } == true) "ði" else "ðə"
                 else -> lookup(token)
-            } ?: run { android.util.Log.w("Kokoro", "not in the dictionary, left out: $token"); null } ?: continue
+            } ?: run { missing++; null } ?: continue
             if (out.isNotEmpty()) out.append(' ')
             out.append(sounds)
         }
+        // Only how many: a word can be a worker's name ("Recognised: <name>"), and no name goes to the phone's log (b64, S3).
+        if (missing > 0) android.util.Log.w("Kokoro", "$missing word(s) not in the dictionary, left out")
         return out.toString().trim()
     }
 
@@ -149,15 +152,15 @@ class Kokoro(private val context: Context) {
     /** The sentence as 24 kHz sound, from storage when it was made before. */
     fun audio(text: String, voice: String, speed: Float = SPEED): FloatArray {
         val spoken = sounds(text)
-        val file = File(made, key(spoken, voice, speed)) // by the sounds, so a changed rule makes the sentence again
-        val n = file.length()
-        if (n > 0 && n % 4 == 0L) {
-            val bytes = file.readBytes()
-            return FloatArray(bytes.size / 4).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
-        }
-        file.delete() // empty or cut off (a power cut): made again (audit T-C5)
-        val ids = spoken.mapNotNull { c -> vocab[c] ?: null.also { android.util.Log.w("Kokoro", "sound not in Kokoro's list, left out: $c") } }
-        check(ids.isNotEmpty()) { "no sounds for: $text" }
+        val wipes = madeToken() // taken first: a wipe while the sentence is made keeps it from being written after
+        // By the sounds, so a changed rule makes the sentence again; null while locked: made, not kept.
+        val file = madeName(spoken, voice, speed)?.let { File(made, it) }
+        file?.let(::readMade)?.let { return it }
+        val ids = spoken.mapNotNull { c -> vocab[c] }
+        val left = spoken.length - ids.size
+        if (left > 0) android.util.Log.w("Kokoro", "$left sound(s) not in Kokoro's list, left out")
+        // The messages never hold the sentence: it can hold a name, and the callers log what is thrown (b64, S3).
+        check(ids.isNotEmpty()) { "no sounds for the sentence" }
         val all = style(voice)
         val row = ids.size.coerceAtMost(all.size / 256 - 1)
         val styleRow = all.copyOfRange(row * 256, row * 256 + 256)
@@ -173,20 +176,9 @@ class Kokoro(private val context: Context) {
                 }
             }
         }
-        check(samples.isNotEmpty()) { "Kokoro gave no sound for: $text" }
-        // A file of its own for each write: two threads making one sentence never write into one file (audit T-M1).
-        val part = File.createTempFile(file.name, ".part", made)
-        java.io.FileOutputStream(part).use { o ->
-            o.write(ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(samples) }.array())
-            o.fd.sync()
-        }
-        if (!part.renameTo(file)) part.delete()
+        check(samples.isNotEmpty()) { "Kokoro gave no sound for the sentence" }
+        if (file != null) writeMade(file, samples, wipes)
         return samples
-    }
-
-    private fun key(spoken: String, voice: String, speed: Float): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest("$voice|$speed|$spoken".toByteArray())
-        return digest.take(12).joinToString("") { "%02x".format(it) } + ".f32"
     }
 
     fun close() { if (ready) runCatching { session.close() } }
@@ -203,8 +195,84 @@ class Kokoro(private val context: Context) {
             "us_silver.json" to "de8f67be911bb6c659187b4a65fd966b6a30e56350e0f790d763210b053ac475",
             "kokoro_tokenizer.json" to "77a02c8e164413299b4b4c403b14f8e0e1c1b727db4d46a09d6327b861060a34",
         )
-        const val VERSION = "5.12" // of the sound rules and the model: a new one empties the stored sentences
+        // Of the sound rules, the model and the kept files: a new one empties the stored sentences. 5.13: sealed files
+        // (b64, L2), so the sentences kept in the clear before go at the first start; 5.14: names keyed (b64).
+        const val VERSION = "5.14"
         const val SPEED = 0.95f // a little slower than normal: calm and clear
+
+        /** A kept sentence as sound; null when there is none, the app is locked, or it is damaged or was sealed with
+         *  another key (both deleted: made again). The file's name is bound into the seal. */
+        internal fun readMade(file: File): FloatArray? {
+            if (file.length() == 0L) return null.also { file.delete() } // empty (a power cut): made again (audit T-C5)
+            val sealed = runCatching { file.readBytes() }.getOrNull() ?: return null
+            // Null: the app is locked (kept for later); empty: not sealed with this key, or changed (deleted below).
+            val plain = com.example.erp.app.Session.withKey { Seal.open(it, SEAL + file.name, sealed) ?: ByteArray(0) } ?: return null
+            if (plain.isEmpty() || plain.size % 4 != 0) return null.also { file.delete() }
+            return FloatArray(plain.size / 4).also { ByteBuffer.wrap(plain).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
+        }
+
+        /**
+         * The file name of a sentence: a keyed hash (HMAC-SHA256) of the voice, speed and sounds, under a key drawn
+         * from the data key, so the phone's files cannot be tested against a guessed name (b64). Null while locked.
+         */
+        internal fun madeName(spoken: String, voice: String, speed: Float): String? = com.example.erp.app.Session.withKey { key ->
+            val names = nameKey(key)
+            try {
+                Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(names, "HmacSHA256")) }
+                    .doFinal("$voice|$speed|$spoken".toByteArray()).take(16).joinToString("") { "%02x".format(it) } + ".f32"
+            } finally {
+                names.fill(0)
+            }
+        }
+
+        /** The names' own key, drawn from the data key with HKDF (never the data key itself). */
+        internal fun nameKey(dataKey: ByteArray): ByteArray =
+            com.example.erp.core.FacePhone.hkdf(dataKey, ByteArray(0), NAME_KEY.toByteArray(), 32)
+
+        /** The wipe count now: [writeMade] writes only while no wipe of the sentences came since. */
+        internal fun madeToken(): Int = madeWipes
+
+        /**
+         * Keeps a sentence sealed; while the app is locked it is not kept at all (never in the clear), nor when a wipe
+         * came since [token] was taken (the clip was made for the person before it).
+         */
+        internal fun writeMade(file: File, samples: FloatArray, token: Int) {
+            val plain = ByteBuffer.allocate(samples.size * 4).order(ByteOrder.LITTLE_ENDIAN).also { it.asFloatBuffer().put(samples) }.array()
+            val sealed = com.example.erp.app.Session.withKey { Seal.seal(it, SEAL + file.name, plain) } ?: return
+            // A file of its own for each write: two threads making one sentence never write into one file (audit T-M1).
+            val part = File.createTempFile(file.name, ".part", file.parentFile)
+            java.io.FileOutputStream(part).use { o ->
+                o.write(sealed)
+                o.fd.sync()
+            }
+            // Under the wipe's lock: a wipe either came before (nothing is kept) or comes after (it deletes the file).
+            synchronized(MADE_LOCK) { if (token != madeWipes || !part.renameTo(file)) part.delete() }
+        }
+
+        /** Every kept sentence goes (with the face data, [Store.wipe]); the version mark stays. Works while locked. */
+        fun wipeMade(context: Context) = synchronized(MADE_LOCK) {
+            madeWipes++
+            File(context.filesDir, DIR).listFiles()?.forEach { if (it.name != MARK) it.deleteRecursively() }
+        }
+
+        /** Sounds made by an older version (of the rules, the model or the kept files) are never played: emptied. */
+        internal fun emptyOld(made: File) = synchronized(MADE_LOCK) {
+            val mark = File(made, MARK)
+            if (!mark.exists() || mark.readText() != VERSION) {
+                madeWipes++ // a sentence being made under the old version is not written after the emptying
+                made.deleteRecursively()
+                made.mkdirs()
+                mark.writeText(VERSION)
+            }
+        }
+
+        private val MADE_LOCK = Any()
+        @Volatile private var madeWipes = 0
+        internal const val DIR = "voice"
+        private const val MARK = "version"
+        private const val NAME_KEY = "voice file names"
+
+        private const val SEAL = "voice/"
         private const val VOWELS = "aeiouAEIOUæɑɐɒɔəɛɜɪʊʌ"
         private const val NAME_VOWELS = "ɑiuIWAɛɪOʌə"
         // Longest spelling first. Indian "th" and "dh" are a dental t and d; "ph" is said f.

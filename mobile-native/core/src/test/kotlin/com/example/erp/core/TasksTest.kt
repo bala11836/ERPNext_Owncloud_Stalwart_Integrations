@@ -277,7 +277,7 @@ class TasksTest {
         assertEquals(RefusalCode.UNKNOWN, Tasks.refusal("something_new").code)
         assertEquals(RefusalCode.UNKNOWN, Tasks.refusal("").code)
         assertEquals(RefusalCode.UNKNOWN, Tasks.refusal(null).code)
-        assertEquals("The server refused this.", Tasks.refusal("x").sentence)
+        assertEquals("The company system refused this.", Tasks.refusal("x").sentence)
         // The server's words for levels, states and proofs.
         assertEquals(Level.HEAD, Level.of("head"))
         assertEquals(Level.HEAD, Level.of("Department head"))
@@ -442,7 +442,7 @@ class TasksAnswerTest {
         assertEquals("You are signed out. Sign in again.", Tasks.unread(listOf(Reply.Answer(401) to none)))
         assertEquals("Tasks are not open to you. Ask your admin.", Tasks.unread(listOf(good, Reply.Answer(403) to none)))
         assertEquals("Tasks are not open to you. Ask your admin.", Tasks.unread(listOf(good, Reply.Answer(200) to mapOf("ok" to "false", "code" to "not_allowed"))))
-        assertEquals("The server does not have Tasks. Ask your admin.", Tasks.unread(listOf(Reply.Answer(404) to none)))
+        assertEquals("The company system does not have Tasks. Ask your admin.", Tasks.unread(listOf(Reply.Answer(404) to none)))
         assertEquals(Tasks.UNREADABLE, Tasks.unread(listOf(good, Reply.Answer(503) to none)))
         assertEquals("all answered, one damaged", Tasks.UNREADABLE, Tasks.unread(listOf(good, Reply.Answer(200) to people)))
     }

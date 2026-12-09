@@ -21,7 +21,20 @@ class MobileNativeTests(unittest.TestCase):
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('providers.gradleProperty("erpAppId").getOrElse("com.example.erp.next")', build)
         self.assertIn('minSdk = 28', build)
-        self.assertEqual((APP / 'res/values/strings.xml').read_text(encoding='utf-8').count('>ERP<'), 1)
+        # b63: the app's name is the company's: set privately (erpAppName), never in this repository; default "ERP".
+        self.assertIn('val appName = providers.gradleProperty("erpAppName").getOrElse("").trim()', build)
+        self.assertIn('resValue("string", "app_name", appName.ifEmpty { "ERP" })', build)
+        self.assertIn('buildConfigField("String", "APP_NAME", "\\"$appName\\"")', build)
+        self.assertIn('resValues = true', build)
+        self.assertIn('if (production && providers.gradleProperty("erpAppName").getOrElse("").isBlank()) {', build)
+        self.assertNotIn('erpAppName', (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        # No name written in a resource: the launcher label comes only from the build value.
+        for xml in (NATIVE / 'app/src').rglob('*.xml'):
+            self.assertNotIn('name="app_name"', xml.read_text(encoding='utf-8'), xml)
+        self.assertIn('android:label="@string/app_name"', (APP / 'AndroidManifest.xml').read_text(encoding='utf-8'))
+        self.assertIn('const val DEFAULT = "ERP"', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Welcome.kt').read_text(encoding='utf-8'))
+        self.assertIn('Title(facts.appName, centre = true)', (KOTLIN / 'WelcomeScreen.kt').read_text(encoding='utf-8'))
+        self.assertIn('"Approve $appName for ${item.personName}', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SignupCheck.kt').read_text(encoding='utf-8'))
 
     def test_the_sign_in_returns_to_signed_in_and_the_app_link_follows_the_setting(self):
         # Contract 64089e43b406 (#218 1dd261c8): the return path is /signed-in; /app/signed-in is refused there.
@@ -42,7 +55,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('<data android:host="${appLinkHost}" />', chat)
         self.assertEqual(set(re.findall(r'android:scheme="([^"]+)"', manifest)), {'https'})
         activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
-        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> ChatAttempt.returned('), activity.index('work { account.returned(link) }'))
+        self.assertLess(activity.index('ChatAttempt.isChatReturn(link) -> chatLink.returned('), activity.index('work { account.returned(link) }'))
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/ChatConnect.kt').read_text(encoding='utf-8')
         self.assertIn('fun returnAllowed(link: String): Boolean = httpsLink(link)', core)
 
@@ -85,6 +98,27 @@ class MobileNativeTests(unittest.TestCase):
         for page in ('MainActivity.kt', 'RingActivity.kt'):  # the app, and its full page over a locked phone
             self.assertIn('if (!BuildConfig.DEBUG) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)', (KOTLIN / page).read_text(encoding='utf-8'), page)
 
+    def test_b68_no_photo_button_the_entry_photo_in_memory_and_held_faces_sealed(self):
+        # Cleanup 2.47 (MD): no "Take the photo" button anywhere in the camera; the photo is taken by itself.
+        camera = (KOTLIN / 'FaceCamera.kt').read_text(encoding='utf-8')
+        self.assertNotIn('MainButton("Take the photo"', camera)
+        self.assertIn('LaunchedEffect(autoShot) { if (autoShot > 0) take() }', camera)
+        # Cleanup 2.40: the entry's photo is read into memory only and decoded there; never written to a file.
+        attendance = (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8')
+        self.assertIn('photo = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } }', attendance)
+        transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        picture = transport.split('open fun picture(')[1].split('\n    }\n')[0]
+        self.assertIn('connection.instanceFollowRedirects = false', picture)
+        self.assertNotRegex(picture, r'FileOutputStream|MediaStore|openFileOutput|\bLog\.')
+        team = (KOTLIN / 'TeamScreen.kt').read_text(encoding='utf-8')
+        shown = team.split('shown != null -> {')[1].split('Image(shown')[0]
+        self.assertIn('KeepOffScreenshots()', shown, 'a shown entry photo is kept off screenshots in every build')
+        self.assertIn('MOST_PIXELS) return null', attendance)
+        # Cleanup 2.65 c, h: the held faces are plain numbers, sealed with the same Seal and the same file name.
+        faces = (KOTLIN.parent / 'face/PhoneFaces.kt').read_text(encoding='utf-8')
+        self.assertIn('private fun keepFaces(context: Context, set: FaceSet) = write(context, FACES, HeldFaces.encode(set))', faces)
+        self.assertIn('val sealed = try { Seal.seal(dataKey, name, plain) } finally { dataKey.fill(0) }', faces)
+
     def test_the_face_files_are_checked_and_never_in_a_backup(self):
         # P135: the downloaded face files and faces live in the no-backup folder; MiniFASNet's sums are the manifest's.
         files = (KOTLIN.parent / 'face/FaceFiles.kt').read_text(encoding='utf-8')
@@ -99,9 +133,10 @@ class MobileNativeTests(unittest.TestCase):
     def test_only_the_permissions_the_app_uses(self):
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         self.assertEqual(re.findall(r'uses-permission android:name="android\.permission\.(\w+)"', manifest), ['INTERNET', 'ACCESS_NETWORK_STATE', 'POST_NOTIFICATIONS', 'USE_FULL_SCREEN_INTENT', 'SYSTEM_ALERT_WINDOW', 'RECEIVE_BOOT_COMPLETED', 'USE_BIOMETRIC', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'CAMERA', 'BLUETOOTH', 'BLUETOOTH_ADMIN', 'BLUETOOTH_ADVERTISE'])
-        # No file is shared with another app (photos stay in memory): the one provider named is a library's, removed.
+        # Photos stay in memory; the one provider removed is a library's. The one provider of our own hands a project
+        # file opened from Drive to another app (test_drive_files_never_leave_the_apps_private_storage).
         self.assertEqual(re.findall(r'<provider android:name="([\w.]+)"[^>]*tools:node="remove"', manifest), ['ai.onnxruntime.TelemetryInitializer'])
-        self.assertEqual(manifest.count('<provider'), 1)
+        self.assertEqual(manifest.count('<provider'), 2)
         # MediaPipe's usage statistics to Google are blocked (MD, 30 Nov): the transport's only backend is removed.
         self.assertIn('android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery" tools:node="remove"', manifest)
         # And Google's logging addresses are refused outright, for MediaPipe's own uploader in its engine (MD, 30 Nov).
@@ -115,6 +150,54 @@ class MobileNativeTests(unittest.TestCase):
         senses = (KOTLIN / 'PhoneSenses.kt').read_text(encoding='utf-8')
         self.assertIn('securePolicy = SecureFlagPolicy.SecureOn', senses)
         self.assertEqual(manifest.count('android:exported="true"'), 1, 'only the launcher screen is open to other apps')
+
+    def test_drive_files_never_leave_the_apps_private_storage(self):
+        # Drive door A (core DriveFiles DF9 to DF15): a file opened lives in a random folder of the app's private
+        # storage, is checked before it shows, opens inside the app or goes to another app read only for one opening,
+        # and is deleted on return, at lock, at start and in every wipe. Never public storage, never a web page.
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        provider = manifest.split('android:name="androidx.core.content.FileProvider"')[1].split('</provider>')[0]
+        self.assertIn('android:exported="false"', provider)
+        self.assertIn('android:grantUriPermissions="true"', provider)
+        self.assertIn('android:authorities="${applicationId}.files"', provider)
+        self.assertIn('android:resource="@xml/file_paths"', provider)
+        paths = (APP / 'res/xml/file_paths.xml').read_text(encoding='utf-8')
+        self.assertEqual(re.findall(r'<([\w-]+-path) name="(\w+)" path="([^"]*)" />', paths), [('files-path', 'open', 'drive-open/')])
+        for wide in ('root-path', 'external-path', 'external-files-path', 'cache-path', 'external-media-path'):
+            self.assertNotIn(wide, paths)
+        kotlin = ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'app/src/main/kotlin').rglob('*.kt'))
+        for public in ('MediaStore', 'DownloadManager', 'getExternalStorage', 'getExternalFilesDir', 'Environment.DIRECTORY', 'WebView', 'FLAG_GRANT_WRITE_URI_PERMISSION', 'FLAG_GRANT_PERSISTABLE_URI_PERMISSION', 'EXTRA_STREAM'):
+            self.assertNotIn(public, kotlin, public)
+        self.assertNotIn('WRITE_EXTERNAL_STORAGE', manifest)
+        self.assertNotIn('READ_EXTERNAL_STORAGE', manifest)
+        files = (KOTLIN / 'ServerFiles.kt').read_text(encoding='utf-8')
+        # Read only for one opening, taken back on return; the bytes checked before anything shows them.
+        self.assertIn('.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)', files)
+        self.assertIn('context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)', files)
+        self.assertIn('else -> if (DriveFiles.sameFile(sha, file.size, digest, length)) DriveGot.Yes(part) else DriveGot.No(DriveFiles.DAMAGED)', files)
+        self.assertIn('null -> DriveGot.No(DriveFiles.LOST)', files)
+        # A picture is read from the file with its pixels capped, never whole into memory; a PDF page is capped too.
+        opener = (KOTLIN / 'FileOpen.kt').read_text(encoding='utf-8')
+        self.assertNotIn('readBytes', opener)
+        self.assertIn('if (pixels > DriveOpen.MAX_SOURCE_PIXELS) return null', opener)
+        self.assertIn('DriveOpen.MAX_PIXELS / width', opener)
+        # DF22: an app to install never goes to another app.
+        self.assertIn('installable(file) -> DriveView.COMPUTER_ONLY', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
+        self.assertIn('if (result !is DriveGot.Yes) folder.deleteRecursively()', files)
+        self.assertIn('DriveView.COMPUTER_ONLY', files)
+        # DF21: a refused certificate or a wrong phone date is said as everywhere else, never "no signal".
+        self.assertIn('is Fetched.Unsafe -> DriveGot.No(got.sentence)', files)
+        self.assertIn('is Reply.Unsafe -> DriveGot.No(reply.sentence)', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/DriveFiles.kt').read_text(encoding='utf-8'))
+        # Share sends text, never the file.
+        self.assertIn('Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)', files)
+        # Deleted at lock and at start (the activity), in every wipe (Account), and when Files is left.
+        self.assertIn('lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('snapshotFlow { Session.isOpen }.collect { open -> if (!open) sweep(context) }', (KOTLIN / 'FileOpen.kt').read_text(encoding='utf-8'))
+        self.assertIn('forgetServerFiles(app)', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+        self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', files)
+        # The private storage is in no backup.
+        backup = (APP / 'res/xml/no_backup.xml').read_text(encoding='utf-8')
+        self.assertIn('<exclude domain="file" />', backup)
 
     def test_a_message_that_names_an_action_must_carry_one(self):
         parts = (KOTLIN / 'Parts.kt').read_text(encoding='utf-8')
@@ -156,7 +239,7 @@ class MobileNativeTests(unittest.TestCase):
         # SESSIONS (the kill switch, P183) is shown only with the server's part (`state.sessions`), like PRESENCE.
         # ACCESS (AD0, AD1: Access requests, the admin and a project manager) likewise only with `state.accessRequests`.
         # EXCEPTIONS (AD3: Attendance exceptions, the admin, HR and a project manager) only with `state.exceptions`.
-        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'PRESENCE', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'SETTINGS'])
+        self.assertEqual(tools, ['ATTENDANCE', 'TEAM', 'FACES', 'MAIL', 'HR', 'FILES', 'PRESENCE', 'EXCEPTIONS', 'ALERTS', 'SESSIONS', 'DISPLAY', 'PHONE', 'NUMBER', 'TRACE', 'COMPUTER', 'LICENCES', 'DELEGATION', 'WELCOME', 'ACCESS', 'PHONES', 'RECEIVERS', 'SETTINGS'])
         self.assertIn('(it != Tool.SESSIONS || state.sessions != null)', frame)
         self.assertIn('(it != Tool.ACCESS || state.accessRequests != null)', frame)
         self.assertIn('(it != Tool.EXCEPTIONS || state.exceptions != null)', frame)
@@ -179,7 +262,7 @@ class MobileNativeTests(unittest.TestCase):
         # More's three groups and the admin's (AD0); the "Test builds only" group holds nothing a real build shows.
         self.assertIn('enum class Group(val title: String) { WORK("Work"), APP("This phone and the app"), ADMIN("Admin"), TEST("Test builds only") }', frame)
         groups = dict(re.findall(r'^    ([A-Z]+)\([^\n]*Group\.([A-Z]+)', tool_block, re.M))
-        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'PRESENCE': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN',
+        self.assertEqual(groups, {'ATTENDANCE': 'WORK', 'TEAM': 'WORK', 'FACES': 'WORK', 'MAIL': 'WORK', 'HR': 'WORK', 'FILES': 'WORK', 'PRESENCE': 'WORK', 'EXCEPTIONS': 'WORK', 'ALERTS': 'APP', 'SESSIONS': 'APP', 'DISPLAY': 'APP', 'PHONE': 'APP', 'NUMBER': 'APP', 'TRACE': 'APP', 'COMPUTER': 'APP', 'LICENCES': 'APP', 'ACCESS': 'ADMIN', 'PHONES': 'ADMIN', 'RECEIVERS': 'ADMIN',
                                   'DELEGATION': 'TEST', 'WELCOME': 'TEST', 'SETTINGS': 'TEST'})
         for tool, group in groups.items():
             if group == 'TEST':
@@ -199,6 +282,9 @@ class MobileNativeTests(unittest.TestCase):
         # Verify my number (P184): only with the server's part, never a stand-in; the app never sends the SMS itself.
         self.assertIn('if (tool == Tool.NUMBER) {\n        state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it != Tool.NUMBER || state.numberCheck != null)', frame)
+        # Files (Drive door A): only with the server's part, never a stand-in.
+        self.assertIn('if (tool == Tool.FILES) {\n        state.files?.let { FilesScreen(it, onLeave = { onTool(null) }', frame)
+        self.assertIn('(it != Tool.FILES || state.files != null)', frame)
         # Access requests (AD0, AD1): only with the server's part for the admin or a project manager, never a stand-in.
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
@@ -218,7 +304,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,', activity)
         self.assertIn('ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user })', activity)
         for tool in tools:
-            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'ACCESS', 'EXCEPTIONS', 'PHONES', 'RECEIVERS'):
+            if tool not in ('MAIL', 'HR', 'ATTENDANCE', 'TEAM', 'FACES', 'PRESENCE', 'NUMBER', 'SESSIONS', 'FILES', 'ACCESS', 'EXCEPTIONS', 'PHONES', 'RECEIVERS'):
                 # A stand-in may be wrapped in its made-up label (walk R3).
                 self.assertRegex(frame, rf'Tool\.{tool} -> (MadeUp\(madeUp\) \{{ )?(\w+Screen|TestParts\.\w+)\(')
         # A module the server switches off only hides; every module name is one the settings know, and More has none,
@@ -226,7 +312,7 @@ class MobileNativeTests(unittest.TestCase):
         settings = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/AppSettings.kt').read_text(encoding='utf-8')
         known = re.findall(r'"(\w+)"', settings.split('val MODULE_NAMES = listOf(')[1].split(')')[0])
         modules = dict(re.findall(r'^    ([A-Z]+)\([^\n]*module = "(\w+)"', block + tool_block, re.M))
-        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'PRESENCE': 'hr', 'EXCEPTIONS': 'hr'})
+        self.assertEqual(modules, {'COCKPIT': 'cockpit', 'TASKS': 'tasks', 'INBOX': 'inbox', 'CHAT': 'chat', 'ATTENDANCE': 'hr', 'TEAM': 'hr', 'FACES': 'hr', 'MAIL': 'mail', 'HR': 'hr', 'FILES': 'drive', 'PRESENCE': 'hr', 'EXCEPTIONS': 'hr'})
         self.assertLessEqual(set(modules.values()), set(known))
         self.assertIn('MORE("More", "More", R.drawable.ic_more, screen = Screen.MORE),', block)
 
@@ -276,6 +362,19 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(frame.count('onSettings = changeSettings'), 1)
         self.assertIn('Tool.SETTINGS -> TestParts.Settings(settings, state.settingProblems, onSettings)', frame)
 
+    def test_every_screen_read_ends_in_bounded_time(self):
+        """b55 (Samsung, 8 Dec): a read never shows "Reading ..." for ever, and its line never says "server"."""
+        kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
+        self.assertIn('const val LIMIT_MS = 40_000L', kept)
+        self.assertIn('if (good(it) && batch.claim()) batch.commit()', kept)
+        self.assertIn('if (ended(work) || !batch.claim()) return KeptRead(work.await(), batch.asOf)\n        work.cancel()', kept)
+        self.assertIn('withContext(Dispatchers.Default) { withTimeoutOrNull(limitMs) { work.join(); true } } ?: false\n', kept)
+        self.assertIn("val call = { if (batch?.late == true) OfflineReads.LATE else reader.call(method, args, id) }", kept)
+        for path in KOTLIN.parent.rglob('*.kt'):
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if 'StatusKind.WAIT, "Reading' in line or 'Text("Reading' in line:
+                    self.assertNotIn('server', line, f'{path.name}: {line.strip()}')
+
     def test_no_made_up_count_reaches_a_real_build(self):
         frame = (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8')
         counts = frame.split('val counts = remember {')[1].split('\n    }')[0]
@@ -290,7 +389,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn(".filterKeys { (it != Place.INBOX || state.inbox == null) && (it != Place.TASKS || state.tasks == null) }", made_up[0])
         self.assertTrue(made_up[1].startswith('if (state.testBuild) TestParts.counts('), made_up[1])
         self.assertIn('{ if (state.testBuild && state.tasks == null) TestParts.counts(', made_up[2])
-        self.assertIn('val (items, failed) = withContext(Dispatchers.IO) { server.list() }\n        inboxOrder.answer(ticket, items?.takeIf { !failed })', frame)
+        self.assertIn('val (items, failed) = OfflineReads.within({ null to true }) { server.list() }\n        inboxOrder.answer(ticket, items?.takeIf { !failed })', frame)
         # Not all of the list read: no number at all (review of e1bcfd5).
         # The frame keeps the list it read: the bar's number is its size, and Cockpit's vault card counts the same list.
         self.assertIn('val inboxOrder = remember(state.inbox) { ReadOrder<List<WaitingItem>> { list -> inboxRead = Reading(true, list); if (list == null) counts.remove(Place.INBOX) else counts[Place.INBOX] = list.size } }', frame)
@@ -298,7 +397,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('var inboxRead by remember(state.inbox) { mutableStateOf(Reading<List<WaitingItem>>()) }', frame)
         self.assertIn('var tasksRead by remember(state.tasks) { mutableStateOf(Reading<TaskBook>()) }', frame)
         # Tasks: the frame's one light reading (`mine` alone) is the bar's number and Cockpit's; unreadable: no number.
-        self.assertIn('tasksRead = Reading(true, withContext(Dispatchers.IO) { server.own() })', frame)
+        self.assertIn('tasksRead = Reading(true, OfflineReads.within({ null }) { server.own() })', frame)
         self.assertIn('if (book != null) counts[Place.TASKS] = Tasks.count(book.lists, book.today, settings.tasksCount) else if (state.tasks != null) counts.remove(Place.TASKS)', frame)
         self.assertIn('val server = state.tasks?.first?.takeIf { tasksShown && !onTasks } ?: return@LaunchedEffect', frame)
         tasks_server = (KOTLIN / 'ServerTasks.kt').read_text(encoding='utf-8')
@@ -756,6 +855,21 @@ class MobileNativeTests(unittest.TestCase):
         for name in ('MailScreen.kt', 'ChatScreen.kt'):
             text = (KOTLIN / name).read_text(encoding='utf-8')
             self.assertNotRegex(text, r'(body|subject|to|draft|asked|file) by rememberSaveable', name)
+
+    def test_mail_reads_only_and_always_names_what_it_asks_for(self):
+        jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
+        # Phase 1 (b61) reads only: no call that changes or sends a mail, never HTML parts or every body value.
+        for word in ('/set"', 'EmailSubmission', 'fetchHTMLBodyValues', 'fetchAllBodyValues', '"htmlBody"'):
+            self.assertNotIn(word, jmap)
+        # Every get names its properties (the default set is heavy and holds the bodies).
+        gets = re.split(r'"(?:Email|Mailbox)/get",', jmap)[1:]
+        self.assertGreaterEqual(len(gets), 6)
+        for call in gets:
+            self.assertIn('"properties" to', call.split('"o",')[0].split('"f")')[0][:400])
+        self.assertIn('"calculateTotal" to false', jmap)
+        # Only these methods are ever named (b61 review): anything else written as "Type/method" fails here.
+        named = set(re.findall(r'"([A-Z][A-Za-z]*/[a-z][A-Za-z]*)"', jmap))
+        self.assertEqual(named, {'Mailbox/get', 'Email/query', 'Email/get', 'Email/changes'})
 
     def test_today_shows_counts_only_and_its_stand_in_asks_no_server(self):
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Today.kt').read_text(encoding='utf-8')
@@ -1225,11 +1339,14 @@ class MobileNativeTests(unittest.TestCase):
         # The return: one https App Link, verified by the phone, set privately; no private scheme.
         manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
         link = manifest.split('<intent-filter android:autoVerify="true">')[1].split('</intent-filter>')[0]
-        # Three verified App Links: the sign-in's return, the chat sign-in's return (sir, C2) and the sign-up's
-        # invitation (P82, L9).
-        self.assertEqual(manifest.count('android:autoVerify='), 3)
+        # Four verified App Links: the sign-in's return, the chat sign-in's return (sir, C2), the mail sign-in's return
+        # (b61) and the sign-up's invitation (P82, L9).
+        self.assertEqual(manifest.count('android:autoVerify='), 4)
+        mail = manifest.split('<intent-filter android:autoVerify="true">')[3].split('</intent-filter>')[0]
+        self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', mail), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${mailLinkPath}')])
+        self.assertIn('MailLink.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         self.assertEqual(re.findall(r'<data android:(\w+)="([^"]+)"', link), [('scheme', 'https'), ('host', '${appLinkHost}'), ('path', '${appLinkPath}')])
-        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https'])
+        self.assertEqual(re.findall(r'android:scheme="(\w+)"', manifest), ['https', 'https', 'https', 'https'])
         self.assertIn('android:launchMode="singleTask"', manifest)
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         for name in ('erpClientId', 'erpAppLinkHost', 'erpAppLinkPath'):
@@ -1260,7 +1377,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(use.index('Earlier.DIFFERENT_PERSON'), use.index('wipe()'))
         self.assertLess(use.index('wipe()'), use.index('putString(USER, who)'))
         # Every call carries the token; a refusal is one renewal away from signed out, and never a loop.
-        self.assertIn('account.config.ready -> account.transport', main)
+        # The activity makes no connection of its own (b71 removed the test builds' untokened one): its calls use account.transport.
+        self.assertNotIn('HttpTransport(', main)
+        self.assertIn('ServerInbox(keptReader, account.transport, ', main)
         transport = account.split('val transport = Transport {')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)
@@ -1305,7 +1424,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('task.get(ms, TimeUnit.MILLISECONDS)', net)
         self.assertIn('Reply.NoConnection(PAST_LIMIT, took(), sent = began)', net)
         # Nothing more of a call leaves the phone once its limit passed: the body only after the gate.
-        self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 2)
+        self.assertEqual(net.count('connection.connect()\n                gate.pass(body = true)\n                connection.outputStream.use'), 3)
+        # b61: mail and the mail sign-in's forms have the same total limit and gate (L5, L4/L1).
+        self.assertIn('method == MAIL -> MAIL_MS', limits)
+        self.assertIn('bounded(limit(CallLimits.MAIL, false), connection, { MailReply.Late })', net)
+        self.assertIn('connection.connect()\n            gate.pass(body = true)\n            connection.outputStream.use', net)
+        self.assertNotIn('WATCH', net)
         # The renewal's network call holds no lock; a waiting call waits for it only its own time.
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         self.assertNotIn('Tokens? = synchronized(renewing) {', account)
@@ -1396,7 +1520,7 @@ class MobileNativeTests(unittest.TestCase):
                        '!ChipKey.asAsked(info)', 'PhoneLock(app).sign(activity, title, signature, done, onMatch)'):
             self.assertIn(needed, key)
         self.assertEqual(lock.count('ChipKey.everyUseStrongFingerprint(spec, strongBox)'), 1)
-        self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done)', lock)
+        self.assertIn('ask(activity, title, BiometricPrompt.CryptoObject(signature), countMisses = true, done = done, what = what)', lock)
         self.assertEqual(lock.count('AppKey.forget(app)'), 2)
         # Sir's AAGUID is written once, in KeyScope; the relying party is a private setting; the key is never exported.
         core = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/WebAuthn.kt').read_text(encoding='utf-8')
@@ -1462,14 +1586,38 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('KeyAgreement.getInstance("ECDH")', rules['Hybrid.kt'])
         self.assertIn('Cipher.getInstance("AES/GCM/NoPadding")', rules['Hybrid.kt'])
         # The nearness check: the channel's psk comes from the advert; the browser's origin check: only its hash is used.
-        self.assertIn('Hybrid.psk(qr.secret, plaintext)', rules['Session.kt'])
-        self.assertIn('noise = Noise(qr.peerKey, Hybrid.psk(qr.secret, plaintext))', rules['Session.kt'])
+        self.assertIn('val psk = Hybrid.psk(secret, plaintext)', rules['Session.kt'])
+        self.assertIn('noise = Noise(qr.peerKey, psk)', rules['Session.kt'])
         self.assertEqual(rules['Session.kt'].count('Noise('), 1, 'the one handshake is keyed by the advert; no other way in')
         # The route never sees the server's answer: it never confirms a key (key review, 2 Dec).
         self.assertNotIn('confirmed(', app['HybridRun.kt'])
-        self.assertIn('CreateRequest.fromHybrid(scope', app['HybridRun.kt'])
         self.assertIn('GetRequest.fromHybrid(scope', app['HybridRun.kt'])
-        self.assertIn('if (rpId != scope.rpId)', rules['Session.kt'])
+        self.assertIn('if (ask.rpId != scope.rpId)', rules['Session.kt'])
+        # B1 (outside review, 9 Dec): no key is ever made on this route. makeCredential gets CTAP "invalid command" and
+        # the end before anything is read or asked; nothing that makes or answers a key creation is left.
+        session = rules['Session.kt']
+        make = session.split('if (command == Hybrid.CMD_MAKE_CREDENTIAL) {')[1].split('\n        }\n')[0]
+        self.assertIn('Hybrid.STATUS_INVALID_COMMAND', make)
+        self.assertIn('failed(HybridWords.NO_NEW_KEY', make)
+        self.assertLess(session.index('if (command == Hybrid.CMD_MAKE_CREDENTIAL) {'), session.index('Ctap.sign(parameters)'))
+        for gone in ('CreateRequest', 'key.makeCredential', 'parts.make', 'discard', 'Created'):
+            self.assertNotIn(gone, app['HybridRun.kt'], gone)
+        for gone in ('Ask.Make', 'Answer.Made', 'class Make(', 'class Made(', 'createAnswer', 'fun make(', 'MADE', 'ALREADY_HERE', 'NO_ES256'):
+            self.assertNotIn(gone, session + rules['Hybrid.kt'], gone)
+        # S2 "up" false refused (0x2C); S3 only FIDO_2_0; L1 upper-case tunnel ID; L2 other types skipped; L3 wipes.
+        self.assertIn('const val STATUS_INVALID_OPTION = 0x2c', rules['Hybrid.kt'])
+        self.assertIn('throw Refused(Hybrid.STATUS_INVALID_OPTION)', session)
+        self.assertIn('Cbor.encode(listOf("FIDO_2_0"))', rules['Hybrid.kt'])
+        self.assertNotIn('FIDO_2_1', rules['Hybrid.kt'])
+        self.assertIn('"%02X".format(it)', rules['Hybrid.kt'])
+        self.assertIn('if (need<String>(entry["type"]) != "public-key") return@mapNotNull null', session)
+        end = session.split('    private fun end(')[1].split('\n    }\n')[0]
+        for wipe in ('channel?.wipe()', 'noise?.wipe()', 'qr.wipe()'):
+            self.assertIn(wipe, end)
+        self.assertIn('check(!wiped) { "channel ended" }', rules['Hybrid.kt'])
+        # L5: the fingerprint question of this route says to answer only for the code just scanned.
+        self.assertIn('const val SIGN_ON_COMPUTER_WHAT = "Only if you just scanned the code on the computer in front of you."', (KOTLIN / 'AppKey.kt').read_text(encoding='utf-8'))
+        self.assertIn('what = AppKey.SIGN_ON_COMPUTER_WHAT', app['HybridRun.kt'])
         # The log gets the session's notes (types and numbers) and exception class names only.
         logged = re.findall(r'Log\.\w\(TAG, (.*)\)', app['HybridRun.kt'])
         self.assertTrue(logged)
@@ -1477,7 +1625,9 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(line, r'rpId|userHandle|e\.message|\$e|qr|text', line)
         # One switch; the reader is ZXing core on our own CameraX (MD, 5 Dec 2026): QR codes only, no photo taken or
         # saved; no other barcode library (not the trial's Play services scanner, not ML Kit, not zxing-android-embedded).
-        self.assertIn('const val ON = true', app['HybridRun.kt'])
+        # Off until the live sign-in against real Chrome passes (b66, CLEANUP-AND-TEMPORARY.md); only tests switch it.
+        self.assertIn('    var ON = false\n        @VisibleForTesting internal set', app['HybridRun.kt'])
+        self.assertNotRegex('\n'.join(t for n, t in app.items()), r'HybridRoute\.ON = true|ON = true')
         self.assertIn('val reader: QrReader? = { onRead -> QrScanner(onRead) }', app['HybridRun.kt'])
         build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
         self.assertIn('implementation("com.google.zxing:core:3.5.4")', build)
@@ -1539,6 +1689,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false', store)
         # Nothing opened stays in memory after the lock.
         self.assertIn('OutboxStore.dropMemory()', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        # Chat's client closes with the lock too (C6), and a real build has no chat name until the server sends one (C5).
+        self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('ChatStore.locked()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)
         # The status is asked before a resend of anything that may have left the phone.
@@ -1717,8 +1871,23 @@ class MobileNativeTests(unittest.TestCase):
         # and fenced; arm64 only; the library's own TLS with the four roots and nothing else; no Sentry, no DSN.
         users = sorted(p.relative_to(NATIVE).as_posix() for p in NATIVE.rglob('*.kt')
                        if 'build' not in p.parts and re.search(r'^import (org\.matrix\.rustcomponents|uniffi\.)', p.read_text(encoding='utf-8'), re.M))
-        self.assertEqual(users, ['app/src/main/kotlin/com/example/erp/app/MatrixChat.kt'])
+        # b60 (S5): MatrixChatTest uses the bindings' own classes as stand-ins (`NoHandle`: no native code runs).
+        self.assertEqual(users, ['app/src/main/kotlin/com/example/erp/app/MatrixChat.kt', 'app/src/test/kotlin/com/example/erp/app/MatrixChatTest.kt'])
+        stand_ins = (NATIVE / 'app/src/test/kotlin/com/example/erp/app/MatrixChatTest.kt').read_text(encoding='utf-8')
+        self.assertNotIn('ClientBuilder', stand_ins)
         chat = (KOTLIN / 'MatrixChat.kt').read_text(encoding='utf-8')
+        # P1b must-fixes: one job makes and takes down everything (S1); builders closed (S3); a failed read skipped (M1).
+        self.assertRegex(chat, r'withContext\(NonCancellable\) \{\s+open\.after\?\.join\(\)\s+takeDown\(\)')
+        self.assertIn('open.after?.join()', chat)
+        self.assertIn('if (o is ClientBuilder) o.close() else if (o is SqliteStoreBuilder) o.close()', chat)
+        self.assertIn('?: last[space.roomId]', chat)
+        # Phase 2 sending: through the library's queue; Try again retries the same transaction, never a second message.
+        self.assertIn('w.timeline.retrySend(EventOrTransactionId.TransactionId(clientId), SendTarget.Event)', chat)
+        self.assertIn('MessageType.Text(TextMessageContent(text, null))', chat)
+        link = (KOTLIN / 'ChatLink.kt').read_text(encoding='utf-8')
+        # S2: the folder deleted only after the client closed it; S4: the store's key before the chat sign-in.
+        self.assertIn('open.invokeOnCompletion {', link)
+        self.assertIn('if (!Session.isOpen || safe.get(ChatStore.STORE_KEY) == null) return false', link)
         self.assertIn('Reference.reachabilityFence(o)', chat)
         self.assertIn('b.addRootCertificates(roots)', chat)
         self.assertIn('b.disableBuiltInRootCertificates()', chat)
@@ -1744,6 +1913,103 @@ class MobileNativeTests(unittest.TestCase):
             self.assertNotRegex(text, r'(:|object\s*:)\s*HttpTransport\(', path.name)
             self.assertNotRegex(text, r'transport\s*=\s*\{', path.name)
 
+
+    def test_the_release_is_unsigned_shrunk_numbered_and_guarded(self):
+        """Release plan (6 Dec 2026): RC1, RC2, RC4, RC5, RC6, RC8, RC9, RC13 and the version rule of section 1."""
+        build = (NATIVE / 'app/build.gradle.kts').read_text(encoding='utf-8')
+        release = build.split('        release {\n')[1].split('\n        }\n')[0]
+        # RC1: no signing setting at all; the APK must come out unsigned, and the signed file is checked again (RC13).
+        self.assertIn('signingConfig = null', release)
+        self.assertNotIn('signingConfigs', build)
+        self.assertIn('check(apk.name.endsWith("-unsigned.apk") && !hasSigningBlock(apk) && !hasJarSignature(apk))', build)
+        self.assertIn('tasks.register("checkSignedApk")', build)
+        self.assertIn('check(hasSigningBlock(apk)) { "Not signed with apksigner', build)
+        self.assertEqual(build.count('checkApk(apk, notices)'), 2, 'the same checks before and after signing')
+        # M1/B1: the signed file is tied to the frozen unsigned one by the SHA-256 of every entry's bytes (a CRC is never
+        # checked on reading, so a changed entry with its old CRC would pass); a forged copy proves it on every build.
+        self.assertIn('Name the frozen unsigned APK it was made from: -PunsignedApk=<path>', build)
+        self.assertIn('check(sameContents(apk, unsigned))', build)
+        same = build.split('fun sameContents(')[1].split('\n}\n')[0]
+        self.assertIn('MessageDigest.getInstance("SHA-256")', same)
+        self.assertNotIn('.crc', same)
+        self.assertIn('check(!sameContents(forged, apk))', build)
+        # S1: apksigner verifies the signed file and its only signer is the release key, given privately; S2: only a
+        # production version is signed. The digest is never in the repository and never printed.
+        self.assertIn('runTool(tool(tools, "apksigner"), "verify", "--print-certs", "--min-sdk-version", "$minSdk", apk.path)', build)
+        self.assertIn('check(signerDigests(out) == setOf(want))', build)
+        self.assertIn('-PsigningCertSha256=<64 hex digits>', build)
+        self.assertIn('check(version != null && !version.endsWith("-test"))', build)
+        signed = build.split('tasks.register("checkSignedApk")')[1].split('\n}\n')[0]
+        self.assertIn('val (code, out) = runTool(', signed)
+        self.assertNotRegex(signed, r'"[^"\n]*\$\{?(out|want|certSha256)')
+        for path in ROOT.rglob('*.properties'):
+            if 'build' not in path.parts and '.gradle' not in path.parts:
+                self.assertNotIn('signingCertSha256', path.read_text(encoding='utf-8', errors='replace'), path)
+        # RC2: R8 shrinks, renames nothing, drops debug logs, and keeps the engines' JNI classes (checked in the APK).
+        self.assertIn('isMinifyEnabled = true', release)
+        self.assertIn('isShrinkResources = true', release)
+        rules = (NATIVE / 'app/proguard-rules.pro').read_text(encoding='utf-8')
+        self.assertIn('-dontobfuscate', rules)
+        self.assertRegex(rules, r'-assumenosideeffects class android\.util\.Log \{\s+public static int v\(\.\.\.\);\s+public static int d\(\.\.\.\);\s+public static int i\(\.\.\.\);\s+\}')
+        self.assertNotRegex(rules, r'-dontshrink|-dontoptimize|-keep class \*\*|-keep class com\.example')
+        self.assertIn('Native libraries name Java classes that R8 left out', build)
+        self.assertIn('-keepclassmembers class * extends com.google.protobuf.GeneratedMessageLite { <fields>; }', rules)
+        # Section 1: MAJOR.MINOR.PATCH and versionCode = MAJOR*10000 + MINOR*100 + PATCH; "-test" unless production.
+        code = int(re.search(r'versionCode = (\d+)', build)[1])
+        major, minor, patch = map(int, re.search(r'versionName = "(\d+\.\d+\.\d+)"', build)[1].split('.'))
+        self.assertEqual(code, major * 10000 + minor * 100 + patch)
+        self.assertIn('if (!production) versionNameSuffix = "-test"', release)
+        self.assertIn('debug { versionNameSuffix = "-test" }', build)
+        # RC5: a production release refuses empty private values, the test site's host and the face models; the
+        # messages name settings, never values, and the switch and the test site's address are never in the repository.
+        guard = build.split('fun productionProblem(')[1].split('\n}\n')[0]
+        for name in ('erpAppId', 'erpServer', 'erpClientId', 'erpSignInHost', 'erpAlertsApp', 'erpAlertsKey', 'erpAlertsProject', 'erpAlertsSender', 'erpTestServer'):
+            self.assertIn(f'"{name}"', guard)
+        # Every host the app talks to or links to against the test site's, read as an address reader does (S1, S2).
+        for name in ('erpServer', 'erpSignInHost', 'erpAppLinkHost'):
+            self.assertIn(f'"{name}" to hostOf(', guard)
+        self.assertIn('val onTest = hosts.filterValues { it in tests.values }.keys', guard)
+        self.assertIn('host?.lowercase()?.removeSuffix(".")?.ifEmpty { null }', build)
+        self.assertIn('if (production) productionProblem({ providers.gradleProperty(it).getOrElse("").trim() }, faceModels)?.let { error(it) }', build)
+        self.assertIn(r'Regex("https://[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)*(:\\d{1,5})?")', build, 'no empty label, no final dot in erpServer')
+        self.assertNotRegex(guard, r'\$\{?value|\$\{?host')
+        # S4: the guard is RUN over made-up cases in checkAll (example.com only).
+        self.assertIn('":app:checkProductionGuard"', (NATIVE / 'build.gradle.kts').read_text(encoding='utf-8'))
+        cases = build.split('tasks.register("checkProductionGuard")')[1].split('\n}\n')[0]
+        for case in ('nothing set', 'a value of spaces only', 'test site in capitals with port and path', 'test site with a final dot', 'sign-in host on the test site', 'link host on the test site', 'test site without a host', 'sign-in host on the test sign-in host', 'test sign-in host without a host'):
+            self.assertIn(f'Triple("{case}"', cases)
+        # Q1: the test site's sign-in host (private, optional) is one of the test hosts.
+        self.assertIn('mapOf("erpTestSignInHost" to hostOf(value("erpTestSignInHost")))', build)
+        self.assertIn('hosts.filterValues { it in tests.values }', build)
+        hosts = re.findall(r'"([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)\.?[:/"]', cases)
+        self.assertIn('TEST.example.com', hosts, 'the scan finds the made-up hosts')
+        for host in hosts:
+            self.assertTrue(host.lower().endswith('.example.com') or host == 'com.example.erp.next', host)
+        for name in ('erpProduction', 'erpTestServer', 'erpTestSignInHost'):
+            self.assertNotIn(name, (NATIVE / 'gradle.properties').read_text(encoding='utf-8'))
+        # RC4 and RC8 on the merged release manifest; RC9 every permission with its reason in the README.
+        self.assertIn('getAttributeNS(android, "debuggable") != "true"', build)
+        self.assertIn('check(exported == allowed)', build)
+        self.assertIn('"com.example.erp.app.MainActivity" to ""', build)
+        readme = (NATIVE / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('### Permissions in the release', readme)
+        self.assertIn('check(asked == reasons)', build)
+        self.assertIn('elements("uses-permission-sdk-23")', build)
+        # RC8: every PendingIntent immutable (the app's and the face part's code).
+        for path in (APP / 'kotlin').rglob('*.kt'):
+            text = path.read_text(encoding='utf-8')
+            self.assertNotIn('FLAG_MUTABLE', text, path.name)
+            for call in re.findall(r'PendingIntent\.get\w+\([^\n]*', text):
+                self.assertTrue(call.rstrip(')').endswith('FLAGS'), call)
+        self.assertIn('private const val FLAGS = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT', (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8'))
+        # RC6 (trust anchors are b39's): no cleartext, no user-added certificates; RC7 no backup.
+        security = (APP / 'res/xml/network_security.xml').read_text(encoding='utf-8')
+        self.assertNotIn('src="user"', security)
+        self.assertNotIn('cleartextTrafficPermitted="true"', security)
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        self.assertIn('android:usesCleartextTraffic="false"', manifest)
+        self.assertIn('android:allowBackup="false"', manifest)
+        self.assertNotIn('android:debuggable', manifest)
 
     def test_automatic_recovery_reads_and_asks_only(self):
         # b42: one watcher (the platform's callback, validated networks), passes only while the app is unlocked, and a
@@ -1780,6 +2046,34 @@ class MobileNativeTests(unittest.TestCase):
         # opus B2: only a lasting code the server named clears an item; a codeless or unknown refusal keeps it.
         self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
         self.assertIn('if (code == null || code in PASSING) return false', outbox)
+
+    def test_sentences_use_plain_words(self):
+        """b63 (MD, 8 Dec): a sentence a person reads never says server, sync, token, re-key, ERP or sign-in service."""
+        forbidden = re.compile(r'\b(servers?|sync\w*|tokens?|re-?key\w*)\b|\bERP\b|sign-in service', re.I)
+        literal = re.compile(r'"((?:[^"\\$]|\\.|\$\{[^}]*\}|\$\w+|\$)*)"')
+        # Not read by a person: logs, programming checks, the reason inside a no-connection reply, the outbox table.
+        not_shown = re.compile(r'Log\.\w\(|require\(|NoConnection\(|Fetched\.Lost\(|Route\("C|^\s*(//|\*|/\*)')
+        # ponytail: security files left out of a words-only piece (b63 report lists their sentences); empty this set when changed.
+        later = {'AppKey.kt', 'KeyFlow.kt', 'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
+        roots = [APP / 'kotlin', NATIVE / 'app/src/debug/kotlin', NATIVE / 'core/src/main/kotlin']
+        found = []
+        for path in sorted(p for r in roots for p in r.rglob('*.kt')):
+            if path.name in later:
+                continue
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                if not_shown.search(line):
+                    continue
+                # b55 changes the "Reading ..." lines and has its own check for them.
+                if 'StatusKind.WAIT, "Reading' in line or 'Text("Reading' in line:
+                    continue
+                for m in literal.finditer(line):
+                    words = re.sub(r'\$\{[^}]*\}|\$\w+', '', m.group(1))
+                    if ' ' in words.strip() and forbidden.search(words):
+                        found.append(f'{path.name}:{number}: {m.group(1)}')
+        self.assertEqual([], found)
+        # The words that replace them.
+        self.assertIn('"The login service could not do it. Nothing was changed. Try again later."', (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Presence.kt').read_text(encoding='utf-8'))
+        self.assertIn('It counts only when the company system answers.', (KOTLIN / 'AttendanceScreen.kt').read_text(encoding='utf-8'))
 
     def test_team_marks_without_signal_are_sealed_wiped_and_every_x_row_has_a_test(self):
         core = NATIVE / 'core' / 'src'
@@ -1820,6 +2114,48 @@ class MobileNativeTests(unittest.TestCase):
         for text in said:
             if ' ' in text:
                 self.assertNotIn('server', text.lower(), text)
+
+    def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
+        # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these
+        # values, and a JSON error (its message holds the text it read) is logged by its kind only.
+        face = NATIVE / 'app/src/main/kotlin/com/example/erp/face'
+        sources = list((NATIVE / 'app/src/main/kotlin').rglob('*.kt')) + list((NATIVE / 'core/src/main/kotlin').rglob('*.kt'))
+        for path in sources:
+            for line in path.read_text(encoding='utf-8').splitlines():
+                if re.search(r'\bLog\.[vdiwe]\(|println\(', line):
+                    self.assertNotRegex(line, r'\$\{?(token|label|text|employee|title|fields|reply|body|name\(|person|sayAs|spoken)\b', f'{path.name}: {line.strip()}')
+        kokoro = (face / 'Kokoro.kt').read_text(encoding='utf-8')
+        self.assertIn('word(s) not in the dictionary, left out")', kokoro)
+        self.assertNotIn('no sounds for: $text', kokoro)
+        phone = (face / 'PhoneFaces.kt').read_text(encoding='utf-8')
+        self.assertNotRegex(phone, r'JSONException\) \{\s*Log\.e\([^\n]*, e\)')
+        # L2: a kept sentence (it can say a name) is sealed with the data key, never written in the clear, and goes
+        # with the face data at every wipe; the version moved so the clear ones of before are emptied.
+        self.assertIn('Seal.seal(it, SEAL + file.name, plain)', kokoro)
+        self.assertIn('Seal.open(it, SEAL + file.name, sealed)', kokoro)
+        self.assertNotIn('o.write(ByteBuffer', kokoro)
+        self.assertNotRegex(kokoro, r'const val VERSION = "5\.1[23]"')
+        self.assertIn('Kokoro.wipeMade(context)', (face / 'FaceStore.kt').read_text(encoding='utf-8'))
+        # The file names are keyed (no plain hash of a name's sounds), and a sentence made during a wipe is not kept.
+        self.assertIn('Mac.getInstance("HmacSHA256")', kokoro)
+        self.assertNotIn('MessageDigest', kokoro)
+        self.assertIn('if (token != madeWipes || !part.renameTo(file)) part.delete()', kokoro)
+        self.assertLess(kokoro.index('emptyOld(made)'), kokoro.index('OrtEnvironment.getEnvironment()'))
+        self.assertIn('a last-sync hook failed (${e.cause?.javaClass?.simpleName})', phone)
+        # L3: a sign-in step's answer nested too deep is an unreadable answer, not a crash.
+        hop = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8').split('fun hop(')[1].split('override fun call(')[0]
+        self.assertIn('JsonDepth.tooDeep(text)', hop)
+        self.assertIn('catch (e: StackOverflowError)', hop)  # Opus S1: what JsonDepth cannot see (single quotes, comments)
+        self.assertIn('} catch (e: StackOverflowError) {', (face / 'FaceFiles.kt').read_text(encoding='utf-8').split('fun jsonOf(')[1])
+        self.assertIn('FacePhone.hkdf(dataKey, ByteArray(0), NAME_KEY.toByteArray(), 32)', kokoro)
+        transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertIn('val json = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else', transport.split('fun answer(')[1])
+        self.assertIn('fun jsonOf(text: String): Any? = if (com.example.erp.core.JsonDepth.tooDeep(text)) null', (face / 'FaceFiles.kt').read_text(encoding='utf-8'))
+        # L4: the exported main screen has no task affinity (task hijacking), as the ring page.
+        manifest = (APP / 'AndroidManifest.xml').read_text(encoding='utf-8')
+        main = manifest.split('android:name=".MainActivity"')[1].split('>')[0]
+        self.assertIn('android:launchMode="singleTask"', main)
+        self.assertIn('android:taskAffinity=""', main)
 
 
 if __name__ == '__main__':

@@ -22,13 +22,19 @@ are written down.
 ## When
 
 After a pull request was tested on the test site, its tested commit recorded in the pull request, and the owner
-merged it. Security fixes come before features.
+merged it. Security fixes come before features. A pull request that was not deployed to the test site goes ahead only
+when the owner decided so for that pull request and the decision is written in it (for example a byte-identical proof
+when nothing that runs changed: owner, 26 November 2026, P91); never on the operator's own judgement.
 
 ## Steps
 
 1. **Advisories.** Check the security advisories and release notes of every component the release ships or
    touches, against the versions we pin. Write "advisories checked: none open" or the list in the pull request and
    the release record. A known high or critical flaw blocks the release unless the owner accepts it in writing.
+   **When the release brings the real client address to the ERP (P141, P143):** first list the users whose
+   "Restrict IP" names the proxy's network, who would be refused afterwards: `bench --site <site> execute
+   erpnext_drive_integrations.operations.release_checks.users_restricted_to_network --kwargs "{'network':
+   '<workspace network>'}"`, and correct them before the release.
 2. **Plan.** Run `python3 tools/promotion_plan.py <commit production runs> origin/main`. It lists every stack,
    setup step, live setting and restart the release reaches, and what the test site could not cover. Read it to
    the end; tell the owner what users will notice.
@@ -40,7 +46,9 @@ merged it. Security fixes come before features.
 6. **Logs.** On the host, before any stack is recreated: `tools/archive_container_logs.py` (a recreate deletes
    container logs).
 7. **Promote every stack in the plan**, not only the ERP: build where the plan says, render and redeploy, run the
-   setup steps, apply the live settings, restart what it names. For the ERP, plan about 20 minutes extra when the
+   setup steps, apply the live settings, restart what it names. **When a change alters a database's or Redis'
+   shutdown time** (`stop_grace_period`), also recreate those containers of the stacks whose files changed, at the
+   quiet moment and after step 6: a plain redeploy keeps the old time (decision log, 21 November 2026, P57). For the ERP, plan about 20 minutes extra when the
    core image has to be rebuilt. A full render (`tools/prepare_runtime.py`) records every mount it writes
    (`mount-record.json` in the runtime folder). **When you replace one mounted file by hand** (a one-file
    promotion, as P97 did), record it right after: `python3 tools/runtime_mounts.py record --runtime RUNTIME

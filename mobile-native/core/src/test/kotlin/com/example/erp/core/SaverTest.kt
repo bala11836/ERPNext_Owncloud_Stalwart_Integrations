@@ -69,7 +69,7 @@ class SaverTest {
         assertEquals(NO_ANSWER, broken.sentence)
 
         val silent = save(Reply.Answer(417))
-        assertEquals("The server did not accept this, and gave no reason.", silent.sentence)
+        assertEquals("The company system did not accept this, and gave no reason.", silent.sentence)
 
         val offline = save(Reply.NoConnection("UnknownHostException", tookMs = 30))
         assertEquals(Outcome.NO_CONNECTION, offline.outcome)
@@ -112,7 +112,7 @@ class SaverTest {
         )
         for (message in technical) {
             val refused = save(Reply.Answer(417, message = message))
-            assertEquals(message, "The server did not accept this, and gave no reason.", refused.sentence)
+            assertEquals(message, "The company system did not accept this, and gave no reason.", refused.sentence)
             val notAllowed = save(Reply.Answer(403, message = message))
             assertEquals(message, "You are not allowed to do this.", notAllowed.sentence)
         }

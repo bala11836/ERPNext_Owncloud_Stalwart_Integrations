@@ -1043,6 +1043,32 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
 
+    def test_a_whole_sheet_is_approved_only_online_after_the_fingerprint_once_per_request(self):
+        # b72: `review_many`, only online, never queued; signed with the count; one request ID per sheet as seen.
+        page = (KOTLIN / 'SheetScreen.kt').read_text(encoding='utf-8')
+        approve = page.split('fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {')[1].split('\n    }\n')[0]
+        self.assertIn('if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return', approve)
+        self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
+        self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
+        self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
+        self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
+        self.assertIn('val id = InboxIds.of(key)', approve)
+        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
+        self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        self.assertIn('"decision" to Verdict.APPROVE.server', rules)
+        self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }', rules)
+        # One warning list for both pages (Approvals.cautions); a field `approvals` lacks: the warnings are not known.
+        self.assertIn('Approvals.cautions(row.page, sites)', rules)
+        self.assertIn('WARNING_FIELDS.all { it in row }', rules)
+        self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
+        # MD, 9 Dec (option A): "Approve all" takes only entries with no warning; warned ones are decided one by one.
+        self.assertIn('fun clean(rows: List<Row>, sites: List<TeamSite>): List<Row> = mine(rows).filter { warnings(it, sites).isEmpty() }', rules)
+        self.assertIn('if (seen) MainButton("Approve all ${clean.size} with your fingerprint", { onApprove(clean) })', page)
+        self.assertNotIn('SheetReview.mine(', page)
+        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)
+
     def test_inbox_follows_every_change_while_the_app_is_open(self):
         """b9 and b11 (reviews of 460c9ba, d98318e, b87ff11): an arrival, a removal and a return to the app each read
         Inbox's number and, with Inbox on screen, its list; only while the app is open; a burst is one reading."""

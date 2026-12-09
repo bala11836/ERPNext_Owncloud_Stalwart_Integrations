@@ -106,7 +106,12 @@ import kotlin.math.hypot
  * [cue] above (SF1, SF2). [onPair] gets both, unmirrored as the camera took them; [onDone] gets null on Back only.
  */
 @Composable
-fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair: (String, String) -> Unit = { _, _ -> }, onDone: (String?) -> Unit) {
+fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair: (String, String) -> Unit = { _, _ -> }, onDone: (String?) -> Unit) =
+    CameraAllowed({ onDone(null) }) { Viewfinder(selfie, cue, pair, onPair, onDone) }
+
+/** [content] once the camera is allowed for the app: asked for first; refused, the way to the app's settings and [onBack]. */
+@Composable
+internal fun CameraAllowed(onBack: () -> Unit, content: @Composable () -> Unit) {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var refused by remember { mutableStateOf(false) }
@@ -121,13 +126,13 @@ fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair:
     }
     Box(Modifier.fillMaxSize().background(Look.Ground).systemBarsPadding()) {
         when {
-            allowed -> Viewfinder(selfie, cue, pair, onPair, onDone)
+            allowed -> content()
             refused -> Column(Modifier.padding(Look.Gap).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Notice(StatusKind.WARN, "The camera is not allowed for this app, so no photo can be taken. Allow the camera in the app's settings.")
                 MainButton("Open the app's settings", {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 })
-                OutlineButton("Back", { onDone(null) })
+                OutlineButton("Back", onBack)
             }
             else -> Status(StatusKind.WAIT, "Asking for the camera.", Modifier.padding(Look.Gap))
         }
@@ -397,13 +402,13 @@ private fun stillCopy(picture: Bitmap): Bitmap? =
     runCatching { picture.scale(STILL_SIDE, maxOf(1, STILL_SIDE * picture.height / picture.width)).let { if (it === picture) picture.copy(Bitmap.Config.ARGB_8888, false) else it } }.getOrNull()
 
 /** The longest side of a photo that is sent: the setting `photo_max_side_px` (S2; 1280 by default, 640 to 1920). */
-private val PHOTO_SIDE: Int get() = SettingsInUse.now.photoMaxSidePx
+internal val PHOTO_SIDE: Int get() = SettingsInUse.now.photoMaxSidePx
 
 /** The width the photo is judged at for the step (SF1): the analysis frames' 640. */
 private const val STILL_SIDE = 640
 
 /** A camera picture turned upright. */
-private fun upright(image: ImageProxy): Bitmap {
+internal fun upright(image: ImageProxy): Bitmap {
     val raw = image.toBitmap()
     val turn = image.imageInfo.rotationDegrees
     if (turn == 0) return raw

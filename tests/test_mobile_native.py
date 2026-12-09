@@ -2145,6 +2145,33 @@ class MobileNativeTests(unittest.TestCase):
         # The screen is a fixed code name from the frame's own enums, never text from the screen.
         self.assertIn('val screenCode = tool?.let { "MORE.${it.name}" } ?: place.name', (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8'))
 
+    def test_a_tasks_proof_photo_stays_on_the_phone_sealed_and_never_in_the_clear(self):
+        # 2.63a: the proof camera is a secure screen, takes the photo in memory only (never a file or the gallery), and
+        # the photo never goes into state that is saved beside the app; it is kept only by the sealed outbox.
+        camera = (KOTLIN / 'ProofCamera.kt').read_text(encoding='utf-8')
+        self.assertIn('securePolicy = SecureFlagPolicy.SecureOn', camera)
+        self.assertIn('OnImageCapturedCallback', camera)
+        self.assertNotRegex(camera, r'OutputFileOptions|MediaStore|File\(|SharedPreferences')
+        screen = (KOTLIN / 'TasksScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('var photo by remember(task.name, action)', screen)
+        self.assertNotRegex(screen, r'photo by rememberSaveable')
+        # The photo is never written out in full in a request's key or a log line: its fingerprint stands for it.
+        tasks = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Tasks.kt').read_text(encoding='utf-8')
+        self.assertIn('photo=${photo?.let(Tasks::fingerprint)}', tasks)
+        # Second review of a2b1354a: a waiting photo is its own sealed file in the no-backup folder, never inside the
+        # outbox's one value; it goes with every wipe of the safe and of the outbox.
+        photos = (KOTLIN / 'ProofPhotos.kt').read_text(encoding='utf-8')
+        self.assertIn('noBackupFilesDir', photos)
+        self.assertIn('Session.withKey { Seal.seal(it, "$DIR/$name"', photos)
+        self.assertNotIn('copyOf', photos)
+        self.assertIn('UUID.randomUUID()', photos)
+        self.assertIn('ProofPhotos.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
+        outbox = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
+        self.assertIn('ProofPhotos.wipe(app)', outbox)
+        self.assertIn('val name = ProofPhotos.put(app, photo) ?: return false', outbox)
+        # Only a task step's photo goes to its own file: an own check-in's selfie stays as it was (re-check of b4cf45cb).
+        self.assertIn('val photo = item.args[PHOTO]?.takeIf { item.method == Tasks.ACT } ?: return change', outbox)
+
     def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
         # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these
         # values, and a JSON error (its message holds the text it read) is logged by its kind only.

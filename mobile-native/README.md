@@ -420,8 +420,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer is "could not be read", never an empty list); `act` and `add` go through the Saver with one request ID each
   (argument and `X-Request-ID`), kept in memory for Try again after a lost answer, a server failure or `in_progress`,
   so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
-  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R87.
-  **Not yet:** a photo as proof (finished on the web), the list of finished tasks. Test builds without a server keep
+  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R90.
+  A task that needs a file is finished with a photo of the work taken in the app (`ProofCamera.kt`: the rear camera,
+  no face check, in memory only, a screen no screenshot shows), sent as `act`'s `photo` with the same request ID; without
+  signal the step is kept in the outbox and its photo in its own sealed file (`ProofPhotos.kt`, at most 40 or 80 MB),
+  sent by itself with the same bytes (R90, PP1-PP5); the photo taken is shown on the step's page. "Finished tasks" (in the Team
+  view "Finished in your team") lists `finished`, newest first, 50 at a time with "Show more"; a task opened from it
+  goes back to it (R88, R89). Test builds without a server keep
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
   "New task" capsule beside it; Mine | Team as one segmented switch; the filter chips All, Overdue, Today, To confirm,
   48 dp high (the design's 32 to 40 is below our rule; no "Done" chip, since the server sends open work only); each

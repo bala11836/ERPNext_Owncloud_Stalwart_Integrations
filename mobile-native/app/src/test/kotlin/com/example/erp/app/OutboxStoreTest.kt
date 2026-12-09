@@ -309,6 +309,140 @@ class OutboxStoreTest {
         assertEquals(Outbox.taskDoc("TT-1"), store().waiting.single().doc)
     }
 
+    // ---- ProofPhotos, PP1-PP5 (second review of a2b1354a): each kept proof photo in its own sealed file.
+
+    /** A made-up "photo" of about [kb] KB (not a picture): the outbox never looks inside. */
+    private fun photo(kb: Int = 300, mark: String = "bWFkZS11cA==") = "data:image/jpeg;base64," + mark.repeat(kb * 1024 / mark.length)
+
+    private fun done(name: String, photo: String) = tasks().act(name, 2, TaskAction.DONE, TaskInput(hasFile = true, photo = photo), emptyMap(), title = "Photograph $name")
+
+    private val photoDir get() = java.io.File(app.noBackupFilesDir, "proof-photos")
+    private fun photoFiles() = photoDir.listFiles().orEmpty().filter { it.name.endsWith(".sealed") }
+
+    @Test
+    fun pp1_aKeptPhotoIsItsOwnSealedFileAndTheOutboxStaysSmall() {
+        store().keepClock(0)
+        val taken = photo()
+        for (n in 1..3) assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-$n", photo(mark = "UGhvdG8$n")))
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-9", taken))
+        assertEquals(4, photoFiles().size)
+        val raw = app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).getString(OutboxStore.NAME, null)!!
+        assertTrue("the outbox holds names, not photos: ${raw.length} characters", raw.length < 20_000)
+        val kept = store().waiting.last()
+        assertNull(kept.args["photo"])
+        assertEquals(Tasks.fingerprint(taken), kept.args[ProofPhotos.SHA])
+        assertTrue("the name is not from the content", kept.args[ProofPhotos.FILE]!!.length == 36)
+        assertFalse("sealed, never plain", photoFiles().any { "bWFkZS11cA==" in it.readText(Charsets.ISO_8859_1) })
+        // Tapped again with the same photo: the same request, kept already; no second file.
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-9", taken))
+        assertEquals(4, photoFiles().size)
+    }
+
+    @Test
+    fun pp2_aResendReadsTheSameBytesUnderTheSameRequestId() {
+        store().keepClock(0)
+        val taken = photo()
+        done("TT-1", taken)
+        val id = store().waiting.single().id
+        // No answer the first time: kept; the next run sends the very same photo under the same ID.
+        val first = Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.NoConnection("SocketTimeoutException", sent = true))
+        flush(store(), first)
+        assertEquals(1, store().waiting.size)
+        val back = Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(store(), back)
+        val sent = (first.calls + back.calls).filter { it.first == Tasks.ACT }.map { it.second }
+        assertTrue(sent.size >= 2)
+        for (args in sent) {
+            assertEquals(taken, args["photo"])
+            assertEquals(Tasks.fingerprint(taken), Tasks.fingerprint(args["photo"]!!))
+            assertEquals(id, args["request_id"])
+            assertNull("its own fields are never sent", args[ProofPhotos.FILE])
+        }
+        assertTrue(store().waiting.isEmpty())
+        assertTrue("answered: its file goes", photoFiles().isEmpty())
+    }
+
+    @Test
+    fun pp3_aDamagedOrMissingPhotoIsNeverSentAndSaysSo() {
+        store().keepClock(0)
+        done("TT-1", photo())
+        done("TT-2", photo(mark = "T3RoZXI="))
+        val (one, two) = store().waiting
+        java.io.File(photoDir, one.args[ProofPhotos.FILE] + ".sealed").writeBytes(ByteArray(64) { 1 })
+        java.io.File(photoDir, two.args[ProofPhotos.FILE] + ".sealed").delete()
+        val back = Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(store(), back)
+        assertEquals("nothing sent without its photo", 0, back.count(Tasks.ACT))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(listOf(OutboxStore.photoLost(one), OutboxStore.photoLost(two)), store().told.map { it.sentence })
+        assertTrue(store().told.none { it.ok })
+        assertTrue(photoFiles().isEmpty())
+    }
+
+    @Test
+    fun pp4_pastTheStorageLimitAPhotoIsNotKeptAndSaysSo() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) assertEquals("photo $n", TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n")))
+        assertEquals(TaskResult.Lost(OutboxStore.PHOTOS_FULL), done("TT-X", photo(kb = 1)))
+        assertEquals(ProofPhotos.MAX_PHOTOS, store().waiting.size)
+        assertEquals(ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        // The store refuses it too, whoever asks.
+        assertFalse(store().keep(store().waiting.first().copy(id = "req-0000000000000077", key = "other", args = mapOf("action" to "done", "photo" to photo(kb = 1)))))
+        // A step without a photo is still kept.
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks().act("TT-S", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Start it"))
+    }
+
+    /** Re-check of b4cf45cb: an own check-in's selfie stays inside the sealed outbox value, and a full photo store never blocks it. */
+    @Test
+    fun pp6_aCheckInsSelfieStaysAsBeforeAndIsNeverBlockedByTaskPhotos() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n"))
+        assertEquals(ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val selfie = photo(kb = 2, mark = "U2VsZmll")
+        val checkIn = checkIn().copy(args = checkIn().args + ("photo" to selfie))
+        assertTrue("kept although 40 task photos wait", store().keep(checkIn))
+        assertEquals("no file of its own", ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val kept = store().waiting.single { it.id == ID }
+        assertEquals(selfie, kept.args["photo"])
+        assertNull(kept.args[ProofPhotos.FILE])
+    }
+
+    /** PP6 in the check-in's real shape: the selfie inside `payload`, as `Attendance.payload` builds it (made-up place and photo). */
+    @Test
+    fun pp6_aRealShapedCheckInWithItsSelfieInThePayloadIsKeptAgainstAFullPhotoStore() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n"))
+        val selfie = photo(kb = 2, mark = "U2VsZmll")
+        val fields = Attendance.checkInFields("SITE-A", com.example.erp.core.PlaceRead.Fix(12.9, 77.6, 8.0, java.time.LocalDateTime.of(2026, 12, 6, 9, 0)), selfie, ID, 0) + mapOf("offline" to true)
+        val checkIn = checkIn().copy(args = Attendance.payload(fields))
+        assertTrue(store().keep(checkIn))
+        assertEquals("no file of its own", ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val kept = store().waiting.single { it.id == ID }
+        assertNull(kept.args[ProofPhotos.FILE])
+        assertTrue("the selfie stays in its payload", selfie in kept.args["payload"]!!)
+    }
+
+    @Test
+    fun pp5_everyWipeDeletesThePhotoFiles() {
+        store().keepClock(0)
+        done("TT-1", photo())
+        assertEquals(1, photoFiles().size)
+        assertEquals(1, store().forget())
+        assertTrue("the outbox's wipe", photoFiles().isEmpty())
+        store().keepClock(0)
+        done("TT-2", photo())
+        assertEquals(1, photoFiles().size)
+        Safe.wipe(app)
+        assertTrue("the safe's wipe (sign-out, a key erase, a new key)", photoFiles().isEmpty())
+        // A file no item names (a stop between the two) goes at the next run.
+        store().forget()
+        store().keepClock(0)
+        done("TT-3", photo())
+        java.io.File(photoDir, "left-over.sealed").writeBytes(ByteArray(8))
+        flush(store(), Server())
+        assertEquals(1, photoFiles().size)
+    }
+
     @Test
     fun l2_aLateSavesRefusalIsToldInItsWords() {
         store().keepClock(0)

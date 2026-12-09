@@ -310,7 +310,7 @@ private fun wire(extra: Map<String, Any?> = emptyMap()): Map<String, Any?> = map
     "can" to listOf("start", "wait", "done", "a_new_action"), "days_late" to 0, "due_soon" to true, "waits_for_check" to false,
 ) + extra
 
-/** One test per row R76 to R87 of the path table in Tasks.kt: the server's answers to the calls. */
+/** One test per row R76 to R90 of the path table in Tasks.kt: the server's answers to the calls. */
 class TasksAnswerTest {
     private val id = "request-id-0000000001"
 
@@ -480,6 +480,58 @@ class TasksAnswerTest {
         assertEquals("Someone", Tasks.name(task.assignedBy, task.names))
         assertEquals("Someone", Tasks.name("x@example.com", emptyMap()))
         assertEquals("No person yet", Tasks.name(null, emptyMap()))
+    }
+
+    private fun finished(vararg tasks: Map<String, Any?>) = mapOf("ok" to "true", "today" to "2026-11-30", "scope" to "mine", "days" to "30", "start" to "0", "limit" to "50", "total" to "3", "tasks" to tasks.toList())
+
+    /** `finished`'s tasks: done, with the day and time they were finished, and no `can` (made-up data). */
+    private fun done(name: String, at: String = "2026-11-29 16:05:00.000000") = wire(mapOf("name" to name, "state" to "Done", "completed_on" to at, "completed_by" to "a@example.com", "can" to null)) - "can"
+
+    @Test
+    fun r88TheFinishedListIsReadAPageAtATime() {
+        val page = Tasks.finished(finished(done("TASK-1"), done("TASK-2", "2026-11-28 08:00:00")))!!
+        assertEquals(listOf("TASK-1", "TASK-2"), page.tasks.map { it.name })
+        assertEquals(3, page.total)
+        assertEquals(30, page.days)
+        assertEquals(LocalDate.of(2026, 11, 29), page.tasks[0].completedOn)
+        // Nothing can be done from this list: a task opened from it shows what the server allows then.
+        assertEquals(emptySet<TaskAction>(), page.tasks[0].can)
+        assertEquals("Finished 29 Nov 2026", Tasks.rowLine(page.tasks[0], LocalDate.of(2026, 11, 30), page.tasks[0].names, withPerson = false))
+        assertEquals(0, Tasks.finished(finished() + ("total" to "0"))!!.total)
+    }
+
+    @Test
+    fun r89AFinishedListThatCannotBeReadShowsNothing() {
+        for ((what, fields) in listOf(
+            "no total" to finished(done("TASK-1")) - "total",
+            "a total that is not a number" to finished(done("TASK-1")) + ("total" to "many"),
+            "no days" to finished(done("TASK-1")) - "days",
+            "no tasks" to finished() - "tasks",
+            "a task without a state" to finished(done("TASK-1") + ("state" to null)),
+            "a task without its finish" to finished(done("TASK-1") - "completed_on"),
+            "a finish that is not a day" to finished(done("TASK-1", "yesterday")),
+            "`ok` false" to finished(done("TASK-1")) + ("ok" to "false"),
+        )) assertNull(what, Tasks.finished(fields))
+    }
+
+    @Test
+    fun r90APhotoAsProofIsSentAsTakenAndTheSamePhotoIsTheSameRequest() {
+        val photo = "data:image/jpeg;base64," + "QUJD".repeat(1000)
+        val input = TaskInput(hasFile = true, photo = photo)
+        val args = Tasks.actArgs("TASK-1", 3, TaskAction.DONE, input, id)
+        assertEquals(photo, args["photo"])
+        assertEquals(args, Tasks.actArgs("TASK-1", 3, TaskAction.DONE, input.copy(), id))
+        assertEquals(Tasks.actKey("TASK-1", 3, TaskAction.DONE, input), Tasks.actKey("TASK-1", 3, TaskAction.DONE, input.copy()))
+        // Another photo is another request; the key and the input's text never carry the photo itself.
+        assertFalse(Tasks.actKey("TASK-1", 3, TaskAction.DONE, input) == Tasks.actKey("TASK-1", 3, TaskAction.DONE, input.copy(photo = photo + "QQ==")))
+        assertFalse(photo in Tasks.actKey("TASK-1", 3, TaskAction.DONE, input))
+        assertFalse(photo in input.toString())
+        // Without a photo, nothing is sent for it; with one, a task that needs a file can be finished, and the fingerprint says so.
+        assertFalse("photo" in Tasks.actArgs("TASK-1", 3, TaskAction.DONE, TaskInput(), id))
+        val task = TeamTask("TASK-1", "Photograph the shuttering", TaskState.WORKING, null, needsProof = Proof.FILE)
+        assertEquals(RefusalCode.PROOF_NEEDED, Tasks.missing(TaskAction.DONE, task, TaskInput())?.code)
+        assertNull(Tasks.missing(TaskAction.DONE, task, input))
+        assertEquals("Mark as done with a photo: Photograph the shuttering", Tasks.question(TaskAction.DONE, task, input, emptyMap()))
     }
 
     @Test

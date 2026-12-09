@@ -43,7 +43,8 @@ import org.json.JSONObject
  * Sending blocks: [flush] runs off the main thread, one run at a time.
  *
  * ponytail: one sealed JSON value for everything, the waiting selfie included (sealed in the safe only while it waits;
- * at most one own check-in a day, about 0.5 MB at 1280 px). Split it by item if team captures make it large.
+ * at most one own check-in a day, about 0.5 MB at 1280 px). A task step's proof photo is never in it: each is its own
+ * sealed file ([ProofPhotos]), named here with its SHA-256. Split it by item if team captures make it large.
  */
 class OutboxStore private constructor(private val app: Context) {
     private val safe = Safe(app)
@@ -155,8 +156,23 @@ class OutboxStore private constructor(private val app: Context) {
         if (!Outbox.keeps(item.method, item.args["action"], item.own)) return false
         // OB8: an online item's minutes run from the phone's clocks now (the time since boot, not the wall clock).
         val stamped = if (item.online && item.mark == null) item.copy(mark = phoneClock()) else item
-        return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + stamped) }
+        // Only a task step's proof photo goes to its own file; an own check-in's selfie stays in the value as before.
+        val photo = item.args[PHOTO]?.takeIf { item.method == Tasks.ACT } ?: return change { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + stamped) }
+        // PP1: the photo in its own sealed file; here only its name and SHA-256. Under this store's lock, so a run's
+        // clean-up never sees the file before its item.
+        synchronized(this) {
+            val now = opened() ?: return false
+            if (now.items.any { it.id == item.id }) return true
+            val name = ProofPhotos.put(app, photo) ?: return false
+            val args = item.args - PHOTO + mapOf(ProofPhotos.FILE to name, ProofPhotos.SHA to Tasks.fingerprint(photo))
+            val done = change { kept -> kept.copy(items = kept.items + stamped.copy(args = args)) }
+            if (!done) ProofPhotos.delete(app, name)
+            return done
+        }
     }
+
+    /** PP4: no room for this photo on the phone (a safety limit for its storage only). */
+    fun photosFull(photo: String): Boolean = ProofPhotos.full(app, photo)
 
     /** Something is stored that cannot be opened although the app is open (damaged): nothing is written over it. */
     val unreadable: Boolean get() = Session.isOpen && safe.sealed(NAME) != null && opened() == null
@@ -166,7 +182,9 @@ class OutboxStore private constructor(private val app: Context) {
 
     /** The screen itself got the final answer (or the person discarded it): the item goes, untold, its selfie with it. */
     fun remove(id: String) {
+        val gone = kept().items.firstOrNull { it.id == id }
         change { now -> if (now.items.none { it.id == id }) null else now.copy(items = now.items.filterNot { it.id == id }) }
+        ProofPhotos.delete(app, gone?.args?.get(ProofPhotos.FILE))
     }
 
     /** The person read what they were told. */
@@ -203,6 +221,7 @@ class OutboxStore private constructor(private val app: Context) {
         for (own in senders.values) own.forget()
         return synchronized(this) {
             safe.remove(NAME)
+            ProofPhotos.wipe(app)
             forgetMemory()
             count
         }
@@ -211,11 +230,19 @@ class OutboxStore private constructor(private val app: Context) {
     /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
     private fun settle(item: Pending, told: Told) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) }
+        ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
     }
 
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */
     private fun replace(item: Pending, next: Pending?) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id } + listOfNotNull(next)) }
+        item.args[ProofPhotos.FILE]?.takeIf { it != next?.args?.get(ProofPhotos.FILE) }?.let { ProofPhotos.delete(app, it) }
+    }
+
+    /** Photo files no item names any more go (a stop between a file and its item). Only while what is kept can be read. */
+    private fun tidyPhotos() = synchronized(this) {
+        val items = opened()?.items ?: return
+        ProofPhotos.keepOnly(app, items.mapNotNull { it.args[ProofPhotos.FILE] }.toSet())
     }
 
     /** I4: noted before the item leaves, so a stop in the middle asks `request_status` first. False: not noted. */
@@ -250,6 +277,7 @@ class OutboxStore private constructor(private val app: Context) {
             }
             mine = true
             for (owner in senders.values) owner.mend()
+            tidyPhotos()
             for (round in 1..ROUNDS) {
                 if (!once(writer, reader, tracer, now, progress) || round == ROUNDS) return
                 pause(AGAIN_MS)
@@ -303,10 +331,20 @@ class OutboxStore private constructor(private val app: Context) {
                 continue
             }
             if (!markTried(item)) return again
+            // PP2, PP3: a kept proof photo goes in place of its file's name, the same bytes as taken (its SHA-256 checked).
+            val args = when (val photo = item.args[ProofPhotos.FILE]?.let { ProofPhotos.read(app, it, item.args[ProofPhotos.SHA]) }) {
+                null -> item.args
+                is ProofPhotos.Read.Photo -> item.args - ProofPhotos.FILE - ProofPhotos.SHA + (PHOTO to photo.photo)
+                ProofPhotos.Read.Later -> return again
+                ProofPhotos.Read.Lost -> {
+                    settle(item, Told(item.id, photoLost(item), ok = false))
+                    continue
+                }
+            }
             val settled = own?.send(item, writer) ?: run {
                 // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
                 val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
-                val result = Saver(tracer, codes).save(item.id, item.what, item.method, item.args)
+                val result = Saver(tracer, codes).save(item.id, item.what, item.method, args)
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
                 if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
                 Outbox.settle(item, result, codes.take(item.id))
@@ -327,6 +365,15 @@ class OutboxStore private constructor(private val app: Context) {
     companion object {
         /** The safe's name of the outbox. The safe binds each value to its name. */
         const val NAME = "outbox"
+
+        /** `act`'s proof photo (a data URL), kept here only as its file's name ([ProofPhotos]). */
+        private const val PHOTO = "photo"
+
+        /** PP4. */
+        const val PHOTOS_FULL = "This phone already keeps many photos waiting to send, so this step and its photo were not kept. Try again when you have signal."
+
+        /** PP3: the only step the person takes again, as the server needs the photo itself. */
+        fun photoLost(item: Pending) = "Not sent: ${item.what}. Its photo was lost on this phone. Open the task and finish it again with a new photo."
 
         /** `in_progress`: asked again this often in one run, this far apart. */
         private const val ROUNDS = 3

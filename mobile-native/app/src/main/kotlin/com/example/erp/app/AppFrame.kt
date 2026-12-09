@@ -280,8 +280,6 @@ class FrameState(
     val automaticOutdoor: Boolean,
     val forcedOutdoor: Boolean,
     val lux: Float?,
-    /** Test builds: what the test note in the safe says, or null when the safe is empty. */
-    val safeNote: String? = null,
     val alerts: AlertsView = AlertsView(),
     /** The server's settings (`bootstrap.settings`); the defaults until it sends them. */
     val settings: AppSettings = AppSettings.DEFAULTS,
@@ -369,8 +367,6 @@ fun AppFrame(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
-    onSafeNote: (() -> Unit)? = null,
-    onTryConnection: (() -> Unit)? = null,
     goTo: Place? = null,
     goTool: Tool? = null,
     onWent: () -> Unit = {},
@@ -596,7 +592,7 @@ fun AppFrame(
           Box(Modifier.padding(bottom = if (lineShown) lineHeight else 0.dp)) {
             val more = @Composable {
                 MoreScreen(
-                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, onSafeNote, onTryConnection, sign,
+                    state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, sign,
                     testState, unreadMail = mailCount(counts),
                     mail = { leave -> MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) } },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
@@ -755,8 +751,6 @@ private fun MoreScreen(
     onAddSample: () -> Unit,
     onAutomaticOutdoor: (Boolean) -> Unit,
     onForcedOutdoor: (Boolean) -> Unit,
-    onSafeNote: (() -> Unit)?,
-    onTryConnection: (() -> Unit)?,
     sign: (what: String, done: (Boolean, String?) -> Unit) -> Unit,
     testState: Any,
     unreadMail: Int,
@@ -880,8 +874,8 @@ private fun MoreScreen(
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
                 Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
-                Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null, onTryConnection = if (state.testBuild) onTryConnection else null)
-                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.safeNote, if (state.testBuild) onSafeNote else null, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
+                Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
+                Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()
                 Tool.COMPUTER -> ComputerScreen(state.signInScope)
                 Tool.WELCOME -> TestParts.Welcome()

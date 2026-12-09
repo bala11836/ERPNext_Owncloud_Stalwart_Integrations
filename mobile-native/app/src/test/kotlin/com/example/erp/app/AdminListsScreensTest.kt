@@ -88,16 +88,16 @@ class AdminListsScreensTest {
     private var receivers: Reply = Reply.Answer(
         200,
         fields = mapOf(
-            "items" to """[{"name": "NCR-1", "user": "rec@example.com", "full_name": "Receiver One", "number": "+919876504321", "enabled": true, "state": "Confirmed",
+            "items" to """[{"name": "NCR-1", "user": "rec@example.com", "full_name": "Receiver One", "number": "+919000004321", "enabled": true, "state": "Confirmed",
                 "battery_pct": 45, "charging": true, "last_heard": "2026-12-01 10:40:00", "last_used_at": null},
-                {"name": "NCR-2", "user": "rec2@example.com", "full_name": "Receiver Two", "number": "+919811107777", "enabled": true, "state": "Waiting for its test message",
+                {"name": "NCR-2", "user": "rec2@example.com", "full_name": "Receiver Two", "number": "+919000007777", "enabled": true, "state": "Waiting for its test message",
                 "battery_pct": null, "charging": null, "last_heard": null, "last_used_at": null}]""",
             "count" to "2", "limit" to "5",
         ),
     )
 
     @Volatile
-    private var test: Reply = Reply.Answer(200, fields = mapOf("to" to "+919811107777", "text" to "VERIFY AB12CD34"))
+    private var test: Reply = Reply.Answer(200, fields = mapOf("to" to "+919000007777", "text" to "VERIFY AB12CD34"))
 
     private val reader = Transport { method, args, _ ->
         reads.incrementAndGet()
@@ -200,7 +200,7 @@ class AdminListsScreensTest {
         shown("Testing: send the test message")
         shown("Send the test message to Receiver Two")
         absent("Send the test message to Receiver One")
-        absent("98765")
+        absent("90000")
         absent("@example.com")
         checkLayout("${palette.name} / receivers")
     }
@@ -472,7 +472,7 @@ class AdminListsScreensTest {
         showReceivers()
         tap("Send the test message to Receiver Two")
         shown("Your messaging app opens with the text ready.")
-        assertEquals(listOf("+919811107777" to "VERIFY AB12CD34"), sms.toList())
+        assertEquals(listOf("+919000007777" to "VERIFY AB12CD34"), sms.toList())
         assertEquals(mapOf("receiver" to "NCR-2"), sent.single().args)
         val before = reads.get()
         tap("Read again")

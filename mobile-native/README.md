@@ -203,8 +203,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   `request_status`, asked by the outbox before every resend, and `face_capture_states` for the offline face work, not built yet). It reads ERPNext's answers: the record's
   fields, the server's own refusal sentence, 401 as signed out, 403 as not allowed; a page where an answer should
   be (a hotspot's or a sign-in page) is never taken for "saved". Numbers are written out in full (never "1.25E7"),
-  so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in);
-  test builds have "Try the connection" on Data trace, which makes one real call and shows where it stopped.
+  so an amount of a crore or more stays an amount. Every call carries the signed-in person's token (see Sign-in).
 
 - **The face files and the phone's face registration from the server** (`core` `FaceAddon`, `FacePhone`; `app`
   `face/FaceFiles.kt`, `face/PhoneFaces.kt`; P135, P159): a regular build carries no face models. For a person whose

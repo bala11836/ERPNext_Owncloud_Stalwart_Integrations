@@ -1338,7 +1338,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(use.index('Earlier.DIFFERENT_PERSON'), use.index('wipe()'))
         self.assertLess(use.index('wipe()'), use.index('putString(USER, who)'))
         # Every call carries the token; a refusal is one renewal away from signed out, and never a loop.
-        self.assertIn('account.config.ready -> account.transport', main)
+        # The activity makes no connection of its own (b71 removed the test builds' untokened one): its calls use account.transport.
+        self.assertNotIn('HttpTransport(', main)
+        self.assertIn('ServerInbox(keptReader, account.transport, ', main)
         transport = account.split('val transport = Transport {')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)

@@ -116,16 +116,16 @@ object FaceRegistration {
     /** The agreement is shown and sent in English only (the MD, 1 December 2026). */
     const val LANGUAGE = "English"
 
-    const val NEEDS_SERVER = "Registration needs the server. Try again with signal."
+    const val NEEDS_SERVER = "Registration needs a connection. Try again with signal."
     const val SENT = "Sent. Waiting for the project manager."
     const val REGISTERED = "Registered."
     const val OWN_FACE = "You cannot register your own face. HR registers it."
     const val AFTER_DELETION = "This worker's face was deleted. Only HR or the admin can register it again."
     const val NO_AGREEMENT = "The face agreement could not be loaded. Try again with signal."
-    const val NO_AGREEMENT_TEXT = "The face agreement's text is not on the server yet. Ask your admin."
+    const val NO_AGREEMENT_TEXT = "The face agreement's text is not in the company system yet. Ask your admin."
     const val TOO_FEW = "Not enough straight-on photos were taken. Take it again."
     /** R13: `face_off` is retired (no face switch since #218 c27242c1); an older server's answer still reads plainly. */
-    const val FACE_OFF = "The server refused face work with an old answer. Ask your admin to update the server."
+    const val FACE_OFF = "The company system refused face work with an old answer. Ask your admin to update the company system."
 
     /** The one name of a save of [method] for [employee], on every path (first send, "Send again"). */
     fun key(method: String, employee: String): String = "$method|$employee"
@@ -163,11 +163,11 @@ object FaceRegistration {
         if (reply !is Reply.Answer) return Enrolled.TryAgain(NEEDS_SERVER)
         val s = reply.status
         return when {
-            s in 200..299 -> if (reply.fields.isEmpty()) Enrolled.TryAgain("The server's answer could not be read. Try again: it is the same request.")
+            s in 200..299 -> if (reply.fields.isEmpty()) Enrolled.TryAgain("The answer could not be read. Try again: it is the same request.")
                 else Enrolled.Done(reply.fields["awaiting_confirmation"]?.lowercase() in setOf("true", "1"), reply.fields["kind"], reply.fields["other_team"]?.lowercase() in setOf("true", "1"))
             s == 401 || s in 300..399 -> Enrolled.TryAgain("You are signed out. Sign in again, then try again: it is the same request.")
-            s == 409 -> Enrolled.TryAgain("The server is still working on it. Try again in a moment: it is the same request.")
-            s >= 500 -> Enrolled.TryAgain("The server has a problem right now. Nothing was saved twice. Try again in a few minutes.")
+            s == 409 -> Enrolled.TryAgain("The company system is still working on it. Try again in a moment: it is the same request.")
+            s >= 500 -> Enrolled.TryAgain("The company system has a problem right now. Nothing was saved twice. Try again in a few minutes.")
             else -> Enrolled.Refused(reply.fields["code"], refusal(reply.fields["code"], reply.message))
         }
     }
@@ -189,7 +189,7 @@ object FaceRegistration {
         // Drift check, 2 Dec (agreement version 4): the worker accepted an older version.
         "agreement_outdated" -> AGREEMENT_CHANGED
         "identity_not_checked" -> "The original ID document must be checked first."
-        "angles_missing" -> "The server asks for more photos than this phone takes. Ask your admin."
+        "angles_missing" -> "The company system asks for more photos than this phone takes. Ask your admin."
         "face_off" -> FACE_OFF
         "face_part_not_granted" -> Attendance.NO_FACE_PART
         "engine_off" -> Attendance.ENGINE_OFF
@@ -203,7 +203,7 @@ object FaceRegistration {
         // S3 (3da0443): a re-registration needs a registered face.
         "not_registered" -> "This worker has no registered face, so there is nothing to register again. HR registers the face first."
         // P157: the request ID itself (Requests, Q2 to Q5). A refusal is final here, so the next try has a new ID.
-        else -> Requests.sentence(code) ?: readable(server) ?: "The server did not accept this."
+        else -> Requests.sentence(code) ?: readable(server) ?: "The company system did not accept this."
     }
 
     /** `agreement_outdated`: the screen loads the current agreement again and the worker accepts it anew. */

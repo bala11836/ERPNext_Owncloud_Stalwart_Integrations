@@ -634,6 +634,7 @@ class MainActivity : FragmentActivity() {
                 busy = desk.busy,
                 canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,
+                appName = com.example.erp.core.AppName.shown(BuildConfig.APP_NAME),
                 keyFor = if (front == Welcome.MakeAppKey) desk.enrolName else desk.name,
                 problems = desk.problems,
                 erases = desk.erases,

@@ -818,7 +818,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   "Open the message again" and "Check again" are offered (a new start would spend a try and end the waiting code), and
   the status is read again every 20 seconds, only while the app is in front and only until the time is over; a code the
   server says ran out, matched or came from another number is forgotten on the phone. A `to` that is not `+` and 6 to 15
-  digits never reaches the messaging app ("The server gave a number this app cannot use. Ask your admin."). `number_check_status`
+  digits never reaches the messaging app ("The answer has a number this app cannot use. Ask your admin."). `number_check_status`
   gives the state, each with its fixed sentence and a status pill: not verified yet; waiting; "Your number is
   verified."; "The code ran out. Ask for a new one."; "The message came from a different number. Use the SIM of the
   number on your record."; and, first whenever the server says so, "Your manager will call you to check your number.";
@@ -915,6 +915,12 @@ Android 9 or newer.
 building blocks in `app` depend only on Compose Material 3.
 
 ## Configuration
+
+The app's name, as people see it on the launcher, the Welcome titles and the sign-up approval, is set privately:
+`erpAppName=...` in the user's own Gradle properties (for example `~/.gradle/gradle.properties`), never in this
+repository, because it is the company's name. Letters, digits, spaces, dots and dashes, at most 40. Not set, the app
+is called "ERP". A production build (a release with `erpServer` set) without `erpAppName` stops with a message that
+says so. Nothing the app does depends on the name.
 
 The server address is set privately as well (`erpServer=https://...` in the user's own Gradle properties, outside
 this repository). Without it the build reaches no server. The same holds for alerts: `erpAlertsApp`,

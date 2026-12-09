@@ -1004,7 +1004,7 @@ object PhoneFaces {
             val set = FacePhone.apply(before, pages)
             if (set == null) {
                 // P17: another model, not a full download: the next download asks for everything.
-                said(FilesNow.Kind.STOPPED, "The faces changed on the server. They download again at the next start.")
+                said(FilesNow.Kind.STOPPED, "The faces changed in the company system. They download again at the next start.")
                 return
             }
             keepFaces(app, set)

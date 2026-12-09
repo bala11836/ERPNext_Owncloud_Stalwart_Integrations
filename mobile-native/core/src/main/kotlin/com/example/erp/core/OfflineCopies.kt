@@ -78,7 +78,7 @@ object OfflineCopies {
     }
 
     /** OC5: past the offline hours, said where a copy was on screen. */
-    const val HIDDEN = "No connection for too long. What this phone kept is hidden until the server answers again."
+    const val HIDDEN = "No connection for too long. What this phone kept is hidden until the company system answers again."
 
     /** OC1, OC10: whether this call's answer may be kept at all. */
     fun keeps(method: String, args: Map<String, String?>): Boolean =

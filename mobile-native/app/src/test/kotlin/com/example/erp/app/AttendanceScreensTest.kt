@@ -478,7 +478,7 @@ class AttendanceScreensTest {
         showOwn(script)
         shown("Inside the site.")
         tap("Check in")
-        shown("Sending. It counts only when the server answers.")
+        shown("Sending. It counts only when the company system answers.")
         absent("Checked in")
         cannotBeTapped("heck in")
         compose.runOnIdle { script.held!!() }
@@ -767,7 +767,7 @@ class AttendanceScreensTest {
         place("inside")
         place("outside")
         place("no location")
-        shown("Your phone says this location is made up. It is sent with that mark, and the server refuses it.")
+        shown("Your phone says this location is made up. It is sent with that mark, and the company system refuses it.")
         tap("Check in")
         shown("Your phone says the location is made up. Switch off any app that changes the location")
         absent("Checked in")
@@ -955,7 +955,7 @@ class AttendanceScreensTest {
         tap("Back to my attendance")
         tap("Check in")
         tap("Discard")
-        shown("Discarded on this phone. The first request may already be recorded on the server: check My days before you try again.")
+        shown("Discarded on this phone. The first request may already be recorded: check My days before you try again.")
         tap("Back to my attendance")
         tap("Check in")
         shown("Checked in at 08:57.")
@@ -985,7 +985,7 @@ class AttendanceScreensTest {
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Archived")))
         compose.waitForIdle()
-        shown("The server gave a state this app does not know.")
+        shown("The answer has a state this app does not know.")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Approved", now.plusHours(9))))
         compose.waitForIdle()
@@ -1815,7 +1815,7 @@ class AttendanceScreensTest {
     @Test
     fun t14_anUnknownState_allowsNothing() {
         showTeam(Script(), others())
-        shown("The server gave a state this app does not know.")
+        shown("The answer has a state this app does not know.")
         cannotBeTapped("Worker Six")
     }
 
@@ -2382,7 +2382,7 @@ class AttendanceScreensTest {
         tap("Take a selfie and check in, with your fingerprint")
         shown("No answer yet")
         tap("Try again")
-        shown("The server did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.")
+        shown("The company system did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.")
         absent("No answer yet")
         tap("Take a selfie and check in, with your fingerprint")
         shown("Checked in at 08:57. Waiting for approval.")
@@ -2399,7 +2399,7 @@ class AttendanceScreensTest {
         shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
         script.answers.addFirst(Reply.Answer(417, "Mismatch.", mapOf("code" to "signature_mismatch")))
         tap("Take a selfie and check in, with your fingerprint")
-        shown("What was signed is not what reached the server. Nothing was recorded. Check in again.")
+        shown("What was signed is not what arrived. Nothing was recorded. Check in again.")
         assertEquals("each tap a new step", 2, script.cuesAsked)
     }
 }

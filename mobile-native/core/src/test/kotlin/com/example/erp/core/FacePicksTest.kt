@@ -216,7 +216,7 @@ class FacePicksTest {
         // One's own check-in is never blocked by the pick limit: oneself is not a pick.
         val d = own(null)
         check(d, FaceOutcome.NOT_REGISTERED, pick = false, failed = false)
-        assertTrue(d.words, "server checks it" in d.words)
+        assertTrue(d.words, "company system checks it" in d.words)
     }
 
     @Test

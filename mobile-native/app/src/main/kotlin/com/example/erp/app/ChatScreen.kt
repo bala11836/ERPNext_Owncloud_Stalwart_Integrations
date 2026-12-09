@@ -499,7 +499,7 @@ private fun TaskPage(
         }
         val sent = draft.unanswered
         if (sent != null) {
-            Notice(StatusKind.WARN, "No answer from the server, so this task may already have been made. Look in Tasks before you try again: if it is there, discard this one.")
+            Notice(StatusKind.WARN, "No answer came, so this task may already have been made. Look in Tasks before you try again: if it is there, discard this one.")
             Panel {
                 Fact("Who does it", Tasks.name(sent.responsible, people))
                 Fact("Due date", sent.dueDate?.let { Format.date(it) } ?: "No due date")

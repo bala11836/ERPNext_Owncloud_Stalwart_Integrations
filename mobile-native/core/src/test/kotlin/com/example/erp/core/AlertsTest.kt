@@ -252,6 +252,8 @@ class AlertsTest {
         assertEquals(AlertAction.Show(Slot.MAIL, "2 new mails", Strength.QUIET), actions[1])
         assertEquals(AlertAction.Show(Slot.MAIL, "3 new mails", Strength.QUIET), actions[2]) // unknown sound: quiet
         assertEquals(AlertAction.Show(Slot.MAIL, "4 new mails", Strength.QUIET), actions[3]) // none: quiet
+        // A count that does not go up (the sender's own count, equal or lower) makes no sound, also with `normal`.
+        assertEquals(AlertAction.Show(Slot.MAIL, "4 new mails", Strength.QUIET), Alerts.handle(signal("mail", "mark" to account, "sound" to "normal", "count" to "4"), state).second)
         // Today's mail `read` carries no `what` (ML-A1 asked): ignored, the count stays.
         assertEquals(state to AlertAction.Ignore, Alerts.handle(signal("read", "v" to "2", "mark" to account), state))
         assertEquals(AlertAction.Remove(Slot.MAIL), Alerts.handle(signal("read", "v" to "2", "mark" to account, "what" to "mail"), state).second)

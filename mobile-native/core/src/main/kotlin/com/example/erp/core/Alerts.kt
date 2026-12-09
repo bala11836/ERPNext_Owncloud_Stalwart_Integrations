@@ -346,9 +346,9 @@ object Alerts {
                 // The sender's own count wins; without one (the owner's mail sender sends none), each signal is one more.
                 val count = number(data["count"], MAX_COUNT) ?: (state.mails + 1).coerceAtMost(MAX_COUNT)
                 if (count == 0) return state.copy(mails = 0) to AlertAction.Remove(Slot.MAIL)
-                // The owner's mail shape (P149): `sound` is `normal` or `silent`. Only `normal` makes a sound; a missing
-                // or unknown one stays quiet, as before.
-                val strength = if (data["sound"] == "normal") Strength.ALERT else Strength.QUIET
+                // The owner's mail shape (P149): `sound` is `normal` or `silent`. Only `normal` makes a sound, and only
+                // when the count went up; a missing or unknown one stays quiet, as before.
+                val strength = if (data["sound"] == "normal" && count > state.mails) Strength.ALERT else Strength.QUIET
                 return state.copy(mails = count) to AlertAction.Show(Slot.MAIL, mailWords(count), strength, item = reference(data["mail"]).takeIf { count == 1 })
             }
             "notice" -> {

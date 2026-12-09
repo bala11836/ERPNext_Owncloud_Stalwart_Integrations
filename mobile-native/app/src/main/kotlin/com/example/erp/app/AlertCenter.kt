@@ -159,8 +159,11 @@ object AlertCenter {
     /** Makes the kinds known to the phone. Safe to call every time the app starts. */
     fun prepare(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        // P149: a person who had switched the old mail kind off keeps it off on the new one.
+        val mailOff = manager.getNotificationChannel(OLD_MAIL_KIND)?.importance == NotificationManager.IMPORTANCE_NONE
         for (kind in AlertKind.entries) {
-            val channel = NotificationChannel(kind.id, kind.title, kind.importance).apply { description = kind.text }
+            val importance = if (kind == AlertKind.MAIL && mailOff && manager.getNotificationChannel(kind.id) == null) NotificationManager.IMPORTANCE_NONE else kind.importance
+            val channel = NotificationChannel(kind.id, kind.title, importance).apply { description = kind.text }
             if (kind.rings) {
                 // Approvals sound like a call, not like a message. The phone's silent mode still wins: this kind
                 // never asks to get past "Do not disturb".

@@ -296,6 +296,17 @@ class AlertCenterTest {
         assertEquals("silent: no sound", Notification.GROUP_ALERT_SUMMARY, entry().groupAlertBehavior)
     }
 
+    /** Review of e31c8bc9: the person switched the old mail kind off; the new one starts off too. */
+    @Test
+    fun mailSwitchedOffStaysOffOnTheNewKind() {
+        val manager = app.getSystemService(NotificationManager::class.java)
+        manager.deleteNotificationChannel(AlertKind.MAIL.id)
+        manager.createNotificationChannel(android.app.NotificationChannel(AlertCenter.OLD_MAIL_KIND, "Mail", NotificationManager.IMPORTANCE_NONE))
+        AlertCenter.prepare(app)
+        assertNull(manager.getNotificationChannel(AlertCenter.OLD_MAIL_KIND))
+        assertEquals(NotificationManager.IMPORTANCE_NONE, manager.getNotificationChannel(AlertKind.MAIL.id).importance)
+    }
+
     @Test
     fun whatInboxNoLongerListsGoesAsIfItsRemovalHadCome() {
         val leave = approval(STAND_IN_LEAVE, "leave")

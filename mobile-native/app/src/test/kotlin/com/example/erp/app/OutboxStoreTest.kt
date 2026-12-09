@@ -468,6 +468,43 @@ class OutboxStoreTest {
         }
     }
 
+    /** Review of e31c8bc9: past its minutes a lost own check-in is closed also while its answer stays unknown. */
+    @Test
+    fun ob8_pastItsMinutesALostCheckInIsClosedWhateverTheStatusSays() {
+        for (answer in listOf(Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress")), Reply.Answer(200, fields = mapOf("state" to "nonsense")))) {
+            store().forget()
+            store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, 3) }
+            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+            store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+            val server = Server(Requests.STATUS to answer, Attendance.CHECK_IN to Reply.Answer(200))
+            flush(store(), server)
+            assertEquals("asked, never sent again", 0, server.count(Attendance.CHECK_IN))
+            assertTrue(store().waiting.isEmpty())
+            assertEquals("Check in at Site A, without signal: no answer came in time, so it was not sent again. Check in again.", store().told.single().sentence)
+        }
+    }
+
+    /** Review of e31c8bc9: past its minutes a lost own check-in no longer starts passes. */
+    @Test
+    fun out2_pastItsMinutesALostCheckInStartsNoPass() {
+        Recover.reset()
+        Recover.known(true)
+        try {
+            var runs = 0
+            compose.setContent { ResendLost(store()) { runs++ } }
+            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+            store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+            store().keepClock(0) // a change, so the page reads the outbox again
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals(0, runs)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
+    }
+
     /** Re-review 6: a lost online check-in's minutes run on the time since boot; a wall clock set back keeps it no longer. */
     @Test
     fun ob8_theWallClockSetBackKeepsALostOnlineCheckInNoLonger() {

@@ -323,6 +323,36 @@ class ChatLinkTest {
         assertNull(ChatStore.client())
     }
 
+    /** Re-check S-1: a start during a wipe never reads the wiped session; it waits for the wipe to end. */
+    @Test
+    fun s1AStartDuringAWipeConnectsNothing() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        val inside = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        // Holds the wipe after its count went up and before the session leaves the safe.
+        ChatStore.signingIn(AutoCloseable { inside.countDown(); release.await() })
+        val wipe = Thread { ChatStore.forget(app) }.apply { start() }
+        assertTrue(inside.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        val starting = Thread { start(chat) }.apply { start() }
+        Thread.sleep(300)
+        release.countDown()
+        wipe.join(5_000)
+        starting.join(5_000)
+        assertTrue("nothing connected", made.isEmpty())
+        assertNull(ChatStore.client())
+    }
+
+    @Test
+    fun l3AFinishedSignInLeavesNothingForAWipeToClose() {
+        var closed = 0
+        val round = AutoCloseable { closed++ }
+        ChatStore.signingIn(round)
+        ChatStore.signingDone(round)
+        ChatStore.forget(app)
+        assertEquals(0, closed)
+    }
+
     @Test
     fun s2TheWipeDeletesTheFolderOnlyOnceTheClientClosedIt() {
         val chat = link()

@@ -81,6 +81,11 @@ object ChatStore {
         signingIn = round
     }
 
+    @Synchronized
+    internal fun signingDone(round: AutoCloseable) {
+        if (signingIn === round) signingIn = null
+    }
+
     fun dir(context: Context) = File(context.applicationContext.noBackupFilesDir, DIR)
 
     /** The last client's shutting down while it still runs, else null. */
@@ -221,7 +226,8 @@ class ChatLink(
     @Synchronized
     fun start(modules: List<String>, chatName: String?, open: Boolean, offlineDue: Boolean): ChatGate {
         if (!open) storageFull = false // C11: the next opening tries again
-        val seen = ChatStore.wipes
+        // S-1: read under the lock, so a wipe half done (its count raised, the session not yet out) is never seen.
+        val seen = synchronized(ChatStore) { ChatStore.wipes }
         val text = if (open) safe.get(ChatStore.SESSION) else null
         val session = ChatSession.parse(text)
         val key = if (open) safe.get(ChatStore.STORE_KEY) else null

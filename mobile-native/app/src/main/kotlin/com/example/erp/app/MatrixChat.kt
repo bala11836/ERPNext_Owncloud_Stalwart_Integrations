@@ -162,6 +162,7 @@ class MatrixSignIn(
             return session(held(c) { c.session() })
         } finally {
             close() // used once, whatever the answer (the return was used once too)
+            ChatStore.signingDone(this) // L-3: a later wipe has nothing of this round to close
         }
     }
 

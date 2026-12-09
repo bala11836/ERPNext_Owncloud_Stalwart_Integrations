@@ -108,6 +108,9 @@ class CockpitCardsTest {
         waitFor(text)
         reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
     }
+    /** b62: a card's words come with the list, its figure after its own reading: wait for the figure's description. */
+    private fun figure(description: String) =
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty() }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
     private fun healthy() {
@@ -183,7 +186,7 @@ class CockpitCardsTest {
         // The delta of 5 Dec: the chevron shows the row leads somewhere; "Opens Inbox" is for the screen reader; a zero is one quiet line.
         shown("Attendance waiting for approval.")
         absent("Attendance waiting for approval. Opens Inbox.")
-        compose.onNode(hasContentDescription("2. Attendance waiting for approval. Opens Inbox.")).assertExists()
+        figure("2. Attendance waiting for approval. Opens Inbox.")
         // B1: a zero is its own quiet row in the admin's words, and still leads where its card leads.
         shown("Attendance waiting for the engineer: 0")
         compose.onNode(hasText("Attendance waiting for the engineer: 0") and hasClickAction()).performClick()
@@ -223,7 +226,7 @@ class CockpitCardsTest {
         figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "3"))
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.INBOX)) } }
         shown("Attendance waiting for the engineer.")
-        compose.onNode(hasContentDescription("3. Attendance waiting for the engineer. Opens Inbox.")).assertExists()
+        figure("3. Attendance waiting for the engineer. Opens Inbox.")
         absent(": 3")
     }
 
@@ -235,7 +238,7 @@ class CockpitCardsTest {
         val led = CopyOnWriteArrayList<Lead>()
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.PRESENCE), onLead = { led += it }) } }
         shown("Incidents open.")
-        compose.onNode(hasContentDescription("3. Incidents open. Opens Away-day incidents.")).assertExists()
+        figure("3. Incidents open. Opens Away-day incidents.")
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("3") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.PRESENCE), led.toList())

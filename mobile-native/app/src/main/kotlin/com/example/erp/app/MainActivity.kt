@@ -37,6 +37,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import com.example.erp.core.Access
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
@@ -60,6 +61,7 @@ import com.example.erp.core.signedOut
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.concurrent.thread
+import kotlinx.coroutines.launch
 
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
 private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null, val oldKey: Boolean = false)
@@ -93,6 +95,10 @@ class MainActivity : FragmentActivity() {
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
+    /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
+    private val serverFiles by lazy {
+        ServerFiles(account.reader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }, DriveOpen.root(applicationContext))
+    }
 
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
@@ -489,6 +495,9 @@ class MainActivity : FragmentActivity() {
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
         if (savedInstanceState == null) opened(intent)
+        // DF14, DF15: a project file opened from Drive goes whenever the app is locked, also while it is out of sight
+        // (the timer of B44), and at every start, which begins locked.
+        lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }
 
         setContent {
             var automatic by remember { mutableStateOf(settings.getBoolean("outdoor-automatic", true)) }
@@ -562,6 +571,7 @@ class MainActivity : FragmentActivity() {
                         // AD3: the admin, HR and a project manager (R18); the server decides who reviews each one.
                         exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
+                        files = if (now is Door.In) serverFiles else null,
                         // AD5, AD6 (R17): the admin only; the server refuses anyone else and anything but the key phone.
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,

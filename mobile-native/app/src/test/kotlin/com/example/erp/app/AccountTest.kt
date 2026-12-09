@@ -267,8 +267,8 @@ class AccountTest {
                 override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply =
                     if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read)
 
-                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit): Fetched =
-                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress)
+                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: ((String?, Long) -> Unit)?): Fetched =
+                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
             }
         }
 

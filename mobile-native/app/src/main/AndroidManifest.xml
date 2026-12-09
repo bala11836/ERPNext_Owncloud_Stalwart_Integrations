@@ -142,6 +142,16 @@
              (mobile.events.data.microsoft.com, with the phone's Android ID) from this starter. The face trial never sent
              them because it had no Internet permission; this app has one, so the starter is removed and the address is
              refused in network_security.xml, as for MediaPipe (the MD's choice of 30 November for usage statistics). -->
+        <!-- Files (Drive door A): a project file that is not marked private may open in another app the person picks.
+             Not open to other apps: only a read grant for one file, for one opening, which the app takes back when the
+             person returns; the file is then deleted. Its paths name one folder of the app's private storage. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+        </provider>
         <provider android:name="ai.onnxruntime.TelemetryInitializer" android:authorities="${applicationId}.onnxruntime_telemetry_initializer" tools:node="remove" />
     </application>
 </manifest>

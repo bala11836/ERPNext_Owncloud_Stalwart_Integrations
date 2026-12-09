@@ -71,6 +71,8 @@ class Account(
     private val autoTime: () -> Boolean = { true },
     /** The app's own API client for [config]'s server; a test plays a refusal on it. */
     transport: (server: String, appVersion: String) -> HttpTransport = { server, version -> HttpTransport(server, version) },
+    /** How long a call waits for a renewal another call has on its way ([renew]); a test sets a short one. */
+    private val renewWaitMs: Long = RENEW_WAIT_MS,
 ) {
     private val app = context.applicationContext
     private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
@@ -135,8 +137,24 @@ class Account(
     @Volatile
     private var alertsSent: String? = null
 
-    /** Held for the whole of one renewal, network and all; never while holding this object's own lock. */
+    /**
+     * Held only to look at or set [renewal], never across the network; never while holding this object's own lock
+     * (b59: a hung renewal held every signed call).
+     */
     private val renewing = Any()
+
+    /**
+     * The one renewal on its way ([renew]), spending the pair whose access token is [from]. Joined on [from] alone (b59
+     * review L1): a pair belongs to one sign-in, and a waiting call checks its own sign-in again after the wait.
+     */
+    private class Renewal(val from: String) {
+        val done = java.util.concurrent.CountDownLatch(1)
+
+        @Volatile
+        var unsafe: Reply.Unsafe? = null
+    }
+
+    private var renewal: Renewal? = null
 
     /**
      * Which sign-in this is: changed by a wipe, an ending and every new sign-in. A call or renewal that was on its way
@@ -388,21 +406,54 @@ class Account(
     }
 
     /**
-     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made.
+     * One renewal at a time: two calls must never both spend the same renewal token. Null: none was made. The renewal's
+     * network call holds no lock (b59): a call that finds one on its way for the same pair waits for it, at most
+     * [renewWaitMs], and then takes what is stored (the new pair, or nothing: "no answer", the sign-in stays). The
+     * renewal itself ends within its own time limit ([CallLimits]), so the next one can start after it.
      */
     /** [unsafe]: told when the renewal was refused as not safe ([Reply.Unsafe]); the sign-in stays (S14). */
-    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, unsafe: (Reply.Unsafe) -> Unit = {}): Tokens? = synchronized(renewing) {
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, unsafe: (Reply.Unsafe) -> Unit = {}): Tokens? {
         val http = http ?: return null
-        // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
-        if (generation != mine) return null
-        val now = tokens() ?: return null
-        if (now.access != old.access) return now // another call of this same sign-in renewed it in the meantime
-        val refresh = now.refresh
-        if (refresh == null) {
+        var refresh: String? = null
+        var now: Tokens? = null
+        val (mineToRun, other) = synchronized(renewing) {
+            // The sign-in the call belongs to has ended meanwhile: no pair of the next one is handed to it.
+            if (generation != mine) return null
+            val kept = tokens() ?: return null
+            if (kept.access != old.access) return kept // another call of this same sign-in renewed it in the meantime
+            now = kept
+            refresh = kept.refresh
+            val running = renewal?.takeIf { it.from == kept.access }
+            if (running != null || refresh == null) null to running
+            else Renewal(kept.access).also { renewal = it } to null
+        }
+        if (other != null) {
+            // Another call is renewing this pair: never a second renewal beside it (both would spend one renewal token).
+            try {
+                other.done.await(renewWaitMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: InterruptedException) {
+                // b59 review SF2: stopped while waiting: "no answer" as for a wait past its time (the pair only if it changed).
+                Thread.currentThread().interrupt()
+            }
+            other.unsafe?.let(unsafe)
+            // What it stored, read again as any call reads it (locked, ended, another person: nothing).
+            return tokens()?.takeIf { generation == mine && it.access != old.access }
+        }
+        if (mineToRun == null) {
             // Nothing to renew with: the sign-in ends; the faces stay (only `account_disabled` takes them, DA-1).
             ended(mine, serverSaid = serverSaid)
             return null
         }
+        try {
+            return renewOn(http, now!!, refresh!!, mine, mineToRun, unsafe)
+        } finally {
+            synchronized(renewing) { if (renewal === mineToRun) renewal = null }
+            mineToRun.done.countDown()
+        }
+    }
+
+    /** The renewal's own call and what follows from its answer; [renewal] is this one, kept until it returns. */
+    private fun renewOn(http: HttpTransport, now: Tokens, refresh: String, mine: Int, run: Renewal, unsafe: (Reply.Unsafe) -> Unit): Tokens? =
         when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
             is TokenAnswer.Got -> {
                 val kept = synchronized(this) {
@@ -432,11 +483,10 @@ class Account(
                 null
             }
             is TokenAnswer.NoAnswer -> {
-                answer.unsafe?.let(unsafe)
+                answer.unsafe?.let { run.unsafe = it; unsafe(it) }
                 null // S14: the server did not say no
             }
         }
-    }
 
     /**
      * DA-1 (sir, #225; PR #286): a 401 with `account_disabled`: the account is switched off (rule 7: deactivation). As
@@ -946,6 +996,12 @@ class Account(
 
         /** A 401's code when the account is switched off (DA-1, sir's PR #286). */
         private const val ACCOUNT_DISABLED = "account_disabled"
+
+        /**
+         * How long a call waits for a renewal another call has on its way. The renewal itself may take up to
+         * [com.example.erp.core.CallLimits.SAVE_MS] (b59 review SF1); a waiting call gives up sooner, as "no answer".
+         */
+        private const val RENEW_WAIT_MS = 25_000L
         private const val ERASE_DUE = "outbox-erase-due"
         private const val USER = "user"
         private const val NAME = "name"

@@ -354,6 +354,12 @@ tap leads to a finished screen. This folder currently holds the foundation every
   frames only, never a message; the app's version and build, the Android level, the maker and model. The next start
   answer of a signed-in person sends it once to `phone_app.api.report_crash` (its report ID is also the request's
   ID); it stays while it may still go (no answer, rate limited) and goes once refused for good. No crash library.
+  Android 11 and later: a freeze (ANR, kind `anr`) or a native crash (kind `native`) of an earlier run, read from the
+  phone's own record of how the app ended (`getHistoricalProcessExitReasons`, since the last one read, none from
+  before a sign-out), becomes the same one report; a freeze carries the main thread's frames only (names and
+  file:line, at most 40), a native crash only its first line. Every report names the screen on show by its fixed code
+  name (`screen`, for example `COCKPIT` or `MORE.ATTENDANCE`). Low-memory and other ends are passed over: the server
+  takes no kind for them.
 
 - **Sign-in** (`core` `SignIn`, `app` `Account.kt`): the person signs in with their passkey in the **phone's own
   browser** (never a page inside the app), through the server's OAuth with PKCE S256 (a public client, no secret,
@@ -691,7 +697,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   a warning tile and the chip "! Needs fix"; under the list the muted line "No other requests need you right now."
   (only when the whole list was read just now, with HR's part, and has fewer than 50 items: a list that long is not promised whole) and the centred "Read it again" pill. "Needs fix" and "No other requests need you right now." are the designer's words, adopted by the MD, 5 Dec. The stand-in's
   three views are one segmented bar, Waiting | Done | Sent, 48 dp high (its parts one above the other when a word would not fit its part, and always from a font size of 1.3); the real Inbox has only Waiting (the other two
-  are not built against the server), so it shows no bar. **Not built:** a sheet in one step (`review_many`), "Remind me", "Delegate",
+  are not built against the server), so it shows no bar. **A whole sheet in one step** (b72, `core` `SheetReview` rows S1-S9, `SheetScreen.kt`):
+  "Approve a whole sheet" under a live list with an attendance entry to approve; one site's `approvals` read live
+  (never kept), the entries the person may decide counted ("2 to approve. 1 you cannot decide here; they are left
+  out."), each with the entry page's own warnings (an entry whose warning fields `approvals` does not send says
+  so). MD, 9 Dec (option A): "Approve all" takes only the entries with no warning; every warned entry (also "warnings
+  not known") is listed under "Decide these one by one" and opens the single review page. Then "I have looked at every entry above", then "Approve all N with your fingerprint" (the question says the
+  count and the site); one `review_many` call with each entry's revision and one request ID, only online, never
+  queued (Outbox C15); the answer per entry by its `code` and `rule`. Approve only: a rejection stays per entry.
+  **Not built:** "Remind me", "Delegate",
   "Decided by me" and "Sent by me" against the server, the entry's photo.
   **Approve on the phone, started on a computer** (owner's P183, 4 Dec; `core` `Approvals` rows PP1-PP4, `Alerts`):
   verify, approve or pay pressed on a computer signed in by this phone's QR code (or a tablet) rings on the phone as
@@ -1099,7 +1113,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1046), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1418, one of them skipped) and a
+runs the rules module's unit tests (1061), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1441, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

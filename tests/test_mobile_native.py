@@ -1043,6 +1043,32 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun opensHere(item: WaitingItem): Boolean = item.doctype == ATTENDANCE && item.reason in HERE', rules)
         self.assertNotRegex(screen + rules.split('The real Inbox of Release 1')[1], r'Money\.|\.amount\b|"amount"')
 
+    def test_a_whole_sheet_is_approved_only_online_after_the_fingerprint_once_per_request(self):
+        # b72: `review_many`, only online, never queued; signed with the count; one request ID per sheet as seen.
+        page = (KOTLIN / 'SheetScreen.kt').read_text(encoding='utf-8')
+        approve = page.split('fun approve(chosen: TeamSite, mine: List<SheetReview.Row>) {')[1].split('\n    }\n')[0]
+        self.assertIn('if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return', approve)
+        self.assertIn('tapped.set(false)', approve.split('if (!signed) {')[1])
+        self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
+        self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
+        self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
+        self.assertIn('val id = InboxIds.of(key)', approve)
+        self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
+        self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
+        rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/SheetReview.kt').read_text(encoding='utf-8')
+        self.assertIn('"decision" to Verdict.APPROVE.server', rules)
+        self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }', rules)
+        # One warning list for both pages (Approvals.cautions); a field `approvals` lacks: the warnings are not known.
+        self.assertIn('Approvals.cautions(row.page, sites)', rules)
+        self.assertIn('WARNING_FIELDS.all { it in row }', rules)
+        self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
+        # MD, 9 Dec (option A): "Approve all" takes only entries with no warning; warned ones are decided one by one.
+        self.assertIn('fun clean(rows: List<Row>, sites: List<TeamSite>): List<Row> = mine(rows).filter { warnings(it, sites).isEmpty() }', rules)
+        self.assertIn('if (seen) MainButton("Approve all ${clean.size} with your fingerprint", { onApprove(clean) })', page)
+        self.assertNotIn('SheetReview.mine(', page)
+        outbox = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Outbox.kt').read_text(encoding='utf-8')
+        self.assertIn('Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false,', outbox)
+
     def test_inbox_follows_every_change_while_the_app_is_open(self):
         """b9 and b11 (reviews of 460c9ba, d98318e, b87ff11): an arrival, a removal and a return to the app each read
         Inbox's number and, with Inbox on screen, its list; only while the app is open; a burst is one reading."""
@@ -2117,6 +2143,27 @@ class MobileNativeTests(unittest.TestCase):
         for text in said:
             if ' ' in text:
                 self.assertNotIn('server', text.lower(), text)
+
+    def test_crash_reports_freezes_and_native_crashes_are_the_phones_own_record_only(self):
+        # b73: ANR and native crashes from Android 11's exit record (no crash library), one report kept, the record
+        # read only before a signed-in person's start answer sends, and nothing from before a sign-out.
+        crashes = (KOTLIN / 'Crashes.kt').read_text(encoding='utf-8')
+        self.assertIn('getHistoricalProcessExitReasons(context.packageName, 0, 0)', crashes)
+        self.assertIn('if (Build.VERSION.SDK_INT < 30) return', crashes)
+        self.assertIn('setProcessStateSummary(', crashes)
+        self.assertIn('        try {\n            readExits(context)\n        } catch (e: Exception) {', crashes)
+        self.assertIn('file(context).delete()\n        val newest = if (Build.VERSION.SDK_INT >= 30) ends(context)?.maxOfOrNull { it.timestamp } else null\n        seen(context, maxOf(now, newest ?: now))', crashes)
+        self.assertIn('head(it, CrashReport.TRACE_BYTES)', crashes)
+        self.assertIn('context.noBackupFilesDir, SEEN', crashes)
+        rule = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/CrashReport.kt').read_text(encoding='utf-8')
+        rows = sorted(set(re.findall(r'^ \* \| (C\d+) ', rule, re.M)), key=lambda r: int(r[1:]))
+        self.assertEqual(rows, [f'C{n}' for n in range(1, 14)])
+        tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/CrashReportTest.kt').read_text(encoding='utf-8')
+        tests += (NATIVE / 'app/src/test/kotlin/com/example/erp/app/CrashesTest.kt').read_text(encoding='utf-8')
+        for row in ['C11', 'C12', 'C13', 'C14', 'C15', 'C16', 'C17']:
+            self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
+        # The screen is a fixed code name from the frame's own enums, never text from the screen.
+        self.assertIn('val screenCode = tool?.let { "MORE.${it.name}" } ?: place.name', (KOTLIN / 'AppFrame.kt').read_text(encoding='utf-8'))
 
     def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
         # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these

@@ -163,7 +163,7 @@ object Outbox {
         Route("C12", FACE + "face_sync", null, SendClass.QUEUE, true, "team marks without signal (b38): one item per capture, the photo in its own sealed file (TeamMarks), its answer read per capture"),
         Route("C13", Approvals.REVIEW, null, SendClass.NEVER, false, "a decision (approve, reject)"),
         Route("C14", Approvals.VERIFY, null, SendClass.NEVER, false, "a decision (verify)"),
-        Route("C15", HR + "review_many", null, SendClass.NEVER, false, "decisions"),
+        Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false, "decisions (a whole sheet, b72: only online, one request ID)"),
         Route("C16", Approvals.HR_CONFIRM, null, SendClass.NEVER, false, "a decision (HR's confirmation)"),
         Route("C17", HR + "attendance_exception_review", null, SendClass.NEVER, false, "a decision"),
         Route("C18", HR + "team_request_decide", null, SendClass.NEVER, false, "a decision"),

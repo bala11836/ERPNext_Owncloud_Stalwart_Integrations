@@ -407,6 +407,21 @@ class OutboxStoreTest {
         assertNull(kept.args[ProofPhotos.FILE])
     }
 
+    /** PP6 in the check-in's real shape: the selfie inside `payload`, as `Attendance.payload` builds it (made-up place and photo). */
+    @Test
+    fun pp6_aRealShapedCheckInWithItsSelfieInThePayloadIsKeptAgainstAFullPhotoStore() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n"))
+        val selfie = photo(kb = 2, mark = "U2VsZmll")
+        val fields = Attendance.checkInFields("SITE-A", com.example.erp.core.PlaceRead.Fix(12.9, 77.6, 8.0, java.time.LocalDateTime.of(2026, 12, 6, 9, 0)), selfie, ID, 0) + mapOf("offline" to true)
+        val checkIn = checkIn().copy(args = Attendance.payload(fields))
+        assertTrue(store().keep(checkIn))
+        assertEquals("no file of its own", ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val kept = store().waiting.single { it.id == ID }
+        assertNull(kept.args[ProofPhotos.FILE])
+        assertTrue("the selfie stays in its payload", selfie in kept.args["payload"]!!)
+    }
+
     @Test
     fun pp5_everyWipeDeletesThePhotoFiles() {
         store().keepClock(0)

@@ -1913,11 +1913,14 @@ class MobileNativeTests(unittest.TestCase):
         photos = (KOTLIN / 'ProofPhotos.kt').read_text(encoding='utf-8')
         self.assertIn('noBackupFilesDir', photos)
         self.assertIn('Session.withKey { Seal.seal(it, "$DIR/$name"', photos)
+        self.assertNotIn('copyOf', photos)
         self.assertIn('UUID.randomUUID()', photos)
         self.assertIn('ProofPhotos.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         outbox = (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8')
         self.assertIn('ProofPhotos.wipe(app)', outbox)
         self.assertIn('val name = ProofPhotos.put(app, photo) ?: return false', outbox)
+        # Only a task step's photo goes to its own file: an own check-in's selfie stays as it was (re-check of b4cf45cb).
+        self.assertIn('val photo = item.args[PHOTO]?.takeIf { item.method == Tasks.ACT } ?: return change', outbox)
 
     def test_b64_security_smalls_names_out_of_logs_voice_sealed_deep_replies_and_no_task_affinity(self):
         # S3: no worker name, ID, token or server value is put into the phone's log. A log line never takes these

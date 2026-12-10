@@ -126,17 +126,8 @@ class MainActivity : FragmentActivity() {
     private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
-    /** S6 (b88): the receiver key and its signed check-ins, on the server's time. */
-    private val serverReceiver by lazy {
-        ServerReceiver(this, account.reader, account.transport, account::serverNow, signIn = { account.signInNumber }, reread = {
-            account.regrant()
-            runOnUiThread { grantsRead++ } // the frame reads `granted` again: the tool goes when it is gone
-            account.granted.any { it is com.example.erp.core.Grant.NumberReceiver }
-        })
-    }
-
-    /** Moves when the receiver page read `bootstrap` again, so the frame shows or hides "Receive number checks". */
-    private var grantsRead by mutableIntStateOf(0)
+    /** S6 (b88): the receiver key, its signed check-ins and hand-overs, one for the whole app. */
+    private val serverReceiver by lazy { ServerReceiver.of(this) }
     /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
     private val serverZones by lazy { ServerZones(account.reader, account.transport, account.tracer, isAdmin = { (account.door as? Door.In)?.facts?.manager == true }) }
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
@@ -680,7 +671,7 @@ class MainActivity : FragmentActivity() {
                         exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
                         // S6 (b88): shown while the admin has this phone on as a receiver; the server decides each call.
-                        receiver = if (grantsRead >= 0 && now is Door.In && account.granted.any { it is com.example.erp.core.Grant.NumberReceiver }) serverReceiver else null,
+                        receiver = if (now is Door.In && ReceiverInbox.on) serverReceiver else null,
                         files = if (now is Door.In) serverFiles else null,
                         // AD5, AD6 (R17): the admin only; the server refuses anyone else and anything but the key phone.
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,

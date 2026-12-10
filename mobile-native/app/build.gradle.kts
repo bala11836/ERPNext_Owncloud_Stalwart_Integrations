@@ -508,6 +508,8 @@ tasks.register("checkReleaseContents") {
             .associate { it.getAttributeNS(android, "name") to it.getAttributeNS(android, "permission") }
         val allowed = mapOf(
             "com.example.erp.app.MainActivity" to "",
+            // S6 (b88): the number-check receiver's SMS listener, off unless the server lists the phone; telephony only.
+            "com.example.erp.app.SmsIn" to "android.permission.BROADCAST_SMS",
             "com.google.firebase.iid.FirebaseInstanceIdReceiver" to "com.google.android.c2dm.permission.SEND",
             "androidx.profileinstaller.ProfileInstallReceiver" to "android.permission.DUMP",
         )

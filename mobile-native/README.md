@@ -689,9 +689,17 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in `NumberReceiverTest`), on the server's time, again every `every_s` while the page is open. A key the server does
   not know is made and registered again once by itself, a challenge that ran out is asked again once; a wrong clock, a
   phone that failed the check and no connection are said in plain words. The key goes at sign-out, a different person
-  and the lock's erase. The app still never reads SMS (the signed hand-over `number_check_receive` is built and tested
-  in `core` only), checks in only while the page is open, and drops the server's `receiver_wake` unshown (cleanup
-  3.58). Without signal a list read before stays on screen "As of 10:42,
+  and the lock's erase. The SMS side (`app` `ReceiverInbox.kt`, plan of 6 Dec sections 2-3): `RECEIVE_SMS` only (never
+  reading older messages, never sending, never the default SMS app), asked only on this page by a tap on "Allow
+  messages", with Android 13's restricted-settings steps while it is missing. The listener `SmsIn` is off in the
+  manifest, reachable only by the phone's telephony (`BROADCAST_SMS`, the action checked in code), switched on only by a
+  start answer that lists `number_receiver` and off by every other one, every wipe and sign-out. Each SMS is looked at
+  once in memory: only one that begins with the word, a space and a code (RV-S2) is kept, sealed in its own file of the
+  safe while the app is open (in memory while locked), at most 20, none older than 24 hours; every other message is
+  dropped on the spot. Each is handed over (`number_check_receive`) signed by the receiver key under its own request ID,
+  the same on every try, one call at a time with the check-ins: when it arrives, at each start answer and at each
+  check-in, while the app is open. The page says only how many wait. Not yet: check-ins and hand-overs while the app is
+  closed or locked, and `receiver_wake` (cleanup 3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
   failed below." when one failed. Its request ID, like every admin step's, is kept in memory only: an app that is closed
@@ -1177,6 +1185,7 @@ when one is added or removed without its line here.
 | `android.permission.BLUETOOTH` | Signing in on a computer: the phone announces itself nearby (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADMIN` | The same (Android 11 and older) |
 | `android.permission.BLUETOOTH_ADVERTISE` | The same (Android 12 and newer, "Nearby devices") |
+| `android.permission.RECEIVE_SMS` | Only on a phone the admin made a number-check receiver, asked on its screen by a tap: the company's number-check messages are handed over; every other message stays on the phone |
 | `android.permission.WAKE_LOCK` | Google's alerts library: an alert is handled while the phone sleeps |
 | `com.google.android.c2dm.permission.RECEIVE` | Google's alerts library: receiving alerts |
 | `APP.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | AndroidX: the app's own in-app receivers stay closed to other apps |

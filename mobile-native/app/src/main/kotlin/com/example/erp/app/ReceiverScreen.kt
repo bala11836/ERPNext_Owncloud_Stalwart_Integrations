@@ -1,6 +1,14 @@
 package com.example.erp.app
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LifecycleEventEffect
 import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
@@ -30,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.example.erp.core.Grant
+import com.example.erp.core.Handed
 import com.example.erp.core.NumberReceiver
 import com.example.erp.core.ReceiverBeat
 import com.example.erp.core.ReceiverNext
@@ -109,8 +119,9 @@ internal class ReceiverChip(context: Context) : ReceiverKey {
         /** Its own name: never the lock's, the sign-in key's (`passkey-`) or the face key's (`face-phone`). */
         const val ALIAS = "number-receiver"
 
-        /** Sign-out, a different person, the lock's erase: the receiver key goes too (rule 7). */
+        /** Sign-out, a different person, the lock's erase: the receiver key goes too (rule 7), with the SMS listener and what waits. */
         fun forget(context: Context) {
+            ReceiverInbox.forget(context)
             try {
                 ReceiverChip(context.applicationContext).delete()
             } catch (e: Exception) { // the key store throws more kinds than it documents (as in PhoneLock)
@@ -139,9 +150,12 @@ class ServerReceiver internal constructor(
     private val battery: () -> Pair<String?, String?>,
     private val signIn: () -> Int = { 0 },
     private val rereadGrants: () -> Boolean = { true },
+    private val waiting: HeardQueue = HeardQueue.NONE,
 ) {
-    constructor(context: Context, reader: Transport, writer: Transport, serverNow: () -> Long, signIn: () -> Int, reread: () -> Boolean) :
-        this(reader, writer, ReceiverChip(context), serverNow, { battery(context) }, signIn, reread)
+    /** The server's word from the last check-in answer: only SMS that begin with it are kept (RV-S2). */
+    @Volatile
+    var word: String = NumberReceiver.WORD
+        private set
 
     /** `bootstrap` read again: whether the admin still has this phone on as a receiver. */
     fun reread(): Boolean = rereadGrants()
@@ -201,6 +215,8 @@ class ServerReceiver internal constructor(
                 reply == null -> ReceiverSaid(false, NumberReceiver.KEY_AGAIN, ReceiverNext.REGISTER)
                 ok(reply) -> {
                     val beat = NumberReceiver.beat((reply as Reply.Answer).fields) ?: return unreadable() to null
+                    word = beat.word
+                    handOver() // every check-in also hands over what waits, one call at a time
                     return ReceiverSaid(true, if (beat.state == "confirmed") NumberReceiver.ON else NumberReceiver.TESTING, ReceiverNext.NONE) to beat
                 }
                 else -> NumberReceiver.refused(reply)
@@ -210,6 +226,40 @@ class ServerReceiver internal constructor(
             if (!again.ok) return again to null
         }
         return unreadable() to null // not reached: the loop returns on its second turn
+    }
+
+    /**
+     * NR12: every message that waits, oldest first, each signed over exactly what is sent and sent under its own
+     * request ID (the same on every try, so the server counts it once). Kept after no answer; an unknown key is set up
+     * again once and the same message sent again. One call at a time with the check-ins.
+     */
+    @Synchronized
+    fun handOver() {
+        var registered = false
+        while (true) {
+            val item = waiting.all().firstOrNull() ?: return
+            val bytes = NumberReceiver.receiveBytes(item.sender, item.text, item.receivedAt, item.requestId)
+            if (bytes == null) { // cannot be signed (the server would refuse it): it goes
+                waiting.done(item)
+                continue
+            }
+            val signed = try {
+                key.sign(bytes)
+            } catch (e: Exception) { // a key the chip lost or cannot use: set up again, as for an unknown key
+                Log.e(TAG, "the receiver key did not sign", e)
+                null
+            }
+            val reply = signed?.let { NumberReceiver.receiveArgs(item.sender, item.text, item.receivedAt, item.requestId, NumberReceiver.signature(it)) }
+                ?.let { writer.call(NumberReceiver.RECEIVE, it, item.requestId) }
+            when (if (reply == null) Handed.REGISTER else NumberReceiver.handed(reply)) {
+                Handed.SENT, Handed.DROP -> waiting.done(item)
+                Handed.KEEP, Handed.STOP -> return // kept, sent again by itself at the next check-in, message or opening
+                Handed.REGISTER -> {
+                    if (registered || !register().ok) return
+                    registered = true
+                }
+            }
+        }
     }
 
     private fun forgetKey() {
@@ -225,6 +275,24 @@ class ServerReceiver internal constructor(
     companion object {
         private const val TAG = "ServerReceiver"
 
+        @Volatile
+        private var one: ServerReceiver? = null
+
+        /**
+         * The one receiver of the app (the page, the SMS listener and the start answers share it, so its calls never run
+         * together), on the signed-in connection and the server's time.
+         */
+        fun of(context: Context): ServerReceiver = one ?: synchronized(this) {
+            one ?: run {
+                val app = context.applicationContext
+                val account = Account.of(app)
+                ServerReceiver(
+                    account.reader, account.transport, ReceiverChip(app), account::serverNow, { battery(app) }, { account.signInNumber },
+                    { account.regrant(); account.granted.any { it is Grant.NumberReceiver } }, ReceiverInbox,
+                ).also { one = it }
+            }
+        }
+
         /** The battery's level and whether it charges, as text (the calls carry text); null where the phone does not say. */
         fun battery(context: Context): Pair<String?, String?> {
             val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return null to null
@@ -239,11 +307,19 @@ class ServerReceiver internal constructor(
  * `number_receiver`) and someone is signed in: on opening, the receiver key is set up where needed and the phone
  * checks in, then again by itself every `every_s` while the page is in front. What happened is said in plain words
  * with its mark; nothing to retry by hand where the app retries itself.
- * ponytail: check-ins only while this page is open; the background check-in, the wake-up message and handing over the
- * received SMS are cleanup row 3.58.
+ * The SMS permission is asked only here, by a tap on "Allow messages", with Android 13's restricted-settings steps
+ * while it is missing; how many messages wait is said, never which.
+ * ponytail: check-ins only while this page is open, hand-overs only while the app is open (a message, a start answer,
+ * a check-in); the background job, the send-only token and the wake-up message are cleanup row 3.58.
  */
 @Composable
-fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit) {
+fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit, allowedNow: (Context) -> Boolean = ::smsAllowed) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(allowedNow(context)) }
+    // Back from the phone's settings: what was allowed there counts here at once.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { allowed = allowedNow(context) }
+    // Asked only here, by the person's tap (plan section 3): never at install or start.
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { yes -> allowed = yes }
     var said by remember { mutableStateOf<ReceiverSaid?>(null) }
     var version by remember { mutableIntStateOf(0) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -282,6 +358,23 @@ fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit) {
                 else -> {
                     Status(if (now.ok) StatusKind.OK else if (now.next == ReceiverNext.LATER || now.next == ReceiverNext.REGISTER) StatusKind.WAIT else StatusKind.BAD, now.words)
                     if (now.next == ReceiverNext.STOP || now.next == ReceiverNext.REREAD) OutlineButton("Check again", onClick = { said = null; version++ })
+                }
+            }
+            NumberReceiver.waitingWords(ReceiverInbox.count)?.let { Status(StatusKind.WAIT, it) }
+            if (!allowed) {
+                Status(StatusKind.BAD, NumberReceiver.NOT_ALLOWED)
+                Text(NumberReceiver.ANDROID_WORDS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                MainButton(NumberReceiver.ALLOW, { ask.launch(Manifest.permission.RECEIVE_SMS) })
+                // Android 13 and newer, an app from the download page: the question is refused until restricted
+                // settings are allowed (plan section 3a). The app cannot tell that from a refusal, so the steps stay.
+                Panel {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(NumberReceiver.RESTRICTED_TITLE, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+                        NumberReceiver.RESTRICTED_STEPS.forEachIndexed { i, step -> Text("${i + 1}. $step", style = MaterialTheme.typography.bodyMedium, color = Look.Ink) }
+                        OutlineButton(NumberReceiver.OPEN_SETTINGS, onClick = {
+                            context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                        })
+                    }
                 }
             }
         }

@@ -62,8 +62,11 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 - **Network and time:** systemd-networkd (DHCP on every wired port), systemd-resolved, systemd-timesyncd. The kiosk
   does not wait for either (7 December 2026): it starts at once with the start page, which waits until the Desk
   answers. The start waits at most `time_wait_seconds` (5) for the clock. On a PC without a cable, the Wi-Fi page's
-  own program sends the kiosk there after 20 seconds without network (45 seconds when the stick has a saved network;
-  it listens first). Saved networks go back to iwd before iwd starts (`thinclient-wifi-restore.service`), the start
+  own program asks for its page after 20 seconds without network (45 seconds when the stick has a saved network; it
+  listens first): it writes `wifi-needed.js` next to the start page, and the start page, which looks for it every 2
+  seconds, opens the Wi-Fi page itself (P207, 10 December 2026: the browser was restarted for it, which blanked the
+  screen and played the start again). The browser is restarted only for the approval page of a new PC, and when the
+  settings change what it shows; the approval page opens the Desk itself once it is approved. Saved networks go back to iwd before iwd starts (`thinclient-wifi-restore.service`), the start
   page says "Connecting to <network>" meanwhile, and the Wi-Fi page moves on by itself once any network is up
   (owner's HP, 9 December 2026). Each start leaves a short note, `wifi-start.log` on the stick's data partition
   (vault open or not, networks put back, network up or page shown; never a password).
@@ -175,6 +178,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `start_screen.style` | `flip` | `flip`: vertical lines flip in from left to right (owner, 8 December 2026: "60 lines, flip left to right"); `tiles`: square tiles in random order (in the file). |
 | `start_screen.grid` | `60` | `flip`: how many lines, 4 to 120; `tiles`: tiles per side, 4 to 24 (in the file). |
 | `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |
+| `start_screen.repeat` | `alternate` | `alternate`: the start screen stays until the next page, and the lines go over the logo again, the other way each time (left to right, right to left, ...); `once`: the logo comes together once and stays (P207; in the file, left out at the default so older images still take it). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 
 ## The USB stick (P166, decided 6 December 2026)

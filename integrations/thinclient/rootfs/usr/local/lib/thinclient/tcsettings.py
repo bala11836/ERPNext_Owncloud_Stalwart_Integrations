@@ -66,6 +66,9 @@ DEFAULTS = {
         'style': 'flip',             # 'flip': vertical lines flip in from left to right; 'tiles': square tiles
         'grid': 60,                  # flip: how many lines; tiles: tiles per side (at most 24)
         'seconds': 4,                # how long the logo takes to come together
+        # P207 (owner, 10 December 2026): "make it stay always but reverse the animation 2nd time": the start screen
+        # stays until the next page, and the lines go over the logo again, left to right, then right to left, ...
+        'repeat': 'alternate',       # 'alternate' or 'once' (the logo comes together once and stays)
     },
 }
 LIMITS = {
@@ -270,6 +273,8 @@ def check(raw):
     if ss['style'] == 'tiles' and isinstance(ss['grid'], int) and ss['grid'] > 24:
         errors.append('start_screen.grid: at most 24 tiles per side')
     _int(errors, 'start_screen.seconds', ss['seconds'], 'seconds')
+    if ss['repeat'] not in ('alternate', 'once'):
+        errors.append('start_screen.repeat: "alternate" or "once"')
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -385,7 +390,7 @@ def files(s, build=None):
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
             {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
-             'seconds': s['start_screen']['seconds']})
+             'seconds': s['start_screen']['seconds'], 'repeat': s['start_screen']['repeat']})
             + ';\n', 'kiosk'),
         # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).

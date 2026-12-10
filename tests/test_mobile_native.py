@@ -2129,7 +2129,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
         self.assertIn('if (code == null || code in PASSING) return false', outbox)
         # Review B1: an own online check-in or check-out goes before its minutes end, whatever a hold or park says (OB12).
-        self.assertIn('if ((holdMs > 0 || item.id in parked) && lastCall != 0L) {', (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8'))
+        self.assertIn('if ((holdMs > 0 || item.id in parked) && lastCall != 0L && !past) {', (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8'))
         self.assertIn('internal val APP_HOLDS = SlowDown(android.os.SystemClock::elapsedRealtime)', http)
 
     def test_sentences_use_plain_words(self):
@@ -2174,9 +2174,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val HELD = Reply.Answer(429)', lanes)
         kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
         self.assertIn('val live = if (OfflineReads.inBackground) {', kept)
-        self.assertIn('Lanes.SHARED.clear()', kept)
+        self.assertIn('APP_LANES.clear()', kept)
         self.assertIn('KeptCopies.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
-        self.assertIn('Lanes.SHARED.big({ outbox.sending })', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+        self.assertIn('APP_LANES.big({ outbox.sending })', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
         for name in ('OutboxStore.kt', 'ServerAttendance.kt', 'HttpTransport.kt'):
             self.assertNotIn('Lanes', (KOTLIN / name).read_text(encoding='utf-8'), name)
 

@@ -139,7 +139,7 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
 
     private fun done(started: Trace, outcome: Outcome, sentence: String, fields: Map<String, String?> = emptyMap()): SaveResult {
         // b58 (`Lanes` L2, L5): something changed on the server: no background answer read before is handed out again.
-        if (outcome == Outcome.SAVED) Lanes.SHARED.tap()
+        if (outcome == Outcome.SAVED) Lanes.onSaved()
         return SaveResult(outcome, sentence, tracer.find(started.id) ?: started, fields)
     }
 }

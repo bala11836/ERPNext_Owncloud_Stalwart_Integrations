@@ -181,7 +181,7 @@ class OfflineCopiesScreensTest {
         Session.lock()
         Safe.wipe(app)
         OfflineReads.hiddenRule = { false }
-        com.example.erp.core.Lanes.SHARED.clear()
+        APP_LANES.clear()
     }
 
     private fun show(screen: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent { ErpTheme(Palettes.LIGHT) { key(round) { screen() } } }
@@ -196,7 +196,7 @@ class OfflineCopiesScreensTest {
         connected = false
         // b58 (core `Lanes` L5): Cockpit's background reads are not sent again within seconds; the connection lost is
         // what this test reads anew.
-        com.example.erp.core.Lanes.SHARED.tap()
+        APP_LANES.tap()
         again()
     }
 

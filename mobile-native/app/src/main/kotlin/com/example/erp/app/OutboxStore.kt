@@ -347,14 +347,17 @@ class OutboxStore private constructor(private val app: Context) {
             // OB10: an item refused without a lasting code waits for the next start answer ([unpark]). OB12: an own online
             // check-in or check-out goes at the latest a minute before its minutes end, whatever the hold or park says.
             val lastCall = Outbox.lastCallInMs(item, phoneClock())
+            // Opus review of b56: a hold that came in an item's last minute never keeps it past its minutes; it is settled
+            // at once with its usual words (OB8, I8), so neither it nor the day's next item waits for the hold.
+            val past = own == null && item.online && Outbox.onlinePast(item, phoneClock())
             val holdMs = slowDown.leftMs(item.method)
-            if ((holdMs > 0 || item.id in parked) && lastCall != 0L) {
+            if ((holdMs > 0 || item.id in parked) && lastCall != 0L && !past) {
                 held += item.doc
                 // S1: one send by itself when the hold ends, or at the last call, whichever is first.
                 listOfNotNull(holdMs.takeIf { it > 0 }, lastCall).minOrNull()?.let { nextSend = minOf(nextSend, it) }
                 continue
             }
-            if (lastCall == 0L) {
+            if (lastCall == 0L || past) {
                 // Its `request_status` too, so the question before the resend is not held either.
                 slowDown.release(item.method)
                 slowDown.release(Requests.STATUS)

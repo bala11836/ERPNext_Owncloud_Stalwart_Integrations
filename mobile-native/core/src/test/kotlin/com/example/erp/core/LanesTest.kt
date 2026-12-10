@@ -106,14 +106,15 @@ class LanesTest {
         read(null)
         assertEquals("a read without a name is never skipped", 6, sent.get())
         // A save that was saved (a decision, a task done) is a tap too: the app's own lanes forget what they just read.
-        Lanes.SHARED.read("saved", { Lanes.HELD }, ::send)
-        Lanes.SHARED.read("saved", { Lanes.HELD }, ::send)
+        lanes.tap()
+        Lanes.onSaved = lanes::tap
+        lanes.read("saved", { Lanes.HELD }, ::send)
+        lanes.read("saved", { Lanes.HELD }, ::send)
         assertEquals("the repeat is not sent", 7, sent.get())
         assertEquals(Outcome.SAVED, Saver(Tracer()) { _, _, _ -> Reply.Answer(200, fields = mapOf("ok" to "true")) }.save("req-0000000000000058", "Approve", "app.decide", emptyMap()).outcome)
-        Lanes.SHARED.read("saved", { Lanes.HELD }, ::send)
+        lanes.read("saved", { Lanes.HELD }, ::send)
         assertEquals("after the save it is read anew", 8, sent.get())
-        Lanes.SHARED.clear()
-        assertEquals(8, sent.get())
+        Lanes.onSaved = {}
         // A refusal or no connection is never handed out again.
         lanes.read("c", { Lanes.HELD }) { sent.incrementAndGet(); Reply.NoConnection("x") }
         lanes.read("c", { Lanes.HELD }) { sent.incrementAndGet(); Reply.NoConnection("x") }

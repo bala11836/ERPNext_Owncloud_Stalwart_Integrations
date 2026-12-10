@@ -488,7 +488,7 @@ fun AppFrame(
     val tasksShown = Place.TASKS in places
     // b58 (core `Lanes` L5): something arrived or the app came back: the background answers just read are not handed out
     // again (the readings below wait INBOX_BURST_MS first).
-    LaunchedEffect(inboxChanged) { if (inboxChanged != 0) com.example.erp.core.Lanes.SHARED.tap() }
+    LaunchedEffect(inboxChanged) { if (inboxChanged != 0) APP_LANES.tap() }
     LaunchedEffect(state.inbox, inboxChanged, inboxShown, reload, inboxLeft) {
         val server = state.inbox
         if (server == null) {

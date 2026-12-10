@@ -67,7 +67,7 @@ internal class KeptCopies(
      * not sent); any other read is the person's (lane 2): at once, one try. Attendance and the outbox (lane 1) never come
      * through here.
      */
-    fun around(reader: Transport): Transport = around(reader, Lanes.SHARED)
+    fun around(reader: Transport): Transport = around(reader, APP_LANES)
 
     /** [around] on [lanes] (a test's own). */
     fun around(reader: Transport, lanes: Lanes): Transport = Transport { method, args, id ->
@@ -184,7 +184,7 @@ internal class KeptCopies(
          */
         fun wipe(context: Context) {
             synchronized(LOCK) { Safe.clear(context, Safe.COPIES) }
-            Lanes.SHARED.clear()
+            APP_LANES.clear()
         }
 
         @SuppressLint("StaticFieldLeak") // holds only the application's context
@@ -198,6 +198,9 @@ internal class KeptCopies(
         }
     }
 }
+
+/** b58 (core `Lanes`): the app's lanes, on the app's one slow-down record; every save that was saved is a tap (L2). */
+internal val APP_LANES = Lanes(APP_HOLDS).also { lanes -> Lanes.onSaved = lanes::tap }
 
 /** A screen's read and the server's time of the oldest kept copy in it; null: all of it came from the server now. */
 class KeptRead<T>(val value: T, val asOf: Long?, val late: Boolean = false)

@@ -86,7 +86,7 @@ internal object Recover {
         val now = clock()
         rule.failing(failing.isNotEmpty(), now)
         // b58 (R15): the server asked to wait: one pass at the hold's end, so a held reading comes back on time.
-        rule.held(com.example.erp.core.SlowDown.SHARED.busyMs(), now)
+        rule.held(APP_HOLDS.busyMs(), now)
         if (rule.pass(now, open)) {
             pulse++
             listeners.forEach { it() }

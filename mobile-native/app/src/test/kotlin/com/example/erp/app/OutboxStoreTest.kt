@@ -240,6 +240,30 @@ class OutboxStoreTest {
         }
     }
 
+    /**
+     * OB12 (Opus review of b56): a hold that came in an online check-in's last minute does not keep it past its minutes:
+     * held, past its minutes, `in_progress` on the server: settled at once with OB8's words, never held for 30 minutes.
+     */
+    @Test
+    fun ob12_aHeldCheckInPastItsMinutesIsSettledAtOnce() {
+        var boot = 50_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, boot, 3) }
+        val online = checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null, tried = true)
+        assertTrue(store().keep(online))
+        val hold = com.example.erp.core.SlowDown { 0L }.also { it.note(Attendance.CHECK_IN, 429, "1800", T0); it.note(Requests.STATUS, 429, "1800", T0) }
+        store().slowDown = hold
+        try {
+            val server = Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress", "keep_days" to "90")))
+            boot += Outbox.onlineLimitMs(10) + 1_000
+            store().flush(holding(server, hold), holding(server, hold), Tracer(), now = { wall }, pause = {})
+            assertEquals("its status asked, nothing sent again", listOf(Requests.STATUS), server.calls.map { it.first })
+            assertTrue("not held: settled", store().waiting.isEmpty())
+            assertEquals(Outbox.maybeSavedWords(online), store().told.single().sentence)
+        } finally {
+            store().slowDown = APP_HOLDS
+        }
+    }
+
     /** OB12: a parked item (OB10) at its last call goes too, before the next start answer. */
     @Test
     fun ob12_aParkedOnlineCheckInGoesAtItsLastCall() {

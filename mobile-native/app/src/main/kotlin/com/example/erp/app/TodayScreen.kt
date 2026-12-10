@@ -60,7 +60,6 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.Card
 import com.example.erp.core.CardKind
 import com.example.erp.core.Format
-import com.example.erp.core.Lanes
 import com.example.erp.core.Lead
 import com.example.erp.core.Today
 import com.example.erp.core.TodayFacts
@@ -456,7 +455,7 @@ fun ServerCockpitScreen(
     // connection, is read again by itself (the frame's Inbox and tasks with it).
     AutoRecover(!facts.online || facts.failed.isNotEmpty()) { read = null; quiet = figures == null; version++; onReload() }
     // b58 (L2, L5): the person's tap: read at once, nothing just read handed out again.
-    val again = { Lanes.SHARED.tap(); tapped = true; read = null; quiet = figures == null; version++; onReload() }
+    val again = { APP_LANES.tap(); tapped = true; read = null; quiet = figures == null; version++; onReload() }
     KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true, late = late) {
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,

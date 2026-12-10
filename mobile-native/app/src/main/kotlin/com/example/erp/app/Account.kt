@@ -375,7 +375,7 @@ class Account(
         // b58 (core `Lanes` L6, L7): a big transfer (lane 4): one at a time, paused while waiting attendance is being sent
         // or the server asked to wait. Not for marks that merely wait (no signal, or refused for now): those may wait for
         // hours, and a run starts at every unlock, return and new network anyway.
-        com.example.erp.core.Lanes.SHARED.big({ outbox.sending }) { fetchNow(method, args, part, size, progress, expect, seen) }
+        APP_LANES.big({ outbox.sending }) { fetchNow(method, args, part, size, progress, expect, seen) }
 
     private fun fetchNow(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int?, seen: ((String?, Long) -> Unit)?): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")

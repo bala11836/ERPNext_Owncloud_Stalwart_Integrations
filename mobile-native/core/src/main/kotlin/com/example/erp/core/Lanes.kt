@@ -30,7 +30,7 @@ import java.util.concurrent.Semaphore
  * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go           |
  * | L10 | the phone's clock is changed during the hold                | the hold keeps its length (the steady clock)           |
  */
-class Lanes(private val slowDown: SlowDown = SlowDown.SHARED, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val reads = Semaphore(READS, true)
     private val big = Semaphore(1, true)
 
@@ -102,7 +102,11 @@ class Lanes(private val slowDown: SlowDown = SlowDown.SHARED, private val clock:
         /** L4: what a held background read answers without a kept copy, as `HttpTransport` answers a held call (b56 S10). */
         val HELD = Reply.Answer(429)
 
-        /** The app's lanes, on the app's one slow-down record. */
-        val SHARED = Lanes()
+        /**
+         * L2: told after every save that was saved (core `Saver`): the app points it at its lanes (app `APP_LANES`, on the
+         * app's one slow-down record `APP_HOLDS`). Its lanes exist before anything is read, so no read is missed.
+         */
+        @Volatile
+        var onSaved: () -> Unit = {}
     }
 }

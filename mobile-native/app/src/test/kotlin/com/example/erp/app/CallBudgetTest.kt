@@ -158,7 +158,7 @@ class CallBudgetTest {
 
     @After
     fun close() {
-        Lanes.SHARED.clear()
+        APP_LANES.clear()
         Session.lock()
         Safe.wipe(app)
     }
@@ -527,7 +527,7 @@ class CallBudgetTest {
         OutboxStoreTest.newStore()
         val box = OutboxStore.of(app).apply { user = { ME }; phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, 3) }; forget() }
         try {
-            SlowDown.SHARED.note("lane.test_only", 503, "60", System.currentTimeMillis())
+            APP_HOLDS.note("lane.test_only", 503, "60", System.currentTimeMillis())
             assertTrue(box.keep(Pending(
                 "req-0000000000000077", Attendance.CHECK_IN, mapOf("payload" to "{\"request_id\":\"req-0000000000000077\",\"offline\":true}"), "Check in at Site 7, without signal",
                 com.example.erp.core.Outbox.ownDoc("SITE-7", LocalDate.of(2026, 12, 6)), "in|SITE-7|2026-12-06", ME, T0 + 7, com.example.erp.core.Outbox.ONE_DAY_MS, false, "eyJ1Ijoi.AQID",
@@ -536,7 +536,7 @@ class CallBudgetTest {
             assertTrue(box.waiting.isEmpty())
             budget("a background read during the busy hold", emptyMap(), step { background(copies.around(meter), Approvals.WAITING) })
         } finally {
-            Lanes.SHARED.clear()
+            APP_LANES.clear()
             box.forget()
         }
     }
@@ -545,22 +545,22 @@ class CallBudgetTest {
     @Test
     fun lb3_signOutDuringTheHoldClearsIt() {
         try {
-            SlowDown.SHARED.note("lane.test_only", 429, "600", System.currentTimeMillis())
+            APP_HOLDS.note("lane.test_only", 429, "600", System.currentTimeMillis())
             val reader = copies.around(meter)
             assertEquals(429, (background(reader, Approvals.WAITING).value as Reply.Answer).status)
             KeptCopies.wipe(app)
-            assertEquals(0L, SlowDown.SHARED.busyMs())
+            assertEquals(0L, APP_HOLDS.busyMs())
             assertEquals(200, (background(reader, Approvals.WAITING).value as Reply.Answer).status)
             assertEquals(listOf("waiting"), meter.calls.toList())
         } finally {
-            Lanes.SHARED.clear()
+            APP_LANES.clear()
         }
     }
 
     /** LB4: at most two background reads at once, and a tap is never held behind them. */
     @Test
     fun lb4_aTapIsNeverHeldBehindBackgroundReads() {
-        val lanes = Lanes(SlowDown())
+        val lanes = Lanes(SlowDown { System.nanoTime() / 1_000_000 })
         val reader = copies.around(meter, lanes)
         val gate = java.util.concurrent.CountDownLatch(1)
         meter.hold = "waiting" to gate

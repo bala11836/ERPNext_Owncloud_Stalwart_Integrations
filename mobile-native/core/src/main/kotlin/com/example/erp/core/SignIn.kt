@@ -121,8 +121,8 @@ enum class SignInFailure(val sentence: String) {
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
     TRY_LATER("This did not work just now. Please try again later."),
     WHO_UNKNOWN("You signed in, but the company system could not be asked who you are, so nothing was kept on this phone."),
-    /** P216 (S9): `refresh_reused`, the server ended the sign-in because its renewal token was sent again (a copy). */
-    REUSED("You were signed out for safety because this sign-in was used on another device. Sign in again."),
+    /** P216 (S9): `refresh_reused`, the server ended the sign-in because its renewal token was sent again. Blames nobody. */
+    REUSED("For safety, this sign-in on the phone has ended. Sign in again."),
     /** `sign_in_expired`: the sign-in passed the server's maximum age (30 days by default). */
     TOO_OLD("Your sign-in on this phone is too old, so it has ended for safety. Sign in again."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
@@ -169,8 +169,9 @@ sealed interface TokenAnswer {
      * Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own.
      * [unsafe]: the connection was refused as not safe ([Reply.Unsafe]), never "no connection"; the sign-in is kept.
      * [raced] (P216, `refresh_raced`): another renewal of the same token won; the pair it stored is read again.
+     * [paused] (P216, `client_revoked`): the server does not take this app for now; nothing was ended, tried again later.
      */
-    data class NoAnswer(val failed: Boolean, val unsafe: Reply.Unsafe? = null, val raced: Boolean = false) : TokenAnswer
+    data class NoAnswer(val failed: Boolean, val unsafe: Reply.Unsafe? = null, val raced: Boolean = false, val paused: Boolean = false) : TokenAnswer
 }
 
 /** The three lock numbers the door needs before the fingerprint (B44 to B46). */
@@ -415,11 +416,12 @@ object SignIn {
     fun tokens(reply: Reply, now: Long, before: Tokens? = null, unauthorizedClientEnds: Boolean = false): TokenAnswer {
         if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
-        // P216 (S9): the server's own codes on a 401. `client_revoked` is not among them: nothing was ended (a setting
-        // left out), so it is kept and tried again later, as any other refusal without a clear "no".
+        // P216 (S9): the server's own codes on a 401. `client_revoked` does not end the sign-in: nothing was ended on the
+        // server for a setting left out, so it is kept and tried again later, with its own sentence ([PAUSED]).
         if (reply.status == 401) {
             ENDING_CODES[reply.fields["code"]]?.let { return TokenAnswer.Ended(it) }
             if (reply.fields["code"] == RACED) return TokenAnswer.NoAnswer(failed = true, raced = true)
+            if (reply.fields["code"] == CLIENT_REVOKED) return TokenAnswer.NoAnswer(failed = true, paused = true)
         }
         // S13, S35: only a clear "no" ends a sign-in; `unauthorized_client` only with the admin's switch (B70).
         if ((reply.status == 400 || reply.status == 401) && (reply.fields["error"] in CLEAR_NO || (unauthorizedClientEnds && reply.fields["error"] == UNAUTHORIZED_CLIENT))) return TokenAnswer.Refused
@@ -441,6 +443,13 @@ object SignIn {
         "sign_in_expired" to SignInFailure.TOO_OLD,
     )
     private const val RACED = "refresh_raced"
+    const val CLIENT_REVOKED = "client_revoked"
+
+    /** `client_revoked` (P216): what a call says instead of "no connection" while the server does not take this app. */
+    const val PAUSED = "The company has paused this app for now. It will try again by itself."
+
+    /** The sentence for a 401's code: an ending code's own, else the plain [SignInFailure.ENDED]. */
+    fun endedBy(code: String?): SignInFailure = ENDING_CODES[code] ?: SignInFailure.ENDED
 
     /** True when the clock says the token is about to run out and there is something to renew it with (S11). */
     fun renewDue(tokens: Tokens, now: Long): Boolean = tokens.refresh != null && tokens.expiresAt != 0L && now >= tokens.expiresAt - RENEW_BEFORE_MS

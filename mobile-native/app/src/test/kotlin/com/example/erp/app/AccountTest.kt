@@ -94,6 +94,9 @@ class AccountTest {
         @Volatile var renewError = "invalid_grant"
         /** P216 (S9): a refused renewal's own `code` (as Frappe's AuthenticationError answers it), instead of [renewError]. */
         @Volatile var renewCode: String? = null
+
+        /** Runs once in place of the next renewal's answer (P216: another request renews meanwhile); null: none. */
+        @Volatile var beforeRenewal: (() -> Unit)? = null
         @Volatile var challenge: String? = null
 
         /** Holds a renewal's answer until opened, to play a renewal that is still on its way. */
@@ -152,6 +155,12 @@ class AccountTest {
                     }
                     "refresh_token" -> when {
                         renewGate?.await(5, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
+                        beforeRenewal != null -> {
+                            val first = beforeRenewal!!
+                            beforeRenewal = null
+                            first()
+                            401 to """{"exc_type": "AuthenticationError", "code": "refresh_raced"}"""
+                        }
                         renewStatus != 200 -> renewStatus to (renewCode?.let { """{"exc_type": "AuthenticationError", "code": "$it"}""" } ?: """{"error": "$renewError"}""")
                         form["refresh_token"] == "refresh-$issued" -> 200 to issue().also { onRenew() }
                         else -> 400 to refused
@@ -269,8 +278,8 @@ class AccountTest {
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
         Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, transport = { base, v ->
             object : HttpTransport(base, v, limit = { method, save -> com.example.erp.core.CallLimits.totalMs(method, save)?.let { limitMs ?: it } }) {
-                override fun form(method: String, fields: String, trackingId: String, bearer: String?): Reply =
-                    tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer)
+                override fun form(method: String, fields: String, trackingId: String, bearer: String?, streamed: Boolean): Reply =
+                    tokenUnsafe?.takeIf { method == SignIn.TOKEN } ?: super.form(method, fields, trackingId, bearer, streamed)
 
                 override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply =
                     if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read)
@@ -774,17 +783,24 @@ class AccountTest {
     }
 
     /**
-     * P216 (S9): `refresh_raced` (another renewal of the same token won) and `client_revoked` (a setting left out on the
-     * server, nothing ended): never a sign-out; the pair is kept and the next call renews by itself.
+     * P216 (S9): `refresh_raced` (another renewal of the same token won, none stored here) and `client_revoked` (a setting
+     * left out on the server, nothing ended): never a sign-out; the pair is kept and the next call renews by itself.
+     * `client_revoked` says its own sentence, never "no connection" (b87 review).
      */
     @Test
     fun p216ARacedOrClientRevokedRenewalKeepsTheSignIn() {
-        for (code in listOf("refresh_raced", "client_revoked")) Pretend().use { server ->
+        val paused = Reply.Answer(503, SignIn.PAUSED, mapOf("code" to SignIn.CLIENT_REVOKED))
+        for ((code, said) in listOf("refresh_raced" to Reply.NoConnection("the renewal got no answer"), SignIn.CLIENT_REVOKED to paused)) Pretend().use { server ->
             val account = signedInAndOpen(server)
             server.valid.clear()
             server.renewStatus = 401
             server.renewCode = code
-            assertEquals(code, Reply.NoConnection("the renewal got no answer"), account.reader.call(ping, emptyMap(), callId))
+            assertEquals(code, said, account.reader.call(ping, emptyMap(), callId))
+            if (code == SignIn.CLIENT_REVOKED) {
+                val result = Saver(Tracer(), account.transport).save(callId, "Check-in", ping, emptyMap())
+                assertEquals(Outcome.SERVER_FAILED, result.outcome) // the outbox keeps it and sends it by itself
+                assertEquals(SignIn.PAUSED, result.sentence)
+            }
             assertEquals(code, "a@example.com", person(account.door))
             assertEquals(code, "access-1", Tokens.parse(stored(Account.TOKENS))?.access)
             server.renewStatus = 200
@@ -792,6 +808,47 @@ class AccountTest {
             assertEquals(code, 200, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
             assertEquals(code, "access-2", Tokens.parse(stored(Account.TOKENS))?.access)
         }
+    }
+
+    /**
+     * P216 (S9) `refresh_raced`: while this renewal was on its way another request of the same sign-in renewed and stored
+     * the new pair (here a second Account on the same safe); the call goes on with that pair, never signed out.
+     */
+    @Test
+    fun p216ARacedRenewalUsesTheNewerStoredPair() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        val other = account(server)
+        server.valid.clear()
+        server.requests.clear()
+        server.beforeRenewal = { assertEquals(200, (other.reader.call(ping, emptyMap(), callId) as Reply.Answer).status) }
+        assertEquals(200, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertEquals("a@example.com", person(account.door))
+        assertEquals("access-2", Tokens.parse(stored(Account.TOKENS))?.access)
+        assertEquals("two renewals: the raced one and the other one's", 2, server.asked.count { it == SignIn.TOKEN })
+        assertEquals("the raced call went on with the stored pair", "access-2", server.requests.last().bearer)
+    }
+
+    /** P216 (S9), b87 review: a 401 with an ending code on the call after a good renewal ends with its own reason. */
+    @Test
+    fun p216AnEndingCodeAfterAGoodRenewalSaysItsReason() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.valid.clear()
+        server.acceptsWhatItIssues = false
+        server.tokenCode = "refresh_reused"
+        assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        assertEquals(Door.Out(SignInFailure.REUSED.sentence), account.door)
+    }
+
+    /** P216 (S9), b87 review: the same for a file fetched after a good renewal. */
+    @Test
+    fun p216AnEndingCodeOnAFileAfterAGoodRenewalSaysItsReason() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        server.valid.clear()
+        server.acceptsWhatItIssues = false
+        server.tokenCode = "sign_in_expired"
+        val part = java.io.File(app.cacheDir, "ending.part").apply { delete() }
+        assertEquals(Fetched.Refused(401, "sign_in_expired"), account.fetch(ping, emptyMap(), part, 1, {}))
+        assertEquals(Door.Out(SignInFailure.TOO_OLD.sentence), account.door)
     }
 
     /** b59, Opus S1: a rate limit (429) at the token endpoint is no "no": the sign-in, its pair and its kept copies stay. */

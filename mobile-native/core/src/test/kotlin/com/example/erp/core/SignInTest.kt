@@ -184,11 +184,13 @@ class SignInTest {
         assertEquals(TokenAnswer.Ended(SignInFailure.ENDED), SignIn.tokens(tokenReply(401, "code" to "sign_in_ended"), 0, before = before))
         assertEquals(TokenAnswer.Ended(SignInFailure.TOO_OLD), SignIn.tokens(tokenReply(401, "code" to "sign_in_expired"), 0, before = before))
         assertEquals(SignInFailure.REUSED, SignIn.failure(TokenAnswer.Ended(SignInFailure.REUSED)))
-        assertEquals("You were signed out for safety because this sign-in was used on another device. Sign in again.", SignInFailure.REUSED.sentence)
+        assertEquals("For safety, this sign-in on the phone has ended. Sign in again.", SignInFailure.REUSED.sentence)
+        assertEquals(SignInFailure.REUSED, SignIn.endedBy("refresh_reused"))
+        assertEquals(SignInFailure.ENDED, SignIn.endedBy(null))
         // Another renewal won: never a sign-out; the stored pair is read again.
         assertEquals(TokenAnswer.NoAnswer(failed = true, raced = true), SignIn.tokens(tokenReply(401, "code" to "refresh_raced"), 0, before = before))
-        // A setting left out on the server: nothing was ended, kept and tried again later.
-        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(401, "code" to "client_revoked"), 0, before = before))
+        // A setting left out on the server: nothing was ended, kept and tried again later, with its own sentence.
+        assertEquals(TokenAnswer.NoAnswer(failed = true, paused = true), SignIn.tokens(tokenReply(401, "code" to "client_revoked"), 0, before = before))
         // The codes count only on a 401, and a 500 is always "try again later".
         for (status in listOf(500, 502, 503)) assertEquals("$status", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(status, "code" to "refresh_reused"), 0, before = before))
     }

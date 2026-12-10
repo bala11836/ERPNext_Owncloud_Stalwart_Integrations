@@ -1491,7 +1491,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(transport.count('renew(first, mine)'), 1)
         # A call is never sent again once another sign-in began (owner's review, 30 Nov).
         self.assertLess(transport.index('if (generation != mine) return reply'), transport.rindex('http.callAs('))
-        self.assertIn('if (again is Reply.Answer && again.status == 401) if (switchedOff(http, second, again.fields["code"], read)) disabled(mine) else ended(mine)', transport)
+        self.assertIn('if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else ended(mine, SignIn.endedBy(it)) }', transport)
         self.assertIn('synchronized(renewing)', account)
         # S2 / DA-2: the server's `X-Unformat-Code` is read only on a 401, and the body's code wins.
         http = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')

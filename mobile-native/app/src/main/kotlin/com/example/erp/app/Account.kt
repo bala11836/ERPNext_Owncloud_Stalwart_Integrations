@@ -147,8 +147,9 @@ class Account(
     private class Renewal(val from: String) {
         val done = java.util.concurrent.CountDownLatch(1)
 
+        /** What a call says instead of "no connection" when this renewal got none: not safe, or paused (P216). */
         @Volatile
-        var unsafe: Reply.Unsafe? = null
+        var instead: Reply? = null
     }
 
     private var renewal: Renewal? = null
@@ -305,7 +306,7 @@ class Account(
         show(Door.Busy)
         // B70 (MD, 9 Dec, A): a new sign-in starts from the default; the kept switch is the last sign-in's.
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
-        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall(), unauthorizedClientEnds = false)
+        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id(), streamed = true), wall(), unauthorizedClientEnds = false)
         if (answer !is TokenAnswer.Got) {
             show(Door.Out(SignIn.failure(answer)?.sentence)) // S6, S28
             return
@@ -351,19 +352,20 @@ class Account(
         val reply = http.callAs(first.access, method, args, trackingId, read)
         if (reply !is Reply.Answer || reply.status != 401) return reply
         // DA-1 (sir, #225; PR #286): the account switched off (rule 7: deactivation): no renewal, all of it goes.
-        if (switchedOff(http, first, reply.fields["code"], read)) return reply.also { disabled(mine) }
+        if (refusalCode(http, first, reply.fields["code"], read) == ACCOUNT_DISABLED) return reply.also { disabled(mine) }
         // The server refused the token although the clock said it was good: one renewal, the call once more (S12).
         // A renewal without an answer keeps the sign-in (S14), so the call is "no connection", never "signed out".
         // A call of a sign-in that changed meanwhile answers as refused, never as "no connection" to try again.
         // A renewal refused as not safe is said as such, never as "no connection" (the sign-in stays, nothing is wiped).
-        var unsafe: Reply.Unsafe? = null
-        val second = renew(first, mine) { unsafe = it } ?: return if (generation != mine || tokens() == null) reply else unsafe ?: Reply.NoConnection("the renewal got no answer")
+        var instead: Reply? = null
+        val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) reply else instead ?: Reply.NoConnection("the renewal got no answer")
         // Another sign-in began meanwhile: this call was this person's and is never sent under the next one's pair
         // (owner's review, 30 Nov: A's selfie and place under B's account).
         if (generation != mine) return reply
         val again = http.callAs(second.access, method, args, trackingId, read)
         // S15: never a loop. Opus B1: the second 401's own code decides, as the first's.
-        if (again is Reply.Answer && again.status == 401) if (switchedOff(http, second, again.fields["code"], read)) disabled(mine) else ended(mine)
+        // P216 (S9): an ending code (`refresh_reused`, a pair a grace revoked used again) ends it with its own reason.
+        if (again is Reply.Answer && again.status == 401) refusalCode(http, second, again.fields["code"], read).let { if (it == ACCOUNT_DISABLED) disabled(mine) else ended(mine, SignIn.endedBy(it)) }
         return again
     }
 
@@ -385,11 +387,11 @@ class Account(
         val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
-        var unsafe: Reply.Unsafe? = null
-        val second = renew(first, mine) { unsafe = it } ?: return if (generation != mine || tokens() == null) got else unsafe?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
+        var instead: Reply? = null
+        val second = renew(first, mine) { instead = it } ?: return if (generation != mine || tokens() == null) got else (instead as? Reply.Unsafe)?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
         val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
-        if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else ended(mine)
+        if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else ended(mine, SignIn.endedBy(again.code))
         return again
     }
 
@@ -411,11 +413,12 @@ class Account(
      * drops it on a streamed POST), so a write's 401 not saying `account_disabled` is followed by one GET with the same token, the
      * start call (`require_user`), and its code decides (Opus M1). Once per refusal, never a loop; nothing else is read.
      */
-    private fun switchedOff(http: HttpTransport, with: Tokens, code: String?, read: Boolean): Boolean {
+    /** The 401's code that decides: the call's own, or for a write the start call's (b87: an ending code too, P216). */
+    private fun refusalCode(http: HttpTransport, with: Tokens, code: String?, read: Boolean): String? {
         // Opus M-1: a write's 401 with any other code (a header's `invalid_token`) is read once as well.
-        if (read || code == ACCOUNT_DISABLED) return code == ACCOUNT_DISABLED
+        if (read || code == ACCOUNT_DISABLED) return code
         val probe = http.callAs(with.access, SignIn.BOOTSTRAP, emptyMap(), id(), read = true)
-        return probe is Reply.Answer && probe.status == 401 && probe.fields["code"] == ACCOUNT_DISABLED
+        return (probe as? Reply.Answer)?.takeIf { it.status == 401 }?.fields?.get("code")
     }
 
     private fun usable(mine: Int): Tokens? {
@@ -432,8 +435,11 @@ class Account(
      * [renewWaitMs], and then takes what is stored (the new pair, or nothing: "no answer", the sign-in stays). The
      * renewal itself ends within its own time limit ([CallLimits]), so the next one can start after it.
      */
-    /** [unsafe]: told when the renewal was refused as not safe ([Reply.Unsafe]); the sign-in stays (S14). */
-    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, unsafe: (Reply.Unsafe) -> Unit = {}): Tokens? {
+    /**
+     * [instead]: told what the call says when the renewal got no pair: refused as not safe ([Reply.Unsafe]), or the app
+     * paused by the server ([PAUSED_REPLY], P216); the sign-in stays (S14).
+     */
+    private fun renew(old: Tokens, mine: Int, serverSaid: Boolean = true, instead: (Reply) -> Unit = {}): Tokens? {
         val http = http ?: return null
         var refresh: String? = null
         var now: Tokens? = null
@@ -456,7 +462,7 @@ class Account(
                 // b59 review SF2: stopped while waiting: "no answer" as for a wait past its time (the pair only if it changed).
                 Thread.currentThread().interrupt()
             }
-            other.unsafe?.let(unsafe)
+            other.instead?.let(instead)
             // What it stored, read again as any call reads it (locked, ended, another person: nothing).
             return tokens()?.takeIf { generation == mine && it.access != old.access }
         }
@@ -466,7 +472,7 @@ class Account(
             return null
         }
         try {
-            return renewOn(http, now!!, refresh!!, mine, mineToRun, unsafe)
+            return renewOn(http, now!!, refresh!!, mine, mineToRun, instead)
         } finally {
             synchronized(renewing) { if (renewal === mineToRun) renewal = null }
             mineToRun.done.countDown()
@@ -474,7 +480,7 @@ class Account(
     }
 
     /** The renewal's own call and what follows from its answer; [renewal] is this one, kept until it returns. */
-    private fun renewOn(http: HttpTransport, now: Tokens, refresh: String, mine: Int, run: Renewal, unsafe: (Reply.Unsafe) -> Unit): Tokens? =
+    private fun renewOn(http: HttpTransport, now: Tokens, refresh: String, mine: Int, run: Renewal, instead: (Reply) -> Unit): Tokens? =
         when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now, unauthorizedClientEnds = unauthorizedClientEnds())) {
             is TokenAnswer.Got -> {
                 val kept = synchronized(this) {
@@ -510,7 +516,7 @@ class Account(
                 null
             }
             is TokenAnswer.NoAnswer -> {
-                answer.unsafe?.let { run.unsafe = it; unsafe(it) }
+                (answer.unsafe ?: PAUSED_REPLY.takeIf { answer.paused })?.let { run.instead = it; instead(it) }
                 // P216 (S9) `refresh_raced`: another request of this sign-in got the new pair: the stored one, read again;
                 // none stored is "no answer" as below (tried again later, never a sign-out).
                 if (answer.raced) tokens()?.takeIf { generation == mine && it.access != now.access }
@@ -1054,6 +1060,9 @@ class Account(
 
         /** A 401's code when the account is switched off (DA-1, sir's PR #286). */
         private const val ACCOUNT_DISABLED = "account_disabled"
+
+        /** P216 (S9) `client_revoked`: the call's answer while the server does not take this app (kept, tried again). */
+        private val PAUSED_REPLY = Reply.Answer(503, SignIn.PAUSED, mapOf("code" to SignIn.CLIENT_REVOKED))
 
         /**
          * How long a call waits for a renewal another call has on its way. The renewal itself may take up to

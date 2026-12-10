@@ -23,6 +23,7 @@ peer credentials). The Desk reaches it through thinclient-web-helper (127.0.0.1:
 The window side (bring the Desk or the Web window to the front) is behind tcwindow's small interface. Written with AI
 assistance (Claude).
 """
+import errno
 import json
 import os
 import secrets
@@ -169,7 +170,7 @@ class Folder:
             self._close(fd)
         return out
 
-    def open_read(self, name, ino):
+    def open_read(self, name, ino, mtime_ns):
         fd = self._fd()
         try:
             handle = os.open(self._p(name, fd), os.O_RDONLY | O_NOFOLLOW | O_NONBLOCK | getattr(os, 'O_BINARY', 0),
@@ -179,7 +180,8 @@ class Folder:
         finally:
             self._close(fd)
         st = os.fstat(handle)
-        if not stat.S_ISREG(st.st_mode) or st.st_ino != ino or st.st_uid != self.owner_uid:
+        if not stat.S_ISREG(st.st_mode) or st.st_ino != ino or st.st_mtime_ns != mtime_ns or \
+                st.st_uid != self.owner_uid:
             os.close(handle)
             raise CtlError('no-such-file', 'the file changed', 404)
         return os.fdopen(handle, 'rb'), st.st_size
@@ -208,8 +210,10 @@ class Folder:
                     if hasattr(os, 'fchown'):
                         os.fchown(handle, self.owner_uid, gid)
                     st = os.fstat(handle)
-            except OSError:
-                failure = CtlError('no-room', 'the handover folder is full', 507)
+            except OSError as exc:
+                failure = (CtlError('no-room', 'the handover folder is full', 507)
+                           if exc.errno in (errno.ENOSPC, errno.EDQUOT, errno.EFBIG)
+                           else CtlError('failed', 'the file could not be written', 500))
             finally:
                 os.close(handle)
             if failure:
@@ -244,7 +248,8 @@ class Ctl:
         self._reset()
 
     def _reset(self):
-        self.ledger = {}            # id -> {'name', 'ino', 'kind' ('in' or 'download'), 'size', 'time', 'saved'}
+        self.ledger = {}            # id -> {'name', 'ino', 'mtime_ns', 'kind' ('in' or 'download'), 'size', 'time',
+        #                             'saved'}
         self.counter = 0
         self.browser = False        # the Web browser was started and has not been stopped by us
         self.ending = None          # {'reason': 'close' or 'idle', 'deadline': time or None}
@@ -312,7 +317,7 @@ class Ctl:
             handle.write(secrets.token_urlsafe(32) + '\n')
         os.chmod(tmp, 0o600)
         kiosk = getattr(self.system, 'kiosk', None)
-        if kiosk is not None and hasattr(os, 'chown'):
+        if kiosk is not None and hasattr(os, 'geteuid') and os.geteuid() == 0:
             os.chown(tmp, kiosk.pw_uid, kiosk.pw_gid)
         os.replace(tmp, path)
 
@@ -334,17 +339,15 @@ class Ctl:
             if tcweb.PARTIAL.search(name):
                 continue
             key = (name, st.st_ino)
-            if key in by_key:
-                entry = self.ledger[by_key[key]]
-                entry['size'] = st.st_size
+            if key in by_key and self.ledger[by_key[key]]['mtime_ns'] == st.st_mtime_ns:
                 seen.add(by_key[key])
-                continue
+                continue                # (a file changed after it was listed is another download: a new id)
             if now - st.st_mtime < SETTLE_SECONDS:
                 continue                # still being written
             self.counter += 1
             fid = f'd{self.counter}'
-            self.ledger[fid] = {'name': name, 'ino': st.st_ino, 'kind': 'download', 'size': st.st_size,
-                                'time': int(st.st_mtime), 'saved': False}
+            self.ledger[fid] = {'name': name, 'ino': st.st_ino, 'mtime_ns': st.st_mtime_ns, 'kind': 'download',
+                                'size': st.st_size, 'time': int(st.st_mtime), 'saved': False}
             seen.add(fid)
         for fid in [i for i in self.ledger if i not in seen]:
             del self.ledger[fid]
@@ -372,7 +375,7 @@ class Ctl:
             if not self.has_session():
                 raise CtlError('no-such-file', 'no such download', 404)
             entry = self._download(fid)
-            return self.folder.open_read(entry['name'], entry['ino'])
+            return self.folder.open_read(entry['name'], entry['ino'], entry['mtime_ns'])
 
     def mark_saved(self, fid):
         with self.lock:
@@ -408,8 +411,8 @@ class Ctl:
             st = self.folder.write_new(final, body, size, self.web_gid)
             self.counter += 1
             fid = f'h{self.counter}'
-            self.ledger[fid] = {'name': final, 'ino': st.st_ino, 'kind': 'in', 'size': st.st_size,
-                                'time': int(self.clock()), 'saved': True}
+            self.ledger[fid] = {'name': final, 'ino': st.st_ino, 'mtime_ns': st.st_mtime_ns, 'kind': 'in',
+                                'size': st.st_size, 'time': int(self.clock()), 'saved': True}
             return {'id': fid, 'name': final, 'size': st.st_size}
 
     # ---------- the window and the browser ----------

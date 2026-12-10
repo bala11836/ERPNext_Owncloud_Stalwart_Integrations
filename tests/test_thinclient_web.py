@@ -309,19 +309,19 @@ class CtlCase(unittest.TestCase):
         base = Path(self.tmp.name)
         self.settings_path = base / 'web.json'
         self.settings_path.write_text(json.dumps(tcsettings.web_settings(settings())))
-        owner = os.stat(self.tmp.name).st_uid
+        owner, group = os.stat(self.tmp.name).st_uid, os.stat(self.tmp.name).st_gid
         self.system, self.window, self.clock = FakeSystem(owner), FakeWindow(), Clock()
         self.ctl = ctl_mod.Ctl(self.system, self.window, session=str(base / 'session'),
-                               settings_path=str(self.settings_path), web_uid=owner, web_gid=0, clock=self.clock)
+                               settings_path=str(self.settings_path), web_uid=owner, web_gid=group, clock=self.clock)
         self.files = base / 'session' / 'files'
         ctl_mod.SETTLE_SECONDS = 0
         self.token = base / 'web-token'
 
-    def download(self, name, data=b'data'):
+    def download(self, name, data=b'data', age=10):
         """A file the Web browser finished downloading."""
         path = self.files / name
         path.write_bytes(data)
-        old = time.time() - 10
+        old = time.time() - age
         os.utime(path, (old, old))
         return path
 
@@ -414,7 +414,7 @@ class RootService(CtlCase):
         self.download('a.pdf', b'one')
         fid = self.kiosk('downloads')[0]['downloads'][0]['id']
         os.unlink(self.files / 'a.pdf')
-        self.download('a.pdf', b'two')    # a different file under the same name: a new entry, the old id is gone
+        self.download('a.pdf', b'two', age=20)   # another file under the same name (even the same inode): a new id
         with self.assertRaises(tcweb.CtlError):
             self.kiosk('download', {'id': fid})
 

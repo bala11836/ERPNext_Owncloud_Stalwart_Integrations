@@ -75,7 +75,7 @@
     },
     {
       "name": "nginx",
-      "version": "1.30.8, 1.30.9"
+      "version": "1.30.9"
     },
     {
       "name": "Python",

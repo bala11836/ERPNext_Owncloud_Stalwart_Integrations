@@ -2701,11 +2701,10 @@ Made against: 3.4.2.
 - **REDIS-1** Redis: broker with `--appendonly yes`; restore runs `FLUSHALL`. **None.**
 - **NGINX-1** nginx: our own full `nginx.conf` for the identity gateway and invitation
   companion (Docker DNS `127.0.0.11`), the thin clients' settings server (`settings-nginx.conf`, with the
-  support-report upload) and the sign-in gate (`stream` pass-through), and the website `default.conf` (the website
-  on `1.30.8-alpine` since P163, 2 December 2026, re-checked on the test site). The other four on
-  `1.30.9-alpine` since P202, 10 December 2026: re-checked on the test site (configuration test, the report
-  upload and its refusals, a connection through the gate, the invitation page's health check, the gateway's TLS
-  start). Keep the Alpine variant: the health checks use `wget`, which the Debian image lacks. **Re-check** (low).
+  support-report upload) and the sign-in gate (`stream` pass-through), and the website `default.conf`. All five on
+  `1.30.9-alpine` since P202, 10 December 2026 (the website was on `1.30.8-alpine` since P163): re-checked on the
+  test site (configuration test, the report upload and its refusals, a connection through the gate, the
+  invitation page's health check, the gateway's TLS start, the website's pages). Keep the Alpine variant: the health checks use `wget`, which the Debian image lacks. **Re-check** (low).
 - **MONITORING-1** Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor
   (`integrations/monitoring/observability/compose.yml`): pinned and, since P91, in
   `deployment/upstream-watch.json` (the watch now reads the module compose files).

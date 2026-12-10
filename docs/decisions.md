@@ -5396,7 +5396,7 @@ Keep PostgreSQL on major version 16 and move its identity pin to 16.16.
 The November PostgreSQL release addresses high-severity advisories affecting
 16.15. Use NGINX 1.30.8 for both identity support services so the gateway's
 upstream DNS resolver also receives the November fixes. (Version replaced: both moved to
-1.30.9 on 10 December 2026, P202; see "nginx 1.30.9 for the sign-in services and the settings server".) Retain the existing
+1.30.9 on 10 December 2026, P202; see "nginx 1.30.9 for the sign-in services, the settings server and the website".) Retain the existing
 Authentik version and test the database upgrade and gateway routes in isolation.
 Render both identity proxy configurations from their repository templates.
 TLS certificate material stays in its existing private mount.
@@ -7273,7 +7273,8 @@ check themselves in keep their existing workflows.
   The resolver flaw and the end of life still do.
 - **Decision:** `nginx:1.30.8-alpine`, pinned by its index digest (`sha256:8eb04fe3…c0d3`). It is the same Alpine
   variant the website already used, in the supported 1.30 line. `default.conf` is unchanged (register NGINX-1
-  re-checked on the test site).
+  re-checked on the test site). (Version replaced: the website moved to 1.30.9-alpine on 10 December 2026, P202; see
+  "nginx 1.30.9 for the sign-in services, the settings server and the website".)
 - **Where:** `deployment/stacks/website.compose.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/guides/insights-and-website.md`; no manual step: the stack carries the pin.
 
@@ -7628,7 +7629,7 @@ check themselves in keep their existing workflows.
   `test_thinclient_start_screen.py`, `test_headscale_module.py`; guide `docs/guides/thin-clients.md` sections 4 and 5;
   SOP `docs/sop/thin-client-image.md` ("The support report", the built-in logo step). AI-assisted by Claude Code.
 
-### nginx 1.30.9 for the sign-in services and the settings server (P202, 10 December 2026)
+### nginx 1.30.9 for the sign-in services, the settings server and the website (P202, 10 December 2026)
 
 - **Found:** nginx 1.30.9 (9 December 2026) fixes six advisories whose vulnerable range includes 1.30.8:
   CVE-2026-137663 (use-after-free when discarding a request body), CVE-2026-141128 (TLS 1.3 keepalive crash),
@@ -7637,13 +7638,14 @@ check themselves in keep their existing workflows.
   (nginx.org security advisories, checked 10 December 2026; no advisory lists 1.30.9 as vulnerable). The first one is
   reached by any client that sends a request body, so the settings server (which now takes support reports) and the
   identity gateway are exposed to it.
-- **Decision:** the settings server, the sign-in gate, the identity gateway and the invitation page move to
-  `nginx:1.30.9-alpine`, pinned by its index digest (`sha256:f4d899d8…82d5`). It is the same Alpine variant as the
+- **Decision:** the settings server, the sign-in gate, the identity gateway, the invitation page and the public
+  website move to `nginx:1.30.9-alpine`, pinned by its index digest (`sha256:f4d899d8…82d5`). It is the same Alpine variant as the
   1.30.8 image they ran: the Debian image of 1.30.9 has no `wget` or `nc`, and the invitation page's health check uses
   `wget` (found on the test site, where the Debian image made it unhealthy). The configurations are unchanged
-  (register NGINX-1 re-checked on the test site). The public website stays on its own 1.30.8-alpine pin for now
-  (P163); it is a separate change.
+  (register NGINX-1 re-checked on the test site). The website joined on the owner's second go the same day; with it
+  every nginx we run is on one image, so `deployment/upstream-watch.json` lists one nginx digest.
 - **Where:** `integrations/headscale/settings.compose.yml`, `integrations/headscale/signin-gate.compose.yml`,
+  `deployment/stacks/website.compose.json`,
   `integrations/authentik/identity-support/compose.yaml`, `deployment/stacks/identity-support.compose.json`,
   `integrations/authentik/invite-recovery/compose.yml`, `deployment/upstream-watch.json`,
   `erpnext_drive_integrations/portal/components.json`; register NGINX-1; SOP `docs/sop/upgrade-checklist.md` (an

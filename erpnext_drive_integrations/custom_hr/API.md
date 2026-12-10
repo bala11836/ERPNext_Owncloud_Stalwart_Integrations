@@ -2065,7 +2065,8 @@ One app for everyone (owner, 5 December 2026). The admin designates a few receiv
 person's own **Android** key phone. **The app shows its receiver module when `bootstrap`'s `granted` holds
 `{module: number_receiver}`** (see "What the admin gave this app") and hides it when that is gone. Both calls are
 refused `not_allowed` for anyone the admin did not designate, and for a designated person on anything but their
-key phone.
+key phone. Both are also accepted with the send-only token (RV-S1, 10 December 2026; see "Sending while the phone is
+locked"), so a locked receiver phone keeps handing messages over and checking in.
 
 `number_check_receiver_beat` takes `battery_pct` (0 to 100) and `charging` (true or false), both optional, and
 answers:
@@ -2075,23 +2076,29 @@ answers:
 | `ok` | true |
 | `every_s` | call it again every so many seconds (300 by default; an admin setting, so read it from each answer), whether or not messages arrive |
 | `silent_after_s` | after this much silence the admin is told that this receiver is not checking in |
-| `word` | the fixed word (`VERIFY`): **hand over only SMS that contain it, in any case, and drop every other on the phone** |
+| `word` | the fixed word (`VERIFY`): **hand over only SMS that begin with it, one space and an 8-character code, at most 500 characters, in any case, and drop every other on the phone** (RV-S2, 10 December 2026; the server reads nothing else, and looks up only that code) |
 | `state` | `testing`: the admin has not sent this number its test message yet, no check is sent to it; `confirmed`: in use |
 
 `number_check_receive` takes `sender` (as the phone shows it), `text` (the whole SMS, unchanged) and `received_at`
-(when the SMS arrived on the phone; optional, please send it). It answers `{ok: true}` for **every** message,
+(when the SMS arrived on the phone; optional, please send it, as `2026-12-05T06:10:00Z`: UTC, whole seconds, RV-S5;
+a time without a zone is read as the site's own, an unreadable one as "now"). It answers `{ok: true}` for **every** message,
 matched or not: the server decides, the app never looks for a code and keeps none.
 
-- Hand over an SMS that contains `word` in both states (the test message is one of them). Never hand over any
-  other: on a person's own phone their other messages must not leave it.
+- Hand over an SMS that begins with `word`, a space and a code in both states (the test message is one of them).
+  Never hand over any other: on a person's own phone their other messages must not leave it.
+- A dual-SIM receiver phone may hand over an SMS of ours that reached its other SIM (RV-S6): it counts as on this
+  receiver, which is harmless, since the sender's number on record is still the proof.
 - Keep a message until the call has answered `ok`, and send it again after a failure (no signal, a timeout, a
   5xx). Sending one twice is safe. Delete it from the app's queue after `ok`.
 - After `not_allowed` or `not_signed_in`, stop and re-read `bootstrap`: the admin may have switched the receiver
   off.
 - A handed-over message also counts as a check-in.
 - **A silent wake-up:** when anyone starts a check, every receiver gets a data message of kind `receiver_wake`
-  with nothing else in it. It shows nothing; on it the app makes sure its receiver is running and checks in. An
-  app without the receiver module ignores it.
+  with nothing else in it, at high priority (RV-S4). It shows nothing; on it the app makes sure its receiver is
+  running and checks in. An app without the receiver module ignores it.
+- **Woken for a missed check-in (RV-S3, 10 December 2026):** a receiver that has not checked in for `every_s`
+  gets the same `receiver_wake` from the five-minute watch; the check-in it answers with counts as one, so a phone
+  that Android holds asleep is not reported silent while it answers. The admin is still told after `silent_after_s`.
 
 ### `number_check_receiver_test` (GET): the admin
 
@@ -2262,6 +2269,7 @@ is unchanged: it was signed when it was made). It is accepted only by:
 | `phone_heartbeat` | as with the session (it counts as the key phone's) |
 | `request_status` | only for the person's own request IDs of the calls above; another call's ID is refused `send_only` |
 | `send_token_revoke` | ends this token |
+| `number_check_receive`, `number_check_receiver_beat` | a number-check receiver's phone (RV-S1, 10 December 2026): as with the session; still only for a person the admin designated, on their key phone |
 
 Every other call (also `bootstrap`, every list and detail, every decision, `send_token_issue`), Frappe's own routes
 (`/api/resource`, `/api/v2/document`, `frappe.client`, `run_doc_method`) and every page are refused `send_only`, as is
@@ -2394,9 +2402,29 @@ Refusals: `not_allowed`, `phone_only`, `signin_service_error`.
 
 #### `admin_number_check_receivers` (GET)
 
-Answers `items` (each `name`, `user`, `full_name`, `number`, `enabled`, `state`, `battery_pct`, `charging`,
-`last_heard`, `last_used_at`; on or off), `count` and `limit` (`number_check_receivers_max`). Refusals:
+Answers `items` (each `name`, `user`, `full_name`, `number`, `enabled`, `silent`, `state`, `battery_pct`, `charging`,
+`last_heard`, `last_used_at`; on or off), `count`, `limit` (`number_check_receivers_max`) and `silent_after_s`.
+NP-16 (10 December 2026): `number` is the last four digits only (`xxxxxxxx2345`); `silent` is true for a receiver
+that is on and has not checked in within `silent_after_s` (or never), as the admin's alert says. Refusals:
 `not_available`, `not_signed_in`, `not_allowed`, `phone_only`.
+
+#### `number_check_receiver_add` and `number_check_receiver_remove` (POST; MD-2, 10 December 2026)
+
+The admin's changes to the receivers from the phone, as in the Desk. Both take `reason` (5 to 1,000 characters) and
+`request_id` (once per ID), are approvals under the key-phone rule (the admin on their key phone, checked in) and are
+written in the Activity Log (subject `number-check-receiver`).
+
+- `number_check_receiver_add` takes `user` and `number` (the SIM in that person's own Android phone). The record's own
+  checks apply (`receiver_user_invalid`, `receiver_number_invalid`, `receiver_no_phone`, `receiver_not_android`,
+  `receiver_limit`). A person who has a receiver already gets it back on with this number. Either way it waits for its
+  test message (`number_check_receiver_test`).
+- `number_check_receiver_remove` takes `receiver` (the list's `name`) and switches it off; its role goes with it and
+  its checks keep their link. One already off answers `nothing_to_do`.
+
+Both answer `code` (`done` or `nothing_to_do`), `receiver`, `number` (last four digits), `enabled` and `state`
+(`testing` or `confirmed`). Refusals: `not_available`, `not_signed_in`, `not_allowed`, `phone_only`, `reason_needed`,
+`not_found` (remove), the record's codes above (add), and the approval's (`no_check_in`, `away_today`,
+`key_suspended`).
 
 #### Sign-up `pending`: new field `number_verified`
 

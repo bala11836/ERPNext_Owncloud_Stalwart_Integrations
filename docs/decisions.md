@@ -4,6 +4,35 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The number check's receivers: phone admin, last four digits, a locked receiver keeps working (P213: NP-16, MD-2, RV-S1..6 on #225, 10 December 2026)
+
+- **Decision (the developer's items, the MD's yes on each, for the owner's review):** the admin's receiver list on the
+  phone shows each `number` by its last four digits and a `silent` mark (on, and no check-in within `silent_after_s`,
+  also sent); two new calls `number_check_receiver_add` and `number_check_receiver_remove` let the admin designate and
+  switch off a receiver from the key phone, as approvals with a reason and a request ID, in the Activity Log (subject
+  `number-check-receiver`); "remove" switches it off (its checks keep their link, the role goes), and a receiver added
+  again waits for its test message again. The receiver's two calls take the send-only token (RV-S1); only a text that
+  begins with `VERIFY`, one space and the 8-character code, at most 500 characters, is read, and only that code is
+  looked up (RV-S2); the five-minute watch wakes a receiver that missed a check-in and its answer counts as one (RV-S3);
+  the wake-up stays a high-priority data message with nothing in it (RV-S4); `received_at` is read as
+  `2026-12-05T06:10:00Z`, put on the site's time zone (RV-S5; it used to fail on a time with a zone); an SMS of ours on
+  the other SIM of a dual-SIM receiver counts as on that receiver (RV-S6).
+- **Why:** the MD wants every admin action on the phone; a full number on a phone list is more than the admin needs;
+  a locked receiver phone could neither hand messages over nor check in, and Android holds a sleeping phone's own
+  timer back, so receivers looked silent; a word anywhere in a text let the phone hand over the person's other
+  messages, and the server read codes from anywhere in them.
+- **Not weakened:** the token reaches only these two calls, which still need the admin's designation and the key
+  phone, and verify nothing; the sender's number on record stays the proof; add and remove follow the admin's other
+  phone changes (`person_block`, `tablet_allow`: the key-phone approval rule, the admin role, a reason).
+- **Where:** `docs/sop/number-check-receiver-phone.md` (adding from the phone), `docs/guides/device-and-presence.md`
+  (the admin's phone, the send-only token). Code: `phone_app/number_check.py` (`receiver_listing`, `receiver_add`,
+  `receiver_remove`, `receive_from_phone`, `_when`, `wake`, `watch`, `check_receiver`), `number_check_rules.py`
+  (`leading_code`, `has_word`), `phone_app/api.py`, `custom_hr/send_token.py` (`CALLS`), `contract.py`,
+  `custom_hr/API.md`, `phone_app/README.md`; tests `tests/test_number_check.py`, `tests/test_send_token.py`.
+  AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); that the proxy passes the send-only header for the two receiver
+  calls (as for the others) is checked on the test site.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

@@ -425,6 +425,17 @@ class WhatItMayDo(SendToken):
         delattr(fake.local, send_token.LOCAL)
         self.assertIsNone(send_token.late_signature_problem('self_correct', content, None, None))
 
+    def test_a_receiver_phone_hands_over_and_checks_in_while_locked(self):
+        # RV-S1: the receiver's two calls; who is a receiver is still decided by number_check._receiver.
+        raw = self.raw
+        for method in ('phone_app.api.number_check_receive', 'phone_app.api.number_check_receiver_beat'):
+            self.assertIn(P + method, send_token.CALLS)
+            self.assertEqual(self.send(raw, method), 'pm@x', method)
+            self.assertEqual(presence.request_device(), 'phone')
+        self.assertIn('number_check_receive', send_token.call_names())
+        self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_test')
+        self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_add')
+
     def test_request_status_only_for_the_calls_it_may_send(self):
         self.store.app_requests[('a' * 20, 'pm@x')] = {'method': 'approval_decide', 'creation': 'x',
                                                         'reference_name': None, 'outcome': '{}'}

@@ -33,7 +33,18 @@ check cannot start (`number_check_not_configured`).
 `not_allowed`, `reason_needed`, `already_verified` and P172's (`phone_only`, `no_check_in`, `away_today`,
 `key_suspended`); for the receiver's two calls `not_allowed` (not a designated receiver, or not its key phone); for the admin's
 `receiver_test` `not_allowed`, `not_found`, `receiver_confirmed`; when a receiver is saved `receiver_user_invalid`,
-`receiver_number_invalid`, `receiver_no_phone`, `receiver_not_android`, `receiver_limit`.
+`receiver_number_invalid`, `receiver_no_phone`, `receiver_not_android`, `receiver_limit`; for the admin's phone calls
+`receiver_add` and `receiver_remove` (MD-2) also `phone_only`, `reason_needed`, `not_found` and the approval's
+(`no_check_in`, `away_today`, `key_suspended`).
+
+**The receiver's points (RV-S1..6, 10 December 2026):** the receiver's two calls are accepted with the send-only token
+(`custom_hr/send_token.py`), so a locked receiver phone still hands messages over and checks in; only a text that
+begins with the word, a space and the code is read (`rules.leading_code`, at most 500 characters), and only that code
+is looked up; `watch` wakes a receiver that missed a check-in (a high-priority data message, `rules.WAKE`), and the
+check-in it answers with counts as one, so a phone that Android holds asleep is not reported silent while it answers;
+`received_at` is read as `2026-12-05T06:10:00Z` (UTC, put on the site's time zone) or as the site's own time; an SMS
+of ours that reached the other SIM of a dual-SIM receiver phone counts as on that receiver (the sender's number is
+still the proof, so nothing is gained by it).
 """
 import secrets
 import time
@@ -290,7 +301,8 @@ def check_receiver(doc):
                                        len(others) if doc.enabled else -1, limit)
     if problems:
         refuse(problems[0][0], problems[0][1], frappe.ValidationError)
-    if not before or before.user != doc.user or not rules.same_number(before.number, doc.number) or not doc.test_digest:
+    if (not before or before.user != doc.user or not rules.same_number(before.number, doc.number)
+            or not doc.test_digest or getattr(doc.flags, 'receiver_retest', False)):
         _new_test(doc)
 
 
@@ -320,15 +332,87 @@ def receiver_listing():
         refuse('Only the admin sees the receivers.', 'not_allowed', frappe.PermissionError)
     admin_tools.require_phone()
     rows = frappe.get_all(RECEIVER, fields=RECEIVER_FIELDS, order_by='creation asc', limit=admin_tools.LIST_CAP)
+    minutes, now = signup.settings()['number_check_receiver_beat_minutes'], now_datetime()
     items = []
     for row in rows:
+        # NP-16 (10 December 2026): the number as its last four digits only; `silent` when it is on and has not
+        # checked in within `silent_after_s` (or never), as `watch` tells the admin.
         items.append({'name': row['name'], 'user': row.get('user'), 'full_name': admin_tools.full_name(row.get('user')),
-                      'number': shown(row.get('number')), 'enabled': bool(row.get('enabled')),
+                      'number': rules.mask(row.get('number')), 'enabled': bool(row.get('enabled')),
+                      'silent': bool(row.get('enabled')) and rules.receiver_problem(_heard_at(row), now, minutes)
+                      is not None,
                       'state': row.get('state'), 'battery_pct': row.get('battery_pct'),
                       'charging': None if row.get('charging') is None else bool(row.get('charging')),
                       'last_heard': admin_tools.text(row.get('last_heard')),
                       'last_used_at': admin_tools.text(row.get('last_used_at'))})
-    return {'items': items, 'count': len(items), 'limit': signup.settings()['number_check_receivers_max']}
+    return {'items': items, 'count': len(items), 'limit': signup.settings()['number_check_receivers_max'],
+            'silent_after_s': rules.silent_after(minutes) * 60}
+
+
+def _admin_change(reason):
+    """MD-2: the admin's receiver changes from the phone follow the admin's other changes there (`person_block`,
+    `tablet_allow`): an approval under the key-phone rule, the admin on their key phone, with a reason."""
+    from erpnext_drive_integrations.custom_hr import admin_tools, presence
+    from erpnext_drive_integrations.custom_hr import presence_rules
+    presence.guard(presence_rules.APPROVE)
+    crash.require_feature()
+    actor = crash.require_user()
+    if not signup.holds_role(actor, signup.ADMIN_ROLE):
+        refuse('Only the admin sets up receivers.', 'not_allowed', frappe.PermissionError)
+    admin_tools.require_phone()
+    why = str(reason or '').strip()
+    if presence_rules.reason_problem(why):
+        refuse('Give the reason in 5 to 1,000 characters.', 'reason_needed', frappe.ValidationError)
+    return actor, why
+
+
+def _record(actor, text, why):
+    """The Activity Log (subject `number-check-receiver`), as the admin's other phone changes; never stops them."""
+    try:
+        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{ALERT}: {text}'[:140], 'content': f'{text}. {why}'[:2000],
+                        'operation': '', 'status': 'Success', 'user': actor}).insert(ignore_permissions=True)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title=f'{ALERT} not recorded')
+
+
+def _answer(code, doc):
+    return {'code': code, 'receiver': doc.name, 'number': rules.mask(doc.number), 'enabled': bool(doc.enabled),
+            'state': rules.RECEIVER_STATE.get(doc.state, 'testing')}
+
+
+def receiver_add(user, number, reason):
+    """MD-2 (10 December 2026): the admin designates a receiver from the phone, as in the Desk: the person, the
+    number of the SIM in their own Android phone. The record's own checks apply (`check_receiver`). A person who has a
+    receiver already gets it back on with this number. Either way it waits for its test message again
+    (`receiver_test`), since the SIM may have moved meanwhile."""
+    actor, why = _admin_change(reason)
+    user = str(user or '').strip()
+    name = user and frappe.db.get_value(RECEIVER, {'user': user}, 'name')
+    if name:
+        doc = frappe.get_doc(RECEIVER, name, for_update=True)
+        doc.number, doc.enabled = number, 1
+        doc.flags.receiver_retest = True
+        doc.save(ignore_permissions=True)
+    else:
+        doc = frappe.get_doc({'doctype': RECEIVER, 'user': user, 'number': number, 'enabled': 1})
+        doc.insert(ignore_permissions=True)
+    _record(actor, f'{doc.name} on for {user}', why)
+    return _answer('done', doc)
+
+
+def receiver_remove(receiver, reason):
+    """MD-2: the admin takes a receiver out of use from the phone: it is switched off (the role goes with it, its
+    checks keep their link), as the Desk's switch does. One that is off already: `nothing_to_do`."""
+    actor, why = _admin_change(reason)
+    if not receiver or not frappe.db.exists(RECEIVER, receiver):
+        refuse('This receiver was not found.', 'not_found', frappe.DoesNotExistError)
+    doc = frappe.get_doc(RECEIVER, receiver, for_update=True)
+    if not doc.enabled:
+        return _answer('nothing_to_do', doc)
+    doc.enabled = 0
+    doc.save(ignore_permissions=True)
+    _record(actor, f'{doc.name} off', why)
+    return _answer('done', doc)
 
 
 def _receiver():
@@ -348,9 +432,15 @@ def _receiver():
 
 
 def _when(value):
+    """`received_at` as the site's own time (RV-S5): `2026-12-05T06:10:00Z` (UTC) is put on the site's time zone; a
+    time without a zone is read as written. None for nothing or anything unreadable."""
+    from erpnext_drive_integrations.custom_hr import late_save
+    from erpnext_drive_integrations.custom_hr.domain import RuleError
+    if value in (None, ''):
+        return None
     try:
-        return get_datetime(value) if value not in (None, '') else None
-    except (TypeError, ValueError):
+        return late_save.parse(value, late_save._zone())
+    except (RuleError, TypeError, ValueError):
         return None
 
 
@@ -406,13 +496,14 @@ def _confirm(row, text):
 
 def receive_from_phone(sender, text, received_at=None):
     """One SMS a receiver's phone got: the sender and the text as they arrived, and when (`received_at`, so a
-    message handed over late, after a gap in the phone's connection, counts from when it arrived). A message
-    without our fixed word is dropped unread (the app should not have sent it). The answer is `{ok: true}` for
-    every message, matched or not."""
+    message handed over late, after a gap in the phone's connection, counts from when it arrived). A message that
+    does not begin with our word, a space and a code is dropped unread (the app should not have sent it), and only
+    that code is looked up (RV-S2). The answer is `{ok: true}` for every message, matched or not."""
     row = _receiver()
     heard(row)
-    if rules.has_word(text) and not _confirm(row, text):
-        receive(sender, text, _when(received_at), receiver=row['name'])
+    code = rules.leading_code(text)
+    if code and not _confirm(row, code):
+        receive(sender, code, _when(received_at), receiver=row['name'])
     return dict(RECEIVED)
 
 
@@ -428,12 +519,13 @@ def beat(battery_pct=None, charging=None):
             'word': rules.WORD, 'state': rules.RECEIVER_STATE.get(state, 'testing')}
 
 
-def wake():
+def wake(users=None):
     """Background job, when a check starts: every receiver that is on gets one silent data message, so its app is
-    awake when the SMS lands. It carries nothing about the check."""
+    awake when the SMS lands. It carries nothing about the check. `users` (from `watch`): only these receivers'
+    people."""
     notices, _rules = _notices()
     sender = notices and notices._sender()
-    users = sorted({row['user'] for row in receivers()})
+    users = sorted({row['user'] for row in receivers() if users is None or row['user'] in users})
     if not sender or not users:
         return 0
     return sender.deliver(users, rules.WAKE)
@@ -450,6 +542,11 @@ def watch():
         return None
     minutes = signup.settings()['number_check_receiver_beat_minutes']
     now, found, live = now_datetime(), {}, False
+    # RV-S3: a receiver that missed a check-in is woken; the check-in it answers with counts as one (`heard`).
+    quiet = sorted({row['user'] for row in rows
+                    if not _heard_at(row) or (now - _heard_at(row)).total_seconds() >= minutes * 60})
+    if quiet:
+        frappe.enqueue(WAKE_JOB, queue='short', enqueue_after_commit=False, users=quiet)
     for row in rows:
         problem = rules.receiver_problem(_heard_at(row), now, minutes)
         live = live or (not problem and row.get('state') == rules.CONFIRMED)

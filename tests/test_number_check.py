@@ -422,10 +422,53 @@ class TheReceivers(Site):
         code = answer['code']
         sms(RAVI_NUMBER, f'my code is {code}')
         self.assertEqual(only()['state'], 'Waiting', 'the app should not have handed it over; it is dropped')
+        sms(RAVI_NUMBER, f'Please VERIFY {code}')
+        self.assertEqual(only()['state'], 'Waiting', 'RV-S2: the word must come first')
+        sms(RAVI_NUMBER, f'VERIFY ABCDEFGH {code}')
+        self.assertEqual(only()['state'], 'Waiting', 'RV-S2: only the code right after the word is looked up')
+        sms(RAVI_NUMBER, f'VERIFY {code} ' + 'x' * 500)
+        self.assertEqual(only()['state'], 'Waiting', 'RV-S2: a text over 500 characters is not read')
         sms(RAVI_NUMBER, f'verify {code.lower()}')
         self.assertEqual(only()['state'], 'Matched')
-        self.assertTrue(rules.has_word('Verify ABC') and not rules.has_word('your OTP is 123456')
+        self.assertTrue(rules.has_word('Verify ABCDEFGH') and not rules.has_word('your OTP is 123456')
                         and not rules.has_word(None))
+
+    def test_the_word_rule_rv_s2(self):
+        code = rules.code('secret', 'seed-1')
+        self.assertEqual(rules.leading_code(rules.message(code)), code)
+        self.assertEqual(rules.leading_code(f'verify {code.lower()}'), code)
+        self.assertEqual(rules.leading_code(f'VERIFY {code}'), code)
+        for text in (f' VERIFY {code}', f'VERIFY  {code}', f'VERIFY{code}', f'VERIFY {code}X', f'VERIFY {code[:7]}',
+                     'Verify ABC', 'VERIFY ABCDEFG1', f'unverify {code}', f'VERIFY {code}' + ' ' * 500, None, 42):
+            self.assertIsNone(rules.leading_code(text), text)
+        self.assertEqual(rules.leading_code(f'VERIFY {code}' + ' ' * (500 - 16)), code, '500 characters are read')
+
+    def test_the_time_a_message_arrived_in_the_apps_form_rv_s5(self):
+        answer = start()
+        base.NOW[0] += timedelta(minutes=14)
+        # 2 minutes after the start, as UTC: the site's clock is India's (+05:30).
+        sent = (base.NOW[0] - timedelta(minutes=12, hours=5, seconds=30 * 60)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        sms(RAVI_NUMBER, answer['text'], received_at=sent)
+        self.assertEqual(only()['state'], 'Matched', 'received in time; handed over late')
+        self.assertEqual(only()['received_at'], base.NOW[0] - timedelta(minutes=12))
+        setup()
+        answer = start()
+        sms(RAVI_NUMBER, answer['text'], received_at='yesterday-ish')
+        self.assertEqual((only()['state'], only()['received_at']), ('Matched', base.NOW[0]), 'unreadable: now')
+
+    def test_a_missed_check_in_wakes_the_receiver_and_its_answer_counts_rv_s3(self):
+        receiver('rcv2', 'asha@example.com', '+919000022222')
+        base.NOW[0] += timedelta(minutes=5)
+        beat(by='asha@example.com')
+        self.assertIsNone(self.watch())
+        self.assertEqual(WOKEN, [([RECEIVER], 'receiver_wake', ())], 'only the one that missed its check-in')
+        beat()   # the woken phone answers
+        WOKEN.clear()
+        self.assertIsNone(self.watch())
+        self.assertEqual(WOKEN, [])
+        from erpnext_drive_integrations.mobile_push import rules as push_rules
+        self.assertEqual(push_rules.message('t' * 120, 'receiver_wake')['message']['android']['priority'], 'HIGH',
+                         'RV-S4: the wake-up is a high-priority data message')
 
     # ---------- the admin's list ----------
     def test_a_receiver_is_used_only_after_its_own_phone_hands_over_the_test_message(self):
@@ -749,11 +792,17 @@ class TheAdminsPhone(Site):
         base.ROLES[ADMIN] = ['System Manager']
         answer = self.listing()
         self.assertEqual((answer['count'], answer['limit']), (2, signup.settings()['number_check_receivers_max']))
+        self.assertEqual(answer['silent_after_s'], 900)
         first, second = answer['items']
         self.assertEqual((first['name'], first['user'], first['enabled'], first['state']),
                          ('rcv1', RECEIVER, True, rules.CONFIRMED))
-        self.assertEqual(sorted(first), sorted(['name', 'user', 'full_name', 'number', 'enabled', 'state', 'battery_pct',
-                                                'charging', 'last_heard', 'last_used_at']))
+        self.assertEqual(sorted(first), sorted(['name', 'user', 'full_name', 'number', 'enabled', 'silent', 'state',
+                                                'battery_pct', 'charging', 'last_heard', 'last_used_at']))
+        self.assertEqual((first['number'], second['number']), ('xxxxxxxx2345', 'xxxxxxxx2222'), 'NP-16: last 4 only')
+        self.assertNotIn('90000', str(answer))
+        self.assertEqual((first['silent'], second['silent']), (False, False), 'a receiver that is off is never silent')
+        base.NOW[0] += timedelta(minutes=16)
+        self.assertIs(self.listing()['items'][0]['silent'], True, 'NP-16: no check-in within silent_after_s')
         self.assertEqual((second['enabled'], second['battery_pct'], second['charging'], second['state']),
                          (False, 40, True, rules.TESTING))
         self.assertTrue(second['last_used_at'])
@@ -766,6 +815,87 @@ class TheAdminsPhone(Site):
             self.assertEqual(base.code_of(lambda: self.listing(actor))[0], 'not_allowed', actor)
         for device in ('qr', 'tablet', 'apple', None):
             self.assertEqual(base.code_of(lambda: self.listing(device=device))[0], 'phone_only', device)
+
+    # ---------- MD-2: add and remove from the phone ----------
+    def change(self, call, actor=ADMIN, device='phone', **args):
+        base.as_user(actor)
+        DEVICE[0] = device
+        args.setdefault('reason', 'A second SIM for the site office')
+        args.setdefault('request_id', f'req-rcv-{len(KEPT):04d}-' + 'r' * 12)
+        return getattr(api, 'number_check_receiver_' + call)(**args)
+
+    def controller(self):
+        """The record's own validate (check_receiver) and on_update (the role) around insert and save, as Frappe runs
+        them."""
+        roles = []
+
+        def wrap(original, new):
+            def run(doc, ignore_permissions=False):
+                if doc.doctype != rules.RECEIVER:
+                    return original(doc, ignore_permissions)
+                before = None if new else dict(base.TABLES[rules.RECEIVER][doc.name])
+                object.__setattr__(doc, 'is_new', lambda: new)
+                object.__setattr__(doc, 'get_doc_before_save', lambda: before and base.Doc(before))
+                number_check.check_receiver(doc)
+                doc.flags.signup_service = True
+                out = original(doc, ignore_permissions)
+                roles.append((doc.user, bool(doc.enabled)))
+                return out
+            return run
+        for name, new in (('insert', True), ('save', False)):
+            patch = mock.patch.object(base.Doc, name, wrap(getattr(base.Doc, name), new))
+            patch.start()
+            self.addCleanup(patch.stop)
+        return roles
+
+    def test_the_admin_adds_and_removes_a_receiver_from_the_key_phone(self):
+        base.ROLES[ADMIN] = ['System Manager']
+        base.TABLES['Mobile Device']['dev-pm'] = {'name': 'dev-pm', 'user': PM, 'enabled': 1, 'platform': 'Android'}
+        roles = self.controller()
+        from erpnext_drive_integrations.custom_hr import presence
+        seen = []
+        with mock.patch.object(presence, 'guard', side_effect=seen.append):
+            added = self.change('add', user=PM, number='+91 90000 33333')
+        self.assertEqual(seen, ['approve'], 'an approval under the key-phone rule')
+        name = added['receiver']
+        self.assertEqual((added['code'], added['number'], added['enabled'], added['state']),
+                         ('done', 'xxxxxxxx3333', True, 'testing'))
+        self.assertEqual((rcv(name)['number'], rcv(name)['state']), ('+919000033333', rules.TESTING))
+        self.assertEqual(roles, [(PM, True)])
+        logged = [r for r in base.TABLES['Activity Log'].values()]
+        self.assertEqual(logged[-1]['user'], ADMIN)
+        self.assertIn('second SIM', logged[-1]['content'])
+        rcv(name)['state'] = rules.CONFIRMED   # its test message came
+        removed = self.change('remove', receiver=name)
+        self.assertEqual((removed['code'], removed['enabled'], rcv(name)['enabled']), ('done', False, 0))
+        self.assertEqual(roles[-1], (PM, False), 'the role goes with it')
+        self.assertEqual(self.change('remove', receiver=name)['code'], 'nothing_to_do')
+        again = self.change('add', user=PM, number='+91 90000 33333')
+        self.assertEqual((again['receiver'], again['enabled'], again['state']), (name, True, 'testing'),
+                         'back on, and tested again: the SIM may have moved')
+        self.assertEqual(len(base.TABLES[rules.RECEIVER]), 2)
+
+    def test_who_may_change_receivers_and_what_it_needs(self):
+        base.ROLES[ADMIN] = ['System Manager']
+        base.TABLES['Mobile Device']['dev-pm'] = {'name': 'dev-pm', 'user': PM, 'enabled': 1, 'platform': 'Android'}
+        self.controller()
+        add = lambda **kw: base.code_of(lambda: self.change('add', **dict(dict(user=PM, number='+919000033333'), **kw)))[0]
+        for actor in (PM, RAVI, RECEIVER):
+            self.assertEqual(add(actor=actor), 'not_allowed', actor)
+            self.assertEqual(base.code_of(lambda: self.change('remove', actor=actor, receiver='rcv1'))[0], 'not_allowed')
+        for device in ('qr', 'tablet', 'apple', None):
+            self.assertEqual(add(device=device), 'phone_only', device)
+        self.assertEqual(add(reason='ok'), 'reason_needed')
+        self.assertEqual(add(number='12'), 'receiver_number_invalid')
+        self.assertEqual(add(user='nobody@example.com'), 'receiver_user_invalid')
+        self.assertEqual(base.code_of(lambda: self.change('remove', receiver='nobody'))[0], 'not_found')
+        self.assertEqual(base.code_of(lambda: self.change('remove', receiver='rcv1', reason=''))[0], 'reason_needed')
+        self.assertEqual(rcv()['enabled'], 1)
+        self.assertEqual(list(base.TABLES[rules.RECEIVER]), ['rcv1'], 'nothing was saved')
+        args = dict(user=PM, number='+919000033333', request_id='req-rcv-once-' + 'q' * 12)
+        first, repeat = self.change('add', **args), self.change('add', **args)
+        self.assertEqual((repeat['receiver'], repeat.get('repeated')), (first['receiver'], True))
+        self.assertEqual(len(base.TABLES[rules.RECEIVER]), 2)
 
     def test_a_signup_request_says_whether_its_number_was_verified(self):
         base.reset()

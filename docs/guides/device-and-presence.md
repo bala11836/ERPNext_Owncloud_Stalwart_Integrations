@@ -155,8 +155,9 @@ heartbeat proves only the phone's sign-in; one public address proves the same in
 
 **Workflow.** The admin, on their key phone after the day's check-in, can block one person at once, with a reason
 ([SOP](../sop/block-a-person-now.md)), and has four read-only lists to act from: face phones (revoke, lift), blocked
-tablets (allow again), the SMS receivers of the number check, and the sign-up requests (with whether the number was
-verified). Setup: nothing beyond the sign-in service's own setup; the lists need `cloud_signup_authentik` to be
+tablets (allow again), the SMS receivers of the number check (add and switch off, with a reason: MD-2, 10 December
+2026; numbers by their last four digits and a silent mark: NP-16), and the sign-up requests (with whether the number
+was verified). Setup: nothing beyond the sign-in service's own setup; the lists need `cloud_signup_authentik` to be
 readable for tablets.
 
 **Logic.** *Block* does three things and reports each: the person's face phones are revoked (as `face_phone_revoke`),
@@ -172,8 +173,10 @@ it and the three steps are the product's rule.
 
 **Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`),
 `custom_hr/signin_service.py` (`blocked_tablets`, reading `attributes.app_keys_tablet_blocked`: `since`, `reason`),
-`phone_app/number_check.py` (`receiver_listing`), `phone_app/signup.py` (`number_verified` on each `pending` item).
-Calls: `person_block` (POST), `admin_face_phones`, `admin_blocked_tablets`, `admin_number_check_receivers` (GET);
+`phone_app/number_check.py` (`receiver_listing`, `receiver_add`, `receiver_remove`), `phone_app/signup.py`
+(`number_verified` on each `pending` item).
+Calls: `person_block`, `number_check_receiver_add`, `number_check_receiver_remove` (POST), `admin_face_phones`,
+`admin_blocked_tablets`, `admin_number_check_receivers` (GET);
 what each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md). Refusal codes:
 `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error`, and
 those of every approval (`no_check_in`, `away_today`, `key_suspended`). Tests: `tests/test_admin_phone_tools.py`,
@@ -208,8 +211,9 @@ late save, so a token never outlives the entries it may send.
   check-in; an online check-out needs the unlocked app), `face_sync`, the late saves (`self_correct`; task `add` only
   for the person themselves; task `act` only `start`, `wait` and `done` on the person's own task, BG-S4, owner,
   6 December 2026: confirming, reopening, cancelling, giving to someone else and moving the date are a checker's or a
-  manager's acts, taken with the app unlocked), `phone_heartbeat`, `request_status` for those calls only, and its own
-  revoke.
+  manager's acts, taken with the app unlocked), `phone_heartbeat`, `request_status` for those calls only, its own
+  revoke, and a number-check receiver's two calls (`number_check_receive`, `number_check_receiver_beat`; RV-S1,
+  10 December 2026: a locked receiver phone keeps handing messages over; who is a receiver is decided as before).
   Every other call, Frappe's own routes, pages, and the token beside any other sign-in are refused `send_only`;
   inside an allowed call, every verify, approve and pay is refused `send_only`. Every check those calls make applies
   unchanged: the offline check-in is still signed by the key, which needed the fingerprint when it was made.

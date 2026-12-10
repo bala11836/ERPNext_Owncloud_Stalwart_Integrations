@@ -239,9 +239,22 @@ def alive(last_heard, now, beat_minutes):
     return last_heard is not None and (now - last_heard).total_seconds() <= silent_after(beat_minutes) * 60
 
 
+# RV-S2 (10 December 2026): only a text that begins with the word, one space and a code is ours (as `message` writes
+# it), in any case, at most TEXT_MAX characters. Any other SMS on the receiver phone is not read.
+LEADING = re.compile(rf'{WORD} ([{ALPHABET}]{{{CODE_LENGTH}}})(?![A-Za-z0-9])', re.IGNORECASE | re.ASCII)
+
+
+def leading_code(text):
+    """The code an SMS of ours begins with (upper case), or None when the text is not one of ours."""
+    if not isinstance(text, str) or len(text) > TEXT_MAX:
+        return None
+    found = LEADING.match(text)
+    return found.group(1).upper() if found else None
+
+
 def has_word(text):
-    """Whether an SMS is one of ours: it carries the fixed word, in any case."""
-    return isinstance(text, str) and WORD.lower() in text.lower()
+    """Whether an SMS is one of ours: it begins with the fixed word, a space and a code (`leading_code`)."""
+    return leading_code(text) is not None
 
 
 def battery(value):

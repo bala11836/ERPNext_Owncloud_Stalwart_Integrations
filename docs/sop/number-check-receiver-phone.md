@@ -39,6 +39,12 @@ receiver's phone or SIM changes, or the person leaves.
    it goes wrong".
 6. Record the receiver in the private companion (who, which number, since when).
 
+**From the admin's phone (MD-2, 10 December 2026):** steps 2 and 4 can be done in the app's admin screen instead of
+the Desk: add the person and the number with a reason, then show and send the test message. Removing a receiver there
+switches it off, with a reason; its role goes with it. A receiver added again waits for its test message again. Each
+change is in the Activity Log (subject `number-check-receiver`). The list there shows each number by its last four
+digits and marks a receiver that has gone silent.
+
 ## What each receiver does
 - Keeps the app installed, signed in and allowed to run in the background; keeps the phone charged.
 - Does not answer or forward verification messages by hand; the app does it.

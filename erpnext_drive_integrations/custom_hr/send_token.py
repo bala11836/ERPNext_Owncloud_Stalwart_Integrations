@@ -14,7 +14,8 @@ person, but only for the calls in `CALLS`:
 * `self_check_out` with `offline: true` only (BG-S1, as the check-in);
 * `face_sync`; the late saves `self_correct`, `team_tasks.add` (only a task for the person themselves) and
   `team_tasks.act` (only `start`, `wait` and `done` on a task the person is responsible for: BG-S4);
-  `phone_heartbeat`; `request_status` (only for the person's own request IDs of these calls); `send_token_revoke`.
+  `phone_heartbeat`; `request_status` (only for the person's own request IDs of these calls); `send_token_revoke`;
+  a number-check receiver's `number_check_receive` and `number_check_receiver_beat` (RV-S1).
 
 **A signature per late save (BG-S6).** Under the token, `self_correct`, `self_check_out`, `team_tasks.add` and
 `team_tasks.act` each carry `late_signed` (base64url of the UTF-8 JSON document the phone signed when the entry was
@@ -86,6 +87,10 @@ CALLS = {
     _P + 'custom_hr.api.phone_heartbeat': None,
     _P + 'custom_hr.api.request_status': None,
     _P + 'custom_hr.api.send_token_revoke': None,
+    # RV-S1 (10 December 2026): a receiver phone hands over the SMS it got and checks in while it is locked. Both
+    # still need the admin's designation and the key phone (`number_check._receiver`); they verify nothing.
+    _P + 'phone_app.api.number_check_receive': None,
+    _P + 'phone_app.api.number_check_receiver_beat': None,
 }
 LOGGED = frozenset(name for name in CALLS.values() if name)
 

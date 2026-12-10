@@ -265,7 +265,8 @@ def bash_with_dd():
 
 class RemoveWipesTcData(unittest.TestCase):
     """Remove wipes TC_DATA before deleting it (P218, 11 December 2026: nothing of the thin client stays in the freed
-    space): all of it with zeros up to 8 GB, else each file overwritten and deleted and its first and last 64 MB."""
+    space). Linux: all of it with zeros up to 8 GB, else each file overwritten and deleted and its first and last 64 MB.
+    Windows: inside the volume only, each file overwritten and deleted, then cipher /w over its free space."""
 
     def setUp(self):
         self.linux = (MODULE / 'linux/uninstall-thinclient.sh').read_text(encoding='utf-8')
@@ -329,19 +330,30 @@ class RemoveWipesTcData(unittest.TestCase):
         self.assertIn('wipe_edge_mb=64', self.linux)
         self.assertIn('shred --iterations=0 --zero --remove=unlink', self.linux)
 
-    def test_windows_wipes_the_same_way_before_c_grows_back(self):
+    def test_windows_wipes_inside_the_volume_only_before_deleting_it(self):
+        """Owner's coordinator, 11 December 2026: no raw writes on the disk that holds C:; inside TC_DATA only, in the
+        order letter, files, cipher /w, letter removed, delete, C: grown back; a failure stops before the delete."""
         w = self.windows
-        self.assertIn('$wipeAllMB = 8192', w)
-        self.assertIn('$wipeEdgeMB = 64', w)
-        self.assertIn('\\\\.\\PhysicalDrive', w)
-        removed = w.index('Remove-Partition -DiskNumber $s.disk')
-        zeroed = w.index('Zero-DiskRange $s.disk $wipeOffset $wipeSize')
-        grown = w.index("Say 'Growing C: back'")
-        self.assertLess(w.index('$wipedFiles = Wipe-Files'), removed)
-        self.assertLess(removed, zeroed)
-        self.assertLess(zeroed, grown)
-        self.assertIn('Wiped $wipeMB MB of TC_DATA (all of it)', w)
-        self.assertIn('its space was not wiped. Tell IT.', w)
+        for never in ('PhysicalDrive', 'Add-Type', 'CreateFile', 'DllImport', 'SafeFileHandle'):
+            self.assertNotIn(never, w)
+        steps = [w.index('Add-PartitionAccessPath -DiskNumber $s.disk'),
+                 w.index('$files = Wipe-Files "$($letter):\\"'),
+                 w.index('& cipher.exe "/w:$($letter):\\"'),
+                 w.index('Remove-PartitionAccessPath -DiskNumber $s.disk'),
+                 w.index('Remove-Partition -DiskNumber $s.disk'),
+                 w.index("Say 'Growing C: back'")]
+        self.assertEqual(steps, sorted(steps))
+        self.assertIn('if ($LASTEXITCODE -ne 0) { throw "cipher /w ended with code $LASTEXITCODE" }', w)
+        self.assertIn('Say "Wiped $files files and all of TC_DATA\'s free space ($mb MB in all)"', w)
+        # The wipe's failure is thrown before Remove-Partition, so the partition and C: stay as they were.
+        call = w.index('try { Wipe-TcData $part $label }')
+        failed = w.index('throw "The wipe of TC_DATA failed', call)
+        self.assertLess(failed, w.index('Remove-Partition -DiskNumber $s.disk'))
+        self.assertIn('TC_DATA is not deleted and C: is not grown back', w)
+        # The letter is removed and the partition hidden again even when a step fails.
+        finally_block = w[w.index('  } finally {', w.index('function Wipe-TcData')):]
+        self.assertLess(finally_block.index('Remove-PartitionAccessPath'), finally_block.index('\n}\n'))
+        self.assertIn('-IsHidden $true', finally_block[:finally_block.index('\n}\n')])
 
 
 class LinuxScriptFromTheStick(unittest.TestCase):

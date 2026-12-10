@@ -239,8 +239,11 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   It never shrinks, resizes or moves a partition. The script keeps its record in memory and on the PC's EFI partition
   (`\EFI\thinclient-record\install.json`); "Remove from this PC" finds that record and runs
   `linux/uninstall-thinclient.sh --record`. A setup made from inside Windows or Linux is removed there. Every remove
-  (the stick's, the Linux and the Windows uninstaller) wiped first: overwritten whole with zeros when it is at most 8 GB (2 GB by default), else each of its files overwritten and deleted and its first and last 64 MB zeroed; the screen says how much was wiped, so nothing of the
-  thin client (its vault file, Wi-Fi name, logs) stays in the freed space. Like any new PC,
+  (the stick's, the Linux and the Windows uninstaller) wipes TC_DATA before deleting it, so nothing of the thin client
+  (its vault file, Wi-Fi name, logs) stays in the freed space, and says how much it wiped. Linux: zeros over the whole
+  partition up to 8 GB (2 GB by default), else each file overwritten and deleted and its first and last 64 MB zeroed.
+  Windows: inside the volume only, each file overwritten and deleted, then `cipher /w` over its free space; a failure
+  stops before the partition is deleted. Like any new PC,
   an installed PC is approved by an administrator at its first start.
 - **The installed PC's menu lists every system** (`templates/desktop-grub.cfg`): at each start it searches every
   partition with an `\EFI` folder for Windows Boot Manager and for other systems' loaders (`shimx64.efi`, else

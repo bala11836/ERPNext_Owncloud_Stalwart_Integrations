@@ -7740,13 +7740,18 @@ check themselves in keep their existing workflows.
     "Remove from this PC" finds it and runs `linux/uninstall-thinclient.sh --record`. A setup made from inside Windows or
     Linux is removed there. The new PC is approved like any new PC; nothing of the stick's identity is copied.
   - **Remove wipes TC_DATA** (decided 11 December 2026 within P218 by the owner's coordinator, after the virtual PC
-    showed the removed TC_DATA's file system, vault file included, still on the disk): every remove path overwrites
-    TC_DATA with zeros before it is gone, all of it up to 8 GB (2 GB by default), else each file overwritten and deleted
-    and its first and last 64 MB zeroed, and says how much it wiped. Linux (`uninstall-thinclient.sh`, also the stick's
-    "Remove") wipes the partition's sectors before deleting it; Windows (`uninstall-thinclient.ps1`) deletes it and then
-    writes the zeros to the same place on the disk (Windows refuses raw writes into a mounted volume), before C: grows
-    back; a failed wipe there is reported and C: still grows back. The REMOVE confirmation is unchanged. Replaces:
-    deleting the partition only.
+    showed the removed TC_DATA's file system, vault file included, still on the disk): every remove path wipes TC_DATA
+    before deleting it and says how much it wiped; the REMOVE confirmation is unchanged. Replaces: deleting the
+    partition only.
+    - **Linux** (`uninstall-thinclient.sh`, also the stick's "Remove"): the partition's own sectors overwritten with
+      zeros, all of them up to 8 GB (2 GB by default), else each file overwritten and deleted and its first and last
+      64 MB zeroed.
+    - **Windows** (`uninstall-thinclient.ps1`), inside the TC_DATA volume only: a drive letter for a moment, each file
+      overwritten with zeros and deleted, Windows' own `cipher /w` over all of its free space (zeros, ones, random), the
+      letter removed; then the partition is deleted and C: grows back. Not by raw writes to the disk: a first version
+      wrote zeros to `\\.\PhysicalDriveN` after deleting the partition, and was replaced the same day (a wrong offset
+      on the disk that holds C: would destroy Windows, and it was untested there). If any step fails it stops before
+      deleting the partition, says so, and leaves TC_DATA as it was, so it can be run again (as on Linux).
   - **The installed PC's menu finds every system at each start:** it searches every partition with an `\EFI` folder
     for Windows Boot Manager and other loaders (`shimx64.efi`, else `grubx64.efi`, else `systemd-bootx64.efi` in
     `\EFI\<name>\`), leaving out our own boot files, the fallback `\EFI\BOOT` copy and a stick's partitions. Debian's

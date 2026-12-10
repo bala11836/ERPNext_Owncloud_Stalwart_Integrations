@@ -252,10 +252,11 @@ holds **no key**: each desktop's first join is approved by an administrator.
 - **No room to shrink C:** the script stops before any change. Free space or run Disk Cleanup, then try again.
 
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
-the entry, the task, the boot files and `TC_DATA`, wipes the space `TC_DATA` had (zeros over all of it up to 8 GB;
-above that each file is overwritten and deleted first, then its first and last 64 MB are zeroed; P218, 11 December
-2026), and gives the space back to C:. It says how much it wiped; if the wipe fails it says so, and C: still grows back:
-tell IT. Then delete the PC's node on the private network's server.
+the entry, the task and the boot files, wipes `TC_DATA` inside its own volume (each file overwritten with zeros and
+deleted, then Windows' `cipher /w` over its free space, a few minutes; P218, 11 December 2026), deletes it and gives the
+space back to C:. It says how much it wiped. **If the wipe fails**, it stops before deleting `TC_DATA` and says so;
+nothing of `TC_DATA` or C: has changed: run `.\uninstall-thinclient.ps1` again, or tell IT. Then delete the PC's node on
+the private network's server.
 
 **Upgrade a desktop set up before** (owner, 10 December 2026: "allow upgrading to the new image if it already has
 earlier efi image"). Who: the owner or IT, signed in to Windows as an administrator.

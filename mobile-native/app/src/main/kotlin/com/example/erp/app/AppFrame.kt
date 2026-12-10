@@ -218,6 +218,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     NUMBER("Verify my number", "Prove that the mobile number on your record is yours, with one text message from this phone.", R.drawable.ic_phone, Group.APP),
     TRACE("Data trace", "Where the data of each action went.", R.drawable.ic_timeline, Group.APP, screen = Screen.TRACE),
 
+    /** S6 (b88): only while the admin has this phone on as a number-check receiver (`granted`) and someone is signed in. */
+    RECEIVER(RECEIVER_TITLE, "This phone receives the company's number-check messages: its key and its check-ins.", R.drawable.ic_phone, Group.APP),
+
     /** The own QR route (P82): this phone signs the person in on a computer. Only where offered (`HybridRoute.why`). */
     COMPUTER("Sign in on a computer", "Scan the computer's code, then your fingerprint.", R.drawable.ic_key, Group.APP),
 
@@ -328,6 +331,8 @@ class FrameState(
     val tasks: Pair<ServerTasks, String>? = null,
     /** The mobile number check against the server (P184), while someone is signed in; null otherwise (never a stand-in). */
     val numberCheck: ServerNumberCheck? = null,
+    /** S6 (b88): this phone as a number-check receiver, while `granted` holds `number_receiver` and someone is signed in; else null. */
+    val receiver: ServerReceiver? = null,
     /** Project files through the ERP (Drive door A), while someone is signed in; null otherwise (never a stand-in). */
     val files: ServerFiles? = null,
     /** HR or the admin (core `Facts`): Faces of the team lists every site's workers, not only their own sites'. */
@@ -419,7 +424,7 @@ fun AppFrame(
     val tools = Tool.entries.filter {
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
-            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
+            (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.RECEIVER || state.receiver != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
             (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it != Tool.ZONES || state.zones != null) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null)
     }
@@ -881,6 +886,10 @@ private fun MoreScreen(
         state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.RECEIVER) {
+        state.receiver?.let { ReceiverScreen(it, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.FILES) {
         state.files?.let { FilesScreen(it, onLeave = { onTool(null) }, maxSide = settings.photoMaxSidePx * 2) }
         return
@@ -915,7 +924,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.RECEIVER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

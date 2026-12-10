@@ -392,6 +392,9 @@ object AdminLists {
         "receiver_no_phone" -> "This person has no key phone yet. They sign in on their own phone first."
         "receiver_not_android" -> "Their key phone is not an Android phone. A receiver must be an Android phone."
         "receiver_limit" -> "The most receiver phones are already set up. Switch one off first."
+        // b88: two codes of S6's final PR (#318) that had no sentence yet.
+        "receiver_number_taken" -> "Another receiver already has this number, switched on or off. Switch that one on again, or check the number."
+        "receiver_changed_meanwhile" -> "Someone changed the receivers at the same moment, so nothing was changed. Read the list again, then try once more."
         "phone_only", "apple_pay_limit", "no_check_in", "away_today", "key_suspended" -> refusal(PhoneStep.LIFT, code)
         else -> Requests.sentence(code)
     }

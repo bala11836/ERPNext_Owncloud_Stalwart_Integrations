@@ -311,7 +311,7 @@ class AdminListsTest {
 
     @Test
     fun al23ReceiverStepRefusals() {
-        for (code in listOf("not_available", "not_allowed", "reason_needed", "not_found", "receiver_user_invalid", "receiver_number_invalid", "receiver_no_phone", "receiver_not_android", "receiver_limit", "phone_only", "no_check_in", "away_today", "key_suspended")) {
+        for (code in listOf("not_available", "not_allowed", "reason_needed", "not_found", "receiver_user_invalid", "receiver_number_invalid", "receiver_no_phone", "receiver_not_android", "receiver_limit", "receiver_number_taken", "receiver_changed_meanwhile", "phone_only", "no_check_in", "away_today", "key_suspended")) {
             assertNotNull(code, AdminLists.receiverRefusal(code))
         }
         assertEquals(Requests.sentence("request_id_mismatch"), AdminLists.receiverRefusal("request_id_mismatch"))

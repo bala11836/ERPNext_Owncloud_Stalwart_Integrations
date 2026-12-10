@@ -188,9 +188,10 @@ its journal says "install drive skipped" and it keeps working as before: write i
 needed as an installer. **A drive that says it is incomplete** (the installers refuse it, or the stick says
 "incomplete"): the stick is refreshing it after an update; start the stick normally and wait ten minutes.
 
-**Not yet tried on a real PC or the virtual PC** (P218 is unit-tested only): the install mode, Windows reading
-TC_INSTALL read-only, a stick in use getting partition 6, and the menu's search with Secure Boot on. Try them on the
-test VM's virtual PC before a stick goes out (the release record lists the checks).
+**Tried in the virtual PC** (11 December 2026, Secure Boot on): installing on a blank disk and next to a stand-in
+Windows, the refusals, removing, and the installed PC's menu with Windows and another Linux. **Not yet tried:** a real
+Windows Boot Manager, Windows reading TC_INSTALL read-only, a stick in use getting partition 6, and real PCs. To open
+the stick's menu in a virtual PC, press F4 (or Esc) repeatedly as it starts; Shift works on a real keyboard.
 
 ### Office desktop without a stick (P195)
 

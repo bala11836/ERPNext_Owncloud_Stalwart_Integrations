@@ -3042,8 +3042,11 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **How:** `integrations/thinclient/templates/desktop-grub.cfg`; `rootfs/usr/local/sbin/thinclient-stick` (`menu`).
 - **Upgrade:** **re-check** at every move of `debian.snapshot`, on the desktop's virtual PC with Secure Boot on and a
   second system on the disk: the menu lists it and starts it. **Silent** if a wildcard or `regexp` stops working (the
-  menu shows only the thin client, which still starts): the virtual test shows it. Not yet tried (P218 is unit-tested
-  only).
+  menu shows only the thin client, which still starts): the virtual test shows it. **Tried** on 11 December 2026 with
+  Debian's signed grub 2.12-9+deb13u4 in the virtual PC (OVMF, Secure Boot on, Microsoft's keys): the menu listed
+  "Windows" and "ubuntu" from `\EFI\Microsoft\Boot\bootmgfw.efi` and `\EFI\ubuntu\shimx64.efi`, left out `\EFI\BOOT`
+  and our own folders, and chainloaded a Microsoft-signed loader; a real Windows Boot Manager was not tried. grub has
+  one set of variables: the search must not reuse the thin client line's (`tests/test_thinclient_install.py`).
 - **Tests:** `tests/test_thinclient_desktop.py`, `tests/test_thinclient_install.py` (the script's shape and settings).
 
 ### THINCLIENT-8 The stick's TC_INSTALL partition relies on GPT attribute 60 and on live-boot's medium mount

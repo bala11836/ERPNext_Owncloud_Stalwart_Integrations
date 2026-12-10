@@ -7763,9 +7763,16 @@ check themselves in keep their existing workflows.
   - The image adds Debian's `gdisk`, `efibootmgr` and `dosfstools` (advisories to check before the release).
   - Setting `boot_menu` in the signed file makes images before P218 refuse the file: set it only once all run P218.
   - The `other` default needs the menu to have found another system; if none, the thin client starts.
-- **Not tried yet:** everything on a virtual or real PC (unit tests only): the stick build with partition 6, the
-  install mode on a blank virtual disk and on a disk with free space, partition 6 added to a stick in use, the menu's
-  search and chainloading with Secure Boot on, and Windows showing TC_INSTALL read-only.
+- **Tried in the virtual PC** (11 December 2026, an early test image, OVMF with Secure Boot on and Microsoft's keys):
+  the stick built with partition 6 (attribute 60 set); the hidden menu opened with F4 and "Install on this PC" on a
+  blank disk and on a disk with an EFI partition, a stand-in Windows and free space; the installed disk started alone
+  with Secure Boot on and reached the kiosk; its menu listed the thin client, "Windows" and "ubuntu" (grub 2.12's
+  wildcards, `probe` and `regexp` work); the "Windows" line chainloaded a Microsoft-signed stand-in under Secure Boot;
+  the refusals for no room and for BitLocker; "Remove from this PC" (boot entry removed, old order back, other systems
+  untouched); the signed menu settings written into the desktop's `grubenv`. Two defects found and fixed: the search
+  loop reused the thin client's variable `tcdir`, so an installed PC restarted for ever; and the printers' timer
+  brought the network up in install mode. **Not tried yet:** a real Windows Boot Manager, partition 6 added to a stick
+  in use, Windows showing TC_INSTALL read-only, and real PCs.
 - **Where:** `integrations/thinclient/build_stick.sh`, `build_desktop.sh`, `stick_in_container.sh`, `stick_manifest.py`,
   `templates/stick-grub.cfg`, `templates/desktop-grub.cfg`, `rootfs/usr/local/sbin/thinclient-install`,
   `thinclient-stick` (`install`, `menu`), the `thinclient-install` and `thinclient-stick-install` units,

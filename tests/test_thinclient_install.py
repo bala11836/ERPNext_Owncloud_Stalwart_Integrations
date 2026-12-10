@@ -148,6 +148,18 @@ class InstallMode(unittest.TestCase):
             self.assertIn('ConditionKernelCommandLine=!tc_mode=install', text, unit)
             self.assertIn('ConditionKernelCommandLine=!tc_mode=remove', text, unit)
 
+    def test_no_timer_of_ours_runs_in_install_mode(self):
+        """timers.target comes with basic.target, so a timer starts in install mode unless it says otherwise; the
+        printers' timer brought the network up there (virtual PC, 11 December 2026)."""
+        timers = sorted(UNITS.glob('thinclient-*.timer'))
+        self.assertGreater(len(timers), 3)
+        for path in timers:
+            text = path.read_text(encoding='utf-8')
+            skipped = ('ConditionKernelCommandLine=!tc_mode=install' in text
+                       and 'ConditionKernelCommandLine=!tc_mode=remove' in text) or \
+                'ConditionKernelCommandLine=tc_slot' in text   # the install mode starts without tc_slot
+            self.assertTrue(skipped, path.name)
+
     def test_the_image_carries_the_program_and_its_tools(self):
         custom = (MODULE / 'customize.sh').read_text(encoding='utf-8')
         self.assertIn('"$root/usr/local/sbin/thinclient-install"', custom)
@@ -436,6 +448,25 @@ class UpdateCarriesTheBundle(unittest.TestCase):
             self.assertEqual(self.mod.update(self.serve({'name': '../x', 'size': 6, 'sha256': '0' * 64})), 3)
             self.assertEqual(self.mod.update(self.serve({'name': 'install.tar', 'size': 6, 'sha256': '0' * 64})), 3)
         self.assertEqual(list(self.case.parts['TC_B'].iterdir()), [])
+
+
+class DesktopMenuVariables(unittest.TestCase):
+    """grub has one set of variables: the search for other systems must not overwrite the thin client's own (seen in
+    the virtual PC on 11 December 2026: a loop over \\EFI\\* reused tcdir and the thin client looked for its kernel in the
+    last \\EFI folder, then restarted for ever)."""
+
+    def test_the_search_never_sets_a_variable_the_thin_client_line_reads(self):
+        text = (Path(__file__).resolve().parents[1] / 'integrations/thinclient/templates/desktop-grub.cfg').read_text(
+            encoding='utf-8')
+        entry = text[text.index('menuentry "@NAME@"'):]
+        entry = entry[:entry.index('\n}\n')]
+        reads = set(re.findall(r'\$\{?([A-Za-z_]+)', entry))
+        search = text[text.index('for tcdev in (*)'):]
+        sets = set(re.findall(r'\b(?:set|for)\s+([A-Za-z_]+)(?:=|\s+in\b)', search))
+        sets |= set(re.findall(r'--set=(?:1:)?([A-Za-z_]+)', search))
+        self.assertIn('tcdir', reads)
+        self.assertTrue(sets)
+        self.assertEqual(sorted(sets & reads), [], 'the search overwrites what the thin client line reads')
 
 
 class DesktopMenuSettings(unittest.TestCase):

@@ -395,8 +395,9 @@ Later builds record theirs in the release record.
 ## What is not done yet
 
 - P218 on real hardware: the install mode, the TC_INSTALL drive seen by Windows (read-only by attribute 60) and
-  Linux, partition 6 added to a stick in use, and the menu's search for other systems with Secure Boot on; tried only
-  by unit tests so far, the virtual PC next.
+  Linux, partition 6 added to a stick in use, and the menu's search with a real Windows. Tried in the virtual PC on 11
+  December 2026 (install on a blank disk and next to a stand-in Windows, the refusals, remove, the menu with Secure
+  Boot on).
 - The real stick and desktop option on the office's PCs (real TPMs, real firmware, a real Secure Boot update), and the
   admin screen that lists the nodes (P196).
 - Bluetooth phone sign-in on real hardware and real adapters; the two real printers (driverless printing is

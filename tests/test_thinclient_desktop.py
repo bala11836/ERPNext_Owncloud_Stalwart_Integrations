@@ -33,9 +33,9 @@ class Bundle(unittest.TestCase):
         self.assertNotIn('chainloader /EFI/Microsoft/Boot/bootmgfw.efi', cfg)
         self.assertIn('for tcdev in (*); do', cfg)
         self.assertIn('if [ -f $tcdev/EFI/Microsoft/Boot/bootmgfw.efi ]; then', cfg)
-        self.assertIn('for tcdir in $tcdev/EFI/*; do', cfg)
+        self.assertIn('for tcefi in $tcdev/EFI/*; do', cfg)
         for loader in ('shimx64.efi', 'grubx64.efi', 'systemd-bootx64.efi'):
-            self.assertIn(f'if [ -f "$tcdir/{loader}" ]', cfg)
+            self.assertIn(f'if [ -f "$tcefi/{loader}" ]', cfg)
         self.assertIn("'^([Bb][Oo][Oo][Tt]|[Mm]icrosoft|thinclient|debian)$'", cfg, 'our own files and the fallback copy')
         self.assertIn('"$tclabel" != TC_EFI -a "$tclabel" != TC_INSTALL', cfg, "a stick's partitions are left out")
         self.assertIn('{ set root=$2; chainloader $3 }', cfg)

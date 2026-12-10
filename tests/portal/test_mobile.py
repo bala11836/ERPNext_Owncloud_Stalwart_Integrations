@@ -667,6 +667,20 @@ class RenewalGrace(unittest.TestCase):
         with self.assertRaises(frappe.AuthenticationError):
             self.frappe_auth('at-3')
 
+    def test_at_the_gate_an_unknown_token_or_another_clients_token_ends_and_commits_nothing(self):
+        self.store_token('at-x', OTHER, refresh='rt-x')  # another OAuth client's token, Active
+        self.store_token('at-y', OTHER, refresh='rt-y')
+        frappe.db.tokens['at-y']['status'] = 'Revoked'  # and one Frappe refuses
+        frappe.db.commits = 0
+        for access in ('no-such-token', 'at-y'):
+            with self.assertRaises(frappe.AuthenticationError):  # Frappe's own refusal of a Guest bearer
+                self.frappe_auth(access)
+            self.assertNotIn('code', frappe.local.response)
+        self.frappe_auth('at-x')  # another client's valid token: Frappe alone decides, as before
+        self.assertEqual(frappe.session.user, 'user-a')
+        self.assertEqual(self.status('at-1', 'at-x', 'at-y'), ['Active', 'Active', 'Revoked'])
+        self.assertEqual(frappe.db.commits, 0, 'nothing committed')
+
     def test_the_first_use_check_and_its_insert_are_one_transaction(self):
         # A grace is given (another connection holds the write lock) while the first use's pair is being written:
         # the insert waits for it, then sees the grace and fails with `refresh_raced`; no second pair exists.

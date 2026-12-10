@@ -166,6 +166,7 @@ class MobileBindingTests(unittest.TestCase):
         """A request from the app through the Traefik forward-auth check."""
         frappe.session = Bag(user='user-a', sid='token-session')
         frappe.local.headers = {'Authorization': 'Bearer ' + access}
+        frappe.local.response = {}
         return mobile.check_access()
 
     def sign_in(self, client):
@@ -540,7 +541,7 @@ class RenewalGrace(unittest.TestCase):
         """Frappe's own rule (the old pair must be Active), then its insert and our after_insert hook."""
         assert frappe.db.get_value('OAuth Bearer Token', {'refresh_token': refresh}, 'status') == 'Active'
         frappe.form_dict = Bag(grant_type='refresh_token', refresh_token=refresh)
-        frappe.local.cloud_renewal = note
+        frappe.local.cloud_renewal, frappe.local.response = note, {}
         mobile.token_created(Bag(client=HOV, user='user-a', access_token=access, refresh_token=new_refresh))
         self.store_token(access, HOV, refresh=new_refresh)
 
@@ -608,11 +609,54 @@ class RenewalGrace(unittest.TestCase):
         self.refresh('rt-1', 'at-2', 'rt-2')
         self.refresh('rt-1', 'at-3', 'rt-3')
         frappe.db.tokens['at-2']['status'] = 'Active'  # even if Frappe's revocation were lost
-        self.assertRefused(self.call_api, 'at-2')
         with self.assertRaises(frappe.AuthenticationError):
             self.guard('rt-2')  # the lost answer was read by someone else
         self.assertEqual(frappe.local.response['code'], 'refresh_reused')
         self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
+
+    def test_a_copy_that_won_the_grace_dies_when_the_phone_calls_with_its_pair(self):
+        # The review's order: the phone renews (and has not called yet), a copy of the old token wins the grace, the
+        # phone then calls with its pair: the whole sign-in ends, the copy's pair with it.
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.refresh('rt-1', 'at-3', 'rt-3')
+        self.assertEqual(self.status('at-2', 'at-3'), ['Revoked', 'Active'])
+        frappe.db.commits = 0
+        with self.assertRaises(frappe.AuthenticationError):
+            self.call_api('at-2')
+        self.assertEqual(frappe.local.response['code'], 'refresh_reused')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
+        self.assertEqual(frappe.db.commits, 1, 'kept although the call is refused')
+        self.assertRefused(self.call_api, 'at-3')
+        with self.assertRaises(frappe.AuthenticationError):
+            self.guard('rt-3')  # nor can the copy renew on
+        self.assertEqual(frappe.local.response['code'], 'refresh_reused')
+
+    def test_the_first_use_check_and_its_insert_are_one_transaction(self):
+        # A grace is given (another connection holds the write lock) while the first use's pair is being written:
+        # the insert waits for it, then sees the grace and fails with `refresh_raced`; no second pair exists.
+        import sqlite3, threading
+        note = self.guard('rt-1')
+        other = sqlite3.connect(sso.STATE_PATH, timeout=10, isolation_level=None)
+        other.execute('BEGIN IMMEDIATE')
+        outcome = []
+
+        def first_use():
+            try:
+                self.mint('rt-1', 'at-2', 'rt-2', note)
+                outcome.append('inserted')
+            except frappe.AuthenticationError:
+                outcome.append(frappe.local.response.get('code'))
+        worker = threading.Thread(target=first_use)
+        worker.start()
+        time.sleep(0.3)
+        self.assertEqual(outcome, [], 'the insert waits for the lock')
+        other.execute('UPDATE mobile_tokens SET reuses=1 WHERE refresh_hash=?', (mobile.digest('rt-1'),))
+        other.execute('COMMIT')
+        other.close()
+        worker.join(15)
+        self.assertEqual(outcome, ['refresh_raced'])
+        with sso.registry() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM mobile_tokens WHERE hash=?', (mobile.digest('at-2'),)).fetchone())
 
     def test_a_reuse_ends_the_whole_native_sign_in_and_nothing_else(self):
         self.exchange(HOV, code='code-1', access='at-b', refresh='rt-b')  # a second pair of the same sign-in
@@ -635,6 +679,7 @@ class RenewalGrace(unittest.TestCase):
         self.mint('rt-1', 'at-3', 'rt-3', grace)
         with self.assertRaises(frappe.AuthenticationError):  # Frappe's insert of A's pair is rolled back
             self.mint('rt-1', 'at-2', 'rt-2', first)
+        self.assertEqual(frappe.local.response['code'], 'refresh_raced')
         frappe.db.tokens.pop('at-2', None)
         self.refresh('rt-3', 'at-5', 'rt-5')
         self.assertEqual(self.call_api('at-5'), {'authorized': True})

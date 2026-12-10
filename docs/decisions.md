@@ -45,8 +45,17 @@ discussion that led to a decision is not repeated here.
 - **Left for the owner (not changed):** the old pair's access token stays Active after a renewal until it expires
   (Frappe's behaviour; the phone switches to the new one); a server clock set backwards can stretch or shorten the
   grace window (it counts from the registry's first-use time).
-- **Limits:** a sign-in authorized twice from the same browser sign-in on the same device keeps only its newest pair
-  at the patch; if Frappe fails after the guard claimed the first use, the phone's retry still gets the grace.
+- **Phone calls with a pair the grace revoked (recheck):** the gate (`checked_token`) reads the registry row before
+  Frappe's status; a pair marked never renewable that is used again ends the whole native sign-in at once
+  (committed, 401 `refresh_reused`), so a copy that won a grace dies at the phone's next call of any kind.
+- **Racing renewals (recheck):** the first-use check and its insert run under one `BEGIN IMMEDIATE` registry
+  transaction (and the grace's check and mark too); the losing renewal answers `refresh_raced`, which the app
+  ignores when its other request holds the new pair.
+- **Limits:** the one-off patch can sign out two kinds of phones, neither a copy: (a) one whose renewal answer was
+  lost during the migrate (it holds an older pair, which the patch closes); (b) two installs authorized from the same
+  browser sign-in on the same device kind (only the newest pair is kept). The release record says so
+  ([sign-in check after a deploy](sop/sign-in-check-after-deploy.md) step 7). If Frappe fails after the guard
+  claimed the first use, the phone's retry still gets the grace.
 - **Where:** `portal/mobile.py` (`guard_refresh`, `token_created`, `revoke_sign_in`, `mark_used`), `portal/trace.py`,
   `portal/hooks.py`, `mobile_push/doctype/app_request_trace`, `mobile_push/report/app_request_trace`,
   `mobile_push/doctype/native_sign_in_settings`, `mobile_push/patches/` (`sign_in_defaults`,

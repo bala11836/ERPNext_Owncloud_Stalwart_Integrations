@@ -103,8 +103,10 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
   app client; committed before the refusal) and answers **401 `refresh_reused`**; an ended sign-in answers
   `sign_in_ended`, revoked too. An app client left out of the configuration answers `client_revoked` and nothing is
   revoked (put back, the phones go on); only a deleted OAuth Client record ends its sign-ins. Racing renewals never
-  leave two live pairs (a first use whose old token got a grace meanwhile fails at its insert; a grace's insert
-  revokes the other pairs that token gave). The patch `mobile_push.patches.native_sign_in_chains` closes the renewal
+  leave two live pairs (a first use whose old token got a grace meanwhile fails at its insert with `refresh_raced`,
+  which the app ignores when its other request holds the new pair; a grace's insert revokes the other pairs that
+  token gave). A pair a grace revoked that calls again, renewal or any other call, ends the whole sign-in at once
+  (`checked_token`, `refresh_reused`). The patch `mobile_push.patches.native_sign_in_chains` closes the renewal
   tokens from before the rule (each sign-in keeps its newest pair). Other OAuth clients are not touched.
 - **The admin's request trace (TR-1, P216).** `trace.after_request` keeps one row per phone app request in App Request
   Trace (time, person, device kind, call name, outcome code, HTTP status, request ID, app version; no values,

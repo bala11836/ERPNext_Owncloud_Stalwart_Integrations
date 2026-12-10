@@ -201,11 +201,15 @@ def token_created(doc,method=None):
     note=getattr(frappe.local,'cloud_renewal',None) or 'first'
     others=set()
     with sso.registry() as db:  # one transaction: the race check, the other pairs and the insert
+        # IMMEDIATE: the write lock first, so no grace can be given between the check and the insert.
+        db.execute('BEGIN IMMEDIATE')
         if renewed and note=='first' and db.execute('SELECT reuses FROM mobile_tokens WHERE hash=?',
                                                       (binding['hash'],)).fetchone()['reuses']:
             # A grace was given for this old token while this renewal ran: its pair must not exist beside the
-            # grace's (Frappe's insert is rolled back with this error).
-            raise frappe.AuthenticationError('This sign-in was renewed meanwhile; start again')
+            # grace's (Frappe's insert is rolled back with this error). The app ignores `refresh_raced` when its
+            # other request holds the new pair.
+            frappe.local.response['code']='refresh_raced'
+            raise frappe.AuthenticationError('This sign-in was renewed meanwhile by another request.')
         if renewed and note=='grace':  # the pairs the lost answers carried: never renewed, revoked below
             others={r['hash'] for r in db.execute('SELECT hash FROM mobile_tokens WHERE parent=?',(binding['hash'],))}
             db.execute('UPDATE mobile_tokens SET replaced=COALESCE(replaced,?),reuses=2 WHERE parent=?',
@@ -361,6 +365,7 @@ def guard_refresh():
         return trace_as(row,'refresh_ok')
     lifetime=int(pair.expires_in or LIFETIME_DEFAULT)
     with sso.registry() as db:
+        db.execute('BEGIN IMMEDIATE')  # the check and the mark at once, against token_created's insert
         row=db.execute('SELECT * FROM mobile_tokens WHERE hash=?',(row['hash'],)).fetchone()  # as claimed now
         given=db.execute('SELECT used,replaced FROM mobile_tokens WHERE parent=? AND (reuses IS NULL OR reuses<2)',
                          (row['hash'],)).fetchall()
@@ -400,19 +405,24 @@ def checked_token():
     if frappe.session.user in ('Guest',''):
         raise frappe.AuthenticationError('Invalid native token')
     token=frappe.db.get_value('OAuth Bearer Token',header[1],['user','client','status','expiration_time'],as_dict=True)
+    init_state()
+    with sso.registry() as db:
+        binding=db.execute('SELECT * FROM mobile_tokens WHERE hash=? AND site=?',
+            (digest(header[1]),frappe.local.site)).fetchone()
+    if token and token.client in clients() and binding is not None and binding['reuses']==2:
+        # RT-1: a pair a grace revoked (or of a sign-in ended for a copied token), used again: whoever holds the
+        # other pairs of this sign-in may be a copy, so all of them end now, whatever Frappe's status says.
+        revoke_sign_in(binding)
+        frappe.db.commit()
+        frappe.local.response['code']=REUSED
+        raise frappe.AuthenticationError(REUSED_MESSAGE)
     if not token or token.client not in clients() or token.status!='Active' or token.user!=frappe.session.user:
         raise frappe.AuthenticationError('Invalid native mobile token')
     from frappe.utils import get_datetime, now_datetime
     if not token.expiration_time or get_datetime(token.expiration_time)<=now_datetime():
         raise frappe.AuthenticationError('Native mobile token expired')
-    init_state()
-    with sso.registry() as db:
-        binding=db.execute('SELECT * FROM mobile_tokens WHERE hash=? AND site=?',
-            (digest(header[1]),frappe.local.site)).fetchone()
     if not active(binding) or binding['user']!=frappe.session.user or binding['client']!=token.client:
         raise frappe.AuthenticationError('The originating SSO session has ended')
-    if 'reuses' in binding.keys() and binding['reuses']==2:  # RT-1: a pair revoked by a grace or with its sign-in
-        raise frappe.AuthenticationError('This sign-in on the phone has ended')
     mark_used(binding)
     return binding
 

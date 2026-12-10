@@ -36,4 +36,13 @@ class CallLimitsTest {
         assertNull(CallLimits.totalMs(FacePhone.DOWNLOAD, save = true))
         assertNull(CallLimits.totalMs(FacePhone.DOWNLOAD, save = false))
     }
+
+    @Test
+    fun l6AFileHasALimitScaledByItsSizeWithACap() {
+        assertEquals(CallLimits.FILE_BASE_MS, CallLimits.fileMs(0))
+        assertEquals(CallLimits.FILE_BASE_MS, CallLimits.fileMs(-5))
+        assertEquals(CallLimits.FILE_BASE_MS + 1_000, CallLimits.fileMs(CallLimits.FILE_BYTES_PER_S))
+        assertEquals(CallLimits.FILE_BASE_MS + 1_024_000, CallLimits.fileMs(32L * 1_048_576))
+        assertEquals(CallLimits.FILE_CAP_MS, CallLimits.fileMs(Long.MAX_VALUE))
+    }
 }

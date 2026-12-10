@@ -614,6 +614,8 @@ class ErpApp : Application() {
         // ponytail: until 31 Jan 2027 only: a photo the camera-app path of the #212 build may have left behind
         // (the app ended while the camera app was open). The in-app camera writes no file (cleanup list).
         java.io.File(cacheDir, "photos").deleteRecursively()
+        // b83 (DF14): opened files left by an earlier run go at every start, also one by a push alone (no screen).
+        DriveOpen.sweep(this)
         AlertCenter.prepare(this)
         AlertCenter.connect(this)
     }

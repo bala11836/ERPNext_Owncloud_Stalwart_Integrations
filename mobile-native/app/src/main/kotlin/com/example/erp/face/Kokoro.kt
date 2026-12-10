@@ -312,7 +312,7 @@ class Voice(context: Context) : TextToSpeech.OnInitListener {
         preparer.execute {
             try {
                 kokoro.load()
-                val test = line("Registration complete: bala")
+                val test = line("Registration complete: test")
                 val n = kokoro.audio(test, "af_heart").size
                 selfTest = "Voice self-test ok: \"$test\" ($n samples)"
                 android.util.Log.i("Kokoro", "selftest voice ok 1/1: $n samples for \"$test\" sounds ${kokoro.sounds(test)}")

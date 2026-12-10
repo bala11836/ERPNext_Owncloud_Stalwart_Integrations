@@ -802,7 +802,7 @@ class HttpTransportTest {
      * and then one byte every 100 ms, so no single read ever waits 30 s. [read]: it reads what is sent (else it reads
      * nothing, so a large body's write blocks).
      */
-    private class Hang(private val trickle: Boolean = false, private val read: Boolean = true) : AutoCloseable {
+    private class Hang(private val trickle: Boolean = false, private val read: Boolean = true, private val head: String = "") : AutoCloseable {
         private val socket = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         private val clients = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
 
@@ -816,7 +816,7 @@ class HttpTransportTest {
                             if (read) thread(isDaemon = true) { runCatching { val input = client.getInputStream(); val buffer = ByteArray(8192); while (input.read(buffer) >= 0) Unit } }
                             if (trickle) {
                                 val out = client.getOutputStream()
-                                out.write("HTTP/1.1 200 Answer\r\nContent-Length: 1000000\r\n\r\n{".toByteArray())
+                                out.write("HTTP/1.1 200 Answer\r\nContent-Length: 1000000\r\n$head\r\n{".toByteArray())
                                 while (!client.isClosed) { out.write(' '.code); out.flush(); Thread.sleep(100) }
                             }
                         }
@@ -954,6 +954,41 @@ class HttpTransportTest {
             val started = System.nanoTime()
             assertNull(HttpTransport(server.base, limit = short(400)).hop(java.net.CookieManager(), server.base + "/api/method/frappe.ping"))
             assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
+        }
+    }
+
+    /** b83 (CallLimits L6): a file whose server dribbles bytes ends at its total limit as "no answer"; no part file is left. */
+    @Test(timeout = 20_000)
+    fun aDribbledFileEndsAtItsTotalLimitAndLeavesNoPartFile() {
+        val past = Fetched.Lost("past the call's time limit")
+        fun part() = java.io.File.createTempFile("b83", ".part").apply { delete() }
+        Hang(trickle = true).use { server ->
+            val http = HttpTransport(server.base, fileLimit = { 400 })
+            val file = part()
+            var started = System.nanoTime()
+            assertEquals(past, http.fetch("t", "custom_hr.api.file", emptyMap(), file, 1_000_000, id))
+            assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
+            val mail = part()
+            started = System.nanoTime()
+            assertEquals(past, http.mailFile(server.base + "/jmap/download/a", "t", mail, 1_000_000))
+            assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
+            Thread.sleep(500) // a late write of the ended call would land by now
+            assertFalse("no half file stays", file.exists() || mail.exists())
+        }
+        Hang(trickle = true, head = "Content-Type: image/png\r\n").use { server ->
+            val started = System.nanoTime()
+            assertNull(HttpTransport(server.base, fileLimit = { 400 }).picture("t", "custom_hr.api.entry_photo", emptyMap(), id))
+            assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
+        }
+    }
+
+    /** b83: a mail answer nested too deep is unreadable (as the ERP's), never a crash of the app. */
+    @Test
+    fun aMailAnswerNestedTooDeepIsUnreadableNotACrash() {
+        for (body in listOf("{\"a\": " + "[".repeat(500_000), HIDDEN_DEEP)) {
+            Pretend(200, body).use { server ->
+                assertEquals(MailReply.Answer(200, null), HttpTransport(server.base).mail(server.base + "/jmap/", null, "t"))
+            }
         }
     }
 

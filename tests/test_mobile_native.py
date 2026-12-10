@@ -107,7 +107,8 @@ class MobileNativeTests(unittest.TestCase):
         attendance = (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8')
         self.assertIn('photo = { name, done -> scope.launch { done(withContext(Dispatchers.IO) { server.photo(name) }) } }', attendance)
         transport = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
-        picture = transport.split('open fun picture(')[1].split('\n    }\n')[0]
+        # b83: the body of the call is pictureOn (run within the call's total limit).
+        picture = transport.split('open fun picture(')[1].split('\n    }\n')[0] + transport.split('private fun pictureOn(')[1].split('\n    }\n')[0]
         self.assertIn('connection.instanceFollowRedirects = false', picture)
         self.assertNotRegex(picture, r'FileOutputStream|MediaStore|openFileOutput|\bLog\.')
         team = (KOTLIN / 'TeamScreen.kt').read_text(encoding='utf-8')
@@ -192,6 +193,9 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)', files)
         # Deleted at lock and at start (the activity), in every wipe (Account), and when Files is left.
         self.assertIn('lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        # b83: also at a start by a push alone (no activity): the process's own start.
+        app_start = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8').split('class ErpApp')[1].split('\n}\n')[0]
+        self.assertIn('DriveOpen.sweep(this)', app_start)
         self.assertIn('snapshotFlow { Session.isOpen }.collect { open -> if (!open) sweep(context) }', (KOTLIN / 'FileOpen.kt').read_text(encoding='utf-8'))
         self.assertIn('forgetServerFiles(app)', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
         self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', files)

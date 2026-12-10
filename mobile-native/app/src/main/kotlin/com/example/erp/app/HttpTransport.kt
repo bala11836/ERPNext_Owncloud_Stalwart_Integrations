@@ -34,8 +34,9 @@ import org.json.JSONObject
  * - the app's version travels with every call (`X-App-Version`, P158): from here only, the app's own API client, never
  *   from a web page the app shows (the app shows none: sign-in and web pages open in the phone's browser);
  * - the sign-in token, when there is one, goes only into the Authorization header, never into an address;
- * - every call but a face file has a total time limit (core [CallLimits]), name lookup and request body included: past
- *   it the connection is ended and the call answers as "no answer", nothing more of it leaves the phone.
+ * - every call has a total time limit (core [CallLimits]), name lookup and request body included: past it the
+ *   connection is ended and the call answers as "no answer", nothing more of it leaves the phone; a file streamed to the
+ *   phone ([fetch], [picture], [mailFile]) by its expected size (b83), its part file deleted when the limit passes.
  * It must be called off the main thread.
  */
 /** b56: the app's one record of what the server asked to wait for, on the steady clock that counts deep sleep. */
@@ -50,6 +51,8 @@ open class HttpTransport(
     private val slowDown: SlowDown = APP_HOLDS,
     /** The total time limit of a call (core [CallLimits]); a test sets a short one. */
     private val limit: (method: String, save: Boolean) -> Long? = CallLimits::totalMs,
+    /** b83 (core [CallLimits.fileMs]): the total time limit of a file of the given expected size; a test sets a short one. */
+    private val fileLimit: (bytes: Long) -> Long = CallLimits::fileMs,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -270,6 +273,13 @@ open class HttpTransport(
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
+        // b83 (core CallLimits L6): the whole file within its limit; past it "no answer" and the part file is gone.
+        return bounded(fileLimit(size), connection, { part.delete(); Fetched.Lost(PAST_LIMIT) }) { gate ->
+            fetchOn(connection, gate, bearer, part, from, size, trackingId, progress, seen)
+        }
+    }
+
+    private fun fetchOn(connection: HttpURLConnection, gate: Gate, bearer: String?, part: File, from: Long, size: Long, trackingId: String, progress: (Long) -> Unit, seen: ((String?, Long) -> Unit)?): Fetched {
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = CONNECT_MS
@@ -310,6 +320,7 @@ open class HttpTransport(
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        gate.pass(body = false) // past the limit: nothing more is written
                         if (have + n > size) {
                             // More than the manifest's size: not this file.
                             out.close()
@@ -334,6 +345,7 @@ open class HttpTransport(
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
+            if (gate.ended()) part.delete() // after the last write: no half file outlives a call past its limit
         }
     }
 
@@ -352,6 +364,11 @@ open class HttpTransport(
         } catch (e: IOException) {
             return null
         }
+        // b83 (core CallLimits L6): the largest picture's limit in all; past it no picture.
+        return bounded(fileLimit(PICTURE_BYTES.toLong()), connection, { null }) { gate -> pictureOn(connection, gate, bearer, trackingId) }
+    }
+
+    private fun pictureOn(connection: HttpURLConnection, gate: Gate, bearer: String?, trackingId: String): ByteArray? {
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = CONNECT_MS
@@ -371,6 +388,7 @@ open class HttpTransport(
                 while (true) {
                     val n = input.read(buffer)
                     if (n < 0) break
+                    gate.pass(body = false)
                     if (out.size() + n > PICTURE_BYTES) return null
                     out.write(buffer, 0, n)
                 }
@@ -399,6 +417,10 @@ open class HttpTransport(
             if (closed) throw IOException(PAST_LIMIT)
             if (body) began = true
         }
+
+        /** Whether the limit has passed ([close]). */
+        @Synchronized
+        fun ended() = closed
 
         /** The limit passed: whether a body had begun to go out (all of it may have arrived). */
         @Synchronized
@@ -485,10 +507,13 @@ open class HttpTransport(
             val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, MAIL_BYTES + 1) } ?: ByteArray(0)
             if (bytes.size > MAIL_BYTES) return MailReply.TooBig // J28: counted on the bytes read (b74), never half an answer
             val text = String(bytes, Charsets.UTF_8)
-            val body = try {
+            // Nested too deep (b83, as the ERP's answers: JsonDepth) is unreadable, never a crash of the app.
+            val body = if (com.example.erp.core.JsonDepth.tooDeep(text)) null else try {
                 settingsMap(JSONObject(text))
             } catch (e: org.json.JSONException) {
                 null // a page from something in between, never an answer
+            } catch (e: StackOverflowError) {
+                null // nested deeper than JsonDepth sees (single quotes, comments): unreadable, never a crash
             }
             return MailReply.Answer(status, body)
         } catch (e: IOException) {
@@ -506,7 +531,8 @@ open class HttpTransport(
      * One mail attachment (b74, core `Jmap` J17, J33, J34) streamed into [part]: [address] on this transport's own host
      * only (the session's download address filled in), the mail sign-in's [bearer] in the header only, encrypted, the same
      * trust roots, no redirect. Never more than [size] bytes (the mail's own count) is written; fewer is [Fetched.Lost]
-     * "cut short". Each read has the connection's time limit; the caller deletes [part]'s folder on any failure.
+     * "cut short". The whole file has its total limit (b83, core [CallLimits.fileMs]); the caller deletes [part]'s folder
+     * on any failure.
      */
     open fun mailFile(address: String, bearer: String, part: File, size: Long): Fetched {
         val uri = try {
@@ -520,6 +546,11 @@ open class HttpTransport(
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
+        // b83 (core CallLimits L6): the whole attachment within its limit; past it "no answer" and the part file is gone.
+        return bounded(fileLimit(size), connection, { part.delete(); Fetched.Lost(PAST_LIMIT) }) { gate -> mailFileOn(connection, gate, bearer, part, size) }
+    }
+
+    private fun mailFileOn(connection: HttpURLConnection, gate: Gate, bearer: String, part: File, size: Long): Fetched {
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = CONNECT_MS
@@ -536,6 +567,7 @@ open class HttpTransport(
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
+                        gate.pass(body = false)
                         if (have + n > size) return Fetched.Damaged // more than the mail said: not this file
                         out.write(buffer, 0, n)
                         have += n
@@ -551,6 +583,7 @@ open class HttpTransport(
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
+            if (gate.ended()) part.delete()
         }
     }
 

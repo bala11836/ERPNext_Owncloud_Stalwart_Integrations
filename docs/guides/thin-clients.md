@@ -116,6 +116,13 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   of 20 before it shows the page, and the start page says "Connecting to <network>". The page moves on by itself
   as soon as any network is up. A saved network is written to the stick at once (synced), and each start leaves a
   short note (`wifi-start.log` on the stick's data partition) to find the cause next time.
+- **The vault opens after the settings, before the Wi-Fi** (P203, 10 December 2026, from the owner's laptop's first
+  support report). With a settings address, the private-network settings (`tailnet.json`) are written at start by
+  `thinclient-settings.service`, not built into the image. The vault's start checked for that file before it was
+  written, so it was skipped at every start; the vault opened only later with the node, after the Wi-Fi had looked
+  for saved networks, and the page showed although the network was saved. `thinclient-vault.service` now starts after
+  `thinclient-settings.service` (which reads only the last good copy on the disk, no network), so saved networks are
+  back before iwd starts.
 - **Production sticks update themselves** (owner, 9 December 2026: "i need this built into the image now
   regardless"; before: production images had no update address, so every fix meant writing each stick again). Every
   production image carries `update_url` (`https://<vpn host>/thinclient/updates`) and the public key of a key used only

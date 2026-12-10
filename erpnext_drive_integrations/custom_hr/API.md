@@ -2091,8 +2091,10 @@ no longer mark a check Matched. Once per request ID: a repeat gets the first ans
 corrected to the server's, within 15 minutes of it) and `signature`, by the same key, over
 `unformat-number_check_receiver_beat-v1` + a newline + the same canonical rule applied to exactly
 `{"battery_pct", "charging", "request_id", "sent_at"}` as sent (an absent one is `null`; a number sent as a number,
-a text as a text). The same refusals: `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`
-(also a `sent_at` that cannot be read or is more than 15 minutes from the server's clock), `request_id_needed`. A
+a text as a text). The same refusals: `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`,
+`request_id_needed`; and `receiver_clock_wrong` for a well-signed check-in whose `sent_at` cannot be read or is more
+than 15 minutes from the server's clock (the app asks the person to set the phone's date and time to automatic; no
+new registration is needed). A
 repeat of a request ID within half an hour counts once.
 
 `number_check_receiver_beat` takes `battery_pct` (0 to 100) and `charging` (true or false), both optional, and
@@ -2450,10 +2452,11 @@ list no older than the setting) and keeps the public key as a JWK with the time 
 hidden, written only here). Answers `{ok: true, receiver}`. Registering again replaces the key; switching the
 receiver off, or giving it to another person, removes it. Refusals: `not_available`, `not_signed_in`, `not_allowed`,
 `challenge_expired`, `receiver_key_not_attested` (with `attestation_code`; also a chain that cannot be read),
-`receiver_key_unsupported` (not EC P-256), `receiver_key_revoked` (HR removed a phone with this key and has not
-lifted it), `attestation_list_stale`, `attestation_not_configured`. The key's SHA-256 and its chain's serial numbers
+`receiver_key_unsupported` (not EC P-256), `attestation_list_stale`, `attestation_not_configured`. The key's SHA-256 and its chain's serial numbers
 are kept beside it (`device_key_sha256`, `device_key_serials`), as for a face phone; the daily sweep
-(`number_check.key_sweep`) removes a key whose chain Google lists as revoked, and the phone registers a new one. A
+(`number_check.key_sweep`) removes a key whose chain Google lists as revoked, writes one Activity Log line on the
+receiver (no name, no number) and alerts the admin (key `number-check-receiver-key-<its name>`); the phone registers
+a new one. A
 Desk insert or edit can never set a key (a new record, also one inserted again after a delete, has none). In the
 Activity Log (subject `number-check-receiver`), without the number.
 

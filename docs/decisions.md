@@ -16,14 +16,16 @@ discussion that led to a decision is not repeated here.
   (`number_check_receiver_key_challenge`, `number_check_receiver_key_register`), kept as a JWK in two hidden fields
   (`device_key_jwk`, `device_key_at`), with its SHA-256 and its chain's serials (`device_key_sha256`,
   `device_key_serials`) as for a face phone. Registering again replaces it; switching the receiver off or giving it to
-  another person removes it, and no Desk insert or edit can set one (also a record deleted and inserted again). A key
-  HR removed on a face phone is refused (`receiver_key_revoked`); the daily `key_sweep` removes one whose chain Google
-  lists as revoked. Refusals `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad` (also a
+  another person removes it, and no Desk insert or edit can set one (also a record deleted and inserted again). The
+  daily `key_sweep` removes one whose chain Google lists as revoked, with an Activity Log line (no name, no number)
+  and an alert to the admin. Refusals `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad` (also a
   text that is not valid Unicode); a refusal keeps nothing, and each hand-over runs once per request ID. Only `"`,
   `\` and U+0000 to U+001F are escaped in the canonical bytes; every other character stays as itself.
   `number_check_receiver_beat` is signed by the same key over `unformat-number_check_receiver_beat-v1` and the same
   rule (`battery_pct`, `charging`, `request_id`, `sent_at` within 15 minutes; `rules.signed_beat`), so a copied token
-  alone cannot keep a dead receiver alive either (Opus review of option A). No new setting.
+  alone cannot keep a dead receiver alive either (Opus review of option A); a check-in with a time the server cannot
+  accept is refused `receiver_clock_wrong`, so the app asks for the phone's automatic time rather than a new key. No
+  new setting.
 - **Why:** with the send-only token alone, a copied token let its holder hand over a made-up message and mark a check
   Matched without any SMS from that number. The device key cannot be copied out of the phone, so a copied token alone
   marks nothing.

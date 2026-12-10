@@ -1120,8 +1120,9 @@ class TheDeviceKey(Site):
         first = rcv()['last_heard']
         for code, kw in (('receiver_signature_needed', {'signature': ''}),
                          ('receiver_signature_bad', {'signature': 'c2ln'}),
-                         ('receiver_signature_bad', {'sent_at': utc(base.NOW[0] - timedelta(minutes=16))}),
-                         ('receiver_signature_bad', {'sent_at': 'soon'}),
+                         ('receiver_clock_wrong', {'sent_at': utc(base.NOW[0] - timedelta(minutes=16))}),
+                         ('receiver_clock_wrong', {'sent_at': utc(base.NOW[0] + timedelta(minutes=16))}),
+                         ('receiver_clock_wrong', {'sent_at': 'soon'}),
                          ('request_id_needed', {'request_id': '', 'signature': 'c2ln'})):
             self.assertEqual(base.code_of(lambda: beat(**kw))[0], code, kw)
         other = ec.generate_private_key(ec.SECP256R1())
@@ -1155,8 +1156,7 @@ class TheDeviceKey(Site):
             return verdict or types.SimpleNamespace(ok=True, code='ok', public_key_der=der)
         stub = types.SimpleNamespace(_attestation_config=lambda: {'package': 'app', 'signing_cert_sha256': {'d'}},
                                      current_revocations=lambda: revoked, chain_serials=lambda certificates: ['0a1b'],
-                                     revoked_for=lambda key_sha256=None, user=None: key_sha256 in self.revoked_keys)
-        self.revoked_keys = set()
+                                     revoked_for=lambda **k: self.fail('face phones are not asked'))
         for patch in (mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.face_phone': stub}),
                       mock.patch.object(custom_hr, 'face_phone', stub, create=True),
                       mock.patch.object(attestation, 'verify', verify)):
@@ -1217,10 +1217,6 @@ class TheDeviceKey(Site):
         from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
         sha = hashlib.sha256(key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).hexdigest()
         self.assertEqual((rcv()['device_key_sha256'], rcv()['device_key_serials']), (sha, '["0a1b"]'))
-        # A key HR removed on a face phone is refused here too.
-        self.revoked_keys.add(sha)
-        self.challenge()
-        self.assertEqual(base.code_of(self.register)[0], 'receiver_key_revoked')
         # The daily sweep: Google lists the chain as revoked, the key goes; with no list, nothing goes.
         from erpnext_drive_integrations.custom_hr import face_phone
         receiver('rcv2', 'asha@example.com', '+919000022222', device_key_serials='["ffff"]')
@@ -1230,6 +1226,13 @@ class TheDeviceKey(Site):
             self.assertEqual(number_check.key_sweep(), 1)
         self.assertEqual([rcv().get(f) for f in number_check.KEY_FIELDS], [None] * 4)
         self.assertIsNotNone(rcv('rcv2')['device_key_jwk'], 'another chain stays')
+        logged = list(base.TABLES['Activity Log'].values())[-1]
+        self.assertIn('rcv1 device key removed', logged['subject'])
+        alert = [a for a in ALERTS if a[1] == 'number-check-receiver-key-rcv1']
+        self.assertEqual([(a[2], a[3]) for a in alert], [('open', 'warning')])
+        for text in (logged['subject'] + logged['content'], alert[0][4]):
+            self.assertNotIn('12345', text)
+            self.assertNotIn(RECEIVER, text)
         self.assertEqual(base.code_of(lambda: self.receive())[0], 'receiver_key_needed')
 
     def test_only_the_receivers_own_person_on_the_key_phone_registers(self):

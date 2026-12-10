@@ -166,7 +166,7 @@ def number_check_receiver_beat(battery_pct=None, charging=None, request_id=None,
     yet. Also with the send-only token (RV-S1). Signed by the receiver phone's device key (option A): `request_id`,
     `sent_at` (UTC, `2026-12-05T06:10:00Z`, the phone's clock corrected to the server's) and `signature` over
     `number_check_rules.signed_beat`. Refusals: not_available, not_signed_in, not_allowed, request_id_needed,
-    receiver_key_needed, receiver_signature_needed, receiver_signature_bad (also a `sent_at` more than 15 minutes
+    receiver_key_needed, receiver_signature_needed, receiver_signature_bad, receiver_clock_wrong (a `sent_at` unreadable or more than 15 minutes
     from the server's clock)."""
     from erpnext_drive_integrations.phone_app import number_check
     return number_check.beat(battery_pct, charging, request_id, sent_at, signature)

@@ -537,9 +537,6 @@ def receiver_key_register(chain):
                'receiver_key_not_attested', frappe.ValidationError)
     jwk = _jwk(verdict.public_key_der)
     key_sha256 = hashlib.sha256(verdict.public_key_der).hexdigest()
-    if face_phone.revoked_for(key_sha256=key_sha256):
-        refuse('This phone’s key was removed. HR or the admin must lift that first.', 'receiver_key_revoked',
-               frappe.PermissionError)
     frappe.db.set_value(RECEIVER, row['name'], {
         'device_key_jwk': json.dumps(jwk, sort_keys=True), 'device_key_at': now_datetime(),
         'device_key_sha256': key_sha256, 'device_key_serials': json.dumps(face_phone.chain_serials(certificates))},
@@ -588,6 +585,12 @@ def key_sweep():
     for row in frappe.get_all(RECEIVER, fields=['name', 'device_key_serials']):
         if set(json.loads(row.get('device_key_serials') or '[]')) & set(revoked):
             frappe.db.set_value(RECEIVER, row['name'], {field: None for field in KEY_FIELDS}, update_modified=False)
+            _record('Administrator', f'{row["name"]} device key removed', 'Google revoked the receiver phone’s key')
+            _alert(f'{ALERT}-key-{str(row["name"]).lower()}'[:80], 'warning', False,
+                   'A number check receiver phone’s key was revoked',
+                   'Google revoked the key of a receiver phone. It hands nothing over until it registers a new key: '
+                   'open the app on that phone while signed in; if it cannot, use another phone. See the SOP '
+                   '"The number check\'s receiver phones".')
             done += 1
     return done
 
@@ -689,8 +692,8 @@ def beat(battery_pct=None, charging=None, request_id=None, sent_at=None, signatu
             signature)
     at = _when(sent_at)
     if at is None or abs((now_datetime() - at).total_seconds()) > BEAT_WINDOW_SECONDS:
-        refuse('The check-in’s time is not now. Check the phone’s clock.', 'receiver_signature_bad',
-               frappe.PermissionError)
+        refuse('The phone’s clock is wrong. Set the phone’s date and time to automatic.', 'receiver_clock_wrong',
+               frappe.ValidationError)
     seen = 'phone_app:receiver-beat:' + hashlib.sha256(f'{row["name"]}|{request_id}'.encode()).hexdigest()
     if not frappe.cache.get_value(seen):
         frappe.cache.set_value(seen, 1, expires_in_sec=2 * BEAT_WINDOW_SECONDS)

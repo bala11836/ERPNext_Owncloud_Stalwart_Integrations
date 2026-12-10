@@ -1563,8 +1563,9 @@ class PhoneFacesTest {
         finalMark()
         TeamMarks.Sender(app).mend()
         assertTrue("within its limit it stays", finalFile.exists())
-        clock.wall += 100 * day
-        clock.up += 100 * day
+        // Past the age limit (`days_without_sync_stop` 2 + 1 days), within `wipe_after_days` (7): the time is still proven.
+        clock.wall += 4 * day
+        clock.up += 4 * day
         TeamMarks.Sender(app).mend()
         assertFalse("past the limit: gone, its photo with it", finalFile.exists())
         assertTrue(TeamMarks.shown(app, me).isEmpty())

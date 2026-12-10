@@ -7570,3 +7570,21 @@ check themselves in keep their existing workflows.
   README; `integrations/authentik/thinclient-only/`, README; `tests/test_thinclient_tailnet.py`,
   `tests/test_headscale_module.py`; register AUTHENTIK-18. Guide `docs/guides/thin-client-only.md`; SOP
   `docs/sop/thin-client-only-group.md`. AI-assisted by Claude Code.
+
+### Face captures approved in the app only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
+
+- **Why:** the phone app hides the approve button of a matched team capture until the project manager may see the
+  capture's photo in the app; a changed phone could still send the approval. The server now holds the same line.
+- **Decision:**
+  - two admin settings in Phone App Settings, both yes/no and `no` by default, sent to the app in `bootstrap`'s
+    `settings`: `face_approve_on_phone` (the project manager may approve a face capture in the app) and
+    `signout_on_unauthorized_client` (a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone,
+    as an expired one does; the app applies it);
+  - whoever may change Phone App Settings may change them (the admin); no new role;
+  - `face_queue_resolve` from a phone or tablet sign-in is refused `approve_off` while `face_approve_on_phone` is no,
+    before the capture is read (nothing kept, so a resend after the switch is carried out); `face_queue_reject`
+    always works; other routes are as before (the verify rule already keeps approvals on the key phone).
+- **Where:** `custom_hr/app_settings.py`, the Phone App Settings doctype, `custom_hr/face_queue.py` (`resolve`),
+  `custom_hr/face_offline.py` (`CODES`), API.md, the module README, `docs/guides/field-attendance.md`,
+  `docs/guides/device-and-presence.md`; tests in `tests/test_custom_hr_app_settings.py` and
+  `tests/test_custom_hr_roles_and_moves.py`. AI-assisted by Claude Code.

@@ -175,6 +175,50 @@ class Queue(More):
         self.assertEqual(q.resolve('CAP-1', work_mode='Standby')['state'], 'Resolved')
         self.assertEqual(self.recorded, [('EMP-1', ('matched', 0.71))])
 
+    def app_approval(self, device, setting):
+        from erpnext_drive_integrations.custom_hr import presence
+        self.patch(presence, 'guard', lambda action: None)  # the verify rule has its own tests (presence gates)
+        self.patch(presence, 'applies', lambda: True)  # a person's own request
+        self.patch(presence, 'request_device', lambda: device)
+        self.patch(presence, 'setting', lambda key: setting if key == 'face_approve_on_phone' else None)
+        self.doc.update(suggested_employee='EMP-1', decision='match', candidates=json.dumps(
+            [{'employee': 'EMP-1', 'score': 0.71}]))
+        decided = []
+        q = self.m.queue
+        self.patch(q, '_decide', lambda name, user: decided.append(name) or self.doc)
+        return q, decided
+
+    def test_an_approval_from_the_app_is_refused_while_the_setting_is_off_and_nothing_is_read(self):
+        # MDD-3b (10 December 2026): `approve_off` before the capture is read or written.
+        for device in ('phone', 'tablet'):
+            q, decided = self.app_approval(device, 'no')
+            self.assertEqual(self.code(lambda: q.resolve('CAP-1')), 'approve_off', device)
+            self.assertEqual((decided, self.recorded, self.doc.state), ([], [], 'Needs review'), device)
+
+    def test_with_the_setting_on_the_app_approves_as_before_and_a_resend_is_carried_out(self):
+        q, decided = self.app_approval('phone', 'no')
+        self.assertEqual(self.code(lambda: q.resolve('CAP-1')), 'approve_off')
+        # A refusal keeps nothing (request_log.once: tests/test_request_ids.py "a refused save does not use its id
+        # up"); after the admin switches the setting on, the same call is carried out.
+        q, decided = self.app_approval('phone', 'yes')
+        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved')
+        self.assertEqual(self.recorded, [('EMP-1', ('matched', 0.71))])
+
+    def test_a_rejection_from_the_app_works_while_the_setting_is_off(self):
+        q, _ = self.app_approval('phone', 'no')
+        self.patch(self.m.service, 'notify', lambda *a, **k: None)
+        self.patch(self.m.exception, '_insert', lambda values: 'EXC-1')
+        self.frappe.db.get_value = lambda doctype, name, field=None, **k: 'PROJ-1' if field == 'project' else None
+        self.assertEqual(q.reject('CAP-1', 'Not the worker')['state'], 'Rejected')
+
+    def test_other_routes_are_not_touched_by_the_setting(self):
+        for device in (None, 'apple'):
+            q, _ = self.app_approval(device, 'no')
+            self.doc.update(state='Needs review')
+            self.recorded.clear()
+            self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved', device)
+        self.assertIn('approve_off', self.m.offline.CODES)
+
     def test_an_older_capture_the_queue_matched_and_a_synced_one(self):
         q = self.m.queue
         older = Row(decision='match', candidates=[{'employee': 'EMP-3', 'score': 0.6}], source=None)

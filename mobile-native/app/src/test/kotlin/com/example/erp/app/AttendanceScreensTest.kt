@@ -2262,7 +2262,7 @@ class AttendanceScreensTest {
                 // OB13 (b75): no Try again: the outbox sends it by itself, and the page keeps saying it waits.
                 val calls = outboxSends(box, Requests.STATUS to notReceived, Attendance.CHECK_IN to second)
                 compose.waitForIdle()
-                shown(Outbox.lostWaitingWords(Attendance.CHECK_IN))
+                shown(Outbox.lostWaitingWords(Attendance.CHECK_IN, online = true))
                 assertEquals("kept after $second", id, box.waiting.single().id)
                 assertTrue(box.waiting.single().tried)
                 absent("Discard")
@@ -2332,7 +2332,7 @@ class AttendanceScreensTest {
             showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now))), draft = draft)
             tap("Check out")
             shown("No answer yet")
-            shown(Outbox.lostWaitingWords(Attendance.CHECK_OUT))
+            shown(Outbox.lostWaitingWords(Attendance.CHECK_OUT, online = true))
             absent("Try again")
             absent("Discard")
             tap("Back to my attendance")
@@ -2360,12 +2360,101 @@ class AttendanceScreensTest {
         try {
             showOwn(Script(Reply.NoConnection("lost", sent = true), signing = true, outbox = box), me, settings = fingerprintOn)
             tap("Take a selfie and check in, with your fingerprint")
-            shown(Outbox.lostWaitingWords(Attendance.CHECK_IN))
+            shown(Outbox.lostWaitingWords(Attendance.CHECK_IN, online = true))
             box.phoneClock = { steady.copy(sinceBootMs = steady.sinceBootMs + 11 * 60_000) }
             outboxSends(box, Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress")))
             sentWords("This check-in may already be saved. Look at My days before you check in again.")
             absent("sent (made at")
             absent("No answer yet")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** Review of b75: a lost check-in at Site A, its page shown (fingerprint on). */
+    private fun lostAtSiteA(box: OutboxStore, draft: AttendanceDraft = AttendanceDraft(), vararg replies: Reply) {
+        showOwn(Script(Reply.NoConnection("lost", sent = true), *replies, signing = true, outbox = box), me, settings = fingerprintOn, draft = draft)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Outbox.lostWaitingWords(Attendance.CHECK_IN, online = true))
+    }
+
+    /** Past its minutes the outbox does not send it again: its too-old words on this page, never "sent". */
+    @Test
+    fun ob13_aLostCheckInPastItsMinutesSaysCheckInAgain() = withBox { box ->
+        lostAtSiteA(box)
+        box.phoneClock = { steady.copy(sinceBootMs = steady.sinceBootMs + 11 * 60_000) }
+        outboxSends(box, Requests.STATUS to notReceived)
+        sentWords("no answer came in time, so it was not sent again. Check in again.")
+        absent("sent (made at")
+        absent("Try again")
+    }
+
+    /** Refused for good when the outbox sent it: the refusal's own words on this page. */
+    @Test
+    fun ob13_aLostCheckInRefusedWhenSentSaysWhy() = withBox { box ->
+        lostAtSiteA(box)
+        outboxSends(box, Requests.STATUS to notReceived, Attendance.CHECK_IN to Reply.Answer(417, "x", mapOf("code" to "already_checked_in")))
+        sentWords("You are already checked in for this shift.")
+        absent("sent (made at")
+        absent("No answer yet")
+    }
+
+    /** "for signal" only while the phone has none. */
+    @Test
+    fun ob13_theWaitingWordsSaySignalOnlyWithoutSignal() = withBox { box ->
+        lostAtSiteA(box)
+        absent("for signal")
+        ownFacts = me.copy(online = false)
+        compose.waitForIdle()
+        shown(Outbox.lostWaitingWords(Attendance.CHECK_IN, online = false))
+        absent("Try again")
+    }
+
+    /**
+     * Review of b75: left with the top bar's back, closed by the outbox and its line read over the app: coming back shows
+     * the home page, never Try again (which would skip the age limit and contradict what was told).
+     */
+    @Test
+    fun ob13_closedWhileAwayAndReadIsSettledNotTriedAgain() = withBox { box ->
+        val draft = AttendanceDraft()
+        lostAtSiteA(box, draft)
+        back()
+        box.phoneClock = { steady.copy(sinceBootMs = steady.sinceBootMs + 11 * 60_000) }
+        outboxSends(box, Requests.STATUS to notReceived)
+        box.dismiss(box.told.single().id)
+        onScreen = true
+        compose.waitForIdle()
+        compose.waitUntil(30_000) { draft.unanswered == null }
+        absent("No answer yet")
+        absent("Try again")
+        heading("My attendance")
+    }
+
+    /** Review of b75: a followed check-in never replaces the result of a newer one at another site. */
+    @Test
+    fun ob13_aFollowedCheckInKeepsANewerResultOfAnotherSite() = withBox { box ->
+        val a = me.sites!!.single()
+        showOwn(Script(Reply.Answer(429), checkedIn, signing = true, outbox = box), me.copy(sites = listOf(a, a.copy(name = "SITE-B", label = "Site B"))), settings = fingerprintOn)
+        tap("Take a selfie and check in, with your fingerprint")
+        shown(Outbox.KEPT_ONLINE)
+        tap("Back to my attendance")
+        tap("Site B")
+        tap("Take a selfie and check in, with your fingerprint")
+        shown("Checked in at 08:57")
+        outboxSends(box, Attendance.CHECK_IN to checkedIn)
+        compose.waitForIdle()
+        assertTrue(box.waiting.isEmpty())
+        shown("Checked in at 08:57")
+        absent("Check-in sent")
+        assertTrue("left for the line over the app", box.told.single().ok)
+    }
+
+    private fun withBox(test: (OutboxStore) -> Unit) {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            test(box)
         } finally {
             box.forget()
             Session.lock()
@@ -2379,7 +2468,7 @@ class AttendanceScreensTest {
         try {
             showOwn(Script(Reply.NoConnection("lost", sent = true), signing = true, outbox = box), me, settings = fingerprintOn, palette = palette)
             tap("Take a selfie and check in, with your fingerprint")
-            shown(Outbox.lostWaitingWords(Attendance.CHECK_IN))
+            shown(Outbox.lostWaitingWords(Attendance.CHECK_IN, online = true))
             checkLayout("${palette.name} / waiting")
             outboxSends(box, Requests.STATUS to notReceived, Attendance.CHECK_IN to checkedIn)
             sentWords("Check-in sent (made at 09:00).")

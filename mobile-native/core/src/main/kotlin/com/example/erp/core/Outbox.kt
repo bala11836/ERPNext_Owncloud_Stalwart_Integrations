@@ -57,9 +57,10 @@ package com.example.erp.core
  * |      |                                          | while the app is open (no background send yet). Refused again (a 429):|
  * |      |                                          | kept only until its minutes end, then OB8 ("Check in again"); never   |
  * |      |                                          | made an offline check-in                                              |
- * | OB13 | the "No answer yet" page of a lost own   | while the outbox holds it: "Check-in waiting for signal. It will send |
- * |      | check-in or check-out (b75)              | by itself.", no Try again, no Discard; once sent: "Check-in sent (made|
- * |      |                                          | at 08:57)." on the time it was made (check-out alike)                 |
+ * | OB13 | the "No answer yet" page of a lost own   | while the outbox holds it: "Check-in waiting. It will send by itself."|
+ * |      | check-in or check-out (b75)              | ("waiting for signal" without signal), no Try again, no Discard; once |
+ * |      |                                          | sent: "Check-in sent (made at 08:57)." on the time it was made; closed|
+ * |      |                                          | with other words: those (check-out alike)                             |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
@@ -390,8 +391,11 @@ object Outbox {
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
 
-    /** OB13 (b75): the "No answer yet" page while the outbox holds a lost own check-in or check-out and sends it by itself. */
-    fun lostWaitingWords(method: String): String = "${ownWord(method)} waiting for signal. It will send by itself."
+    /**
+     * OB13 (b75): the "No answer yet" page while the outbox holds a lost own check-in or check-out and sends it by itself;
+     * "for signal" only while the phone has none.
+     */
+    fun lostWaitingWords(method: String, online: Boolean): String = "${ownWord(method)} waiting${if (online) "" else " for signal"}. It will send by itself."
 
     /** OB13: the same page once the outbox sent it, with the time the person made it. */
     fun lostSentWords(method: String, madeAt: java.time.LocalDateTime): String = "${ownWord(method)} sent (made at ${Format.time(madeAt)})."

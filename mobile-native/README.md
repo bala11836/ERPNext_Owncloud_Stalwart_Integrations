@@ -86,9 +86,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
     check-out whose answer was lost waits in the outbox for its minutes, and while it waits each pass runs the outbox,
     which asks `request_status` and sends the same request, unchanged, only when it never arrived (`ResendLost`).
     Its "No answer yet" page (OB13, b75) then offers no Try again and no Discard, only "Back to my attendance": "Check-in
-    waiting for signal. It will send by itself.", and once the outbox sent it "Check-in sent (made at 08:57)." on the
-    time it was made (check-out alike), also after going back home or after the kept words of a slow-down; closed by
-    the outbox with other words (it may already be saved, too old, refused), those words.
+    waiting. It will send by itself." ("waiting for signal" without signal), and once the outbox sent it "Check-in sent
+    (made at 08:57)." on the time it was made (check-out alike), also after going back home or after the kept words of a
+    slow-down, never over a newer result of another request; closed by the outbox with other words (it may already be
+    saved, too old, refused), those words; closed and read over the app while the person was away, the page is settled.
 
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
   font size (all sizes in sp, none below 15; the design's type of 6 December 2026 on every screen: page titles 24,
@@ -1130,7 +1131,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1071), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1475, one of them skipped) and a
+runs the rules module's unit tests (1071), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1480, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

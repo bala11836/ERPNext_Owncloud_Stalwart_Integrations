@@ -232,11 +232,16 @@ class AttendanceDraft(private val newId: () -> String = { UUID.randomUUID().toSt
     var unanswered by mutableStateOf<Unsent?>(null)
         private set
 
+    /** OB13 (review of b75): the outbox took [unanswered] when its answer was lost, so the outbox settles it, not Try again. */
+    var inOutbox by mutableStateOf(false)
+        private set
+
     /** The one ID for [key] (an entry, a check-out, a send) until the server accepted it. */
     fun id(key: String): String = ids.getOrPut(key, newId)
 
-    fun noAnswer(request: Unsent) {
+    fun noAnswer(request: Unsent, kept: Boolean = false) {
         unanswered = request
+        inOutbox = kept
     }
 
     /** The server answered. Accepted: the next request for [key] is a new one. Refused: the ID is not used up. */
@@ -347,8 +352,8 @@ internal fun sendOnce(
             // asked `request_status` and sent again by itself; a final answer here takes it out again.
             // [tried] false: nothing reached the server (b56: asked to slow down), so its first send asks nothing first.
             val lost = { tried: Boolean ->
-                draft.noAnswer(request)
-                actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } }
+                val kept = actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } } == true
+                draft.noAnswer(request, kept)
             }
             // S2: kept and said so; the outbox looks again in a second, so the send is timed by itself (S1, OB12).
             val keep = { tried: Boolean, why: String? ->
@@ -439,7 +444,7 @@ internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean,
     TopBar(onBack = onBack)
     Text("No answer yet", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     if (held) {
-        Status(StatusKind.WAIT, Outbox.lostWaitingWords(request.method))
+        Status(StatusKind.WAIT, Outbox.lostWaitingWords(request.method, online))
         Panel { Text(request.what, style = MaterialTheme.typography.titleMedium) }
         OutlineButton("Back to my attendance", onHome)
         return@AttendancePage
@@ -492,6 +497,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     var selfieAsked by remember { mutableStateOf(false) }
     // OB13 (b75): a lost own check-in or check-out the outbox sends by itself, followed after the page was left for home.
     var followed by remember { mutableStateOf<Unsent?>(null) }
+    // The request ID whose words [result] shows (the kept words of a slow-down), so [followed] never replaces another's.
+    var resultFor by remember { mutableStateOf<String?>(null) }
     val waiting = settings.attendanceUnapprovedWaiting
     val fingerprint = settings.ownRequestFingerprint
     val sites = facts.sites.orEmpty()
@@ -505,6 +512,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
 
     fun home() {
         result = null
+        resultFor = null
         resultKind = StatusKind.OK
         refusal = null
         trouble = null
@@ -533,6 +541,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 resultKind = StatusKind.WAIT
                 // OB13: once the outbox sent it, this page says so (with the time it was made).
                 followed = request
+                resultFor = request.id
             },
             onRefused = { answer, code ->
                 val without = request.noLocation
@@ -764,6 +773,11 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     LaunchedEffect(told) {
         val w = watched ?: return@LaunchedEffect
         val t = told ?: return@LaunchedEffect
+        // Review of b75: a newer result of another request (another site) keeps its words; the line over the app tells it.
+        if (draft.unanswered !== w && result != null && resultFor != w.id) {
+            followed = null
+            return@LaunchedEffect
+        }
         actions.outbox?.dismiss(t.id)
         // Answered (sent, or closed with words): the next check-in or check-out is a new request.
         draft.answered(w.key, accepted = true)
@@ -775,7 +789,15 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     }
     // b42: the place kept fresh by itself while the home page shows it.
     val placeNext = keepFindingPlace(place, site?.fence, site?.label.orEmpty(), actions.place, active = unanswered == null && result == null && site != null) { place = it }
+    // Review of b75: the outbox took it and it is neither waiting nor told any more (closed and read over the app while
+    // the person was away): settled, never Try again (which would skip its age limit and contradict what was told).
+    val closedAway = unanswered != null && draft.inOutbox && actions.outbox?.unreadable == false && !held && told == null
     when {
+        closedAway -> LaunchedEffect(unanswered) {
+            draft.answered(unanswered!!.key, accepted = true)
+            trouble = null
+            actions.refresh()
+        }
         unanswered != null -> {
             BackHandler(onBack = onLeave)
             // b42: `request_status` asked by itself; once it arrived, it is settled without a second send.

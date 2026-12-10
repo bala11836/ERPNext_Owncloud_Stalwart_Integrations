@@ -156,8 +156,10 @@ class OutboxTest {
     fun ob13_theNoAnswerPageSaysItWaitsThenWhenItWasMade() {
         Format.use("d MMM yyyy", "24h")
         val made = java.time.LocalDateTime.of(2026, 11, 30, 8, 57, 41)
-        assertEquals("Check-in waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_IN))
-        assertEquals("Check-out waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_OUT))
+        assertEquals("Check-in waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_IN, online = false))
+        assertEquals("Check-out waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_OUT, online = false))
+        assertEquals("Check-in waiting. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_IN, online = true))
+        assertEquals("Check-out waiting. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_OUT, online = true))
         assertEquals("Check-in sent (made at 08:57).", Outbox.lostSentWords(Attendance.CHECK_IN, made))
         assertEquals("Check-out sent (made at 08:57).", Outbox.lostSentWords(Attendance.CHECK_OUT, made))
     }

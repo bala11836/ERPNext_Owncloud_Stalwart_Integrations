@@ -735,7 +735,7 @@ def self_capture(data):
         # P172 with P174: work from home skips only the fence; the photo from the key phone, signed by its key, with
         # the cue (online the server's, offline the app's own), and the face match are the same as at the site.
         photo,proof,own_score=own_photo_proof(data,employee)
-        return wfh_check_in(data,user,employee,worker,site,details,request_id,at,wfh_leave,photo,proof,own_score)
+        return wfh_check_in(data,user,employee,worker,site,details,request_id,at,wfh_leave,photo,proof,own_score,window)
     # Owner, 2 December 2026 (1.10, 1.11): no location only at a "Poor GPS site", and there always with the selfie
     # checked against the person's own registered face with the live check. Checked before anything is kept.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
@@ -803,7 +803,7 @@ def own_photo_proof(data,employee):
     return photo,proof,own_score
 
 
-def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave,photo,proof,own_score):
+def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave,photo,proof,own_score,window=None):
     """An own check-in on an approved work-from-home day (P174): a real location, accurate enough, recorded and never
     refused by the fence; the selfie always, checked against the person's own registered face with the live check;
     marked `work_from_home` with its leave application. It goes to the site's approvers as any own check-in (approved
@@ -813,7 +813,8 @@ def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave,phot
     lat,lon,accuracy,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
         data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
         float(site.radius_m or 0))
-    captured_at,gps_time=moment(data,with_gps=True,window_s=_cue_window(data))  # OUT-2, as at the site
+    # OUT-2, as at the site: the window self_capture read before check_in_proof used the cue up (S7 review).
+    captured_at,gps_time=moment(data,with_gps=True,window_s=window)
     remarks=str(data.get('remarks') or '').strip()
     if len(remarks)>2000:stop('Keep remarks under 2,000 characters.','remarks_too_long')
     day=details['attendance_date']

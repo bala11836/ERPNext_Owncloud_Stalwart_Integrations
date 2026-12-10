@@ -229,7 +229,8 @@ class CheckIn(WFH):
     def test_out_2_from_home_the_capture_time_keeps_its_cue_window(self):
         s = self.m.service
         seen, patch = [], self.patch
-        self.patch(s, '_cue_window', lambda data: 17)
+        windows = [17]  # the cue is used up by check_in_proof, so a second read would find nothing (S7 review)
+        self.patch(s, '_cue_window', lambda data: windows.pop(0) if windows else None)
 
         def recorded(module, name, value):
             patch(module, name, (lambda data, with_gps=False, made=None, window_s=None:

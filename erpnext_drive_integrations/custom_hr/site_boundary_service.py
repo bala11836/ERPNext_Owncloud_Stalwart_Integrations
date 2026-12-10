@@ -3,8 +3,9 @@
 Calls (all POST except `boundary`), for the phone app's admin screen; see API.md "Site boundary":
 - `issue_token(site, user)` / `cancel_token(token)`: the admin lets one named person record one site's boundary
   once. The token's value is answered once and only its hash is kept.
-- `start(site, token=None)` → a recording session; `add_points(session, points)`; `close(session)` validates and
-  saves the boundary; `cancel(session)`.
+- `start(site, token=None, zone=None)` → a recording session; `add_points(session, points)`; `close(session)`
+  validates and saves the boundary; `cancel(session)`. With `zone` (a new zone's name, P215) the walk becomes a zone
+  of the site (site_zones), approved by the site's zone approver, and the site's boundary is left as it is.
 - `boundary(site)` (GET): the current boundary and its history, for the map review.
 
 Who may record: the admin (System Manager), or the holder of a valid token for that site. A boundary set less than
@@ -78,8 +79,10 @@ def points_for(site):
 
 
 def fence_args(site):
-    """The keyword arguments domain.validate_location / own_location take for this site's boundary."""
-    return {'boundary': points_for(site), 'margin_m': values()['margin_m']}
+    """The keyword arguments domain.validate_location / own_location take for this site's fence: its approved zones,
+    the walked boundary among them (P215, site_zones.zones_for), and the margin."""
+    from erpnext_drive_integrations.custom_hr import site_zones
+    return {'zones': site_zones.zones_for(site) or None, 'margin_m': values()['margin_m']}
 
 
 def _valid_token(raw, site, user):
@@ -166,8 +169,9 @@ def cancel_token(token):
 
 
 @frappe.whitelist(methods=['POST'])
-def start(site, token=None):
-    """Open a recording session for the site. The admin, or the holder of a valid invitation for it."""
+def start(site, token=None, zone=None):
+    """Open a recording session for the site. The admin, or the holder of a valid invitation for it. With `zone`, the
+    walk is a new zone of the site (P215): its name is checked now, and the boundary's lock does not apply."""
     require_signed_in()
     user = frappe.session.user
     try:
@@ -178,9 +182,12 @@ def start(site, token=None):
         if not admin and not invitation:
             raise RuleError('Only the admin, or someone the admin invited, may record this site boundary.',
                             'not_allowed')
+        if zone not in (None, ''):
+            from erpnext_drive_integrations.custom_hr import site_zones
+            zone = site_zones.check_new_label(site, zone)
         current = frappe.db.get_value(BOUNDARY, {'site': site}, ['name', 'set_on'], as_dict=True)
         lock = values()['lock_hours']
-        if current and not admin and lock and get_datetime(current.set_on) > add_to_date(now_datetime(), hours=-lock):
+        if current and not zone and not admin and lock and get_datetime(current.set_on) > add_to_date(now_datetime(), hours=-lock):
             raise RuleError(f'This boundary was set less than {lock} hours ago; only the admin may change it now.',
                             'boundary_locked')
         if frappe.db.exists(SESSION, {'site': site, 'status': 'Open'}):
@@ -189,7 +196,8 @@ def start(site, token=None):
     except RuleError as error:
         return refuse(error)
     session = _saved(frappe.get_doc(dict(doctype=SESSION, site=site, recorded_by=user, status='Open',
-                                         started_at=now_datetime(), token=invitation.name if invitation else None)))
+                                         started_at=now_datetime(), token=invitation.name if invitation else None,
+                                         zone_label=zone or None)))
     session.insert(ignore_permissions=True)
     if invitation:  # single use: the invitation covers this one session
         invitation.status, invitation.used_session = 'Used', session.name
@@ -256,6 +264,8 @@ def close(session, signed=None, signature=None):
         doc.status, doc.refusal_code, doc.closed_at = 'Refused', error.code, now_datetime()
         _saved(doc).save(ignore_permissions=True)
         return refuse(error)
+    if doc.get('zone_label'):
+        return _close_zone(doc, kept, area)
     previous = points_for(doc.site)
     name = frappe.db.get_value(BOUNDARY, {'site': doc.site}, 'name')
     boundary = frappe.get_doc(BOUNDARY, name) if name else frappe.get_doc(dict(doctype=BOUNDARY, site=doc.site))
@@ -270,6 +280,25 @@ def close(session, signed=None, signature=None):
     _saved(doc).save(ignore_permissions=True)
     _tell_project_managers(doc.site, doc)
     return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1)}
+
+
+def _close_zone(doc, kept, area):
+    """P215: a walk for a new zone becomes a zone of the site (proposed, or approved at once for a proposer who may
+    decide it); the site's boundary is not touched. Its name is checked again under the site's lock."""
+    from erpnext_drive_integrations.custom_hr import site_zones
+    frappe.db.get_value('Field Site', doc.site, 'name', for_update=True)
+    try:
+        label = site_zones.check_new_label(doc.site, doc.zone_label)
+    except RuleError as error:
+        doc.status, doc.refusal_code, doc.closed_at = 'Refused', error.code, now_datetime()
+        _saved(doc).save(ignore_permissions=True)
+        return refuse(error)
+    zone = site_zones.add_zone(doc.site, label, frappe.session.user, 'Polygon', points=kept, area=area,
+                               session=doc.name)
+    doc.status, doc.closed_at, doc.area_m2 = 'Accepted', now_datetime(), round(area, 1)
+    _saved(doc).save(ignore_permissions=True)
+    return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1), 'zone': zone.name,
+            'zone_status': zone.status}
 
 
 @frappe.whitelist(methods=['POST'])

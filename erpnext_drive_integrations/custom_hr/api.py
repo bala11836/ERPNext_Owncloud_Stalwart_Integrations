@@ -163,6 +163,7 @@ def entry(name):
     fields+=['outside_fence','hr_confirmation_required','hr_confirmed_by','hr_confirmed_at']  # owner, 1 December 2026
     fields+=['checkout_outside_fence','captured_by_removed']  # Q5 and G4 (owner, 1 December 2026)
     fields+=['other_team_mark']  # P159: another team's worker, marked by a supervisor of their department
+    fields+=['outside_zones']  # P215: outside every zone of the site, kept for review
     result={f:doc.get(f) for f in fields}
     result['captured_by_name']=service.person_name(doc.captured_by)  # 3.5 (#225): who marked it, by name
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)

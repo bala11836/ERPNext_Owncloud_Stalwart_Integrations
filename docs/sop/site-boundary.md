@@ -25,6 +25,13 @@ boundary changes.
 ## Checking it (the project manager)
 - Look at the boundary on the map in the app or the website. If it is wrong, tell the admin.
 
+## Zones of a large site (P215)
+- A site spread over kilometres gets one zone per place (plant, camp, each tunnel portal): walk each one with its zone
+  name, or add a circle (centre and radius) in the app; the project manager (or the admin, as the site is set)
+  approves each new zone in the app. Check-ins outside every zone go to the approver for review, unless the admin set
+  the site to refuse them. The admin sends walk invitations from the phone: pick the person in the search, see the
+  open invitations, cancel one if plans change.
+
 ## Records kept
 - Every recording (who, when, the points, the result), the previous boundary, and every invitation (issued, used,
   cancelled, expired). Nothing is deleted.

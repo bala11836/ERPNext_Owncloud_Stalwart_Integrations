@@ -241,7 +241,8 @@ class OwnCheckIn(More):
         self.assertEqual(self.code(lambda: d.own_location(False, 17.1, 78, 10, 17, 78, 500, 200)), 'outside_fence',
                          'everyone else keeps the fence')
 
-    def check_in(self, approver, latitude=17.1, no_location=0, poor_gps=0, photo='data:image/jpeg;base64,AA'):
+    def check_in(self, approver, latitude=17.1, no_location=0, poor_gps=0, photo='data:image/jpeg;base64,AA',
+                 outside_zones='refuse'):
         s, f = self.m.service, self.frappe
         self.patch(s, 'require_user', lambda: 'pm@x')
         f.db.get_value = lambda doctype, filters, field=None, **k: 'EMP-PM' if doctype == 'Employee' else None
@@ -250,7 +251,7 @@ class OwnCheckIn(More):
         f.get_doc = lambda *a, **k: (Doc(a[0]) if a and isinstance(a[0], dict) else
                                      Row(name='SITE-1', company='C', project='P', latitude=17, longitude=78,
                                          radius_m=500, maximum_accuracy_m=200, self_photo_optional=1,
-                                         poor_gps_site=poor_gps))
+                                         poor_gps_site=poor_gps, outside_zones=outside_zones))
         self.patch(s, 'lock_employee', lambda e: Row(name=e, company='C', employee_name='PM'))
         self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-01'})
@@ -296,6 +297,12 @@ class OwnCheckIn(More):
         with self.assertRaises(Refused):
             self.check_in(approver=False)
         self.assertEqual(self.frappe.local.response.get('code'), 'outside_fence')
+        # P215: where the site keeps a check-in outside every zone for review (the default), it is kept and marked
+        # (approve_without_review refuses such an entry: tests/test_site_zones.py).
+        self.auto.clear()
+        out = self.check_in(approver=False, outside_zones='review')
+        self.assertEqual((out['outside_fence'], out['outside_zones'], out['hr_confirmation_required']),
+                         (True, True, False))
 
     def test_without_a_location_it_waits_for_hr_too(self):
         # Owner, 2 December 2026 (1.10, 1.11): only at a "Poor GPS site", and with the selfie checked by face.

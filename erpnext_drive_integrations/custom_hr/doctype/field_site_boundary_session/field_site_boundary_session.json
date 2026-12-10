@@ -7,6 +7,7 @@
     "site",
     "recorded_by",
     "token",
+    "zone_label",
     "status",
     "started_at",
     "closed_at",
@@ -36,6 +37,13 @@
       "label": "Invitation",
       "fieldtype": "Link",
       "options": "Field Site Boundary Token"
+    },
+    {
+      "fieldname": "zone_label",
+      "label": "New zone",
+      "fieldtype": "Data",
+      "read_only": 1,
+      "description": "P215: the name of the new zone this walk records; empty for the site's boundary."
     },
     {
       "fieldname": "status",

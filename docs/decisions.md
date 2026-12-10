@@ -4,6 +4,35 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Zones per site, and walk invitations sent from the phone (P215, S8; GZ and NP-5 on #225, 10 December 2026)
+
+- **Decision (the MD, 10 December 2026, for the owner's review):** a Field Site may have several zones, kilometres
+  apart (a plant, a camp, two tunnel portals), each a walked polygon or a circle (centre and radius). A check-in
+  inside any approved zone is inside; the site's walked boundary (P177) counts as one approved zone, so sites with one
+  boundary keep working, and a site with neither keeps its point and radius. Two admin settings per site (Field Site,
+  changed from the phone with `site_zones.zone_settings`): `zone_approver` (`project_manager`, the default, or
+  `admin`; the admin may always decide) and `outside_zones` (`review`, the default: a check-in outside every zone is
+  kept, marked `outside_zones`, never approved by itself and sent to the site's approvers; or `refuse`:
+  `outside_fence` as before).
+- **Why:** one fence per site could not cover a site spread over kilometres; who approves an outline and how strict
+  the fence is differ per site, so both are settings, not code.
+- **The developer's choices where the MD's rules left one open (safer side):** a zone proposed by someone who may
+  approve it is approved at once (nothing waits for a step nobody else would take), anyone else's waits for the
+  site's zone approver (an Inbox decision without names or numbers); the site's own boundary walk keeps its P177
+  rules (admin or invitation, the lock); a check-out outside every zone stays refused at both settings (the automatic
+  check-out closes the day); team marks keep the point and radius (as before P215); the outside rule applies to every
+  site, also one with only a point and radius; `invitations` and `people` are the admin's (who issues invitations),
+  and `people` reads with the admin's own ERPNext permissions (`frappe.get_list`); at most 20 zones per site
+  (`max_zones`, 1 to 100); zones are retired, never deleted.
+- **Where:** `custom_hr/site_zones.py`, `site_boundary.py` (`circle`, `inside_any`, `max_zones`), `domain.py`
+  (`validate_location` with `zones`, `own_location_zoned`), `service.py` (`own_fenced`, `approve_without_review`),
+  `site_boundary_service.py` (`start` with `zone`, `_close_zone`, `fence_args`), the new doctype `Field Site Zone`,
+  new fields on Field Site, Field Attendance Entry (`outside_zones`) and the walk session (`zone_label`),
+  `contract.py`, `custom_hr/API.md` "Site zones", the module README, `docs/guides/site-boundary.md`,
+  `docs/sop/site-boundary.md`; test `tests/test_site_zones.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); the new doctype and fields need a migrate. Role words are worked
+  out here until S4 (P211) brings the shared `service.role_word`.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

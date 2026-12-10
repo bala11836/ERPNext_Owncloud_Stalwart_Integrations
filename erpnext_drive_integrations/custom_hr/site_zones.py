@@ -1,0 +1,345 @@
+"""Zones per site, and the boundary walk's invitations list and people search (P215, S8; GZ and NP-5 on #225).
+
+The MD (10 December 2026): a site may have several zones, kilometres apart (a plant, a camp, two tunnel portals).
+Each zone is a walked polygon (the boundary walk with a `zone`, site_boundary_service) or a circle (centre and
+radius, `propose_circle`). A check-in inside any approved zone of the site is inside; the site's walked boundary
+(P177) counts as one approved zone, so sites with one boundary keep working. Two admin settings per site, on the
+Field Site and changed from the phone with `zone_settings`:
+- `zone_approver`: who approves a new zone outline: `project_manager` (the site's project managers; the default) or
+  `admin`. The admin may always decide. A proposal by someone who may approve it is approved at once.
+- `outside_zones`: a check-in outside every zone: `review` (kept, marked, sent to the site's approvers; the default)
+  or `refuse` (`outside_fence`, as before).
+
+Calls (see API.md "Site zones"): `zones` (GET), `zone_settings`, `propose_circle`, `decide_zone`, `retire_zone`
+(POST); `invitations` and `people` (GET) for sending a walk invitation from the phone (issue_token). A refusal answers
+409 `{ok: false, code, message}`. Notices carry no names and no numbers.
+"""
+import frappe
+from frappe.utils import now_datetime
+
+from erpnext_drive_integrations.custom_hr import site_boundary
+from erpnext_drive_integrations.custom_hr.access import APPROVER, has_membership
+from erpnext_drive_integrations.custom_hr.domain import OUTSIDE_REFUSE, OUTSIDE_REVIEW, RuleError
+
+ZONE = 'Field Site Zone'
+TOKEN = 'Field Site Boundary Token'
+ADMIN_ROLE = 'System Manager'
+APPROVERS = ('project_manager', 'admin')
+OUTSIDE = (OUTSIDE_REVIEW, OUTSIDE_REFUSE)
+LIVE = ('Proposed', 'Approved')  # zones that count towards the limit and hold their label
+LABEL_MAX = 60
+PEOPLE_LIMIT = 20
+
+
+def values():
+    return site_boundary.settings(frappe.conf.get('custom_hr_boundary') or {})
+
+
+def refuse(error):
+    frappe.local.response['http_status_code'] = 409
+    return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error)}
+
+
+def _signed_in():
+    if frappe.session.user == 'Guest':
+        frappe.throw('Sign in first.', frappe.PermissionError)
+    return frappe.session.user
+
+
+def is_admin(user):
+    return ADMIN_ROLE in frappe.get_roles(user)
+
+
+def _site(site):
+    if not site or not frappe.db.exists('Field Site', site):
+        raise RuleError('Unknown site.', 'site_unknown')
+    return site
+
+
+def settings_of(row):
+    """A Field Site's (or its row's) two zone settings, with their defaults for a site saved before P215."""
+    row = row or {}
+    approver = row.get('zone_approver') if row.get('zone_approver') in APPROVERS else 'project_manager'
+    outside = row.get('outside_zones') if row.get('outside_zones') in OUTSIDE else OUTSIDE_REVIEW
+    return {'zone_approver': approver, 'outside_zones': outside}
+
+
+def site_settings(site):
+    return settings_of(frappe.db.get_value('Field Site', site, ['zone_approver', 'outside_zones'], as_dict=True))
+
+
+def may_decide(site, user):
+    """The admin always; the site's project managers when the site's `zone_approver` is `project_manager`."""
+    if is_admin(user):
+        return True
+    return site_settings(site)['zone_approver'] == 'project_manager' and has_membership(site, user, 'Approver', APPROVER)
+
+
+def _deciders(site):
+    if site_settings(site)['zone_approver'] == 'admin':
+        people = frappe.get_all('Has Role', filters={'role': ADMIN_ROLE, 'parenttype': 'User'}, pluck='parent')
+    else:
+        people = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
+                                                              'team_role': 'Approver', 'enabled': 1}, pluck='user')
+    return sorted(set(people) - {'Administrator', 'Guest'})
+
+
+def _points(name):
+    rows = frappe.get_all('Field Site Boundary Point', filters={'parent': name, 'parenttype': ZONE},
+                          fields=['latitude', 'longitude'], order_by='idx asc')
+    return [(r.latitude, r.longitude) for r in rows]
+
+
+def zones_for(site):
+    """The site's approved zones as fence shapes for domain.validate_location: its walked boundary (P177) first, then
+    each approved zone. Empty when it has none (the point and radius rule applies)."""
+    from erpnext_drive_integrations.custom_hr.site_boundary_service import points_for
+    shapes = []
+    main = points_for(site)
+    if main:
+        shapes.append({'points': main})
+    for zone in frappe.get_all(ZONE, filters={'site': site, 'status': 'Approved'},
+                               fields=['name', 'shape', 'center_latitude', 'center_longitude', 'radius_m']):
+        if zone.shape == 'Circle':
+            shapes.append({'center': (zone.center_latitude, zone.center_longitude), 'radius_m': zone.radius_m})
+        else:
+            points = _points(zone.name)
+            if len(points) >= 3:
+                shapes.append({'points': points})
+    return shapes
+
+
+def check_new_label(site, label):
+    """A new zone's label, cleaned, or a refusal: given, at most 60 characters, not used by another live zone of the
+    site, and room for one more zone (`max_zones`)."""
+    label = ' '.join(str(label or '').split())
+    if not label or len(label) > LABEL_MAX:
+        raise RuleError(f'Give the zone a name of at most {LABEL_MAX} characters.', 'zone_label_invalid')
+    live = frappe.get_all(ZONE, filters={'site': site, 'status': ['in', LIVE]}, fields=['zone_label'])
+    if any(str(z.zone_label).casefold() == label.casefold() for z in live):
+        raise RuleError('Another zone of this site has this name.', 'zone_label_used')
+    if len(live) >= values()['max_zones']:
+        raise RuleError(f'This site has {values()["max_zones"]} zones already.', 'too_many_zones')
+    return label
+
+
+def _saved(doc):
+    doc.flags.field_service = True
+    return doc
+
+
+def _tell(zone, user):
+    """The site's deciders are told a zone waits for their decision (no names, no numbers); never fails the call."""
+    try:
+        if (frappe.conf.get('cloud_features') or {}).get('notifications', True) is False:
+            return
+        from erpnext_drive_integrations.notifications import rules as notice_rules
+        from erpnext_drive_integrations.notifications import service as notices
+        notices.notify([u for u in _deciders(zone.site) if u != user], notice_rules.DECIDE, ZONE, zone.name,
+                       reason='approval', state='Proposed', site=zone.site)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='Site zones: the approvers were not told')
+
+
+def _closed(zone):
+    try:
+        from erpnext_drive_integrations.notifications import service as notices
+        notices.resolve(ZONE, zone.name, zone.status)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='Site zones: the waiting notice was not closed')
+
+
+def add_zone(site, label, user, shape, points=(), circle=None, area=0.0, session=None):
+    """Keep a proposed zone; approved at once when its proposer may decide it. Answers the zone."""
+    zone = frappe.get_doc(dict(doctype=ZONE, site=site, zone_label=label, shape=shape, status='Proposed',
+                               area_m2=round(area, 1), proposed_by=user, proposed_on=now_datetime(), session=session))
+    if circle:
+        zone.center_latitude, zone.center_longitude, zone.radius_m = circle
+    for lat, lon, acc in points:
+        zone.append('points', dict(latitude=lat, longitude=lon, accuracy_m=acc))
+    if may_decide(site, user):
+        zone.status, zone.decided_by, zone.decided_on = 'Approved', user, now_datetime()
+        zone.decision_remarks = 'Proposed by someone who may approve it: approved at once.'
+    _saved(zone).insert(ignore_permissions=True)
+    if zone.status == 'Proposed':
+        _tell(zone, user)
+    return zone
+
+
+def _answer(zone):
+    return {'ok': True, 'zone': zone.name, 'label': zone.zone_label, 'status': zone.status,
+            'area_m2': zone.area_m2}
+
+
+@frappe.whitelist(methods=['GET'])
+def zones(site):
+    """The site's zones (proposed, approved, rejected and retired, newest first) and its settings, for the map and the
+    admin screen. The admin and the site's people."""
+    user = _signed_in()
+    if not is_admin(user) and not frappe.db.exists('Field Site Member', {'parent': site, 'user': user, 'enabled': 1}):
+        frappe.throw('Not your site.', frappe.PermissionError)
+    from erpnext_drive_integrations.custom_hr.site_boundary_service import points_for
+    rows = frappe.get_all(ZONE, filters={'site': site}, order_by='proposed_on desc', limit_page_length=200,
+                          fields=['name', 'zone_label', 'shape', 'status', 'center_latitude', 'center_longitude',
+                                  'radius_m', 'area_m2', 'proposed_by', 'proposed_on', 'decided_by', 'decided_on'])
+    for row in rows:
+        row['points'] = _points(row.name) if row.shape == 'Polygon' else []
+        for field in ('proposed_by', 'decided_by'):
+            row[field + '_name'] = person_name(row.get(field))
+            row[field + '_role_word'] = role_word(row.get(field), site)
+    main = points_for(site) or []
+    return {'ok': True, 'site': site, 'main_boundary': main, 'zones': rows, **site_settings(site),
+            'may_decide': may_decide(site, user), 'margin_m': values()['margin_m'], 'max_zones': values()['max_zones']}
+
+
+@frappe.whitelist(methods=['POST'])
+def zone_settings(site, zone_approver=None, outside_zones=None):
+    """The admin sets the site's zone settings; only those sent change."""
+    user = _signed_in()
+    if not is_admin(user):
+        frappe.throw('Only the admin changes a site’s zone settings.', frappe.PermissionError)
+    try:
+        _site(site)
+        change = {}
+        if zone_approver not in (None, ''):
+            if zone_approver not in APPROVERS:
+                raise RuleError('Who approves a zone: project_manager or admin.', 'setting_invalid')
+            change['zone_approver'] = zone_approver
+        if outside_zones not in (None, ''):
+            if outside_zones not in OUTSIDE:
+                raise RuleError('A check-in outside every zone: review or refuse.', 'setting_invalid')
+            change['outside_zones'] = outside_zones
+    except RuleError as error:
+        return refuse(error)
+    if change:
+        doc = frappe.get_doc('Field Site', site)
+        doc.update(change)
+        doc.save(ignore_permissions=True)  # Field Site keeps its version history (track_changes)
+    return {'ok': True, **site_settings(site)}
+
+
+@frappe.whitelist(methods=['POST'])
+def propose_circle(site, label, latitude, longitude, radius_m):
+    """A circle zone (centre and radius). The admin and the site's project managers; approved at once when the
+    proposer may decide it, else it waits for the site's approver."""
+    user = _signed_in()
+    try:
+        _site(site)
+        if not is_admin(user) and not has_membership(site, user, 'Approver', APPROVER):
+            raise RuleError('Only the admin or the site’s project manager adds a circle zone.', 'not_allowed')
+        frappe.db.get_value('Field Site', site, 'name', for_update=True)  # one site's new zones one at a time
+        label = check_new_label(site, label)
+        lat, lon, radius, area = site_boundary.circle(latitude, longitude, radius_m, values())
+    except RuleError as error:
+        return refuse(error)
+    return _answer(add_zone(site, label, user, 'Circle', circle=(lat, lon, radius), area=area))
+
+
+def _locked_zone(zone):
+    doc = frappe.get_doc(ZONE, zone, for_update=True)
+    if not may_decide(doc.site, frappe.session.user):
+        raise RuleError('Only the site’s zone approver decides this zone.', 'not_allowed')
+    return doc
+
+
+@frappe.whitelist(methods=['POST'])
+def decide_zone(zone, decision, remarks=''):
+    """Approve or reject a proposed zone (`decision`: approve or reject). Who: may_decide."""
+    _signed_in()
+    try:
+        if decision not in ('approve', 'reject'):
+            raise RuleError('Decide with approve or reject.', 'decision_invalid')
+        doc = _locked_zone(zone)
+        if doc.status != 'Proposed':
+            raise RuleError('This zone is no longer waiting for a decision.', 'zone_not_open')
+        remarks = str(remarks or '').strip()
+        if len(remarks) > 500:
+            raise RuleError('Keep remarks under 500 characters.', 'remarks_too_long')
+    except RuleError as error:
+        return refuse(error)
+    doc.status = 'Approved' if decision == 'approve' else 'Rejected'
+    doc.decided_by, doc.decided_on, doc.decision_remarks = frappe.session.user, now_datetime(), remarks
+    _saved(doc).save(ignore_permissions=True)
+    _closed(doc)
+    return _answer(doc)
+
+
+@frappe.whitelist(methods=['POST'])
+def retire_zone(zone, remarks=''):
+    """Take an approved or proposed zone out of use; it is kept as history, never deleted. Who: may_decide."""
+    _signed_in()
+    try:
+        doc = _locked_zone(zone)
+        if doc.status not in LIVE:
+            raise RuleError('This zone is not in use.', 'zone_not_open')
+    except RuleError as error:
+        return refuse(error)
+    doc.status, doc.decided_by, doc.decided_on = 'Retired', frappe.session.user, now_datetime()
+    doc.decision_remarks = str(remarks or '').strip()[:500]
+    _saved(doc).save(ignore_permissions=True)
+    _closed(doc)
+    return _answer(doc)
+
+
+def person_name(user):
+    from erpnext_drive_integrations.custom_hr.service import person_name as name_of
+    return name_of(user)
+
+
+def role_word(user, site=None):
+    """What the person is, in the organisation's words (app_start.role_words, bootstrap's order), with the site's own
+    member list when a site is given; None when none applies."""
+    # ponytail: S4 (P211) brings service.role_word with a per-list cache; use it once both are on main.
+    if not user or user in ('Guest', 'Administrator'):
+        return None
+    from erpnext_drive_integrations.custom_hr import app_start
+    held = set(frappe.get_roles(user))
+    mine = set(frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site', 'user': user,
+                                                            'enabled': 1}, pluck='team_role')) if site else set()
+    words = app_start.role_words(held, approver='Approver' in mine, engineer='Verifier' in mine,
+                                 supervisor='Supervisor' in mine)
+    return words[0] if words else None
+
+
+@frappe.whitelist(methods=['GET'])
+def invitations(site=None):
+    """The open walk invitations (issued, not yet expired), newest first, with names and role words; only the admin,
+    who issues them. Never the token's value (only its hash is kept)."""
+    user = _signed_in()
+    if not is_admin(user):
+        frappe.throw('Only the admin sees the walk invitations.', frappe.PermissionError)
+    filters = {'status': 'Issued', 'expires_at': ['>', now_datetime()]}
+    if site:
+        filters['site'] = site
+    rows = frappe.get_all(TOKEN, filters=filters, fields=['name', 'site', 'issued_to', 'issued_by', 'expires_at'],
+                          order_by='creation desc', limit_page_length=200)
+    for row in rows:
+        row['site_label'] = frappe.db.get_value('Field Site', row.site, 'site_name') or row.site
+        for field in ('issued_to', 'issued_by'):
+            row[field + '_name'] = person_name(row.get(field))
+            row[field + '_role_word'] = role_word(row.get(field), row.site)
+    return {'ok': True, 'invitations': rows}
+
+
+@frappe.whitelist(methods=['GET'])
+def people(query, site=None):
+    """People to invite to a walk: active employees with an enabled sign-in whose name or user ID holds `query` (at
+    least 2 characters), at most 20, as the signed-in admin may see them (frappe.get_list applies ERPNext's
+    permissions for that person). Each with `user`, `name` and `role_word` (at `site` when given)."""
+    user = _signed_in()
+    if not is_admin(user):
+        frappe.throw('Only the admin invites someone to walk a site.', frappe.PermissionError)
+    text = ' '.join(str(query or '').split())[:100]
+    if len(text) < 2:
+        return refuse(RuleError('Type at least 2 letters of the name.', 'query_too_short'))
+    like = f'%{text}%'
+    rows = frappe.get_list('Employee', filters={'status': 'Active', 'user_id': ['is', 'set']},
+                           or_filters=[['employee_name', 'like', like], ['user_id', 'like', like]],
+                           fields=['user_id', 'employee_name'], order_by='employee_name asc',
+                           limit_page_length=PEOPLE_LIMIT)
+    found = []
+    for row in rows:
+        if row.user_id and frappe.db.get_value('User', row.user_id, 'enabled'):
+            found.append({'user': row.user_id, 'name': row.employee_name or person_name(row.user_id),
+                          'role_word': role_word(row.user_id, site)})
+    return {'ok': True, 'people': found, 'more': len(rows) >= PEOPLE_LIMIT}

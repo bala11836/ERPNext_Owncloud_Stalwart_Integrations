@@ -2144,9 +2144,9 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
 |---|---|---|---|
 | `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app |
 | `cancel_token` (POST) | admin | `token` (its `name`) | `{ok}` |
-| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}` |
+| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026); `zone` optional: the name of a new zone this walk records (P215; refusals `zone_label_invalid`, `zone_label_used`, `too_many_zones`; the boundary's lock does not apply) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}` |
 | `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`) |
-| `close` (POST) | who started it | `session`, `signed`, `signature` | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused |
+| `close` (POST) | who started it | `session`, `signed`, `signature` | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused. A zone walk (P215) answers also `zone` and `zone_status` (`Proposed`, or `Approved` when the walker may approve it) and leaves the site's boundary as it is |
 | `cancel` (POST) | who started it | `session` | `{ok}` |
 | `boundary` (GET) | admin, the site's people | `site` | `{ok, points: [[lat, lon], ...], current, history, margin_m}` |
 
@@ -2162,6 +2162,32 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
     the signed list: `signature_needed`, `signature_invalid`, `signature_mismatch`, or `signature_unavailable` (no
     enrolled phone key, or the server's key check is not installed yet).
 - An invitation is single use: `start` with it uses it up, whether the recording is then accepted or not.
+
+## Site zones (P215)
+
+Method path `erpnext_drive_integrations.custom_hr.site_zones.<call>`. A site may have several zones, kilometres apart
+(a plant, a camp, two tunnel portals): each a walked polygon (`site_boundary_service.start` with `zone`) or a circle.
+**A check-in inside any approved zone of the site is inside;** the site's walked boundary counts as one approved zone,
+and a site without either keeps its point and radius. A refusal answers HTTP 409 `{ok: false, code, message}`.
+
+| Call | Who | Takes | Answers |
+|---|---|---|---|
+| `zones` (GET) | admin, the site's people | `site` | `{ok, site, main_boundary: [[lat, lon], ...], zones: [{name, zone_label, shape (Polygon, Circle), status (Proposed, Approved, Rejected, Retired), center_latitude, center_longitude, radius_m, area_m2, points, proposed_by, proposed_by_name, proposed_by_role_word, proposed_on, decided_by, decided_by_name, decided_by_role_word, decided_on}], zone_approver, outside_zones, may_decide, margin_m, max_zones}` |
+| `zone_settings` (POST) | admin | `site`; `zone_approver` (`project_manager`, the default, or `admin`) and/or `outside_zones` (`review`, the default, or `refuse`); only those sent change | `{ok, zone_approver, outside_zones}`; `setting_invalid`, `site_unknown` |
+| `propose_circle` (POST) | admin, the site's project manager | `site`, `label`, `latitude`, `longitude`, `radius_m` | `{ok, zone, label, status, area_m2}`; `not_allowed`, `circle_invalid`, `area_too_small`, `area_too_large`, `zone_label_invalid`, `zone_label_used`, `too_many_zones` |
+| `decide_zone` (POST) | the site's zone approver (`zone_approver`), the admin always | `zone`, `decision` (`approve`, `reject`), `remarks` optional (500 characters) | `{ok, zone, label, status, area_m2}`; `not_allowed`, `decision_invalid`, `zone_not_open`, `remarks_too_long` |
+| `retire_zone` (POST) | as `decide_zone` | `zone`, `remarks` optional | the same; a retired zone is kept as history and lets nobody in; `zone_not_open` |
+| `invitations` (GET) | admin | `site` optional | `{ok, invitations: [{name, site, site_label, issued_to, issued_to_name, issued_to_role_word, issued_by, issued_by_name, issued_by_role_word, expires_at}]}`: the open walk invitations (issued, not expired), never the token's value; cancel one with `site_boundary_service.cancel_token` |
+| `people` (GET) | admin | `query` (2 characters at least), `site` optional | `{ok, people: [{user, name, role_word}], more}`: active employees with an enabled sign-in whose name or user ID holds `query`, at most 20, read with the caller's own ERPNext permissions (`frappe.get_list`); `role_word` at `site` when given; `query_too_short`. Send the invitation with `site_boundary_service.issue_token(site, user)` |
+
+- **A zone proposed by someone who may approve it is approved at once**; otherwise it waits, and the site's zone
+  approvers get an Inbox decision (`decide`, reason `approval`, record `Field Site Zone`) with no name and no number.
+- **A check-in outside every zone** (an own check-in or its correction): at a site whose `outside_zones` is `review`
+  (the default) it is kept with `outside_zones: true` and `outside_fence: true` in the answer and on the entry
+  (`entry`), is never approved by itself and goes to the site's approvers ("Self check-in outside the site's zones:
+  please review"); at `refuse` it is refused `outside_fence` as before. The location must still be real and accurate
+  enough. A check-out outside every zone is refused `outside_fence` at both (the automatic check-out closes the day).
+- Not covered by zones: a team mark (supervisor's capture, the face queue) keeps the site's point and radius.
 
 ## Not on this page
 

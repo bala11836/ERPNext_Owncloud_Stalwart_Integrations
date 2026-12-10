@@ -6,6 +6,12 @@
 3. Once a boundary is saved, check-ins are checked against it instead of the radius.
 4. The project manager is told, and can review it on the map.
 5. **Changes:** anyone invited again may re-record after the lock period; within it only the admin may.
+6. **Zones (P215):** a site spread over kilometres gets several zones (a plant, a camp, tunnel portals): walk one with a
+   zone name, or add a circle (centre and radius). A check-in inside any approved zone is inside; the walked boundary
+   counts as one zone. A new zone waits for the site's zone approver (the project manager by default, or the admin),
+   unless that person proposed it.
+7. **Outside every zone (P215):** kept for the approver's review (the default) or refused, as the admin sets per site.
+8. **From the phone:** the admin sees the open invitations, searches people to invite, and changes the zone settings.
 
 ## Logic
 | Rule | Decided by | When | Why |
@@ -15,6 +21,9 @@
 | Admin or a single-use invitation for one site | owner | 2 Dec 2026 | The person who knows the site records it, without admin rights |
 | One signature per recording at close, by the phone key; the server checks it and every point | owner, agreed with the developer (N16) | 2 Dec 2026 | A fingerprint per point would be unusable |
 | Recording refused when points are inaccurate, too few, crossing, or the area is out of limits | agent, settings | 2 Dec 2026 | A wrong fence locks people out |
+| Several zones per site, polygon or circle; inside any approved zone is inside | MD (GZ on #225) | 10 Dec 2026 | Sites spread over kilometres |
+| Who approves a new zone (default the PM) and outside every zone review or refuse (default review): admin settings per site | MD (GZ on #225), defaults by agent | 10 Dec 2026 | Each site works differently |
+| Open invitations list and people search for the admin's phone | MD (NP-5 on #225) | 10 Dec 2026 | Every admin action on the phone |
 
 ## Code
 - Rules: `custom_hr/site_boundary.py`. Calls: `custom_hr/site_boundary_service.py` (`issue_token`, `cancel_token`,
@@ -23,10 +32,13 @@
   `area_too_small`, `area_too_large`, `not_allowed`, `token_invalid`, `token_not_yours`, `token_used`,
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
-  `signature_unavailable`.
+  `signature_unavailable`; zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_used`,
+  `too_many_zones`, `circle_invalid`, `zone_not_open`, `decision_invalid`, `remarks_too_long`, `setting_invalid`,
+  `query_too_short`.
 - Settings (site config `custom_hr_boundary`; default, range): `point_accuracy_m` 20 (3–50), `margin_m` 25
   (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000), `max_points` 500
-  (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168).
+  (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `max_zones` 20 (1–100). Per site (Field Site,
+  `zone_settings`): `zone_approver` `project_manager` (or `admin`), `outside_zones` `review` (or `refuse`).
 
 ## Setup checklist
 1. Give each site's project manager the Approver role on the site.

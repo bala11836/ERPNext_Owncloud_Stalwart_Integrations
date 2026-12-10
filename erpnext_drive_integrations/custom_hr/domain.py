@@ -34,14 +34,19 @@ def distance_metres(lat1, lon1, lat2, lon2):
 
 
 def validate_location(latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy,
-                      boundary=None, margin_m=0.0):
+                      boundary=None, margin_m=0.0, zones=None):
     """Inside the site's fence and accurate enough. P177: when the site has a walked boundary (three or more
     points), the fence is that polygon plus margin_m; otherwise the point and radius as before. Callers that pass no
-    boundary keep today's rule unchanged (site_boundary_service.fence_args gives both values for a site)."""
+    boundary keep today's rule unchanged (site_boundary_service.fence_args gives both values for a site).
+    P215: with `zones` (the site's approved zones, its walked boundary among them), inside any zone is inside."""
     lat, lon, acc = coordinates(latitude, longitude, accuracy)
     if acc > maximum_accuracy:
         raise RuleError('GPS is not accurate enough. Move outdoors and fetch the location again.', 'location_inaccurate')
-    if boundary and len(boundary) >= 3:
+    if zones:
+        from erpnext_drive_integrations.custom_hr.site_boundary import inside_any
+        if not inside_any(zones, lat, lon, margin_m):
+            raise RuleError('You are outside this site’s permitted attendance area.', 'outside_fence')
+    elif boundary and len(boundary) >= 3:
         from erpnext_drive_integrations.custom_hr.site_boundary import contains
         if not contains(boundary, lat, lon, margin_m)[0]:
             raise RuleError('You are outside this site’s permitted attendance area.', 'outside_fence')
@@ -302,14 +307,33 @@ def refuse_made_up(reported):
 
 
 def own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy,
-                 boundary=None, margin_m=0.0):
+                 boundary=None, margin_m=0.0, zones=None):
     """(latitude, longitude, accuracy, missing) for the person's own check-in or check-out. With a location: inside
     the fence and accurate enough, as always. Where the phone gets no location at all (deep in a tunnel) the app
     says so, and the entry carries no place and the mark `missing`; coordinates sent with it are not kept."""
     if no_location:
         return None, None, None, True
     return (*validate_location(latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy,
-                               boundary, margin_m), False)
+                               boundary, margin_m, zones), False)
+
+
+OUTSIDE_REVIEW, OUTSIDE_REFUSE = 'review', 'refuse'
+
+
+def own_location_zoned(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy,
+                       outside=OUTSIDE_REFUSE, **fence):
+    """(latitude, longitude, accuracy, missing, outside_zones) for one's own check-in or correction (P215). Inside
+    the fence as `own_location`; outside it, the site's admin setting decides: `refuse` (`outside_fence`, as before)
+    or `review` (kept with the mark `outside_zones`, for the site's approver; the location must still be a real one,
+    accurate enough)."""
+    try:
+        return (*own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius,
+                              maximum_accuracy, **fence), False)
+    except RuleError as error:
+        if error.code != 'outside_fence' or outside != OUTSIDE_REVIEW:
+            raise
+    # No fence (radius 0, no zones): only the location's own checks.
+    return (*own_location(False, latitude, longitude, accuracy, site_lat, site_lon, 0, maximum_accuracy), True)
 
 
 def approver_own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy):

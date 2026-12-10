@@ -617,6 +617,22 @@ class OutboxStoreTest {
         assertTrue("answered: its file goes", photoFiles().isEmpty())
     }
 
+    /** P216 (S9): the app paused by the server: both steps kept under their IDs, their photos kept, one request only. */
+    @Test
+    fun aPausedAppKeepsEveryStepAndItsPhotoAndStopsThePass() {
+        store().keepClock(0)
+        done("TT-1", photo())
+        done("TT-2", photo(mark = "T3RoZXI="))
+        val ids = store().waiting.map { it.id }
+        val paused = Reply.Answer(503, com.example.erp.core.SignIn.PAUSED, mapOf("code" to com.example.erp.core.SignIn.CLIENT_REVOKED))
+        val server = Server(Requests.STATUS to notReceived, Tasks.ACT to paused)
+        flush(store(), server)
+        assertEquals("the pass stops at the first", 1, server.count(Tasks.ACT))
+        assertEquals("both kept, the same IDs", ids, store().waiting.map { it.id })
+        assertEquals("no photo deleted", 2, photoFiles().size)
+        assertTrue("nothing told as done or refused", store().told.isEmpty())
+    }
+
     @Test
     fun pp3_aDamagedOrMissingPhotoIsNeverSentAndSaysSo() {
         store().keepClock(0)

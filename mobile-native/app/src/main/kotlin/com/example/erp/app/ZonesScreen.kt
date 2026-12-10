@@ -121,6 +121,8 @@ private class ZoneSending(private val server: ServerZones, private val sign: (St
                         // No request ID here: never sent again by itself; the list read again shows what was kept.
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> when {
                             result.unsafe -> ZoneAnswer(StatusKind.BAD, result.sentence, back = false)
+                            // P216: paused by the server: nothing was done; the form stays, to send again later.
+                            result.paused -> ZoneAnswer(StatusKind.NONE, Zones.PAUSED, back = false)
                             // Nothing left the phone: the form stays, to send when there is signal.
                             sent.notSent -> ZoneAnswer(StatusKind.NONE, lostWords(sent), back = false)
                             else -> ZoneAnswer(StatusKind.NONE, lostWords(sent), back = true)

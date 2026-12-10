@@ -226,6 +226,8 @@ class TeamOfflineTest {
         assertEquals(WholeSync.KEEP, TeamOffline.whole(409, "in_progress"))
         assertEquals(WholeSync.KEEP, TeamOffline.whole(503, null))
         assertEquals(WholeSync.STOP, TeamOffline.whole(401, null))
+        // P216 (S9): the app paused by the server: kept, nothing more this pass.
+        assertEquals(WholeSync.STOP, TeamOffline.whole(503, SignIn.CLIENT_REVOKED))
         assertEquals(WholeSync.NEW_ID, TeamOffline.whole(409, "request_id_used"))
         assertEquals(WholeSync.WIPE, TeamOffline.whole(403, "phone_revoked"))
         assertEquals("a gateway's 403 without a code keeps the mark", WholeSync.KEEP, TeamOffline.whole(403, null))

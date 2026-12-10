@@ -237,6 +237,13 @@ class OutboxTest {
         assertFalse("another method: kept until its age limit", Outbox.lasting(Attendance.SUBMIT, "already_checked_in"))
     }
 
+    /** P216 (S9): the app paused by the server: kept, and the pass stops (one request per pass, not one per item). */
+    @Test
+    fun aPausedAppKeepsItAndStopsTheRun() {
+        assertEquals(Settled.Keep(stop = true), Outbox.settle(item(), result(Outcome.SERVER_FAILED, SignIn.PAUSED).copy(paused = true), SignIn.CLIENT_REVOKED))
+        assertEquals("any other server failure: kept, the pass goes on", Settled.Keep(stop = false), Outbox.settle(item(), result(Outcome.SERVER_FAILED), null))
+    }
+
     @Test
     fun ob11_a429KeepsItAndStopsTheRun() {
         for (code in listOf(null, "limit_reached")) {

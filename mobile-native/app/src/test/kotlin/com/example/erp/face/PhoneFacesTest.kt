@@ -1448,6 +1448,24 @@ class PhoneFacesTest {
         assertFalse(TeamMarks.anyWaiting(app))
     }
 
+    /** P216 (S9): the app paused by the server: both marks kept under their IDs with their photos, one request only. */
+    @Test
+    fun aPausedApp_keepsEveryMark_itsIdAndPhoto_andStopsThePass() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        assertTrue(keep(teamMark(id = "capture-0000000000000002", employee = "E2").copy(requestId = "request-0000000000000002")))
+        val ids = outbox.waiting.map { it.id }
+        val files = marksDir.listFiles().orEmpty().map { it.name }.sorted()
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, { Reply.Answer(503, com.example.erp.core.SignIn.PAUSED, mapOf("code" to com.example.erp.core.SignIn.CLIENT_REVOKED)) })
+        flush(s)
+        assertEquals("the pass stops at the first", 1, s.calls.count { it == com.example.erp.core.TeamOffline.SYNC })
+        assertEquals("both kept, the same IDs", ids, outbox.waiting.map { it.id })
+        assertEquals("no photo deleted", files, marksDir.listFiles().orEmpty().map { it.name }.sorted())
+        assertTrue(TeamMarks.anyWaiting(app))
+    }
+
     @Test
     fun x20_limitReachedInTheAnswer_isSentLaterWithANewRequestId_theSameBytes() {
         registeredWithFaces()

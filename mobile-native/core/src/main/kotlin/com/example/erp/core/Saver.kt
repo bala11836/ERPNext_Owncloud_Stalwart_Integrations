@@ -36,7 +36,8 @@ enum class Outcome { SAVED, STORED_DIFFERENTLY, REFUSED, NOT_ALLOWED, NOT_SIGNED
 /** [sentence] is what the person reads: what happened and, where there is one, what to do. Never a code. */
 /** [unsafe]: the connection was refused as not safe ([Reply.Unsafe]); nothing was sent. */
 /** [slowDown]: a 429 (b56): nothing was done; try later; the outbox keeps the item, never clears it. */
-data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap(), val unsafe: Boolean = false, val slowDown: Boolean = false)
+/** [paused] (P216 `client_revoked`): the server does not take this app for now; nothing was done; kept, tried again. */
+data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap(), val unsafe: Boolean = false, val slowDown: Boolean = false, val paused: Boolean = false)
 
 class Saver(private val tracer: Tracer, private val transport: Transport) {
     /**
@@ -111,7 +112,7 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
             // P216 (S9): the server does not take this app for now (`client_revoked` at the renewal): kept, tried again later.
             reply.fields["code"] == SignIn.CLIENT_REVOKED -> {
                 tracer.mark(id, Point.SERVER, false, "this app is paused by the company system")
-                return done(started, Outcome.SERVER_FAILED, SignIn.PAUSED)
+                return done(started, Outcome.SERVER_FAILED, SignIn.PAUSED).copy(paused = true)
             }
             else -> {
                 tracer.mark(id, Point.SERVER, false, "the company system failed (${reply.status})", detail = reply.message)

@@ -388,7 +388,8 @@ internal fun sendOnce(
                 }
                 // Refused as not safe: nothing left the phone, so it is no unanswered request ("may already have arrived"):
                 // the person reads why; the request keeps its ID for the next try.
-                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (answer.unsafe) onTrouble(answer.sentence) else {
+                // P216: paused by the server: nothing was done either; its own sentence, the ID kept.
+                Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (answer.unsafe || answer.paused) onTrouble(answer.sentence) else {
                     lost(true)
                     onTrouble(NO_ANSWER)
                 }

@@ -18,6 +18,16 @@ class SaverTest {
 
     private fun marks(result: SaveResult) = result.trace.marks.associate { it.point to it.ok }
 
+    /** P216 (S9): the app paused by the server (`client_revoked`): a server failure with its own sentence, marked paused. */
+    @Test
+    fun aPausedAppIsKeptWithItsOwnSentence() {
+        val result = save(Reply.Answer(503, SignIn.PAUSED, mapOf("code" to SignIn.CLIENT_REVOKED)))
+        assertEquals(Outcome.SERVER_FAILED, result.outcome)
+        assertEquals(SignIn.PAUSED, result.sentence)
+        assertEquals(true, result.paused)
+        assertEquals("any other server failure is not paused", false, save(Reply.Answer(503)).paused)
+    }
+
     @Test
     fun savedAndReadBackTheSameIsACompleteGreenTrace() {
         val seen = mutableListOf<String>()

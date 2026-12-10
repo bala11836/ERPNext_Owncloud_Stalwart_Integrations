@@ -485,6 +485,8 @@ object TeamOffline {
     fun whole(status: Int, code: String?, marksFinal: Boolean = false): WholeSync = when {
         FacePhone.wipeCode(code) -> WholeSync.WIPE
         status == 401 -> WholeSync.STOP
+        // P216 (S9): the app paused by the server (`client_revoked` at the renewal): kept, and nothing more this pass.
+        code == SignIn.CLIENT_REVOKED -> WholeSync.STOP
         // X32: only the server's field beside `phone_not_attested` (the final hardware verdict); any other code with it
         // is read as without it.
         marksFinal && code == "phone_not_attested" -> WholeSync.FINAL

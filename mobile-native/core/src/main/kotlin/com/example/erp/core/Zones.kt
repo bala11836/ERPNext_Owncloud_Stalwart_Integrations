@@ -128,6 +128,9 @@ object Zones {
     const val NOT_TOLD = "No answer came, so the app cannot tell whether it was saved. Read the list again before you do it again."
     const val NOT_SENT = "Nothing was sent. Try again when there is signal."
 
+    /** P216 (`client_revoked`): the form stays; nothing was done. Zone steps are never sent again by themselves. */
+    const val PAUSED = "Nothing was sent. The company has paused this app for now. Try again later."
+
     // ---- Reading.
 
     /** A strict reader of one nested row: a field present but of the wrong kind makes the row damaged. */

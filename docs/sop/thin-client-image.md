@@ -175,7 +175,8 @@ usb stick image and thats it". **Any current stick is the installer.** Who: IT o
    of the stick's identity was copied: not its vault, node, Wi-Fi network or settings.
 5. **Remove** a setup made this way: start from the stick, hold Shift, choose **"Remove from this PC"**, pick the disk,
    type **REMOVE**. It reads the record and undoes only what the setup made (the boot entry and the old boot order,
-   the boot files, `TC_DATA`; the space stays unallocated). A setup made from inside Windows or Linux is listed with
+   the boot files, `TC_DATA`, which is wiped first: overwritten whole with zeros up to 8 GB (2 GB by default; the time
+   depends on the disk); the space then stays unallocated). A setup made from inside Windows or Linux is listed with
    that note and removed there, with its own uninstaller. Delete the PC's node on the private network's server.
 6. **The menu on the installed PC** lists every system the PC has, found at each start (Windows, a Linux, others).
    Its wait and default line are the signed settings `boot_menu.seconds` (1 to 30, default 5) and `boot_menu.default`
@@ -251,8 +252,10 @@ holds **no key**: each desktop's first join is approved by an administrator.
 - **No room to shrink C:** the script stops before any change. Free space or run Disk Cleanup, then try again.
 
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
-the entry, the task, the boot files and `TC_DATA`, and gives the space back to C:. Then delete the PC's node on the
-private network's server.
+the entry, the task, the boot files and `TC_DATA`, wipes the space `TC_DATA` had (zeros over all of it up to 8 GB;
+above that each file is overwritten and deleted first, then its first and last 64 MB are zeroed; P218, 11 December
+2026), and gives the space back to C:. It says how much it wiped; if the wipe fails it says so, and C: still grows back:
+tell IT. Then delete the PC's node on the private network's server.
 
 **Upgrade a desktop set up before** (owner, 10 December 2026: "allow upgrading to the new image if it already has
 earlier efi image"). Who: the owner or IT, signed in to Windows as an administrator.
@@ -311,7 +314,9 @@ is where the thin client's menu goes): use a stick there. Ubuntu, Fedora, Mint a
 (`--dry-run` first to see what it does). It reads the record and undoes only what the setup reached: the boot entry
 (only the recorded one, and only if it points at `EFI\thinclient\shimx64.efi`) and the old boot order, the service,
 the boot files, and `TC_DATA` (only the recorded partition number at the recorded start sector, and only if its label
-is `TC_DATA` or empty). The space stays unallocated; grow a partition back with GParted from a live stick if wanted.
+is `TC_DATA` or empty), which is wiped before it is deleted (P218: zeros over all of it up to 8 GB; above that each
+file overwritten and deleted, then its first and last 64 MB zeroed; it says how much). The space stays unallocated;
+grow a partition back with GParted from a live stick if wanted.
 Then delete the PC's node on the private network's server.
 
 **Tried:** the dry run on the test VM (Ubuntu, UEFI): with no free space it stops with the message above; with free

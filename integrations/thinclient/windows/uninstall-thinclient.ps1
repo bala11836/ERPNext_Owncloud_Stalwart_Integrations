@@ -2,7 +2,8 @@
 <#
 .SYNOPSIS
   Remove the thin client from a Windows office desktop (P195): the boot entry, the scheduled task, the boot files on
-  the EFI partition, the TC_DATA partition, and C: grows back to its old size. Run in PowerShell as administrator:
+  the EFI partition, the TC_DATA partition (wiped first, P218), and C: grows back to its old size. Run in PowerShell
+  as administrator:
   .\uninstall-thinclient.ps1   (Windows must be started; start it from the menu's "Windows" entry).
   Afterwards delete the PC's node on the private network's server (headscale nodes delete -i <id>).
 #>
@@ -53,6 +54,57 @@ if (Reached 'efi') {
   }
 }
 
+# TC_DATA is wiped (P218, owner's coordinator, 11 December 2026: nothing of the thin client stays in the freed space).
+# Up to 8 GB (2 GB by default) the whole partition is overwritten with zeros; a larger one has each of its files
+# overwritten with zeros and deleted, then its first and last 64 MB zeroed. Windows refuses raw writes into a mounted
+# volume, so the zeros go to the same place on the disk right after the partition is deleted, before C: grows back
+# over it (writes outside every volume are allowed to an administrator).
+$wipeAllMB = 8192
+$wipeEdgeMB = 64
+function Zero-DiskRange([int]$disk, [int64]$offset, [int64]$length) {
+  if (-not ('ThinClientWipe' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class ThinClientWipe {
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition,
+                                          uint flags, IntPtr template);
+  public static void Zero(int disk, long offset, long length) {
+    // GENERIC_READ | GENERIC_WRITE, shared, OPEN_EXISTING, FILE_FLAG_WRITE_THROUGH
+    SafeFileHandle handle = CreateFile(@"\\.\PhysicalDrive" + disk, 0xC0000000, 3, IntPtr.Zero, 3, 0x80000000, IntPtr.Zero);
+    if (handle.IsInvalid) { throw new IOException("Disk " + disk + " could not be opened for the wipe", Marshal.GetHRForLastWin32Error()); }
+    using (FileStream stream = new FileStream(handle, FileAccess.ReadWrite, 1)) {
+      byte[] zeros = new byte[1048576];
+      stream.Position = offset;
+      long left = length;
+      while (left > 0) { int n = (int)Math.Min(left, (long)zeros.Length); stream.Write(zeros, 0, n); left -= n; }
+      stream.Flush();
+    }
+  }
+}
+'@
+  }
+  [ThinClientWipe]::Zero($disk, $offset, $length)
+}
+function Wipe-Files([string]$root) {
+  $count = 0
+  $zeros = New-Object byte[] 1048576
+  foreach ($file in (Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+    $left = [int64]$file.Length
+    $stream = [System.IO.File]::Open($file.FullName, 'Open', 'Write', 'None')
+    try {
+      while ($left -gt 0) { $n = [int][math]::Min($left, [int64]$zeros.Length); $stream.Write($zeros, 0, $n); $left -= $n }
+      $stream.Flush($true)
+    } finally { $stream.Close() }
+    Remove-Item -LiteralPath $file.FullName -Force
+    $count++
+  }
+  return $count
+}
+
 if ($s.partition_offset) {
   Say 'Removing the TC_DATA partition'
   $part = Get-Partition -DiskNumber $s.disk | Where-Object { $_.Offset -eq [int64]$s.partition_offset }
@@ -60,7 +112,36 @@ if ($s.partition_offset) {
     $label = (Get-Volume -Partition $part -ErrorAction SilentlyContinue).FileSystemLabel
     # A setup that stopped before the format leaves a partition with no label: still ours, at the recorded place.
     if ($label -and $label -ne 'TC_DATA') { throw "The partition at the recorded place is '$label', not TC_DATA: not removed." }
+    $wipeOffset = [int64]$part.Offset
+    $wipeSize = [int64]$part.Size
+    $wipeMB = [int64]($wipeSize / 1MB)
+    $wipedFiles = 0
+    if ($wipeMB -gt $wipeAllMB -and $label) {
+      # A larger partition: its files first, through a drive letter given for a moment.
+      if ($part.IsHidden) { Set-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -IsHidden $false }
+      $letter = (68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):") } | Select-Object -Last 1)
+      Add-PartitionAccessPath -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):"
+      try { $wipedFiles = Wipe-Files "$($letter):" }
+      finally {
+        Remove-PartitionAccessPath -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):" -ErrorAction SilentlyContinue
+      }
+    }
     Remove-Partition -DiskNumber $s.disk -PartitionNumber $part.PartitionNumber -Confirm:$false
+    # A wipe that fails is said plainly, and C: still grows back (the partition is already deleted).
+    try {
+      if ($wipeMB -le $wipeAllMB) {
+        Say "Wiping TC_DATA: all of its $wipeMB MB overwritten with zeros"
+        Zero-DiskRange $s.disk $wipeOffset $wipeSize
+        Say "Wiped $wipeMB MB of TC_DATA (all of it)"
+      } else {
+        Say "Wiping TC_DATA ($wipeMB MB): its first and last $wipeEdgeMB MB overwritten with zeros"
+        Zero-DiskRange $s.disk $wipeOffset ($wipeEdgeMB * 1MB)
+        Zero-DiskRange $s.disk ($wipeOffset + $wipeSize - $wipeEdgeMB * 1MB) ($wipeEdgeMB * 1MB)
+        Say "Wiped $wipedFiles files and $(2 * $wipeEdgeMB) MB of TC_DATA's $wipeMB MB"
+      }
+    } catch {
+      Say "The wipe of TC_DATA's space failed ($($_.Exception.Message)): the partition is deleted, but its space was not wiped. Tell IT."
+    }
   }
 }
 # Also at stage "started": a stop right after the shrink, before the record caught up, still gets C: back. Only to

@@ -167,6 +167,13 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
     to an EFI partition, and never shrinks, resizes or moves a partition; a PC with no room or with BitLocker is sent to
     the installer inside its own system (Windows shrinks C: and suspends BitLocker for one restart). It reuses the Linux
     installer (`--from-stick`), which keeps the record on the PC's EFI partition for the stick's "Remove".
+  - **Remove wipes TC_DATA** (owner's coordinator, 11 December 2026, after the virtual PC showed the old TC_DATA's
+    contents still on the disk after a remove; before: the partition was only deleted). Every remove path (the stick's
+    "Remove from this PC", the Linux and the Windows uninstaller) overwrites TC_DATA with zeros before it is gone: all
+    of it up to 8 GB (2 GB by default); a larger one has each file overwritten and deleted, then its first and last
+    64 MB zeroed. It says how much it wiped. Linux wipes the partition's own sectors before deleting it; Windows,
+    which refuses raw writes into a mounted volume, deletes the partition and then writes the zeros to the same place
+    before C: grows back. The REMOVE confirmation is unchanged.
   - **The installed PC's menu lists every system** at each start: Windows Boot Manager and other systems' loaders
     (`shimx64.efi`, `grubx64.efi`, `systemd-bootx64.efi` in `\EFI\<name>\`), replacing the one fixed "Windows" line
     (and the Linux installer's own line for the PC's Linux). Debian's Microsoft-signed shim and grub stay the loader, so

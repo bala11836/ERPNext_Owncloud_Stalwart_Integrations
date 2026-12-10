@@ -252,6 +252,98 @@ class InstallMode(unittest.TestCase):
             self.assertNotIn(word, text)
 
 
+def bash_with_dd():
+    """A bash with GNU dd and shred (seek_bytes, count_bytes), as on the thin client; None when this machine has none."""
+    import shutil
+    import subprocess
+    bash = shutil.which('bash')
+    if not bash:
+        return None
+    probe = subprocess.run([bash, '-c', 'dd --version && shred --version'], capture_output=True, text=True)
+    return bash if probe.returncode == 0 and 'coreutils' in probe.stdout else None
+
+
+class RemoveWipesTcData(unittest.TestCase):
+    """Remove wipes TC_DATA before deleting it (P218, 11 December 2026: nothing of the thin client stays in the freed
+    space): all of it with zeros up to 8 GB, else each file overwritten and deleted and its first and last 64 MB."""
+
+    def setUp(self):
+        self.linux = (MODULE / 'linux/uninstall-thinclient.sh').read_text(encoding='utf-8')
+        self.windows = (MODULE / 'windows/uninstall-thinclient.ps1').read_text(encoding='utf-8')
+
+    def functions(self):
+        start = self.linux.index('# ---- wipe: begin')
+        return self.linux[start:self.linux.index('# ---- wipe: end')]
+
+    def run_wipe(self, sectors, first, last, all_mb, edge_mb, files=None):
+        import subprocess
+        bash = bash_with_dd()
+        if not bash:
+            self.skipTest('no bash with GNU dd and shred here')
+        folder = Path(tempfile.mkdtemp())
+        disk = folder / 'disk.img'
+        disk.write_bytes(b'\xaa' * sectors * 512)
+        mounted = ''
+        if files:
+            data = folder / 'mounted'
+            (data / 'live').mkdir(parents=True)
+            for name, content in files.items():
+                (data / name).write_bytes(content)
+            mounted = data.as_posix()
+        script = ("say() { printf '[thin client] %s\\n' \"$*\"; }\nrun() { \"$@\"; }\ndry=0\n" + self.functions()
+                  + f'\nwipe_all_mb={all_mb}\nwipe_edge_mb={edge_mb}\n'
+                  + f'wipe_partition "$1" {first} {last} 512 "$2"\n')
+        done = subprocess.run([bash, '-c', script, 'wipe', disk.as_posix(), mounted], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return disk.read_bytes(), done.stdout, folder
+
+    def test_a_partition_up_to_the_limit_is_zeroed_whole_and_nothing_else(self):
+        # A 10 MB disk image, the partition from sector 2048 (1 MB) to the end of MB 7; the limit 8 MB.
+        image, out, _ = self.run_wipe(20480, 2048, 16383, all_mb=8, edge_mb=1)
+        self.assertEqual(image[:2048 * 512], b'\xaa' * 2048 * 512)
+        self.assertEqual(image[2048 * 512:16384 * 512], bytes(14336 * 512))
+        self.assertEqual(image[16384 * 512:], b'\xaa' * (20480 - 16384) * 512)
+        self.assertIn('Wiped 7 MB of TC_DATA (all of it)', out)
+
+    def test_a_larger_partition_loses_its_files_and_its_first_and_last_part(self):
+        # The limit 4 MB, the partition 7 MB: its first and last 1 MB zeroed, the middle left, its files overwritten
+        # and deleted.
+        image, out, folder = self.run_wipe(20480, 2048, 16383, all_mb=4, edge_mb=1,
+                                           files={'vault.img': b'secret' * 1000, 'live/vmlinuz': b'kernel' * 100,
+                                                  'wifi-name': b'office'})
+        mb = 1048576
+        self.assertEqual(image[1 * mb:2 * mb], bytes(mb))
+        self.assertEqual(image[7 * mb:8 * mb], bytes(mb))
+        self.assertEqual(image[2 * mb:7 * mb], b'\xaa' * 5 * mb)
+        self.assertEqual(image[:mb], b'\xaa' * mb)
+        self.assertEqual(image[8 * mb:], b'\xaa' * (len(image) - 8 * mb))
+        self.assertEqual([p for p in (folder / 'mounted').rglob('*') if p.is_file()], [])
+        self.assertIn('Wiped 3 files and 2 MB of TC_DATA\'s 7 MB', out)
+
+    def test_the_uninstaller_wipes_before_it_deletes_and_at_the_partitions_own_place(self):
+        body = self.linux[self.linux.index('# ---- the TC_DATA partition'):]
+        self.assertLess(body.index('wipe_partition "$disk" "$first" "$last" "$sector"'), body.index('run sgdisk -d'))
+        self.assertIn("s/^Last sector: *", body)
+        self.assertIn('has no readable end: not wiped, not removed', body)
+        self.assertIn('wipe_all_mb=8192', self.linux)
+        self.assertIn('wipe_edge_mb=64', self.linux)
+        self.assertIn('shred --iterations=0 --zero --remove=unlink', self.linux)
+
+    def test_windows_wipes_the_same_way_before_c_grows_back(self):
+        w = self.windows
+        self.assertIn('$wipeAllMB = 8192', w)
+        self.assertIn('$wipeEdgeMB = 64', w)
+        self.assertIn('\\\\.\\PhysicalDrive', w)
+        removed = w.index('Remove-Partition -DiskNumber $s.disk')
+        zeroed = w.index('Zero-DiskRange $s.disk $wipeOffset $wipeSize')
+        grown = w.index("Say 'Growing C: back'")
+        self.assertLess(w.index('$wipedFiles = Wipe-Files'), removed)
+        self.assertLess(removed, zeroed)
+        self.assertLess(zeroed, grown)
+        self.assertIn('Wiped $wipeMB MB of TC_DATA (all of it)', w)
+        self.assertIn('its space was not wiped. Tell IT.', w)
+
+
 class LinuxScriptFromTheStick(unittest.TestCase):
     def setUp(self):
         self.install = (MODULE / 'linux/install-thinclient.sh').read_text(encoding='utf-8')

@@ -39,6 +39,8 @@ Upgrade a PC that already has the thin client
 Undo
 - Start Windows (choose "Windows" in the menu), then as administrator, from the TC_INSTALL drive:
   .\uninstall-thinclient.ps1
+  It removes the boot entry, the task, the boot files and TC_DATA, wipes the space TC_DATA had (zeros over all of
+  it up to 8 GB; it says how much it wiped) and gives the space back to C:.
 
 If something goes wrong
 - BitLocker asks for the recovery key: type it in. The script suspends BitLocker for one restart, but some PCs still ask.

@@ -48,7 +48,8 @@ Undo
 - Start Linux (choose it in the menu), then:
      sudo bash /var/lib/thinclient/uninstall-thinclient.sh
   (the setup keeps a copy there; linux/uninstall-thinclient.sh in the bundle does the same). Add --dry-run to see
-  what it would do. It removes the boot entry (the old boot order comes back), the boot files and TC_DATA. The
+  what it would do. It removes the boot entry (the old boot order comes back), the boot files and TC_DATA, which
+  it wipes first (zeros over all of it up to 8 GB; it says how much it wiped). The
   space of TC_DATA stays unallocated: grow your partition back with GParted from a live stick if you want it.
 
 If something goes wrong

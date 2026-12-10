@@ -1115,20 +1115,15 @@ def review_many(names,decision,remarks=''):
     if not seen or len(seen)>200:stop('Select between 1 and 200 records.','selection_size')
     results=[]
     for name,revision in seen.items():
-        # P215: a check-in or team mark outside every zone of the site is approved one by one (`review`), never in a
-        # batch: skipped here with the code `review_one_by_one`, and nothing of it changes.
-        if decision=='Approve' and (frappe.db.get_value('Field Attendance Entry',name,['outside_zones'],as_dict=True) or {}).get('outside_zones'):
-            results.append(dict(name=name,ok=False,skipped=True,code='review_one_by_one',rule='review_one_by_one',
-                                error='Outside every zone of the site: open it and approve it on its own.'))
-            continue
         frappe.db.savepoint('review_many')
         try:
-            results.append(dict(review_entry(name,decision,remarks,revision),ok=True,code='done'))
+            results.append(dict(review_entry(name,decision,remarks,revision,batch=True),ok=True,code='done'))
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
             rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's
             result=dict(name=name,ok=False,error=str(exc),**refusal(name,exc))
             result['rule']=rule or result['code']  # P158: the rule's own code, as `review` answers it at the top
+            if rule=='review_one_by_one':result.update(code=rule,skipped=True)  # P215: approved on its own
             results.append(result)
     return results
 
@@ -1197,7 +1192,7 @@ def approve_without_review(doc, own_site_approver=False):
     return True
 
 
-def review_entry(name,decision,remarks='',revision=None):
+def review_entry(name,decision,remarks='',revision=None,batch=False):
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1209,6 +1204,9 @@ def review_entry(name,decision,remarks='',revision=None):
     if doc.verified_by == user:
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
     check_revision(doc, revision)
+    if batch and decision=='Approve' and doc.get('outside_zones'):
+        # P215: outside every zone of the site: approved one by one, never in a batch; read under the entry's lock.
+        stop('Outside every zone of the site: open it and approve it on its own.','review_one_by_one')
     if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second

@@ -18,7 +18,6 @@ Calls (see API.md "Site zones"): `zones` (GET), `zone_settings`, `propose_circle
 409 `{ok: false, code, message}`, a permission refusal 403 `{ok: false, code: not_allowed, message}`. Notices carry
 no names and no numbers.
 """
-import math
 
 import frappe
 from frappe.utils import now_datetime
@@ -26,7 +25,7 @@ from frappe.utils import now_datetime
 from erpnext_drive_integrations.custom_hr import site_boundary
 from erpnext_drive_integrations.custom_hr.access import APPROVER, has_membership
 from erpnext_drive_integrations.custom_hr.domain import OUTSIDE_REFUSE, OUTSIDE_REVIEW, RuleError, distance_metres
-from erpnext_drive_integrations.custom_hr.domain import outside_setting
+from erpnext_drive_integrations.custom_hr.domain import ZONE_DISTANCE_KM, outside_setting, zone_distance_ok
 
 ZONE = 'Field Site Zone'
 TOKEN = 'Field Site Boundary Token'
@@ -37,7 +36,6 @@ LIVE = ('Proposed', 'Approved')  # zones that count towards the limit and hold t
 LABEL_MAX = 60
 PEOPLE_LIMIT = 20
 PEOPLE_READ = 100  # rows read for one search, so `more` is right after accounts that are not enabled are dropped
-DISTANCE_KM = (30.0, 1.0, 200.0)  # zone_max_distance_km: default, lowest, highest
 
 
 def values():
@@ -72,12 +70,7 @@ def _site(site):
 
 
 def _distance_km(value):
-    default, low, high = DISTANCE_KM
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return default
-    return number if math.isfinite(number) and low <= number <= high else default
+    return float(value) if zone_distance_ok(value) else ZONE_DISTANCE_KM[0]
 
 
 def settings_of(row):
@@ -173,9 +166,9 @@ def check_new_label(site, label):
         raise RuleError(f'Give the zone a name of at most {LABEL_MAX} characters.', 'zone_label_invalid')
     live = frappe.get_all(ZONE, filters={'site': site, 'status': ['in', LIVE]}, fields=['zone_label'])
     if any(str(z.zone_label).casefold() == label.casefold() for z in live):
-        raise RuleError('Another zone of this site has this name.', 'zone_label_used')
+        raise RuleError('Another zone of this site has this name.', 'zone_label_taken')
     if len(live) >= values()['max_zones']:
-        raise RuleError(f'This site has {values()["max_zones"]} zones already.', 'too_many_zones')
+        raise RuleError(f'This site has {values()["max_zones"]} zones already.', 'zone_limit_reached')
     return label
 
 
@@ -285,15 +278,9 @@ def zone_settings(site, zone_approver=None, outside_zones=None, zone_max_distanc
                 raise RuleError('A check-in outside every zone: review or refuse.', 'setting_invalid')
             change['outside_zones'] = outside_zones
         if zone_max_distance_km not in (None, ''):
-            default, low, high = DISTANCE_KM
-            try:
-                km = float(zone_max_distance_km)
-            except (TypeError, ValueError):
-                km = float('nan')
-            if not math.isfinite(km) or not low <= km <= high:
-                raise RuleError(f'The largest distance of a zone from the site: {low:g} to {high:g} km.',
-                                'setting_invalid')
-            change['zone_max_distance_km'] = km
+            if not zone_distance_ok(zone_max_distance_km):
+                raise RuleError('The largest distance of a zone from the site: 1 to 200 km.', 'setting_invalid')
+            change['zone_max_distance_km'] = float(zone_max_distance_km)
     except RuleError as error:
         return refuse(error)
     if change:

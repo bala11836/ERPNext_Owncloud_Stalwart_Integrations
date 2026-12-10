@@ -9,6 +9,7 @@ anyone but the admin changes a site's zone settings or sees the invitations or t
 decided by someone the site's setting does not name, if a decided zone can be decided again, if a notice carries a
 name or a number, or if the people search reads past ERPNext's permissions (frappe.get_list, not get_all).
 """
+import importlib
 import json
 import pathlib
 import sys
@@ -398,13 +399,13 @@ class Service(Faked):
 
     def test_labels_and_the_zone_limit(self):
         self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
-        self.refused(self.z.propose_circle('S1', 'camp', 17.446, 78.4, 150), 'zone_label_used')
+        self.refused(self.z.propose_circle('S1', 'camp', 17.446, 78.4, 150), 'zone_label_taken')
         self.refused(self.z.propose_circle('S1', '  ', 17.446, 78.4, 150), 'zone_label_invalid')
         self.refused(self.z.propose_circle('S1', 'x' * 61, 17.446, 78.4, 150), 'zone_label_invalid')
         self.refused(self.z.propose_circle('S1', 'Tiny', 17.446, 78.4, 2), 'area_too_small')
         self.frappe.conf['custom_hr_boundary'] = {'max_zones': 1}
         try:
-            self.refused(self.z.propose_circle('S1', 'Portal', 17.446, 78.4, 150), 'too_many_zones')
+            self.refused(self.z.propose_circle('S1', 'Portal', 17.446, 78.4, 150), 'zone_limit_reached')
         finally:
             self.frappe.conf.pop('custom_hr_boundary')
 
@@ -532,19 +533,23 @@ class Walk(Faked):
     def test_start_checks_the_name(self):
         self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)
         self.frappe.local.response = {}
-        self.refused(self.walk.start('S1', zone='portal'), 'zone_label_used')
+        self.refused(self.walk.start('S1', zone='portal'), 'zone_label_taken')
         self.refused(self.walk.start('S1', zone='x' * 61), 'zone_label_invalid')
         self.assertEqual(World.sessions, {})
 
     def test_a_name_taken_meanwhile_keeps_the_walk_open_for_a_new_name(self):
         session = self.walked('Portal')
         self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)
-        self.refused(self.close(session), 'zone_label_taken')
+        answer = self.close(session)
+        self.refused(answer, 'zone_label_taken')
+        self.assertIs(answer.get('walk_open'), True)
         self.assertEqual((World.sessions[session].status, len(World.sessions[session].points)), ('Open', 4),
                          'the walk is not lost')
         self.frappe.conf['custom_hr_boundary'] = {'max_zones': 1}
         try:
-            self.refused(self.close(session, zone='Portal 2'), 'zone_limit_reached')
+            answer = self.close(session, zone='Portal 2')
+            self.refused(answer, 'zone_limit_reached')
+            self.assertIs(answer.get('walk_open'), True)
         finally:
             self.frappe.conf.pop('custom_hr_boundary')
         answer = self.close(session, zone='Portal 2')
@@ -554,6 +559,81 @@ class Walk(Faked):
         session = self.walked('Far', lat=17.90)
         self.refused(self.close(session), 'zone_too_far')
         self.assertEqual((World.sessions[session].status, World.zones), ('Refused', {}))
+
+
+class Stopped(Exception):
+    pass
+
+
+class SiteValidate(unittest.TestCase):
+    """FieldSiteBase.validate runs for real: a new site gets `review`, a site saved before P215 keeps its empty value
+    (refuse), and a zone distance outside 1 to 200 km is refused with the code zone_settings uses."""
+
+    def setUp(self):
+        self.saved = {k: sys.modules.get(k) for k in ('frappe', 'frappe.model', 'frappe.model.document',
+                                                     'frappe.utils', 'erpnext_drive_integrations.custom_hr.access',
+                                                     'erpnext_drive_integrations.custom_hr.guards')}
+        frappe = types.ModuleType('frappe')
+        frappe.local = types.SimpleNamespace(response={})
+        frappe.session = types.SimpleNamespace(user=ADMIN)
+        frappe.PermissionError = PermissionError
+
+        def throw(message, exc=None):
+            raise Stopped(message)
+        frappe.throw = throw
+        frappe.db = types.SimpleNamespace(sql=lambda *a, **k: [], get_value=lambda *a, **k: None)
+        model, document, utils = (types.ModuleType(n) for n in ('frappe.model', 'frappe.model.document',
+                                                                 'frappe.utils'))
+
+        class Document:
+            def get(self, key, default=None):
+                return getattr(self, key, default)
+        document.Document = Document
+        utils.nowdate, utils.add_days = (lambda: '2026-12-10'), (lambda d, n: d)
+        access = types.ModuleType('erpnext_drive_integrations.custom_hr.access')
+        access.eligible_supervisor = lambda *a, **k: True
+        sys.modules.update({'frappe': frappe, 'frappe.model': model, 'frappe.model.document': document,
+                            'frappe.utils': utils, 'erpnext_drive_integrations.custom_hr.access': access})
+        sys.modules.pop('erpnext_drive_integrations.custom_hr.guards', None)
+        self.frappe = frappe
+        self.guards = importlib.import_module('erpnext_drive_integrations.custom_hr.guards')
+
+    def tearDown(self):
+        for key, module in self.saved.items():
+            if module is None:
+                sys.modules.pop(key, None)
+            else:
+                sys.modules[key] = module
+
+    def site(self, new, **values):
+        doc = self.guards.FieldSiteBase()
+        # The same day and night shift stops validate right after the P215 lines: nothing else needs faking.
+        doc.__dict__.update(name='S1', project=None, company='C', day_shift='Day', night_shift='Day', members=[],
+                            is_new=lambda: new, **values)
+        with self.assertRaises(Stopped) as stop:
+            doc.validate()
+        return doc, str(stop.exception)
+
+    def test_a_new_site_reviews_and_an_old_site_stays_refuse(self):
+        doc, why = self.site(True, outside_zones=None)
+        self.assertEqual((doc.outside_zones, why), ('review', 'Choose different day and night shifts.'))
+        doc, why = self.site(True, outside_zones='refuse')
+        self.assertEqual(doc.outside_zones, 'refuse', 'a chosen value is kept')
+        doc, why = self.site(False, outside_zones='')
+        self.assertEqual((doc.outside_zones, why), ('', 'Choose different day and night shifts.'))
+        self.assertEqual(domain.outside_setting(doc.outside_zones), domain.OUTSIDE_REFUSE)
+
+    def test_the_zone_distance_is_range_checked(self):
+        for km in (0.5, 201, 'x', float('nan')):
+            self.frappe.local.response.clear()
+            doc, why = self.site(False, outside_zones='review', zone_max_distance_km=km)
+            self.assertEqual((self.frappe.local.response.get('code'), why),
+                             ('setting_invalid', 'The largest distance of a zone from the site: 1 to 200 km.'), km)
+        for km in (None, '', 1, 30, 200):
+            self.frappe.local.response.clear()
+            doc, why = self.site(False, outside_zones='review', zone_max_distance_km=km)
+            self.assertEqual(why, 'Choose different day and night shifts.', km)
+            self.assertNotIn('code', self.frappe.local.response)
 
 
 class Records(unittest.TestCase):

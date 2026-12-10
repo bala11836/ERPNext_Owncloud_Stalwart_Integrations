@@ -320,6 +320,18 @@ def own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon,
 OUTSIDE_REVIEW, OUTSIDE_REFUSE = 'review', 'refuse'
 
 
+ZONE_DISTANCE_KM = (30.0, 1.0, 200.0)  # a site's zone_max_distance_km: default, lowest, highest (P215)
+
+
+def zone_distance_ok(value):
+    """True when a site's `zone_max_distance_km` is a number from 1 to 200."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(number) and ZONE_DISTANCE_KM[1] <= number <= ZONE_DISTANCE_KM[2]
+
+
 def outside_setting(value):
     """A site's `outside_zones` (P215): `review` or `refuse`. Anything else, also no value (a site saved before P215),
     is `refuse`: nothing loosens on migrate; a new site starts at `review` (guards.FieldSiteBase)."""

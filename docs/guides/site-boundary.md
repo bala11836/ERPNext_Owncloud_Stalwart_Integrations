@@ -36,10 +36,10 @@
   `area_too_small`, `area_too_large`, `not_allowed`, `token_invalid`, `token_not_yours`, `token_used`,
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
-  `signature_unavailable`; zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_used`,
-  `too_many_zones`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `remarks_too_long`,
-  `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `zone_label_taken`,
-  `zone_limit_reached`, `not_allowed` (403); a batch approval skips an entry outside every zone with
+  `signature_unavailable`; zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_taken`,
+  `zone_limit_reached`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `remarks_too_long`,
+  `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `not_allowed`
+  (403); at `close` a taken name or a full site answers `walk_open: true` (the walk is kept); a batch approval skips an entry outside every zone with
   `review_one_by_one`.
 - Settings (site config `custom_hr_boundary`; default, range): `point_accuracy_m` 20 (3–50), `margin_m` 25
   (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000), `max_points` 500

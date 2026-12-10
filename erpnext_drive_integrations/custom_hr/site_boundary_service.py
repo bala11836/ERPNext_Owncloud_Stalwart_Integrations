@@ -295,10 +295,10 @@ def _close_zone(doc, kept, area):
     try:
         label = site_zones.check_new_label(doc.site, doc.zone_label)
     except RuleError as error:
-        code = {'zone_label_used': 'zone_label_taken', 'too_many_zones': 'zone_limit_reached'}.get(error.code,
-                                                                                                    error.code)
         _saved(doc).save(ignore_permissions=True)  # still Open, its points and signature check kept
-        return refuse(RuleError(str(error), code))
+        answer = refuse(error)
+        answer['walk_open'] = True  # the app asks for a new name and closes again
+        return answer
     try:
         site_zones.check_distance(doc.site, *site_zones.centroid(kept))
     except RuleError as error:

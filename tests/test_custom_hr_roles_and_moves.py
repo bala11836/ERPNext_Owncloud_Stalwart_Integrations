@@ -374,6 +374,44 @@ class OwnCheckIn(More):
 
 # ---------- one person per role at a site ----------
 
+class TeamMarkZones(More):
+    """P215: a team mark (a supervisor's capture, the face queue, an offline team mark) uses the site's zones and its
+    outside rule, as an own check-in. service.team_fenced runs for real; the site's zones are given."""
+    # A plant at the site's centre and a tunnel portal about 5 km north, as a circle.
+    ZONES = [{'points': [(17.0, 78.0), (17.0, 78.002), (17.002, 78.002), (17.002, 78.0)]},
+             {'center': (17.045, 78.0), 'radius_m': 150.0}]
+
+    def fenced(self, latitude, outside_zones):
+        s = self.m.service
+        self.patch(s, 'fence_args', lambda site: {'zones': self.ZONES, 'margin_m': 25})
+        site = Row(name='SITE-1', latitude=17.001, longitude=78.001, radius_m=300, maximum_accuracy_m=200,
+                   outside_zones=outside_zones)
+        return s.team_fenced(dict(latitude=latitude, longitude=78.0, accuracy_m=10), site)
+
+    def test_inside_a_far_zone_is_inside(self):
+        for rule in ('review', 'refuse'):
+            self.assertEqual(self.fenced(17.0451, rule), (17.0451, 78.0, 10.0, False), rule)
+
+    def test_outside_every_zone_is_kept_for_review(self):
+        self.assertEqual(self.fenced(17.02, 'review'), (17.02, 78.0, 10.0, True))
+        self.assertEqual(self.fenced(17.02, None)[3], True, 'review is the default')
+
+    def test_outside_every_zone_is_refused_under_refuse(self):
+        self.assertEqual(self.code(lambda: self.fenced(17.02, 'refuse')), 'outside_fence')
+
+    def test_every_team_mark_uses_it_and_the_queue_carries_the_mark(self):
+        self.assertIn('lat,lon,accuracy,away=team_fenced(data,site)', source('service', 'capture'))
+        self.assertIn("doc.outside_fence=doc.outside_zones=cint(evidence.get('outside_zones'))",
+                      source('service', 'capture'))
+        self.assertIn('service.team_fenced(payload, site)', source('face_queue', 'add'))
+        sync = (HR / 'face_sync.py').read_text(encoding='utf-8')
+        self.assertEqual(sync.count('service.team_fenced(item, site)'), 2, 'the sync and a removed member\'s capture')
+        self.assertNotIn('domain.validate_location', sync + (HR / 'face_queue.py').read_text(encoding='utf-8'))
+        self.assertIn('outside_zones', self.m.queue.EVIDENCE)
+        meta = json.loads((HR / 'doctype/field_face_capture/field_face_capture.json').read_text(encoding='utf-8'))
+        self.assertIn('outside_zones', meta['field_order'])
+
+
 class OneRolePerSite(More):
     def test_a_project_manager_cannot_be_a_supervisor_or_engineer_of_the_site(self):
         d = self.m.domain

@@ -2182,12 +2182,14 @@ and a site without either keeps its point and radius. A refusal answers HTTP 409
 
 - **A zone proposed by someone who may approve it is approved at once**; otherwise it waits, and the site's zone
   approvers get an Inbox decision (`decide`, reason `approval`, record `Field Site Zone`) with no name and no number.
-- **A check-in outside every zone** (an own check-in or its correction): at a site whose `outside_zones` is `review`
+- **A check-in or team mark outside every zone** (an own check-in or its correction, a supervisor's capture, the face
+  queue, a face phone's offline sync): at a site whose `outside_zones` is `review`
   (the default) it is kept with `outside_zones: true` and `outside_fence: true` in the answer and on the entry
   (`entry`), is never approved by itself and goes to the site's approvers ("Self check-in outside the site's zones:
   please review"); at `refuse` it is refused `outside_fence` as before. The location must still be real and accurate
-  enough. A check-out outside every zone is refused `outside_fence` at both (the automatic check-out closes the day).
-- Not covered by zones: a team mark (supervisor's capture, the face queue) keeps the site's point and radius.
+  enough. A team mark kept for review carries `outside_zones` on its face capture and its entry, and its entry is
+  never approved by itself. A check-out outside every zone is refused `outside_fence` at both (the automatic
+  check-out closes the day).
 
 ## Not on this page
 

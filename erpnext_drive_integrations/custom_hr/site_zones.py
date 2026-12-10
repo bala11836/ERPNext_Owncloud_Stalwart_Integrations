@@ -19,7 +19,7 @@ from frappe.utils import now_datetime
 
 from erpnext_drive_integrations.custom_hr import site_boundary
 from erpnext_drive_integrations.custom_hr.access import APPROVER, has_membership
-from erpnext_drive_integrations.custom_hr.domain import OUTSIDE_REFUSE, OUTSIDE_REVIEW, RuleError
+from erpnext_drive_integrations.custom_hr.domain import OUTSIDE_REFUSE, OUTSIDE_REVIEW, RuleError, outside_setting
 
 ZONE = 'Field Site Zone'
 TOKEN = 'Field Site Boundary Token'
@@ -60,7 +60,7 @@ def settings_of(row):
     """A Field Site's (or its row's) two zone settings, with their defaults for a site saved before P215."""
     row = row or {}
     approver = row.get('zone_approver') if row.get('zone_approver') in APPROVERS else 'project_manager'
-    outside = row.get('outside_zones') if row.get('outside_zones') in OUTSIDE else OUTSIDE_REVIEW
+    outside = outside_setting(row.get('outside_zones'))
     return {'zone_approver': approver, 'outside_zones': outside}
 
 

@@ -171,7 +171,9 @@ class RemovedSupervisor(More):
         self.saved, self.told = [], []
         self.patch(s, 'decode_photo', lambda photo: b'jpeg')
         self.patch(fs, 'points_for', lambda *a: None)
-        self.patch(s, 'fail_rule', lambda rule, *a: (17, 78, 10) if rule.__name__ == 'validate_location' else rule(*a))
+        # P215: a team mark's place goes through domain.team_location (the site's zones and its outside rule).
+        self.patch(s, 'fail_rule', lambda rule, *a, **k: (17, 78, 10, False) if rule.__name__ == 'team_location'
+                   else rule(*a, **k))
         self.patch(fs, 'checked', lambda rule, *a: (captured_at, None, False) if rule.__name__ == 'offline_time' else None)
         self.patch(sync, 'removal_bound', lambda site, user, phone: bound)
         self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-01'})

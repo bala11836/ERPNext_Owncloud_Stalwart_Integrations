@@ -391,9 +391,10 @@ def capture(data,actor=None,evidence=None):
     if evidence:
         for field in ('latitude','longitude','accuracy_m','gps_captured_at','captured_at','captured_offline','device_captured_at','clock_offset_s'):
             doc.set(field,evidence[field])
+        doc.outside_fence=doc.outside_zones=cint(evidence.get('outside_zones'))  # P215: as the queue checked it
     elif photo or not existing:
-        lat,lon,accuracy=fail_rule(domain.validate_location,data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
-            site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
+        lat,lon,accuracy,away=team_fenced(data,site)
+        doc.outside_fence=doc.outside_zones=cint(away)  # P215: outside every zone, kept for review
         captured_at,gps_time=moment(data,with_gps=True)
         doc.latitude=lat;doc.longitude=lon;doc.accuracy_m=accuracy;doc.gps_captured_at=gps_time;doc.captured_at=captured_at
         mark_offline(doc,data)
@@ -665,13 +666,20 @@ def fence_args(site):
     return site_boundary_service.fence_args(site)
 
 
+def team_fenced(data,site):
+    """(latitude, longitude, accuracy, outside_zones) for a team mark (P215): the site's zones and its outside rule,
+    as an own check-in (`own_fenced`)."""
+    return fail_rule(domain.team_location,data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),site.latitude,
+        site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
+        outside=domain.outside_setting(site.get('outside_zones')),**fence_args(site.name))
+
+
 def own_fenced(data,site):
     """(latitude, longitude, accuracy, missing, outside_zones) for an own check-in or correction (P215): outside every
     zone, the site's admin setting `outside_zones` keeps it for the approver's review (the default) or refuses it."""
-    from erpnext_drive_integrations.custom_hr import site_zones
     return fail_rule(domain.own_location_zoned,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
         data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
-        outside=site_zones.settings_of(site)['outside_zones'],**fence_args(site.name))
+        outside=domain.outside_setting(site.get('outside_zones')),**fence_args(site.name))
 
 
 def self_capture(data):

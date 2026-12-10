@@ -10,7 +10,8 @@
    zone name, or add a circle (centre and radius). A check-in inside any approved zone is inside; the walked boundary
    counts as one zone. A new zone waits for the site's zone approver (the project manager by default, or the admin),
    unless that person proposed it.
-7. **Outside every zone (P215):** kept for the approver's review (the default) or refused, as the admin sets per site.
+7. **Outside every zone (P215):** kept for the approver's review (the default) or refused, as the admin sets per site;
+   the same for own check-ins and team marks.
 8. **From the phone:** the admin sees the open invitations, searches people to invite, and changes the zone settings.
 
 ## Logic

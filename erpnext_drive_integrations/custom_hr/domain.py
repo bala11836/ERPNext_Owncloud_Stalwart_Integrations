@@ -320,6 +320,11 @@ def own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon,
 OUTSIDE_REVIEW, OUTSIDE_REFUSE = 'review', 'refuse'
 
 
+def outside_setting(value):
+    """A site's `outside_zones` (P215): `refuse` or `review`; anything else, also a site saved before, is `review`."""
+    return value if value in (OUTSIDE_REVIEW, OUTSIDE_REFUSE) else OUTSIDE_REVIEW
+
+
 def own_location_zoned(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy,
                        outside=OUTSIDE_REFUSE, **fence):
     """(latitude, longitude, accuracy, missing, outside_zones) for one's own check-in or correction (P215). Inside
@@ -334,6 +339,16 @@ def own_location_zoned(no_location, latitude, longitude, accuracy, site_lat, sit
             raise
     # No fence (radius 0, no zones): only the location's own checks.
     return (*own_location(False, latitude, longitude, accuracy, site_lat, site_lon, 0, maximum_accuracy), True)
+
+
+def team_location(latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy, outside=OUTSIDE_REFUSE,
+                  **fence):
+    """(latitude, longitude, accuracy, outside_zones) for a team mark (a supervisor's capture, the face queue, an
+    offline team mark; P215): the same zones and the same per-site outside rule as one's own check-in, always with a
+    location."""
+    lat, lon, acc, _, away = own_location_zoned(False, latitude, longitude, accuracy, site_lat, site_lon, radius,
+                                                maximum_accuracy, outside, **fence)
+    return lat, lon, acc, away
 
 
 def approver_own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy):

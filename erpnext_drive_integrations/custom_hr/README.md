@@ -964,7 +964,7 @@ changes them in the site form or from the phone with `zone_settings`):
 | Setting | Default | Values | Meaning |
 |---|---|---|---|
 | `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once |
-| `outside_zones` | `review` | `review`, `refuse` | an own check-in or correction outside every zone: kept and marked for the approver's review, or refused `outside_fence` |
+| `outside_zones` | `review` | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review, or refused `outside_fence` |
 
 ## Tests
 

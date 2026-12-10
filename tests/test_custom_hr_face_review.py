@@ -430,7 +430,8 @@ class Point6BadTime(Base):
         self.patch(s, 'own_worker', lambda *a, **k: True)
         self.patch(fs, 'live_step_passed', lambda site, step: 0)
         self.patch(self.m.service, 'decode_photo', lambda photo: b'jpeg')
-        self.patch(self.m.service, 'fail_rule', lambda fn, *a: (1, 2, 5))
+        self.patch(self.m.service, 'fail_rule', lambda fn, *a, **k: (1, 2, 5, False) if k else (1, 2, 5))  # P215: team_fenced
+        self.patch(self.m.service, 'fence_args', lambda site: {})
         self.frappe.db.exists = lambda *a, **k: True
         item = dict(capture_id='c' * 20, site='SITE-1', shift='Day Shift', photo='x', phone={'recognised': 'EMP-1'},
                     device_captured_at='not a time', gps_captured_at='2026-11-30T08:00:00')

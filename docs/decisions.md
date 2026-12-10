@@ -20,16 +20,21 @@ discussion that led to a decision is not repeated here.
   approve it is approved at once (nothing waits for a step nobody else would take), anyone else's waits for the
   site's zone approver (an Inbox decision without names or numbers); the site's own boundary walk keeps its P177
   rules (admin or invitation, the lock); a check-out outside every zone stays refused at both settings (the automatic
-  check-out closes the day); team marks keep the point and radius (as before P215); the outside rule applies to every
+  check-out closes the day); team marks (a supervisor's capture, the face queue, a face phone's offline sync) use the
+  same zones and the same outside rule as one's own check-in (`service.team_fenced`; the mark travels on the face
+  capture to the entry), so a supervisor at a distant zone is not refused; the outside rule applies to every
   site, also one with only a point and radius; `invitations` and `people` are the admin's (who issues invitations),
   and `people` reads with the admin's own ERPNext permissions (`frappe.get_list`); at most 20 zones per site
   (`max_zones`, 1 to 100); zones are retired, never deleted.
 - **Where:** `custom_hr/site_zones.py`, `site_boundary.py` (`circle`, `inside_any`, `max_zones`), `domain.py`
-  (`validate_location` with `zones`, `own_location_zoned`), `service.py` (`own_fenced`, `approve_without_review`),
+  (`validate_location` with `zones`, `own_location_zoned`, `team_location`), `service.py` (`own_fenced`,
+  `team_fenced`, `capture`, `approve_without_review`), `face_queue.py` (`add`, `EVIDENCE`), `face_sync.py`,
   `site_boundary_service.py` (`start` with `zone`, `_close_zone`, `fence_args`), the new doctype `Field Site Zone`,
-  new fields on Field Site, Field Attendance Entry (`outside_zones`) and the walk session (`zone_label`),
+  new fields on Field Site, Field Attendance Entry and Field Face Capture (`outside_zones`) and the walk session
+  (`zone_label`),
   `contract.py`, `custom_hr/API.md` "Site zones", the module README, `docs/guides/site-boundary.md`,
-  `docs/sop/site-boundary.md`; test `tests/test_site_zones.py`. AI-assisted by Claude Code.
+  `docs/sop/site-boundary.md`; tests `tests/test_site_zones.py`, `tests/test_custom_hr_roles_and_moves.py`
+  (`TeamMarkZones`). AI-assisted by Claude Code.
 - **Not checked:** on a bench (unit tests only); the new doctype and fields need a migrate. Role words are worked
   out here until S4 (P211) brings the shared `service.role_word`.
 

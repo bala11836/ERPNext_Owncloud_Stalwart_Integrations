@@ -222,6 +222,10 @@ late save, so a token never outlives the entries it may send.
   with one that does not verify or match, nothing is done. The token alone can then only send the heartbeat, ask
   `request_status` and revoke itself; `face_sync` captures are not signed by the person's key (they are tied to the
   attested face phone and re-checked on the server), as before. Without the token nothing changes.
+- *A wake-up to send (BG-S9, 10 December 2026, the MD's yes):* a key phone with a live token that has not been heard
+  for 30 minutes gets one data message with nothing in it but its kind (`send_wake`, high priority, kept by Google
+  for a day), so it sends what it holds as soon as it is back in signal instead of waiting for Android's next
+  window. One per silence; no name, amount, place or count in it.
 - *One request, whichever credential (BG-S5):* a request ID belongs to the person and the call, not to the credential:
   sent under the token and again with the session after an unlock, it gets the first answer.
 - *What ends it:* a new token, the app's revoke, the end of the phone app's sign-in it came from (sign-out, the

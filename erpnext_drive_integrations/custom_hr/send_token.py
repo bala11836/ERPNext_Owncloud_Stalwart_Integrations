@@ -48,6 +48,12 @@ sign-in), `send_token_invalid` (unknown, ended or expired: the app asks for a ne
 sign-in), `key_check_unavailable` (the sign-in service could not say which key is enrolled; try again later),
 `phone_only` (issue: not the key phone's app sign-in), and the signature's codes above.
 
+**A wake-up to send (BG-S9, 10 December 2026).** Every 15 minutes (`wake_job`), a person with a live token whose key
+phone has not been heard for `WAKE_AFTER_MINUTES` (no request, no heartbeat) gets one data message of kind
+`send_wake`, at high priority, with nothing in it but its kind: no name, amount, place or count. On it the app runs its
+sending now (what it holds goes out under the token) instead of waiting for Android's next window. One per silence:
+the next comes only after the phone was heard again and fell silent again.
+
 Docs: `docs/guides/device-and-presence.md` ("Sending while the phone is locked"), `custom_hr/API.md`.
 """
 import datetime
@@ -487,6 +493,33 @@ def employee_changed(doc, method=None):
     """Employee, on_update: an Employee no longer Active ends their user's send-only tokens."""
     if doc.get('user_id') and doc.get('status') and doc.get('status') != 'Active':
         end(doc.get('user_id'), USER_DISABLED)
+
+
+WAKE_AFTER_MINUTES = 30   # fixed in code: a key phone silent this long, with a live token, is woken once (BG-S9)
+WAKE_MARK = 'unformat:send_wake:'
+
+
+def wake_job():
+    """Every 15 minutes (BG-S9): one content-free `send_wake` to each person whose key phone holds a live send-only
+    token and has not been heard for WAKE_AFTER_MINUTES, once per silence. Answers how many people were woken."""
+    from erpnext_drive_integrations.custom_hr import presence
+    from erpnext_drive_integrations.mobile_push import rules as push_rules
+    from erpnext_drive_integrations.notifications import service
+    sender = service._sender()
+    if not sender:
+        return 0
+    now = int(time.time())
+    users = []
+    for user in sorted(set(frappe.get_all(DOCTYPE, filters={'status': LIVE}, pluck='user'))):
+        beat = presence.phone_beat(user)
+        heard = int(beat['at']) if beat else 0
+        if now - heard < WAKE_AFTER_MINUTES * 60 or frappe.cache.get_value(WAKE_MARK + user) == heard:
+            continue
+        frappe.cache.set_value(WAKE_MARK + user, heard, expires_in_sec=2 * 86400)
+        users.append(user)
+    if users:
+        sender.deliver(users, push_rules.SEND_WAKE)
+    return len(users)
 
 
 def expire_job():

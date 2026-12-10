@@ -226,7 +226,7 @@ class SelfAttendanceSurface(unittest.TestCase):
         body += service.split('def own_photo_proof(')[1].split('\ndef ')[0]
         # The selfie and the fence are decided in domain.py (own_photo_needed, own_location; tests/test_own_check_in.py).
         for rule in ("domain.own_photo_needed", "Your supervisor records your attendance.", "domain.own_location",
-                     "moment(data,with_gps=True)", "state='Submitted'", "entry_type='Self'", "notify_approvers(",
+                     "moment(data,with_gps=True,window_s=window)", "window=_cue_window(data)", "state='Submitted'", "entry_type='Self'", "notify_approvers(",
                      "approve_without_review(doc,own_site_approver)", "has_membership(site.name,user,'Approver',APPROVER)"):
             self.assertIn(rule, body)
         self.assertNotIn("Attendance',", body, 'HR attendance is created only on approval')

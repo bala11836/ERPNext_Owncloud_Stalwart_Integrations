@@ -95,7 +95,7 @@ class Store:
                     else:
                         ok = ok and row.get(key) == wanted
                 if ok:
-                    out.append(name)
+                    out.append(row.get(pluck) if pluck and pluck != 'name' else name)
             return out
         if doctype == 'OAuth Bearer Token':
             return [n for n, t in fake.db.tokens.items()
@@ -560,6 +560,38 @@ class WhatEndsIt(SendToken):
         self.assertIn('end_job', gates.JOBS)
         self.assertEqual(fake.db.commits, commits)
         self.assertEqual(send_token.end_job('PST-1', 'pm@x', 'expired'), 0)  # once
+
+    def test_a_silent_key_phone_with_a_live_token_is_woken_once_to_send(self):
+        # BG-S9 (10 December 2026): one content-free, high-priority `send_wake` per silence.
+        from erpnext_drive_integrations.mobile_push import rules as push_rules
+        from erpnext_drive_integrations.notifications import service
+        woken = []
+        sender = types.SimpleNamespace(deliver=lambda users, kind, *more: woken.append((list(users), kind, more)) or 1)
+        self.assertEqual(self.row()['status'], 'Live')
+
+        def beat(at):
+            with sso.registry() as db:
+                db.execute('INSERT OR REPLACE INTO phone_beats(site,user,address,network,at) VALUES(?,?,?,?,?)',
+                           ('site1', 'pm@x', '198.51.100.7', '', at))
+        with mock.patch.object(service, '_sender', return_value=sender):
+            beat(int(time.time()) - 10 * 60)
+            self.assertEqual(send_token.wake_job(), 0, 'heard ten minutes ago')
+            beat(int(time.time()) - 31 * 60)
+            self.assertEqual(send_token.wake_job(), 1)
+            self.assertEqual(send_token.wake_job(), 0, 'once per silence')
+            beat(int(time.time()) - 45 * 60)   # heard again, then silent again
+            self.assertEqual(send_token.wake_job(), 1)
+            self.row()['status'] = 'Ended'
+            beat(int(time.time()) - 60 * 60)
+            self.assertEqual(send_token.wake_job(), 0, 'no live token: nothing to send while locked')
+        self.assertEqual(woken, [(['pm@x'], 'send_wake', ())] * 2)
+        message = push_rules.message('t' * 120, push_rules.SEND_WAKE)['message']
+        self.assertEqual(set(message['data']), {'v', 'kind'}, 'no name, amount, place or count')
+        self.assertEqual((message['android']['priority'], message['android']['ttl']), ('HIGH', '86400s'))
+        with mock.patch.object(service, '_sender', return_value=None):
+            self.assertEqual(send_token.wake_job(), 0, 'no phone alerts on this site')
+        from erpnext_drive_integrations.custom_hr import presence_hooks
+        self.assertIn(send_token.__name__ + '.wake_job', presence_hooks.scheduler_events['cron']['*/15 * * * *'])
 
     def test_another_persons_end_does_not_touch_it(self):
         self.assertEqual(send_token.end('hr@x', 'kill_switch'), 0)

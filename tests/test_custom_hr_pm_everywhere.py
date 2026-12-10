@@ -96,6 +96,27 @@ class ProjectManagerEverywhere(More):
         f.roles['hr@x'] = {'HR Manager'}
         self.assertIsNone(self.code(lambda: fs.require_registrar('EMP-1', 'hr@x')), 'HR registers as before')
 
+    def test_a_refusal_that_no_phone_can_mend_says_the_marks_will_never_go(self):
+        # TM-W1 (10 December 2026): `marks_final` beside the code, so the supervisor is told at once.
+        p, f = self.m.phone, self.frappe
+        final = lambda doc: (self.code(lambda: p.require_allowed(doc)), f.local.response.get('marks_final'))
+        self.patch(p, 'stand_in_phone', lambda doc: False)
+        phone = lambda **v: SimpleNamespace(**dict(dict(state='Active', face_granted=1), **v), get=lambda k, d=None: None)
+        self.assertEqual(final(phone(state='Revoked')), ('phone_revoked', True))
+        self.assertEqual(final(phone(state='Refused')), ('phone_not_attested', True))
+        self.assertEqual(final(phone(face_granted=0)), ('face_part_not_granted', True))
+        self.assertEqual(final(phone()), (None, None), 'an allowed phone is not refused')
+        self.pm_at('pm@x')
+        self.patch(p, 'require_user', lambda: 'pm@x')
+        self.patch(p, '_device_id', lambda value: value)
+        self.assertEqual((self.code(lambda: p.register('DEV-1', [])), f.local.response.get('marks_final')),
+                         ('face_part_not_granted', True))
+        for module, name in (('face_phone', 'register'), ('face_phone', 'require_allowed')):
+            body = source(module, name)
+            self.assertNotIn("refuse('This phone’s face part was removed", body, name)
+        self.assertIn("'phone_key_unsupported')", source('face_phone', 'register'), 'an app update mends it: not final')
+        self.assertNotIn('refuse_final(f', source('face_phone', 'register'))
+
     def test_no_face_files(self):
         p = self.m.phone
         self.pm_at('both@x')

@@ -4,6 +4,34 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Resends and sleeping phones: the first capture time, "will never go", a wake-up to send (P214: OUT-2, TM-W1, BG-S9 on #225, 10 December 2026)
+
+- **Decision (the developer's items, the MD's yes on each, for the owner's review):** an online own check-in sent
+  again after its first send never arrived keeps the phone's signed `device_captured_at` (with `clock_offset_s`), but
+  only inside the window its server cue already proves: never earlier than arrival minus `check_in_cue_seconds`, never
+  later than arrival (OUT-2; `domain.kept_online_time`). The phone's own refusals after which its kept team marks can
+  never be accepted (`phone_revoked`, `phone_not_attested` after the hardware check, `face_part_not_granted`) carry
+  `marks_final: true` beside the code (TM-W1). A key phone with a live send-only token that has not been heard for 30
+  minutes gets one phone data message `send_wake` per silence, high priority, kept a day by Google, with nothing in it
+  but its kind (BG-S9; `send_token.wake_job`, every 15 minutes).
+- **Why:** a lost answer should not move a check-in's time; a supervisor whose marks can never go should be told at
+  once, not after days; Android holds a sleeping phone's own sending back for a long time.
+- **Not weakened:** the cue is still judged at arrival (a resend past its window is still `cue_expired`), so the kept
+  time can move a check-in at most `check_in_cue_seconds` back, and only to a time the key signed; `marks_final` only
+  adds a field to refusals that already happen; `send_wake` carries no name, amount, place or count, and reaches only
+  people whose key phone holds a live token.
+- **Moved out:** BG-S11 (a late save with only the late signature) moved to the S10 design (P217).
+- **Where:** `docs/guides/field-attendance.md` (the check-in's time, marks that can never go),
+  `docs/guides/device-and-presence.md` (the wake-up to send). No new setting (the 30 minutes and the day are fixed in
+  code) and no new manual step. Code: `custom_hr/domain.py` (`kept_online_time`, `corrected_time`, `capture_time`),
+  `custom_hr/service.py` (`moment`, `_online_device_time`, `_cue_window`, `self_capture`, `wfh_check_in`),
+  `custom_hr/face_phone.py` (`refuse_final`), `custom_hr/send_token.py` (`wake_job`), `presence_hooks.py`,
+  `mobile_push/rules.py` (`SEND_WAKE`, `TTL`), `contract.py`, `custom_hr/API.md`, `custom_hr/README.md`,
+  `mobile_push/README.md`; tests `tests/test_own_check_in.py`, `tests/test_custom_hr.py`,
+  `tests/test_custom_hr_pm_everywhere.py`, `tests/test_send_token.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); whether Android lowers the app for a high-priority message that
+  shows nothing (as `receiver_wake` already is) is seen on real phones.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

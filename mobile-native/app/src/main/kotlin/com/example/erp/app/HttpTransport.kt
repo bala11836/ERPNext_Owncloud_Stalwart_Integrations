@@ -52,8 +52,8 @@ open class HttpTransport(
     private val slowDown: SlowDown = APP_HOLDS,
     /** The total time limit of a call (core [CallLimits]); a test sets a short one. */
     private val limit: (method: String, save: Boolean) -> Long? = CallLimits::totalMs,
-    /** b83 (core [CallLimits.fileMs]): the total time limit of a file of the given expected size; a test sets a short one. */
-    private val fileLimit: (bytes: Long) -> Long = CallLimits::fileMs,
+    /** b83 (core [CallLimits.fileMs]): the total time limit of a file of a method and its expected size; a test sets a short one. */
+    private val fileLimit: (method: String, bytes: Long) -> Long = CallLimits::fileMs,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -276,7 +276,7 @@ open class HttpTransport(
         }
         // b83 (core CallLimits L6): the whole file within its limit; past it "no answer", the part file kept for the next
         // try's Range (as after any lost connection), never written again by this call ([Gate.unlessEnded]).
-        return bounded(fileLimit(size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate ->
+        return bounded(fileLimit(method, size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate ->
             fetchOn(connection, gate, bearer, part, from, size, trackingId, progress, seen)
         }
     }
@@ -293,6 +293,8 @@ open class HttpTransport(
             FaceAddon.range(from)?.let { connection.setRequestProperty("Range", it) }
             // Whole bytes, never a compressed stream: the length and the range are the file's own.
             connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.connect()
+            gate.pass(body = false) // past the limit: the request never leaves
             val status = connection.responseCode
             if (status != 200 && status != 206) {
                 if (status == 416) {
@@ -312,13 +314,14 @@ open class HttpTransport(
                     return Fetched.Damaged
                 }
             }
-            seen?.invoke(connection.getHeaderField("X-File-SHA256"), connection.contentLengthLong)
+            // Past the limit nothing is told any more: no progress line overwrites the "no answer".
+            gate.unlessEnded { seen?.invoke(connection.getHeaderField("X-File-SHA256"), connection.contentLengthLong) }
             gate.unlessEnded { java.io.FileOutputStream(part, start > 0) }.use { out ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(FILE_CHUNK)
                     var have = start
                     var told = have
-                    progress(have)
+                    gate.unlessEnded { progress(have) }
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
@@ -329,10 +332,10 @@ open class HttpTransport(
                         }
                         gate.unlessEnded { out.write(buffer, 0, n) } // past the limit: nothing more is written
                         have += n
-                        if (have - told >= PROGRESS_STEP) { progress(have); told = have }
+                        if (have - told >= PROGRESS_STEP) { gate.unlessEnded { progress(have) }; told = have }
                     }
                     out.fd.sync()
-                    progress(have)
+                    gate.unlessEnded { progress(have) }
                     return if (have == size) Fetched.Whole else Fetched.Lost("cut short")
                 }
             }
@@ -364,7 +367,7 @@ open class HttpTransport(
             return null
         }
         // b83 (core CallLimits L6): the largest picture's limit in all; past it no picture.
-        return bounded(fileLimit(PICTURE_BYTES.toLong()), connection, { null }) { gate -> pictureOn(connection, gate, bearer, trackingId) }
+        return bounded(fileLimit(method, PICTURE_BYTES.toLong()), connection, { null }) { gate -> pictureOn(connection, gate, bearer, trackingId) }
     }
 
     private fun pictureOn(connection: HttpURLConnection, gate: Gate, bearer: String?, trackingId: String): ByteArray? {
@@ -380,6 +383,8 @@ open class HttpTransport(
             if (bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }
             // Whole bytes, and only an image: a page or a JSON answer is not a picture.
             connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.connect()
+            gate.pass(body = false)
             if (connection.responseCode != 200 || connection.contentType?.startsWith("image/") != true) return null
             return connection.inputStream.use { input ->
                 val out = java.io.ByteArrayOutputStream()
@@ -406,7 +411,7 @@ open class HttpTransport(
      * What the caller and the call's own thread agree on when the limit passes: once [close]d, [pass] stops the call
      * before anything more of it leaves the phone (a name lookup that answers late sends nothing).
      */
-    private class Gate {
+    internal class Gate {
         private var closed = false
         private var began = false
 
@@ -553,7 +558,7 @@ open class HttpTransport(
         }
         // b83 (core CallLimits L6): the whole attachment within its limit; past it "no answer" (the caller deletes the
         // folder, as on any failure), never written again by this call ([Gate.unlessEnded]).
-        return bounded(fileLimit(size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate -> mailFileOn(connection, gate, bearer, part, size) }
+        return bounded(fileLimit(CallLimits.MAIL, size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate -> mailFileOn(connection, gate, bearer, part, size) }
     }
 
     private fun mailFileOn(connection: HttpURLConnection, gate: Gate, bearer: String, part: File, size: Long): Fetched {
@@ -564,6 +569,8 @@ open class HttpTransport(
             connection.useCaches = false
             connection.setRequestProperty("Authorization", "Bearer $bearer")
             connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.connect()
+            gate.pass(body = false)
             val status = connection.responseCode
             if (status != 200) return Fetched.Refused(status, null)
             gate.unlessEnded { java.io.FileOutputStream(part) }.use { out ->

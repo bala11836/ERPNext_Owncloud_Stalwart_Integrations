@@ -21,7 +21,9 @@ package com.example.erp.core
  * | L5 | a mail request ([MAIL], b61): the session, a refresh, a mail   | [MAIL_MS] in all (a mail's text with "Show     |
  * |    | opened                                                         | all" may be up to 2 MiB)                       |
  * | L6 | a file streamed to the phone (a face or Drive file, an entry's | [fileMs] of its expected size in all: a server |
- * |    | picture, a mail attachment; b83)                               | dribbling bytes never holds the big lane       |
+ * |    | picture, a mail attachment; b83)                               | dribbling bytes never holds the big lane; a    |
+ * |    |                                                                | Drive file or mail attachment (no resume) at   |
+ * |    |                                                                | the slower floor                               |
  */
 object CallLimits {
     /**
@@ -39,14 +41,20 @@ object CallLimits {
     /** A file (L6): this much in all for the connection, plus the time its bytes take at [FILE_BYTES_PER_S]. */
     const val FILE_BASE_MS = 30_000L
 
-    /** The slowest link a file is waited for: about 2G at its worst (32 KiB a second). */
+    /** The slowest link a file is waited for: about 2G at its worst (32 KiB a second). A face file resumes after it. */
     const val FILE_BYTES_PER_S = 32L * 1024
+
+    /** A Drive file or a mail attachment starts again after a lost try: a slow site link still finishes (8 KiB a second). */
+    const val SLOW_FILE_BYTES_PER_S = 8L * 1024
 
     /** Never longer than this for one file, whatever its size (a 32 MB face page takes about 17 minutes at the floor). */
     const val FILE_CAP_MS = 30 * 60_000L
 
-    /** L6: the total limit of a file of [bytes] (its expected size; the largest allowed when unknown). */
-    fun fileMs(bytes: Long): Long = minOf(FILE_CAP_MS, FILE_BASE_MS + bytes.coerceAtLeast(0) / FILE_BYTES_PER_S * 1000)
+    /** L6: the total limit of a file of [method] ([MAIL] for a mail attachment) and [bytes] (its expected size; the largest allowed when unknown). */
+    fun fileMs(method: String, bytes: Long): Long {
+        val floor = if (method == DriveFiles.FETCH || method == MAIL) SLOW_FILE_BYTES_PER_S else FILE_BYTES_PER_S
+        return minOf(FILE_CAP_MS, FILE_BASE_MS + bytes.coerceAtLeast(0) / floor * 1000)
+    }
 
     /** The name a mail request is limited by; never a server method name. */
     const val MAIL = "jmap"

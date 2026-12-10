@@ -972,7 +972,7 @@ class HttpTransportTest {
         val file = part()
         val mail = part()
         Hang(trickle = true).use { server ->
-            val http = HttpTransport(server.base, fileLimit = { 400 })
+            val http = HttpTransport(server.base, fileLimit = { _, _ -> 400 })
             var started = System.nanoTime()
             assertEquals(past, http.fetch("t", "custom_hr.api.file", emptyMap(), file, size, id))
             assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
@@ -998,9 +998,33 @@ class HttpTransportTest {
         mail.delete()
         Hang(trickle = true, head = "Content-Type: image/png\r\n").use { server ->
             val started = System.nanoTime()
-            assertNull(HttpTransport(server.base, fileLimit = { 400 }).picture("t", "custom_hr.api.entry_photo", emptyMap(), id))
+            assertNull(HttpTransport(server.base, fileLimit = { _, _ -> 400 }).picture("t", "custom_hr.api.entry_photo", emptyMap(), id))
             assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
         }
+    }
+
+    /** b83: once the limit has passed the gate runs no more work (no open, write or progress of the ended call). */
+    @Test
+    fun aClosedGateRunsNoMoreWork() {
+        val gate = HttpTransport.Gate()
+        var ran = 0
+        assertEquals(1, gate.unlessEnded { ++ran })
+        gate.close()
+        assertThrows(java.io.IOException::class.java) { gate.unlessEnded { ++ran } }
+        assertEquals("the work never ran", 1, ran)
+    }
+
+    /** b83: a write on its way when the limit passes ends before close() returns (the late answer comes after it). */
+    @Test(timeout = 10_000)
+    fun aWriteOnItsWayEndsBeforeTheGateCloses() {
+        val gate = HttpTransport.Gate()
+        val inside = java.util.concurrent.CountDownLatch(1)
+        val done = java.util.concurrent.atomic.AtomicBoolean()
+        val writer = thread { gate.unlessEnded { inside.countDown(); Thread.sleep(300); done.set(true) } }
+        inside.await()
+        gate.close()
+        assertTrue("close() waited for the write", done.get())
+        writer.join()
     }
 
     /** b83: a mail answer nested too deep is unreadable (as the ERP's), never a crash of the app. */

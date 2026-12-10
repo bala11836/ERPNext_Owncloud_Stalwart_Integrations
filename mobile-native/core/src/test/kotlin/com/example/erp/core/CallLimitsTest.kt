@@ -39,10 +39,15 @@ class CallLimitsTest {
 
     @Test
     fun l6AFileHasALimitScaledByItsSizeWithACap() {
-        assertEquals(CallLimits.FILE_BASE_MS, CallLimits.fileMs(0))
-        assertEquals(CallLimits.FILE_BASE_MS, CallLimits.fileMs(-5))
-        assertEquals(CallLimits.FILE_BASE_MS + 1_000, CallLimits.fileMs(CallLimits.FILE_BYTES_PER_S))
-        assertEquals(CallLimits.FILE_BASE_MS + 1_024_000, CallLimits.fileMs(32L * 1_048_576))
-        assertEquals(CallLimits.FILE_CAP_MS, CallLimits.fileMs(Long.MAX_VALUE))
+        val face = FaceAddon.FILE
+        assertEquals(CallLimits.FILE_BASE_MS, CallLimits.fileMs(face, 0))
+        assertEquals(CallLimits.FILE_BASE_MS, CallLimits.fileMs(face, -5))
+        assertEquals(CallLimits.FILE_BASE_MS + 1_000, CallLimits.fileMs(face, 32L * 1024))
+        assertEquals(CallLimits.FILE_BASE_MS + 1_024_000, CallLimits.fileMs(face, 32L * 1_048_576))
+        assertEquals(CallLimits.FILE_CAP_MS, CallLimits.fileMs(face, Long.MAX_VALUE))
+        // A Drive file and a mail attachment (no resume): 8 KiB a second, so a slow site link still finishes.
+        assertEquals(CallLimits.FILE_BASE_MS + 1_000, CallLimits.fileMs(DriveFiles.FETCH, 8L * 1024))
+        assertEquals(CallLimits.FILE_BASE_MS + 1_280_000, CallLimits.fileMs(CallLimits.MAIL, 10L * 1_048_576))
+        assertEquals(CallLimits.FILE_CAP_MS, CallLimits.fileMs(DriveFiles.FETCH, 32L * 1_048_576))
     }
 }

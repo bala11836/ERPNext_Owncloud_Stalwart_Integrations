@@ -383,12 +383,31 @@ def preferred():
     return stick_ssid()
 
 
+def kernel_value(key):
+    """A value from the kernel command line ('' when absent)."""
+    try:
+        with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def data_device():
+    """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    uuid = kernel_value('tc_data')
+    if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
+        return f'/dev/disk/by-uuid/{uuid}'
+    return '/dev/disk/by-label/TC_DATA'
+
+
 def stick_ssid():
     """The Wi-Fi name (not a secret) saved on the stick's small data partition, if the stick is attached."""
     if os.path.ismount(DATA):
         name = read(os.path.join(DATA, 'wifi-name'))
         return name if valid_name(name) else ''
-    label = '/dev/disk/by-label/TC_DATA'
+    label = data_device()
     if not os.path.exists(label):
         return ''
     with tempfile.TemporaryDirectory() as folder:

@@ -7571,6 +7571,30 @@ check themselves in keep their existing workflows.
   `tests/test_headscale_module.py`; register AUTHENTIK-18. Guide `docs/guides/thin-client-only.md`; SOP
   `docs/sop/thin-client-only-group.md`. AI-assisted by Claude Code.
 
+### Thin client: office desktops take the same updates, upgrade in place and find their own partition (P195, 10 December 2026)
+
+- **Why (owner):** a Windows laptop with an earlier desktop install refused the new bundle ("may be you need to change
+  the script to allow upgrading ... alternatively, try to send an OTA upgrade"), then "capability for admin to push
+  live upgrades for windows efi image too". A Windows PC also stopped at "error: file `/live/vmlinuz` not found": its
+  menu found TC_DATA by the label, which a plugged-in stick also has.
+- **Decision (owner: "go"):**
+  - a desktop's TC_DATA holds two slots, `\live` (A) and `\live-b` (B), and grub's state file `TC_DATA\grubenv`,
+    with the stick's rule: a new version is a trial of two starts, then the good slot again by itself;
+  - `thinclient-stick update` serves desktops too: the same signed list and files, only the idle slot's folder is
+    written, never the vault, settings or notes; publishing the update is the administrator's push for both;
+  - the Windows installer upgrades a PC already set up instead of refusing: new system into the idle slot, new boot
+    files and menu, the trial written last; the vault, so the approval, is kept; a part-way setup is still undone
+    first;
+  - the menu and the system find the desktop's partition by its own ID (`search --fs-uuid`, `tc_data=`), never by
+    the label; on a desktop a plugged-in stick's TC_VAULT and TC_DATA are never used.
+- **Alternatives:** uninstall and install again (works today, but costs the PC its approval and takes C: space twice);
+  an update only through new bundles (no push).
+- **Where:** `integrations/thinclient/templates/desktop-grub.cfg`, `build_desktop.sh`, `windows/install-thinclient.ps1`,
+  `linux/install-thinclient.sh`, `rootfs/usr/local/sbin/thinclient-stick`, `thinclient-tailnet`, `thinclient-settings`,
+  `thinclient-wifi`, the module README; tests `test_thinclient_desktop.py`, `test_thinclient_stick.py`,
+  `test_thinclient_tailnet.py`; register THINCLIENT-6; guide `docs/guides/thin-clients.md`; SOP
+  `docs/sop/thin-client-image.md` ("Upgrade a desktop set up before"). AI-assisted by Claude Code.
+
 ### Thin client: our own sites may call the sign-in gate's private address (P193, 10 December 2026)
 
 - **Why:** the owner's HP, on the first image with the sign-in gate, showed the Drive's "We're having trouble

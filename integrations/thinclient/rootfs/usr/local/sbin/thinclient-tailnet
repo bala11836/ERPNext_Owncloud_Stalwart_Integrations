@@ -40,7 +40,7 @@ import time
 CONF = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
-DATA_LABEL = os.environ.get('THINCLIENT_DATA_LABEL', '/dev/disk/by-label/TC_DATA')
+DATA_LABEL = ''   # set below from the kernel command line (data_device); THINCLIENT_DATA_LABEL in tests
 VAULT_PART = os.environ.get('THINCLIENT_VAULT_PART', '/dev/disk/by-partlabel/TC_VAULT')
 VAULT_FILE = 'vault.img'   # P195: an office desktop without a stick keeps its vault as a file on its TC_DATA partition
 VAULT = os.environ.get('THINCLIENT_VAULT', '/run/thinclient-vault')
@@ -68,6 +68,38 @@ def conf():
 
 def log(text):
     print(text, flush=True)
+
+
+def kernel_value(key):
+    """A value from the kernel command line ('' when absent)."""
+    try:
+        with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def data_device():
+    """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    uuid = kernel_value('tc_data')
+    if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
+        return f'/dev/disk/by-uuid/{uuid}'
+    return '/dev/disk/by-label/TC_DATA'
+
+
+def on_desktop():
+    """An office desktop (P195): its vault is the file on its own TC_DATA, never a plugged-in stick's TC_VAULT."""
+    return kernel_value('tc_route') == 'desktop'
+
+
+def vault_part():
+    """The stick's vault partition, when this system started from a stick and it is there; else ''."""
+    return VAULT_PART if not on_desktop() and os.path.exists(VAULT_PART) else ''
+
+
+DATA_LABEL = os.environ.get('THINCLIENT_DATA_LABEL') or data_device()
 
 
 def data_mounted():
@@ -349,7 +381,7 @@ def weak_pc():
 def vault_target():
     """The stick's vault partition; or, on an office desktop set up without a stick (P195), the vault file the
     installer put on the TC_DATA partition. '' when there is neither."""
-    if os.path.exists(VAULT_PART):
+    if vault_part():
         return VAULT_PART
     path = os.path.join(DATA, VAULT_FILE)
     if data_mounted() and os.path.isfile(path) and os.path.getsize(path) >= 32 * 1024 * 1024:
@@ -546,7 +578,7 @@ def wait_for_approval(base):
 def has_state_place():
     """A stick's vault or data partition, or a desktop's TC_DATA partition: somewhere the node's state survives a
     restart. A network-booted PC has none."""
-    return os.path.exists(VAULT_PART) or os.path.exists(DATA_LABEL) or data_mounted()
+    return bool(vault_part()) or os.path.exists(DATA_LABEL) or data_mounted()
 
 
 def cmd_enabled():

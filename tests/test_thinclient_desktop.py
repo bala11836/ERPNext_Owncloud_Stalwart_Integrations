@@ -16,10 +16,35 @@ class Bundle(unittest.TestCase):
     def test_the_menu_starts_the_thin_client_and_offers_windows(self):
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
         self.assertTrue(cfg.startswith('# thinclient-desktop'), 'the uninstaller recognises its own menu by this line')
-        self.assertIn('live-media=/dev/disk/by-label/TC_DATA', cfg)
+        # Found by the partition's own ID, never the label a plugged-in stick also has (owner, 10 December 2026)
+        self.assertNotIn('by-label', cfg)
+        self.assertNotIn('--label', cfg)
+        self.assertIn('search --no-floppy --fs-uuid --set=tcroot @DATA_UUID@', cfg)
+        self.assertIn('live-media=/dev/disk/by-uuid/@DATA_UUID@', cfg)
+        self.assertIn('tc_data=@DATA_UUID@', cfg)
+        self.assertIn('tc_route=desktop tc_slot=$pick', cfg)
         self.assertIn('set timeout=@SECONDS@', cfg)
         self.assertIn('chainloader /EFI/Microsoft/Boot/bootmgfw.efi', cfg)
         self.assertLess(cfg.index('menuentry "Thin client"'), cfg.index('menuentry "Windows"'))
+
+    def test_two_slots_with_a_trial_that_falls_back(self):
+        # Updates for desktops (owner, 10 December 2026): slot A is /live, slot B /live-b, as the stick's slots.
+        cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
+        self.assertIn('load_env -f ($tcroot)/grubenv', cfg)
+        self.assertIn('save_env -f ($tcroot)/grubenv tries trial', cfg)
+        self.assertIn('if [ "$pick" = B ]; then set tcdir=live-b; else set pick=A; set tcdir=live; fi', cfg)
+        self.assertIn('linux /$tcdir/vmlinuz', cfg)
+        self.assertIn('initrd /$tcdir/initrd.img', cfg)
+        self.assertIn('live-media-path=/$tcdir', cfg)
+        stick = (MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8')
+        trial = 'if [ -n "$trial" ]; then\n  if [ "$tries" = 2 ]; then set tries=1\n  elif [ "$tries" = 1 ]; then set tries=0'
+        self.assertIn(trial, cfg)
+        self.assertIn(trial, stick, 'the same fall-back rule as the stick')
+
+    def test_the_builder_leaves_the_id_to_the_installer_and_drops_the_sticks_folder(self):
+        text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn("sed -e 's/ *live-media-path=[^ ]*//g' \"$src/stick-cmdline.txt\"", text)
+        self.assertIn("grep -q '@DATA_UUID@'", text)
 
     def test_the_builder_checks_its_setting_and_ships_no_key(self):
         text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
@@ -62,6 +87,30 @@ class Windows(unittest.TestCase):
         self.assertIn("displayorder $guid /addfirst", self.install)
         self.assertIn('Register-ScheduledTask -TaskName $taskName', self.install, 'a Windows update reordering is undone')
         self.assertIn('-NoDefaultDriveLetter $true', self.install)
+
+    def test_the_menu_gets_the_partitions_id_and_the_boot_state(self):
+        self.assertIn("Write-Menu \"$e\\EFI\\debian\\grub.cfg\" $uuid", self.install)
+        self.assertNotIn("Copy-Item (Join-Path $here 'efi\\grub.cfg')", self.install, 'never the bundle menu as it is')
+        self.assertIn("Win32_LogicalDisk", self.install)
+        self.assertIn("Write-GrubEnv \"$d\\grubenv\" ([ordered]@{ slot = 'A'", self.install)
+        self.assertIn(".PadRight(1024, '#')", self.install, "grub's state file is exactly 1024 bytes")
+
+    def test_a_pc_already_set_up_is_upgraded_in_place(self):
+        # Owner, 10 December 2026: "allow upgrading to the new image if it already has earlier efi image".
+        self.assertNotIn('Run uninstall-thinclient.ps1 first."', self.install.split('$upgrade = $null')[1][:300])
+        up = self.install[self.install.index('if ($upgrade) {'):self.install.index('$need = $system + 160MB')]
+        self.assertIn("if ($was -ne 'done')", self.install, 'a part-way setup is still undone first')
+        self.assertIn("$idle = if ($good -eq 'A') { 'B' } else { 'A' }", up)
+        self.assertIn("$dir = if ($idle -eq 'A') { 'live' } else { 'live-b' }", up)
+        self.assertIn("-ne 'TC_DATA'", up, 'only our own partition is written to')
+        self.assertNotIn('vault.img', up, 'the vault, so the approval, is kept')
+        self.assertNotIn('Resize-Partition', up)
+        self.assertNotIn('New-Partition', up)
+        self.assertNotIn('Format-Volume', up)
+        # the trial is written last: until then the PC starts the version it had
+        self.assertGreater(up.index("$boot['trial'] = $idle"), up.index('Write-Menu'))
+        self.assertGreater(up.index("$boot['trial'] = $idle"), up.index("Copy-Item (Join-Path $here 'live\\*')"))
+        self.assertIn("-IsHidden $true", up, 'the partition is hidden again')
 
     def test_uninstall_undoes_everything(self):
         for step in ('bcdedit /delete', 'Unregister-ScheduledTask', 'EFI\\thinclient', 'Remove-Partition',

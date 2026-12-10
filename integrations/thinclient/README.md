@@ -206,7 +206,19 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   passing error does not cost an approval.
 - **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
   system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
-  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
+  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. **The menu finds TC_DATA
+  by the partition's own ID** (`search --fs-uuid`, `live-media=/dev/disk/by-uuid/...`, `tc_data=` for the system's
+  helpers), never by its label: a thin-client stick plugged into the PC has a partition labelled TC_DATA too, and the
+  menu once took the stick's and stopped with "file /live/vmlinuz not found" (owner, 10 December 2026). On a desktop
+  (`tc_route=desktop`) the system never uses a plugged-in stick's TC_VAULT or TC_DATA. **Two slots, as on the stick**
+  (owner, 10 December 2026): slot A is `\live`, slot B `\live-b`, the state is `TC_DATA\grubenv` (the same
+  `slot`, `trial`, `tries`, `version_a`, `version_b` as the stick's), so **a desktop takes the same signed updates as
+  the sticks** (`thinclient-stick update` writes the idle slot's folder and nothing else on the partition), with the
+  same fall-back after two failed starts. **Upgrading a PC set up before** (owner, 10 December 2026: "allow upgrading
+  to the new image if it already has earlier efi image"): run the new bundle's `install.cmd`; on a PC already set up it
+  writes the new system into the idle slot, replaces the boot files and the menu (now with the partition's ID), and
+  makes the new version the trial; the vault, so the approval, the saved Wi-Fi and the settings are kept. A PC set up
+  before the slots counts as slot A. Updates need room for two versions (about 1.5 GB of the default 2 GB). Setting:
   `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. **A Linux PC**
   (owner, 7 December 2026): the bundle also carries `linux/install-thinclient.sh` and `linux/uninstall-thinclient.sh`
   (run as root from the bundle folder; `--dry-run` shows every step and changes nothing). They mirror the Windows
@@ -256,8 +268,9 @@ sudo integrations/thinclient/qemu_stick_test.sh ...                             
 sudo integrations/thinclient/desktop_in_container.sh --out OUT --version VERSION      # the office desktop option's bundle
 ```
 
-A new version reaches the sticks through their update address (`update_url`, a signed `latest.json`) and the desktop
-option through its bundle; both keep the previous version as the way back (the SOP).
+A new version reaches the sticks and the office desktops through their update address (`update_url`, a signed
+`latest.json`); a desktop set up before 10 December 2026 takes the new bundle's `install.cmd` once (it upgrades in
+place). Both keep the previous version as the way back (the SOP).
 
 ## History: network boot
 

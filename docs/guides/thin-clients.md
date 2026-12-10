@@ -123,6 +123,18 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   into its idle slot only when the signature and every checksum match, and falls back to the good slot by itself if
   the new one does not start twice. The settings server serves the updates; nothing else is added. The first image
   with the address still has to be written onto each stick once.
+- **Office desktops update themselves too** (owner, 10 December 2026: "capability for admin to push live upgrades for
+  windows efi image too"; before: a desktop was updated only by running a new bundle). A desktop's partition holds two
+  slots, `\live` and `\live-b`, with the stick's boot state and fall-back rule, and takes the same published update.
+  Publishing the update is the administrator's push for sticks and desktops alike. Why: one way to roll out a fix to
+  every thin client, with the version before kept as the way back.
+- **The Windows installer upgrades a PC already set up** (owner, 10 December 2026: "allow upgrading to the new image
+  if it already has earlier efi image"; before: it refused and asked for an uninstall first, which also cost the PC
+  its approval). It writes the new system into the idle slot, replaces the boot files and the menu, and makes the new
+  version a trial; the vault (approval, saved Wi-Fi) stays. A setup that stopped part-way is still undone first.
+- **A desktop finds its own partition by its ID, never by its label** (owner, 10 December 2026, a Windows PC stopped with
+  "file /live/vmlinuz not found"). A thin-client stick plugged into the PC has partitions labelled TC_DATA and TC_VAULT
+  too; the menu and the system use only the desktop's own, named by its ID on the kernel command line (`tc_data=`).
 - **Our own sites may call the sign-in gate's private address** (owner's HP, 10 December 2026: the Drive showed
   "We're having trouble connecting to the login service"). With the sign-in gate (P193) the sign-in host has a
   private-network address on a thin client, and Chromium blocks a public page's call to a private address unless a
@@ -152,6 +164,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page (our extension, the only one allowed), and its native-messaging link to the gate |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
+| `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good` timers) | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
 `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
@@ -171,7 +184,14 @@ the administrator approves it with one command (SOP `thin-client-image.md`, step
 an admin screen for it comes with P196).
 
 Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py`,
-`tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194).
+`tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,
+sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers).
+
+**Refusals the Windows installer gives** (each changes nothing): "A setup on this PC stopped part-way" (run the
+uninstall, then the install); "The record does not say where TC_DATA is" (a record from before partition offsets: same);
+"The TC_DATA partition is not at the place the record names" and "The partition at the recorded place is '...', not
+TC_DATA" (not ours: nothing is touched); "TC_DATA has no room for a second version"; "The bundle's menu has no place for
+the partition's ID: an old bundle?".
 
 **Downloads and the way home (P190, 5 December 2026):** a person's downloads are saved into their Drive folder
 `Downloads` (see the Desk guide); the browser shows no login box; **Alt+Home** returns to the Desk from any page (the

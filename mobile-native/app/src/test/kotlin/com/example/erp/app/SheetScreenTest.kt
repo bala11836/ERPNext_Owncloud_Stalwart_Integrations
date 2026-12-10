@@ -51,7 +51,7 @@ class SheetScreenTest {
     private var throws = false
     private var backs = 0
 
-    private val sites = """[{"name": "SITE-A", "label": "Site A", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [],
+    private var sites = """[{"name": "SITE-A", "label": "Site A", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [],
         "shifts": [{"name": "SHIFT-DAY", "label": "Day", "start": "08:00", "end": "20:00", "attendance_date": "2026-12-01"}]}]"""
 
     /** Every warning field the entry page reads, plain, except those [extra] sets (a JSON object has each key once). */
@@ -377,5 +377,25 @@ class SheetScreenTest {
         compose.waitForIdle()
         assertEquals(emptyList<Pair<String, String>>(), InboxIds.under("review_many"))
         assertEquals(0, sent.size)
+    }
+
+    /** b80 (cleanup 3.52 c): with two sites, "Choose another site" goes back to the choice; with one there is no such button. */
+    @Test
+    fun withTwoSitesAnotherIsChosenOnThePage() {
+        sites = sites.replace("}]}]", """}]}, {"name": "SITE-B", "label": "Site B", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [], "shifts": []}]""")
+        show(until = "Site B")
+        tap("Site A")
+        waitFor("I have looked at every entry above")
+        tap("Choose another site")
+        waitFor("Site B")
+        tap("Site B")
+        compose.waitUntil(30_000) { read.count { it.method == SheetReview.APPROVALS && it.args["site"] == "SITE-B" } == 1 }
+        assertEquals(0, sent.size)
+    }
+
+    @Test
+    fun withOneSiteThereIsNoOtherSiteButton() {
+        show()
+        assertEquals(0, compose.onAllNodesWithText("Choose another site").fetchSemanticsNodes().size)
     }
 }

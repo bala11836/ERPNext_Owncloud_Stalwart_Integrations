@@ -104,15 +104,19 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
     var figures by remember { mutableStateOf<Map<String, Part<BigDecimal>>>(emptyMap()) }
     // b34: the cards or a figure from the copies kept on the phone (no connection): the oldest one's time.
     var asOf by remember { mutableStateOf<Long?>(null) }
+    // b80 (cleanup 3.50 a): "Read the figures again" is the person's tap (lane 2); the automatic retry stays lane 3.
+    var byTap by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         // b58: background reads (lane 3, core `Lanes`).
-        val kept = OfflineReads.background { OfflineReads.read({ it is Part.Shown }) { server.cards() } }
+        val lane3 = !byTap
+        byTap = false
+        val kept = OfflineReads.background(lane3) { OfflineReads.read({ it is Part.Shown }) { server.cards() } }
         val read = kept.value
         list = read
         asOf = kept.asOf
         figures = emptyMap()
         for (card in (read as? Part.Shown)?.value?.cards.orEmpty()) {
-            val one = OfflineReads.background { OfflineReads.read({ it is Part.Shown }) { server.figure(card) } }
+            val one = OfflineReads.background(lane3) { OfflineReads.read({ it is Part.Shown }) { server.figure(card) } }
             one.asOf?.let { at -> asOf = minOf(asOf ?: at, at) }
             figures = figures + (card.name to one.value)
         }
@@ -150,7 +154,7 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
                 // b42: a figure lost to the connection is read again by itself once all were read; a refusal keeps the button.
                 val lost = figures.size == cards.size && figures.values.any { it is Part.Missing && Recovery.auto(it.why) }
                 AutoRecover(lost, again)
-                if (figures.values.any { it is Part.Missing } && (!lost || Recover.slow)) OutlineButton("Read the figures again", again)
+                if (figures.values.any { it is Part.Missing } && (!lost || Recover.slow)) OutlineButton("Read the figures again", { byTap = true; again() })
 
             }
         }

@@ -113,7 +113,7 @@ class ExceptionsScreenTest {
         read += Call(method, args, id)
         when (method) {
             Exceptions.LIST -> listReply ?: Reply.Answer(200, fields = mapOf("value" to rows))
-            Exceptions.DETAIL -> detail(args["name"])
+            Exceptions.DETAIL -> detail(args["name"]).also { pageGate?.await(20, java.util.concurrent.TimeUnit.SECONDS) }
             else -> Reply.Answer(404)
         }
     }
@@ -133,9 +133,14 @@ class ExceptionsScreenTest {
     private var left = 0
     private var backs: androidx.activity.OnBackPressedDispatcher? = null
 
+    /** Set: one exception's page waits until the test lets it go. */
+    @Volatile
+    private var pageGate: java.util.concurrent.CountDownLatch? = null
+
     @org.junit.After
     fun letGo() {
         gate?.countDown()
+        pageGate?.countDown()
     }
 
     /** The window's width the screen sees, in dp; null: the real window's. */
@@ -477,5 +482,19 @@ class ExceptionsScreenTest {
         compose.waitForIdle()
         tap(Tool.EXCEPTIONS.title)
         shown("Worker One")
+    }
+
+    /** b80 (cleanup 3.44b a): one exception's page that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_aReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            listReply = Reply.Answer(200, fields = mapOf("value" to rows)).also { pageGate = java.util.concurrent.CountDownLatch(1) }
+            show(open = "FAX-1")
+            shown(Why.NO_CONNECTION.sentence)
+            absent("Not on site.")
+        } finally {
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

@@ -333,6 +333,58 @@ class ServerMailScreenTest {
         compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(10_000); calls.count { "Mailbox/get" in it } > later }
     }
 
+    /** b80 (cleanup 3.50 b): the repeat every minute is a background read: during the busy hold it is not sent, the list stays. */
+    @Test
+    fun b80_theMinuteRepeatWaitsDuringTheBusyHold() {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitForIdle()
+        try {
+            APP_HOLDS.note("lane.test_only", 429, "600", System.currentTimeMillis())
+            val before = calls.count { "Mailbox/get" in it }
+            repeat(8) {
+                compose.mainClock.advanceTimeBy(10_000)
+                compose.waitForIdle()
+            }
+            assertEquals("not sent during the hold", before, calls.count { "Mailbox/get" in it })
+            shown("Pour checklist")
+            APP_HOLDS.clearBusy()
+            compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(10_000); calls.count { "Mailbox/get" in it } > before }
+        } finally {
+            APP_HOLDS.clearBusy()
+        }
+    }
+
+    /** Review of 18a9ea72: a minute repeat that waited for its place asks the gate again: past the offline limit it never goes out. */
+    @Test
+    fun b80_aRepeatThatWaitedForItsPlaceNeverGoesOutPastTheOfflineLimit() {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitForIdle()
+        // Two other background reads hold both places.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val onWay = java.util.concurrent.atomic.AtomicInteger()
+        val others = List(2) { n -> Thread { APP_LANES.read("other$n", { com.example.erp.core.Lanes.HELD }) { onWay.incrementAndGet(); gate.await(20, java.util.concurrent.TimeUnit.SECONDS); com.example.erp.core.Reply.Answer(200) } }.apply { start() } }
+        try {
+            compose.waitUntil(WAIT_MS) { onWay.get() == 2 }
+            val before = calls.count { "Mailbox/get" in it }
+            repeat(7) {
+                compose.mainClock.advanceTimeBy(10_000)
+                compose.waitForIdle()
+            }
+            Thread.sleep(500)
+            offline = true
+            gate.countDown()
+            others.forEach { it.join(10_000) }
+            compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(1_000); compose.onAllNodesWithText("Pour checklist", substring = true).fetchSemanticsNodes().isEmpty() }
+            assertEquals("never sent past the offline limit", before, calls.count { "Mailbox/get" in it })
+        } finally {
+            gate.countDown()
+        }
+    }
+
     private fun secure(): Boolean = (view!!.context as android.app.Activity).window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
 
     /** Review 1: Mail's words, addresses and files are kept off screenshots and the recent apps, the viewer too. */

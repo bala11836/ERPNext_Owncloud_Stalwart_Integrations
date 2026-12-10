@@ -85,6 +85,7 @@ class CockpitCardsTest {
     private val server = ServerCockpit(
         Transport { method, args, _ ->
             calls += method to args
+            lanes += OfflineReads.inBackground
             if (method == Cockpit.CARDS) {
                 held?.await(WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
                 list
@@ -94,6 +95,9 @@ class CockpitCardsTest {
     )
 
     private var quiet: Boolean? = null
+
+    /** b80: whether each call was a background read (lane 3). */
+    private val lanes = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
 
     /** The figures' block on a scrolling page, as Cockpit's page holds it under the attendance cards. */
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
@@ -271,6 +275,21 @@ class CockpitCardsTest {
         shown("Not read")
         compose.onNode(hasText("Read the figures again") and hasClickAction()).performClick()
         shown("₹1,000.00")
+    }
+
+    /** b80 (cleanup 3.50 a): the first read is a background one (lane 3); "Read the figures again" is the person's (lane 2). */
+    @Test
+    fun readTheFiguresAgainIsThePersonsTap() {
+        figures["Leave applications waiting"] = Reply.Answer(200, fields = mapOf("value" to "many"))
+        figures["Paid this month"] = Reply.Answer(200, fields = mapOf("value" to "1000"))
+        show()
+        shown("Not read")
+        compose.waitForIdle()
+        val first = lanes.size
+        assertTrue("the first read is lane 3", lanes.all { it })
+        compose.onNode(hasText("Read the figures again") and hasClickAction()).performClick()
+        compose.waitUntil(WAIT_MS) { lanes.size >= first * 2 }
+        assertTrue("the tapped read is lane 2", lanes.drop(first).none { it })
     }
 
     @Test

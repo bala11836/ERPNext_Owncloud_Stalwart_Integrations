@@ -413,4 +413,19 @@ class PresenceScreenTest {
         show()
         shown("No incidents for you to decide.")
     }
+
+    /** b80 (cleanup 3.44b a): a list read that hangs ends after the read limit with the no-connection words, never "Reading ..." for ever. */
+    @Test
+    fun b80_aListReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            listGate = CountDownLatch(1)
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+            absent("Reading the incidents.")
+            absent("Worker One")
+        } finally {
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
+    }
 }

@@ -98,6 +98,9 @@ class ServerApprovalsTest {
         "actions" to """["Approve", "Reject"]""", "own" to "false", "others" to "[]",
     )
 
+    /** b80: set, the list's read waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         read += Call(method, args)
         when (method) {
@@ -107,7 +110,7 @@ class ServerApprovalsTest {
                 org.json.JSONObject(fields(doctype, about).mapValues { (k, v) -> if (k in setOf("sent_by", "actions", "others")) org.json.JSONTokener(v).nextValue() else v ?: org.json.JSONObject.NULL })
                     .put("mark", mark).toString()
             } + "]", "more" to "false", "next" to null))
-            OtherApprovals.ONE -> oneReply ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
+            OtherApprovals.ONE -> hang?.await(20, java.util.concurrent.TimeUnit.SECONDS).let { oneReply } ?: kinds.firstOrNull { "DOC-${it.third}" == args["name"] }?.let { Reply.Answer(200, fields = fields(it.second, it.third)) } ?: Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
             Requests.STATUS -> statuses.poll() ?: Reply.Answer(200, fields = mapOf("request_id" to args["request_id"], "received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]"))
             else -> Reply.Answer(404)
         }
@@ -740,5 +743,20 @@ class ServerApprovalsTest {
         tap("Back to the list")
         tap("Payment to approve")
         waitFor("This is decided in its own screen, not here.")
+    }
+
+    /** b80 (cleanup 3.44b a): an item read that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_anItemReadThatHangsEndsAsNotRead() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            show()
+            jump()
+            waitFor(OtherApprovals.UNREADABLE)
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

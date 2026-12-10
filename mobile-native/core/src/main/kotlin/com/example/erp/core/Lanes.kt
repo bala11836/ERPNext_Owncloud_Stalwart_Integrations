@@ -30,6 +30,8 @@ import java.util.concurrent.Semaphore
  * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go; a read   |
  * |     |                                                             | on its way then is never kept                          |
  * | L10 | the phone's clock is changed during the hold                | the hold keeps its length (the steady clock)           |
+ * | L11 | a background read of several calls with its own answer      | the same cap and hold as L3 and L4 ([slot]); never     |
+ * |     | (Mail's repeat every minute, b80)                           | handed out again (no L5)                               |
  */
 class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val reads = Semaphore(READS, true)
@@ -61,16 +63,26 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { Sy
         val now = clock()
         last.values.removeIf { now - it.first !in 0 until REPEAT_MS }
         name?.let { last[it] }?.let { return it.second }
+        // A tap or the lock came while it waited or was on its way: it is answered, never kept for L5.
+        val seen = synchronized(last) { taps }
+        return slot(held) {
+            send().also {
+                if (name != null && it is Reply.Answer && it.status in 200..299) synchronized(last) { if (taps == seen) last[name] = clock() to it }
+            }
+        }
+    }
+
+    /**
+     * L3, L4, L11: [send] in one of the [READS] places of lane 3, or [held] during the busy hold. Blocks while [READS]
+     * others are on their way: call off the main thread.
+     */
+    fun <T> slot(held: () -> T, send: () -> T): T {
         if (slowDown.busyMs() > 0) return held()
         reads.acquireUninterruptibly()
         try {
             // The hold may have begun while this read waited for its place.
             if (slowDown.busyMs() > 0) return held()
-            val seen = synchronized(last) { taps }
-            return send().also {
-                // A tap or the lock came while it was on its way: it is answered, never kept for L5.
-                if (name != null && it is Reply.Answer && it.status in 200..299) synchronized(last) { if (taps == seen) last[name] = clock() to it }
-            }
+            return send()
         } finally {
             reads.release()
         }

@@ -203,4 +203,27 @@ class LanesTest {
         now += 30_000
         assertSame(ok, read())
     }
+
+    @Test
+    fun l11_aSlotSharesTheCapAndTheHoldAndIsNeverKept() {
+        // Two background reads hold both places: the slot waits for one.
+        val gate = CountDownLatch(1)
+        val onWay = AtomicInteger()
+        val threads = List(2) { n -> Thread { lanes.read("r$n", { Lanes.HELD }) { onWay.incrementAndGet(); gate.await(10, TimeUnit.SECONDS); ok } }.apply { start() } }
+        val until = System.currentTimeMillis() + 10_000
+        while (onWay.get() < 2 && System.currentTimeMillis() < until) Thread.sleep(10)
+        val slotDone = AtomicInteger()
+        val slot = Thread { lanes.slot({ "held" }) { slotDone.incrementAndGet(); "read" } }.apply { start() }
+        Thread.sleep(200)
+        assertEquals("waits for a place", 0, slotDone.get())
+        gate.countDown()
+        threads.forEach { it.join(10_000) }
+        slot.join(10_000)
+        assertEquals(1, slotDone.get())
+        // Read each time (its answer is its own, never handed out again), and held during the busy hold.
+        assertEquals("read", lanes.slot({ "held" }) { "read" })
+        assertEquals("read", lanes.slot({ "held" }) { "read" })
+        busy(10)
+        assertEquals("held", lanes.slot({ "held" }) { "read" })
+    }
 }

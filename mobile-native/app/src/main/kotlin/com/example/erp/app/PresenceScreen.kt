@@ -138,7 +138,8 @@ fun PresenceScreen(server: ServerPresence, sign: (String, (Boolean, String?) -> 
     var version by remember { mutableIntStateOf(0) }
     var read by remember { mutableStateOf<Part<Incidents>?>(null) }
     var opened by remember(open) { mutableStateOf(open) }
-    LaunchedEffect(version) { read = withContext(Dispatchers.IO) { server.incidents() } }
+    // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+    LaunchedEffect(version) { read = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.incidents() } }
     val again: () -> Unit = { read = null; version++ }
     // A decision ended that the incident page on screen did not send (the tool was left and opened again meanwhile):
     // what was read is from before it landed, so nothing of it is shown and the list is read again first.

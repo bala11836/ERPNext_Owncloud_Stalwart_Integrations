@@ -170,8 +170,9 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
     var opened by remember { mutableStateOf<PendingCheck?>(null) }
     var now by remember { mutableLongStateOf(clock()) }
     LaunchedEffect(version) {
-        status = withContext(Dispatchers.IO) { server.status() }
-        pending = withContext(Dispatchers.IO) { server.pending() }
+        // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+        status = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.status() }
+        pending = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.pending() }
     }
     // "Check again" and "Try again" read again without clearing what is on screen (the countdown and the message stay).
     val again: () -> Unit = { version++ }

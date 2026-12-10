@@ -183,7 +183,8 @@ internal fun ApprovalPage(
         open = null
         resumed = null
         resumedStep = null
-        val got = withContext(Dispatchers.IO) { server.open(row.doctype, row.name) }
+        // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+        val got = OfflineReads.within({ OtherOpen.Unreadable(OtherApprovals.UNREADABLE) }) { server.open(row.doctype, row.name) }
         // P18c: decisions on this document whose answer was lost (their request IDs are still kept, whatever version
         // they were made on: a decision that went through changed it): each is asked about with its own ID before any
         // button is offered again.

@@ -14,7 +14,7 @@
 #     files and the node's vault file. GPT attributes 62 and 63 are set (hidden, no automount), as on Windows.
 #  4. Copies Debian's Microsoft-signed shim and signed grub to the EFI partition (/EFI/thinclient, the menu in
 #     /EFI/debian/grub.cfg), so Secure Boot stays on. The menu's second entry starts this PC's own system.
-#  5. Adds a firmware boot entry "Thin client" first in BootOrder, the old order after it; a small boot-time service
+#  5. Adds a firmware boot entry (named by the bundle's boot-name) first in BootOrder, the old order after it; a small boot-time service
 #     puts it first again if a system update moves it.
 # --dry-run prints every step and changes nothing. Undo everything with uninstall-thinclient.sh.
 # Written with AI assistance (Claude Code).
@@ -30,7 +30,9 @@ state=$state_dir/install.json
 esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 marker='# thinclient-desktop'
 loader='\EFI\thinclient\shimx64.efi'
-entry_label='Thin client'
+# The firmware boot entry's name: the bundle's boot-name (the profile's brand_name, P206); without one, ours.
+entry_label=$(head -n1 "$bundle/boot-name" 2>/dev/null || true); entry_label=${entry_label:-Unformat}
+printf '%s' "$entry_label" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || { echo "boot-name: not a boot name" >&2; exit 1; }
 helper=/usr/local/sbin/thinclient-bootorder
 unit=/etc/systemd/system/thinclient-bootorder.service
 

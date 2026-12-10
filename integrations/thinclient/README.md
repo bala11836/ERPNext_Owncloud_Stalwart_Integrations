@@ -134,6 +134,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | Setting | Default | Range and meaning |
 |---|---|---|
 | `desk_url` | `https://desk.example.com/` | The page the browser opens. `https://` only, no user name or password. |
+| `brand_name` | `Unformat` | The name on the boot menu and the PC's boot list (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Built in: a change needs a new image, and a Windows or Linux PC's boot entry is renamed when its installer is run again. |
 | `allowed_hosts` | `[]` = the Desk's domain and its subdomains | 0 to 50 host names (`*.` allowed) the browser may open; everything else is blocked. Add the sign-in, mail, Drive and chat hosts if they are on another domain. |
 | `language` | `en-US` | Browser language, such as `en-US`. |
 | `timezone` | `UTC` | `UTC` or `Area/City`. |

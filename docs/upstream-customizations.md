@@ -1934,6 +1934,28 @@ every authentik upgrade.**
 - **Files:** `integrations/authentik/thinclient-only/`, `docs/guides/thin-client-only.md`,
   `docs/sop/thin-client-only-group.md`. Object names on production are in the private companion.
 
+### AUTHENTIK-19 One line on the sign-in screen; the tab carries the deployment's name (P206)
+
+- **What and why:** the owner (10 December 2026): "keep a single line as 'Log in to continue'"; the apps behind the
+  sign-in may change, so no app's name. `integrations/authentik/signin-text/signin_text.py` sets the title of each
+  flow the profile names ("Log in to continue", "Set up your passkey", "Replace your passkeys"), the brand's title
+  (the browser tab) to the deployment's `brand_name`, and adds one marked block to the brand's style sheet that hides
+  authentik's own line "Log in to continue to <application>." (`renderPrelude` of the identification stage: the first
+  `<p>` of its form, drawn only when an application started the sign-in). authentik has no setting for that line.
+  Settings made in the admin screens (flow titles, brand title) are covered by the same tool: `check(profile)` lists
+  any difference, `apply` puts the profile's text back, `rollback(receipt)` puts the titles back and takes the block
+  out. The fresh-install graph (`configuration.json`) carries the same title and block.
+- **Relies on:** the tag `ak-stage-identification`, its form `pf-c-form` and the line being its first `<p>`; the brand
+  style sheet being adopted into the stage's shadow root (as AUTHENTIK-5 is). Made against authentik 2026.8.7.
+- **Upgrade:** **re-check** on an authentik upgrade: open an application's sign-in on the test site and see that only
+  the heading "Log in to continue" is above the field (the check in `integrations/authentik/signin-text/README.md`).
+  If the line shows again, it is **loud** (visible on the screen), never a security problem. Then `check(profile)` on
+  the live instance (empty).
+- **Workaround to retire:** if authentik adds a setting to leave out the application line, use it and drop the block.
+- **Files:** `integrations/authentik/signin-text/`, `integrations/authentik/configuration.json`,
+  `docs/guides/sign-in.md`. The profiles (with the deployment's name and the live flow names) are in the private
+  companion.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of

@@ -1,9 +1,11 @@
 """P195 (owner, 7 December 2026): an office desktop without a stick. The bundle carries the signed boot files, the
 system and two PowerShell scripts; it holds no key; the install is undone by the uninstall script; the risks are
 handled (BitLocker suspended for one restart, the signed shim, the boot order restored after a Windows update)."""
+import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
 WIN = MODULE / 'windows'
+sys.path.insert(0, str(MODULE))
+import thinclient as tc  # noqa: E402
 
 
 class Bundle(unittest.TestCase):
@@ -26,7 +30,45 @@ class Bundle(unittest.TestCase):
         self.assertIn('tc_route=desktop tc_slot=$pick', cfg)
         self.assertIn('set timeout=@SECONDS@', cfg)
         self.assertIn('chainloader /EFI/Microsoft/Boot/bootmgfw.efi', cfg)
-        self.assertLess(cfg.index('menuentry "Thin client"'), cfg.index('menuentry "Windows"'))
+        self.assertLess(cfg.index('menuentry "@NAME@"'), cfg.index('menuentry "Windows"'))
+
+    def test_the_boot_name_comes_from_the_profile_everywhere_a_person_sees_it(self):
+        # P206 (owner, 10 December 2026): the boot showed the thin client's own name; it shows the deployment's brand
+        for name in ('desktop-grub.cfg', 'stick-grub.cfg'):
+            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
+            self.assertIn('menuentry "@NAME@" {', cfg)
+            self.assertNotIn('menuentry "Thin client', cfg)
+        desktop = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn('-e "s|@NAME@|$boot_name|"', desktop)
+        self.assertIn('find efi live version boot-name -type f', desktop, 'the name is in the checked files')
+        stick = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        self.assertIn('-e "s|@NAME@|$boot_name|"', stick)
+        build = (MODULE / 'build.sh').read_text(encoding='utf-8')
+        self.assertIn('cp "$work/render/boot-name.txt" "$dest/boot-name.txt"', build)
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.assertIn("bcdedit /copy '{bootmgr}' /d $bootName", install)
+        self.assertIn('bcdedit /set $upgrade.entry description $bootName', install)
+        self.assertNotIn("/d 'Thin client'", install)
+        linux = (MODULE / 'linux' / 'install-thinclient.sh').read_bytes().decode('utf-8')
+        self.assertIn('entry_label=$(head -n1 "$bundle/boot-name"', linux)
+        # one rule for the name in the profile check, the builders and both installers
+        rule = "^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$"
+        for text in (desktop, stick, install, linux):
+            self.assertIn(rule, text)
+        self.assertEqual(tc.BRAND_NAME.pattern, rule)
+
+    def test_the_profile_checks_the_boot_name_and_defaults_to_our_brand(self):
+        brand = json.loads((ROOT / 'branding/unformat/brand.json').read_text(encoding='utf-8'))
+        self.assertEqual(tc.DEFAULTS['brand_name'], brand['name'])
+        example = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
+        for good in ('Unformat', 'Acme Ltd.', 'A1 (North)', 'x'):
+            tc.check_profile(example | {'brand_name': good})
+        for bad in ('', ' lead', 'quote"', 'dollar$', 'amp&', 'pipe|', 'back\\slash', 'x' * 33, 7):
+            with self.assertRaises(tc.ProfileError, msg=repr(bad)):
+                tc.check_profile(example | {'brand_name': bad})
+        with tempfile.TemporaryDirectory() as out:
+            tc.render(tc.check_profile(example | {'brand_name': 'Acme'}), Path(out), 'v1')
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Acme\n')
 
     def test_two_slots_with_a_trial_that_falls_back(self):
         # Updates for desktops (owner, 10 December 2026): slot A is /live, slot B /live-b, as the stick's slots.
@@ -203,7 +245,7 @@ $out -join '|'
         self.assertIn('s/@SUMS@/$sums/', build)
         self.assertIn('fingerprint (SHA-256 of SHA256SUMS)', build)
         # install.cmd is not in SHA256SUMS: the list covers efi, live and version only
-        self.assertIn('find efi live version -type f', build)
+        self.assertIn('find efi live version boot-name -type f', build)
 
 
 LINUX = MODULE / 'linux'

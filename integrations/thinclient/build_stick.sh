@@ -50,6 +50,9 @@ case "$wifi" in *[!A-Za-z0-9._\ -]*) die "--wifi-name: letters, digits, space, d
 
 work=$(mktemp -d "${TMPDIR:-/var/tmp}/stick.XXXXXX"); trap 'rm -rf "$work"' EXIT
 cmdline=$(cat "$src/stick-cmdline.txt")
+# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
+boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
 efi_mb=200 data_mb=64 vault_mb=64
 img="$src/stick.img"
 total=$((1 + efi_mb + 2 * slot_mb + data_mb + vault_mb + 2))
@@ -70,7 +73,7 @@ mmd -i "$work/p1.img" ::EFI ::EFI/BOOT ::EFI/debian
 mcopy -i "$work/p1.img" "$shim" ::EFI/BOOT/BOOTX64.EFI
 mcopy -i "$work/p1.img" "$mm" ::EFI/BOOT/mmx64.efi
 mcopy -i "$work/p1.img" "$grub" ::EFI/BOOT/grubx64.efi
-sed "s|@CMDLINE@|$cmdline|" "$here/templates/stick-grub.cfg" > "$work/grub.cfg"
+sed -e "s|@CMDLINE@|$cmdline|" -e "s|@NAME@|$boot_name|" "$here/templates/stick-grub.cfg" > "$work/grub.cfg"
 mcopy -i "$work/p1.img" "$work/grub.cfg" ::EFI/debian/grub.cfg
 mcopy -i "$work/p1.img" "$work/grub.cfg" ::EFI/BOOT/grub.cfg
 rm -f "$work/grubenv"; grub-editenv "$work/grubenv" create

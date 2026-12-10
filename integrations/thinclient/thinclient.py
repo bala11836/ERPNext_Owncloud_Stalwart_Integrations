@@ -8,6 +8,7 @@
   rootfs/     files copied over the Debian system before it is packed (kiosk, browser policy, printers, network)
   build.env   the shell variables build.sh reads (suite, mirrors, packages, compression); values are shell-quoted
   stick-cmdline.txt   the kernel command line of the stick and the desktop option
+  boot-name.txt       the name on the boot menu and the PC's boot list (brand_name)
 
 Every setting has a default (DEFAULTS) and a checked range (check_profile). Addresses and the Desk address come
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
@@ -36,6 +37,10 @@ sys.dont_write_bytecode = False
 # One place for every default (owner's rule: every setting has a default and limits).
 DEFAULTS = {
     'desk_url': 'https://desk.example.com/',
+    # The name on the PC's boot list and boot menu (P206, owner, 10 December 2026: the boot showed the thin client's
+    # name; it should show the deployment's own). Ours by default (branding/unformat/brand.json "name"); a client's
+    # name comes from its private profile only.
+    'brand_name': 'Unformat',
     'allowed_hosts': [],            # empty: the Desk's domain and its subdomains
     'language': 'en-US',
     'timezone': 'UTC',
@@ -167,6 +172,8 @@ HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
 PACKAGE = re.compile(r'^[a-z0-9][a-z0-9+.-]{1,62}$')
 SNAPSHOT = re.compile(r'^\d{8}T\d{6}Z$')
+# The boot name goes into the boot menu (in double quotes), sed and bcdedit: no quote, $, \, & or |.
+BRAND_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$')
 LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
 TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
 LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
@@ -263,6 +270,8 @@ def check_profile(profile):
         for h in s['allowed_hosts']:
             if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
                 errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
+    if not isinstance(s['brand_name'], str) or not BRAND_NAME.match(s['brand_name']):
+        errors.append('brand_name: a letter or digit, then letters, digits, space, . _ ( ) + - (up to 32)')
     if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
         errors.append('language must look like en-US')
     if not isinstance(s['timezone'], str) or not TIMEZONE.match(s['timezone']):
@@ -593,6 +602,7 @@ def render(s, out, version, logo=None):
         (pages / 'logo.js').write_text(tcsettings.logo_script(name), encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
+    (out / 'boot-name.txt').write_text(s['brand_name'] + '\n', encoding='utf-8', newline='\n')   # the boot menus (P206)
 
 
 def main(argv=None):

@@ -175,6 +175,24 @@ class SignInTest {
         assertFalse(AppSettings.DEFAULTS.signoutOnUnauthorizedClient)
     }
 
+    /** P216 (S9): the server's renewal codes on a 401 (`portal/mobile.py` `guard_refresh`, `token_created`). */
+    @Test
+    fun p216RenewalCodes() {
+        val before = Tokens("a", "r", 1)
+        // Ended on the server: signed out, each with its own plain sentence.
+        assertEquals(TokenAnswer.Ended(SignInFailure.REUSED), SignIn.tokens(tokenReply(401, "code" to "refresh_reused"), 0, before = before))
+        assertEquals(TokenAnswer.Ended(SignInFailure.ENDED), SignIn.tokens(tokenReply(401, "code" to "sign_in_ended"), 0, before = before))
+        assertEquals(TokenAnswer.Ended(SignInFailure.TOO_OLD), SignIn.tokens(tokenReply(401, "code" to "sign_in_expired"), 0, before = before))
+        assertEquals(SignInFailure.REUSED, SignIn.failure(TokenAnswer.Ended(SignInFailure.REUSED)))
+        assertEquals("You were signed out for safety because this sign-in was used on another device. Sign in again.", SignInFailure.REUSED.sentence)
+        // Another renewal won: never a sign-out; the stored pair is read again.
+        assertEquals(TokenAnswer.NoAnswer(failed = true, raced = true), SignIn.tokens(tokenReply(401, "code" to "refresh_raced"), 0, before = before))
+        // A setting left out on the server: nothing was ended, kept and tried again later.
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(401, "code" to "client_revoked"), 0, before = before))
+        // The codes count only on a 401, and a 500 is always "try again later".
+        for (status in listOf(500, 502, 503)) assertEquals("$status", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(status, "code" to "refresh_reused"), 0, before = before))
+    }
+
     @Test
     fun s14NoAnswerKeepsWhatThePhoneHas() {
         assertEquals(TokenAnswer.NoAnswer(failed = false), SignIn.tokens(Reply.NoConnection("timeout"), 0))
@@ -236,6 +254,8 @@ class SignInTest {
         assertFalse((SignIn.start(answer + ("contract" to "dc161e3d7a9a"), "0.1.0", null) as Start.Go).newerServer)
         // b86 review (11 Dec 2026): S8 as PR #319 after a9b7a3ca.
         assertFalse((SignIn.start(answer + ("contract" to "5e492f859333"), "0.1.0", null) as Start.Go).newerServer)
+        // b87 (11 Dec 2026): S9 (P216, the renewal grace and its codes).
+        assertFalse((SignIn.start(answer + ("contract" to "d9d9d8da3701"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

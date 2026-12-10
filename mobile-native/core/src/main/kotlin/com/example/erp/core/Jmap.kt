@@ -745,7 +745,7 @@ object MailSignIn {
     /** J24: the first sentence for a sign-in the token answer did not complete. */
     fun failure(answer: TokenAnswer): MailSignInFailure? = when (answer) {
         is TokenAnswer.Got -> null
-        TokenAnswer.Refused -> MailSignInFailure.REFUSED
+        TokenAnswer.Refused, is TokenAnswer.Ended -> MailSignInFailure.REFUSED
         is TokenAnswer.NoAnswer -> when {
             answer.unsafe != null -> if (answer.unsafe.clock) MailSignInFailure.CLOCK else MailSignInFailure.NOT_SAFE
             answer.failed -> MailSignInFailure.FAILED

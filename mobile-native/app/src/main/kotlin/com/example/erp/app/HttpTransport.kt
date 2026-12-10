@@ -219,8 +219,10 @@ open class HttpTransport(
             if (body != null) {
                 val bytes = body.toByteArray()
                 connection.doOutput = true
-                // Streamed with its length, so the body really leaves while it is written, not at the answer.
-                connection.setFixedLengthStreamingMode(bytes.size)
+                // Streamed with its length, so the body really leaves while it is written, not at the answer. Not the
+                // sign-in's own forms (b87, P216): a 401 to a streamed POST loses its body, and the token endpoint's 401
+                // carries its code there only (`refresh_reused`, `refresh_raced`, `sign_in_ended`); a form is small.
+                if (wrapped) connection.setFixedLengthStreamingMode(bytes.size)
                 // Name lookup, connection and handshake first: past the limit there, nothing of the request has gone out.
                 connection.connect()
                 gate.pass(body = true)

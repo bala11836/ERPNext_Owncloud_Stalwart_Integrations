@@ -135,7 +135,7 @@ class MailLink(
         when (val answer = SignIn.tokens(http.signInForm(MailSignIn.TOKEN, SignIn.form(MailSignIn.renewForm(config, refresh))), wall(), before = now)) {
             // The new renewal stored before use; one that cannot be kept (a wipe came meanwhile) is revoked.
             is TokenAnswer.Got -> if (store(mine, answer.tokens)) answer.tokens else null.also { revoke(answer.tokens) }
-            TokenAnswer.Refused -> null.also { end() }
+            TokenAnswer.Refused, is TokenAnswer.Ended -> null.also { end() }
             is TokenAnswer.NoAnswer -> if (refused == null) now else null // kept; a refused access is not sent again
         }
     }

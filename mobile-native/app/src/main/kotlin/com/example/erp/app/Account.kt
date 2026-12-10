@@ -503,9 +503,18 @@ class Account(
                 ended(mine) // S13
                 null
             }
+            is TokenAnswer.Ended -> {
+                // P216 (S9): the server ended this sign-in (`refresh_reused`, `sign_in_ended`, `sign_in_expired`). As S13,
+                // with the server's reason; the unsent work stays sealed on the phone for the next sign-in.
+                ended(mine, answer.why)
+                null
+            }
             is TokenAnswer.NoAnswer -> {
                 answer.unsafe?.let { run.unsafe = it; unsafe(it) }
-                null // S14: the server did not say no
+                // P216 (S9) `refresh_raced`: another request of this sign-in got the new pair: the stored one, read again;
+                // none stored is "no answer" as below (tried again later, never a sign-out).
+                if (answer.raced) tokens()?.takeIf { generation == mine && it.access != now.access }
+                else null // S14: the server did not say no
             }
         }
 

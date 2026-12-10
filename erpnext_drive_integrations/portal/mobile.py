@@ -15,16 +15,20 @@ Manager only; 30 days by default, 1 to 90). Past it, a refresh is refused with t
 token pair is revoked at once; the minutely cleanup revokes every other token of that sign-in; the app signs in
 again through the browser and authentik. Sign-out and a disabled account end it earlier, as before.
 
-Renewal grace and reuse (RT-1; owner, question 18 on #225). Frappe 16 keeps a refresh token usable after it was
-renewed (it never revokes the old pair), so the rule is ours (`guard_refresh`, before the token endpoint): each
-token pair of a sign-in belongs to a chain, and a refresh token is used once. When the answer to a renewal is lost,
-the phone sends the old refresh token again: once, within `refresh_grace_seconds` (Native Sign-in Settings, default
-30, 0 to 120) of its first use, and while no pair it gave was renewed itself, it gives a fresh pair of the same chain
-and the pair the lost answer carried is revoked (`refresh_grace`). Any other reuse (later, a second time, or after the
-newer pair was renewed) is taken as a stolen token: every pair of the chain is revoked and the answer is
-`refresh_reused` (401); the person signs in again through the browser. A sign-in that ended (sign-out, disabled
-account, ended sessions, a phone whose tokens were revoked) or an app client no longer approved never gets the grace
-(`sign_in_ended`, `client_revoked`).
+Renewal grace and reuse (RT-1; owner, question 18 on #225; the MD's rule "automatic, no human retry"). Frappe 16
+keeps a refresh token usable after it was renewed (it never revokes the old pair), so the rule is ours
+(`guard_refresh` before the token endpoint, `token_created` after it): a refresh token is used once. When the answer
+to a renewal is lost (a tunnel, no signal), the phone sends the old refresh token again by itself: it gets a fresh
+pair and the pair the lost answer carried is revoked (`refresh_grace`), as long as that pair was never used (neither
+its access token nor its refresh token) and its access token's lifetime has not passed. Any other reuse (after the
+newer pair was used, after that lifetime, or of a pair revoked this way) is taken as a copied token: every pair of
+that native sign-in (the same browser sign-in and app client) is revoked and the answer is `refresh_reused` (401);
+the person signs in again through the browser. A sign-in that ended (sign-out, disabled account, ended sessions, a
+phone whose tokens were revoked) never gets the grace (`sign_in_ended`, revoked too). An app client no longer
+approved is refused `client_revoked` without revoking anything (a configuration mistake must not sign out every
+phone), unless its OAuth Client record is gone. Two renewals racing never leave two live pairs: a renewal that
+counted as the first use fails at its insert when a grace was given meanwhile, and a grace's insert revokes every
+other pair the same old token gave.
 """
 import hashlib
 import re
@@ -35,7 +39,6 @@ from . import sso
 
 SIGN_IN_SETTINGS='Native Sign-in Settings'
 SIGN_IN_DAYS_DEFAULT,SIGN_IN_DAYS_MIN,SIGN_IN_DAYS_MAX=30,1,90
-GRACE_DEFAULT,GRACE_MIN,GRACE_MAX=30,0,120  # RT-1: seconds an old refresh token may be sent again
 DAY=24*60*60
 TOKEN_METHOD='frappe.integrations.oauth2.get_token'
 AUTHORIZE_METHOD='frappe.integrations.oauth2.authorize'
@@ -54,17 +57,13 @@ def checked_days(value):
     """The maximum age of a native sign-in in whole days, 1 to 90; anything else is refused (ValueError)."""
     return _whole(value,SIGN_IN_DAYS_MIN,SIGN_IN_DAYS_MAX,'The maximum age of a phone sign-in','days')
 
-def checked_grace(value):
-    """RT-1: the renewal grace in whole seconds, 0 to 120 (0: an old refresh token is never accepted again)."""
-    return _whole(value,GRACE_MIN,GRACE_MAX,'The grace for a lost renewal answer','seconds')
-
-def _setting(field,default,check,zero=False):
+def _setting(field,default,check):
     """An owner's setting, read on every check, so a change applies to the sign-ins that exist. Before the settings
     are saved (or if a stored value is somehow out of range) the default applies; a setting never stops sign-in."""
     try:value=frappe.get_cached_doc(SIGN_IN_SETTINGS).get(field)
     except Exception:  # noqa: BLE001 - the record type may not exist before the migrate
         return default
-    if value is None or value=='' or not value and not zero:return default  # zero: 0 is a real value (the grace)
+    if not value:return default
     try:return check(value)
     except ValueError as error:
         frappe.log_error(f'{SIGN_IN_SETTINGS} ignored: {error}',SIGN_IN_SETTINGS)
@@ -72,9 +71,6 @@ def _setting(field,default,check,zero=False):
 
 def max_sign_in_days():
     return _setting('max_sign_in_days',SIGN_IN_DAYS_DEFAULT,checked_days)
-
-def refresh_grace_seconds():
-    return _setting('refresh_grace_seconds',GRACE_DEFAULT,checked_grace,zero=True)
 
 def signed_in_at(binding):
     """When the person signed in in the browser: kept on every token row and carried over at each refresh. A row
@@ -119,12 +115,12 @@ def init_state():
             # code to token to every refresh; a row without it is no device, never the key phone.
             add_column(db,table,'device TEXT')
         add_column(db,'mobile_tokens','last_seen INTEGER')
-        # RT-1: the chain of renewals a pair belongs to (the first pair's hash), the pair it renewed, when its refresh
-        # token was first used and whether it was sent again in the grace.
-        for column in ('chain TEXT','parent TEXT','replaced INTEGER','reuses INTEGER'):
+        # RT-1: the pair this one renewed, when its refresh token was first used, when its access token was first
+        # used, and `reuses` (1: a grace was given for it; 2: it may never be renewed again).
+        for column in ('parent TEXT','replaced INTEGER','used INTEGER','reuses INTEGER'):
             add_column(db,'mobile_tokens',column)
-        db.execute('CREATE INDEX IF NOT EXISTS mobile_chain ON mobile_tokens(chain)')
         db.execute('CREATE INDEX IF NOT EXISTS mobile_parent ON mobile_tokens(parent)')
+        db.execute('CREATE INDEX IF NOT EXISTS mobile_sign_in ON mobile_tokens(browser,oidc_sid)')
 
 def add_column(db,table,column):
     """ALTER TABLE ... ADD COLUMN, once: a column another worker added a moment earlier is not an error."""
@@ -201,16 +197,27 @@ def token_created(doc,method=None):
     if not active(binding) or binding['user']!=doc.user or binding['client']!=doc.client:
         raise frappe.AuthenticationError('Mobile authorization has expired or was signed out; start again')
     now=int(time.time());hash_=digest(doc.access_token)
-    # RT-1: a renewal (the binding is a token row) carries its chain on; a code starts one, named after this pair.
-    renewed='refresh_hash' in binding.keys()
-    chain=(binding['chain'] if 'chain' in binding.keys() and binding['chain'] else binding['hash']) if renewed else hash_
-    with sso.registry() as db:
+    renewed='refresh_hash' in binding.keys()  # a renewal: the binding is the old pair's row
+    note=getattr(frappe.local,'cloud_renewal',None) or 'first'
+    others=set()
+    with sso.registry() as db:  # one transaction: the race check, the other pairs and the insert
+        if renewed and note=='first' and db.execute('SELECT reuses FROM mobile_tokens WHERE hash=?',
+                                                      (binding['hash'],)).fetchone()['reuses']:
+            # A grace was given for this old token while this renewal ran: its pair must not exist beside the
+            # grace's (Frappe's insert is rolled back with this error).
+            raise frappe.AuthenticationError('This sign-in was renewed meanwhile; start again')
+        if renewed and note=='grace':  # the pairs the lost answers carried: never renewed, revoked below
+            others={r['hash'] for r in db.execute('SELECT hash FROM mobile_tokens WHERE parent=?',(binding['hash'],))}
+            db.execute('UPDATE mobile_tokens SET replaced=COALESCE(replaced,?),reuses=2 WHERE parent=?',
+                       (now,binding['hash']))
         db.execute('''INSERT OR REPLACE INTO mobile_tokens
-            (hash,refresh_hash,site,client,user,browser,oidc_sid,created,signed_in,device,last_seen,chain,parent)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)''',
+            (hash,refresh_hash,site,client,user,browser,oidc_sid,created,signed_in,device,last_seen,parent)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)''',
             (hash_,digest(doc.refresh_token) if doc.refresh_token else None,frappe.local.site,
              doc.client,doc.user,binding['browser'],binding['oidc_sid'],now,int(signed_in_at(binding)),
-             binding_device(binding),binding_last_seen(binding,now),chain,binding['hash'] if renewed else None))
+             binding_device(binding),binding_last_seen(binding,now),binding['hash'] if renewed else None))
+    if others:
+        _revoke(doc.user,doc.client,others)
 
 def binding_device(binding):
     """The device a code or token row carries (P172), or None."""
@@ -285,19 +292,23 @@ def _revoke(user,client,hashes):
             frappe.db.set_value('OAuth Bearer Token',token,'status','Revoked',update_modified=False);ended+=1
     return ended
 
-def revoke_chain(row):
-    """Every pair of the chain `row` belongs to (RT-1), marked used so none of them is renewed again."""
-    chain=row['chain'] or row['hash']
+def revoke_sign_in(row):
+    """Every pair of the native sign-in `row` belongs to (the same browser sign-in and app client; RT-1), marked so
+    none of them is renewed again. Answers how many pairs were revoked."""
     with sso.registry() as db:
-        db.execute('UPDATE mobile_tokens SET replaced=COALESCE(replaced,?),reuses=2 WHERE chain=? OR hash=?',
-                   (int(time.time()),chain,chain))
-        hashes={r['hash'] for r in db.execute('SELECT hash FROM mobile_tokens WHERE chain=? OR hash=?',(chain,chain))}
+        where='site=? AND client=? AND user=? AND browser=? AND oidc_sid=?'
+        keys=(row['site'],row['client'],row['user'],row['browser'],row['oidc_sid'])
+        db.execute(f'UPDATE mobile_tokens SET replaced=COALESCE(replaced,?),reuses=2 WHERE {where}',
+                   (int(time.time()),)+keys)
+        hashes={r['hash'] for r in db.execute(f'SELECT hash FROM mobile_tokens WHERE {where}',keys)}
     return _revoke(row['user'],row['client'],hashes|{row['hash']})
 
-def _refuse_refresh(row,code,message):
-    """Revoke the whole chain, commit (the refusal rolls the request back) and refuse with the code."""
-    revoke_chain(row)
-    frappe.db.commit()
+def _refuse_refresh(row,code,message,revoke=True):
+    """Refuse with the code; with `revoke`, every pair of the sign-in first, committed (the refusal rolls the
+    request back)."""
+    if revoke:
+        revoke_sign_in(row)
+        frappe.db.commit()
     trace_as(row,code)
     frappe.local.response['code']=code
     raise frappe.AuthenticationError(message)
@@ -307,14 +318,22 @@ def trace_as(row,code=None):
     person's of this registry row."""
     frappe.local.cloud_trace={'user':row['user'],'device':binding_device(row),'code':code}
 
+def mark_used(binding):
+    """RT-1: the pair's access token was used (once per pair: a later use changes nothing)."""
+    if 'used' in binding.keys() and binding['used']:return
+    with sso.registry() as db:
+        db.execute('UPDATE mobile_tokens SET used=? WHERE hash=? AND used IS NULL',(int(time.time()),binding['hash']))
+
 REUSED='refresh_reused'
-REUSED_MESSAGE='This sign-in was used from somewhere else and has been ended for safety. Sign in again.'
+REUSED_MESSAGE='For safety this sign-in on the phone has been ended. Sign in again.'
+LIFETIME_DEFAULT=3600  # Frappe's access token lifetime when the token row does not say
 
 def guard_refresh():
     """before_request, on the token endpoint only (RT-1, see the module docstring): a refresh token of our app clients
-    is used once; sent again, it gets the grace once or the whole chain is revoked. Runs after
-    `refuse_expired_refresh`. The first use is claimed in the registry by one atomic UPDATE, so two requests with
-    the same token can never both count as the first; the same for the one grace use."""
+    is used once; sent again, it gets the grace while the pair it gave was never used, or the whole sign-in is
+    revoked. Runs after `refuse_expired_refresh`. The first use is claimed in the registry by one atomic UPDATE, so
+    two requests with the same token can never both count as the first. Notes `first` or `grace` for
+    `token_created`."""
     if method_path(frappe.request.path)!=TOKEN_METHOD or frappe.request.method!='POST':return
     form=frappe.form_dict
     if form.get('grant_type')!='refresh_token' or not form.get('refresh_token'):return
@@ -323,36 +342,38 @@ def guard_refresh():
         row=db.execute('SELECT * FROM mobile_tokens WHERE refresh_hash=? AND site=?',
             (digest(form['refresh_token']),frappe.local.site)).fetchone()
         if not row:return  # not a token of our app clients: Frappe alone decides, as before
-        if row['client'] not in clients():
-            first=False
-        else:
-            first=db.execute('UPDATE mobile_tokens SET replaced=? WHERE hash=? AND replaced IS NULL',
-                             (now,row['hash'])).rowcount==1
-    if row['client'] not in clients():
-        _refuse_refresh(row,'client_revoked','This app is no longer allowed to sign in. Sign in again.')
-    if row['reuses']==2:  # revoked by the grace or with its chain: sent again, it can only be a copy
+        approved=row['client'] in clients()
+        first=approved and db.execute('UPDATE mobile_tokens SET replaced=? WHERE hash=? AND replaced IS NULL',
+                                      (now,row['hash'])).rowcount==1
+    if not approved:
+        # A configuration change (the client left the list, native sign-in switched off) only refuses: switched back,
+        # the phones go on. A client record that is gone ends its sign-ins.
+        _refuse_refresh(row,'client_revoked','This app is not allowed to sign in now. Try again later.',
+                        revoke=not frappe.db.exists('OAuth Client',row['client']))
+    if row['reuses']==2:  # revoked by a grace or with its sign-in: sent again, it can only be a copy
         _refuse_refresh(row,REUSED,REUSED_MESSAGE)
-    status=frappe.db.get_value('OAuth Bearer Token',{'refresh_token':form['refresh_token'],'client':row['client']},
-                               'status')
-    if status!='Active' or not active(row):
+    pair=frappe.db.get_value('OAuth Bearer Token',{'refresh_token':form['refresh_token'],'client':row['client']},
+                             ['status','expires_in'],as_dict=True)
+    if not pair or pair.status!='Active' or not active(row):
         _refuse_refresh(row,'sign_in_ended','This sign-in on the phone has ended. Sign in again.')
     if first:
+        frappe.local.cloud_renewal='first'
         return trace_as(row,'refresh_ok')
+    lifetime=int(pair.expires_in or LIFETIME_DEFAULT)
     with sso.registry() as db:
-        # The grace: once, soon after the first use, and only while no pair it gave was renewed itself (the phone
-        # that got that pair would renew with it, never with this one).
         row=db.execute('SELECT * FROM mobile_tokens WHERE hash=?',(row['hash'],)).fetchone()  # as claimed now
-        children=db.execute('SELECT hash,replaced FROM mobile_tokens WHERE parent=?',(row['hash'],)).fetchall()
-        grace=(not row['reuses'] and now-int(row['replaced'])<=refresh_grace_seconds()
-               and not any(c['replaced'] for c in children)
-               and db.execute('UPDATE mobile_tokens SET reuses=1 WHERE hash=? AND reuses IS NULL',
-                              (row['hash'],)).rowcount==1)
-        if grace:  # the pair the lost answer carried is never used: revoked, and itself never renewed
-            db.execute('UPDATE mobile_tokens SET replaced=?,reuses=2 WHERE parent=?',(now,row['hash']))
+        given=db.execute('SELECT used,replaced FROM mobile_tokens WHERE parent=? AND (reuses IS NULL OR reuses<2)',
+                         (row['hash'],)).fetchall()
+        # The grace: while no pair this token gave was used (the phone that got one would use it, never this
+        # token again) and within that pair's access token lifetime.
+        grace=(row['reuses']!=2 and now-int(row['replaced'])<=lifetime
+               and not any(g['used'] or g['replaced'] for g in given))
+        if grace:
+            db.execute('UPDATE mobile_tokens SET reuses=1 WHERE hash=? AND (reuses IS NULL OR reuses=1)',
+                       (row['hash'],))
     if not grace:
         _refuse_refresh(row,REUSED,REUSED_MESSAGE)
-    _revoke(row['user'],row['client'],{c['hash'] for c in children})
-    frappe.db.commit()  # kept even if Frappe then fails to give the new pair: the registry already counts them used
+    frappe.local.cloud_renewal='grace'
     trace_as(row,'refresh_grace')
 
 def renew_stale_browser_sign_in():
@@ -390,6 +411,9 @@ def checked_token():
             (digest(header[1]),frappe.local.site)).fetchone()
     if not active(binding) or binding['user']!=frappe.session.user or binding['client']!=token.client:
         raise frappe.AuthenticationError('The originating SSO session has ended')
+    if 'reuses' in binding.keys() and binding['reuses']==2:  # RT-1: a pair revoked by a grace or with its sign-in
+        raise frappe.AuthenticationError('This sign-in on the phone has ended')
+    mark_used(binding)
     return binding
 
 def validate():

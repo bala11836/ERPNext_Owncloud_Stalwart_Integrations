@@ -236,12 +236,15 @@ class AdminTools(gates.Site):
         self.assertEqual((answer['count'], answer['limit'], answer['keep_days']), (1, 50, 14))
         self.assertEqual(self.trace_query[0], {'user': PERSON})
         self.assertEqual(self.trace_query[2], {'order_by': 'creation desc', 'limit': 50})
-        answer = admin_tools.request_trace(None, 'FP-1', '200')
-        self.assertEqual((answer['phone'], answer['limit']), ('FP-1', 200))
+        answer = admin_tools.request_trace(None, 'FP-1', '200')  # that person's phone sign-ins
+        self.assertEqual((answer['phone'], answer['device'], answer['limit']), ('FP-1', 'phone', 200))
         self.assertEqual(self.trace_query[0], {'user': PERSON, 'device': 'phone'})
+        admin_tools.request_trace(PERSON, None, None, 'tablet')
+        self.assertEqual(self.trace_query[0], {'user': PERSON, 'device': 'tablet'})
         for args, code in (((), 'person_needed'), (('nobody@x',), 'not_found'), ((None, 'FP-9'), 'not_found'),
                            ((ADMIN, 'FP-1'), 'phone_mismatch'), ((PERSON, None, 201), 'limit_invalid'),
-                           ((PERSON, None, 'x'), 'limit_invalid'), ((PERSON, None, True), 'limit_invalid')):
+                           ((PERSON, None, 'x'), 'limit_invalid'), ((PERSON, None, True), 'limit_invalid'),
+                           ((PERSON, None, None, 'laptop'), 'device_invalid'), ((None, 'FP-1', None, 'tablet'), 'device_invalid')):
             self.as_admin()
             self.assertEqual(self.code(admin_tools.request_trace, *args), code, args)
 

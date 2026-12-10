@@ -9,7 +9,8 @@ A request counts as the app's when it carries our native app's checked token (po
 renewal of one (mobile.guard_refresh) or is signed in and sends `X-App-Version` (the app sends it with every call; the
 Desk and the web pages send none). The gateway's own check (`mobile.check_access`, before every app request) is kept
 only when it refused. Written after the request (after_request), in its own small transaction; a failure to write is
-logged and never changes the answer.
+logged and never changes the answer. The request's transaction is rolled back first, so the
+commit keeps the trace row only (a GET's or a refused call's partial writes are never committed by it).
 
 Kept `trace_keep_days` (Native Sign-in Settings, default 14, 1 to 30) and swept daily. Read by the admin on the
 phone (`custom_hr.api.admin_request_trace`) and by a System Manager in the Desk (report "App Request Trace").
@@ -112,6 +113,9 @@ def after_request(response=None, request=None):
         from erpnext_drive_integrations.custom_hr import handshake
         # The renewal's own note (`refresh_ok`, `refresh_grace`) holds only when Frappe then gave the pair.
         noted = (getattr(frappe.local, 'cloud_trace', None) or {}).get('code') if status < 400 else None
+        # The request's own writes are already committed (a successful POST) or must never be (a GET, a refusal):
+        # rolled back here, so the commit below keeps this row only.
+        frappe.db.rollback()
         frappe.get_doc({'doctype': LOG, 'user': found[0], 'device': found[1], 'method': method,
                         'code': noted or outcome(response, status), 'http_status': status,
                         'request_id': request_id(), 'app_version': handshake.app_version()}
@@ -145,13 +149,19 @@ def checked_limit(value):
     return number
 
 
-def lookup(user=None, phone=None, limit=None):
-    """The newest rows for one person, or for one phone (a Field Face Phone: its person's rows from a phone sign-in),
-    newest first; the person's own name with their role word, and nobody else's. The caller checks it is the admin.
-    Refusals: `person_needed`, `not_found`, `phone_mismatch`, `limit_invalid`."""
+DEVICES = ('phone', 'tablet', 'qr', 'apple')
+
+
+def lookup(user=None, phone=None, limit=None, device=None):
+    """The newest rows for one person, newest first; with `phone` (a Field Face Phone) that phone's person's phone
+    sign-ins (the rows do not tell one phone from another); with `device`, only that device kind. The person's own
+    name with their role word, and nobody else's. The caller checks it is the admin.
+    Refusals: `person_needed`, `not_found`, `phone_mismatch`, `device_invalid`, `limit_invalid`."""
     limit = checked_limit(limit)
     user, phone = str(user or '').strip() or None, str(phone or '').strip() or None
-    device = None
+    device = str(device or '').strip() or None
+    if device and (device not in DEVICES or phone and device != 'phone'):
+        raise Refused('Choose phone, tablet, qr or apple.', 'device_invalid')
     if phone:
         owner = frappe.db.get_value('Field Face Phone', phone, 'user')
         if not owner:
@@ -170,7 +180,7 @@ def lookup(user=None, phone=None, limit=None):
     items = [{'at': str(row.get('creation')), 'device': row.get('device'), 'call': row.get('method'),
               'code': row.get('code'), 'http_status': row.get('http_status'), 'request_id': row.get('request_id'),
               'app_version': row.get('app_version')} for row in found]
-    return {'person': person(user), 'phone': phone, 'items': items, 'count': len(items), 'limit': limit,
+    return {'person': person(user), 'phone': phone, 'device': device, 'items': items, 'count': len(items), 'limit': limit,
             'keep_days': keep_days()}
 
 

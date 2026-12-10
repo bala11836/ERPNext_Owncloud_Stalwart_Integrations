@@ -63,6 +63,9 @@ class FakeDB:
     def commit(self):
         self.commits = getattr(self, 'commits', 0) + 1
 
+    def exists(self, doctype, name=None):
+        return name not in getattr(self, 'gone', ())  # RT-1: an OAuth Client record that was deleted
+
 
 def get_all(doctype, filters, pluck):
     allowed = filters['client']
@@ -156,7 +159,7 @@ class MobileBindingTests(unittest.TestCase):
         self.store_token(access, client, refresh=refresh)
 
     def store_token(self, access, client, minutes=60, refresh=None):
-        frappe.db.tokens[access] = Bag(user='user-a', client=client, status='Active', refresh_token=refresh,
+        frappe.db.tokens[access] = Bag(user='user-a', client=client, status='Active', refresh_token=refresh, expires_in=3600,
                                        expiration_time=datetime.datetime.now() + datetime.timedelta(minutes=minutes))
 
     def call_api(self, access='at-1'):
@@ -469,10 +472,9 @@ class MaximumSignInAge(unittest.TestCase):
             settings.max_sign_in_days = right
             settings.validate()
             self.assertEqual(settings.max_sign_in_days, kept)
-        # RT-1 and TR-1: the grace (0 to 120 seconds, 0 is real) and the trace's keep time (1 to 30 days).
-        self.assertEqual((settings.refresh_grace_seconds, settings.trace_keep_days), (30, 14), 'unset: the defaults')
-        for field, wrong, right in (('refresh_grace_seconds', (121, -1, 'x', 1.5, True), (0, 120, '45')),
-                                    ('trace_keep_days', (31, -1, 'x', 1.5, True), (1, 30, '7'))):
+        # TR-1: the trace's keep time (1 to 30 days).
+        self.assertEqual(settings.trace_keep_days, 14, 'unset: the default')
+        for field, wrong, right in (('trace_keep_days', (31, -1, 'x', 1.5, True), (1, 30, '7')),):
             for value in wrong:
                 setattr(settings, field, value)
                 with self.assertRaises(ValueError, msg=(field, value)):
@@ -490,9 +492,7 @@ class MaximumSignInAge(unittest.TestCase):
                          (mobile.SIGN_IN_SETTINGS, 1, 1))
         self.assertEqual([p['role'] for p in definition['permissions']], ['System Manager'])
         self.assertEqual([(f['fieldname'], f['fieldtype'], f['default']) for f in definition['fields']],
-                         [('max_sign_in_days', 'Int', '30'), ('refresh_grace_seconds', 'Int', '30'),
-                          ('trace_keep_days', 'Int', '14')])
-        self.assertEqual((mobile.GRACE_DEFAULT, mobile.GRACE_MIN, mobile.GRACE_MAX), (30, 0, 120))
+                         [('max_sign_in_days', 'Int', '30'), ('trace_keep_days', 'Int', '14')])
         self.assertEqual((mobile.SIGN_IN_DAYS_DEFAULT, mobile.SIGN_IN_DAYS_MIN, mobile.SIGN_IN_DAYS_MAX), (30, 1, 90))
         from erpnext_drive_integrations.portal import hooks
         self.assertIn('erpnext_drive_integrations.portal.mobile.refuse_expired_refresh', hooks.before_request)
@@ -513,26 +513,39 @@ class MaximumSignInAge(unittest.TestCase):
 
 
 class RenewalGrace(unittest.TestCase):
-    """RT-1 (owner, question 18 on #225): a refresh token is used once; a lost answer may be retried once within the
-    grace; any other reuse revokes the whole chain with `refresh_reused`; never for an ended sign-in."""
+    """RT-1 (owner, question 18 on #225; the MD's rule "automatic, no human retry"): a refresh token is used once; a
+    lost answer is retried by the phone and gets a fresh pair while the lost pair was never used and its access
+    token's lifetime has not passed; any other reuse revokes the whole native sign-in with `refresh_reused`; never
+    for an ended sign-in; racing renewals never leave two live pairs; tokens from before the rule are closed."""
     for _name in ('setUp', 'tearDown', 'add_browser', 'authorize', 'exchange', 'store_token', 'call_api', 'sign_in',
                   'assertRefused'):
         locals()[_name] = getattr(MobileBindingTests, _name)
     del _name
 
-    def grace(self, seconds):
-        frappe.get_cached_doc = lambda doctype: Bag(max_sign_in_days=30, refresh_grace_seconds=seconds)
+    def setUp(self):
+        MobileBindingTests.setUp(self)
+        frappe.get_cached_doc = lambda doctype: Bag(max_sign_in_days=30)
+        self.sign_in(HOV)  # at-1 / rt-1
 
-    def refresh(self, refresh, access, new_refresh):
-        """Both before_request checks, then Frappe's own rule (the old pair must be Active) and its new token."""
+    def guard(self, refresh):
+        """One renewal request's before_request checks; answers its note for token_created."""
         frappe.request = Bag(path=TOKEN_PATH, method='POST')
         frappe.form_dict = Bag(grant_type='refresh_token', refresh_token=refresh)
-        frappe.local.response = {}
+        frappe.local.response, frappe.local.cloud_renewal = {}, None
         mobile.refuse_expired_refresh()
         mobile.guard_refresh()
+        return frappe.local.cloud_renewal
+
+    def mint(self, refresh, access, new_refresh, note):
+        """Frappe's own rule (the old pair must be Active), then its insert and our after_insert hook."""
         assert frappe.db.get_value('OAuth Bearer Token', {'refresh_token': refresh}, 'status') == 'Active'
+        frappe.form_dict = Bag(grant_type='refresh_token', refresh_token=refresh)
+        frappe.local.cloud_renewal = note
         mobile.token_created(Bag(client=HOV, user='user-a', access_token=access, refresh_token=new_refresh))
         self.store_token(access, HOV, refresh=new_refresh)
+
+    def refresh(self, refresh, access, new_refresh):
+        self.mint(refresh, access, new_refresh, self.guard(refresh))
 
     def refused(self, code, *args):
         with self.assertRaises(frappe.AuthenticationError):
@@ -546,55 +559,91 @@ class RenewalGrace(unittest.TestCase):
         with sso.registry() as db:
             db.execute('UPDATE mobile_tokens SET replaced=replaced-? WHERE refresh_hash=?', (seconds, mobile.digest(refresh)))
 
-    def setUp(self):
-        MobileBindingTests.setUp(self)
-        self.grace(30)
-        self.sign_in(HOV)  # at-1 / rt-1
-
-    def test_a_lost_answer_is_retried_once_and_the_lost_pair_is_revoked(self):
+    def test_a_lost_answer_is_retried_by_itself_and_the_lost_pair_is_revoked(self):
         self.refresh('rt-1', 'at-2', 'rt-2')  # the answer never reaches the phone
         self.assertEqual(frappe.local.cloud_trace['code'], 'refresh_ok')
         self.refresh('rt-1', 'at-3', 'rt-3')  # the phone sends the old token again
         self.assertEqual(frappe.local.cloud_trace['code'], 'refresh_grace')
-        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Active', 'Revoked', 'Active'])
+        self.assertEqual(self.status('at-2', 'at-3'), ['Revoked', 'Active'])
         self.assertEqual(self.call_api('at-3'), {'authorized': True})
         self.refresh('rt-3', 'at-4', 'rt-4')  # and renews on from the new pair as usual
         self.assertEqual(self.call_api('at-4'), {'authorized': True})
 
-    def test_a_second_reuse_is_a_stolen_token_and_ends_the_chain(self):
-        self.store_token('at-other', HOV, refresh='rt-other')  # another sign-in of the same person: untouched
+    def test_in_a_tunnel_every_lost_answer_is_retried(self):
         self.refresh('rt-1', 'at-2', 'rt-2')
         self.refresh('rt-1', 'at-3', 'rt-3')
-        frappe.db.commits = 0
-        self.refused('refresh_reused', 'rt-1', 'at-4', 'rt-4')
-        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
-        self.assertEqual(frappe.db.tokens['at-other']['status'], 'Active')
-        self.assertEqual(frappe.db.commits, 1, 'the revocation is kept although the request is refused')
-        self.assertNotIn('at-4', frappe.db.tokens)
+        self.refresh('rt-1', 'at-4', 'rt-4')
+        self.assertEqual(self.status('at-2', 'at-3', 'at-4'), ['Revoked', 'Revoked', 'Active'])
 
-    def test_a_reuse_after_the_grace_ends_the_chain(self):
+    def test_a_retry_after_5_minutes_with_the_new_pair_unused_is_granted(self):
         self.refresh('rt-1', 'at-2', 'rt-2')
-        self.age_first_use('rt-1', 31)
+        self.age_first_use('rt-1', 300)
+        self.refresh('rt-1', 'at-3', 'rt-3')
+        self.assertEqual(frappe.local.cloud_trace['code'], 'refresh_grace')
+        self.assertEqual(self.call_api('at-3'), {'authorized': True})
+
+    def test_a_retry_after_5_minutes_once_the_new_pair_was_used_ends_the_sign_in(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.call_api('at-2')  # the phone got the answer and works with it: the old token again is a copy
+        self.age_first_use('rt-1', 300)
+        frappe.db.commits = 0
         self.refused('refresh_reused', 'rt-1', 'at-3', 'rt-3')
         self.assertEqual(self.status('at-1', 'at-2'), ['Revoked'] * 2)
+        self.assertEqual(frappe.db.commits, 1, 'the revocation is kept although the request is refused')
+        self.assertNotIn('at-3', frappe.db.tokens)
+        self.assertNotIn('somewhere else', mobile.REUSED_MESSAGE, 'a theft is not the person\'s fault')
 
-    def test_a_reuse_after_the_newer_pair_was_renewed_ends_the_chain(self):
+    def test_a_retry_after_the_access_tokens_lifetime_ends_the_sign_in(self):
         self.refresh('rt-1', 'at-2', 'rt-2')
-        self.refresh('rt-2', 'at-3', 'rt-3')  # the phone got rt-2 and used it: rt-1 again can only be a copy
+        self.age_first_use('rt-1', 3601)
+        self.refused('refresh_reused', 'rt-1', 'at-3', 'rt-3')
+
+    def test_a_reuse_after_the_newer_pair_was_renewed_ends_the_sign_in(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.refresh('rt-2', 'at-3', 'rt-3')
         self.refused('refresh_reused', 'rt-1', 'at-4', 'rt-4')
         self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
 
-    def test_the_pair_the_grace_revoked_ends_the_chain_when_it_is_used(self):
+    def test_the_pair_a_grace_revoked_is_refused_everywhere(self):
         self.refresh('rt-1', 'at-2', 'rt-2')
         self.refresh('rt-1', 'at-3', 'rt-3')
-        self.refused('refresh_reused', 'rt-2', 'at-4', 'rt-4')  # the lost answer was read by someone else
-        self.assertEqual(self.status('at-1', 'at-3'), ['Revoked'] * 2)
+        frappe.db.tokens['at-2']['status'] = 'Active'  # even if Frappe's revocation were lost
+        self.assertRefused(self.call_api, 'at-2')
+        with self.assertRaises(frappe.AuthenticationError):
+            self.guard('rt-2')  # the lost answer was read by someone else
+        self.assertEqual(frappe.local.response['code'], 'refresh_reused')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
 
-    def test_grace_zero_means_never(self):
-        self.grace(0)
+    def test_a_reuse_ends_the_whole_native_sign_in_and_nothing_else(self):
+        self.exchange(HOV, code='code-1', access='at-b', refresh='rt-b')  # a second pair of the same sign-in
+        self.add_browser('browser-b', sid='sid-b')
+        frappe.session = Bag(user='user-a', sid='sid-b')
+        mobile.code_created(Bag(client=HOV, user='user-a', authorization_code='code-b', code_challenge='c',
+                                code_challenge_method='S256'))
+        self.exchange(HOV, code='code-b', access='at-o', refresh='rt-o')  # another browser sign-in: untouched
         self.refresh('rt-1', 'at-2', 'rt-2')
-        self.age_first_use('rt-1', 1)
+        self.call_api('at-2')
         self.refused('refresh_reused', 'rt-1', 'at-3', 'rt-3')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-b', 'at-o'), ['Revoked', 'Revoked', 'Revoked', 'Active'])
+
+    def test_racing_renewals_never_leave_two_live_pairs(self):
+        # The review's order: A claims the first use, B (the phone's retry) gets the grace before A's pair exists,
+        # B's pair is written, then A's.
+        first = self.guard('rt-1')
+        grace = self.guard('rt-1')
+        self.assertEqual((first, grace), ('first', 'grace'))
+        self.mint('rt-1', 'at-3', 'rt-3', grace)
+        with self.assertRaises(frappe.AuthenticationError):  # Frappe's insert of A's pair is rolled back
+            self.mint('rt-1', 'at-2', 'rt-2', first)
+        frappe.db.tokens.pop('at-2', None)
+        self.refresh('rt-3', 'at-5', 'rt-5')
+        self.assertEqual(self.call_api('at-5'), {'authorized': True})
+        with sso.registry() as db:
+            self.assertIsNone(db.execute('SELECT 1 FROM mobile_tokens WHERE hash=?', (mobile.digest('at-2'),)).fetchone())
+        # The other order: A's pair first, then B's grace pair, which revokes A's.
+        self.refresh('rt-5', 'at-6', 'rt-6')
+        self.refresh('rt-5', 'at-7', 'rt-7')
+        self.assertEqual(self.status('at-6', 'at-7'), ['Revoked', 'Active'])
 
     def test_never_for_a_disabled_person_an_ended_sign_in_or_a_revoked_pair(self):
         for number, end in enumerate(('disabled', 'signed_out', 'revoked')):
@@ -612,21 +661,40 @@ class RenewalGrace(unittest.TestCase):
             self.refused('sign_in_ended', 'rt-1', 'at-3', 'rt-3')
             self.assertEqual(self.status('at-1', 'at-2'), ['Revoked'] * 2, end)
 
-    def test_never_for_an_app_client_no_longer_approved(self):
+    def test_a_client_left_out_of_the_config_is_refused_without_ending_any_sign_in(self):
         self.refresh('rt-1', 'at-2', 'rt-2')
         frappe.conf.cloud_native_mobile_clients = [SECOND]
-        self.refused('client_revoked', 'rt-1', 'at-3', 'rt-3')
-        self.assertEqual(self.status('at-1', 'at-2'), ['Revoked'] * 2)
+        self.refused('client_revoked', 'rt-2', 'at-3', 'rt-3')
+        self.assertEqual(self.status('at-1', 'at-2'), ['Active'] * 2, 'a configuration mistake signs nobody out')
+        frappe.conf.cloud_native_mobile_clients = [HOV, SECOND]
+        self.refresh('rt-2', 'at-3', 'rt-3')  # put back: the phone goes on
+        self.assertEqual(frappe.local.cloud_trace['code'], 'refresh_ok')
+        frappe.conf.cloud_native_mobile_clients = [SECOND]
+        frappe.db.gone = {HOV}  # the client record itself was deleted: its sign-ins end
+        self.refused('client_revoked', 'rt-3', 'at-4', 'rt-4')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
 
-    def test_two_retries_at_once_get_one_grace(self):
+    def test_tokens_from_before_the_rule_are_closed_by_the_patch(self):
+        # A sign-in renewed before the rule: Frappe left every older pair Active and the rows are unlinked.
         self.refresh('rt-1', 'at-2', 'rt-2')
-        frappe.request = Bag(path=TOKEN_PATH, method='POST')
-        frappe.form_dict = Bag(grant_type='refresh_token', refresh_token='rt-1')
-        frappe.local.response = {}
-        mobile.guard_refresh()  # the first retry passes the guard
+        self.refresh('rt-2', 'at-3', 'rt-3')
+        with sso.registry() as db:
+            db.execute('UPDATE mobile_tokens SET replaced=NULL, reuses=NULL, parent=NULL, used=NULL')
+            db.execute('UPDATE mobile_tokens SET created=created-? WHERE hash=?', (20, mobile.digest('at-1')))
+            db.execute('UPDATE mobile_tokens SET created=created-? WHERE hash=?', (10, mobile.digest('at-2')))
+        frappe.db.tokens['at-1']['status'] = frappe.db.tokens['at-2']['status'] = 'Active'
+        self.store_token('at-x', OTHER, refresh='rt-x')  # another tool's token: untouched
+        from erpnext_drive_integrations.mobile_push.patches import native_sign_in_chains
+        native_sign_in_chains.execute()
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3', 'at-x'), ['Revoked', 'Revoked', 'Active', 'Active'])
+        self.refresh('rt-3', 'at-4', 'rt-4')  # the phone's own newest pair renews as usual
+        self.assertEqual(frappe.local.cloud_trace['code'], 'refresh_ok')
         with self.assertRaises(frappe.AuthenticationError):
-            mobile.guard_refresh()  # the second, before the first got its pair
+            self.guard('rt-1')  # an old one never counts as a fresh first use
         self.assertEqual(frappe.local.response['code'], 'refresh_reused')
+        listed = (pathlib.Path(__file__).resolve().parents[2] / 'erpnext_drive_integrations/patches.txt').read_text()
+        self.assertIn('erpnext_drive_integrations.mobile_push.patches.native_sign_in_chains',
+                      listed.split('[post_model_sync]')[1])
 
     def test_other_clients_tokens_and_grants_are_not_touched(self):
         self.store_token('at-x', OTHER, refresh='rt-x')  # not in our registry

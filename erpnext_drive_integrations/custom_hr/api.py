@@ -750,16 +750,16 @@ def admin_face_phones():
 
 
 @frappe.whitelist(methods=['GET'])
-def admin_request_trace(user=None, phone=None, limit=None):
-    """TR-1, for the admin's phone, read only: the newest app request outcomes of one person (`user`) or one phone
-    (`phone`, a Field Face Phone name: its person's phone requests). Answers `person` (`user`, `full_name`,
-    `role_word`), `phone`, `items` (each `at`, `device`, `call`, `code`, `http_status`, `request_id`,
-    `app_version`; newest first), `count`, `limit` (default 50, at most 200) and `keep_days`. No values, places or
-    other people's names. Refusals: not_allowed, phone_only, person_needed, not_found, phone_mismatch,
-    limit_invalid."""
+def admin_request_trace(user=None, phone=None, limit=None, device=None):
+    """TR-1, for the admin's phone, read only: the newest app request outcomes of one person (`user`), or with `phone`
+    (a Field Face Phone name) that person's phone sign-ins; `device` (phone, tablet, qr, apple) keeps one device kind.
+    Answers `person` (`user`, `full_name`, `role_word`), `phone`, `device`, `items` (each `at`, `device`, `call`,
+    `code`, `http_status`, `request_id`, `app_version`; newest first), `count`, `limit` (default 50, at most 200)
+    and `keep_days`. No values, places or other people's names. Refusals: not_allowed, phone_only, person_needed,
+    not_found, phone_mismatch, device_invalid, limit_invalid."""
     from erpnext_drive_integrations.custom_hr import admin_tools
     require_user()
-    return admin_tools.request_trace(user, phone, limit)
+    return admin_tools.request_trace(user, phone, limit, device)
 
 
 @frappe.whitelist(methods=['GET'])

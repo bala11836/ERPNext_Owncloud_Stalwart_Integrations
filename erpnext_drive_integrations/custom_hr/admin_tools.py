@@ -92,12 +92,13 @@ def blocked_tablets():
     return {'items': items, 'count': len(items)}
 
 
-def request_trace(user=None, phone=None, limit=None):
-    """TR-1: the newest app request outcomes of one person or one phone (portal/trace.lookup). Read only."""
+def request_trace(user=None, phone=None, limit=None, device=None):
+    """TR-1: the newest app request outcomes of one person, or of a phone's person's phone sign-ins
+    (portal/trace.lookup). Read only."""
     from erpnext_drive_integrations.portal import trace
     require_admin()
     try:
-        return trace.lookup(user, phone, limit)
+        return trace.lookup(user, phone, limit, device)
     except trace.Refused as refused:
         presence.refuse(str(refused), refused.code, frappe.ValidationError)
 

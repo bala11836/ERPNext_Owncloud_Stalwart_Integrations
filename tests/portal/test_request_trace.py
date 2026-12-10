@@ -31,8 +31,10 @@ class Trace(unittest.TestCase):
         frappe.session = Bag(user='user-a')
         frappe.form_dict = Bag()
         frappe.get_request_header = lambda name, default=None: self.headers.get(name, default)
-        frappe.get_doc = lambda doc: types.SimpleNamespace(insert=lambda **_: self.rows.append(doc))
-        frappe.db = Bag(commit=lambda: None)
+        self.steps = []
+        frappe.get_doc = lambda doc: types.SimpleNamespace(insert=lambda **_: (self.steps.append('insert'),
+                                                                               self.rows.append(doc)))
+        frappe.db = Bag(commit=lambda: self.steps.append('commit'), rollback=lambda: self.steps.append('rollback'))
         frappe.logger = lambda: types.SimpleNamespace(warning=lambda *a, **k: None)
         frappe.flags = Bag()
 
@@ -104,6 +106,10 @@ class Trace(unittest.TestCase):
         frappe.form_dict = Bag(capture_id=ID)
         self.assertEqual(trace.request_id(), ID)
 
+    def test_a_failed_requests_own_writes_are_never_committed_with_the_row(self):
+        self.request(status=500)
+        self.assertEqual(self.steps, ['rollback', 'insert', 'commit'])
+
     def test_writing_the_row_never_breaks_the_answer(self):
         frappe.get_doc = lambda doc: (_ for _ in ()).throw(RuntimeError('database gone'))
         self.request()  # no exception
@@ -138,7 +144,7 @@ class Trace(unittest.TestCase):
                  'keep_days': 14}
         with mock.patch.object(trace, 'lookup', return_value=found) as lookup:
             columns, rows, message = report.execute({'user': 'user-b', 'limit': 20})
-        lookup.assert_called_once_with('user-b', None, 20)
+        lookup.assert_called_once_with('user-b', None, 20, None)
         self.assertEqual([c['fieldname'] for c in columns],
                          ['at', 'device', 'call', 'code', 'http_status', 'request_id', 'app_version'])
         self.assertEqual((rows, message), ([{'code': 'ok'}], 'Someone (Admin): the newest 1 app requests (kept 14 days).'))

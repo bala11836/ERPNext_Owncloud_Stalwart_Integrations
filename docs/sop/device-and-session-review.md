@@ -42,9 +42,9 @@ Once a month, and whenever a person leaves or reports a lost or replaced device.
 
 9. **A phone that keeps being signed out, or a sign-in ended as `refresh_reused`:** open the person's (or the
    phone's) newest app requests: on the admin's phone, or in the Desk report **App Request Trace** (System Manager;
-   kept 14 days by default). `refresh_reused` means the phone's renewal token was sent again outside the grace: the
-   sign-in was ended for safety. Once is a bad signal; again and again, or from a phone the person does not hold,
-   treat it as a copied token: [block the person now](block-a-person-now.md) and tell the owner (owner, TR-1 and
+   kept 14 days by default). `refresh_reused` means an old renewal token was sent again after the newer pair was
+   already in use: the sign-in was ended for safety. The person did nothing wrong; they sign in again. Again and
+   again, or with no lost signal to explain it, treat it as a copied token: [block the person now](block-a-person-now.md) and tell the owner (owner, TR-1 and
    RT-1 on #225, P216).
 
 ## Checks

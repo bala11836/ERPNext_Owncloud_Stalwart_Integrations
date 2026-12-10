@@ -21,7 +21,8 @@ def execute(filters=None):
         frappe.local.response['code'] = 'not_allowed'
         raise frappe.PermissionError('Only the admin can read the app request trace.')
     try:
-        found = trace.lookup(filters.get('user'), filters.get('phone'), filters.get('limit'))
+        found = trace.lookup(filters.get('user'), filters.get('phone'), filters.get('limit'),
+                             filters.get('device'))
     except trace.Refused as refused:
         frappe.local.response['code'] = refused.code
         frappe.throw(str(refused))

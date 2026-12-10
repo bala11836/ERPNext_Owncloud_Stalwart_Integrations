@@ -15,8 +15,8 @@
      It holds the system files and the node's vault file. Nothing on C: is touched.
   4. Copies Debian's Microsoft-signed shim and signed grub to the EFI partition (\EFI\thinclient, the menu in
      \EFI\debian\grub.cfg), so Secure Boot stays on.
-  5. Adds a firmware boot entry "Thin client" and puts it first. The menu shows "Thin client" and "Windows"; the thin
-     client starts after a few seconds. A scheduled task puts the entry first again if a Windows update moves it.
+  5. Adds a firmware boot entry and puts it first, named by the bundle's boot-name (the profile's brand_name, P206). The
+     menu shows that name and "Windows"; the thin client starts after a few seconds. A scheduled task puts the entry first again if a Windows update moves it.
   The first start shows "This stick needs an administrator's approval" and a code: the administrator approves it on the
   private network's server (approve-thinclient.sh CODE). Undo everything with .\uninstall-thinclient.ps1.
 
@@ -125,6 +125,10 @@ foreach ($line in Get-Content (Join-Path $here 'SHA256SUMS')) {
 $system = (Get-ChildItem (Join-Path $here 'live') | Measure-Object -Sum Length).Sum
 $version = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)
 if (-not $version) { throw "The bundle's version file does not hold a version name: not installed." }
+# The name of the PC's boot entry (P206, 10 December 2026: brand_name in the build profile; a bundle without it: ours).
+$bootName = 'Unformat'
+if (Test-Path (Join-Path $here 'boot-name')) { $bootName = ([string](Get-Content (Join-Path $here 'boot-name') -TotalCount 1)).Trim() }
+if ($bootName -cnotmatch '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$') { throw "The bundle's boot-name is not a boot name: not installed." }
 
 if ($upgrade) {
   # ---- the upgrade: the new system into the idle slot, new boot files and menu, then a trial at the next start ----
@@ -188,7 +192,10 @@ if ($upgrade) {
     Remove-PartitionAccessPath -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -AccessPath "$($letter):\"
     if ($hidden) { Set-Partition -DiskNumber $part.DiskNumber -PartitionNumber $part.PartitionNumber -IsHidden $true }
   }
-  if ($upgrade.entry) { & bcdedit /set '{fwbootmgr}' displayorder $upgrade.entry /addfirst | Out-Null }
+  if ($upgrade.entry) {
+    & bcdedit /set $upgrade.entry description $bootName | Out-Null   # an entry made before P206 is renamed
+    & bcdedit /set '{fwbootmgr}' displayorder $upgrade.entry /addfirst | Out-Null
+  }
   $power = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
   if ($null -eq $upgrade.hiberboot_before) {
     $before = (Get-ItemProperty -Path $power -Name HiberbootEnabled -ErrorAction SilentlyContinue).HiberbootEnabled
@@ -311,7 +318,7 @@ try {
   }
 
   # ---- 5. the firmware boot entry, first in the order ----
-  $copy = & bcdedit /copy '{bootmgr}' /d 'Thin client'
+  $copy = & bcdedit /copy '{bootmgr}' /d $bootName
   $guid = [regex]::Match(($copy -join ' '), '\{[0-9a-fA-F-]{36}\}').Value
   if (-not $guid) { throw "bcdedit did not return a new entry: $copy" }
   $rec.entry = $guid; $rec.stage = 'entry'; Save-Record

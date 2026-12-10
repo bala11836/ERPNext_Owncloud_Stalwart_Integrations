@@ -7650,3 +7650,31 @@ check themselves in keep their existing workflows.
   `integrations/authentik/invite-recovery/compose.yml`, `deployment/upstream-watch.json`,
   `erpnext_drive_integrations/portal/components.json`; register NGINX-1; SOP `docs/sop/upgrade-checklist.md` (an
   image pin is an upgrade). AI-assisted by Claude Code.
+
+### One line on the sign-in screen, and the deployment's name on the boot menu and the tab (P206, 10 December 2026)
+
+- **Why (owner):** "change the word unformat to <the client's name> ... make it change automatically everywhere when
+  we're building to 'xyz' client, it should read as 'xyz'"; "when windows start, name of the boot shows 'thinclient'";
+  and for the sign-in screen: "keep a single line as 'Log in to continue'", because "tomorrow we're not sure what will
+  be hosted in the apps, lets keep it generic".
+- **Decision (owner: "go"):**
+  - one setting, `brand_name`, our "Unformat" by default (`branding/unformat/brand.json` "name"); a client's name is
+    only ever in its private profile, so the public code holds none;
+  - thin client: the build profile's `brand_name` names the stick's and the desktop's boot menu entry, the Windows
+    firmware boot entry (`bcdedit /d`; an upgrade renames an existing entry) and the Linux one (`efibootmgr -L`);
+    one rule for the name everywhere it goes (a letter or digit, then letters, digits, space, `. _ ( ) + -`, up to
+    32), so it is safe in the menu's quotes, sed and bcdedit;
+  - sign-in service: the sign-in screen's heading is "Log in to continue", the passkey screens "Set up your passkey"
+    and "Replace your passkeys", the browser tab the deployment's `brand_name`; authentik's own line "Log in to
+    continue to <app>." is hidden by a marked style block, since authentik has no setting for it (register
+    AUTHENTIK-19, re-checked at every upgrade). Set by `integrations/authentik/signin-text/signin_text.py` from the
+    private profile, with a receipt and a rollback.
+- **Replaces:** "Sign in to <our name>" with "Log in to continue to <app>." under it, the boot entry "Thin client", and
+  the tab title "authentik".
+- **Limits:** a PC's firmware boot entry is renamed when its installer is run again (an update over the network
+  changes the image, not the firmware's list); the boot menu inside the image changes with the next stick or bundle.
+- **Where:** `integrations/thinclient/thinclient.py` (`brand_name`, `boot-name.txt`), `build.sh`, `build_desktop.sh`,
+  `build_stick.sh`, `templates/*-grub.cfg`, `windows/install-thinclient.ps1`, `linux/install-thinclient.sh`;
+  `integrations/authentik/signin-text/`, `configuration.json`, `invite-recovery/install_native.py`; tests
+  `test_thinclient_desktop.py`, `test_signin_text.py`; guides `docs/guides/sign-in.md`,
+  `docs/guides/operations-branding-and-client-identity.md`, the thin-client README. AI-assisted by Claude Code.

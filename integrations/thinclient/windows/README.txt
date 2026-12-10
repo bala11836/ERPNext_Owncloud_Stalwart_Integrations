@@ -4,8 +4,8 @@ Written with AI assistance (Claude). Full steps: docs/sop/thin-client-image.md, 
 
 What it does
 - Takes 2 GB from the end of C: for one partition (TC_DATA). Nothing on C: is changed.
-- Puts the signed boot files on the EFI partition and a "Thin client" boot entry first. A menu offers
-  "Thin client" (starts after a few seconds) and "Windows".
+- Puts the signed boot files on the EFI partition and a boot entry first, named in the bundle's boot-name file
+  (the deployment's own name). A menu offers that name (starts after a few seconds) and "Windows".
 - At the first start the screen shows a code: the administrator approves the PC on the private network's server.
 
 Before you start

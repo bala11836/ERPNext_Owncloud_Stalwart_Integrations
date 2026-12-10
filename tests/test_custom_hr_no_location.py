@@ -493,8 +493,12 @@ MEMBERS = {'S1': [dict(user='hr@x', team_role='HR Exec'), dict(user='pm@x', team
                   dict(user='en@x', team_role='Verifier'), dict(user='lone@x', team_role='Verifier'),
                   dict(user='sup@x', team_role='Supervisor', verifier='en@x'),
                   dict(user='norole@x', team_role='Supervisor')],
-           'S2': [dict(user='pm@x', team_role='Supervisor')],
+           'S2': [dict(user='pm@x', team_role='Supervisor'), dict(user='en@x', team_role='Supervisor', enabled=0)],
            'S3': [dict(user='sup@x', team_role='Approver')]}  # S3 is switched off
+MEMBERS['S1'].append(dict(user='old@x', team_role='Supervisor', enabled=0))  # a member row switched off
+# Every row as the database holds it: a Field Site's child row, enabled unless it says otherwise.
+MEMBER_ROWS = [dict({'parent': site, 'parenttype': 'Field Site', 'enabled': 1, 'verifier': None}, **row)
+               for site, rows in MEMBERS.items() for row in rows]
 NAMES = {'hr@x': 'Hema HR', 'pm@x': 'Priya PM', 'en@x': 'Esha Engineer', 'sup@x': 'Ravi Kumar', 'boss@x': 'Bina Boss',
          'head@x': 'Hari Head', 'gone@x': 'Gopal Gone'}
 
@@ -509,7 +513,7 @@ class RoleWords(More):
         f = self.frappe
         f.roles = {'hr@x': {'HR User'}, 'pm@x': {APP, SUP}, 'en@x': {VER}, 'lone@x': {VER}, 'sup@x': {SUP, APP},
                    'boss@x': {'System Manager', 'HR Manager'}, 'head@x': {'HR Manager', 'HR User'},
-                   'gone@x': {'System Manager'}}
+                   'gone@x': {'System Manager'}, 'old@x': {SUP}}
         self.reads = []
 
         def get_value(doctype, name, field=None, **k):
@@ -520,14 +524,17 @@ class RoleWords(More):
                 return int(name != 'gone@x') if field == 'enabled' else NAMES.get(name)
             return None
 
+        def members(filters):
+            return [Row(r) for r in MEMBER_ROWS if all(r.get(k) == v for k, v in (filters or {}).items())]
+
         def get_all(doctype, filters=None, fields=None, pluck=None, **k):
             self.reads.append((doctype, tuple(sorted((filters or {}).items()))))
             if doctype != 'Field Site Member':
                 return self.other_rows(doctype, filters)
-            if 'parent' in filters:
-                return [Row({'verifier': None, **r}) for r in MEMBERS.get(filters['parent'], [])]
-            return [site for site, rows in MEMBERS.items() if any(r['user'] == filters['user'] for r in rows)]
+            rows = members(filters)
+            return [r[pluck] for r in rows] if pluck else rows
         f.db.get_value, f.get_all = get_value, get_all
+        f.db.exists = lambda doctype, filters=None: doctype == 'Field Site Member' and bool(members(filters))
         self.other_rows = lambda doctype, filters: []
 
     def test_the_first_word_that_applies_at_that_site(self):
@@ -538,9 +545,23 @@ class RoleWords(More):
         self.assertIsNone(word('norole@x', 'S1'), 'a member row without the ERPNext role is nothing')
         self.assertEqual(word('pm@x', 'S2'), 'Supervisor', "what they are at this row's site")
         self.assertIsNone(word('sup@x', 'S3'), 'a switched-off site gives no word')
+        self.assertIsNone(word('old@x', 'S1'), 'a switched-off member row gives no word')
         self.assertIsNone(word('sup@x'), 'no site: no site word')
         for user in (None, 'Administrator', 'Guest'):
             self.assertIsNone(word(user, 'S1'))
+
+    def test_the_cached_word_agrees_with_the_live_rules(self):
+        # role_word reads the member list once; the live helpers ask one question each. Both on the same records.
+        from erpnext_drive_integrations.custom_hr import access, app_start
+        t, word = self.m.teams, self.m.service.role_word
+        users = sorted({r['user'] for r in MEMBER_ROWS})
+        for site in ('S1', 'S2', 'S3'):
+            for user in users:
+                live = app_start.role_words(['HR User'] if t.is_hr_exec(site, user) else (),
+                                            approver=t.is_project_manager(site, user),
+                                            engineer=access.engineer_at(site, user),
+                                            supervisor=access.has_membership(site, user, 'Supervisor', SUP))
+                self.assertEqual(word(user, site), live[0] if live else None, (site, user))
 
     def test_the_organisation_roles_come_first_and_a_disabled_account_gets_none(self):
         word = self.m.service.role_word
@@ -561,7 +582,7 @@ class RoleWords(More):
 
     def test_a_row_without_a_site_uses_the_persons_only_site(self):
         s = self.m.service
-        self.assertEqual(s.sole_site('en@x'), 'S1')
+        self.assertEqual(s.sole_site('en@x'), 'S1', 'a switched-off member row elsewhere does not count')
         self.assertIsNone(s.sole_site('pm@x'), 'two sites: none')
         self.assertEqual(s.sole_site('sup@x'), 'S1', 'a switched-off site does not count')
         rows = s.with_names([Row(user='en@x'), Row(user='pm@x')], 'user', site_of=s.sole_site)

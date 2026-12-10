@@ -859,6 +859,49 @@ class OutboxStoreTest {
         )
     }
 
+    /** OB11 (b77): an offline check-in still being saved past its one day is closed with "look first", and the check-out behind it goes. */
+    @Test
+    fun ob11_anOfflineCheckInStillBeingSavedPastItsDayIsClosedAndTheCheckOutBehindItGoes() {
+        store().keep(checkIn(tried = true))
+        val out = checkIn(id = "req-0000000000000002", at = T0 + 1_000).copy(method = Attendance.CHECK_OUT, what = "Check out at Site A, without signal", key = "out|SITE-A|2026-12-06", header = null)
+        store().keep(out)
+        // Within its day: it waits, and holds the check-out.
+        wall = T0 + Outbox.ONE_DAY_MS - 60_000
+        val early = Server(Requests.STATUS to busy, Attendance.CHECK_OUT to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), early)
+        assertEquals(0, early.count(Attendance.CHECK_OUT))
+        assertEquals(2, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+        // Past its day: closed, never sent again; the check-out (still within its own day) goes.
+        wall = T0 + Outbox.ONE_DAY_MS
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_OUT to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("the check-in is never sent again", 0, server.count(Attendance.CHECK_IN))
+        assertEquals("the check-out behind it goes", 1, server.count(Attendance.CHECK_OUT))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(
+            listOf("This check-in may already be saved. Look at My days before you check in again.", "Sent: Check out at Site A, without signal."),
+            store().told.map { it.sentence },
+        )
+    }
+
+    /** OB11 with the corrected time: the phone's clock was set back after the item was saved, and a new start answer says so. */
+    @Test
+    fun ob11_theDayRunsOnTheServersTimeWhenThePhonesClockWasSetBack() {
+        store().keep(checkIn(tried = true).copy(offsetS = 0))
+        wall = T0 + Outbox.ONE_DAY_MS - 3_600_000 // on the phone's clock, an hour still to go
+        // Before the new start answer: within its day on the phone's clock, it waits.
+        flush(store(), Server(Requests.STATUS to busy))
+        assertEquals(1, store().waiting.size)
+        // The server's clock is now two hours ahead of the phone's: its day is over.
+        store().keepClock(2 * 3600L)
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_IN to Reply.Answer(200))
+        flush(store(), server)
+        assertEquals(0, server.count(Attendance.CHECK_IN))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(Outbox.maybeSavedWords(checkIn()), store().told.single().sentence)
+    }
+
     /** S1: without a boot count, a first in_progress is never closed for that alone. */
     @Test
     fun ob8_noBootCountNeverClosesAFirstInProgress() {

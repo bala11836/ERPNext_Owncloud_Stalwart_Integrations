@@ -465,7 +465,7 @@ class AppKey internal constructor(
         const val SIGN_ON_COMPUTER_WHAT = "Only if you just scanned the code on the computer in front of you."
         private const val NEW = "new"
         const val NO_LOCK = "Make your fingerprint key for this app first, then try again."
-        const val WRONG_SERVICE = "This sign-in is not for this app's sign-in service, so the key was not used."
+        const val WRONG_SERVICE = "This request comes from a different login service, so your key was not used."
         const val NOT_MADE = "This phone could not lock a sign-in key to your fingerprint, so no key was made. Check that your fingerprint is saved in the phone's Settings."
         const val NO_COUNT = "This phone lost the count of its sign-in key, so it cannot sign in with it. Ask for a new key."
         const val NOT_KEPT = "This phone could not keep your sign-in key. Free some space on the phone and try again." // also: its count could not be read or kept this time

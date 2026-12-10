@@ -79,6 +79,9 @@ class AccessTest {
     fun r9_mailOnlyWithAMailbox() {
         assertEquals(base + MAIL, seen(answer("has_mailbox" to true)))
         assertEquals("only a real true counts", base, seen(answer("has_mailbox" to "yes")))
+        // b74: the addresses for the mail sign-in's own check; anything that is no address text is left out.
+        assertEquals(listOf("office@example.com"), Access.facts(answer("mailboxes" to listOf("office@example.com", 7, "", null)))?.mailboxes)
+        assertEquals(emptyList<String>(), Access.facts(answer("mailboxes" to "office@example.com"))?.mailboxes)
     }
 
     @Test

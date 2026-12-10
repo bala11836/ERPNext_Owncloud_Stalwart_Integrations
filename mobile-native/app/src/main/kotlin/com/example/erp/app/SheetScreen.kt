@@ -63,9 +63,10 @@ internal fun SheetPage(
     val shown = remember { AtomicBoolean(true) }
     // One step at a time: a second tap that lands before the state above is drawn signs and sends nothing.
     val tapped = remember { AtomicBoolean(false) }
-    DisposableEffect(Unit) { onDispose { shown.set(false) } }
+    DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     val busy = asking || sending
-    val back = { if (!busy) onBack() }
+    // b77: Back waits only while the decision is on its way; a fingerprint question that never answers never holds the page.
+    val back = { if (!sending) onBack() }
     BackHandler(onBack = back)
     LaunchedEffect(sitesCount) {
         val mine = withContext(Dispatchers.IO) { server.sites() }.filter { it.approver }
@@ -84,35 +85,47 @@ internal fun SheetPage(
         if (busy || mine.isEmpty() || !tapped.compareAndSet(false, true)) return
         trouble = null
         asking = true
-        sign(SheetReview.question(mine.size, chosen.label)) { signed, why ->
-            if (!shown.get()) return@sign
-            asking = false
-            if (!signed) {
-                tapped.set(false)
-                trouble = why
-                return@sign
-            }
-            val key = SheetReview.idKey(chosen.name, mine)
-            val id = InboxIds.of(key)
-            sending = true
-            scope.launch {
-                try {
-                    val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(mine, id)) }
-                    // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
-                    val got = if (result.outcome == com.example.erp.core.Outcome.SAVED) {
-                        SheetAnswer(SheetReview.results(ServerAttendance.nested(result.fields["results"]), mine.map { it.name }), null)
-                    } else {
-                        SheetAnswer(null, SheetReview.whole(result, code))
-                    }
-                    if (got.said?.keepId != true) InboxIds.forget(key)
-                    answer = got
-                    // Something may have changed (done, or not told): the list is read again.
-                    if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
-                } finally {
-                    sending = false
+        // b77: one answer per question. In the app MainActivity.sign (askOnce) never throws and answers once; this copy
+        // only guards a page given another sign (the tests' fakes): a throw frees the page, a later answer sends nothing.
+        val answered = AtomicBoolean(false)
+        try {
+            sign(SheetReview.question(mine.size, chosen.label)) { signed, why ->
+                if (!answered.compareAndSet(false, true)) return@sign
+                if (!shown.get()) return@sign
+                asking = false
+                if (!signed) {
                     tapped.set(false)
+                    trouble = why
+                    return@sign
+                }
+                val key = SheetReview.idKey(chosen.name, mine)
+                val id = InboxIds.of(key)
+                sending = true
+                scope.launch {
+                    try {
+                        val (result, code) = withContext(Dispatchers.IO) { server.reviewMany(id, SheetReview.args(mine, id)) }
+                        // Every entry sent has a line: one the answer does not tell about says the app cannot tell.
+                        val got = if (result.outcome == com.example.erp.core.Outcome.SAVED) {
+                            SheetAnswer(SheetReview.results(ServerAttendance.nested(result.fields["results"]), mine.map { it.name }), null)
+                        } else {
+                            SheetAnswer(null, SheetReview.whole(result, code))
+                        }
+                        if (got.said?.keepId != true) InboxIds.forget(key)
+                        answer = got
+                        // Something may have changed (done, or not told): the list is read again.
+                        if (got.results?.any { it.done || !it.told } == true || got.said?.reread == true) onDecided()
+                    } finally {
+                        sending = false
+                        tapped.set(false)
+                    }
                 }
             }
+        } catch (e: RuntimeException) {
+            // Already answered: the trouble came from handling the answer, not from the question.
+            if (!answered.compareAndSet(false, true)) throw e
+            asking = false
+            tapped.set(false)
+            trouble = FINGERPRINT_NOT_OPENED
         }
     }
 

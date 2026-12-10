@@ -122,11 +122,11 @@ class SheetReviewTest {
             assertEquals("$answer", listOf(false, false), got.map { it.told })
             assertTrue(got.all { !it.done && it.sentence == SheetReview.NOT_TOLD })
             assertFalse(SheetReview.allDone(got))
-            assertEquals("For 2 the app cannot tell: read the sheet again.", SheetReview.summary(got))
+            assertEquals("2 with no answer: the app cannot tell whether they were approved. Read the sheet again.", SheetReview.summary(got))
         }
         val some = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "Z", "ok" to true, "code" to "done")), listOf("A", "B"))
         assertEquals(listOf("A", "B"), some.map { it.name })
-        assertEquals("1 approved. For 1 the app cannot tell: read the sheet again.", SheetReview.summary(some))
+        assertEquals("1 approved. 1 with no answer: the app cannot tell whether it was approved. Read the sheet again.", SheetReview.summary(some))
         assertFalse(SheetReview.allDone(emptyList()))
         assertEquals("Nothing was approved.", SheetReview.summary(emptyList()))
     }
@@ -137,7 +137,12 @@ class SheetReviewTest {
             "face_chosen_by" to "by_hand", "hand_photo_check" to "Does not match", "other_team_mark" to "1", "outside_fence" to 1)
         val warned = SheetReview.rows(listOf(row("E", extra = odd)))!!.single()
         assertTrue(warned.warningsKnown)
-        assertEquals(Approvals.cautions(Attendance.entryPage(row("E", extra = odd))!!), SheetReview.warnings(warned, emptyList()))
+        // b77: the exact list, in the entry page's order (this compared the code with itself before, so it could not fail).
+        assertEquals(
+            listOf("Flagged by the engineer: Wrong helmet", "No location was recorded.", "Marked by hand, not by face.", "The photo does not match the registered face.",
+                Attendance.OTHER_TEAM, "Checked in outside the site."),
+            SheetReview.warnings(warned, emptyList()),
+        )
         assertTrue("Flagged by the engineer: Wrong helmet" in SheetReview.warnings(warned, emptyList()))
         assertTrue("No location was recorded." in SheetReview.warnings(warned, emptyList()))
         assertTrue("The photo does not match the registered face." in SheetReview.warnings(warned, emptyList()))
@@ -147,6 +152,29 @@ class SheetReviewTest {
         val today = SheetReview.rows(listOf(row("F", warnings = mapOf("location_missing" to 0, "face_chosen_by" to null))))!!.single()
         assertFalse(today.warningsKnown)
         assertEquals(listOf(SheetReview.WARNINGS_NOT_KNOWN), SheetReview.warnings(today, emptyList()))
+    }
+
+    /** b77: every field in WARNING_FIELDS gives the entry page's warning by itself, and the list names no other field. */
+    @Test
+    fun s10_eachWarningFieldGivesItsOwnWarning() {
+        val one = mapOf<String, Pair<Any, String>>(
+            "verification_flagged" to (1 to "Flagged by the engineer: no remark."),
+            "location_missing" to (1 to "No location was recorded."),
+            "face_chosen_by" to ("picked" to "The name was picked after the face was not recognised."),
+            "hand_photo_check" to ("Does not match" to "The photo does not match the registered face."),
+            "captured_by_removed" to (1 to "Marked by someone who no longer marks here."),
+            "other_team_mark" to (1 to Attendance.OTHER_TEAM),
+            "outside_fence" to (1 to "Checked in outside the site."),
+            "checkout_outside_fence" to (1 to "Checked out outside the site."),
+        )
+        assertEquals(one.keys, SheetReview.WARNING_FIELDS.toSet())
+        assertEquals(one.size, SheetReview.WARNING_FIELDS.size)
+        for ((field, value) in one) {
+            val got = SheetReview.rows(listOf(row("E", extra = mapOf(field to value.first))))!!.single()
+            assertTrue(field, got.warningsKnown)
+            assertEquals(field, listOf(value.second), SheetReview.warnings(got, emptyList()))
+            assertEquals(field, emptyList<SheetReview.Row>(), SheetReview.clean(listOf(got), emptyList()))
+        }
     }
 
     @Test

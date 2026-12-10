@@ -59,6 +59,8 @@ package com.example.erp.core
  * |      |                                          | made an offline check-in                                              |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
+ * | OB11 | an offline own check-in or check-out     | `in_progress` past its one day (I8, OF-1): closed, "may already be    |
+ * |      | (b77)                                    | saved", so the day's next item goes                                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
  * |      | (`add`, `act` but confirm and reopen),   | `clock_offset_s` (the last start answer's); limit `late_save_max_days`|
  * |      | `self_correct`                           | (B68), shown as "Send by ..."; nothing kept without a server time     |
@@ -136,6 +138,9 @@ object Outbox {
 
     /** An offline own check-in or check-out: the server takes its corrected time only within the last day (API.md "A time"). */
     const val ONE_DAY_MS = 86_400_000L
+
+    /** OB11: the own check-in and check-out, whose one-day limit also closes one the server is still saving. */
+    val OWN_DAY = setOf(Attendance.CHECK_IN, Attendance.CHECK_OUT)
 
     /** I6. */
     const val WAITING = "Waiting to send"

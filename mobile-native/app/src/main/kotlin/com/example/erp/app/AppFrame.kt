@@ -194,7 +194,7 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     FACES("Faces of the team", "Register the faces of the workers, with their consent.", R.drawable.ic_person, Group.WORK, module = "hr", screen = Screen.FACES),
 
     /** The mail screens against a stand-in, until the mail sign-in exists. Test builds only. */
-    MAIL("Mail", "Your mail. Stand-in. Test builds.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
+    MAIL("Mail", "Your mail. Test builds for now.", R.drawable.ic_mail, Group.WORK, testOnly = true, module = "mail", screen = Screen.MAIL),
 
     /** My HR, read only (Release 1): the server's while someone is signed in (`ServerHr`); a test build without sign-in shows the stand-in. */
     HR("HR", "Your leave, attendance by month, holidays, payslips, pay and bank details.", R.drawable.ic_receipt, Group.WORK, module = "hr", screen = Screen.MY_HR),
@@ -336,6 +336,8 @@ class FrameState(
     val signInScope: com.example.erp.core.KeyScope? = AppKey.scope(),
     /** Chat against the library (P1b), while someone is signed in; null otherwise (a test build then shows the stand-in). */
     val chat: ChatHere? = null,
+    /** b74: Mail with the person's own mailboxes, while someone is signed in in a build with the mail values; null: the stand-in (test builds). */
+    val mail: MailHere? = null,
 )
 
 /**
@@ -611,7 +613,11 @@ fun AppFrame(
                 MoreScreen(
                     state, tools, tool, ::open, alertActions, onAddSample, onAutomaticOutdoor, onForcedOutdoor, sign,
                     testState, unreadMail = mailCount(counts),
-                    mail = { leave -> MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) } },
+                    mail = { leave ->
+                        val server = state.mail
+                        if (server != null) ServerMailScreen(server, settings, asked = jump?.id, onOpened = { jump = null }, onLeave = leave, maxSide = settings.photoMaxSidePx * 2)
+                        else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
+                    },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident,
                 )

@@ -188,7 +188,7 @@ private fun IncidentPage(
     // A refusal said the incident on screen is out of date: only reading the list again is offered.
     var stale by remember(incident.name) { mutableStateOf(false) }
     // A fingerprint question is open ([asking]) or the decision is on its way ([onWay]; [PresenceIds.sending] says
-    // the same to a page opened again meanwhile): a second tap does nothing and Back waits.
+    // the same to a page opened again meanwhile): a second tap does nothing. Back waits only for [onWay] (b77).
     var asking by remember(incident.name) { mutableStateOf(false) }
     var onWay by remember(incident.name) { mutableStateOf(false) }
     // Read when asked, not when the page was drawn: two taps in one frame open one fingerprint question.
@@ -198,8 +198,9 @@ private fun IncidentPage(
     var sent by remember(incident.name) { mutableStateOf(false) }
     // Whether this page is still on screen: a fingerprint answer that comes after it went sends nothing.
     val shown = remember(incident.name) { AtomicBoolean(true) }
-    DisposableEffect(incident.name) { onDispose { shown.set(false) } }
-    val back = { if (!busy()) (if (sent) onFresh() else onBack()) }
+    DisposableEffect(incident.name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!(onWay || PresenceIds.sending)) (if (sent) onFresh() else onBack()) }
 
     fun send(what: Kept) {
         if (busy()) return

@@ -171,6 +171,12 @@ object Inbox {
         while (i < text.length) {
             val cp = text.codePointAt(i)
             i += Character.charCount(cp)
+            // 3.30 (b77): a zero-width joiner or non-joiner is kept only alone between two characters that are seen
+            // (joined emoji, Indic half forms), so it can join them but never hide, add or move text; else it is a gap.
+            if ((cp == ZWJ || cp == ZWNJ) && joins(text, i, out, gap)) {
+                out.appendCodePoint(cp)
+                continue
+            }
             // A lone half of a surrogate pair is not a character: unseen.
             if (unseen(cp) || cp in 0xD800..0xDFFF) {
                 gap = true
@@ -188,9 +194,22 @@ object Inbox {
             marks = 0
             out.appendCodePoint(cp)
         }
-        // Cut at a whole character: never half of a pair that makes one.
+        // Cut at a whole character: never half of a pair that makes one, never a joiner left at the end.
         if (out.length <= MAX_TITLE) return out.toString()
-        return out.substring(0, if (Character.isHighSurrogate(out[MAX_TITLE - 1])) MAX_TITLE - 1 else MAX_TITLE)
+        return out.substring(0, if (Character.isHighSurrogate(out[MAX_TITLE - 1])) MAX_TITLE - 1 else MAX_TITLE).trimEnd(ZWJ.toChar(), ZWNJ.toChar())
+    }
+
+    private const val ZWJ = 0x200D
+    private const val ZWNJ = 0x200C
+
+    /** A joiner at [next] in [text] stays: after a seen character (not a gap, not another joiner), before a seen base character. */
+    private fun joins(text: String, next: Int, out: StringBuilder, gap: Boolean): Boolean {
+        if (gap || out.isEmpty() || next >= text.length) return false
+        val last = out.codePointBefore(out.length)
+        if (last == ZWJ || last == ZWNJ) return false
+        val after = text.codePointAt(next)
+        val type = Character.getType(after)
+        return !unseen(after) && after !in 0xD800..0xDFFF && type != Character.NON_SPACING_MARK.toInt() && type != Character.ENCLOSING_MARK.toInt()
     }
 
     fun rowLine(item: Item, now: LocalDateTime): String =

@@ -181,6 +181,30 @@ class OtherApprovalsTest {
         assertEquals("a b", Inbox.short("a\uD800b"))
     }
 
+    /** Cleanup 3.30 (b77): joined characters in the fingerprint question's text join what is seen, and never hide, add or move text. */
+    @Test
+    fun aJoinerStaysOnlyAloneBetweenTwoSeenCharacters() {
+        // Joined emoji and a Hindi half form stay whole.
+        val family = "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67"
+        assertEquals(family, Inbox.short(family))
+        assertEquals("\u0915\u094D\u200D\u0937", Inbox.short("\u0915\u094D\u200D\u0937"))
+        assertEquals("a\u200Cb", Inbox.short("a\u200Cb"))
+        // Doubled, at either end, beside a space or before a mark: a gap (one space, or nothing at an end).
+        assertEquals("a b", Inbox.short("a\u200D\u200Db"))
+        assertEquals("a b", Inbox.short("a\u200D\u200Cb"))
+        assertEquals("ab", Inbox.short("\u200Dab\u200D"))
+        assertEquals("a b", Inbox.short("a \u200Db"))
+        assertEquals("a b", Inbox.short("a\u200D b"))
+        assertEquals("a", Inbox.short("a\u200D\u0301"))
+        // Text-turning controls never stay, joined or not: what is shown is in the order it was written.
+        assertEquals("Pay 100 x", Inbox.short("Pay 100\u200D\u202E\u200Dx"))
+        for (c in listOf(0x200E, 0x200F, 0x061C, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069)) {
+            assertEquals(Integer.toHexString(c), "a b", Inbox.short("a" + String(Character.toChars(c)) + "b"))
+        }
+        // A cut never leaves a joiner at the end.
+        assertEquals("a".repeat(79), Inbox.short("a".repeat(79) + "\u200Db"))
+    }
+
     @Test
     fun p9_theButtonsAreExactlyTheServersActionsInOrder() {
         assertEquals(listOf("Send back", "Approve", "Reject"), item("actions" to listOf("Send back", "Approve", "Reject", " ")).actions)

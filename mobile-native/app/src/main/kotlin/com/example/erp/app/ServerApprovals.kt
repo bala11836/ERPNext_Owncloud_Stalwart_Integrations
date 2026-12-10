@@ -175,8 +175,9 @@ internal fun ApprovalPage(
     var resumedStep by remember(row.mark) { mutableStateOf<ThenStep?>(null) }
     // A fingerprint answer that comes after the page went sends nothing.
     val shown = remember(row.mark) { AtomicBoolean(true) }
-    DisposableEffect(row.mark) { onDispose { shown.set(false) } }
-    val back = { if (!busy) onBack() }
+    DisposableEffect(row.mark) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
+    // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
+    val back = { if (!sending) onBack() }
     BackHandler(onBack = back)
     LaunchedEffect(row.mark, readCount) {
         open = null

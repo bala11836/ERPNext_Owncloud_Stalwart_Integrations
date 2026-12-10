@@ -130,7 +130,7 @@ class KeyFlow(
                 else -> walk(executor!!, Page(302, stage.to, null))
             }
             is Stage.Denied -> Step.Stop(if (stage.refusal == FlowRefusal.OTHER) "${stage.refusal.sentence} ${stage.text}".trim() else stage.refusal.sentence, stage.refusal)
-            is Stage.Rejected -> Step.Stop("The sign-in service did not accept this: ${stage.text}", again = true)
+            is Stage.Rejected -> Step.Stop("The login service did not accept this: ${stage.text}", again = true)
             is Stage.Unreadable -> Step.Stop(AuthFlow.UNKNOWN_STEP)
         }
     }
@@ -161,8 +161,8 @@ class KeyFlow(
         fun newJar(): CookieManager = CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER)
 
         const val ENROL_LOST = "No connection, so the key was not made yet. Your approval is kept while the app stays open: tap Make my key when you have signal."
-        const val KEY_SENT_LOST = "Your key was made and sent, but no answer came back, so the app cannot tell whether the sign-in service took it. Your approval is kept while the app stays open: tap Make my key when you have signal. The app asks the service first, and makes a new key only if the first one did not arrive."
-        const val WRONG_SERVICE = "The sign-in service asked for a key of another service, so nothing was made or signed. Ask your admin."
+        const val KEY_SENT_LOST = "Your key was made and sent, but no answer came back, so the app cannot tell whether the login service took it. Your approval is kept while the app stays open: tap Make my key when you have signal. The app asks the login service first, and makes a new key only if the first one did not arrive."
+        const val WRONG_SERVICE = "The login service asked for a key for a different service, so nothing was made or signed. Ask your admin."
 
         /** This build's two addresses. Null when it has no sign-in host (no key is made or used). */
         fun bases(): Pair<String, String>? {

@@ -247,7 +247,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     // the moment before the call itself sets [ExceptionIds.sending].
     var onWay by remember(name) { mutableStateOf(false) }
     val shown = remember(name) { AtomicBoolean(true) }
-    DisposableEffect(name) { onDispose { shown.set(false) } }
+    DisposableEffect(name) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
     fun busy() = asking || onWay || ExceptionIds.sending
 
     fun send(page: ExceptionPage, what: ReviewKept) {
@@ -302,7 +302,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
 
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (onBack != null) TopBar(onBack = { if (!busy()) onBack() })
+            if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
             answer?.let { (kind, words) -> Notice(kind, words) }
             when (val now = read) {
                 null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the exception.")

@@ -269,7 +269,8 @@ class MobileNativeTests(unittest.TestCase):
                 self.assertIn(tool, test_tools)
         # Mail and HR bring their own way back, so they are drawn before the others; every other tool has its branch.
         self.assertIn('if (tool == Tool.MAIL) {\n        mail { onTool(null) }', frame)
-        self.assertIn('mail = { leave -> MadeUp(madeUp) { TestParts.Mail(', frame)
+        self.assertIn('else MadeUp(madeUp) { TestParts.Mail(', frame)
+        self.assertIn('if (server != null) ServerMailScreen(server, settings,', frame)
         self.assertIn('if (tool == Tool.HR) {\n        val server = state.hr\n        if (server != null) ServerHrScreen(server, onLeave = { onTool(null) }, settings = settings)\n        else MadeUp(madeUp) { TestParts.Hr(', frame)
         self.assertIn('if (tool == Tool.ATTENDANCE) {', frame)
         self.assertIn('if (tool == Tool.TEAM) {', frame)
@@ -858,6 +859,41 @@ class MobileNativeTests(unittest.TestCase):
             text = (KOTLIN / name).read_text(encoding='utf-8')
             self.assertNotRegex(text, r'(body|subject|to|draft|asked|file) by rememberSaveable', name)
 
+    def test_the_real_mail_asks_the_gate_first_and_keeps_nothing_of_a_mail(self):
+        """b74 (mail phase 3): the list, one mail and its attachments only after the gate; nothing of a mail kept."""
+        screen = (KOTLIN / 'ServerMailScreen.kt').read_text(encoding='utf-8')
+        loop = screen.split('LaunchedEffect(here.version, tick, chosenAccount) {')[1].split('    // An alert for one mail')[0]
+        # The gate first, every time: the kept copy and every read only inside its RUN.
+        self.assertLess(loop.index('current.gate()'), loop.index('link.session('))
+        self.assertNotIn('here.gate()', loop)
+        self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('link.kept('))
+        self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('clear()'))
+        self.assertEqual(screen.count('link.kept('), 2)
+        self.assertEqual(screen.count('delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }'), 1)
+        # Nothing of a mail in the state Android keeps, no other app, no web view, no saving.
+        self.assertNotIn('rememberSaveable', screen)
+        self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(|FileProvider|MediaStore|getExternal')
+        # An attachment only inside the app, in the opened-files folder, gone on Close and when Mail goes.
+        self.assertIn('link.file(session, account, attachment, DriveOpen.root(context))', screen)
+        self.assertIn('DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }', screen)
+        self.assertIn('file.first.parentFile?.deleteRecursively()', screen)
+        mail = (KOTLIN / 'MailLink.kt').read_text(encoding='utf-8')
+        self.assertIn('!synchronized(MAIL_LOCK) { generation == mine && Session.isOpen } -> MailResult.Failed(MailTrouble.SIGNED_OUT)', mail)
+        self.assertIn('!Jmap.looksLike(Jmap.view(attachment), head(part)) -> MailResult.Failed(MailTrouble.CANNOT_SHOW)', mail)
+        # Review 1: no screenshot while Mail is shown; review 3: a file that comes late never stays.
+        self.assertIn('    KeepOffScreenshots()\n    val link = here.link', screen)
+        self.assertIn('came?.parentFile?.deleteRecursively()', screen)
+        self.assertIn('if (result !is MailResult.Got) folder.deleteRecursively()', mail)
+        jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
+        view = jmap.split('fun view(attachment: MailAttachment): DriveView {')[1].split('fun notFetched')[0]
+        self.assertNotIn('OTHER_APP', view)
+        # A mail alert, new or read elsewhere, makes the open Mail read again; the app's own "seen" does not.
+        alerts = (KOTLIN / 'AlertCenter.kt').read_text(encoding='utf-8')
+        self.assertIn('if (tell && slot == Slot.MAIL && Session.isOpen) inAppMail?.invoke()', alerts)
+        activity = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('mapOf("kind" to "read", "what" to what), tell = false)', activity)
+        self.assertIn('mail = if (now is Door.In && mail.config.ready) {', activity)
+
     def test_mail_reads_only_and_always_names_what_it_asks_for(self):
         jmap = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Jmap.kt').read_text(encoding='utf-8')
         # Phase 1 (b61) reads only: no call that changes or sends a mail, never HTML parts or every body value.
@@ -971,7 +1007,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('    alertActions: AlertActions,', frame)
         main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
         self.assertIn('sign = ::sign,', main)
-        self.assertIn('lock.confirm(this, what)', main)
+        self.assertIn('lock.confirm(this, what, answer)', main)
         self.assertIn('done(result is LockResult.Confirmed,', main)
         lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
         # Signing is the same proof as opening: the chip's key, misses counted, and the released key thrown away.
@@ -1014,7 +1050,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(decide.index(ask), decide.index('if (!signed) {'))
         # A fingerprint answer that comes after the view went sends nothing; Back waits while a decision is on its way.
         self.assertLess(decide.index('if (!shown.get()) return@sign'), decide.index('if (!signed) {'))
-        self.assertIn('val back = { if (!busy) onBack() }', screen)
+        # b77: Back waits only while the decision is on its way, never for a fingerprint question that does not answer.
+        self.assertIn('val back = { if (!sending) onBack() }', screen)
         self.assertIn('BackHandler(onBack = back)', screen)
         # An alert's tap is resolved only against a list read after it.
         self.assertIn('if (readFor !== asked || sending) return@LaunchedEffect', screen)
@@ -1054,6 +1091,22 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(approve.index('sign(SheetReview.question(mine.size, chosen.label))'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!shown.get()) return@sign'), approve.index('if (!signed) {'))
         self.assertLess(approve.index('if (!signed) {'), approve.index('server.reviewMany(id,'))
+        # b77: one answer per question; a fingerprint step that fails to open frees the page and sends nothing.
+        self.assertLess(approve.index('if (!answered.compareAndSet(false, true)) return@sign'), approve.index('if (!shown.get()) return@sign'))
+        self.assertIn('if (!answered.compareAndSet(false, true)) throw e', approve)
+        self.assertIn('trouble = FINGERPRINT_NOT_OPENED', approve)
+        self.assertIn('val back = { if (!sending) onBack() }', page)
+        main = (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8')
+        once = main.split('internal fun <T> askOnce(')[1].split('\n}\n')[0]
+        self.assertIn('open { result -> if (answered.compareAndSet(false, true)) done(result) }', once)
+        self.assertIn('if (erasing() || !answered.compareAndSet(false, true)) throw e', once)
+        signing = main.split('private fun sign(what: String, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
+        self.assertIn('open = { answer -> lock.confirm(this, what, answer) }', signing)
+        self.assertIn('notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing }', signing)
+        self.assertIn('if (asking) FingerprintQuestion.close = close', signing)
+        self.assertIn('FingerprintQuestion.left(asking)', page)
+        lock = (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8')
+        self.assertEqual(2, lock.count('erasing = true\n            erase(KeyLoss.NEW_FINGERPRINT)\n            erasing = false'))
         self.assertIn('val id = InboxIds.of(key)', approve)
         self.assertIn('if (got.said?.keepId != true) InboxIds.forget(key)', approve)
         self.assertNotRegex(page, r'Safe|SharedPreferences|File\(|rememberSaveable|OfflineReads|Outbox')
@@ -1131,7 +1184,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('val id = InboxIds.of(key)', decide)
         self.assertIn('if (!answer.keepId) InboxIds.forget(key)', decide)
         self.assertIn('server.firstAnswer(id)', decide)
-        self.assertIn('val back = { if (!busy) onBack() }', screen)
+        # b77: Back waits only while the decision is on its way, never for a fingerprint question that does not answer.
+        self.assertIn('val back = { if (!sending) onBack() }', screen)
         # Nothing of it is written to the phone; money only through Money.
         self.assertNotRegex(screen, r'Safe|SharedPreferences|File\(|rememberSaveable|BigDecimal|toDouble')
         # No "Decide later" in the Inbox (MD, 28 Nov): Back goes back and sends nothing.
@@ -2085,7 +2139,8 @@ class MobileNativeTests(unittest.TestCase):
         # Not read by a person: logs, programming checks, the reason inside a no-connection reply, the outbox table.
         not_shown = re.compile(r'Log\.\w\(|require\(|NoConnection\(|Fetched\.Lost\(|Route\("C|^\s*(//|\*|/\*)')
         # ponytail: security files left out of a words-only piece (b63 report lists their sentences); empty this set when changed.
-        later = {'AppKey.kt', 'KeyFlow.kt', 'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
+        # b77: AppKey and KeyFlow done (3.48 a).
+        later = {'AuthFlow.kt', 'Session.kt', 'HttpTransport.kt'}
         roots = [APP / 'kotlin', NATIVE / 'app/src/debug/kotlin', NATIVE / 'core/src/main/kotlin']
         found = []
         for path in sorted(p for r in roots for p in r.rglob('*.kt')):

@@ -58,6 +58,46 @@ import java.time.LocalDateTime
 import kotlin.concurrent.thread
 import kotlinx.coroutines.launch
 
+/** b77: a decision's fingerprint question failed to open (it threw before it answered); nothing was signed or sent. */
+internal const val FINGERPRINT_NOT_OPENED = "The fingerprint question did not open. Nothing was sent. Try again."
+
+/**
+ * b77: one fingerprint question, answered exactly once. [open] starts it, hands its answer to the callback and gives
+ * back how to close it. Only the first answer reaches [done]. A throw before any answer means the question did not
+ * open: [done] gets [notOpened] and a later answer is dropped; a throw after the answer, or while [erasing] says the
+ * lock is erasing its key, is passed on unchanged. Gives back how to close the question: [done] then gets [closed]
+ * at once (so nothing stays waiting even if the phone never answers), and the phone's later answer is dropped.
+ */
+internal fun <T> askOnce(open: ((T) -> Unit) -> () -> Unit, notOpened: T, closed: T, erasing: () -> Boolean, done: (T) -> Unit): () -> Unit {
+    val answered = java.util.concurrent.atomic.AtomicBoolean(false)
+    val close = try {
+        open { result -> if (answered.compareAndSet(false, true)) done(result) }
+    } catch (e: RuntimeException) {
+        if (erasing() || !answered.compareAndSet(false, true)) throw e
+        done(notOpened)
+        return {}
+    }
+    return {
+        if (answered.compareAndSet(false, true)) {
+            runCatching(close) // the phone's question may already be gone
+            done(closed)
+        }
+    }
+}
+
+/**
+ * b77: how to close the decision question that is open now (a no-op when none is). A page that asked and goes away
+ * calls [close], so the app's "a question is open" never stays set for the rest of its life. Main thread only.
+ */
+internal object FingerprintQuestion {
+    var close: () -> Unit = {}
+
+    /** For a page's DisposableEffect: [mine] is whether that page's own question is the open one. */
+    fun left(mine: Boolean) {
+        if (mine) close()
+    }
+}
+
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
 private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null, val oldKey: Boolean = false)
 
@@ -117,6 +157,10 @@ class MainActivity : FragmentActivity() {
 
     /** b61: mail, its own sign-in and its kept recent mail (core `Jmap`). */
     private val mail by lazy { MailLink.of(this) }
+
+    /** b74: moves when a mail sign-in's return was used and when a mail alert arrives in the open app: Mail reads again. */
+    private var mailVersion by mutableIntStateOf(0)
+    private val inAppMail: () -> Unit = { runOnUiThread { mailVersion++ } }
 
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
@@ -398,7 +442,7 @@ class MainActivity : FragmentActivity() {
                 when {
                     ChatAttempt.isChatReturn(link) -> chatLink.returned(link, SystemClock.elapsedRealtime()) { chatVersion++ }
                     // b61: the mail sign-in's return goes to mail only.
-                    mail.isReturn(link) -> work { mail.returned(link) }
+                    mail.isReturn(link) -> work { mail.returned(link); runOnUiThread { mailVersion++ } }
                     !desk.link(link, keys) -> work { account.returned(link) }
                 }
             }
@@ -455,13 +499,20 @@ class MainActivity : FragmentActivity() {
         // Another question is open: this one is answered at once, so no screen waits for ever with its button switched off.
         if (asking) { done(false, "Another fingerprint question is open. Try again."); return }
         asking = true
-        lock.confirm(this, what) { result ->
+        // b77 (askOnce): one answer per question; one that fails to open frees the app and tells the page, and one the
+        // page left is closed by it (FingerprintQuestion). A throw while the lock erases its key is passed on as before.
+        val close = askOnce<LockResult>(
+            open = { answer -> lock.confirm(this, what, answer) },
+            notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing },
+        ) { result ->
             asking = false
+            FingerprintQuestion.close = {}
             // The misses allowed (a setting, 3 to 10) erase the key here too; the app is then locked and shows why.
             if (result is LockResult.Erased) readLock()
             // A miss does not end the phone's question; the person closes it. They are still told how many tries are left.
             done(result is LockResult.Confirmed, (result as? LockResult.Trouble)?.sentence ?: LockRules.missWords(lock.misses, SettingsInUse.now.lockMisses))
         }
+        if (asking) FingerprintQuestion.close = close
     }
 
     override fun onStart() {
@@ -472,6 +523,7 @@ class MainActivity : FragmentActivity() {
         watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
+        AlertCenter.inAppMail = inAppMail
         if (!asking) readLock()
         readAlerts()
     }
@@ -498,6 +550,7 @@ class MainActivity : FragmentActivity() {
         // Only this activity's own hooks: an older instance stopping late must not clear a newer one's (as onAccount).
         if (AlertCenter.inApp === inApp) AlertCenter.inApp = null
         if (AlertCenter.inAppGone === inAppGone) AlertCenter.inAppGone = null
+        if (AlertCenter.inAppMail === inAppMail) AlertCenter.inAppMail = null
         line = null
         watch.stop()
         Recover.unlisten(onPass)
@@ -613,6 +666,10 @@ class MainActivity : FragmentActivity() {
                         chat = if (now is Door.In) {
                             ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) })
                         } else null,
+                        // b74: the real Mail only in a build with the mail values; the gate decides everything else each time.
+                        mail = if (now is Door.In && mail.config.ready) {
+                            MailHere(mail, mailVersion, gate = { mail.gate(SettingsInUse.now.modules, now.facts?.mailbox == true, Session.isOpen, account.copiesHidden()) }, mailboxes = now.facts?.mailboxes.orEmpty(), open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
+                        } else null,
                     ),
                     sign = ::sign,
                     alertActions = AlertActions(
@@ -627,7 +684,7 @@ class MainActivity : FragmentActivity() {
                         registerAgain = ::registerAgain,
                         removeAll = { AlertCenter.clear(this) },
                         remind = { AlertCenter.remindLater(applicationContext, Slot.DECIDE, asked = true) },
-                        seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what)) },
+                        seen = { what -> AlertCenter.receive(applicationContext, mapOf("kind" to "read", "what" to what), tell = false) },
                         waitingMarks = { AlertCenter.waitingMarks(applicationContext) },
                         noLongerWaiting = { known -> AlertCenter.noLongerWaiting(applicationContext, known) },
                     ),

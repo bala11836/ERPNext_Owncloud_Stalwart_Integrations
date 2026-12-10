@@ -173,21 +173,31 @@ class PhoneLock(context: Context) {
     }
 
     /** One touch opens the app. A miss is counted and kept; the fifth in a row erases the key. */
-    fun open(activity: FragmentActivity, done: (LockResult) -> Unit) =
+    fun open(activity: FragmentActivity, done: (LockResult) -> Unit) {
         unlock(activity, "Open with your fingerprint", null, done) { LockResult.Opened(it) }
+    }
 
     /**
      * One touch signs one decision. The question shows [what] is signed. It is the same proof as opening the app:
      * the chip releases the key only for a real match, and here the released data key is thrown away at once.
-     * Misses count exactly as at the door, so a stranger with the open phone gets no free tries.
+     * Misses count exactly as at the door, so a stranger with the open phone gets no free tries. Gives back how to
+     * close the question (b77: when the page that asked goes; closing counts as cancelled, not as a miss).
      */
-    fun confirm(activity: FragmentActivity, what: String, done: (LockResult) -> Unit) =
+    fun confirm(activity: FragmentActivity, what: String, done: (LockResult) -> Unit): () -> Unit =
         unlock(activity, "Confirm with your fingerprint", what, done) {
             it.fill(0)
             LockResult.Confirmed
         }
 
-    private fun unlock(activity: FragmentActivity, title: String, what: String?, done: (LockResult) -> Unit, result: (ByteArray) -> LockResult) {
+    /**
+     * b77: set while this lock erases the key inside a question (left set when the erase throws), so a caller that
+     * catches a failed question never takes that throw for one: it is passed on as before.
+     */
+    @Volatile
+    var erasing = false
+        private set
+
+    private fun unlock(activity: FragmentActivity, title: String, what: String?, done: (LockResult) -> Unit, result: (ByteArray) -> LockResult): () -> Unit {
         val locked = prefs.getString(WRAPPED, null)?.let { runCatching { Base64.decode(it, Base64.NO_WRAP) }.getOrNull() }
         val key = try {
             store().getKey(ALIAS, null) as? SecretKey
@@ -195,26 +205,30 @@ class PhoneLock(context: Context) {
             null // some phones report a destroyed key this way
         } catch (e: Exception) {
             done(LockResult.Trouble("The phone's secure chip did not answer. Restart the phone and try again."))
-            return
+            return {}
         }
         if (locked == null || locked.size <= IV_BYTES || key == null) {
+            erasing = true
             erase(KeyLoss.NEW_FINGERPRINT)
+            erasing = false
             done(LockResult.Erased)
-            return
+            return {}
         }
         val cipher = try {
             Cipher.getInstance(AES_GCM).apply { init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, locked, 0, IV_BYTES)) }
         } catch (e: KeyPermanentlyInvalidatedException) {
             // The chip destroyed the key: a fingerprint was added, or the screen lock was removed.
+            erasing = true
             erase(KeyLoss.NEW_FINGERPRINT)
+            erasing = false
             done(LockResult.Erased)
-            return
+            return {}
         } catch (e: Exception) {
             // Not a destroyed key. Keep it: erasing here would take a working key away for a passing fault.
             done(LockResult.Trouble("The phone's secure chip did not answer. Restart the phone and try again."))
-            return
+            return {}
         }
-        ask(activity, title, cipher, countMisses = true, done = done, what = what) { matched ->
+        return ask(activity, title, cipher, countMisses = true, done = done, what = what) { matched ->
             val dataKey = matched.doFinal(locked, IV_BYTES, locked.size - IV_BYTES)
             prefs.edit(commit = true) { remove(MISSES) }
             result(dataKey)

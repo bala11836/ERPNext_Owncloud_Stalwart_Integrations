@@ -482,8 +482,9 @@ open class HttpTransport(
                 gate.pass(body = false)
             }
             val status = connection.responseCode
-            val text = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readCapped(it, MAIL_BYTES + 1) }.orEmpty()
-            if (text.toByteArray().size > MAIL_BYTES) return MailReply.TooBig // J28: a sentence, never half an answer
+            val bytes = (if (status < 400) connection.inputStream else connection.errorStream)?.use { readBytesCapped(it, MAIL_BYTES + 1) } ?: ByteArray(0)
+            if (bytes.size > MAIL_BYTES) return MailReply.TooBig // J28: counted on the bytes read (b74), never half an answer
+            val text = String(bytes, Charsets.UTF_8)
             val body = try {
                 settingsMap(JSONObject(text))
             } catch (e: org.json.JSONException) {
@@ -496,6 +497,58 @@ open class HttpTransport(
         } catch (e: RuntimeException) {
             if (unsafe(e)) return MailReply.Unsafe(clockWrong(e))
             return MailReply.NoConnection
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * One mail attachment (b74, core `Jmap` J17, J33, J34) streamed into [part]: [address] on this transport's own host
+     * only (the session's download address filled in), the mail sign-in's [bearer] in the header only, encrypted, the same
+     * trust roots, no redirect. Never more than [size] bytes (the mail's own count) is written; fewer is [Fetched.Lost]
+     * "cut short". Each read has the connection's time limit; the caller deletes [part]'s folder on any failure.
+     */
+    open fun mailFile(address: String, bearer: String, part: File, size: Long): Fetched {
+        val uri = try {
+            URI(address)
+        } catch (e: java.net.URISyntaxException) {
+            return Fetched.Lost("not an address")
+        }
+        if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return Fetched.Lost("another host")
+        val connection = try {
+            uri.toURL().openConnection() as HttpURLConnection
+        } catch (e: IOException) {
+            return Fetched.Lost(e.javaClass.simpleName)
+        }
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = CONNECT_MS
+            connection.readTimeout = READ_MS
+            connection.useCaches = false
+            connection.setRequestProperty("Authorization", "Bearer $bearer")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val status = connection.responseCode
+            if (status != 200) return Fetched.Refused(status, null)
+            java.io.FileOutputStream(part).use { out ->
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(FILE_CHUNK)
+                    var have = 0L
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        if (have + n > size) return Fetched.Damaged // more than the mail said: not this file
+                        out.write(buffer, 0, n)
+                        have += n
+                    }
+                    return if (have == size) Fetched.Whole else Fetched.Lost("cut short")
+                }
+            }
+        } catch (e: IOException) {
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
+            return Fetched.Lost(e.javaClass.simpleName)
+        } catch (e: RuntimeException) {
+            if (unsafe(e)) return Fetched.Unsafe(clockWrong(e))
+            return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
         }
@@ -587,7 +640,10 @@ open class HttpTransport(
         fun encode(text: String): String = java.net.URLEncoder.encode(text, Charsets.UTF_8.name())
 
         /** An answer larger than any real one is cut, so a faulty server cannot fill the phone's memory. */
-        fun readCapped(stream: InputStream, cap: Int = MAX_BYTES): String {
+        fun readCapped(stream: InputStream, cap: Int = MAX_BYTES): String = String(readBytesCapped(stream, cap), Charsets.UTF_8)
+
+        /** As [readCapped], the bytes themselves (b74: a size counted on what was read, never on decoded text). */
+        fun readBytesCapped(stream: InputStream, cap: Int): ByteArray {
             val buffer = ByteArray(8192)
             val out = java.io.ByteArrayOutputStream()
             while (out.size() < cap) {
@@ -595,7 +651,7 @@ open class HttpTransport(
                 if (n < 0) break
                 out.write(buffer, 0, n)
             }
-            return out.toString(Charsets.UTF_8.name())
+            return out.toByteArray()
         }
 
         fun answer(status: Int, text: String, tookMs: Long, wrapped: Boolean): Reply {

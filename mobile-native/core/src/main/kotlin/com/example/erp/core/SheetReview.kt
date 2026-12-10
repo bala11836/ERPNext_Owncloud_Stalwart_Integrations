@@ -136,7 +136,8 @@ object SheetReview {
         return listOfNotNull(
             "$done approved.".takeIf { done > 0 },
             "$not not approved: see why below.".takeIf { not > 0 },
-            "For $unknown the app cannot tell: read the sheet again.".takeIf { unknown > 0 },
+            // b77: plain words, right for one and for many.
+            "$unknown with no answer: the app cannot tell whether ${if (unknown == 1) "it was" else "they were"} approved. Read the sheet again.".takeIf { unknown > 0 },
         ).joinToString(" ").ifEmpty { "Nothing was approved." }
     }
 

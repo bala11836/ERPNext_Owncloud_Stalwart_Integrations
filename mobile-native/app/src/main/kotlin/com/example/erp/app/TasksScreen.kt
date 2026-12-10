@@ -26,6 +26,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -221,6 +222,7 @@ fun TasksScreen(
     var sent by remember { mutableStateOf<Sent?>(null) }
     // A fingerprint question is open: a second tap asks and sends nothing, and the button shows it (same words, switched off).
     var busy by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(busy) } } // b78: its open fingerprint question is closed when the page goes
     // A request is on its way: nothing else is sent, and Back waits for the answer.
     var sending by remember { mutableStateOf(false) }
     // The list of finished tasks (2.63b): the pages read so far, why the last reading failed, whether it is being read.

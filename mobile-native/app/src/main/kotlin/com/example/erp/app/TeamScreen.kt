@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -183,6 +184,9 @@ fun TeamScreen(
     var refusal by remember { mutableStateOf<AttendanceRefusal?>(null) }
     var trouble by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
+    // b78: the app's fingerprint question for the sheet is open; a page left closes it.
+    var asking by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(asking) } }
     var place by remember { mutableStateOf<PlaceRead?>(null) }
     // What the person filled in for the open worker. In memory only; the photo too.
     var form by remember { mutableStateOf(MarkForm()) }
@@ -309,7 +313,9 @@ fun TeamScreen(
         val drafts = Attendance.sendable(team)
         val shift = Attendance.shiftLine(at.shifts, at.shiftNow).orEmpty()
         trouble = null
+        asking = true
         actions.sign("Send ${entries(drafts.size)} for approval: ${at.label}, $shift") answered@{ signed, why ->
+            asking = false
             if (!signed) {
                 trouble = why ?: "Not signed. Nothing was sent."
                 return@answered

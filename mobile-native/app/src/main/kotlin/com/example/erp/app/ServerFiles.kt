@@ -338,9 +338,13 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
     val linksAllowed = remember(page) { !noLinks }
     var version by remember { mutableIntStateOf(0) }
     var got by remember(page) { mutableStateOf<DriveGot<DriveDetails>?>(null) }
+    // b78: counts the reads that came back, so a read equal to the one before (the same details) still starts the
+    // fetch Try again asked for; keyed on [got] alone it was missed when the null between was never drawn.
+    var reads by remember(page) { mutableIntStateOf(0) }
     LaunchedEffect(page, version) {
         got = null
         got = withContext(Dispatchers.IO) { server.details(page.project.project, page.entry.path) }
+        reads++
     }
     var getting by remember { mutableStateOf<String?>(null) }
     // Try again after a failed fetch: the file's details are read again first (it may have changed), then it is fetched.
@@ -409,7 +413,7 @@ private fun FilePage(server: ServerFiles, page: FilesPage.OneFile, back: () -> U
         }
     }
 
-    LaunchedEffect(got) {
+    LaunchedEffect(reads) {
         val details = (got as? DriveGot.Yes)?.value ?: return@LaunchedEffect
         if (!refetch) return@LaunchedEffect
         refetch = false

@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -103,6 +104,7 @@ fun InboxScreen(
     var trouble by remember(openId) { mutableStateOf<String?>(null) }
     // A fingerprint question is open: a second tap on Approve, Reject or Delegate asks and decides nothing.
     var busy by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(busy) } } // b78: its open fingerprint question is closed when the page goes
     var result by remember { mutableStateOf<DecisionResult?>(null) }
     var decidedTitle by remember { mutableStateOf("") }
 

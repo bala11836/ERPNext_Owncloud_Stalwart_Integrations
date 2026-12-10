@@ -360,10 +360,16 @@ replaces that node's last one. It holds no password, no Wi-Fi network name, no s
 (masked). If the node has not joined yet at the four-minute mark, the report waits for it up to 10 minutes.
 
 **Phone sign-in finds no Bluetooth** (the browser asks "Turn on Bluetooth?" and cannot): read the report's Bluetooth
-section. "adapter: none" with a wireless USB device listed and a failed firmware line: the image lacks that chip's
-firmware (a work item). "radio switch: bluetooth ... soft on": switched off by software (the PC's own Bluetooth
-setting or airplane mode in Windows, kept by the firmware); "hard on": a key or the firmware setup blocks it.
-"Powered: no" with no block: BlueZ did not switch it on. Meanwhile a USB Bluetooth adapter works.
+section, starting with its `state:` line.
+- "no adapter", with a wireless USB device listed and a failed firmware line: the image lacks that chip's firmware (a
+  work item).
+- "blocked in hardware" ("hard on"): a key (often Fn plus the airplane key), a switch, or Bluetooth turned off in the
+  PC's firmware setup. Lift it there; software cannot.
+- "blocked by software" ("soft on"): since P205 the start step lifts this by itself; when it stays, read the
+  `thinclient-bluetooth-on@rfkillN` lines in the services section and open a work item with the report.
+- "not powered": no block, but BlueZ did not switch the adapter on. Restart the thin client once; if it stays, open a
+  work item with the report.
+Meanwhile a USB Bluetooth adapter works.
 
 **Set up on the server** (operator, once, at the release that brings it):
 1. Make the folder next to `thinclient-settings/`: `thinclient-reports/` with a `.incoming/` folder inside, both owned

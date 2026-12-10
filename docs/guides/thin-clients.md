@@ -161,7 +161,14 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   radio switches (switched off by software or blocked by a key or the firmware), the drivers loaded, whether BlueZ
   has the adapter powered, the wireless USB devices, and the kernel's and BlueZ's own lines; every Bluetooth address
   is masked. A run waits up to 10 minutes, trying every 30 seconds, for the node to join or for a failed send to go
-  through, then leaves it to the timer.
+  through, then leaves it to the timer. The section starts with one line, `state:`: ready, not powered, blocked by
+  software, blocked in hardware, or no adapter.
+- **Bluetooth is switched on at start** (P205, owner, 10 December 2026, after the report above found the cause on a
+  laptop: the adapter, driver and firmware were fine, but both Bluetooth radio switches were switched off by software,
+  as its Windows had left them, so phone sign-in could not turn Bluetooth on). In images with `bluetooth` on, each
+  Bluetooth radio switch is switched on as it appears (`thinclient-bluetooth-on`, started by udev per switch), then
+  BlueZ is asked to power the adapter. A block by a key, a switch or the firmware setup cannot be lifted by software
+  and is said so. On a laptop this also leaves Bluetooth on for its other system (the firmware keeps the state).
 - **One browser through the start; the start screen stays and sweeps the other way each time** (P207, owner, 10
   December 2026: "after the wifi key is entered, the screen flickers"; "now the splash screen comes and goes 2-3 times.
   pl make it stay always but reverse the animation 2nd time, that is 1st time its left to right, 2nd time its right to

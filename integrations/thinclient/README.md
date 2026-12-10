@@ -53,7 +53,10 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   `bluetooth` service enabled (setting `bluetooth`), and the kiosk user is in the `bluetooth` group. USB Bluetooth
   adapters need firmware: by default the image carries Debian's Bluetooth firmware for Realtek, Intel, MediaTek,
   Qualcomm/Atheros and the Broadcom chips Debian ships (`firmware_packages`, below). Allowing only phones is a rule
-  of the sign-in service, not of the thin client (see the guide).
+  of the sign-in service, not of the thin client (see the guide). Each Bluetooth radio switch is switched on as it
+  appears (P205: `thinclient-bluetooth-on`, from `/etc/udev/rules.d/71-thinclient-bluetooth-on.rules` through
+  `thinclient-bluetooth-on@rfkillN.service`), because a laptop keeps the switch state its other system left; a block
+  by a key or the firmware setup stays and is reported.
 - **Printing:** CUPS, no discovery (no Avahi, no cups-browsed). `thinclient-printers` creates each queue from the
   profile with `lpadmin -m everywhere` (driverless IPP Everywhere at `ipp://<address>/ipp/print`). A printer that
   does not answer yet (asleep, off) gets a placeholder queue that is listed but **refuses jobs with a clear reason**;

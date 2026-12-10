@@ -7696,3 +7696,25 @@ check themselves in keep their existing workflows.
 - **Where:** `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/local/sbin/thinclient-wifi`,
   `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
   `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
+
+### Thin client: Bluetooth switched on at start (P205, 10 December 2026)
+
+- **Why (owner):** on the Windows laptop phone sign-in showed "Turn on Bluetooth?" with "Turn on" greyed out. The
+  support report (P205's first part) showed the cause: the adapter, its driver and firmware were fine, but both
+  Bluetooth radio switches were switched off by software, as the laptop's Windows had left them (the firmware keeps
+  the state), so BlueZ could not power the adapter ("Blocked through rfkill"). The image already lifted the same block
+  for Wi-Fi, never for Bluetooth.
+- **Decision (owner: "go"; the fix stays in P205 under the rule "one item per piece of work, not per change"):** in
+  images with `bluetooth` on, udev starts `thinclient-bluetooth-on@rfkillN.service` for each Bluetooth radio switch as
+  it appears (the adapter's own switch appears only after its firmware loads), which lifts the software block and asks
+  BlueZ to power the adapter. A hardware block is left and reported. The report's Bluetooth section starts with a
+  one-line `state:` and carries the step's log lines.
+- **Limits:** on a laptop this also leaves Bluetooth on for its other system. A hardware block (key, switch, firmware
+  setup) needs a person at the PC (SOP triage "Phone sign-in finds no Bluetooth").
+- **Checked:** unit tests (the laptop's switches, a named switch, a hardware block, BlueZ running or not, the udev rule
+  and unit, the image keeps it only with Bluetooth on); the image in the virtual PC (no Bluetooth there: the step must
+  stay quiet); on the laptop after the over-the-air update.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-bluetooth-on`,
+  `rootfs/etc/udev/rules.d/71-thinclient-bluetooth-on.rules`, `rootfs/etc/systemd/system/thinclient-bluetooth-on@.service`,
+  `customize.sh`, `thinclient-support-report`; tests `test_thinclient_bluetooth.py`, `test_thinclient_report.py`; guide
+  `docs/guides/thin-clients.md`, SOP `docs/sop/thin-client-image.md`, the module README. AI-assisted by Claude Code.

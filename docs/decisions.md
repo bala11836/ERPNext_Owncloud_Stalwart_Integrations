@@ -33,6 +33,10 @@ discussion that led to a decision is not repeated here.
   issues invitations), and `people` reads with the admin's own ERPNext permissions (`frappe.get_list`). Every
   refusal has a code (`not_allowed` with 403 for permissions, `zone_unknown`, `site_unknown`). At most 20 zones per
   site (`max_zones`, 1 to 100); zones are retired, never deleted.
+  A person has at most one open invitation per site: `issue_token` refuses a second one `token_already_open`
+  (under the site's row lock, with the open one's name and expiry, never its token), so a resend after a lost
+  answer makes no duplicate (app review, 11 December 2026). `people` rows carry the employee's `department` so
+  people of the same name are told apart; no contact details.
 - **For the owner (left as they are):** `Field Site Zone` is readable by every approver (Field Attendance Approver),
   as `Field Site Boundary` is; at a site with a walked boundary, team marks are now judged by that polygon (before
   P215 they used the point and radius only).

@@ -130,6 +130,10 @@ class Doc(Bag):
 
     def insert(self, **_):
         assert self.flags.field_service, 'changed only through the service'
+        if self.doctype == TOKEN:
+            self.name = f'SBT{len(World.tokens) + 1}'
+            World.tokens.append(self)
+            return self
         store = World.sessions if self.doctype == SESSION else World.zones
         self.name = f'{"SBS" if self.doctype == SESSION else "Z"}{len(store) + 1}'
         store[self.name] = self
@@ -140,7 +144,7 @@ class Doc(Bag):
         return self
 
 
-ZONE, SESSION = 'Field Site Zone', 'Field Site Boundary Session'
+ZONE, SESSION, TOKEN = 'Field Site Zone', 'Field Site Boundary Session', 'Field Site Boundary Token'
 
 
 class World:
@@ -246,6 +250,8 @@ def fake_frappe():
             return World.sites[name]
         if doctype == SESSION:
             return World.sessions[name]
+        if doctype == TOKEN:
+            return next(t for t in World.tokens if t.name == name)
         return World.zones[name]
     f.get_doc = get_doc
     utils = types.ModuleType('frappe.utils')
@@ -462,12 +468,13 @@ class Service(Faked):
 
     def test_people_search_as_the_signed_in_admin_through_erpnext_permissions(self):
         World.employees.extend([
-            dict(user_id=ENG, employee_name='Ravi Kumar', status='Active'),
+            dict(user_id=ENG, employee_name='Ravi Kumar', status='Active', department='Tunnels'),
             dict(user_id='disabled@example.com', employee_name='Ravi Old', status='Active'),
             dict(user_id=PM, employee_name='Asha Rao', status='Left')])
         answer = self.z.people('ravi', site='S1')
         self.assertEqual(answer, {'ok': True, 'more': False,
-                                  'people': [{'user': ENG, 'name': 'Ravi Kumar', 'role_word': 'Supervisor'}]})
+                                  'people': [{'user': ENG, 'name': 'Ravi Kumar', 'role_word': 'Supervisor',
+                                              'department': 'Tunnels'}]})
         self.assertEqual(World.listed[0][:2], ('Employee', ADMIN), 'frappe.get_list: the caller’s own permissions')
         self.refused(self.z.people(' r '), 'query_too_short')
         self.as_user(PM)
@@ -529,6 +536,23 @@ class Walk(Faked):
         self.assertEqual((zone.zone_label, zone.shape, len(zone.points), zone.session),
                          ('Portal', 'Polygon', 4, session))
         self.assertEqual(len(self.z.zones_for('S1')), 1, 'the new zone, and no boundary was written')
+
+    def test_a_resent_invitation_is_refused_while_one_is_open(self):
+        first = self.walk.issue_token('S1', ENG)
+        self.assertTrue(first['ok'], first)
+        self.frappe.local.response = {}
+        again = self.walk.issue_token('S1', ENG)
+        self.refused(again, 'token_already_open')
+        self.assertEqual((again['name'], again['expires_at']), (first['name'], first['expires_at']))
+        self.assertNotIn('token', again, 'the token is shown once only')
+        self.assertEqual(len(World.tokens), 1)
+        self.assertTrue(self.walk.issue_token('S1', PM)['ok'], 'another person')
+        World.sites['S3'] = Doc(name='S3', site_name='Third')
+        self.assertTrue(self.walk.issue_token('S3', ENG)['ok'], 'another site')
+        World.tokens[0].expires_at = NOW - timedelta(minutes=1)
+        self.assertTrue(self.walk.issue_token('S1', ENG)['ok'], 'after the open one expired')
+        World.tokens[-1].status = 'Cancelled'
+        self.assertTrue(self.walk.issue_token('S1', ENG)['ok'], 'after it was cancelled')
 
     def test_start_checks_the_name(self):
         self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)

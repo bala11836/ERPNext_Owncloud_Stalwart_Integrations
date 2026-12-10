@@ -137,7 +137,9 @@ def _tell(token, open_):
 
 @frappe.whitelist(methods=['POST'])
 def issue_token(site, user):
-    """The admin invites one person to record this site's boundary once. Answers the token value once."""
+    """The admin invites one person to record this site's boundary once. Answers the token value once. P215: while
+    that person has an open invitation for the site, a second one is refused `token_already_open` with the open
+    one's `name` and `expires_at` (never its token), so a lost answer and a resend make no second invitation."""
     require_signed_in()
     if not is_admin():
         frappe.throw('Only the admin may invite someone to record a site boundary.', frappe.PermissionError)
@@ -145,6 +147,12 @@ def issue_token(site, user):
         frappe.throw('Unknown site.')
     if not frappe.db.get_value('User', user, 'enabled'):
         frappe.throw('Choose an enabled user.')
+    frappe.db.get_value('Field Site', site, 'name', for_update=True)  # one invitation at a time per site
+    open_ = _own_invitation(site, user)
+    if open_:
+        answer = refuse(RuleError('This person has an open invitation for this site.', 'token_already_open'))
+        answer.update(name=open_.name, expires_at=str(open_.expires_at))
+        return answer
     raw = secrets.token_urlsafe(32)
     hours = values()['token_hours']
     token = _saved(frappe.get_doc(dict(doctype=TOKEN, site=site, issued_to=user, issued_by=frappe.session.user,

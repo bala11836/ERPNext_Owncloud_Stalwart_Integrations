@@ -28,12 +28,14 @@
 | Existing sites keep refusing outside the zones, new sites start at review | the owner to confirm | 10 Dec 2026 | Nothing loosens on migrate |
 | A new zone lies within 30 km of the site (a setting, 1–200 km) | agent, setting | 10 Dec 2026 | A mistyped centre opens no far fence |
 | Open invitations list and people search for the admin's phone | MD (NP-5 on #225) | 10 Dec 2026 | Every admin action on the phone |
+| One open invitation per person and site (`token_already_open`); people rows carry the department | agent (app review) | 11 Dec 2026 | A resend makes no second invitation; same names told apart |
 
 ## Code
 - Rules: `custom_hr/site_boundary.py`. Calls: `custom_hr/site_boundary_service.py` (`issue_token`, `cancel_token`,
   `start`, `add_points`, `close`, `cancel`, `boundary`). Fence: `custom_hr/domain.py` `validate_location`.
 - Refusal codes: `point_invalid`, `point_inaccurate`, `too_few_points`, `too_many_points`, `boundary_crosses`,
-  `area_too_small`, `area_too_large`, `not_allowed`, `token_invalid`, `token_not_yours`, `token_used`,
+  `area_too_small`, `area_too_large`, `not_allowed`, `token_already_open` (`issue_token` while the person has an
+  open invitation for the site; its name and expiry, never its token), `token_invalid`, `token_not_yours`, `token_used`,
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
   `signature_unavailable`; zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_taken`,

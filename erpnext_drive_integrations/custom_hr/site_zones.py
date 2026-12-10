@@ -401,7 +401,8 @@ def people(query, site=None):
     """People to invite to a walk: active employees with an enabled sign-in whose name or user ID holds `query` (at
     least 2 characters), at most 20, as the signed-in admin may see them (frappe.get_list applies ERPNext's
     permissions for that person). Each with `user` (the user ID, to pass to `issue_token`), `name` and `role_word` (at
-    `site` when given); `more` when there are others. `%` and `_` in the query are matched as themselves."""
+    `site` when given) and `department` (to tell people of the same name apart; no contact details); `more` when there
+    are others. `%` and `_` in the query are matched as themselves."""
     user = _signed_in()
     if not is_admin(user):
         return deny('Only the admin invites someone to walk a site.')
@@ -411,9 +412,9 @@ def people(query, site=None):
     like = '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
     rows = frappe.get_list('Employee', filters={'status': 'Active', 'user_id': ['is', 'set']},
                            or_filters=[['employee_name', 'like', like], ['user_id', 'like', like]],
-                           fields=['user_id', 'employee_name'], order_by='employee_name asc',
+                           fields=['user_id', 'employee_name', 'department'], order_by='employee_name asc',
                            limit_page_length=PEOPLE_READ)
     enabled = [row for row in rows if row.user_id and frappe.db.get_value('User', row.user_id, 'enabled')]
     found = [{'user': row.user_id, 'name': row.employee_name or person_name(row.user_id),
-              'role_word': role_word(row.user_id, site)} for row in enabled[:PEOPLE_LIMIT]]
+              'role_word': role_word(row.user_id, site), 'department': row.department or None} for row in enabled[:PEOPLE_LIMIT]]
     return {'ok': True, 'people': found, 'more': len(enabled) > PEOPLE_LIMIT or len(rows) >= PEOPLE_READ}

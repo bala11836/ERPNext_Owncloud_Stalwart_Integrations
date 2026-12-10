@@ -550,9 +550,9 @@ class ChatLinkTest {
         assertEquals(0, second.closed)
     }
 
-    private fun showChat(chat: ChatLink, open: () -> Boolean = { Session.isOpen }, offline: () -> Boolean = { false }) = compose.setContent {
+    private fun showChat(chat: ChatLink, open: () -> Boolean = { Session.isOpen }, offline: () -> Boolean = { false }, hiddenIn: () -> Long = { Long.MAX_VALUE }) = compose.setContent {
         ServerChatScreen(
-            ChatHere(chat, 0, start = { chat.start(modules, name, open(), offline()) }, open = { true }),
+            ChatHere(chat, 0, start = { chat.start(modules, name, open(), offline()) }, open = { true }, hiddenIn = hiddenIn),
             sign = { _, done -> done(true, null) }, settings = com.example.erp.core.AppSettings.DEFAULTS, asked = null, onOpened = {},
         )
     }
@@ -599,6 +599,26 @@ class ChatLinkTest {
         offline = true
         made.single().changes.value++
         compose.waitUntil(5_000) { shows(ChatGate.OFFLINE_TOO_LONG.sentence!!) }
+        assertFalse(shows("Site A"))
+    }
+
+    /** b78 (review, rule 7): when the offline hours end while Chat is shown, with no word from the library, it hides then, not a minute later. */
+    @Test
+    fun theOfflineLimitHidesChatAtItsMoment() {
+        val chat = link()
+        assertTrue(signIn(chat))
+        var offline = false
+        // The account says the limit ends in 5 seconds; once it has, there is nothing more to wait for.
+        showChat(chat, offline = { offline }, hiddenIn = { if (offline) Long.MAX_VALUE else 5_000 })
+        compose.waitUntil(5_000) { shows("Site A") }
+        offline = true
+        var moved = 0L
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeBy(1_000)
+            moved += 1_000
+            shows(ChatGate.OFFLINE_TOO_LONG.sentence!!)
+        }
+        assertTrue("hidden after $moved ms", moved <= 10_000)
         assertFalse(shows("Site A"))
     }
 

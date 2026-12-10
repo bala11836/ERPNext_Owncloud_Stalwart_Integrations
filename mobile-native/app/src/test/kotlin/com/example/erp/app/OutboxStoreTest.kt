@@ -685,6 +685,28 @@ class OutboxStoreTest {
         )
     }
 
+    /** OB11 (b78, cleanup 3.53): a late save still being saved past its `late_save_max_days` is closed with "look first". */
+    @Test
+    fun ob11_aLateSaveStillBeingSavedPastItsDaysIsClosed() {
+        store().keepClock(0)
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks().add(NewTask("Fix the gate", null, null, requestId = "req-0000000000000009"), emptyMap()))
+        // Within its 7 days: it waits.
+        wall = T0 + 7 * Outbox.ONE_DAY_MS - 60_000
+        val early = Server(Requests.STATUS to busy, Tasks.ADD to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(store(), early)
+        assertEquals(0, early.count(Tasks.ADD))
+        assertEquals(1, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+        // Past them: closed, never sent again.
+        wall = T0 + 7 * Outbox.ONE_DAY_MS
+        val server = Server(Requests.STATUS to busy, Tasks.ADD to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(store(), server)
+        assertEquals(0, server.count(Tasks.ADD))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals("New task: Fix the gate: it may already be saved. Look at the task before you do it again.", store().told.single().sentence)
+        assertFalse(store().told.single().ok)
+    }
+
     /** OB11 with the corrected time: the phone's clock was set back after the item was saved, and a new start answer says so. */
     @Test
     fun ob11_theDayRunsOnTheServersTimeWhenThePhonesClockWasSetBack() {

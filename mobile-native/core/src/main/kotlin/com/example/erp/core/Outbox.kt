@@ -49,6 +49,7 @@ package com.example.erp.core
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | OB11 | an offline own check-in or check-out     | `in_progress` past its one day (I8, OF-1): closed, "may already be    |
  * |      | (b77)                                    | saved", so the day's next item goes                                   |
+ * |      | a late save (b78)                        | the same past its `late_save_max_days`, in a task's own words         |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
  * |      | (`add`, `act` but confirm and reopen),   | `clock_offset_s` (the last start answer's); limit `late_save_max_days`|
  * |      | `self_correct`                           | (B68), shown as "Send by ..."; nothing kept without a server time     |
@@ -129,6 +130,9 @@ object Outbox {
 
     /** OB11: the own check-in and check-out, whose one-day limit also closes one the server is still saving. */
     val OWN_DAY = setOf(Attendance.CHECK_IN, Attendance.CHECK_OUT)
+
+    /** OB11 (b78): the late saves (L1), whose `late_save_max_days` closes one the server is still saving the same way. */
+    val LATE_SAVES = setOf(Tasks.ADD, Tasks.ACT, HR + "self_correct")
 
     /** I6. */
     const val WAITING = "Waiting to send"
@@ -297,9 +301,11 @@ object Outbox {
     }
 
     /** OB8 with `in_progress`, closed past its minutes: it may already be saved, so the person looks before doing it again. */
-    fun maybeSavedWords(item: Pending): String =
-        if (item.method == Attendance.CHECK_OUT) "This check-out may already be saved. Look at My days before you check out again."
-        else "This check-in may already be saved. Look at My days before you check in again."
+    fun maybeSavedWords(item: Pending): String = when (item.method) {
+        Attendance.CHECK_OUT -> "This check-out may already be saved. Look at My days before you check out again."
+        Attendance.CHECK_IN -> "This check-in may already be saved. Look at My days before you check in again."
+        else -> "${item.what}: it may already be saved. Look at the task before you do it again."
+    }
 
     /**
      * OB9: an offline check-in is refused on the phone when its clock cannot be trusted since the last start answer

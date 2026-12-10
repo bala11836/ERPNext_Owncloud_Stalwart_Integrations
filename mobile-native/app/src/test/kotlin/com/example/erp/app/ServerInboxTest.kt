@@ -814,12 +814,15 @@ class ServerInboxTest {
         listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(payment, "approval", "Team Task", "TASK-0001", "task") + "]"))
         show()
         tapAlert(payment, About.TASK)
-        waitFor("Task to approve")
+        // b78: the item's own sentence, not its heading, which the list's row has too: the item is open before anything is judged.
+        waitFor("The app cannot open a task approval yet. Open it on the web.")
+        compose.waitForIdle()
         // Walk R1: what it is in plain words; never the bare record name.
-        shown("The app cannot open a task approval yet. Open it on the web.")
+        shown("Task to approve")
         absent("TASK-0001")
         absent("with your fingerprint")
         tap("Open it on the web")
+        compose.waitForIdle()
         // The item itself, not the home page (its address is the rules' own: core Approvals.webAddress).
         assertEquals(listOf("TASK-0001"), opened.map { it.name })
         assertEquals(0, webOpened)

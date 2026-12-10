@@ -325,8 +325,9 @@ class OutboxStore private constructor(private val app: Context) {
                         // it may be saved, so the person looks at My days first.
                         if (own == null && item.online && Outbox.busyPast(item, phoneClock())) { settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue }
                         // OB11 (b77): an offline own check-in or check-out still being saved past its one day (OF-1) is
-                        // closed the same way, so it never holds the day's next item until the server's keep days run out.
-                        if (own == null && !item.online && item.method in Outbox.OWN_DAY && Outbox.tooOld(item, now(), keepDays, clockOffsetS)) {
+                        // closed the same way, so it never holds the day's next item until the server's keep days run out;
+                        // b78: so is a late save past its `late_save_max_days`.
+                        if (own == null && !item.online && (item.method in Outbox.OWN_DAY || item.method in Outbox.LATE_SAVES) && Outbox.tooOld(item, now(), keepDays, clockOffsetS)) {
                             settle(item, Told(item.id, Outbox.maybeSavedWords(item), ok = false)); continue
                         }
                         held += item.doc; again = true; continue

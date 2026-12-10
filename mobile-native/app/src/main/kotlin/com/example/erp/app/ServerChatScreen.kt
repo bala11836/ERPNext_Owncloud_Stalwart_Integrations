@@ -20,17 +20,24 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.AppSettings
 import com.example.erp.core.ChatGate
 import java.time.LocalDateTime
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 /**
  * Chat against the library (P1b), for the frame: the activity's [link], started with the facts only the activity has
  * ([start]: the modules, the chat name, the lock, the offline limit). [open] gives the phone's browser a chat sign-in
  * address (false: no browser). [version] moves when a chat sign-in's return was used, so the place starts chat again.
+ * [hiddenIn]: how long until the offline limit hides what is kept (0: now), so chat is started again at that moment,
+ * not up to a minute later (rule 7, as Mail's b74).
  */
-class ChatHere(val link: ChatLink, val version: Int, val start: () -> ChatGate, val open: (String) -> Boolean)
+class ChatHere(val link: ChatLink, val version: Int, val start: () -> ChatGate, val open: (String) -> Boolean, val hiddenIn: () -> Long = { Long.MAX_VALUE })
 
 /** How often the open Chat place reads the lock and the offline limit again by itself. */
 private const val RECHECK_MS = 60_000L
+
+/** Never sooner than this: the limit's own moment is checked, then the next one. */
+private const val MIN_WAKE_MS = 250L
 
 /** The chat sign-in button. */
 const val SIGN_IN_TO_CHAT = "Sign in to chat"
@@ -52,7 +59,8 @@ fun ServerChatScreen(here: ChatHere, sign: (String, (Boolean, String?) -> Unit) 
         while (true) {
             here.start()
             link.front(true) // after the start: the client is there now
-            delay(RECHECK_MS)
+            // In a minute, or when the offline limit ends if that comes first.
+            delay(minOf(RECHECK_MS, withContext(Dispatchers.IO) { here.hiddenIn() }.coerceAtLeast(MIN_WAKE_MS)))
         }
     }
     DisposableEffect(link) { onDispose { link.front(false) } }

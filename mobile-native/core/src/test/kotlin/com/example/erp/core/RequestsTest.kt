@@ -85,6 +85,15 @@ class RequestsTest {
         assertEquals(mapOf("request_id" to id), Requests.statusArgs(id))
     }
 
+    /** S2 / RS-1 (10 Dec 2026): a call lost on the server answers `in_progress`, then `not_received`: sent again. */
+    @Test
+    fun q9_anAbandonedCallFirstWaitsThenIsSentAgainUnderItsId() {
+        assertEquals(NextStep.ASK_AGAIN_LATER, status("received" to "true", "state" to "in_progress", "keep_days" to "90")!!.next)
+        val dropped = status("received" to "false", "state" to "not_received", "keep_days" to "90", "found" to "[]")!!
+        assertEquals(NextStep.SEND_AGAIN_UNCHANGED, dropped.next)
+        assertEquals(LostNext.PERSON, Recovery.lost(dropped))
+    }
+
     @Test
     fun q10_anItemOlderThanTheKeepDaysIsNeverSentAgain() {
         val day = 86_400_000L

@@ -14,7 +14,7 @@ against stand-ins.
   site asks, a selfie; a rejected day is final, P155) and "My team" (mark the workers by hand, present with a photo or
   absent with a reason, and send the sheet for approval with one fingerprint). A real build shows them only while
   someone is signed in and reads `custom_hr` on the server: reading calls as GET (`bootstrap`, `my_attendance`,
-  `team`, `my_records`, `entry`, and `entry_photo` as a picture in memory only), saves as POST with their request IDs, refusals by their `code`. The place is one
+  `team`, `my_records`, `entry`, and `entry_photo` as a picture in memory only), saves as POST with their request IDs, refusals by their `code`. My days says when the automatic check-out is due or was made, when `my_attendance` sends `auto_checkout_at` (S3, AT-1; O43). The place is one
   fresh fix with the phone's "made up" mark (permission "precise location while in use", asked when first needed);
   the photo is taken by the in-app camera (`FaceCamera.kt`: CameraX and MediaPipe's face finder, taken by itself with no button once the
   frame is good, in memory only, its long side at most the server's `photo_max_side_px` (1280 px by default), never a file). **Not yet:** face
@@ -381,8 +381,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer, kept in the safe.
   - Every call carries the token; a token about to run out is renewed first; a 401 gets **one** renewal and the
     call once more; a refused renewal (or a second 401) means signed out: the tokens go, the person's other data
-    stays for them, the workers' faces too. A 401 with `account_disabled` (DA-1; in the body, or in an `X-Error-Code`
-    or `WWW-Authenticate` header), first or after the renewal, gets no renewal: the account is switched off, and its
+    stays for them, the workers' faces too. A 401 with `account_disabled` (DA-1; in the body, or in an `X-Unformat-Code` (S2, DA-2),
+    `X-Error-Code` or `WWW-Authenticate` header; a header only on a 401), first or after the renewal, gets no renewal: the account is switched off, and its
     copies, grants, faces and unsent work go (while locked, the unsent work at the next opening, counted). A write's
     401 without a code is checked once with a read of the start, whose code decides. No answer to a renewal keeps the sign-in. One
     renewal at a time.
@@ -423,7 +423,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   PKCE round (`MatrixSignIn`), then reading only (phase 1, cleanup 2.86); its own TLS with the four roots; a refused
   certificate says "Chat cannot connect safely. Update the app." (or the wrong-clock sentence, C22). The chat server,
   issuer and client ID are private build values (`erpChatServer`, `erpChatIssuer`, `erpChatClientId`), empty by
-  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is one parameter (`MainActivity.chatName`): none in a real build until the start answer carries it (row 22, C5), so Chat stays a test-build place; test builds use a stand-in (cleanup 2.87). **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
+  default: chat shut. **Wired** (b60, P1b): while someone is signed in, the Chat place is `ServerChatScreen.kt` on `ChatLink` (the gate's sentence, "Sign in to chat" through the library's round, or the chat screen); it is drawn again when the library says spaces, rooms or messages changed (no timer asks the server); a read that failed is tried again after 30 to 60 s only while Chat is in front; chat's client closes with the lock. **Sending text** (P1b phase 3): through the library's own send queue (kept in the sealed store, sent by itself when the signal is back), where the room's power levels let the person write; "Waiting to send" while queued, "Not sent: the message did not go through." when the library gave up, with "Try again" (the same transaction) and "Delete". The person's chat name is the start answer's `chat_name` (S3, CH-T2; `ChatConnect.chatName`, C23): none from a server without it; Chat is still a test-build place (`Place.CHAT` test-only); test builds use a stand-in when the server sends none (cleanup 2.87). **Must-fixes before wiring** (b60, P1b phase 1): a read that fails (one space, one room, the whole hierarchy) is skipped and the last structure kept; one job makes and takes down everything of the library, so closing while it opens leaves no sync running, and the next client opens the store only after the last one closed it; every wipe (also `no_access`) deletes the store folder only once the client closed it; the store's key exists before the chat sign-in opens the store; every native object handed over is closed; the library's certificate refusal is read from its own error class (cleanup 2.87).
 
 - **Tasks** (`core` `Tasks`, `app` `TasksScreen.kt`, `ServerTasks.kt`), sir's team tasks (`team_tasks`, #218 ead47fb,
   which the test site runs): Mine (overdue, today, this week, later, to confirm, given by me) and Team (the board, for
@@ -1135,7 +1135,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1105), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1541, one of them skipped) and a
+runs the rules module's unit tests (1108), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1544, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -40,6 +40,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.erp.core.Spread
 import com.example.erp.core.Access
+import com.example.erp.core.ChatConnect
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
 import com.example.erp.core.KeyLoss
@@ -142,10 +143,10 @@ class MainActivity : FragmentActivity() {
     private var chatVersion by mutableIntStateOf(0)
 
     /**
-     * The person's chat name (C5), one parameter: the server's once its start answer carries it (row 22; sir is asked).
-     * Until then a real build has none, so chat stays shut, and a test build a stand-in.
+     * The person's chat name (C5): the start answer's `chat_name` (S3, CH-T2). A server without it gives none, so chat
+     * stays shut in a real build; a test build then uses a stand-in.
      */
-    private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null
+    private fun chatName(): String? = ChatConnect.chatName(account.keptStart()) ?: if (BuildConfig.DEBUG) TEST_CHAT_NAME else null
 
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */

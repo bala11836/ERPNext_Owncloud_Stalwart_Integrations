@@ -1780,6 +1780,19 @@ class AccountTest {
         }
     }
 
+    /** S2 / DA-2: a 401 whose body has no code but whose `X-Unformat-Code` says `account_disabled`: switched off at once. */
+    @Test
+    fun da2_aRefusalWithOnlyTheServersCodeHeaderSwitchesTheAccountOff() = Pretend().use { server ->
+        switchedOff(server) { account ->
+            server.valid.clear()
+            server.refusalHeader = "X-Unformat-Code: account_disabled"
+            server.requests.clear()
+            account.transport.call(ping, emptyMap(), callId)
+            assertTrue("no renewal was asked", server.requests.none { it.path.endsWith(SignIn.TOKEN) })
+            assertTrue("no second read was needed", server.requests.none { it.path.endsWith(SignIn.BOOTSTRAP) })
+        }
+    }
+
     /** Opus M-1: a write's 401 with another code in a header (`invalid_token`) is read once as well: switched off. */
     @Test
     fun m1_aWrites401WithAnotherHeaderCodeIsCheckedOnceWithARead() = Pretend().use { server ->

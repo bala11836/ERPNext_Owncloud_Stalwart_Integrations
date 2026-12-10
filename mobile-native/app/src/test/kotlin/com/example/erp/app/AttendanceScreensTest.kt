@@ -1066,6 +1066,23 @@ class AttendanceScreensTest {
         assertTrue("nothing was sent", script.sent.isEmpty())
     }
 
+    /** O43 (S3, AT-1): the automatic check-out under the day, only when the server sends it. */
+    @Test
+    fun o43_theAutomaticCheckOutIsShownOnlyWhenTheServerSendsIt() {
+        val day = OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Submitted", now)
+        showOwn(Script(), ownFacts.copy(days = listOf(day)))
+        absent("by itself")
+        ownFacts = ownFacts.copy(days = listOf(day.copy(autoCheckOutAt = now.plusHours(12))))
+        compose.waitForIdle()
+        shown("Checks out by itself at 21:00.")
+        ownFacts = ownFacts.copy(days = listOf(day.copy(autoCheckOutAt = now.plusHours(12), checkOutTime = now.plusHours(12), checkoutMethod = "Automatic (12 hours)")))
+        compose.waitForIdle()
+        shown("Checked out by itself at 21:00.")
+        ownFacts = ownFacts.copy(days = listOf(day.copy(autoCheckOutAt = now.plusHours(12), checkOutTime = now.plusHours(9))))
+        compose.waitForIdle()
+        absent("by itself")
+    }
+
     @Test
     fun o15_aCheckInNotYetApproved_isWordedAsTheSettingSays() {
         showOwn(Script(), ownFacts.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Submitted", now))))

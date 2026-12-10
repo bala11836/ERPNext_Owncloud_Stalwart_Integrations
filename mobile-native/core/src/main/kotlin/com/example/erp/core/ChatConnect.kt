@@ -50,6 +50,7 @@ import java.util.Base64
  * |     |                                                                    | removed with the session read before the wipe, best effort      | |
  * | C22 | The library refused the chat server's certificate                  | "Chat cannot connect safely. Update the app."; only for its     | c22 |
  * |     |                                                                    | dates: the wrong-clock sentence; any other failure: nothing     | |
+ * | C23 | The start answer's `chat_name` (S3, CH-T2)                         | the person's chat name; null, blank or absent: none (C4)        | c23 |
  */
 
 /** The chat connection trusts only these roots (owner, CH3, 6 Dec 2026), and never the phone's own store. */
@@ -92,7 +93,7 @@ enum class ChatGate(val sentence: String?) {
 /** What decides [ChatConnect.gate], each the app's own fact or the server's word. */
 data class ChatFacts(
     val modules: List<String>,
-    /** The person's chat name (C5); how the server sends it is open with the owner. */
+    /** The person's chat name (C5): `bootstrap.chat_name` (S3, CH-T2), read by [chatName]. */
     val chatName: String?,
     /** The phone's ABIs, best first (`Build.SUPPORTED_ABIS`). */
     val abis: List<String>,
@@ -155,6 +156,9 @@ data class ChatSession(val user: String, val device: String, val access: String,
 object ChatConnect {
     /** The library's arm64 part only (about 49 MB); 32-bit phones are left out first (plan, Q4 for the MD). */
     const val ABI = "arm64-v8a"
+
+    /** C23: the chat name in the start answer (S3, CH-T2); null when the server sends none (older servers: absent). */
+    fun chatName(start: Map<String, Any?>?): String? = (start?.get("chat_name") as? String)?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * The pusher (sir, CF-3, 6 Dec): kind `http`, format `event_id_only` (no names, no text in an alert), the same

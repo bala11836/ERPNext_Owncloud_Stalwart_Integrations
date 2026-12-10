@@ -176,7 +176,7 @@ fun FaceChecksScreen(
         movableContentOf {
             DecisionPage(
                 server, o.checks, o.reg, o.cap, approveOnPhone && !switchedOff, { what, done -> currentSign(what, done) },
-                onBack = { open = null },
+                onBack = { open = null }, switchedOff = switchedOff,
                 onRefused = { sentence, code ->
                     if (code == FaceQueue.APPROVE_OFF_CODE) { switchedOff = true; currentSwitchedOff() }
                     said = sentence; open = null; again()
@@ -250,6 +250,8 @@ private fun FaceLists(checks: FaceChecks, selected: String?, onOpen: (Opened) ->
 private fun DecisionPage(
     server: ServerFaceChecks, checks: FaceChecks, reg: WaitingRegistration?, cap: QueuedCapture?, approveOnPhone: Boolean,
     sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onRefused: (String, String?) -> Unit,
+    /** Q8: the server said `approve_off` on this screen: its reason stands where Approve was. */
+    switchedOff: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var reason by remember { mutableStateOf("") }
@@ -332,7 +334,7 @@ private fun DecisionPage(
                         "$word the face of ${regTitle(reg)}" + args["reason"]?.let { ". Reason: ${Inbox.short(it)}" }.orEmpty()))
                 }
             }
-            cap != null -> CaptureButtons(cap, checks.me, approveOnPhone, reason, { reason = it }, onApprove = {
+            cap != null -> CaptureButtons(cap, checks.me, approveOnPhone, switchedOff, reason, { reason = it }, onApprove = {
                 FaceQueue.resolveArgs(cap, checks.me, "")?.let { args ->
                     send(Decision(FaceQueue.RESOLVE, "Approve team photo", listOf(FaceQueue.RESOLVE, cap.name, args["employee"]).joinToString("\n"), args - "request_id",
                         FaceQueue.approved(cap), "${FaceQueue.approveWords(cap)}: team photo, ${FaceQueue.taken(cap)}"))
@@ -379,7 +381,7 @@ private fun CaptureFacts(c: QueuedCapture) {
 }
 
 @Composable
-private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolean, reason: String, onReason: (String) -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
+private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolean, switchedOff: Boolean, reason: String, onReason: (String) -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
     if (!FaceQueue.open(c, me)) {
         Notice(StatusKind.INFO, if (me != null && c.capturedBy == me) FaceQueue.OWN else "Nothing to decide.")
         return
@@ -391,7 +393,7 @@ private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolea
     } else if (FaceQueue.anotherDecides(c, approveOnPhone)) {
         Notice(StatusKind.INFO, FaceQueue.ANOTHER_DECIDES)
     } else if (!approveOnPhone && c.suggested != null) {
-        Notice(StatusKind.INFO, FaceQueue.APPROVE_LATER)
+        Notice(StatusKind.INFO, if (switchedOff) FaceQueue.APPROVE_OFF else FaceQueue.APPROVE_LATER)
     }
     ReasonField(reason, onReason, "Reason to reject (up to 500 characters)")
     OutlineButton("Reject", onReject, danger = true)

@@ -257,9 +257,10 @@ class FaceChecksScreenTest {
         assertEquals("sent once, never again", 1, sent.size)
         assertEquals("the settings are read again", 1, stale.get())
         absent("Try again")
-        // Back on the list: the photo opened again offers Reject only, until the settings say on again.
+        // Back on the list: the photo opened again says why and offers Reject only, until the settings say on again.
         tap("Taken by Sam Supervisor")
-        shown(FaceQueue.APPROVE_LATER)
+        shown(FaceQueue.APPROVE_OFF)
+        absent(FaceQueue.APPROVE_LATER)
         absent("Yes, it is")
         shown("Reject")
         assertEquals(1, sent.size)

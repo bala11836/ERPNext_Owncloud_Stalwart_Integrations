@@ -78,12 +78,24 @@ function Write-Menu($dest, $uuid) {
   if (-not $text.Contains('@DATA_UUID@')) { throw "The bundle's menu has no place for the partition's ID: an old bundle?" }
   [IO.File]::WriteAllText($dest, $text.Replace('@DATA_UUID@', $uuid), [Text.Encoding]::ASCII)
 }
+# A version name as plain text (P204, 10 December 2026). The installer before P195 kept Get-Content's whole answer
+# in its record: the text plus the path it was read from (a network share's name). Read back, that was written into
+# the boot settings as "@{value=...; PSPath=...}". Only the text is kept now; anything that is not a version name
+# becomes ''.
+function Plain-Version($v) {
+  if ($null -eq $v) { return '' }
+  if ($v -isnot [string] -and $v.PSObject.Properties['value']) { $v = $v.value }
+  $v = ([string]$v).Trim()
+  if ($v -match '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$') { return $v }
+  return ''
+}
 function Free-Letter { 68..90 | ForEach-Object { [char]$_ } | Where-Object { -not (Test-Path "$($_):\") } | Select-Object -Last 1 }
 
 # ---- 1. checks (nothing changes yet) ----
 $upgrade = $null
 if (Test-Path $state) {
   $upgrade = Get-Content $state -Raw | ConvertFrom-Json
+  $upgrade.version = Plain-Version $upgrade.version
   $was = if ($upgrade.stage) { $upgrade.stage } else { 'done' }
   if ($was -ne 'done') { throw "A setup on this PC stopped part-way (stage $was): run uninstall-thinclient.ps1 first, then this again." }
   if (-not $upgrade.partition_offset) { throw "The record ($state) does not say where TC_DATA is: run uninstall-thinclient.ps1 first, then this again." }
@@ -111,7 +123,8 @@ foreach ($line in Get-Content (Join-Path $here 'SHA256SUMS')) {
   if ((Get-FileHash -Algorithm SHA256 $file).Hash.ToLower() -ne $hash.ToLower()) { throw "Damaged file in the bundle: $rel" }
 }
 $system = (Get-ChildItem (Join-Path $here 'live') | Measure-Object -Sum Length).Sum
-$version = (Get-Content (Join-Path $here 'version') -TotalCount 1).Trim()
+$version = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)
+if (-not $version) { throw "The bundle's version file does not hold a version name: not installed." }
 
 if ($upgrade) {
   # ---- the upgrade: the new system into the idle slot, new boot files and menu, then a trial at the next start ----

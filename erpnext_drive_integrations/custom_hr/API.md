@@ -277,6 +277,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `granted` | Owner, 5 December 2026: what the admin gave this person's app beyond their roles' modules (a list; see "What the admin gave this app") |
 | `app_download_url` | P143: the download page (`/app-download` on this site), open without signing in, with the QR code |
 | `has_mailbox`, `mailboxes`, `office_mailbox` | M3: mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox). `mailboxes` lists the addresses of every mailbox the person reaches on the mail server: the account they sign in as (the private `cloud_mail_logins`, else their own address; it may be a shared account) and every group account it belongs to, read through the mail alerts' account-listing login and kept for ten minutes. `has_mailbox` is true when there is at least one; `office_mailbox` is the first, or null (kept for the shape asked for in M3). The app lists every mailbox its own JMAP session gives |
+| `chat_name` | CH-T2 (10 December 2026): the person's chat name (the User field `custom_chat_name` that the chat module adds), or null when they have none or the site has no chat. The app opens Chat only with one |
 
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
 (true or false, what the person **really** is there: a team member in that role; since P158 also for a manager, who
@@ -606,7 +607,8 @@ No settings: the decision names none, and each rule is the owner's.
 ### `my_attendance` (GET)
 
 Takes nothing. Answers the person's own check-ins, newest first, at most 100; an empty list when no employee record
-is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `check_out_time`,
+is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `auto_checkout_at` (when the
+automatic check-out is due, fixed at check-in; AT-1, 10 December 2026), `check_out_time`,
 `checkout_method`, `captured_offline`, `location_missing`, `revision` (send it to `self_correct`), `review_remarks`,
 `attendance` (the HR Attendance, once approved).
 

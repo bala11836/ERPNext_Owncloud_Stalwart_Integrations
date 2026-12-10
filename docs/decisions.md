@@ -7570,3 +7570,19 @@ check themselves in keep their existing workflows.
   README; `integrations/authentik/thinclient-only/`, README; `tests/test_thinclient_tailnet.py`,
   `tests/test_headscale_module.py`; register AUTHENTIK-18. Guide `docs/guides/thin-client-only.md`; SOP
   `docs/sop/thin-client-only-group.md`. AI-assisted by Claude Code.
+
+### Three small additions for the phone app: chat name, mail read alert, automatic check-out time (CH-T2, ML-A1, AT-1, 10 December 2026)
+
+- **Why:** the app keeps Chat closed without the person's chat name; a mail read on the web never cleared the
+  phone's mail alert, because the `read` alert did not say what was read; My attendance could not show when the
+  automatic check-out is due.
+- **Decision (all additive):**
+  - `bootstrap` answers `chat_name`: the User's `custom_chat_name` (the chat module's field), or null; read only
+    when the site has the field, so a site without chat still starts;
+  - the mail `read` alert carries `what: "mail"`; `what` joins the push message's allowed extra fields;
+  - `my_attendance` answers `auto_checkout_at` (already on Field Attendance Entry).
+  - Contract fingerprint renewed (`my_attendance` changed); older apps ignore the new fields; no minimum raised.
+- **Where:** `custom_hr/app_start.py`, `notifications/mail.py`, `mobile_push/rules.py` (`EXTRA`), `custom_hr/api.py`,
+  `custom_hr/contract.py`; API.md, the custom-hr, notifications and mobile-push READMEs,
+  `docs/guides/notifications-and-phone-alerts.md`; tests `tests/test_custom_hr_app_settings_site.py`,
+  `tests/test_mail_alerts.py`, `tests/test_mobile_push.py`, `tests/test_native_bootstrap.py`. AI-assisted by Claude Code.

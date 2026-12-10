@@ -389,9 +389,7 @@ def capture(data,actor=None,evidence=None):
             user=user,site=site.name,session=data.get('session_attempts'),at=None if evidence else moment(data),
             match=data.get('attempt_id'),match_key=f'{doc.attendance_key}:match')
     if evidence:
-        for field in ('latitude','longitude','accuracy_m','gps_captured_at','captured_at','captured_offline','device_captured_at','clock_offset_s'):
-            doc.set(field,evidence[field])
-        doc.outside_fence=doc.outside_zones=cint(evidence.get('outside_zones'))  # P215: as the queue checked it
+        copy_evidence(doc,evidence)
     elif photo or not existing:
         lat,lon,accuracy,away=team_fenced(data,site)
         doc.outside_fence=doc.outside_zones=cint(away)  # P215: outside every zone, kept for review
@@ -417,6 +415,14 @@ def capture(data,actor=None,evidence=None):
         from erpnext_drive_integrations.custom_hr import face_attempts
         face_attempts.use_session(session,employee,f'{doc.attendance_key}:match')
     return {'name':doc.name,'state':doc.state,'revision':doc.revision}
+
+
+def copy_evidence(doc,evidence):
+    """A face queue capture's place and time onto its entry, as they were checked when it arrived, with its P215 mark
+    (outside every zone of the site, kept for review)."""
+    for field in ('latitude','longitude','accuracy_m','gps_captured_at','captured_at','captured_offline','device_captured_at','clock_offset_s'):
+        doc.set(field,evidence[field])
+    doc.outside_fence=doc.outside_zones=cint(evidence.get('outside_zones'))
 
 
 ALLOWANCE=('by_hand','picked')
@@ -737,7 +743,7 @@ def self_capture(data):
     if own_site_approver:
         lat,lon,accuracy,missing,outside=fail_rule(domain.approver_own_location,domain.flag(data.get('no_location')),
             data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),site.latitude,site.longitude,
-            float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
+            float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),**fence_args(site.name))  # P215: zones
     else:
         lat,lon,accuracy,missing,away=own_fenced(data,site)
     hr_needed=bool(own_site_approver and (missing or outside))
@@ -1051,7 +1057,7 @@ def self_checkout(data):
     rule=domain.approver_own_location if own_site_approver else domain.own_location
     found=fail_rule(rule,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
         site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
-        **({} if own_site_approver else fence_args(site.name)))
+        **fence_args(site.name))  # P215: a project manager inside any approved zone is not away either
     missing=found[3];outside=bool(own_site_approver and found[4])
     out_at=moment(data) if missing else moment(data,with_gps=True)[0]
     doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
@@ -1096,7 +1102,8 @@ def wfh_check_out(doc,data,site):
 def review_many(names,decision,remarks=''):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
-    with the revision the person saw: then an entry that changed since is not decided (P103)."""
+    with the revision the person saw: then an entry that changed since is not decided (P103). P215: an entry outside
+    every zone of its site is not approved in a batch (`review_one_by_one`, `skipped`); it is approved on its own."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1108,6 +1115,12 @@ def review_many(names,decision,remarks=''):
     if not seen or len(seen)>200:stop('Select between 1 and 200 records.','selection_size')
     results=[]
     for name,revision in seen.items():
+        # P215: a check-in or team mark outside every zone of the site is approved one by one (`review`), never in a
+        # batch: skipped here with the code `review_one_by_one`, and nothing of it changes.
+        if decision=='Approve' and (frappe.db.get_value('Field Attendance Entry',name,['outside_zones'],as_dict=True) or {}).get('outside_zones'):
+            results.append(dict(name=name,ok=False,skipped=True,code='review_one_by_one',rule='review_one_by_one',
+                                error='Outside every zone of the site: open it and approve it on its own.'))
+            continue
         frappe.db.savepoint('review_many')
         try:
             results.append(dict(review_entry(name,decision,remarks,revision),ok=True,code='done'))

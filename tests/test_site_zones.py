@@ -62,6 +62,16 @@ class Geometry(unittest.TestCase):
             site_boundary.settings({'max_zones': 0})
 
 
+    def test_exactly_on_an_edge_or_at_the_radius_is_inside_with_margin_zero(self):
+        self.assertTrue(site_boundary.inside_any([{'points': PLANT}], 17.4000, 78.4010, margin_m=0), 'on the south edge')
+        self.assertTrue(site_boundary.inside_any([{'points': PLANT}], 17.4000, 78.4000, margin_m=0), 'on a corner')
+        point = (17.4450 + 150 / 111_195, 78.4000)
+        exact = domain.distance_metres(*point, *CAMP['center'])
+        self.assertTrue(site_boundary.inside_any([{'center': CAMP['center'], 'radius_m': exact}], *point, margin_m=0))
+        self.assertFalse(site_boundary.inside_any([{'center': CAMP['center'], 'radius_m': exact - 0.01}], *point,
+                                                  margin_m=0))
+
+
 class Fence(unittest.TestCase):
     """domain: zones replace the boundary and the radius when given; the outside rule is the site's."""
 
@@ -118,9 +128,10 @@ class Doc(Bag):
         dict.update(self, values or {}, **kw)
 
     def insert(self, **_):
-        assert self.flags.field_service, 'zones change only through the service'
-        self.name = f'Z{len(World.zones) + 1}'
-        World.zones[self.name] = self
+        assert self.flags.field_service, 'changed only through the service'
+        store = World.sessions if self.doctype == SESSION else World.zones
+        self.name = f'{"SBS" if self.doctype == SESSION else "Z"}{len(store) + 1}'
+        store[self.name] = self
         return self
 
     def save(self, **_):
@@ -128,9 +139,12 @@ class Doc(Bag):
         return self
 
 
+ZONE, SESSION = 'Field Site Zone', 'Field Site Boundary Session'
+
+
 class World:
-    zones, saved, notices, closed, sites, members, roles, tokens, employees, listed = ({}, [], [], [], {}, [], {}, [],
-                                                                                       [], [])
+    zones, sessions, saved, notices, closed, sites, members, roles, tokens, employees, listed, users = (
+        {}, {}, [], [], [], {}, [], {}, [], [], [], {})
 
 
 def matches(row, filters):
@@ -147,6 +161,10 @@ def matches(row, filters):
         elif have != want:
             return False
     return True
+
+
+def enabled(user):
+    return World.users.get(user, (True, 'System User'))[0] and user != 'disabled@example.com'
 
 
 def fake_frappe():
@@ -172,7 +190,7 @@ def fake_frappe():
                 return Bag({k: site.get(k) for k in fields})
             return site.get(fields) if fields != 'name' else name
         if doctype == 'User':
-            return name != 'disabled@example.com'
+            return enabled(name)
         return None
 
     def exists(doctype, filters=None):
@@ -180,20 +198,28 @@ def fake_frappe():
             return filters in World.sites
         if doctype == 'Field Site Member':
             return any(matches(m, filters) for m in World.members)
+        if doctype == ZONE:
+            return filters in World.zones
+        if doctype == SESSION:
+            return any(matches(x, filters) for x in World.sessions.values())
         return False
 
     f.db = types.SimpleNamespace(get_value=get_value, exists=exists)
 
     def get_all(doctype, filters=None, fields=None, pluck=None, order_by=None, limit_page_length=None, **_):
-        if doctype == 'Field Site Zone':
+        if doctype == ZONE:
             rows = [Bag(z) for z in World.zones.values() if matches(z, filters)]
         elif doctype == 'Field Site Boundary Point':
             zone = World.zones.get(filters['parent'])
-            rows = list(zone.points) if zone else []
+            rows = list(zone.points) if zone and filters.get('parenttype') == ZONE else []
         elif doctype == 'Field Site Member':
             rows = [Bag(m) for m in World.members if matches(m, filters)]
         elif doctype == 'Has Role':
             rows = [Bag(parent=u) for u, roles in World.roles.items() if filters['role'] in roles]
+        elif doctype == 'User':
+            rows = [Bag(name=u, enabled=1 if enabled(u) else 0,
+                        user_type=World.users.get(u, (True, 'System User'))[1]) for u in filters['name'][1]]
+            rows = [r for r in rows if matches(r, {k: v for k, v in filters.items() if k != 'name'})]
         elif doctype == 'Field Site Boundary Token':
             rows = [Bag(t) for t in World.tokens if matches(t, filters)]
         else:
@@ -204,9 +230,9 @@ def fake_frappe():
     f.get_all = get_all
 
     def get_list(doctype, filters=None, or_filters=None, fields=None, order_by=None, limit_page_length=None):
-        World.listed.append((doctype, f.session.user))
+        World.listed.append((doctype, f.session.user, or_filters))
         assert doctype == 'Employee'
-        text = or_filters[0][2].strip('%').lower()
+        text = or_filters[0][2].strip('%').replace('\\', '').lower()
         rows = [Bag(e) for e in World.employees if matches(e, filters) and
                 (text in e['employee_name'].lower() or text in e['user_id'])]
         return rows[:limit_page_length]
@@ -217,41 +243,56 @@ def fake_frappe():
             return Doc(doctype)
         if doctype == 'Field Site':
             return World.sites[name]
+        if doctype == SESSION:
+            return World.sessions[name]
         return World.zones[name]
     f.get_doc = get_doc
     utils = types.ModuleType('frappe.utils')
     utils.now_datetime = lambda: NOW
+    utils.get_datetime = lambda value: value
+    utils.add_to_date = lambda when, hours=0: when + timedelta(hours=hours)
     f.utils = utils
     return f, utils
 
 
-class Service(unittest.TestCase):
+def stand_ins(boundary):
+    notices = types.ModuleType('erpnext_drive_integrations.notifications.service')
+    notices.notify = lambda users, kind, doctype, name, **kw: World.notices.append((list(users), kind, doctype,
+                                                                                     name, kw))
+    notices.resolve = lambda doctype, name, state=None: World.closed.append((name, state))
+    access = types.ModuleType('erpnext_drive_integrations.custom_hr.access')
+    access.APPROVER = 'Field Attendance Approver'
+    access.has_membership = lambda site, user, role, user_role: (
+        user_role in World.roles.get(user, []) and
+        any(matches(m, {'parent': site, 'user': user, 'team_role': role, 'enabled': 1}) for m in World.members))
+    service = types.ModuleType('erpnext_drive_integrations.custom_hr.service')
+    service.person_name = lambda user: {PM: 'Asha Rao', ENG: 'Ravi Kumar'}.get(user)
+    out = [notices, access, service]
+    if boundary:
+        stub = types.ModuleType('erpnext_drive_integrations.custom_hr.site_boundary_service')
+        stub.points_for = lambda site: [(17.5, 78.5), (17.5, 78.502), (17.502, 78.502)] if site == 'OLD' else None
+        out.append(stub)
+    return out
+
+
+class Faked(unittest.TestCase):
     keys = ('frappe', 'frappe.utils', 'erpnext_drive_integrations.notifications.service',
             'erpnext_drive_integrations.custom_hr.site_boundary_service', 'erpnext_drive_integrations.custom_hr.service',
-            'erpnext_drive_integrations.custom_hr.access')
+            'erpnext_drive_integrations.custom_hr.access', 'erpnext_drive_integrations.custom_hr.site_zones')
+    stub_boundary = True  # a stand-in for site_boundary_service; False runs the real one
 
     @classmethod
     def setUpClass(cls):
-        cls.saved = {k: sys.modules.get(k) for k in cls.keys + ('erpnext_drive_integrations.custom_hr.site_zones',)}
+        cls.saved = {k: sys.modules.get(k) for k in cls.keys}
         cls.frappe, utils = fake_frappe()
-        notices = types.ModuleType('erpnext_drive_integrations.notifications.service')
-        notices.notify = lambda users, kind, doctype, name, **kw: World.notices.append((list(users), kind, doctype,
-                                                                                         name, kw))
-        notices.resolve = lambda doctype, name, state=None: World.closed.append((name, state))
-        boundary = types.ModuleType('erpnext_drive_integrations.custom_hr.site_boundary_service')
-        boundary.points_for = lambda site: [(17.5, 78.5), (17.5, 78.502), (17.502, 78.502)] if site == 'OLD' else None
-        service = types.ModuleType('erpnext_drive_integrations.custom_hr.service')
-        service.person_name = lambda user: {PM: 'Asha Rao', ENG: 'Ravi Kumar'}.get(user)
-        access = types.ModuleType('erpnext_drive_integrations.custom_hr.access')
-        access.APPROVER = 'Field Attendance Approver'
-        access.has_membership = lambda site, user, role, user_role: (
-            user_role in World.roles.get(user, []) and
-            any(matches(m, {'parent': site, 'user': user, 'team_role': role, 'enabled': 1}) for m in World.members))
-        sys.modules.update({'frappe': cls.frappe, 'frappe.utils': utils, notices.__name__: notices,
-                            boundary.__name__: boundary, service.__name__: service, access.__name__: access})
+        sys.modules.update({'frappe': cls.frappe, 'frappe.utils': utils})
         sys.modules.pop('erpnext_drive_integrations.custom_hr.site_zones', None)
-        from erpnext_drive_integrations.custom_hr import site_zones
-        cls.z = site_zones
+        sys.modules.pop('erpnext_drive_integrations.custom_hr.site_boundary_service', None)
+        for module in stand_ins(cls.stub_boundary):
+            sys.modules[module.__name__] = module
+        import importlib  # `from package import name` would take a module an earlier class left on the package
+        cls.z = importlib.import_module('erpnext_drive_integrations.custom_hr.site_zones')
+        cls.walk = importlib.import_module('erpnext_drive_integrations.custom_hr.site_boundary_service')
 
     @classmethod
     def tearDownClass(cls):
@@ -262,12 +303,15 @@ class Service(unittest.TestCase):
                 sys.modules[key] = module
 
     def setUp(self):
-        World.zones.clear()
+        for bag in (World.zones, World.sessions, World.users):
+            bag.clear()
         for bag in (World.saved, World.notices, World.closed, World.members, World.tokens, World.employees,
                     World.listed):
             bag.clear()
         World.sites.clear()
-        World.sites.update({'S1': Doc(name='S1', site_name='North works'), 'OLD': Doc(name='OLD', site_name='Old')})
+        World.sites.update({'S1': Doc(name='S1', site_name='North works', latitude=17.44, longitude=78.40,
+                                      outside_zones='review'),
+                            'OLD': Doc(name='OLD', site_name='Old'), 'S2': Doc(name='S2', site_name='No point')})
         World.roles.clear()
         World.roles.update({ADMIN: ['System Manager'], PM: ['Field Attendance Approver'], ENG: ['Field Supervisor']})
         World.members.extend([dict(parent='S1', parenttype='Field Site', user=PM, team_role='Approver', enabled=1),
@@ -278,37 +322,50 @@ class Service(unittest.TestCase):
         self.frappe.session.user = user
         self.frappe.local.response = {}
 
-    def refused(self, answer, code):
+    def refused(self, answer, code, status=409):
         self.assertEqual((answer.get('ok'), answer.get('code')), (False, code), answer)
-        self.assertEqual(self.frappe.local.response.get('http_status_code'), 409)
+        self.assertEqual(self.frappe.local.response.get('http_status_code'), status)
 
-    def test_defaults_for_a_site_saved_before_zones(self):
-        self.assertEqual(self.z.site_settings('S1'), {'zone_approver': 'project_manager', 'outside_zones': 'review'})
+
+class Service(Faked):
+    def test_a_site_saved_before_zones_keeps_refusing(self):
+        self.assertEqual(self.z.site_settings('OLD'), {'zone_approver': 'project_manager', 'outside_zones': 'refuse',
+                                                       'zone_max_distance_km': 30.0})
+        self.assertEqual(self.z.site_settings('S1')['outside_zones'], 'review', 'switched by the admin')
+        self.assertEqual((domain.outside_setting(None), domain.outside_setting('')), ('refuse', 'refuse'))
 
     def test_only_the_admin_changes_the_settings_and_only_what_is_sent(self):
         self.as_user(PM)
-        with self.assertRaises(self.frappe.PermissionError):
-            self.z.zone_settings('S1', outside_zones='refuse')
+        self.refused(self.z.zone_settings('S1', outside_zones='refuse'), 'not_allowed', 403)
         self.as_user(ADMIN)
-        self.assertEqual(self.z.zone_settings('S1', outside_zones='refuse')['outside_zones'], 'refuse')
-        self.assertEqual(self.z.site_settings('S1')['zone_approver'], 'project_manager')
-        self.refused(self.z.zone_settings('S1', zone_approver='anyone'), 'setting_invalid')
-        self.refused(self.z.zone_settings('S1', outside_zones='maybe'), 'setting_invalid')
+        self.assertEqual(self.z.zone_settings('OLD', outside_zones='review')['outside_zones'], 'review')
+        self.assertEqual(self.z.site_settings('OLD')['zone_approver'], 'project_manager')
+        self.assertEqual(self.z.zone_settings('OLD', zone_max_distance_km='60')['zone_max_distance_km'], 60.0)
+        for bad in (dict(zone_approver='anyone'), dict(outside_zones='maybe'), dict(zone_max_distance_km=0.5),
+                    dict(zone_max_distance_km=201), dict(zone_max_distance_km='far')):
+            with self.subTest(bad=bad):
+                self.refused(self.z.zone_settings('S1', **bad), 'setting_invalid')
         self.refused(self.z.zone_settings('NOPE', outside_zones='refuse'), 'site_unknown')
 
-    def test_a_project_manager_s_circle_is_approved_at_once_by_default(self):
+    def test_a_zone_approved_at_once_tells_the_admins_without_names_or_numbers(self):
         self.as_user(PM)
         answer = self.z.propose_circle('S1', ' Camp ', 17.445, 78.4, 150)
         self.assertEqual((answer['status'], answer['label']), ('Approved', 'Camp'))
-        self.assertEqual(World.notices, [], 'nothing waits, so nobody is told')
+        users, kind, doctype, name, extra = World.notices[0]
+        self.assertEqual((users, kind, doctype, name), ([ADMIN], 'inform', ZONE, answer['zone']))
+        self.assertNotRegex(extra['text'], r'\d|Camp|Asha|North', 'no names and no numbers')
 
     def test_where_the_admin_approves_a_project_manager_s_zone_waits_and_admins_are_told(self):
         World.sites['S1'].zone_approver = 'admin'
+        World.roles.update({'old-admin@example.com': ['System Manager'], 'site-user@example.com': ['System Manager']})
+        World.users.update({'old-admin@example.com': (False, 'System User'),
+                            'site-user@example.com': (True, 'Website User')})
         self.as_user(PM)
         answer = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
         self.assertEqual(answer['status'], 'Proposed')
         users, kind, doctype, name, extra = World.notices[0]
-        self.assertEqual((users, kind, doctype, name), ([ADMIN], 'decide', 'Field Site Zone', answer['zone']))
+        self.assertEqual((users, kind, doctype, name), ([ADMIN], 'decide', ZONE, answer['zone']),
+                         'only enabled System Users among the admins')
         self.assertNotIn('text', extra, 'a decision carries no sentence, so no name and no number')
         self.assertEqual(self.z.zones_for('S1'), [], 'a proposed zone lets nobody in')
         self.refused(self.z.decide_zone(answer['zone'], 'approve'), 'not_allowed')
@@ -321,7 +378,6 @@ class Service(unittest.TestCase):
     def test_who_may_add_and_decide(self):
         self.as_user(ENG)
         self.refused(self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150), 'not_allowed')
-        self.as_user(ADMIN)
         World.sites['S1'].zone_approver = 'admin'
         self.as_user(PM)
         zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)['zone']
@@ -331,6 +387,14 @@ class Service(unittest.TestCase):
         self.refused(self.z.decide_zone(zone, 'reject', 'x' * 501), 'remarks_too_long')
         self.assertEqual(self.z.decide_zone(zone, 'reject', 'wrong place')['status'], 'Rejected')
         self.refused(self.z.retire_zone(zone), 'zone_not_open')
+        self.refused(self.z.decide_zone('Z99', 'approve'), 'zone_unknown')
+        self.refused(self.z.retire_zone('Z99'), 'zone_unknown')
+
+    def test_a_zone_far_from_the_site_is_refused(self):
+        self.refused(self.z.propose_circle('S1', 'Far', 17.90, 78.4, 150), 'zone_too_far')  # about 51 km
+        World.sites['S1'].zone_max_distance_km = 60
+        self.assertEqual(self.z.propose_circle('S1', 'Far', 17.90, 78.4, 150)['status'], 'Approved')
+        self.refused(self.z.propose_circle('S2', 'Camp', 17.445, 78.4, 150), 'site_point_missing')
 
     def test_labels_and_the_zone_limit(self):
         self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
@@ -360,6 +424,13 @@ class Service(unittest.TestCase):
         self.z.decide_zone(zone.name, 'approve')
         self.assertEqual(len(self.z.zones_for('OLD')), 2, 'the walked boundary is one approved zone among them')
 
+    def test_a_polygon_of_fewer_than_three_points_lets_nobody_in(self):
+        zone = Doc(doctype=ZONE, site='S1', zone_label='Line', shape='Polygon', status='Approved',
+                   points=[Bag(latitude=17.44, longitude=78.4), Bag(latitude=17.441, longitude=78.4)])
+        zone.flags.field_service = True
+        zone.insert()
+        self.assertEqual(self.z.zones_for('S1'), [])
+
     def test_the_zone_list_carries_names_and_role_words(self):
         self.as_user(PM)
         self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
@@ -367,10 +438,10 @@ class Service(unittest.TestCase):
         row = answer['zones'][0]
         self.assertEqual((row['proposed_by_name'], row['proposed_by_role_word']), ('Asha Rao', 'Project Manager'))
         self.assertTrue(answer['may_decide'])
-        self.assertEqual(answer['outside_zones'], 'review')
+        self.assertEqual((answer['outside_zones'], answer['zone_max_distance_km']), ('review', 30.0))
         self.as_user(OTHER)
-        with self.assertRaises(self.frappe.PermissionError):
-            self.z.zones('S1')
+        self.refused(self.z.zones('S1'), 'not_allowed', 403)
+        self.refused(self.z.zones('NOPE'), 'site_unknown')
 
     def test_open_invitations_for_the_admin_only(self):
         World.tokens.extend([
@@ -386,8 +457,7 @@ class Service(unittest.TestCase):
                          ('Ravi Kumar', 'Supervisor', 'North works'))
         self.assertNotIn('token_hash', rows[0])
         self.as_user(PM)
-        with self.assertRaises(self.frappe.PermissionError):
-            self.z.invitations()
+        self.refused(self.z.invitations(), 'not_allowed', 403)
 
     def test_people_search_as_the_signed_in_admin_through_erpnext_permissions(self):
         World.employees.extend([
@@ -395,12 +465,95 @@ class Service(unittest.TestCase):
             dict(user_id='disabled@example.com', employee_name='Ravi Old', status='Active'),
             dict(user_id=PM, employee_name='Asha Rao', status='Left')])
         answer = self.z.people('ravi', site='S1')
-        self.assertEqual(answer['people'], [{'user': ENG, 'name': 'Ravi Kumar', 'role_word': 'Supervisor'}])
-        self.assertEqual(World.listed, [('Employee', ADMIN)], 'frappe.get_list: the caller’s own permissions')
+        self.assertEqual(answer, {'ok': True, 'more': False,
+                                  'people': [{'user': ENG, 'name': 'Ravi Kumar', 'role_word': 'Supervisor'}]})
+        self.assertEqual(World.listed[0][:2], ('Employee', ADMIN), 'frappe.get_list: the caller’s own permissions')
         self.refused(self.z.people(' r '), 'query_too_short')
         self.as_user(PM)
-        with self.assertRaises(self.frappe.PermissionError):
-            self.z.people('ravi')
+        self.refused(self.z.people('ravi'), 'not_allowed', 403)
+
+    def test_people_search_escapes_wildcards_and_counts_more_after_disabled_ones(self):
+        self.z.people('a_b%')
+        self.assertEqual(World.listed[-1][2][0][2], '%a\\_b\\%%', 'matched as themselves')
+        World.employees.extend(dict(user_id=f'p{i}@example.com', employee_name=f'Kiran {i:02d}', status='Active')
+                               for i in range(20))
+        World.users.update({f'off{i}@example.com': (False, 'System User') for i in range(5)})
+        World.employees.extend(dict(user_id=f'off{i}@example.com', employee_name=f'Kiran Off {i}', status='Active')
+                               for i in range(5))
+        answer = self.z.people('kiran')
+        self.assertEqual((len(answer['people']), answer['more']), (20, False), 'the disabled ones are not "more"')
+        World.employees.append(dict(user_id='p20@example.com', employee_name='Kiran 20', status='Active'))
+        self.assertTrue(self.z.people('kiran')['more'])
+
+
+def square(lat, lon, side=0.002):
+    return [dict(latitude=a, longitude=b, accuracy_m=5.0, device_captured_at=f'2026-12-10T09:0{i}:00Z')
+            for i, (a, b) in enumerate([(lat, lon), (lat, lon + side), (lat + side, lon + side), (lat + side, lon)])]
+
+
+class Walk(Faked):
+    """site_boundary_service.start with `zone` and its close, run for real on the faked records (the signature check
+    is P177's, tested in tests/test_site_boundary.py, and passes here)."""
+    stub_boundary = False
+
+    def setUp(self):
+        super().setUp()
+        w = self.walk
+        saved = (w.phone_key_spki, w.site_boundary.verify_recording, w.site_boundary.matches_signed)
+        w.phone_key_spki = lambda user: 'key'
+        w.site_boundary.verify_recording = lambda spki, signed, sig: {'points': []}
+        w.site_boundary.matches_signed = lambda *a: None
+
+        def restore():
+            w.phone_key_spki, w.site_boundary.verify_recording, w.site_boundary.matches_signed = saved
+        self.addCleanup(restore)
+
+    def walked(self, label, lat=17.445, lon=78.40):
+        started = self.walk.start('S1', zone=label)
+        self.assertTrue(started['ok'], started)
+        self.assertEqual(World.sessions[started['session']].zone_label, label.strip())
+        self.walk.add_points(started['session'], square(lat, lon))
+        return started['session']
+
+    def close(self, session, **more):
+        self.frappe.local.response = {}
+        return self.walk.close(session, signed='s', signature='g', **more)
+
+    def test_a_zone_walk_becomes_a_zone_and_leaves_the_boundary(self):
+        session = self.walked('Portal ')
+        answer = self.close(session)
+        self.assertEqual((answer['ok'], answer['zone_status']), (True, 'Approved'), answer)
+        self.assertEqual(World.sessions[session].status, 'Accepted')
+        zone = World.zones[answer['zone']]
+        self.assertEqual((zone.zone_label, zone.shape, len(zone.points), zone.session),
+                         ('Portal', 'Polygon', 4, session))
+        self.assertEqual(len(self.z.zones_for('S1')), 1, 'the new zone, and no boundary was written')
+
+    def test_start_checks_the_name(self):
+        self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)
+        self.frappe.local.response = {}
+        self.refused(self.walk.start('S1', zone='portal'), 'zone_label_used')
+        self.refused(self.walk.start('S1', zone='x' * 61), 'zone_label_invalid')
+        self.assertEqual(World.sessions, {})
+
+    def test_a_name_taken_meanwhile_keeps_the_walk_open_for_a_new_name(self):
+        session = self.walked('Portal')
+        self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)
+        self.refused(self.close(session), 'zone_label_taken')
+        self.assertEqual((World.sessions[session].status, len(World.sessions[session].points)), ('Open', 4),
+                         'the walk is not lost')
+        self.frappe.conf['custom_hr_boundary'] = {'max_zones': 1}
+        try:
+            self.refused(self.close(session, zone='Portal 2'), 'zone_limit_reached')
+        finally:
+            self.frappe.conf.pop('custom_hr_boundary')
+        answer = self.close(session, zone='Portal 2')
+        self.assertEqual((answer['ok'], World.zones[answer['zone']].zone_label), (True, 'Portal 2'))
+
+    def test_a_walked_zone_far_from_the_site_is_refused(self):
+        session = self.walked('Far', lat=17.90)
+        self.refused(self.close(session), 'zone_too_far')
+        self.assertEqual((World.sessions[session].status, World.zones), ('Refused', {}))
 
 
 class Records(unittest.TestCase):
@@ -412,27 +565,16 @@ class Records(unittest.TestCase):
             encoding='utf-8'))
         self.assertFalse(any(p.get('write') or p.get('create') or p.get('delete') for p in meta['permissions']))
 
-    def test_the_site_settings_default_to_the_project_manager_and_review(self):
+    def test_existing_sites_do_not_loosen_on_migrate_and_new_ones_start_at_review(self):
         fields = {f['fieldname']: f for f in json.loads((HR / 'doctype/field_site/field_site.json').read_text(
             encoding='utf-8'))['fields']}
-        self.assertEqual((fields['zone_approver']['default'], fields['outside_zones']['default']),
-                         ('project_manager', 'review'))
-        self.assertEqual(fields['outside_zones']['options'].split('\n'), ['review', 'refuse'])
-
-    def test_a_check_in_outside_every_zone_is_never_approved_without_review(self):
-        entry = json.loads((HR / 'doctype/field_attendance_entry/field_attendance_entry.json').read_text(
-            encoding='utf-8'))
-        self.assertIn('outside_zones', entry['field_order'])
-        source = (HR / 'service.py').read_text(encoding='utf-8')
-        rule = source[source.index('def approve_without_review'):source.index('def review_entry')]
-        self.assertIn("if doc.get('outside_zones'):\n        return False", rule)
-        self.assertEqual(source.count('own_fenced(data,site)'), 3, 'the definition, the check-in, the correction')
-
-    def test_the_walk_takes_a_zone_and_the_fence_uses_the_zones(self):
-        source = (HR / 'site_boundary_service.py').read_text(encoding='utf-8')
-        self.assertIn('def start(site, token=None, zone=None):', source)
-        self.assertIn("if doc.get('zone_label'):\n        return _close_zone(doc, kept, area)", source)
-        self.assertIn("'zones': site_zones.zones_for(site) or None", source)
+        self.assertNotIn('default', fields['outside_zones'], 'a column default would turn old rows to review')
+        self.assertEqual(fields['outside_zones']['options'].split('\n'), ['', 'review', 'refuse'])
+        self.assertEqual((fields['zone_approver']['default'], fields['zone_max_distance_km']['default']),
+                         ('project_manager', '30'))
+        guards = (HR / 'guards.py').read_text(encoding='utf-8')
+        self.assertIn("if self.is_new() and not self.get('outside_zones'):", guards)
+        self.assertIn("self.outside_zones = 'review'", guards)
 
 
 if __name__ == '__main__':

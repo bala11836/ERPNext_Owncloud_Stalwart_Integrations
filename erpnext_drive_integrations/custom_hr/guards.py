@@ -17,6 +17,10 @@ class ControlledDocument(Document):
 
 class FieldSiteBase(Document):
     def validate(self):
+        if self.is_new() and not self.get('outside_zones'):
+            # P215: a new site keeps a check-in outside every zone for review; a site saved before P215 has no value,
+            # which means refuse (domain.outside_setting), so nothing loosens on migrate.
+            self.outside_zones = 'review'
         if not self.is_new():
             frappe.db.sql('SELECT name FROM `tabField Site` WHERE name=%s FOR UPDATE',(self.name,))
         if self.project and frappe.db.get_value('Project',self.project,'company') != self.company:

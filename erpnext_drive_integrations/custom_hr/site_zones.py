@@ -3,23 +3,30 @@
 The MD (10 December 2026): a site may have several zones, kilometres apart (a plant, a camp, two tunnel portals).
 Each zone is a walked polygon (the boundary walk with a `zone`, site_boundary_service) or a circle (centre and
 radius, `propose_circle`). A check-in inside any approved zone of the site is inside; the site's walked boundary
-(P177) counts as one approved zone, so sites with one boundary keep working. Two admin settings per site, on the
+(P177) counts as one approved zone, so sites with one boundary keep working. Three admin settings per site, on the
 Field Site and changed from the phone with `zone_settings`:
 - `zone_approver`: who approves a new zone outline: `project_manager` (the site's project managers; the default) or
   `admin`. The admin may always decide. A proposal by someone who may approve it is approved at once.
-- `outside_zones`: a check-in outside every zone: `review` (kept, marked, sent to the site's approvers; the default)
-  or `refuse` (`outside_fence`, as before).
+- `outside_zones`: a check-in or team mark outside every zone: `review` (kept, marked, sent to the site's approvers)
+  or `refuse` (`outside_fence`, as before). A site saved before P215 (no value) keeps `refuse`, so nothing loosens on
+  migrate; a new site starts at `review` (guards.FieldSiteBase); the admin switches an existing site per site.
+- `zone_max_distance_km` (default 30, 1 to 200): a new zone's centre (a circle's, a walked zone's centroid) lies within
+  this distance of the site's point (`zone_too_far`).
 
 Calls (see API.md "Site zones"): `zones` (GET), `zone_settings`, `propose_circle`, `decide_zone`, `retire_zone`
 (POST); `invitations` and `people` (GET) for sending a walk invitation from the phone (issue_token). A refusal answers
-409 `{ok: false, code, message}`. Notices carry no names and no numbers.
+409 `{ok: false, code, message}`, a permission refusal 403 `{ok: false, code: not_allowed, message}`. Notices carry
+no names and no numbers.
 """
+import math
+
 import frappe
 from frappe.utils import now_datetime
 
 from erpnext_drive_integrations.custom_hr import site_boundary
 from erpnext_drive_integrations.custom_hr.access import APPROVER, has_membership
-from erpnext_drive_integrations.custom_hr.domain import OUTSIDE_REFUSE, OUTSIDE_REVIEW, RuleError, outside_setting
+from erpnext_drive_integrations.custom_hr.domain import OUTSIDE_REFUSE, OUTSIDE_REVIEW, RuleError, distance_metres
+from erpnext_drive_integrations.custom_hr.domain import outside_setting
 
 ZONE = 'Field Site Zone'
 TOKEN = 'Field Site Boundary Token'
@@ -29,6 +36,8 @@ OUTSIDE = (OUTSIDE_REVIEW, OUTSIDE_REFUSE)
 LIVE = ('Proposed', 'Approved')  # zones that count towards the limit and hold their label
 LABEL_MAX = 60
 PEOPLE_LIMIT = 20
+PEOPLE_READ = 100  # rows read for one search, so `more` is right after accounts that are not enabled are dropped
+DISTANCE_KM = (30.0, 1.0, 200.0)  # zone_max_distance_km: default, lowest, highest
 
 
 def values():
@@ -38,6 +47,12 @@ def values():
 def refuse(error):
     frappe.local.response['http_status_code'] = 409
     return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error)}
+
+
+def deny(message):
+    """A permission refusal with its code: 403 `not_allowed`."""
+    frappe.local.response['http_status_code'] = 403
+    return {'ok': False, 'code': 'not_allowed', 'message': message}
 
 
 def _signed_in():
@@ -56,16 +71,48 @@ def _site(site):
     return site
 
 
+def _distance_km(value):
+    default, low, high = DISTANCE_KM
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return default
+    return number if math.isfinite(number) and low <= number <= high else default
+
+
 def settings_of(row):
-    """A Field Site's (or its row's) two zone settings, with their defaults for a site saved before P215."""
+    """A Field Site's (or its row's) zone settings. A site saved before P215 (no value) keeps `refuse`
+    (domain.outside_setting), `project_manager` and 30 km."""
     row = row or {}
     approver = row.get('zone_approver') if row.get('zone_approver') in APPROVERS else 'project_manager'
-    outside = outside_setting(row.get('outside_zones'))
-    return {'zone_approver': approver, 'outside_zones': outside}
+    return {'zone_approver': approver, 'outside_zones': outside_setting(row.get('outside_zones')),
+            'zone_max_distance_km': _distance_km(row.get('zone_max_distance_km'))}
 
 
 def site_settings(site):
-    return settings_of(frappe.db.get_value('Field Site', site, ['zone_approver', 'outside_zones'], as_dict=True))
+    return settings_of(frappe.db.get_value('Field Site', site, ['zone_approver', 'outside_zones',
+                                                                'zone_max_distance_km'], as_dict=True))
+
+
+def check_distance(site, latitude, longitude):
+    """A new zone's centre lies within the site's `zone_max_distance_km` of the site's point (or, for a site without
+    one, of its walked boundary's middle); refused `zone_too_far`, or `site_point_missing` without either."""
+    from erpnext_drive_integrations.custom_hr.site_boundary_service import points_for
+    row = frappe.db.get_value('Field Site', site, ['latitude', 'longitude'], as_dict=True) or {}
+    if row.get('latitude') or row.get('longitude'):
+        centre = (float(row['latitude'] or 0), float(row['longitude'] or 0))
+    else:
+        main = points_for(site)
+        if not main:
+            raise RuleError('Set the site’s point first; a zone is placed near it.', 'site_point_missing')
+        centre = centroid(main)
+    limit = site_settings(site)['zone_max_distance_km']
+    if distance_metres(float(latitude), float(longitude), *centre) > limit * 1000:
+        raise RuleError(f'This zone is more than {limit:g} km from the site.', 'zone_too_far')
+
+
+def centroid(points):
+    return (sum(float(p[0]) for p in points) / len(points), sum(float(p[1]) for p in points) / len(points))
 
 
 def may_decide(site, user):
@@ -77,11 +124,20 @@ def may_decide(site, user):
 
 def _deciders(site):
     if site_settings(site)['zone_approver'] == 'admin':
-        people = frappe.get_all('Has Role', filters={'role': ADMIN_ROLE, 'parenttype': 'User'}, pluck='parent')
+        people = _admins()
     else:
         people = frappe.get_all('Field Site Member', filters={'parent': site, 'parenttype': 'Field Site',
                                                               'team_role': 'Approver', 'enabled': 1}, pluck='user')
     return sorted(set(people) - {'Administrator', 'Guest'})
+
+
+def _admins():
+    """The admins: enabled System Users holding System Manager."""
+    held = frappe.get_all('Has Role', filters={'role': ADMIN_ROLE, 'parenttype': 'User'}, pluck='parent')
+    if not held:
+        return []
+    return frappe.get_all('User', filters={'name': ['in', sorted(set(held))], 'enabled': 1,
+                                           'user_type': 'System User'}, pluck='name')
 
 
 def _points(name):
@@ -141,6 +197,19 @@ def _tell(zone, user):
         frappe.log_error(title='Site zones: the approvers were not told')
 
 
+def _inform_admins(zone, user):
+    """A zone approved at once: the admins are told a new zone is in use (no names, no numbers)."""
+    try:
+        if (frappe.conf.get('cloud_features') or {}).get('notifications', True) is False:
+            return
+        from erpnext_drive_integrations.notifications import rules as notice_rules
+        from erpnext_drive_integrations.notifications import service as notices
+        notices.notify([u for u in _admins() if u != user], notice_rules.INFORM, ZONE, zone.name, state='Approved',
+                       site=zone.site, text='A new zone of a site is in use.')
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title='Site zones: the admins were not told')
+
+
 def _closed(zone):
     try:
         from erpnext_drive_integrations.notifications import service as notices
@@ -163,6 +232,8 @@ def add_zone(site, label, user, shape, points=(), circle=None, area=0.0, session
     _saved(zone).insert(ignore_permissions=True)
     if zone.status == 'Proposed':
         _tell(zone, user)
+    else:
+        _inform_admins(zone, user)
     return zone
 
 
@@ -176,8 +247,12 @@ def zones(site):
     """The site's zones (proposed, approved, rejected and retired, newest first) and its settings, for the map and the
     admin screen. The admin and the site's people."""
     user = _signed_in()
+    try:
+        _site(site)
+    except RuleError as error:
+        return refuse(error)
     if not is_admin(user) and not frappe.db.exists('Field Site Member', {'parent': site, 'user': user, 'enabled': 1}):
-        frappe.throw('Not your site.', frappe.PermissionError)
+        return deny('Not your site.')
     from erpnext_drive_integrations.custom_hr.site_boundary_service import points_for
     rows = frappe.get_all(ZONE, filters={'site': site}, order_by='proposed_on desc', limit_page_length=200,
                           fields=['name', 'zone_label', 'shape', 'status', 'center_latitude', 'center_longitude',
@@ -193,11 +268,11 @@ def zones(site):
 
 
 @frappe.whitelist(methods=['POST'])
-def zone_settings(site, zone_approver=None, outside_zones=None):
+def zone_settings(site, zone_approver=None, outside_zones=None, zone_max_distance_km=None):
     """The admin sets the site's zone settings; only those sent change."""
     user = _signed_in()
     if not is_admin(user):
-        frappe.throw('Only the admin changes a site’s zone settings.', frappe.PermissionError)
+        return deny('Only the admin changes a site’s zone settings.')
     try:
         _site(site)
         change = {}
@@ -209,6 +284,16 @@ def zone_settings(site, zone_approver=None, outside_zones=None):
             if outside_zones not in OUTSIDE:
                 raise RuleError('A check-in outside every zone: review or refuse.', 'setting_invalid')
             change['outside_zones'] = outside_zones
+        if zone_max_distance_km not in (None, ''):
+            default, low, high = DISTANCE_KM
+            try:
+                km = float(zone_max_distance_km)
+            except (TypeError, ValueError):
+                km = float('nan')
+            if not math.isfinite(km) or not low <= km <= high:
+                raise RuleError(f'The largest distance of a zone from the site: {low:g} to {high:g} km.',
+                                'setting_invalid')
+            change['zone_max_distance_km'] = km
     except RuleError as error:
         return refuse(error)
     if change:
@@ -230,12 +315,15 @@ def propose_circle(site, label, latitude, longitude, radius_m):
         frappe.db.get_value('Field Site', site, 'name', for_update=True)  # one site's new zones one at a time
         label = check_new_label(site, label)
         lat, lon, radius, area = site_boundary.circle(latitude, longitude, radius_m, values())
+        check_distance(site, lat, lon)
     except RuleError as error:
         return refuse(error)
     return _answer(add_zone(site, label, user, 'Circle', circle=(lat, lon, radius), area=area))
 
 
 def _locked_zone(zone):
+    if not zone or not frappe.db.exists(ZONE, zone):
+        raise RuleError('Unknown zone.', 'zone_unknown')
     doc = frappe.get_doc(ZONE, zone, for_update=True)
     if not may_decide(doc.site, frappe.session.user):
         raise RuleError('Only the site’s zone approver decides this zone.', 'not_allowed')
@@ -307,7 +395,7 @@ def invitations(site=None):
     who issues them. Never the token's value (only its hash is kept)."""
     user = _signed_in()
     if not is_admin(user):
-        frappe.throw('Only the admin sees the walk invitations.', frappe.PermissionError)
+        return deny('Only the admin sees the walk invitations.')
     filters = {'status': 'Issued', 'expires_at': ['>', now_datetime()]}
     if site:
         filters['site'] = site
@@ -325,21 +413,20 @@ def invitations(site=None):
 def people(query, site=None):
     """People to invite to a walk: active employees with an enabled sign-in whose name or user ID holds `query` (at
     least 2 characters), at most 20, as the signed-in admin may see them (frappe.get_list applies ERPNext's
-    permissions for that person). Each with `user`, `name` and `role_word` (at `site` when given)."""
+    permissions for that person). Each with `user` (the user ID, to pass to `issue_token`), `name` and `role_word` (at
+    `site` when given); `more` when there are others. `%` and `_` in the query are matched as themselves."""
     user = _signed_in()
     if not is_admin(user):
-        frappe.throw('Only the admin invites someone to walk a site.', frappe.PermissionError)
+        return deny('Only the admin invites someone to walk a site.')
     text = ' '.join(str(query or '').split())[:100]
     if len(text) < 2:
         return refuse(RuleError('Type at least 2 letters of the name.', 'query_too_short'))
-    like = f'%{text}%'
+    like = '%' + text.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_') + '%'
     rows = frappe.get_list('Employee', filters={'status': 'Active', 'user_id': ['is', 'set']},
                            or_filters=[['employee_name', 'like', like], ['user_id', 'like', like]],
                            fields=['user_id', 'employee_name'], order_by='employee_name asc',
-                           limit_page_length=PEOPLE_LIMIT)
-    found = []
-    for row in rows:
-        if row.user_id and frappe.db.get_value('User', row.user_id, 'enabled'):
-            found.append({'user': row.user_id, 'name': row.employee_name or person_name(row.user_id),
-                          'role_word': role_word(row.user_id, site)})
-    return {'ok': True, 'people': found, 'more': len(rows) >= PEOPLE_LIMIT}
+                           limit_page_length=PEOPLE_READ)
+    enabled = [row for row in rows if row.user_id and frappe.db.get_value('User', row.user_id, 'enabled')]
+    found = [{'user': row.user_id, 'name': row.employee_name or person_name(row.user_id),
+              'role_word': role_word(row.user_id, site)} for row in enabled[:PEOPLE_LIMIT]]
+    return {'ok': True, 'people': found, 'more': len(enabled) > PEOPLE_LIMIT or len(rows) >= PEOPLE_READ}

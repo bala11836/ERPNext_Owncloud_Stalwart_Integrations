@@ -242,12 +242,15 @@ def add_points(session, points):
 
 
 @frappe.whitelist(methods=['POST'])
-def close(session, signed=None, signature=None):
+def close(session, signed=None, signature=None, zone=None):
     """Verify the recording's one signature by the person's phone key (N16), validate the walked points and save
-    them as the site's boundary, keeping the previous one in the session."""
+    them as the site's boundary, keeping the previous one in the session. A zone walk (P215) whose name was taken
+    meanwhile stays open: close again with a new `zone` name."""
     require_signed_in()
     try:
         doc = _own_open(session)
+        if zone not in (None, '') and doc.get('zone_label'):
+            doc.zone_label = zone
         if not signed or not signature:
             raise RuleError('Sign the recording with your phone key to close it.', 'signature_needed')
         payload = site_boundary.verify_recording(phone_key_spki(frappe.session.user), signed, signature)
@@ -284,11 +287,20 @@ def close(session, signed=None, signature=None):
 
 def _close_zone(doc, kept, area):
     """P215: a walk for a new zone becomes a zone of the site (proposed, or approved at once for a proposer who may
-    decide it); the site's boundary is not touched. Its name is checked again under the site's lock."""
+    decide it); the site's boundary is not touched. Its name is checked again under the site's lock: a name taken or
+    a site full meanwhile keeps the walk open (`zone_label_taken`, `zone_limit_reached`, `zone_label_invalid`), so the
+    walker closes again with a new name; a zone too far from the site (`zone_too_far`) refuses the walk."""
     from erpnext_drive_integrations.custom_hr import site_zones
     frappe.db.get_value('Field Site', doc.site, 'name', for_update=True)
     try:
         label = site_zones.check_new_label(doc.site, doc.zone_label)
+    except RuleError as error:
+        code = {'zone_label_used': 'zone_label_taken', 'too_many_zones': 'zone_limit_reached'}.get(error.code,
+                                                                                                    error.code)
+        _saved(doc).save(ignore_permissions=True)  # still Open, its points and signature check kept
+        return refuse(RuleError(str(error), code))
+    try:
+        site_zones.check_distance(doc.site, *site_zones.centroid(kept))
     except RuleError as error:
         doc.status, doc.refusal_code, doc.closed_at = 'Refused', error.code, now_datetime()
         _saved(doc).save(ignore_permissions=True)

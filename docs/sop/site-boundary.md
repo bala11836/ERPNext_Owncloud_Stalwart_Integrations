@@ -28,8 +28,9 @@ boundary changes.
 ## Zones of a large site (P215)
 - A site spread over kilometres gets one zone per place (plant, camp, each tunnel portal): walk each one with its zone
   name, or add a circle (centre and radius) in the app; the project manager (or the admin, as the site is set)
-  approves each new zone in the app. Check-ins outside every zone go to the approver for review, unless the admin set
-  the site to refuse them. The admin sends walk invitations from the phone: pick the person in the search, see the
+  approves each new zone in the app. Check-ins outside every zone are refused at a site from before zones, and go to
+  the approver for review at a new site or one the admin switched to review; the approver opens and approves each
+  such check-in on its own. A new zone must lie within 30 km of the site unless the admin changes it. The admin sends walk invitations from the phone: pick the person in the search, see the
   open invitations, cancel one if plans change.
 
 ## Records kept

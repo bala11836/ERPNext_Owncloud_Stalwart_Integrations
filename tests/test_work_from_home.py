@@ -194,7 +194,7 @@ class CheckIn(WFH):
     """An own check-in on an approved work-from-home day, run for real."""
 
     def check_in(self, leave='HR-LAP-1', supervisor=False, no_location=0, photo='data:image/jpeg;base64,AA',
-                 latitude=18.0, outside_zones='refuse'):
+                 latitude=18.0, outside_zones=None):
         s, f, w = self.m.service, self.frappe, self.m.wfh
         self.patch(s, 'require_user', lambda: 'emp@x')
         f.db.get_value = lambda doctype, filters, field=None, **k: 'EMP-1' if doctype == 'Employee' else None
@@ -303,7 +303,8 @@ class CheckIn(WFH):
         self.assertEqual(self.code(lambda: self.check_in(leave=None)), 'outside_fence')
 
     def test_without_an_approved_day_a_review_site_keeps_it_for_review(self):
-        # P215: the site's `outside_zones` is `review` (the default): kept, marked, sent to the approvers.
+        # P215: a site the admin switched to `review`: kept, marked, sent to the approvers. (A site saved before P215,
+        # as above, keeps refusing.)
         out = self.check_in(leave=None, outside_zones='review')
         self.assertTrue(out['outside_zones'] and out['outside_fence'])
         self.assertEqual((self.saved[-1]['outside_zones'], self.saved[-1].get('work_from_home')), (1, None))
@@ -349,7 +350,7 @@ class Correction(WFH):
         self.patch(s, 'lock_entry_for_submission', lambda name: entry)
         self.patch(s, 'check_revision', lambda doc, revision: None)
         f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
-                                        poor_gps_site=0, outside_zones='refuse')
+                                        poor_gps_site=0)
         self.patch(s, 'moment', lambda data, with_gps=False, made=None: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'decode_photo', lambda data: b'')
         self.saved, self.told, self.faces = [], [], []

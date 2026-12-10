@@ -20,6 +20,7 @@
     "poor_gps_site",
     "zone_approver",
     "outside_zones",
+    "zone_max_distance_km",
     "engineer_verification",
     "members",
     "assets"
@@ -127,9 +128,15 @@
       "fieldname": "outside_zones",
       "label": "A check-in outside every zone",
       "fieldtype": "Select",
-      "options": "review\nrefuse",
-      "default": "review",
-      "description": "P215: review (kept, marked and sent to the site's approver) or refuse (refused as outside the fence)."
+      "options": "\nreview\nrefuse",
+      "description": "P215: review (kept, marked and sent to the site's approver) or refuse (refused as outside the fence). Empty (a site saved before P215) means refuse; a new site starts at review."
+    },
+    {
+      "fieldname": "zone_max_distance_km",
+      "label": "Largest distance of a zone from the site (km)",
+      "fieldtype": "Float",
+      "default": "30",
+      "description": "P215: a new zone's centre lies within this distance of the site's point (1 to 200 km)."
     },
     {
       "fieldname": "engineer_verification",

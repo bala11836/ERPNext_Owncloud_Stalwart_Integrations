@@ -321,8 +321,9 @@ OUTSIDE_REVIEW, OUTSIDE_REFUSE = 'review', 'refuse'
 
 
 def outside_setting(value):
-    """A site's `outside_zones` (P215): `refuse` or `review`; anything else, also a site saved before, is `review`."""
-    return value if value in (OUTSIDE_REVIEW, OUTSIDE_REFUSE) else OUTSIDE_REVIEW
+    """A site's `outside_zones` (P215): `review` or `refuse`. Anything else, also no value (a site saved before P215),
+    is `refuse`: nothing loosens on migrate; a new site starts at `review` (guards.FieldSiteBase)."""
+    return value if value in (OUTSIDE_REVIEW, OUTSIDE_REFUSE) else OUTSIDE_REFUSE
 
 
 def own_location_zoned(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy,
@@ -351,7 +352,8 @@ def team_location(latitude, longitude, accuracy, site_lat, site_lon, radius, max
     return lat, lon, acc, away
 
 
-def approver_own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy):
+def approver_own_location(no_location, latitude, longitude, accuracy, site_lat, site_lon, radius, maximum_accuracy,
+                          zones=None, margin_m=0.0, boundary=None):
     """(latitude, longitude, accuracy, missing, outside) for a site approver's (project manager's) own check-in at
     their own site (owner, 1 December 2026: they go out on official work, so the fence does not stop them). Without a
     location, or outside the fence, it is accepted and marked; the location must still be a real one, accurate
@@ -361,7 +363,11 @@ def approver_own_location(no_location, latitude, longitude, accuracy, site_lat, 
     lat, lon, acc = coordinates(latitude, longitude, accuracy)
     if acc > maximum_accuracy:
         raise RuleError('GPS is not accurate enough. Move outdoors and fetch the location again.', 'location_inaccurate')
-    outside = radius > 0 and distance_metres(lat, lon, float(site_lat), float(site_lon)) > radius
+    if zones:  # P215: inside any approved zone of the site is not away from it
+        from erpnext_drive_integrations.custom_hr.site_boundary import inside_any
+        outside = not inside_any(zones, lat, lon, margin_m)
+    else:
+        outside = radius > 0 and distance_metres(lat, lon, float(site_lat), float(site_lon)) > radius
     return lat, lon, acc, False, bool(outside)
 
 

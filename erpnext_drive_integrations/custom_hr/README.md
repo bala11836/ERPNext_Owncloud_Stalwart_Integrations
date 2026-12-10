@@ -958,13 +958,14 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `max_zones` | 20 | 1–100 | zones of one site, proposed and approved (P215) |
 
 **Zones (P215, `site_zones.py`).** A site may have several zones (walked polygons or circles); a check-in inside any
-approved zone is inside, and the walked boundary counts as one. Two settings per site, on the Field Site (the admin
+approved zone is inside, and the walked boundary counts as one. Three settings per site, on the Field Site (the admin
 changes them in the site form or from the phone with `zone_settings`):
 
 | Setting | Default | Values | Meaning |
 |---|---|---|---|
 | `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once |
-| `outside_zones` | `review` | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review, or refused `outside_fence` |
+| `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
+| `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
 
 ## Tests
 

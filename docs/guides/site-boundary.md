@@ -10,8 +10,9 @@
    zone name, or add a circle (centre and radius). A check-in inside any approved zone is inside; the walked boundary
    counts as one zone. A new zone waits for the site's zone approver (the project manager by default, or the admin),
    unless that person proposed it.
-7. **Outside every zone (P215):** kept for the approver's review (the default) or refused, as the admin sets per site;
-   the same for own check-ins and team marks.
+7. **Outside every zone (P215):** kept for the approver's review or refused, as the admin sets per site; the same for
+   own check-ins and team marks. Sites from before P215 keep refusing until the admin switches them; new sites start
+   at review. Such entries are approved one by one, never in a batch.
 8. **From the phone:** the admin sees the open invitations, searches people to invite, and changes the zone settings.
 
 ## Logic
@@ -23,7 +24,9 @@
 | One signature per recording at close, by the phone key; the server checks it and every point | owner, agreed with the developer (N16) | 2 Dec 2026 | A fingerprint per point would be unusable |
 | Recording refused when points are inaccurate, too few, crossing, or the area is out of limits | agent, settings | 2 Dec 2026 | A wrong fence locks people out |
 | Several zones per site, polygon or circle; inside any approved zone is inside | MD (GZ on #225) | 10 Dec 2026 | Sites spread over kilometres |
-| Who approves a new zone (default the PM) and outside every zone review or refuse (default review): admin settings per site | MD (GZ on #225), defaults by agent | 10 Dec 2026 | Each site works differently |
+| Who approves a new zone (default the PM) and outside every zone review or refuse: admin settings per site | MD (GZ on #225) | 10 Dec 2026 | Each site works differently |
+| Existing sites keep refusing outside the zones, new sites start at review | the owner to confirm | 10 Dec 2026 | Nothing loosens on migrate |
+| A new zone lies within 30 km of the site (a setting, 1–200 km) | agent, setting | 10 Dec 2026 | A mistyped centre opens no far fence |
 | Open invitations list and people search for the admin's phone | MD (NP-5 on #225) | 10 Dec 2026 | Every admin action on the phone |
 
 ## Code
@@ -34,12 +37,15 @@
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
   `signature_unavailable`; zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_used`,
-  `too_many_zones`, `circle_invalid`, `zone_not_open`, `decision_invalid`, `remarks_too_long`, `setting_invalid`,
-  `query_too_short`.
+  `too_many_zones`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `remarks_too_long`,
+  `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `zone_label_taken`,
+  `zone_limit_reached`, `not_allowed` (403); a batch approval skips an entry outside every zone with
+  `review_one_by_one`.
 - Settings (site config `custom_hr_boundary`; default, range): `point_accuracy_m` 20 (3–50), `margin_m` 25
   (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000), `max_points` 500
   (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `max_zones` 20 (1–100). Per site (Field Site,
-  `zone_settings`): `zone_approver` `project_manager` (or `admin`), `outside_zones` `review` (or `refuse`).
+  `zone_settings`): `zone_approver` `project_manager` (or `admin`), `outside_zones` `review` or `refuse` (empty, a
+  site from before P215: `refuse`; a new site: `review`), `zone_max_distance_km` 30 (1–200).
 
 ## Setup checklist
 1. Give each site's project manager the Approver role on the site.

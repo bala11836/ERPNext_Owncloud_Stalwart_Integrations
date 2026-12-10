@@ -100,7 +100,18 @@ def fake_frappe():
         count=lambda doctype, filters: (len(Walk.sessions[filters['parent']].points) if 'parent' in filters else
                                         sum(1 for x in Walk.sessions.values() if matches(x, filters))))
     f.get_doc = get_doc
-    def get_all(doctype, filters=None, pluck=None, for_update=False, **_):
+
+    def get_values(doctype, filters, fieldname='name', as_dict=False, for_update=False, *, pluck=False):
+        # Same parameters as frappe.db.get_values in v16: a wrong keyword fails here as it would there.
+        assert doctype == 'Field Site Boundary Session'
+        Walk.locked.append(('sessions', for_update))
+        rows = [Bag(s) for s in Walk.sessions.values() if matches(s, filters)]
+        return [r[fieldname] for r in rows] if pluck else rows
+    f.db.get_values = get_values
+
+    def get_all(doctype, filters=None, pluck=None, **_):
+        # v16 frappe.get_all has no for_update: passing it must fail, as it does in Frappe.
+        assert 'for_update' not in _, 'frappe.get_all takes no for_update in v16'
         if doctype == 'Field Site Boundary Session':
             Walk.locked.append(('sessions', for_update))
             rows = [Bag(s) for s in Walk.sessions.values() if matches(s, filters)]
@@ -329,10 +340,11 @@ class Walk(unittest.TestCase):
 
     def test_a_walk_that_just_resumed_is_never_ended_as_idle(self):
         session = self.started()
-        get_all = self.frappe.get_all
-        stale = lambda doctype, **kw: [Bag(r, modified=NOW - timedelta(hours=30)) for r in get_all(doctype, **kw)]
-        self.frappe.get_all = stale  # what was read before the walker's batch was saved
-        self.addCleanup(setattr, self.frappe, 'get_all', get_all)
+        get_values = self.frappe.db.get_values
+        stale = lambda doctype, filters, fieldname='name', **kw: [
+            Bag(r, modified=NOW - timedelta(hours=30)) for r in get_values(doctype, filters, fieldname, **kw)]
+        self.frappe.db.get_values = stale  # what was read before the walker's batch was saved
+        self.addCleanup(setattr, self.frappe.db, 'get_values', get_values)
         self.as_user(ADMIN)
         self.assertEqual(self.s.start('SITE-1')['code'], 'session_open')
         self.assertEqual(Walk.sessions[session].status, 'Open', 'read again under the lock: it is fresh')

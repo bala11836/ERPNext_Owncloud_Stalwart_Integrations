@@ -84,8 +84,9 @@ def _end_idle(site):
     """Open recordings of this site with no new point for `idle_hours` end by themselves as cancelled (refusal
     `idle`), so a walk abandoned on a lost phone never blocks the site. Every saved batch moves `modified`."""
     since = add_to_date(now_datetime(), hours=-values()['idle_hours'])
-    for row in frappe.get_all(SESSION, filters={'site': site, 'status': 'Open'},
-                              fields=['name', 'started_at', 'modified'], for_update=True):
+    # frappe.get_all has no for_update in v16 (it would raise TypeError); db.get_values locks (S5 review).
+    for row in frappe.db.get_values(SESSION, {'site': site, 'status': 'Open'}, ['name', 'started_at', 'modified'],
+                                    as_dict=True, for_update=True):
         if get_datetime(row.modified or row.started_at) > since:
             continue
         # Read again under the row lock: a walk whose batch was just saved is never cancelled (review).
@@ -244,8 +245,8 @@ def start(site, token=None):
             if other:
                 return _session_open(other, False)
         invitation = _valid_token(token, site, user) if token else (None if admin else _own_invitation(site, user))
-        if invitation and len(frappe.get_all(SESSION, filters={'token': invitation.name}, pluck='name',
-                                             for_update=True)) >= MAX_TRIES:
+        if invitation and len(frappe.db.get_values(SESSION, {'token': invitation.name}, 'name', pluck=True,
+                                                   for_update=True)) >= MAX_TRIES:
             raise RuleError(f'This invitation has started {MAX_TRIES} recordings. Ask the admin for a new one.',
                             'too_many_tries')
         if not admin and not invitation:

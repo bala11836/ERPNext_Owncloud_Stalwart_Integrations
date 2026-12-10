@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.example.erp.core.NumberReceiver
 import com.example.erp.core.Palette
@@ -85,7 +86,14 @@ class ReceiverScreenTest {
         sent += Sent(method, args, id)
         writes.poll() ?: if (method == NumberReceiver.REGISTER) Reply.Answer(200, fields = mapOf("ok" to "true", "receiver" to "NCR-1")) else beat()
     }
-    private val server = ServerReceiver(reader, writer, key, { NOW_MS }, { "41" to "false" })
+    @Volatile
+    private var signInNumber = 1
+
+    @Volatile
+    private var stillReceiver = true
+    private val rereads = java.util.concurrent.atomic.AtomicInteger()
+    private val left = java.util.concurrent.atomic.AtomicInteger()
+    private val server = ServerReceiver(reader, writer, key, { NOW_MS }, { "41" to "false" }, { signInNumber }, { rereads.incrementAndGet(); stillReceiver })
 
     private fun beats() = sent.filter { it.method == NumberReceiver.BEAT }
 
@@ -178,7 +186,75 @@ class ReceiverScreenTest {
         compose.onNodeWithText(text, substring = true).also { runCatching { it.performScrollTo() } }.assertIsDisplayed()
     }
 
-    private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent { ErpTheme(palette) { ReceiverScreen(server, onLeave = {}) } }
+    private fun show(palette: Palette = Palettes.LIGHT, on: ServerReceiver = server) = compose.setContent { ErpTheme(palette) { ReceiverScreen(on, onLeave = { left.incrementAndGet() }) } }
+
+    private fun checkAgainShown() = compose.onAllNodes(hasText("Check again") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun aKeyStillNotKnownAfterSettingUpWaitsAndTriesAgainByItself() {
+        key.make(ByteArray(16))
+        writes += refused("receiver_key_needed")
+        writes += Reply.Answer(200, fields = mapOf("ok" to "true"))
+        writes += refused("receiver_key_needed")
+        show()
+        shown(NumberReceiver.KEY_AGAIN)
+        compose.waitForIdle()
+        assertFalse("no human retry", checkAgainShown())
+        assertEquals(0, left.get())
+    }
+
+    @Test
+    fun noLongerAReceiverReadsBootstrapAgainAndLeaves() {
+        key.make(ByteArray(16))
+        writes += refused("not_allowed")
+        stillReceiver = false
+        show()
+        compose.waitUntil(WAIT_MS) { left.get() == 1 }
+        assertEquals(1, rereads.get())
+    }
+
+    @Test
+    fun stillAReceiverAfterARefusalOffersCheckAgainWhichReadsAgainFirst() {
+        key.make(ByteArray(16))
+        writes += refused("not_allowed")
+        show()
+        compose.waitUntil(WAIT_MS) { checkAgainShown() }
+        assertEquals(1, rereads.get())
+        compose.onNode(hasText("Check again") and hasClickAction()).performClick()
+        compose.waitUntil(WAIT_MS) { rereads.get() >= 2 }
+        shown(NumberReceiver.TESTING)
+        assertEquals(0, left.get())
+    }
+
+    @Test
+    fun aKeyMadeWhileTheSignInEndedIsDeletedAgain() {
+        val wiping = object : ReceiverKey by key {
+            override fun make(challenge: ByteArray): List<ByteArray> = key.make(challenge).also { signInNumber = 2 }
+        }
+        val on = ServerReceiver(reader, writer, wiping, { NOW_MS }, { "41" to "false" }, { signInNumber }, { true })
+        val said = on.register()
+        assertEquals(ReceiverNext.REREAD, said.next)
+        assertNull(key.pair)
+        assertTrue(sent.none { it.method == NumberReceiver.REGISTER })
+    }
+
+    @Test
+    fun twoCheckInsNeverRunTogether() {
+        val inFlight = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        val slow = Transport { method, args, id ->
+            most.accumulateAndGet(inFlight.incrementAndGet(), ::maxOf)
+            Thread.sleep(50)
+            inFlight.decrementAndGet()
+            writer.call(method, args, id)
+        }
+        val on = ServerReceiver(reader, slow, key, { NOW_MS }, { "41" to "false" }, { signInNumber }, { true })
+        val threads = List(4) { Thread { on.beat() } }
+        threads.forEach(Thread::start)
+        threads.forEach { it.join(20_000) }
+        assertEquals(1, most.get())
+        assertEquals(1, sent.count { it.method == NumberReceiver.REGISTER }) // one key, made once
+    }
 
     private fun walk(palette: Palette) {
         show(palette)

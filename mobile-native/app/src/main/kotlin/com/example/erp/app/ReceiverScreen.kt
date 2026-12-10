@@ -126,6 +126,9 @@ internal class ReceiverChip(context: Context) : ReceiverKey {
  * number. [serverNow] is the server's time in milliseconds (the phone's clock corrected to it); [battery] the level
  * and charging as the phone says them (null: not known). Every step goes on by itself where sending again is safe:
  * a key the server does not know is made and registered again once, a challenge that ran out is asked again once.
+ * [signIn] is the sign-in's number ([Account.signInNumber]): a key made while the sign-in ended or changed is deleted
+ * again. [reread] reads `bootstrap` again and says whether this phone is still a receiver. One call at a time (review
+ * of c5bcc876): two check-ins never run together, so one can never replace the key the other is using.
  * Blocks: off the main thread.
  */
 class ServerReceiver internal constructor(
@@ -134,16 +137,23 @@ class ServerReceiver internal constructor(
     private val key: ReceiverKey,
     private val serverNow: () -> Long,
     private val battery: () -> Pair<String?, String?>,
+    private val signIn: () -> Int = { 0 },
+    private val rereadGrants: () -> Boolean = { true },
 ) {
-    constructor(context: Context, reader: Transport, writer: Transport, serverNow: () -> Long) :
-        this(reader, writer, ReceiverChip(context), serverNow, { battery(context) })
+    constructor(context: Context, reader: Transport, writer: Transport, serverNow: () -> Long, signIn: () -> Int, reread: () -> Boolean) :
+        this(reader, writer, ReceiverChip(context), serverNow, { battery(context) }, signIn, reread)
+
+    /** `bootstrap` read again: whether the admin still has this phone on as a receiver. */
+    fun reread(): Boolean = rereadGrants()
 
     private fun id() = UUID.randomUUID().toString()
 
     private fun ok(reply: Reply) = reply is Reply.Answer && reply.status in 200..299
 
     /** A new key made and registered with the server (signed in only); a challenge that ran out: once more by itself. */
+    @Synchronized
     fun register(): ReceiverSaid {
+        val mine = signIn()
         repeat(2) { attempt ->
             val asked = reader.call(NumberReceiver.CHALLENGE, emptyMap(), id())
             if (!ok(asked)) return NumberReceiver.refused(asked)
@@ -153,6 +163,11 @@ class ServerReceiver internal constructor(
             } catch (e: Exception) { // the key store throws more kinds than it documents
                 Log.e(TAG, "the receiver key could not be made", e)
                 return ReceiverSaid(false, AppKey.CHIP, ReceiverNext.LATER)
+            }
+            // The sign-in ended or changed while the key was made: the new key goes, nothing is registered.
+            if (signIn() != mine) {
+                forgetKey()
+                return ReceiverSaid(false, Why.SIGNED_OUT.sentence, ReceiverNext.REREAD)
             }
             val args = NumberReceiver.registerArgs(chain) ?: return ReceiverSaid(false, AppKey.CHIP, ReceiverNext.LATER)
             val answer = writer.call(NumberReceiver.REGISTER, args, id())
@@ -167,6 +182,7 @@ class ServerReceiver internal constructor(
      * One signed check-in, with the key set up first where there is none. A key the server does not know (none
      * registered, or another one): made and registered again, then one more check-in, by itself.
      */
+    @Synchronized
     fun beat(): Pair<ReceiverSaid, ReceiverBeat?> {
         repeat(2) { attempt ->
             val requestId = id()
@@ -194,6 +210,14 @@ class ServerReceiver internal constructor(
             if (!again.ok) return again to null
         }
         return unreadable() to null // not reached: the loop returns on its second turn
+    }
+
+    private fun forgetKey() {
+        try {
+            key.delete()
+        } catch (e: Exception) { // the key store throws more kinds than it documents; the next wipe tries again
+            Log.e(TAG, "the receiver key could not be deleted", e)
+        }
     }
 
     private fun unreadable() = ReceiverSaid(false, Why.UNREADABLE.sentence, ReceiverNext.STOP)
@@ -225,10 +249,19 @@ fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(version) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            // "Check again" reads `bootstrap` again first: a phone that is no longer a receiver leaves the page.
+            if (version > 0 && !withContext(Dispatchers.IO) { server.reread() }) return@repeatOnLifecycle onLeave()
             while (true) {
                 val (now, beat) = withContext(Dispatchers.IO) { server.beat() }
                 said = now
-                if (now.next != ReceiverNext.NONE && now.next != ReceiverNext.LATER) break
+                // Not a receiver now (or signed out): `bootstrap` is read again by itself, so the tool goes when the admin
+                // switched this phone off; the page stays only while it is still a receiver.
+                if (now.next == ReceiverNext.REREAD) {
+                    if (!withContext(Dispatchers.IO) { server.reread() }) return@repeatOnLifecycle onLeave()
+                    break
+                }
+                if (now.next == ReceiverNext.STOP) break
+                // NONE, LATER and REGISTER (a key set up again that is still not known): again by itself after a while.
                 // On the real clock, off the screen's own: the page stays still between check-ins.
                 withContext(Dispatchers.IO) { delay((beat?.everyS ?: RETRY_S) * 1_000) }
             }
@@ -247,7 +280,7 @@ fun ReceiverScreen(server: ServerReceiver, onLeave: () -> Unit) {
             when (val now = said) {
                 null -> Status(StatusKind.WAIT, "Checking in.")
                 else -> {
-                    Status(if (now.ok) StatusKind.OK else if (now.next == ReceiverNext.LATER) StatusKind.WAIT else StatusKind.BAD, now.words)
+                    Status(if (now.ok) StatusKind.OK else if (now.next == ReceiverNext.LATER || now.next == ReceiverNext.REGISTER) StatusKind.WAIT else StatusKind.BAD, now.words)
                     if (now.next == ReceiverNext.STOP || now.next == ReceiverNext.REREAD) OutlineButton("Check again", onClick = { said = null; version++ })
                 }
             }

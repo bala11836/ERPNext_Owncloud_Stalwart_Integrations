@@ -40,7 +40,7 @@ import kotlin.math.sqrt
 
 const val POINTS = 468 // MediaPipe's face points without the iris
 // AuraFace decides. 0.30 -> 0.40 on 29 Nov (synthetic strangers reached 0.32 against masked faces); 0.40 -> 0.45 on
-// 30 Nov (kiran reached 0.44 against bala's face; no two different people reached 0.45).
+// 30 Nov (ravi reached 0.44 against asha's face; no two different people reached 0.45).
 const val MATCH_AURA = 0.45
 // As the server (custom_hr/face.py `margin`): a match also needs this gap over the next person or stranger, so two
 // look-alikes are never decided by the phone. Without it: "Not sure", and a person decides (30 Nov).

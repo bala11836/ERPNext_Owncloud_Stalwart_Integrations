@@ -957,24 +957,45 @@ class HttpTransportTest {
         }
     }
 
-    /** b83 (CallLimits L6): a file whose server dribbles bytes ends at its total limit as "no answer"; no part file is left. */
+    /**
+     * b83 (CallLimits L6): a file whose server dribbles bytes ends at its total limit as "no answer". What arrived stays
+     * in the part file, which never grows after the limit; the next try asks for the rest and the whole file's SHA-256
+     * is the expected one.
+     */
     @Test(timeout = 20_000)
-    fun aDribbledFileEndsAtItsTotalLimitAndLeavesNoPartFile() {
+    fun aDribbledFileEndsAtItsTotalLimitKeepsItsPartAndResumes() {
         val past = Fetched.Lost("past the call's time limit")
         fun part() = java.io.File.createTempFile("b83", ".part").apply { delete() }
+        fun sha(bytes: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val size = 2_000L
+        val whole = ("{" + " ".repeat(size.toInt() - 1)).toByteArray() // what the dribbling server's file is
+        val file = part()
+        val mail = part()
         Hang(trickle = true).use { server ->
             val http = HttpTransport(server.base, fileLimit = { 400 })
-            val file = part()
             var started = System.nanoTime()
-            assertEquals(past, http.fetch("t", "custom_hr.api.file", emptyMap(), file, 1_000_000, id))
+            assertEquals(past, http.fetch("t", "custom_hr.api.file", emptyMap(), file, size, id))
             assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
-            val mail = part()
+            val kept = file.length()
             started = System.nanoTime()
-            assertEquals(past, http.mailFile(server.base + "/jmap/download/a", "t", mail, 1_000_000))
+            assertEquals(past, http.mailFile(server.base + "/jmap/download/a", "t", mail, size))
             assertTrue((System.nanoTime() - started) / 1_000_000 in 350..5_000)
-            Thread.sleep(500) // a late write of the ended call would land by now
-            assertFalse("no half file stays", file.exists() || mail.exists())
+            val mailKept = mail.length()
+            Thread.sleep(600) // the dribble goes on: a write of an ended call would land by now
+            assertEquals("the part file never grows after the limit", kept, file.length())
+            assertEquals(mailKept, mail.length())
+            assertTrue("what arrived is the file's start", whole.copyOf(kept.toInt()).contentEquals(file.readBytes()))
         }
+        val from = file.length()
+        val rest = String(whole, from.toInt(), (size - from).toInt(), Charsets.ISO_8859_1)
+        val resume = if (from > 0) Pretend(206, rest, "Content-Range: bytes $from-${size - 1}/$size\r\n") else Pretend(200, rest)
+        resume.use { server ->
+            assertEquals(Fetched.Whole, HttpTransport(server.base).fetch("t", "custom_hr.api.file", emptyMap(), file, size, id))
+            if (from > 0) assertTrue(server.request, server.request.contains("Range: bytes=$from-"))
+        }
+        assertEquals("the resumed file is the whole file", sha(whole), sha(file.readBytes()))
+        file.delete()
+        mail.delete()
         Hang(trickle = true, head = "Content-Type: image/png\r\n").use { server ->
             val started = System.nanoTime()
             assertNull(HttpTransport(server.base, fileLimit = { 400 }).picture("t", "custom_hr.api.entry_photo", emptyMap(), id))

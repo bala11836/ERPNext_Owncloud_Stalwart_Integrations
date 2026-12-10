@@ -700,7 +700,7 @@ class AttendanceTest {
     fun t23_theTeamIsInNaturalOrder() {
         assertTrue(Attendance.natural("fake-staff2", "fake-staff10") < 0)
         assertTrue(Attendance.natural("fake-staff10", "fake-staff9") > 0)
-        assertTrue("letters without case", Attendance.natural("anil", "Bala") < 0)
+        assertTrue("letters without case", Attendance.natural("anil", "Asha") < 0)
         assertTrue("leading zeros count as the number", Attendance.natural("w007", "w8") < 0)
         assertEquals(0, Attendance.natural("Worker 1", "Worker 1"))
         assertTrue("a shorter name with the same start first", Attendance.natural("Ravi", "Ravi Kumar") < 0)

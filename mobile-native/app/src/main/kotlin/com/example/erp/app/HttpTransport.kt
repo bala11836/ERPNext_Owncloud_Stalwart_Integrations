@@ -36,7 +36,8 @@ import org.json.JSONObject
  * - the sign-in token, when there is one, goes only into the Authorization header, never into an address;
  * - every call has a total time limit (core [CallLimits]), name lookup and request body included: past it the
  *   connection is ended and the call answers as "no answer", nothing more of it leaves the phone; a file streamed to the
- *   phone ([fetch], [picture], [mailFile]) by its expected size (b83), its part file deleted when the limit passes.
+ *   phone ([fetch], [picture], [mailFile]) by its expected size (b83); its part file is kept as after any lost
+ *   connection (the next try resumes), and nothing more is written to it once the limit has passed.
  * It must be called off the main thread.
  */
 /** b56: the app's one record of what the server asked to wait for, on the steady clock that counts deep sleep. */
@@ -273,8 +274,9 @@ open class HttpTransport(
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
-        // b83 (core CallLimits L6): the whole file within its limit; past it "no answer" and the part file is gone.
-        return bounded(fileLimit(size), connection, { part.delete(); Fetched.Lost(PAST_LIMIT) }) { gate ->
+        // b83 (core CallLimits L6): the whole file within its limit; past it "no answer", the part file kept for the next
+        // try's Range (as after any lost connection), never written again by this call ([Gate.unlessEnded]).
+        return bounded(fileLimit(size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate ->
             fetchOn(connection, gate, bearer, part, from, size, trackingId, progress, seen)
         }
     }
@@ -294,7 +296,7 @@ open class HttpTransport(
             val status = connection.responseCode
             if (status != 200 && status != 206) {
                 if (status == 416) {
-                    part.delete()
+                    gate.unlessEnded { part.delete() }
                     return Fetched.RangeRefused
                 }
                 val text = connection.errorStream?.use(::readCapped).orEmpty()
@@ -306,12 +308,12 @@ open class HttpTransport(
                 FilePiece.ADD -> from
                 FilePiece.START_AGAIN -> 0L
                 FilePiece.DAMAGED, FilePiece.RANGE_REFUSED -> {
-                    part.delete()
+                    gate.unlessEnded { part.delete() }
                     return Fetched.Damaged
                 }
             }
             seen?.invoke(connection.getHeaderField("X-File-SHA256"), connection.contentLengthLong)
-            java.io.FileOutputStream(part, start > 0).use { out ->
+            gate.unlessEnded { java.io.FileOutputStream(part, start > 0) }.use { out ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(FILE_CHUNK)
                     var have = start
@@ -320,14 +322,12 @@ open class HttpTransport(
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
-                        gate.pass(body = false) // past the limit: nothing more is written
                         if (have + n > size) {
                             // More than the manifest's size: not this file.
-                            out.close()
-                            part.delete()
+                            gate.unlessEnded { out.close(); part.delete() }
                             return Fetched.Damaged
                         }
-                        out.write(buffer, 0, n)
+                        gate.unlessEnded { out.write(buffer, 0, n) } // past the limit: nothing more is written
                         have += n
                         if (have - told >= PROGRESS_STEP) { progress(have); told = have }
                     }
@@ -345,7 +345,6 @@ open class HttpTransport(
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
-            if (gate.ended()) part.delete() // after the last write: no half file outlives a call past its limit
         }
     }
 
@@ -418,9 +417,15 @@ open class HttpTransport(
             if (body) began = true
         }
 
-        /** Whether the limit has passed ([close]). */
+        /**
+         * b83: [work] (opening or writing a file) only while the limit has not passed; throws once it has. Under the same
+         * lock as [close], so a write on its way ends before the late answer is given and none begins after it.
+         */
         @Synchronized
-        fun ended() = closed
+        fun <T> unlessEnded(work: () -> T): T {
+            if (closed) throw IOException(PAST_LIMIT)
+            return work()
+        }
 
         /** The limit passed: whether a body had begun to go out (all of it may have arrived). */
         @Synchronized
@@ -546,8 +551,9 @@ open class HttpTransport(
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
-        // b83 (core CallLimits L6): the whole attachment within its limit; past it "no answer" and the part file is gone.
-        return bounded(fileLimit(size), connection, { part.delete(); Fetched.Lost(PAST_LIMIT) }) { gate -> mailFileOn(connection, gate, bearer, part, size) }
+        // b83 (core CallLimits L6): the whole attachment within its limit; past it "no answer" (the caller deletes the
+        // folder, as on any failure), never written again by this call ([Gate.unlessEnded]).
+        return bounded(fileLimit(size), connection, { Fetched.Lost(PAST_LIMIT) }) { gate -> mailFileOn(connection, gate, bearer, part, size) }
     }
 
     private fun mailFileOn(connection: HttpURLConnection, gate: Gate, bearer: String, part: File, size: Long): Fetched {
@@ -560,16 +566,15 @@ open class HttpTransport(
             connection.setRequestProperty("Accept-Encoding", "identity")
             val status = connection.responseCode
             if (status != 200) return Fetched.Refused(status, null)
-            java.io.FileOutputStream(part).use { out ->
+            gate.unlessEnded { java.io.FileOutputStream(part) }.use { out ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(FILE_CHUNK)
                     var have = 0L
                     while (true) {
                         val n = input.read(buffer)
                         if (n < 0) break
-                        gate.pass(body = false)
                         if (have + n > size) return Fetched.Damaged // more than the mail said: not this file
-                        out.write(buffer, 0, n)
+                        gate.unlessEnded { out.write(buffer, 0, n) }
                         have += n
                     }
                     return if (have == size) Fetched.Whole else Fetched.Lost("cut short")
@@ -583,7 +588,6 @@ open class HttpTransport(
             return Fetched.Lost(e.javaClass.simpleName)
         } finally {
             connection.disconnect()
-            if (gate.ended()) part.delete()
         }
     }
 

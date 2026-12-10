@@ -77,7 +77,7 @@ class Kokoro(private val context: Context) {
         dictionary[word] ?: dictionary[word.lowercase(Locale.ROOT)] ?: dictionary[word.lowercase(Locale.ROOT).replaceFirstChar { it.titlecase(Locale.ROOT) }]
 
     /** The sounds of a sentence, word by word, with the two small words the dictionary says too strongly. A name is
-     *  written in braces, `{Bala}`: each of its words from the dictionary when it is there (an English word such as
+     *  written in braces, `{Asha}`: each of its words from the dictionary when it is there (an English word such as
      *  "sir"), otherwise by the spelling rules for Indian names in English letters. */
     fun sounds(text: String): String {
         // Android's pattern reader (ICU) needs the closing brace escaped too; the PC's Java does not (found 30 Nov).
@@ -107,7 +107,7 @@ class Kokoro(private val context: Context) {
     }
 
     /** An Indian name in English letters as Kokoro's sounds (tried on the PC on 30 November with 16 common names).
-     *  English letters do not show a long or a short "a": the first one is taken long (Bala = Baa-la), a later one
+     *  English letters do not show a long or a short "a": the first one is taken long (Asha = Aa-sha), a later one
      *  short; "aa" is always long. "Say it as" on the home screen corrects any name the rules get wrong. */
     fun nameSounds(word: String): String {
         val w = word.lowercase(Locale.ROOT)

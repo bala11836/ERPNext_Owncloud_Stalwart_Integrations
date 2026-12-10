@@ -54,66 +54,66 @@ object RulesCheck {
         fun describe(r: Rules.Reg) = when (r) { is Rules.Reg.Refuse -> r.title; is Rules.Reg.Ask -> "ask own=${r.request.ownScore} alike=${r.request.lookAlike}"; else -> "save" }
 
         val sir = p("sir", a)
-        val bala = p("bala", b)
+        val asha = p("asha", b)
         // Registration
-        reg("kiran", shots(c, 1), listOf(sir, bala)).let { case("R1 new name, new face: saved", it is Rules.Reg.Save) { describe(it) } }
-        reg("kiran", shots(a, 2), listOf(sir, bala)).let { case("R2 new name, a registered face: refused", refused(it, "Already registered as sir")) { describe(it) } }
-        reg("kiran", shots(at(a, 0.37, 3), 4), listOf(sir, bala)).let {
+        reg("ravi", shots(c, 1), listOf(sir, asha)).let { case("R1 new name, new face: saved", it is Rules.Reg.Save) { describe(it) } }
+        reg("ravi", shots(a, 2), listOf(sir, asha)).let { case("R2 new name, a registered face: refused", refused(it, "Already registered as sir")) { describe(it) } }
+        reg("ravi", shots(at(a, 0.37, 3), 4), listOf(sir, asha)).let {
             case("R3 new name, close to another person (0.30-0.45): to the PM", it is Rules.Reg.Ask && it.request.lookAlike == "sir" && it.request.ownScore == null) { describe(it) }
         }
         val waiting = Request("hari", at(c, 0.95, 5), DoubleArray(0), 0, 0.8)
-        reg("kiran", shots(c, 6), listOf(sir), pending = listOf(waiting)).let { case("R4 new name, a face waiting for the PM: refused", refused(it, "Already registered as hari")) { describe(it) } }
+        reg("ravi", shots(c, 6), listOf(sir), pending = listOf(waiting)).let { case("R4 new name, a face waiting for the PM: refused", refused(it, "Already registered as hari")) { describe(it) } }
         val changed = at(a, 0.8, 7) // sir after a beard
-        reg("sir", shots(changed, 8), listOf(sir, bala), failures = failed("sir", changed, 70)).let {
+        reg("sir", shots(changed, 8), listOf(sir, asha), failures = failed("sir", changed, 70)).let {
             case("R5 existing name, same person: to the PM", it is Rules.Reg.Ask && (it.request.ownScore ?: 0.0) > 0.6) { describe(it) }
         }
-        reg("sir", shots(c, 9), listOf(sir, bala), failures = failed("sir", c, 90)).let { case("R6 existing name, another person: refused", refused(it, "This is not the same person as sir")) { describe(it) } }
+        reg("sir", shots(c, 9), listOf(sir, asha), failures = failed("sir", c, 90)).let { case("R6 existing name, another person: refused", refused(it, "This is not the same person as sir")) { describe(it) } }
         val far = at(a, 0.38, 10)
-        reg("sir", shots(far, 11), listOf(sir, bala), failures = failed("sir", far, 110)).let {
+        reg("sir", shots(far, 11), listOf(sir, asha), failures = failed("sir", far, 110)).let {
             case("R7 existing name, 0.30-0.45: to the PM (checked in person)", it is Rules.Reg.Ask && (it.request.ownScore ?: 0.0) in 0.30..0.45) { describe(it) }
         }
-        // Above the floor against sir, and bala's face (0.45 or more): refused by the duplicate check, not the floor.
+        // Above the floor against sir, and asha's face (0.45 or more): refused by the duplicate check, not the floor.
         val between = mix(a, 0.40, b, 0.62, 12)
-        reg("sir", List(5) { at(between, 0.97, 120L + it) }, listOf(sir, bala), failures = failed("sir", between, 125)).let {
-            case("R8 existing name, close to it but another person's face: refused", refused(it, "Already registered as bala")) { describe(it) + " own %.3f bala %.3f".format(cosine(between, a), cosine(between, b)) }
+        reg("sir", List(5) { at(between, 0.97, 120L + it) }, listOf(sir, asha), failures = failed("sir", between, 125)).let {
+            case("R8 existing name, close to it but another person's face: refused", refused(it, "Already registered as asha")) { describe(it) + " own %.3f asha %.3f".format(cosine(between, a), cosine(between, b)) }
         }
         reg("old", shots(c, 13), listOf(p("old"))).let { case("R9 existing name, old registration: refused", refused(it, "This name has an old registration")) { describe(it) } }
-        val mixedSir = p("sir", a, c) // kiran's face added to sir before 30 Nov
+        val mixedSir = p("sir", a, c) // ravi's face added to sir before 30 Nov
         reg("sir", shots(c, 14), listOf(mixedSir)).let { case("R10 existing name, mixed record: refused", refused(it, "This name holds two different faces")) { describe(it) } }
         reg(" SIR ", shots(c, 15), listOf(sir)).let { case("R11 same name in other capitals and spaces: the same person (its re-registration is locked)", refused(it, "Re-registration is not open")) { describe(it) } }
         case("R12 names: empty, too long, other alphabets refused; 12 letters fine",
-            Rules.nameProblem("  ") != null && Rules.nameProblem("Ramakrishnan A") != null && Rules.nameProblem("Bаla") != null &&
-                Rules.nameProblem("Ramakrishna1") == null && Rules.key("  Bala   K ") == "bala k") {
-            listOf("  ", "Ramakrishnan A", "Bаla", "Ramakrishna1").joinToString { "'$it': ${Rules.nameProblem(it)}" } + ", key '${Rules.key("  Bala   K ")}'"
+            Rules.nameProblem("  ") != null && Rules.nameProblem("Ramakrishnan A") != null && Rules.nameProblem("Ashа") != null &&
+                Rules.nameProblem("Ramakrishna1") == null && Rules.key("  Asha   T ") == "asha t") {
+            listOf("  ", "Ramakrishnan A", "Ashа", "Ramakrishna1").joinToString { "'$it': ${Rules.nameProblem(it)}" } + ", key '${Rules.key("  Asha   T ")}'"
         }
         reg("sir", shots(at(a, 0.8, 16), 17), removed = listOf(sir)).let {
             case("R13 after delete, same name, same person: to the PM", it is Rules.Reg.Ask && (it.request.ownScore ?: 0.0) > 0.6) { describe(it) }
         }
         reg("sir", shots(c, 18), removed = listOf(sir)).let { case("R14 after delete, same name, another person: refused", refused(it, "This is not the same person as sir")) { describe(it) } }
         reg("A", shots(a, 19), removed = listOf(sir)).let { case("R15 after delete, another name, the deleted face: refused", refused(it, "Already registered as sir")) { describe(it) } }
-        reg("kiran", listOf(at(c, 0.9, 20), at(c, 0.9, 21), at(d, 0.9, 22)), listOf(sir)).let { case("R16 the face changed between photos: refused", refused(it, "The face changed")) { describe(it) } }
+        reg("ravi", listOf(at(c, 0.9, 20), at(c, 0.9, 21), at(d, 0.9, 22)), listOf(sir)).let { case("R16 the face changed between photos: refused", refused(it, "The face changed")) { describe(it) } }
         val broken = at(c, 0.9, 23).also { it[7] = Float.NaN }
-        reg("kiran", listOf(broken), listOf(sir)).let { case("R17 a broken face reading: refused", refused(it, "The face reading failed")) { describe(it) } }
-        reg("kiran", listOf(FloatArray(128) { 0.1f }), listOf(sir)).let { case("R17b a reading of the wrong size: refused", refused(it, "The face reading failed")) { describe(it) } }
-        reg("kiran", emptyList(), listOf(sir)).let { case("R18 no face: refused", it is Rules.Reg.Refuse) { describe(it) } }
+        reg("ravi", listOf(broken), listOf(sir)).let { case("R17 a broken face reading: refused", refused(it, "The face reading failed")) { describe(it) } }
+        reg("ravi", listOf(FloatArray(128) { 0.1f }), listOf(sir)).let { case("R17b a reading of the wrong size: refused", refused(it, "The face reading failed")) { describe(it) } }
+        reg("ravi", emptyList(), listOf(sir)).let { case("R18 no face: refused", it is Rules.Reg.Refuse) { describe(it) } }
         val edge = at(a, REREG_FLOOR + 1e-4, 24)
         reg("sir", listOf(edge), listOf(sir), failures = List(FAILS_NEEDED) { Failure("sir", edge, it * FAIL_SPREAD_MS) }).let { case("R19 exactly at the floor: to the PM", it is Rules.Reg.Ask) { describe(it) } }
-        reg("kiran", listOf(at(a, MATCH_AURA + 1e-4, 25)), listOf(sir)).let { case("R19b exactly at the match line, another person: refused", it is Rules.Reg.Refuse) { describe(it) } }
+        reg("ravi", listOf(at(a, MATCH_AURA + 1e-4, 25)), listOf(sir)).let { case("R19b exactly at the match line, another person: refused", it is Rules.Reg.Refuse) { describe(it) } }
 
         // Review F1: a mixed record deleted, the name registered again: only the name is kept, and it goes to the PM.
         val nameOnly = p("sir")
         reg("sir", shots(c, 40), removed = listOf(nameOnly)).let {
             case("R20 after deleting a mixed or old record, the same name: to the PM", it is Rules.Reg.Ask && it.request.ownScore == null) { describe(it) }
         }
-        reg("kiran", shots(c, 41), listOf(sir), removed = listOf(nameOnly)).let { case("R20b a name-only mark blocks no one else", it is Rules.Reg.Save) { describe(it) } }
+        reg("ravi", shots(c, 41), listOf(sir), removed = listOf(nameOnly)).let { case("R20b a name-only mark blocks no one else", it is Rules.Reg.Save) { describe(it) } }
         // Review F3: a look-alike request waiting; the retry scores lower and must still go to the PM.
-        val first = Request("kiran", at(a, 0.37, 42), DoubleArray(0), 0, null, "sir", 0.37)
-        reg("kiran", shots(c, 43), listOf(sir), pending = listOf(first)).let {
+        val first = Request("ravi", at(a, 0.37, 42), DoubleArray(0), 0, null, "sir", 0.37)
+        reg("ravi", shots(c, 43), listOf(sir), pending = listOf(first)).let {
             case("R21 a retry while the name waits for the PM: to the PM again", it is Rules.Reg.Ask && it.request.lookAlike == "sir") { describe(it) }
         }
         // Review F10: one name stored twice by an older version.
-        reg("Bala", shots(c, 44), listOf(p("bala", b), p("Bala", c))).let { case("R22 two records of one name, two faces: refused as mixed", refused(it, "This name holds two different faces")) { describe(it) } }
-        Rules.attendance(at(b, 0.8, 45), true, listOf(p("bala", b), p("Bala", at(b, 0.95, 46)), sir), crowd).let {
+        reg("Asha", shots(c, 44), listOf(p("asha", b), p("Asha", c))).let { case("R22 two records of one name, two faces: refused as mixed", refused(it, "This name holds two different faces")) { describe(it) } }
+        Rules.attendance(at(b, 0.8, 45), true, listOf(p("asha", b), p("Asha", at(b, 0.95, 46)), sir), crowd).let {
             case("R22b two records of one name, one face: recognised, not \"not sure\"", it.recognised) { it.title }
         }
 
@@ -128,7 +128,7 @@ object RulesCheck {
         reg("sir", List(5) { at(other, 0.97, 55L + it) }, listOf(sir), failures = failed("sir", changed, 60)).let {
             case("F3 three failed checks, but another face registers: refused", refused(it, "This is not the face that failed")) { describe(it) + " own %.3f fail %.3f".format(cosine(other, a), cosine(other, changed)) }
         }
-        reg("sir", shots(changed, 61), listOf(sir, bala), failures = failed("bala", changed, 62)).let {
+        reg("sir", shots(changed, 61), listOf(sir, asha), failures = failed("asha", changed, 62)).let {
             case("F4 another person's failed checks do not open this name", refused(it, "Re-registration is not open")) { describe(it) }
         }
         val reregistration = Request("sir", at(changed, 0.97, 63), DoubleArray(0), DAY, 0.78, null, null, 0.9, FAILS_NEEDED)
@@ -161,13 +161,13 @@ object RulesCheck {
         val back = Request("sir", at(d, 0.97, 92), DoubleArray(0), 0, null)
         case("F12e approval refuses the wrong face again", Rules.approvalProblem(back, emptyList(), listOf(wrong), listOf(back))?.startsWith("This is the face that was found wrong") == true)
         case("F12f a normal mark is forgotten after approval, a wrong one is kept",
-            Rules.marksAfter(listOf(wrong, p("sir", a)), "sir").size == 1 && Rules.marksAfter(listOf(p("bala", b)), "sir").size == 1)
-        Rules.attendance(c, true, listOf(sir, bala), crowd).let { case("F13 a live check not recognised counts as a failure", Rules.countsAsFailure(it, true, false, c)) { it.title } }
+            Rules.marksAfter(listOf(wrong, p("sir", a)), "sir").size == 1 && Rules.marksAfter(listOf(p("asha", b)), "sir").size == 1)
+        Rules.attendance(c, true, listOf(sir, asha), crowd).let { case("F13 a live check not recognised counts as a failure", Rules.countsAsFailure(it, true, false, c)) { it.title } }
         Rules.attendance(at(a, 0.8, 69), true, listOf(sir, p("twin", at(a, 0.97, 70))), crowd).let { case("F13b \"not sure\" counts", Rules.countsAsFailure(it, true, false, at(a, 0.8, 69))) { it.title } }
-        Rules.attendance(at(a, 0.8, 71), true, listOf(sir, bala), crowd).let { case("F14 a recognised check never counts", !Rules.countsAsFailure(it, true, false, at(a, 0.8, 71))) { it.title } }
-        Rules.attendance(c, false, listOf(sir, bala), crowd).let { case("F14b not live never counts", !Rules.countsAsFailure(it, false, false, c)) { it.title } }
-        Rules.attendance(c, true, listOf(sir, bala), crowd).let { case("F14d a failed session (a face changed, a second face) never counts", !Rules.countsAsFailure(it, true, true, c)) { it.title } }
-        Rules.attendance(c, true, listOf(sir, bala), emptyArray()).let { case("F14c without strangers never counts", !Rules.countsAsFailure(it, true, false, c)) { it.title } }
+        Rules.attendance(at(a, 0.8, 71), true, listOf(sir, asha), crowd).let { case("F14 a recognised check never counts", !Rules.countsAsFailure(it, true, false, at(a, 0.8, 71))) { it.title } }
+        Rules.attendance(c, false, listOf(sir, asha), crowd).let { case("F14b not live never counts", !Rules.countsAsFailure(it, false, false, c)) { it.title } }
+        Rules.attendance(c, true, listOf(sir, asha), crowd).let { case("F14d a failed session (a face changed, a second face) never counts", !Rules.countsAsFailure(it, true, true, c)) { it.title } }
+        Rules.attendance(c, true, listOf(sir, asha), emptyArray()).let { case("F14c without strangers never counts", !Rules.countsAsFailure(it, true, false, c)) { it.title } }
         val quick = List(FAILS_NEEDED) { Failure("sir", at(changed, 0.95, 80L + it), 60_000L * it) } // three in two minutes
         reg("sir", shots(changed, 83), listOf(sir), failures = quick, at = 3 * 60_000L).let {
             case("F15 three tries within minutes are one attempt: not open",
@@ -215,24 +215,24 @@ object RulesCheck {
         case("A2 an old request below the floor cannot be approved", Rules.approvalProblem(old, listOf(p("A", a)), emptyList(), listOf(old))?.startsWith("NOT the same person") == true)
         case("A3 the person is gone: cannot be approved", Rules.approvalProblem(ok, emptyList(), emptyList(), listOf(ok)) != null)
         val taken = Request("sir", between, DoubleArray(0), 0, 0.4)
-        Rules.approvalProblem(taken, listOf(sir, bala), emptyList(), listOf(taken)).let {
-            case("A4 the face is now another person's: cannot be approved", it?.startsWith("This face is bala's") == true) { it ?: "approvable" }
+        Rules.approvalProblem(taken, listOf(sir, asha), emptyList(), listOf(taken)).let {
+            case("A4 the face is now another person's: cannot be approved", it?.startsWith("This face is asha's") == true) { it ?: "approvable" }
         }
         case("A5 a mixed record: cannot be approved", Rules.approvalProblem(ok, listOf(mixedSir), emptyList(), listOf(ok)) != null)
-        val alike = Request("kiran", at(a, 0.37, 29), DoubleArray(0), 0, null, "sir", 0.37)
-        case("A6 a look-alike's name registered meanwhile: cannot be approved", Rules.approvalProblem(alike, listOf(sir, p("kiran", c)), emptyList(), listOf(alike)) != null)
+        val alike = Request("ravi", at(a, 0.37, 29), DoubleArray(0), 0, null, "sir", 0.37)
+        case("A6 a look-alike's name registered meanwhile: cannot be approved", Rules.approvalProblem(alike, listOf(sir, p("ravi", c)), emptyList(), listOf(alike)) != null)
         case("A6b a look-alike request alone can be approved by the PM", Rules.approvalProblem(alike, listOf(sir), emptyList(), listOf(alike)) == null)
         val brokenRequest = Request("sir", broken, DoubleArray(0), 0, 0.8)
         case("A7 a broken face reading: cannot be approved", Rules.approvalProblem(brokenRequest, listOf(sir), emptyList(), listOf(brokenRequest)) != null)
         case("A8 a deleted person's request (mark kept): can be approved", Rules.approvalProblem(ok, emptyList(), listOf(sir), listOf(ok)) == null)
 
         // Attendance
-        val people = listOf(sir, bala)
+        val people = listOf(sir, asha)
         Rules.attendance(at(a, 0.8, 30), true, people, crowd).let { case("C1 a registered person: recognised", it.title == "Recognised: sir") { it.title } }
         Rules.attendance(c, true, people, crowd).let { case("C2 someone not registered: not recognised", !it.recognised) { it.title } }
         val twin = p("twin", at(a, 0.97, 31))
         Rules.attendance(at(a, 0.8, 32), true, listOf(sir, twin), crowd).let { case("C3 two look-alikes: not sure", it.title.startsWith("Not sure")) { it.title } }
-        Rules.attendance(at(c, 0.8, 33), true, listOf(mixedSir, bala), crowd).let { case("C4 a mixed record is never recognised", !it.recognised) { it.title } }
+        Rules.attendance(at(c, 0.8, 33), true, listOf(mixedSir, asha), crowd).let { case("C4 a mixed record is never recognised", !it.recognised) { it.title } }
         Rules.attendance(at(a, 0.8, 34), false, people, crowd).let { case("C5 not live: not recorded", it.title == "Not a live face") { it.title } }
         Rules.attendance(at(a, 0.8, 35), true, people, emptyArray()).let { case("C6 no strangers loaded: not recorded", !it.recognised) { it.title } }
         Rules.attendance(at(crowd[0], 0.9, 36), true, listOf(p("x", at(crowd[0], 0.5, 37))), crowd).let { case("C7 closer to a stranger: not recognised", !it.recognised) { it.title } }

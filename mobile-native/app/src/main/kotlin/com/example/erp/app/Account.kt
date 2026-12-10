@@ -75,10 +75,7 @@ class Account(
     private val renewWaitMs: Long = RENEW_WAIT_MS,
 ) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
-        // b5014ac8 kept a clock offset; nothing reads it since bf3fcd47 (second review): it goes on the first start.
-        if (kept.contains(OLD_CLOCK_OFFSET)) kept.edit(commit = true) { remove(OLD_CLOCK_OFFSET) }
-    }
+    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val safe = Safe(app)
     /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
     private val http: HttpTransport? = if (config.ready) transport(config.server, appVersion) else null
@@ -214,6 +211,14 @@ class Account(
     /** A finished sign-in waits in memory for the key to be made. */
     val waiting: Boolean get() = fresh != null
 
+    /**
+     * B70 for a renewal (MD, 9 Dec, A): the server's last word, kept in plain prefs (yes or no, not secret), so a renewal
+     * after a restart, before any start answer, follows it. Gone with every wipe (sign-out, another person, through
+     * [wipe]), with `account_disabled`, and at the next sign-in (a key erase signs the person in again; the exchange
+     * itself always takes the default). `no_access` keeps it, as it keeps the tokens.
+     */
+    private fun unauthorizedClientEnds(): Boolean = SettingsInUse.now.signoutOnUnauthorizedClient || prefs.getBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, false)
+
     /** The settings at the door, before anyone opened the app: nobody's, with the kept lock numbers where stricter. */
     fun doorSettings(): AppSettings = AppSettings.parse(base + LockNumbers.of(AppSettings.parse(base).settings).stricter(keptLock).asSettings()).settings
 
@@ -298,7 +303,9 @@ class Account(
             return
         }
         show(Door.Busy)
-        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall())
+        // B70 (MD, 9 Dec, A): a new sign-in starts from the default; the kept switch is the last sign-in's.
+        prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
+        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall(), unauthorizedClientEnds = false)
         if (answer !is TokenAnswer.Got) {
             show(Door.Out(SignIn.failure(answer)?.sentence)) // S6, S28
             return
@@ -462,7 +469,7 @@ class Account(
 
     /** The renewal's own call and what follows from its answer; [renewal] is this one, kept until it returns. */
     private fun renewOn(http: HttpTransport, now: Tokens, refresh: String, mine: Int, run: Renewal, unsafe: (Reply.Unsafe) -> Unit): Tokens? =
-        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
+        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now, unauthorizedClientEnds = unauthorizedClientEnds())) {
             is TokenAnswer.Got -> {
                 val kept = synchronized(this) {
                     // Signed out, ended or someone else signed in while it was on its way: the pair is nobody's now.
@@ -505,6 +512,7 @@ class Account(
         if (of != generation) return
         val erased = eraseOutbox()
         grantedBy++
+        prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
         ended(of, SignInFailure.NOT_ALLOWED, faces = true)
         if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
@@ -650,6 +658,7 @@ class Account(
                     // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
                     // never erases the next person's outbox.
                     val erased = eraseOutbox()
+                    // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
                     granted = emptyList()
                     grantedBy++
@@ -814,6 +823,7 @@ class Account(
                     putInt(MISSES, start.lock.misses)
                     putInt(OFFLINE, start.lock.offlineHours)
                     putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
+                    putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)
                 }
                 // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
                 // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
@@ -1031,6 +1041,8 @@ class Account(
 
         /** S34: the server's `key_unused_days`, and when the app was last opened (the phone's clock). Not secrets. */
         internal const val UNUSED_DAYS = "key-unused-days"
+        /** B70's last value from the server (plain: yes or no). */
+        internal const val SIGNOUT_ON_UNAUTHORIZED_CLIENT = "signout-on-unauthorized-client"
         internal const val LAST_USED = "last-used"
         internal const val LAST_USED_WALL = "last-used-phone-clock"
         internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
@@ -1040,9 +1052,6 @@ class Account(
         internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
         internal const val ANSWER_BOOT = "last-answer-boot"
         private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
-
-        /** The key of b5014ac8's stored clock offset, removed on upgrade. */
-        internal const val OLD_CLOCK_OFFSET = "clock-offset"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

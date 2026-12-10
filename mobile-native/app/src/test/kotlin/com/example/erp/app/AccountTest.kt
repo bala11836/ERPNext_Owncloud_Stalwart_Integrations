@@ -90,6 +90,8 @@ class AccountTest {
         @Volatile var boot: String? = null
         @Volatile var codeStatus = 200
         @Volatile var renewStatus = 200
+        /** The OAuth `error` of a refused renewal (S13, S35). */
+        @Volatile var renewError = "invalid_grant"
         @Volatile var challenge: String? = null
 
         /** Holds a renewal's answer until opened, to play a renewal that is still on its way. */
@@ -148,7 +150,7 @@ class AccountTest {
                     }
                     "refresh_token" -> when {
                         renewGate?.await(5, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
-                        renewStatus != 200 -> renewStatus to refused
+                        renewStatus != 200 -> renewStatus to """{"error": "$renewError"}"""
                         form["refresh_token"] == "refresh-$issued" -> 200 to issue().also { onRenew() }
                         else -> 400 to refused
                     }
@@ -355,9 +357,10 @@ class AccountTest {
         assertTrue(stored(Account.START).orEmpty().contains("a@example.com"))
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
-        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets).
+        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets); S35: B70's
+        // last word, yes or no.
         assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
-            "last-answer-server", "last-answer-since-boot", "last-answer-boot"), plain(Account.FILE).keys)
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -525,6 +528,76 @@ class AccountTest {
         // Nothing more is sent for nobody.
         assertEquals(Reply.Answer(401), account.transport.call(ping, emptyMap(), callId))
         assertEquals(3, server.asked.size)
+    }
+
+    /** S35: `unauthorized_client` ends the sign-in only with the admin's switch (B70); by default the tokens are kept. */
+    @Test
+    fun s35UnauthorizedClientSignsOutOnlyWithTheAdminsSwitch() = Pretend().use { server ->
+        try {
+            val account = signedInAndOpen(server)
+            server.valid.clear()
+            server.renewStatus = 400
+            server.renewError = "unauthorized_client"
+            // The default (no): kept, as no answer.
+            assertTrue(account.transport.call(ping, emptyMap(), callId) is Reply.NoConnection)
+            assertEquals("a@example.com", person(account.door))
+            assertEquals("access-1", Tokens.parse(stored(Account.TOKENS))?.access)
+            // The admin's switch on: the same answer ends the sign-in, as S13.
+            SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true)!!
+            account.transport.call(ping, emptyMap(), callId)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertEquals("the tokens are gone", nothing, storedRaw())
+        } finally {
+            SettingsInUse.now = settingsBefore
+        }
+    }
+
+    /**
+     * S35 (MD, 9 Dec, A): the server's last word on B70 is kept on the phone, so a renewal after a restart, before any
+     * start answer, follows it; sign-out takes it away and the next sign-in starts from the default.
+     */
+    @Test
+    fun s35TheKeptSwitchHoldsAfterARestartAndGoesWithTheSignOut() = Pretend().use { server ->
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
+        val first = signedInAndOpen(server)
+        until("the start answer is used") { first.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertTrue(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        // A restart: the settings in memory are the door's again, the kept word stays.
+        SettingsInUse.now = settingsBefore
+        Session.lock()
+        server.valid.clear()
+        server.renewStatus = 400
+        server.renewError = "unauthorized_client"
+        val again = account(server)
+        open(again)
+        again.transport.call(ping, emptyMap(), callId)
+        assertEquals(Door.Out(SignInFailure.ENDED.sentence), again.door)
+        assertEquals("the tokens are gone", null, stored(Account.TOKENS))
+        assertTrue("an ending keeps it for the same person", prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        // The next sign-in starts from the default: gone at the exchange, even one that fails.
+        server.codeStatus = 400
+        signIn(again, server)
+        assertFalse("gone at the next sign-in", prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+        // Sign-out wipes it too: the next person starts from the default no.
+        prefs.edit().putBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true).commit()
+        again.signOut()
+        assertFalse(prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+    }
+
+    /** S35: a kept yes is replaced by the server's next word, no. */
+    @Test
+    fun s35ALaterStartAnswerOfNoReplacesAKeptYes() = Pretend().use { server ->
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertTrue(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        server.settings = """{"signout_on_unauthorized_client": "no"}"""
+        account.start()
+        until("the new start answer is used") { !SettingsInUse.now.signoutOnUnauthorizedClient }
+        assertTrue(prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+        assertFalse(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true))
     }
 
     @Test
@@ -1505,7 +1578,9 @@ class AccountTest {
     @Test
     fun s19bNoAccessErasesTheUnsentWorkAndSaysHowMuch() = Pretend().use { server ->
         OutboxStoreTest.newStore()
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
         val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
         val box = OutboxStore.of(app)
         assertTrue(box.keep(waitingCheckIn()))
         val chat = chatHeld()
@@ -1515,6 +1590,8 @@ class AccountTest {
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
         chatGone(chat) // review of b60, L1: chat goes with a deactivation
+        // S35 (Opus N2): `no_access` keeps the tokens, so B70's kept word stays for a restart.
+        assertTrue(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
     }
 
     /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
@@ -1624,6 +1701,7 @@ class AccountTest {
             assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
             assertNull("the tokens go", stored(Account.TOKENS))
             chatGone(chat)
+            assertFalse("B70's kept word goes (S35)", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
         } finally {
             held.deleteRecursively()
         }
@@ -2661,14 +2739,6 @@ class AccountTest {
         assertEquals("nothing kept is shown yet", Door.Busy, again.door)
         again.start()
         assertTrue("the server's time decides: in", again.door is Door.In)
-    }
-
-    /** Second review of bf3fcd47: the stale clock offset of b5014ac8 goes on upgrade. */
-    @Test
-    fun theOldClockOffsetGoesOnUpgrade() = Pretend().use { server ->
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putLong(Account.OLD_CLOCK_OFFSET, 5L).commit()
-        account(server)
-        assertFalse(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.OLD_CLOCK_OFFSET))
     }
 
     /** SF1, 401: the server ended the access token before the phone's expiry: one renewal, then the address and the revoke with it. */

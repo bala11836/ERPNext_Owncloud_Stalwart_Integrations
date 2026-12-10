@@ -61,6 +61,7 @@ class Safe(context: Context, file: String = FILE) {
         /** Works while locked too: emptying needs no key. The kept copies go with it. */
         fun wipe(context: Context) {
             clear(context, FILE)
+            ProofPhotos.wipe(context) // the outbox's proof photos, each in its own sealed file, go with it
             synchronized(KeptCopies.LOCK) { clear(context, COPIES) } // never between a copy's check and its write
             MailLink.wipe(context) // under its lock: a mail call on its way writes nothing afterwards
         }

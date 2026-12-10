@@ -126,9 +126,13 @@ class SessionsScreenTest {
         waitFor(label)
         reach(compose.onNode(hasText(label, substring = true) and hasClickAction())).performClick()
     }
-    private fun shown(text: String) {
-        waitFor(text)
-        reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
+    /**
+     * b76: scrolled to and on screen, tried again until both hold: after a done answer the list is read again, and its
+     * rows coming back move the answer down between the scroll and the look (a test race, the screen is right).
+     */
+    private fun shown(text: String) = compose.waitUntil(WAIT_MS) {
+        compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() &&
+            runCatching { reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed() }.isSuccess
     }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 

@@ -116,6 +116,12 @@ import java.time.temporal.ChronoUnit
  * | R86 | `task` for one the person may not see (`ok: false`        | "You may not do this to this task." No buttons        |
  * |     | `not_allowed`), or 404                                    | ("This task no longer exists.")                       |
  * | R87 | a `*_name` or user that is a mail address                 | never shown: "Someone"                                |
+ * | R88 | `finished` answered (`ok`, `tasks` without `can`, `total`, | the page of finished tasks, each with the day it was  |
+ * |     | `days`, `completed_on`)                                   | finished; `total` says whether there are more         |
+ * | R89 | `finished` damaged (no `total`, a task without a state,   | unreadable: nothing is shown as empty                 |
+ * |     | a `completed_on` that is not a day)                       |                                                       |
+ * | R90 | `done` with a photo as proof                              | `photo` sent as taken; the same photo on Try again is |
+ * |     |                                                           | the same request, another photo is another request    |
  *
  * The lists, the clock, the offered actions and the server's refusal codes have their own tests in `TasksTest`.
  * Restart, damaged records and two people at once are the server's (revision check, `changed`); a phone holds no
@@ -132,13 +138,16 @@ import java.time.temporal.ChronoUnit
  *   with `trail_hidden: true`; `trail_hidden` is always sent (sir, #225, 2 Dec), so an answer without it is damaged.
  *   The server decides it; the app never reads the setting for this.
  * - GET `people`: the people I may give a task to (user, label, department).
- * - GET `finished(scope, days, start, limit)`: finished tasks (not used by the app yet).
+ * - GET `finished(scope, days, start, limit)`: ok, today, scope, days, start, limit, total, tasks (newest finished
+ *   first, each with `completed_on` and without `can`). The app sends `scope` (`mine`, or `team` from the Team view)
+ *   and `start`; the server's own `days` (30) and `limit` (50) stand.
  * - POST `add(title, description, kind, priority, due_date, project, department, responsible, needs_proof,
  *   needs_check, chat_room, chat_event, request_id)`: ok, name. The due date is always needed, today or later
  *   (`date_needed`; owner, 30 November 2026). With `chat_room` and `chat_event` the task is made from that chat
  *   message: managers only, one task per message (a second call answers with the first), and it links back to it.
  * - POST `act(name, action, reason, note, proof_file, to_user, due_date, revision, photo, request_id)`: ok, task.
- *   `photo` (a picture as proof for `done`) is not sent by the app yet: a task that needs a file is finished on the web.
+ *   `photo` (a data URL of a JPEG taken in the app, at most about 3 MB) is the proof for `done`; the server keeps the
+ *   photo's own fingerprint with the request ID, so a resend must carry the same photo (P157 review).
  * A refusal by the rules is an answer (HTTP 200) `{ok: false, code, message}`; the app shows its own fixed sentence
  * for the code (and says that nothing was changed). `add` and `act` take `request_id` (P157): the app always sends
  * one, the same as `X-Request-ID`; a resend answers the first answer with `request_id` and `repeated: true`. The
@@ -250,15 +259,23 @@ data class TeamTask(
     val can: Set<TaskAction> = emptySet(),
     /** `trail_hidden` (1dd261c8): the server answers the trail only to the people `trace_visible_to` names. */
     val trailHidden: Boolean = false,
+    /** The day it was finished (`completed_on`), read from the list of finished tasks only (R88). */
+    val completedOn: LocalDate? = null,
     /** Each user of this task and its trail with the name the server gave beside it (`*_name`, `by_name`). */
     val names: Map<String, String> = emptyMap(),
 )
 
+/** R88: one page of `finished`, newest finished first; [total] finished tasks in all in the last [days] days. */
+data class FinishedPage(val tasks: List<TeamTask>, val total: Int, val days: Int)
+
 /** The person the rules decide for (#169 `rules.person`): level, projects and departments, the users who report to them. */
 data class TaskPerson(val user: String, val level: Level, val projects: Set<String> = emptySet(), val departments: Set<String> = emptySet(), val team: Set<String> = emptySet())
 
-/** What an action carries besides the task: the fields of #169 `act`. */
-data class TaskInput(val reason: String? = null, val note: String? = null, val hasFile: Boolean = false, val toUser: String? = null, val dueDate: LocalDate? = null)
+/** What an action carries besides the task: the fields of #169 `act`. [photo]: `done`'s proof, a data URL (R90). */
+data class TaskInput(val reason: String? = null, val note: String? = null, val hasFile: Boolean = false, val toUser: String? = null, val dueDate: LocalDate? = null, val photo: String? = null) {
+    // The photo is never written out in full (a request's key, a log): its fingerprint stands for it.
+    override fun toString(): String = "TaskInput(reason=$reason, note=$note, hasFile=$hasFile, toUser=$toUser, dueDate=$dueDate, photo=${photo?.let(Tasks::fingerprint)})"
+}
 
 /**
  * A task to add (#169 `add`). Kind and priority are left to the server's defaults (Request, Medium). The server
@@ -524,8 +541,8 @@ object Tasks {
         user?.let { (names[it] ?: it).takeUnless { shown -> '@' in shown } ?: "Someone" } ?: "No person yet"
 
     fun rowLine(task: TeamTask, today: LocalDate, names: Map<String, String>, withPerson: Boolean): String =
-        // The pill already says "Due today": the line does not say it again (walk F14).
-        listOfNotNull(dueLine(task, today).takeIf { it != badge(task, today).second }, name(task.responsible, names).takeIf { withPerson }).joinToString(" · ")
+        // The pill already says "Due today": the line does not say it again (walk F14). A finished one says when (R88).
+        listOfNotNull(task.completedOn?.let { "Finished ${Format.date(it)}" } ?: dueLine(task, today).takeIf { it != badge(task, today).second }, name(task.responsible, names).takeIf { withPerson }).joinToString(" · ")
 
     const val TRAIL_HIDDEN = "The history of this task is not shown to you."
 
@@ -574,6 +591,7 @@ object Tasks {
         val what = when (action) {
             TaskAction.ASSIGN -> "Give to ${Inbox.short(name(input.toUser, names))}"
             TaskAction.MOVE_DUE -> "Move the due date to ${input.dueDate?.let { Format.date(it) } ?: "?"}"
+            TaskAction.DONE -> if (input.photo != null) "${action.label} with a photo" else action.label
             else -> action.label
         }
         return "$what: ${Inbox.short(task.title)}"
@@ -614,6 +632,7 @@ object Tasks {
     const val PEOPLE = API + "people"
     const val ADD = API + "add"
     const val ACT = API + "act"
+    const val FINISHED = API + "finished"
 
     /** The answers' fields that are lists or objects; the connection hands them on as JSON text, to be read as plain values. */
     val NESTED = setOf("groups", "given_by_me", "tasks", "scope", "people", "task")
@@ -622,7 +641,11 @@ object Tasks {
     fun actArgs(name: String, revision: Int, action: TaskAction, input: TaskInput, requestId: String): Map<String, String?> = mapOf(
         "name" to name, "action" to action.wire, "revision" to revision.toString(), "reason" to input.reason, "note" to input.note,
         "to_user" to input.toUser, "due_date" to input.dueDate?.toString(), "request_id" to requestId,
-    )
+    ) + listOfNotNull(input.photo?.let { "photo" to it })
+
+    /** A photo's fingerprint, standing for it wherever the photo itself must not be written (R90). */
+    fun fingerprint(photo: String): String =
+        java.security.MessageDigest.getInstance("SHA-256").digest(photo.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /** One action is one request: the same task, version, action and input is the same request (and keeps its ID). */
     fun actKey(name: String, revision: Int, action: TaskAction, input: TaskInput): String = listOf(name, revision, action.wire, input).joinToString("|")
@@ -743,6 +766,13 @@ object Tasks {
         TaskBook(level, today, lists, projects, departments, listed.map { it.first }, names)
     }
 
+    /** R88, R89: one page of `finished`; null when anything in it cannot be read. */
+    fun finished(fields: Map<String, Any?>): FinishedPage? = parsed {
+        if (fields["ok"] != "true") bad()
+        val number = { key: String -> (fields[key] as? String)?.toIntOrNull() ?: bad() }
+        FinishedPage((fields["tasks"] as? List<*> ?: bad()).map { task(it, trail = false, finished = true) }, number("total"), number("days"))
+    }
+
     /** One task as plain values; null when anything in it cannot be read (R85). [trail]: `task`'s own answer, with the trail. */
     fun readTask(value: Any?, trail: Boolean = false): TeamTask? = parsed { task(value, trail) }
 
@@ -771,7 +801,8 @@ object Tasks {
 
     private fun tasks(value: Any?): List<TeamTask> = (value as? List<*> ?: bad()).map { task(it, trail = false) }
 
-    private fun task(value: Any?, trail: Boolean): TeamTask {
+    /** [finished]: from `finished`, which sends no `can` (nothing can be done from that list) and sends `completed_on`. */
+    private fun task(value: Any?, trail: Boolean, finished: Boolean = false): TeamTask {
         val m = value as? Map<*, *> ?: bad()
         val names = HashMap<String, String>()
         // The server's name is the full name, else the user ID itself: a real name is never replaced by an ID.
@@ -820,8 +851,10 @@ object Tasks {
             completionNote = m.text("completion_note")?.takeIf { it.isNotEmpty() },
             trail = steps,
             // An action the app does not know is never a button (the server may add one before the app knows it).
-            can = texts(m["can"]).mapNotNull { wire -> TaskAction.entries.firstOrNull { it.wire == wire } }.toSet(),
+            can = (if (finished) emptyList() else texts(m["can"])).mapNotNull { wire -> TaskAction.entries.firstOrNull { it.wire == wire } }.toSet(),
             trailHidden = hidden,
+            // `completed_on` is the server's date and time ("2026-12-08 14:03:22"): its day.
+            completedOn = if (finished) LocalDate.parse((m.text("completed_on") ?: bad()).take(10)) else null,
             names = names,
         )
     }

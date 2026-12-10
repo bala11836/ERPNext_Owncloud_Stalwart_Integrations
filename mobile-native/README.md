@@ -82,7 +82,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
     HR, number checks, away-day incidents, other sign-ins (by `Why`), Tasks' list and the faces' agreement and workers
     (by the answer's code, R13). Cockpit's attendance, My attendance, My team, Inbox, approvals and sign-up checks do
     not yet carry the reason out of their reads: a refusal there is read again at the passes (a read only; cleanup row).
-    Nothing that decides, approves, pays, signs or sends a write is automatic.
+    Nothing that decides, approves, pays or signs is automatic. One write is (OUT-2, MD 8 Dec): an own check-in or
+    check-out whose answer was lost waits in the outbox for its minutes, and while it waits each pass runs the outbox,
+    which asks `request_status` and sends the same request, unchanged, only when it never arrived (`ResendLost`).
 
 - **The app shell** (`app`): a look that adjusts to the person's phone by itself: day or night mode, the phone's
   font size (all sizes in sp, none below 15; the design's type of 6 December 2026 on every screen: page titles 24,
@@ -433,8 +435,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   answer is "could not be read", never an empty list); `act` and `add` go through the Saver with one request ID each
   (argument and `X-Request-ID`), kept in memory for Try again after a lost answer, a server failure or `in_progress`,
   so the server does it once (`repeated: true`: "done only once"); a refusal by the rules (HTTP 200 `ok: false`) is
-  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R87.
-  **Not yet:** a photo as proof (finished on the web), the list of finished tasks. Test builds without a server keep
+  refused by its code, never saved. Names come from the server; a mail address is never shown. Path table R01-R90.
+  A task that needs a file is finished with a photo of the work taken in the app (`ProofCamera.kt`: the rear camera,
+  no face check, in memory only, a screen no screenshot shows), sent as `act`'s `photo` with the same request ID; without
+  signal the step is kept in the outbox and its photo in its own sealed file (`ProofPhotos.kt`, at most 40 or 80 MB),
+  sent by itself with the same bytes (R90, PP1-PP5); the photo taken is shown on the step's page. "Finished tasks" (in the Team
+  view "Finished in your team") lists `finished`, newest first, 50 at a time with "Show more"; a task opened from it
+  goes back to it (R88, R89). Test builds without a server keep
   the stand-in (`TasksPreview.kt`). **Drawn to the owner's design of 5 December 2026 (group D):** the title with a
   "New task" capsule beside it; Mine | Team as one segmented switch; the filter chips All, Overdue, Today, To confirm,
   48 dp high (the design's 32 to 40 is below our rule; no "Done" chip, since the server sends open work only); each
@@ -618,9 +625,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   in use now."; Confirm or Reject with a reason of 1 to 500 characters, only with `may_decide`) and the team photos to
   check (`face_queue_pending` for each site where the person is `approver`: who took it and when, the shift, "Taken
   without signal.", the place's accuracy, the note, the face match; Reject with a reason; never a photo the person took).
-  "Yes, it is <name>" (only with `can_approve`, never another worker) is built but off (`FaceQueue.APPROVE_ON_PHONE`)
-  until the photo can be shown in the app (NP-9): the page says "Approving here comes later, when the app can show the
-  photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
+  "Yes, it is <name>" (only with `can_approve`, never another worker) shows only when the admin's setting
+  `face_approve_on_phone` is yes (B69, default no; `FaceQueue` Q8), under "The photo is not shown in the app. Check it
+  on a computer before you approve." (NP-9). With it off the page says "Approving here comes later, when the app can
+  show the photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
   fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
   back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
   the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).
@@ -782,7 +790,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
 
 - **The normal alerts** (chat, mail, notices): one alert per kind with a count ("New messages in 2 chats", "3 new
   mails"); chats are counted by chat, not by message; a message in a busy room makes no sound, one to
-  the person alone does; mail never does. (A "notice" kind exists in the rules but is not used: no notice signal
+  the person alone does; mail sounds only when its signal says `sound: normal` (P149; `silent`, none or anything
+  else: no sound). (A "notice" kind exists in the rules but is not used: no notice signal
   comes from the server; a notice arrives as a chat alert for the Notices room.) With one chat or one mail the tap opens exactly that one, after
   the fingerprint. "Read elsewhere" lowers the count or removes the alert; looking at Chat or Mail removes that
   place's alert; approvals go by a decision only. The chat server's own signal shape (a room number and an unread
@@ -959,6 +968,10 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   the nearest limit (and a problem); a wrong type is the default.
 - **A module that is off** is not in the bar or under More, a Cockpit card does not lead to it, More says no mail
   count without Mail, and "Make a task" in chat needs Tasks; More and its own screens always stay.
+- **Two admin switches (the MD, 9 Dec; not in the server's settings table yet, so the default "no" holds until it sends
+  them):** `face_approve_on_phone` (B69: project managers approve team photos on the phone, see Faces to check) and
+  `signout_on_unauthorized_client` (B70: when the login service answers a token request with `unauthorized_client`,
+  yes signs the person out like `invalid_grant`, no keeps the sign-in and treats it as no answer; `SignIn` S35).
 - **A step for someone else is always signed** (A7): the fingerprint settings for one's own requests and for small
   task steps cover only the person's own leave and their own tasks.
 - **Test builds only:** More → Test builds only → *Settings preview* shows every setting, its value and whether it
@@ -1113,7 +1126,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1061), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1441, one of them skipped) and a
+runs the rules module's unit tests (1070), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1469, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

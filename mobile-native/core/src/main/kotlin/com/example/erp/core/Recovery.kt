@@ -46,7 +46,10 @@ package com.example.erp.core
  * |     |                                                               | replaces a fix                                         |
  * | A1  | a lost answer: `request_status` says `done`                   | it had arrived: settled, nothing is sent               |
  * | A2  | `in_progress`, or an answer that cannot be read               | asked again at the next pass; nothing is sent          |
- * | A3  | `not_received`                                                | nothing is sent by itself: the person's "Try again"    |
+ * | A3  | `not_received`                                                | the screen sends nothing by itself: the person's "Try  |
+ * |     |                                                               | again". OUT-2: an own check-in or check-out kept in    |
+ * |     |                                                               | the outbox (OB8) is sent again, unchanged, by the      |
+ * |     |                                                               | outbox at the passes (MainActivity, OutboxStore I4)    |
  */
 class Recovery(private val spread: Spread = Spread.NONE) {
     private enum class Kind { NOW, NETWORK, RETRY }

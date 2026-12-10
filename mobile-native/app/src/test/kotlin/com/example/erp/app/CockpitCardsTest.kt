@@ -109,8 +109,11 @@ class CockpitCardsTest {
         reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
     }
     /** b62: a card's words come with the list, its figure after its own reading: wait for the figure's description. */
-    private fun figure(description: String) =
+    private fun figure(description: String) {
         compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty() }
+        // b76 (b62 review): exactly one row says it, never two.
+        assertEquals(description, 1, compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().size)
+    }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
     private fun healthy() {

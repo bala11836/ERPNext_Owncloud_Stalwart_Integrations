@@ -79,8 +79,12 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
      `https://<vpn host>/thinclient/updates/latest.json` answers with the new version.
-2. **The desktops:** a desktop on the desktop option is updated by a new bundle (`desktop_in_container.sh`), as in
-   "Office desktop without a stick".
+2. **The desktops** (owner, 10 December 2026: "capability for admin to push live upgrades for windows efi image
+   too"): a desktop set up with a bundle from 10 December 2026 on takes **the same published update as the sticks**,
+   at the same times; it writes the idle slot's folder on its TC_DATA partition (`\live` or `\live-b`) and nothing
+   else, and falls back the same way. Publishing the update (step 1) is the administrator's push for both. A desktop set
+   up before that runs the new bundle's `install.cmd` once ("Upgrade a desktop set up before", below); from then on it
+   takes the updates by itself.
 3. Restart one PC and check: the Desk opens, sign-in with a passkey on a phone (QR code) works, a test page prints on
    each printer.
 4. The other sticks fetch it about 10 minutes after a start and every 6 hours after that, and run it from their next
@@ -193,6 +197,27 @@ default 5, 1 to 30). The folder `OUT/VERSION/desktop/` is the bundle: copy it to
 **Undo:** start Windows (the menu's "Windows" entry), then as administrator `.\uninstall-thinclient.ps1`. It removes
 the entry, the task, the boot files and `TC_DATA`, and gives the space back to C:. Then delete the PC's node on the
 private network's server.
+
+**Upgrade a desktop set up before** (owner, 10 December 2026: "allow upgrading to the new image if it already has
+earlier efi image"). Who: the owner or IT, signed in to Windows as an administrator.
+1. Copy the new bundle to the PC and run its `install.cmd` as administrator, as for a new desktop. On a PC already set
+   up it does not refuse any more: it checks the bundle and the record (`C:\ProgramData\ThinClient\install.json`), then
+   - gives `TC_DATA` a drive letter for a moment and checks its label;
+   - copies the new system into the slot not in use (`\live-b` on a PC set up before the slots, whose system is in
+     `\live`), checks each file against the bundle, and leaves the vault, the settings and the Wi-Fi note alone;
+   - replaces the boot files and the menu on the EFI partition (the new menu finds `TC_DATA` by its own ID);
+   - last, writes the trial into `TC_DATA\grubenv`. Until that step, the PC still starts the version it had.
+2. Restart. The new version starts; **no new approval** (the vault is kept). If it does not start twice, the PC goes
+   back to the version before by itself.
+3. A setup that stopped part-way is not upgraded: run `.\uninstall-thinclient.ps1`, then `install.cmd`.
+4. If the script says TC_DATA has no room for a second version, run `.\uninstall-thinclient.ps1`, then `install.cmd`
+   with a larger partition (by hand: `.\install-thinclient.ps1 -PartitionMB 3072 -SumsSha256 <fingerprint>`). The PC
+   then needs a new approval.
+5. Record the PC, the versions before and after, and the date with the device record.
+
+**A stick plugged into a desktop:** harmless since 10 December 2026. The menu and the system find the desktop's own
+`TC_DATA` by its ID and never use the stick's partitions. On a desktop set up before, a plugged-in stick could make the
+menu stop with "error: file `/live/vmlinuz` not found": take the stick out and restart, then upgrade the desktop.
 
 #### A Linux PC
 
@@ -353,6 +378,7 @@ every message, including the kiosk's own errors. Photograph the screen where it 
 | A black screen with a mouse pointer, or the browser restarting | The browser cannot start (graphics) | Try `display_scale` or another PC; a test boot with `boot.serial_log` true shows the reason on a serial cable. |
 | The browser's "This site can't be reached" | Network, DNS or time | Check the office network; wait a minute (the clock); the address is in the private profile. |
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
+| "error: file `/live/vmlinuz` not found" on a desktop | A desktop set up before 10 December 2026 found a plugged-in stick's TC_DATA | Take the stick out and restart; then upgrade the desktop ("Upgrade a desktop set up before"). |
 | A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address | Update the thin client (the update or a new stick). |
 | A printer "has not answered yet" | The printer was asleep or off at start-up | Switch it on; the PC tries again every `printer_retry_seconds`. If it never works, check the printer's address (DHCP reservation) and that IPP is on in its settings. |
 

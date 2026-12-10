@@ -33,8 +33,11 @@ for f in "$shim" "$mm" "$grub"; do [ -e "$f" ] || die "$f is missing (apt instal
 dest="$src/desktop"
 rm -rf "$dest"; mkdir -p "$dest/efi" "$dest/live"
 cp "$shim" "$dest/efi/shimx64.efi"; cp "$mm" "$dest/efi/mmx64.efi"; cp "$grub" "$dest/efi/grubx64.efi"
-cmdline=$(cat "$src/stick-cmdline.txt")
+# The menu names its own slot folder (live-media-path=/live or /live-b), so the stick's folder is taken out here.
+cmdline=$(sed -e 's/ *live-media-path=[^ ]*//g' "$src/stick-cmdline.txt")
 sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" "$here/templates/desktop-grub.cfg" > "$dest/efi/grub.cfg"
+# @DATA_UUID@ stays in the bundle's menu: the installer writes in the ID of the partition it made (or found).
+grep -q '@DATA_UUID@' "$dest/efi/grub.cfg" || die "the menu template has no @DATA_UUID@"
 cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
 cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
 cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)

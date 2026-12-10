@@ -244,11 +244,30 @@ else
   [ -n "$part" ] || fail "The new partition $partnum on $disk did not appear (partx)."
 fi
 run mkfs.ext4 -F -q -L TC_DATA "$part"
+# The menu finds TC_DATA by this ID, never by the label: a thin-client stick plugged in has a TC_DATA too.
+if [ "$dry" = 1 ]; then data_uuid='00000000-0000-0000-0000-000000000000'; else
+  data_uuid=$(blkid -s UUID -o value "$part")
+  printf '%s' "$data_uuid" | grep -Eq '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' || fail "Could not read the ID of $part."
+fi
+sed -i "s/@DATA_UUID@/$data_uuid/g" "$menu"
 say "Copying the system files to the TC_DATA partition ($part)"
 if [ "$dry" = 1 ]; then tc_mnt='<TC_DATA mounted>'; say "[dry-run] would mount $part"; else tc_mnt=$(mktemp -d /run/thinclient-data.XXXXXX); mount "$part" "$tc_mnt"; fi
 run mkdir -p "$tc_mnt/live"
 run cp "$bundle/live/vmlinuz" "$bundle/live/initrd.img" "$bundle/live/filesystem.squashfs" "$tc_mnt/live/"
 run cp "$bundle/version" "$tc_mnt/version"
+run cp "$bundle/version" "$tc_mnt/live/version"
+# The boot state the menu and the updates keep (as on the stick): slot A is /live, slot B /live-b. grub's format:
+# exactly 1024 bytes, padded with '#'.
+if [ "$dry" = 1 ]; then say '[dry-run] would write the boot state (slot A) to TC_DATA/grubenv'; else
+  { printf '# GRUB Environment Block
+slot=A
+trial=
+tries=0
+version_a=%s
+version_b=
+' "$version"
+    head -c 1024 /dev/zero | tr ' ' '#'; } | head -c 1024 > "$tc_mnt/grubenv"
+fi
 # The vault file: zeros here; the thin client makes it an encrypted vault at its first start, bound to this PC.
 run dd if=/dev/zero of="$tc_mnt/vault.img" bs=1M count=64 status=none
 printf '' | write_file "$tc_mnt/wifi-name"

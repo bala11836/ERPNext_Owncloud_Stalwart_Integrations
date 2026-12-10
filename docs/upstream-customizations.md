@@ -2993,6 +2993,18 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   is no longer needed but stays harmless.
 - **Tests:** `tests/test_thinclient.py` (the policy's list); the Drive's sign-in through the gate on the test site.
 
+### THINCLIENT-6 Debian's signed grub reads and writes the desktop's boot state on its FAT32 partition
+
+- **What and why (P195, owner, 10 December 2026):** an office desktop keeps two system slots on its `TC_DATA`
+  partition and grub's state file `TC_DATA/grubenv`, as the stick does on its own boot partition. It relies on Debian's
+  signed grub (`grubx64.efi.signed`) having `search --fs-uuid`, `load_env -f` and `save_env -f` built in, `save_env`
+  writing a 1024-byte file in place on FAT32, and live-boot taking the last `live-media-path=` on the command line.
+- **How:** `integrations/thinclient/templates/desktop-grub.cfg`, `build_desktop.sh`; the installers write the state
+  file and the partition's ID.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (the signed grub comes from it): the desktop's virtual
+  PC starts slot B after an update and falls back to slot A when slot B is damaged. **Loud** if `save_env` stops
+  working (the trial never counts down and the PC keeps starting a broken slot): the virtual test shows it.
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

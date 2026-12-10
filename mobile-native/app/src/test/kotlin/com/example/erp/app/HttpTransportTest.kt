@@ -153,6 +153,24 @@ class HttpTransportTest {
         }
     }
 
+    /** b82: an `X-Unformat-Code` that is not a plain code is read as missing: `X-Error-Code` counts, as without it. */
+    @Test
+    fun b82_aMalformedOwnCodeHeaderFallsBackToTheErrorCode() {
+        assertEquals("account_disabled", ownCode("account_disabled", "no_access"))
+        assertEquals("no_access", ownCode("Account Disabled!", "no_access"))
+        assertEquals("no_access", ownCode("", "no_access"))
+        assertEquals("no_access", ownCode(null, "no_access"))
+        assertNull(ownCode("Account Disabled!", null))
+        val header = "X-Unformat-Code: Account Disabled!\r\nX-Error-Code: account_disabled\r\n"
+        Pretend(401, "", header).use { server ->
+            assertEquals("account_disabled", (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id) as Reply.Answer).fields["code"])
+        }
+        Pretend(401, "", header).use { server ->
+            val part = java.io.File.createTempFile("b82-face", ".part").apply { delete() }
+            assertEquals(Fetched.Refused(401, "account_disabled"), HttpTransport(server.base).fetch("t", "custom_hr.api.face_file", mapOf("name" to "a"), part, 10, id))
+        }
+    }
+
     /** Cleanup 2.40: `entry_photo` answers the picture itself: its bytes in memory; anything else is no picture. */
     @Test
     fun anEntrysPictureIsReadAsBytesAndOnlyAnImageIsAPicture() {

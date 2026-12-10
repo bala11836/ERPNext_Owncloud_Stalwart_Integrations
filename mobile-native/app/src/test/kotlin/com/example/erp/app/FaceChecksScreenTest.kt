@@ -486,6 +486,7 @@ class FaceChecksScreenTest {
     fun theFramePassesTheAdminsApproveSwitch_off() {
         throughTheFrame(AppSettings.DEFAULTS)
         shown(FaceQueue.APPROVE_OFF)
+        absent(FaceQueue.CHECK_PHOTO_FIRST)
         absent("Yes, it is")
     }
 
@@ -493,6 +494,7 @@ class FaceChecksScreenTest {
     fun theFramePassesTheAdminsApproveSwitch_on() {
         throughTheFrame(AppSettings.DEFAULTS.with(AppSettings.FACE_APPROVE_ON_PHONE, true)!!)
         shown(FaceQueue.CHECK_PHOTO_FIRST)
+        absent(FaceQueue.APPROVE_OFF)
         shown("Yes, it is Worker Two")
     }
 }

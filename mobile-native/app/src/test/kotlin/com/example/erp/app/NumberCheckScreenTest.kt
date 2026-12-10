@@ -474,6 +474,8 @@ class NumberCheckScreenTest {
             hangList = true
             show()
             shown(Why.NO_CONNECTION.sentence)
+            // b82: a list read started late would show only after its own limit: wait a little past it first.
+            Thread.sleep(OfflineReads.limitMs + 300)
             compose.waitForIdle()
             assertEquals("the list is not read after the status had no connection", 0, pendingReads.get())
         } finally {

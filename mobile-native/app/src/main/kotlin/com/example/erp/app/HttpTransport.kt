@@ -236,7 +236,7 @@ open class HttpTransport(
             val got = answer(status, text, took(), wrapped)
             // DA-1 (Opus M1): a 401's code may also come in a header; the body's code wins. Only a 401: every other
             // refusal is read as before (a gateway's 5xx or 429 without a code means "no answer", Signup, Recovery).
-            val header = if (status == 401 && wrapped) headerCode(connection.getHeaderField(UNFORMAT_CODE) ?: connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null
+            val header = if (status == 401 && wrapped) headerCode(ownCode(connection.getHeaderField(UNFORMAT_CODE), connection.getHeaderField(ERROR_CODE)), connection.getHeaderField("WWW-Authenticate")) else null
             return if (header != null && got is Reply.Answer && got.fields["code"] == null) got.copy(fields = got.fields + ("code" to header)) else got
         } catch (e: IOException) {
             // A certificate this app does not trust, or one for another name: not safe, never "no signal".
@@ -289,7 +289,7 @@ open class HttpTransport(
                 }
                 val text = connection.errorStream?.use(::readCapped).orEmpty()
                 val code = runCatching { JSONObject(text).optString("code").ifEmpty { null } }.getOrNull()
-                    ?: (if (status == 401) headerCode(connection.getHeaderField(UNFORMAT_CODE) ?: connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null)
+                    ?: (if (status == 401) headerCode(ownCode(connection.getHeaderField(UNFORMAT_CODE), connection.getHeaderField(ERROR_CODE)), connection.getHeaderField("WWW-Authenticate")) else null)
                 return Fetched.Refused(status, code)
             }
             val start = when (FaceAddon.piece(status, connection.getHeaderField("Content-Range"), from, size)) {
@@ -773,3 +773,6 @@ internal fun clockWrong(e: Throwable): Boolean = generateSequence(e) { it.cause 
  */
 internal fun headerCode(errorCode: String?, authenticate: String?): String? =
     (errorCode?.trim() ?: authenticate?.let { Regex("error=\"([^\"]*)\"").find(it)?.groupValues?.get(1) })?.takeIf { Regex("[a-z_]{1,64}").matches(it) }
+
+/** b82: the server's own `X-Unformat-Code` first; one that is not a plain code counts as missing, so `X-Error-Code` is read. */
+internal fun ownCode(unformat: String?, errorCode: String?): String? = unformat?.trim()?.takeIf { Regex("[a-z_]{1,64}").matches(it) } ?: errorCode

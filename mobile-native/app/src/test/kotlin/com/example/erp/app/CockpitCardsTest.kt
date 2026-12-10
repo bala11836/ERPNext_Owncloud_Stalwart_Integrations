@@ -364,8 +364,13 @@ class CockpitCardsTest {
         show()
         shown(Why.SWITCHED_OFF.sentence)
         list = Reply.NoConnection("timeout")
+        compose.waitForIdle()
+        val before = lanes.size
         compose.onNode(hasText("Try again") and hasClickAction()).performClick()
         shown(Why.NO_CONNECTION.sentence)
+        // b82: the missing list's "Try again" (MissingRead's tap) is the person's read, lane 2; no pass ran in between.
+        assertTrue("the tap read something", lanes.size > before)
+        assertTrue("the tapped read is lane 2", lanes.drop(before).none { it })
         list = Reply.Answer(403, fields = mapOf("code" to "not_allowed"))
         passNow()
         shown(Why.NOT_ALLOWED.sentence)

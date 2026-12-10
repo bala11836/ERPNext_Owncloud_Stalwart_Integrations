@@ -393,6 +393,24 @@ class SheetScreenTest {
         assertEquals(0, sent.size)
     }
 
+    /** b82: a trouble sentence of Site A (a refused fingerprint) is gone once another site is chosen. */
+    @Test
+    fun anotherSiteDropsTheFirstSitesTrouble() {
+        sites = sites.replace("}]}]", """}]}, {"name": "SITE-B", "label": "Site B", "supervisor": false, "approver": true, "verifier": false, "shift_now": null, "assets": [], "shifts": []}]""")
+        refuse = "Not recognised. 4 tries left."
+        show(until = "Site B")
+        tap("Site A")
+        waitFor("I have looked at every entry above")
+        approveAll()
+        waitFor("Not recognised. 4 tries left.")
+        tap("Choose another site")
+        waitFor("Site B")
+        tap("Site B")
+        waitFor("I have looked at every entry above")
+        assertEquals(0, compose.onAllNodesWithText("Not recognised", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, sent.size)
+    }
+
     @Test
     fun withOneSiteThereIsNoOtherSiteButton() {
         show()

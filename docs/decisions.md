@@ -7570,3 +7570,20 @@ check themselves in keep their existing workflows.
   README; `integrations/authentik/thinclient-only/`, README; `tests/test_thinclient_tailnet.py`,
   `tests/test_headscale_module.py`; register AUTHENTIK-18. Guide `docs/guides/thin-client-only.md`; SOP
   `docs/sop/thin-client-only-group.md`. AI-assisted by Claude Code.
+
+### Honest answers after a lost call, and the account code in a header (RS-1, DA-2, 10 December 2026)
+
+- **Why:** a call that wrote down its request ID and then ended without its answer left a row that `request_status`
+  answered `in_progress` until the 90-day purge, so the phone could not tell "still running" from "dropped". And a
+  POST's 401 may reach the phone app without its body, so the code `account_disabled` (DA-1) could be lost.
+- **Decision:**
+  - `request_status`: a row without its answer older than `ABANDONED_AFTER` (10 minutes, as `once` already uses) is
+    removed and the ID answers `not_received`, `received: false`; the app sends the call again with the same ID and
+    it is carried out once. A younger row still answers `in_progress`. Another person's row is never touched.
+  - `require_user`: a disabled user's 401 also carries the header `X-Unformat-Code: account_disabled` (the app
+    headers' prefix, as `X-Unformat-Send-Token`), through Frappe's `frappe.local.response_headers`, which Frappe v16
+    adds to every answer, an error's too. Not signed in: still no code and no header.
+- **Not decided here:** whether a disabled user's sign-in can still be renewed (the second half of DA-2).
+- **Where:** `custom_hr/request_log.py` (`status`), `custom_hr/access.py` (`require_user`, `CODE_HEADER`), API.md,
+  the module README, `docs/guides/phone-app.md`; tests `tests/test_request_ids.py`,
+  `tests/test_custom_hr_account_disabled.py`. AI-assisted by Claude Code.

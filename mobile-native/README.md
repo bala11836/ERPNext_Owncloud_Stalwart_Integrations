@@ -679,8 +679,19 @@ tap leads to a finished screen. This folder currently holds the foundation every
   message" opens the messaging app with the text ready (`number_check_receiver_test`, no SMS permission); S6 (MD-2):
   "Add a receiver phone" (`number_check_receiver_add`: the person's sign-in address, the SIM's number), "Switch off"
   and "Switch on again" (`number_check_receiver_remove`, `_add` with the row's own person), each with a reason of 5 to
-  1,000 characters, signed with the fingerprint and sent once per request ID. This app has no receiver module (it
-  never reads SMS): the server's `receiver_wake` is dropped unshown. Without signal a list read before stays on screen "As of 10:42,
+  1,000 characters, signed with the fingerprint and sent once per request ID. The receiver's own part (S6 option A,
+  b88; `core` `NumberReceiver`, `app` `ReceiverScreen.kt`): "Receive number checks" under More, only while `bootstrap`
+  `granted` holds `number_receiver` and someone is signed in. On opening, the phone makes its own receiver key
+  (`number-receiver`: EC P-256 in StrongBox or the trusted environment, no fingerprint, so a locked phone can sign;
+  apart from every other key) over the server's challenge, registers it with its attestation chain
+  (`number_check_receiver_key_challenge`, `_register`), and checks in signed (`number_check_receiver_beat`:
+  `unformat-number_check_receiver_beat-v1` + the server's canonical JSON, byte for byte, the server's own test vectors
+  in `NumberReceiverTest`), on the server's time, again every `every_s` while the page is open. A key the server does
+  not know is made and registered again once by itself, a challenge that ran out is asked again once; a wrong clock, a
+  phone that failed the check and no connection are said in plain words. The key goes at sign-out, a different person
+  and the lock's erase. The app still never reads SMS (the signed hand-over `number_check_receive` is built and tested
+  in `core` only), checks in only while the page is open, and drops the server's `receiver_wake` unshown (cleanup
+  3.58). Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
   failed below." when one failed. Its request ID, like every admin step's, is kept in memory only: an app that is closed

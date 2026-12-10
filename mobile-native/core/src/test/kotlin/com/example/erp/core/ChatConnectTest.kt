@@ -187,4 +187,11 @@ class ChatConnectTest {
         assertFalse("no client", ChatConnect.ready(config.copy(clientId = "")))
         assertTrue(ChatConnect.ready(config))
     }
+
+    @Test
+    fun c23TheStartAnswersChatNameIsThePersonsChatName() {
+        assertEquals("site.engineer", ChatConnect.chatName(mapOf("user" to "a@example.com", "chat_name" to " site.engineer ")))
+        for (none in listOf(mapOf("chat_name" to null), mapOf("chat_name" to " "), mapOf("user" to "a@example.com"), mapOf("chat_name" to 7))) assertNull(none.toString(), ChatConnect.chatName(none))
+        assertNull(ChatConnect.chatName(null))
+    }
 }

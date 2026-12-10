@@ -521,6 +521,22 @@ class AttendanceTest {
     }
 
     @Test
+    fun o43_theAutomaticCheckOutIsSaidOnTheDay() {
+        val row = mapOf("name" to "FAE-1", "site" to "SITE-A", "attendance_date" to "2026-12-10", "state" to "Submitted", "check_in_time" to "2026-12-10 08:00:00")
+        val open = Attendance.ownDays(listOf(row + ("auto_checkout_at" to "2026-12-10 20:00:00")))!!.single()
+        assertEquals(LocalDateTime.of(2026, 12, 10, 20, 0), open.autoCheckOutAt)
+        assertEquals("Checks out by itself at ${Attendance.clock(open.autoCheckOutAt!!)}.", Attendance.autoCheckOut(open))
+        val closed = Attendance.ownDays(listOf(row + mapOf("auto_checkout_at" to "2026-12-10 20:00:00.000000", "check_out_time" to "2026-12-10 20:00:00")))!!.single()
+        assertEquals("Checked out by itself at ${Attendance.clock(closed.autoCheckOutAt!!)}.", Attendance.autoCheckOut(closed))
+        // The person checked out themselves: nothing new. An older server without the field, or a damaged one: nothing.
+        assertNull(Attendance.autoCheckOut(closed.copy(checkOutTime = LocalDateTime.of(2026, 12, 10, 18, 5))))
+        for (none in listOf(row, row + ("auto_checkout_at" to null), row + ("auto_checkout_at" to "soon"))) assertNull(Attendance.autoCheckOut(Attendance.ownDays(listOf(none))!!.single()))
+        // Due on another day (a night shift): the date is said too.
+        val night = Attendance.ownDays(listOf(row + ("auto_checkout_at" to "2026-12-11 08:00:00")))!!.single()
+        assertEquals("Checks out by itself at ${Format.dayTime(night.autoCheckOutAt!!)}.", Attendance.autoCheckOut(night))
+    }
+
+    @Test
     fun o23_aPmsCheckOutAwayFromTheSite_waitsForHr() {
         val base = mapOf("name" to "FAE-1", "check_out_time" to "2026-12-01 18:05:00", "checkout_method" to "Self check-out, outside the fence")
         assertEquals("Checked out at 18:05. Waiting for HR to confirm (you were outside the site).",

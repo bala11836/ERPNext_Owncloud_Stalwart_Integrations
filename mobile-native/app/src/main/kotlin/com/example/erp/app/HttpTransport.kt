@@ -236,7 +236,7 @@ open class HttpTransport(
             val got = answer(status, text, took(), wrapped)
             // DA-1 (Opus M1): a 401's code may also come in a header; the body's code wins. Only a 401: every other
             // refusal is read as before (a gateway's 5xx or 429 without a code means "no answer", Signup, Recovery).
-            val header = if (status == 401 && wrapped) headerCode(connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null
+            val header = if (status == 401 && wrapped) headerCode(connection.getHeaderField(UNFORMAT_CODE) ?: connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null
             return if (header != null && got is Reply.Answer && got.fields["code"] == null) got.copy(fields = got.fields + ("code" to header)) else got
         } catch (e: IOException) {
             // A certificate this app does not trust, or one for another name: not safe, never "no signal".
@@ -289,7 +289,7 @@ open class HttpTransport(
                 }
                 val text = connection.errorStream?.use(::readCapped).orEmpty()
                 val code = runCatching { JSONObject(text).optString("code").ifEmpty { null } }.getOrNull()
-                    ?: (if (status == 401) headerCode(connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null)
+                    ?: (if (status == 401) headerCode(connection.getHeaderField(UNFORMAT_CODE) ?: connection.getHeaderField(ERROR_CODE), connection.getHeaderField("WWW-Authenticate")) else null)
                 return Fetched.Refused(status, code)
             }
             val start = when (FaceAddon.piece(status, connection.getHeaderField("Content-Range"), from, size)) {
@@ -615,6 +615,9 @@ open class HttpTransport(
 
         const val PENDING_CHECK_IN = "X-Unformat-Pending-Check-In"
         const val ERROR_CODE = "X-Error-Code"
+
+        /** S2 / DA-2 (10 Dec 2026): the server's own header for a 401's code (`account_disabled`), read first; only on a 401. */
+        const val UNFORMAT_CODE = "X-Unformat-Code"
 
         /** Only base64url and the dot between its two parts ever go into that header: never a line break. */
         fun headerText(value: String) = value.isNotEmpty() && value.length < 8_000 && value.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' || it == '.' }

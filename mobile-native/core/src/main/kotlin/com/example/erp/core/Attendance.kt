@@ -103,6 +103,9 @@ import java.util.Locale
  * |     |                                          | says "Work from home: a selfie with your own face check is needed."   |
  * | O41 | `wfh_not_for_supervisors`                | "Work from home is not for supervisors. Check in at your site."       |
  * | O42 | the answer's `work_from_home` true       | the result line says "Work from home."                                |
+ * | O43 | `my_attendance`'s `auto_checkout_at`     | My days says "Checks out by itself at 20:00." while open, "Checked    |
+ * |     | (S3, AT-1; absent on older servers)      | out by itself at 20:00." once it did; nothing when absent or when the |
+ * |     |                                          | person checked out themselves (another day: date and time)            |
  *
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
@@ -426,6 +429,8 @@ data class OwnEntry(
     val locationMissing: Boolean = false,
     val revision: Int? = null,
     val reviewRemarks: String? = null,
+    /** S3, AT-1: when the automatic check-out is due (fixed at check-in); null from servers without it. */
+    val autoCheckOutAt: LocalDateTime? = null,
 )
 
 /** One worker of `team`. The `can` fields are the server's; the app offers nothing they do not allow. */
@@ -749,8 +754,19 @@ object Attendance {
         OwnEntry(
             it.text("name") ?: return null, it.text("site") ?: return null, it.text("shift"), day(it.text("attendance_date")) ?: return null, it.text("state") ?: return null,
             time(it.text("check_in_time")), time(it.text("check_out_time")), it.text("checkout_method"), it.yes("captured_offline"), it.yes("location_missing"),
-            it.whole("revision"), it.text("review_remarks"),
+            it.whole("revision"), it.text("review_remarks"), time(it.text("auto_checkout_at")),
         )
+    }
+
+    /** O43: the automatic check-out of an own day, in words; null when the server gave none or the person checked out. */
+    fun autoCheckOut(entry: OwnEntry): String? {
+        val due = entry.autoCheckOutAt ?: return null
+        val at = if (due.toLocalDate() == entry.attendanceDate) clock(due) else Format.dayTime(due)
+        return when (entry.checkOutTime) {
+            null -> "Checks out by itself at $at."
+            due -> "Checked out by itself at $at."
+            else -> null
+        }
     }
 
     /** `team`. */

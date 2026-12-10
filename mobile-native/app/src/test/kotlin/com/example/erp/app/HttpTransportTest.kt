@@ -130,6 +130,29 @@ class HttpTransportTest {
         }
     }
 
+    /** S2 / DA-2: `X-Unformat-Code: account_disabled` on a 401 is read as the body's code; on any other status never. */
+    @Test
+    fun da2_theServersOwnCodeHeaderIsReadOnlyOnA401() {
+        val header = "X-Unformat-Code: account_disabled\r\n"
+        Pretend(401, "", header).use { server ->
+            assertEquals(Reply.Answer(401, null, mapOf("code" to "account_disabled")), (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id) as Reply.Answer).copy(tookMs = 0))
+        }
+        Pretend(401, "", header).use { server ->
+            val part = java.io.File.createTempFile("da2-face", ".part").apply { delete() }
+            assertEquals(Fetched.Refused(401, "account_disabled"), HttpTransport(server.base).fetch("t", "custom_hr.api.face_file", mapOf("name" to "a"), part, 10, id))
+        }
+        Pretend(401, """{"code": "sign_in_expired"}""", header + "Content-Type: application/json\r\n").use { server ->
+            assertEquals("the body's code wins", "sign_in_expired", (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id, read = true) as Reply.Answer).fields["code"])
+        }
+        for (status in listOf(403, 409, 503)) Pretend(status, "", header).use { server ->
+            assertNull("not a 401: never read ($status)", (HttpTransport(server.base).callAs("t", "frappe.ping", emptyMap(), id) as Reply.Answer).fields["code"])
+        }
+        Pretend(403, "", header).use { server ->
+            val part = java.io.File.createTempFile("da2-face", ".part").apply { delete() }
+            assertEquals(Fetched.Refused(403, null), HttpTransport(server.base).fetch("t", "custom_hr.api.face_file", mapOf("name" to "a"), part, 10, id))
+        }
+    }
+
     /** Cleanup 2.40: `entry_photo` answers the picture itself: its bytes in memory; anything else is no picture. */
     @Test
     fun anEntrysPictureIsReadAsBytesAndOnlyAnImageIsAPicture() {

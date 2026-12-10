@@ -115,10 +115,14 @@ class LanesTest {
         lanes.read("saved", { Lanes.HELD }, ::send)
         assertEquals("after the save it is read anew", 8, sent.get())
         Lanes.onSaved = {}
+        // A tap or the lock (the app's lock taps) while a read is on its way: answered, never kept for L5.
+        lanes.read("late", { Lanes.HELD }) { sent.incrementAndGet(); lanes.tap(); ok }
+        assertSame(ok, lanes.read("late", { Lanes.HELD }, ::send))
+        assertEquals("read anew after the lock", 10, sent.get())
         // A refusal or no connection is never handed out again.
         lanes.read("c", { Lanes.HELD }) { sent.incrementAndGet(); Reply.NoConnection("x") }
         lanes.read("c", { Lanes.HELD }) { sent.incrementAndGet(); Reply.NoConnection("x") }
-        assertEquals(10, sent.get())
+        assertEquals(12, sent.get())
     }
 
     @Test
@@ -180,6 +184,10 @@ class LanesTest {
         busy(60, "app.own")
         lanes.clear()
         assertTrue(slowDown.held("app.own"))
+        // A read on its way during the sign-out is answered, never kept for the next person.
+        lanes.read("wipe", { Lanes.HELD }) { sent.incrementAndGet(); lanes.clear(); ok }
+        lanes.read("wipe", { Lanes.HELD }, ::send)
+        assertEquals("read anew after the sign-out", 4, sent.get())
     }
 
     @Test

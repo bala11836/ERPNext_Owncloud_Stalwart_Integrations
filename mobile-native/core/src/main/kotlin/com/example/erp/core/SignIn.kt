@@ -299,6 +299,9 @@ object SignIn {
         // cc5065183fe5: p157/late-saves (0870cc1, additive): `made_at` and `clock_offset_s` on `self_correct` and the team
         // tasks' `add` and `act`, `late_save_max_days`, the refusals `too_old_to_save`, `time_invalid`, `online_only`.
         "cc5065183fe5",
+        // 4aec240c266b: the owner's main before our server PRs S1-S3 (10 Dec 2026). 58bea1355f79: with S3 (additive:
+        // `auto_checkout_at` on `my_attendance`). Both kept, so a rolled-back server is not reported as newer.
+        "4aec240c266b", "58bea1355f79",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

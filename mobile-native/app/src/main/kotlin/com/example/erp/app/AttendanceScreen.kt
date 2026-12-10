@@ -344,6 +344,8 @@ internal fun sendOnce(
     onKept: (() -> Unit)? = null,
     /** b78: true while this request's fingerprint question is open, so a page left closes it (FingerprintQuestion). */
     onAsking: (Boolean) -> Unit = {},
+    /** b78: this page's question is open now; a second tap asks nothing (and so never clears the flag of the first). */
+    isAsking: () -> Boolean = { false },
 ) {
     onTrouble(null)
     val go = go@{
@@ -414,6 +416,7 @@ internal fun sendOnce(
         }
     }
     if (sign) {
+        if (isAsking()) return
         onAsking(true)
         actions.sign(request.what) { signed, why -> onAsking(false); if (signed) go() else onTrouble(why ?: NOT_SIGNED) }
     } else go()
@@ -553,6 +556,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 resultFor = request.id
             },
             onAsking = { asking = it },
+            isAsking = { asking },
             onRefused = { answer, code ->
                 val without = request.noLocation
                 refusal = Attendance.refusal(
@@ -711,6 +715,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         // OB9 again after the fingerprint, just before it is kept with the time read above; before the place's age, as for
         // a check-in, so a changed clock is said as such.
         if (fingerprint) {
+            if (asking) return
             asking = true
             actions.sign(request.what) { ok, why -> asking = false; if (!ok) trouble = why ?: NOT_SIGNED else if (sameClock(box, offset) && !tooOld(at)) keep() }
         } else if (sameClock(box, offset)) keep()
@@ -995,6 +1000,8 @@ private fun OwnHome(
                     "sent later".takeIf { entry.capturedOffline },
                 ).joinToString(" · ")
                 RowCard(R.drawable.ic_today, Format.date(entry.attendanceDate), line, pill = attendanceKind(tone) to word)
+                // O43 (S3, AT-1): the automatic check-out, only when the server sends it.
+                Attendance.autoCheckOut(entry)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
             }
             if (days.size > SHOWN_DAYS) Text("Older days are on the web desk.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }

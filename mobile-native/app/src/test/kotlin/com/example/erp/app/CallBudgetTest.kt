@@ -572,6 +572,19 @@ class CallBudgetTest {
             APP_HOLDS.clearBusy()
             background(reader, Approvals.WAITING)
             assertEquals("after the lock it is read anew", 2, meter.calls.count { it == "waiting" })
+            // A read still on its way when the lock runs: its answer is not kept for after the lock (Opus, e28ce733).
+            val gate = java.util.concurrent.CountDownLatch(1)
+            meter.hold = "waiting" to gate
+            APP_LANES.tap()
+            val onWay = kotlin.concurrent.thread { background(reader, Approvals.WAITING) }
+            compose.waitUntil(WAIT_MS) { meter.onWay.get() == 1 }
+            Session.lock()
+            gate.countDown()
+            onWay.join(WAIT_MS)
+            meter.hold = null
+            Session.open(ByteArray(32) { 7 })
+            background(reader, Approvals.WAITING)
+            assertEquals("the answer that came after the lock is not handed out", 4, meter.calls.count { it == "waiting" })
         } finally {
             APP_LANES.clear()
         }

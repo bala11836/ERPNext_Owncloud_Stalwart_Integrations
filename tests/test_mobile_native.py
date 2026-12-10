@@ -1477,6 +1477,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(transport.index('if (generation != mine) return reply'), transport.rindex('http.callAs('))
         self.assertIn('if (again is Reply.Answer && again.status == 401) if (switchedOff(http, second, again.fields["code"], read)) disabled(mine) else ended(mine)', transport)
         self.assertIn('synchronized(renewing)', account)
+        # S2 / DA-2: the server's `X-Unformat-Code` is read only on a 401, and the body's code wins.
+        http = (KOTLIN / 'HttpTransport.kt').read_text(encoding='utf-8')
+        self.assertEqual(http.count('headerCode(connection.getHeaderField(UNFORMAT_CODE) ?: connection.getHeaderField(ERROR_CODE)'), 2)
+        self.assertIn('val header = if (status == 401 && wrapped) headerCode(connection.getHeaderField(UNFORMAT_CODE)', http)
+        self.assertIn('?: (if (status == 401) headerCode(connection.getHeaderField(UNFORMAT_CODE)', http)
+        self.assertIn('got.fields["code"] == null) got.copy(', http)
         # Sign-out wipes before the server is asked, and the wipe is the whole list.
         # Sign-out wipes, then tells the server through `tellServer` (shared with S34's sign-out after too long unused).
         out = account.split('fun signOut(')[1].split('\n    }\n')[0] + account.split('private fun tellServer(')[1].split('\n    }\n')[0]
@@ -1783,7 +1789,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
         # b58: the lanes' answers just read go last (core `Lanes` L5); the busy hold stays.
         self.assertIn('ChatStore.locked()\n        // b58 (core `Lanes` L5): the background answers just read go too; the server\'s busy hold stays.\n        APP_LANES.tap()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
-        self.assertIn('private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
+        self.assertIn('private fun chatName(): String? = ChatConnect.chatName(account.keptStart()) ?: if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)
         # The status is asked before a resend of anything that may have left the phone.

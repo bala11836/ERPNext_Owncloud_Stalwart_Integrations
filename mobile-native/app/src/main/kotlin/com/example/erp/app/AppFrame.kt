@@ -389,6 +389,8 @@ fun AppFrame(
      */
     inboxChanged: Int = 0,
     onSettings: (AppSettings) -> Unit = {},
+    /** The server said a setting changed (Faces to check, `approve_off`): the settings are read again. */
+    onSettingsStale: () -> Unit = {},
     onSignOut: (() -> Unit)? = null,
     /** Opens the server's own pages in the phone's browser; null for a build without a server. */
     onOpenWeb: (() -> Boolean)? = null,
@@ -618,7 +620,7 @@ fun AppFrame(
                         if (server != null) ServerMailScreen(server, settings, asked = jump?.id, onOpened = { jump = null }, onLeave = leave, maxSide = settings.photoMaxSidePx * 2)
                         else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
                     },
-                    settings = settings, onSettings = changeSettings, onSignOut = onSignOut,
+                    settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
                     teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident,
                 )
             }
@@ -785,6 +787,7 @@ private fun MoreScreen(
     settings: AppSettings,
     onSettings: (AppSettings) -> Unit,
     onSignOut: (() -> Unit)?,
+    onSettingsStale: () -> Unit = {},
     teamRecords: Boolean = false,
     facesFrom: Tool? = null,
     openFaces: () -> Unit = {},
@@ -839,7 +842,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.FACE_CHECKS) {
-        state.faceChecks?.let { FaceChecksScreen(it, sign, onLeave = { onTool(null) }, approveOnPhone = settings.faceApproveOnPhone) }
+        state.faceChecks?.let { FaceChecksScreen(it, sign, onLeave = { onTool(null) }, approveOnPhone = settings.faceApproveOnPhone, onSwitchedOff = onSettingsStale) }
         return
     }
     if (tool == Tool.SESSIONS) {

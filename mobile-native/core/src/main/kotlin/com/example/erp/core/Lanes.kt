@@ -27,7 +27,8 @@ import java.util.concurrent.Semaphore
  * | L7  | a big transfer not started yet, while waiting marks are     | waits before it starts (checked each [STEP_MS]), at    |
  * |     | being sent or the busy hold is on                           | most [PAUSE_MAX_MS]; one on its way is not stopped     |
  * | L8  | a 429 or 503 with Retry-After on any call                   | the busy hold until then; the latest time wins         |
- * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go           |
+ * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go; a read   |
+ * |     |                                                             | on its way then is never kept                          |
  * | L10 | the phone's clock is changed during the hold                | the hold keeps its length (the steady clock)           |
  * | L11 | a background read of several calls with its own answer      | the same cap and hold as L3 and L4 ([slot]); never     |
  * |     | (Mail's repeat every minute, b80)                           | handed out again (no L5)                               |
@@ -39,8 +40,14 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { Sy
     /** L5: background answers just read, by name (the user's copy name and the sign-in), with their steady time. */
     private val last = ConcurrentHashMap<String, Pair<Long, Reply>>()
 
-    /** L2, L5: the person tapped: a background answer read before it is never handed out again. */
-    fun tap() = last.clear()
+    /** L5: how many taps (and locks: the app's lock taps) so far; an answer read across one is never kept. */
+    private var taps = 0L
+
+    /** L2, L5: the person tapped, or the app locked: a background answer read before it is never handed out again. */
+    fun tap() = synchronized(last) {
+        taps++
+        last.clear()
+    }
 
     /** L2: the person's own call: [send] at once, one try, in no lane and no hold; what L5 kept goes first. */
     fun <T> tap(send: () -> T): T {
@@ -56,7 +63,13 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { Sy
         val now = clock()
         last.values.removeIf { now - it.first !in 0 until REPEAT_MS }
         name?.let { last[it] }?.let { return it.second }
-        return slot(held) { send().also { if (name != null && it is Reply.Answer && it.status in 200..299) last[name] = clock() to it } }
+        // A tap or the lock came while it waited or was on its way: it is answered, never kept for L5.
+        val seen = synchronized(last) { taps }
+        return slot(held) {
+            send().also {
+                if (name != null && it is Reply.Answer && it.status in 200..299) synchronized(last) { if (taps == seen) last[name] = clock() to it }
+            }
+        }
     }
 
     /**
@@ -92,10 +105,10 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { Sy
         }
     }
 
-    /** L9. */
+    /** L9: a background read on its way during the wipe is answered, never kept (it counts as a tap). */
     fun clear() {
         slowDown.clearBusy()
-        last.clear()
+        tap()
     }
 
     companion object {

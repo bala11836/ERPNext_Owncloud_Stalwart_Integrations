@@ -4,7 +4,6 @@ need no authentik are tested here; plan, apply, check and rollback were run on t
 import importlib.util
 import json
 import re
-import sys
 import unittest
 from pathlib import Path
 
@@ -13,8 +12,6 @@ SCRIPT = ROOT / 'integrations/authentik/signin-text/signin_text.py'
 spec = importlib.util.spec_from_file_location('signin_text', SCRIPT)
 st = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(st)
-sys.path.insert(0, str(ROOT / 'integrations/thinclient'))
-import thinclient as tc  # noqa: E402
 
 PROFILE = {'brand_domain': 'authentik-default', 'brand_name': 'Acme',
            'flows': {'acme-login': 'authentication', 'acme-setup': 'enrollment', 'acme-replace': 'recovery'}}
@@ -45,7 +42,9 @@ class Profile(unittest.TestCase):
                 st.checked(PROFILE | bad)
 
     def test_one_rule_for_the_name_as_the_thin_clients_boot_name(self):
-        self.assertEqual(st.BRAND_NAME.pattern, tc.BRAND_NAME.pattern)
+        # read as text: the thin-client module is not imported from the sign-in module's tests
+        thin = (ROOT / 'integrations/thinclient/thinclient.py').read_text(encoding='utf-8')
+        self.assertIn("BRAND_NAME = re.compile(r'" + st.BRAND_NAME.pattern + "')", thin)
 
 
 class StyleSheet(unittest.TestCase):

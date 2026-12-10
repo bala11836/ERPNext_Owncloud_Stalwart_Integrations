@@ -104,6 +104,7 @@ DEFAULTS = {
     'support': {
         'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
         'max_session_minutes': 60,       # a support session ends by itself after this
+        'report_minutes': 60,            # how often the support report is sent (0 = never; see tcsettings)
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches its settings file again
     # The first screen (owner, 7 December 2026). logo_file: the logo to publish with the signed settings (a path on the
@@ -544,13 +545,35 @@ def settings_file(s, serial):
     # holds only defaults, so a file without a logo still reaches them (sign_settings.py adds it with a logo).
     if out['start_screen'] == tcsettings.DEFAULTS['start_screen']:
         del out['start_screen']
+    # The same for the support report's interval (10 December 2026): only when it is not the default.
+    if out['support'].get('report_minutes') == tcsettings.DEFAULTS['support']['report_minutes']:
+        out['support'] = {k: v for k, v in out['support'].items() if k != 'report_minutes'}
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}
     return out
 
 
-def render(s, out, version):
+def builtin_logo(profile, profile_path):
+    """The logo built into the image (owner, 10 December 2026: "replace the initial splash image"): the profile's
+    start_screen.logo_file, the same file the signed settings publish, so a new or rewritten stick shows the
+    deployment's own logo from the first second instead of ours until its first settings arrive. (bytes, name) or
+    None. The logo is the deployment's, so it lives with the private profile, never in this repository."""
+    rel = (profile.get('start_screen') or {}).get('logo_file') or ''
+    if not rel:
+        return None
+    path = (Path(profile_path).resolve().parent / rel).resolve()
+    blob = path.read_bytes()
+    if len(blob) > tcsettings.LOGO_MAX_BYTES:
+        raise ProfileError('start_screen.logo_file: larger than 2 MB')
+    if path.suffix.lower() == '.png' and blob.startswith(b'\x89PNG\r\n\x1a\n'):
+        return blob, 'builtin-logo.png'
+    if path.suffix.lower() == '.svg' and b'<svg' in blob[:4096]:
+        return blob, 'builtin-logo.svg'
+    raise ProfileError('start_screen.logo_file: an .svg or .png file')
+
+
+def render(s, out, version, logo=None):
     if not VERSION.match(version):
         raise ProfileError('version: letters, digits, dot, dash or underscore (up to 64)')
     out = Path(out)
@@ -563,6 +586,11 @@ def render(s, out, version):
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
+    if logo:   # the deployment's own logo, shown until (or without) a signed one
+        blob, name = logo
+        pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')
+        (pages / name).write_bytes(blob)
+        (pages / 'logo.js').write_text(tcsettings.logo_script(name), encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
 
@@ -576,17 +604,18 @@ def main(argv=None):
     ap.add_argument('--serial', type=int, default=0, help='settings: the serial of the signed file')
     a = ap.parse_args(argv)
     try:
-        s = check_profile(json.loads(Path(a.profile).read_text(encoding='utf-8')))
+        profile = json.loads(Path(a.profile).read_text(encoding='utf-8'))
+        s = check_profile(profile)
         if a.command == 'render':
             if not a.out:
                 raise ProfileError('render needs --out')
-            render(s, a.out, a.version)
+            render(s, a.out, a.version, logo=builtin_logo(profile, a.profile))
         if a.command == 'settings':
             if not a.out:
                 raise ProfileError('settings needs --out (the settings.json to sign)')
             Path(a.out).write_text(json.dumps(settings_file(s, a.serial), indent=2) + '\n', encoding='utf-8',
                                    newline='\n')
-    except (ProfileError, tcsettings.SettingsError, json.JSONDecodeError) as exc:
+    except (ProfileError, tcsettings.SettingsError, json.JSONDecodeError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
     # Never print the settings themselves: printer addresses and the Desk address are private.

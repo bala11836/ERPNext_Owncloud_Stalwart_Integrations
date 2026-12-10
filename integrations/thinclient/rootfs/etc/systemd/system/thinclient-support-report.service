@@ -1,0 +1,12 @@
+# The support report (owner, 10 December 2026): sent to the settings server through the sign-in gate; see
+# /usr/local/sbin/thinclient-support-report. Nothing is sent without the gate or with support.report_minutes 0.
+[Unit]
+Description=Send the thin client's support report
+After=network-online.target thinclient-tailnet.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/thinclient-support-report send
+Nice=10
+TimeoutStartSec=120

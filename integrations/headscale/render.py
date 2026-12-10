@@ -14,6 +14,9 @@ Profile keys (JSON; no secret belongs in it):
   cert_resolver   the proxy's certificate resolver for the route (default letsencrypt)
   settings_port   optional: the host port of the thin clients' settings file server (settings.compose.yml,
                   usually 8086); with it the route also sends /thinclient/settings/ there (P194)
+  reports_from    optional, with settings_port: the sign-in gate's internal address (signin-gate.compose.yml
+                  GATE_ADDRESS); with it the route takes the thin clients' support reports under /thinclient/reports/,
+                  from that address only (owner, 10 December 2026)
   admins          Headscale user names of the administrators (sign-in accounts), added to group:admins
   oidc            optional: {"issuer": ..., "client_id": ..., "allowed_groups": [...]}. The client secret is never in
                   the profile: it is a root-only file in the data volume, /var/lib/headscale/oidc-client-secret.
@@ -120,12 +123,14 @@ def render_policy(profile, policy=None):
 
 
 SETTINGS_BLOCKS = ('SETTINGS_ROUTER', 'SETTINGS_SERVICE')
+REPORTS_BLOCKS = ('REPORTS_ROUTER', 'REPORTS_MIDDLEWARE')
 
 
-def _settings_blocks(text, keep):
+def _settings_blocks(text, keep, names=SETTINGS_BLOCKS):
     """The thin clients' settings route (P194): kept, without its marker lines, when the profile names settings_port;
-    otherwise left out whole, so a server without the settings file gets exactly the Headscale route."""
-    for name in SETTINGS_BLOCKS:
+    otherwise left out whole, so a server without the settings file gets exactly the Headscale route. The same for
+    the support reports' route (names=REPORTS_BLOCKS)."""
+    for name in names:
         begin, end = '# __%s_BEGIN__' % name, '# __%s_END__' % name
         if text.count(begin) != 1 or text.count(end) != 1:
             raise ProfileError('the route has no %s markers' % name.lower())
@@ -156,7 +161,18 @@ def render_route(profile, route=None):
         settings_port = int(settings_port)
         if not 1024 <= settings_port <= 65535 or settings_port == port:
             raise ProfileError('settings_port must be 1024 to 65535 and differ from port')
+    reports_from = profile.get('reports_from')
+    if reports_from is not None:
+        try:
+            reports_from = str(ipaddress.IPv4Address(reports_from))
+        except ValueError:
+            raise ProfileError("reports_from must be the sign-in gate's IPv4 address") from None
+        if settings_port is None:
+            raise ProfileError('reports_from needs settings_port (the reports go to the settings server)')
     text = _settings_blocks(text, keep=settings_port is not None)
+    text = _settings_blocks(text, keep=reports_from is not None, names=REPORTS_BLOCKS)
+    if reports_from is not None:
+        text = text.replace('sourceRange: [192.0.2.250/32]', 'sourceRange: [%s/32]' % reports_from)
     text = text.replace('Host(`vpn.example.com`)', 'Host(`%s`)' % host)
     text = text.replace('url: http://192.0.2.10:8085', 'url: http://%s:%d' % (bind, port))
     if settings_port is not None:

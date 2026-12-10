@@ -68,7 +68,13 @@ def fake_frappe():
     def matches(row, filters):
         return all(row.get(k) == v for k, v in filters.items())
 
-    def get_value(doctype, filters, fields=None, as_dict=False):
+    def get_value(doctype, filters, fields=None, as_dict=False, for_update=False):
+        if doctype == 'Field Site':
+            Walk.locked.append((filters, for_update))
+            return filters if filters in ('SITE-1', 'SITE-2') else None
+        if doctype == 'Field Site Boundary Session' and isinstance(filters, str):
+            Walk.locked.append((filters, for_update))
+            return Bag(Walk.sessions[filters]) if filters in Walk.sessions else None
         if doctype == 'Field Site Boundary Session':
             rows = [s for s in Walk.sessions.values() if matches(s, filters)]
             return Bag(name=rows[0].name, started_at=rows[0].started_at) if rows else None
@@ -88,7 +94,8 @@ def fake_frappe():
     f.db = types.SimpleNamespace(
         exists=lambda doctype, filters=None: doctype == 'Field Site',
         get_value=get_value, set_value=set_value,
-        count=lambda doctype, filters: len(Walk.sessions[filters['parent']].points))
+        count=lambda doctype, filters: (len(Walk.sessions[filters['parent']].points) if 'parent' in filters else
+                                        sum(1 for x in Walk.sessions.values() if matches(x, filters))))
     f.get_doc = get_doc
     def get_all(doctype, filters=None, pluck=None, **_):
         if doctype == 'Field Site Boundary Session':
@@ -223,11 +230,33 @@ class Walk(unittest.TestCase):
         self.assertEqual(self.s.start('SITE-1')['code'], 'not_allowed', 'someone not allowed learns nothing')
         for user in (ADMIN, HEAD):
             self.as_user(user)
-            if user == HEAD:
-                self.assertEqual(self.s.start('SITE-1')['code'], 'not_allowed', 'the HR Head does not record')
-                continue
             answer = self.s.start('SITE-1')
-            self.assertEqual((answer['session'], answer['may_cancel']), (session, True))
+            self.assertEqual((answer['code'], answer['session'], answer['may_cancel']), ('session_open', session, True),
+                             user)
+
+    def test_the_hr_head_learns_a_stuck_walk_from_the_server_and_cancels_it(self):
+        self.started()
+        self.as_user(HEAD)
+        stuck = self.s.start('SITE-1')['session']
+        self.assertEqual(self.s.cancel(stuck), {'ok': True})
+        self.assertEqual(Walk.sessions[stuck].cancelled_by, HEAD)
+        self.as_user(HEAD)
+        self.assertEqual(self.s.start('SITE-1')['code'], 'not_allowed', 'with nothing open: the HR Head does not record')
+        self.as_user(RAVI)
+        self.assertTrue(self.s.start('SITE-1')['ok'], 'the invited person walks again')
+
+    def test_a_second_start_for_one_invitation_opens_nothing_more(self):
+        first = self.started()
+        again = self.s.start('SITE-1')
+        self.assertEqual((again['code'], again['session']), ('session_open', first))
+        self.assertEqual(len(Walk.sessions), 1)
+        self.assertIn(('SITE-1', True), Walk.locked, "the site's row is locked first")
+
+    def test_one_invitation_starts_at_most_five_recordings(self):
+        for _ in range(self.s.MAX_TRIES):
+            self.s.cancel(self.started())
+        self.frappe.local.response = {}
+        self.assertEqual(self.s.start('SITE-1')['code'], 'too_many_tries')
 
     # ---------- NP-2: nothing stays stuck ----------
     def test_the_admin_and_the_hr_head_cancel_anyones_open_session(self):
@@ -255,6 +284,17 @@ class Walk(unittest.TestCase):
         self.assertTrue(answer['ok'], answer)
         self.assertEqual((Walk.sessions[session].status, Walk.sessions[session].refusal_code), ('Cancelled', 'idle'))
         self.assertIsNone(Walk.sessions[session].cancelled_by, 'nobody cancelled it')
+
+    def test_a_walk_that_just_resumed_is_never_ended_as_idle(self):
+        session = self.started()
+        get_all = self.frappe.get_all
+        stale = lambda doctype, **kw: [Bag(r, modified=NOW - timedelta(hours=30)) for r in get_all(doctype, **kw)]
+        self.frappe.get_all = stale  # what was read before the walker's batch was saved
+        self.addCleanup(setattr, self.frappe, 'get_all', get_all)
+        self.as_user(ADMIN)
+        self.assertEqual(self.s.start('SITE-1')['code'], 'session_open')
+        self.assertEqual(Walk.sessions[session].status, 'Open', 'read again under the lock: it is fresh')
+        self.assertIn((session, True), Walk.locked)
 
     def closing(self, session, shape_error=None):
         s = self.s
@@ -285,6 +325,14 @@ class Walk(unittest.TestCase):
         self.assertTrue(self.closing(again)['ok'])
         self.assertEqual((Walk.tokens[0].status, Walk.tokens[0].used_session), ('Used', again))
         self.assertEqual(self.s.start('SITE-1')['code'], 'not_allowed', 'used up: no third walk')
+
+    def test_an_invitation_used_by_another_recording_closes_nothing(self):
+        session = self.started()
+        self.add(session, walk(4), seq=1)
+        Walk.tokens[0].status = 'Used'
+        self.assertEqual(self.closing(session)['code'], 'token_used')
+        Walk.tokens[0].status = 'Expired'
+        self.assertTrue(self.closing(session)['ok'], 'expired during the walk: it still closes (offline first)')
 
     def test_a_cancelled_invitation_closes_nothing(self):
         session = self.started()

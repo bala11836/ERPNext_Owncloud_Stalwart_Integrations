@@ -34,7 +34,7 @@ LIMITS = {
     'max_points': (3, 2000),
     'token_hours': (1, 72),
     'lock_hours': (0, 168),
-    'idle_hours': (1, 168),
+    'idle_hours': (6, 168),
 }
 EARTH_M = 6371000.0
 

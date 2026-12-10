@@ -61,7 +61,7 @@ class Geometry(unittest.TestCase):
         self.assertEqual(site_boundary.settings()['token_hours'], 24)
         self.assertEqual(site_boundary.settings({'margin_m': 40})['margin_m'], 40)
         self.assertEqual(site_boundary.settings()['idle_hours'], 24, 'NP-2: an idle recording ends after a day')
-        for bad in ({'margin_m': 500}, {'token_hours': 0}, {'token_hours': 73}, {'nope': 1}, {'idle_hours': 0},
+        for bad in ({'margin_m': 500}, {'token_hours': 0}, {'token_hours': 73}, {'nope': 1}, {'idle_hours': 5},
                     {'idle_hours': 169},
                     {'min_area_m2': 2_000_000, 'max_area_m2': 1_000_000}):
             with self.subTest(bad=bad), self.assertRaises(RuleError):

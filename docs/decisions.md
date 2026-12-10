@@ -23,11 +23,16 @@ discussion that led to a decision is not repeated here.
   (`idle_hours`), the session doctype (`cancelled_by`), `contract.py`, `custom_hr/API.md` "Site boundary", the module README,
   `docs/guides/site-boundary.md`; test `tests/test_site_boundary_walk.py`. AI-assisted by Claude Code.
 - **Nothing stays stuck (the developer's rule "automatic, no human retry"):** an open recording with no new point for
-  `idle_hours` (new setting, default 24, 1 to 168) ends by itself as cancelled (refusal `idle`), checked when anyone
-  calls `start` at that site, so no scheduled job is needed; the admin and the HR Head may `cancel` anyone's open
-  recording (`cancelled_by` kept; they get its `session` in `session_open`); an invitation is used up only when its
-  recording is accepted (`close`), not at `start`, so the invited person walks again after a refusal, a cancel or an
-  idle end, until it expires; a recording under an invitation the admin cancelled is refused `token_cancelled`.
+  `idle_hours` (new setting, default 24, 6 to 168) ends by itself as cancelled (refusal `idle`), checked when anyone
+  calls `start` at that site and read again under a row lock, so no scheduled job is needed and a walk that just
+  sent points is never ended; the admin and the HR Head may `cancel` anyone's open recording (`cancelled_by` kept;
+  `start` gives them its `session` in `session_open`, before the "not invited" refusal, so the HR Head can cancel
+  from the phone without recording; no key phone needed: nothing is paid or deleted); an invitation is used up only
+  when its recording is accepted (`close`), not at `start`, so the invited person walks again after a refusal, a
+  cancel or an idle end, until it expires, at most 5 recordings per invitation (`too_many_tries`).
+- **One invitation, one boundary:** `start` locks the site's row first; `close` locks the invitation and refuses
+  `token_cancelled` or `token_used` unless it is still open. An invitation that expired while its walk went on still
+  closes (offline first: the walker may be in a tunnel).
 - **Contract:** `site_boundary_service.py` joins `contract.MODULES`, so the fingerprint moves with these calls and the
   app can tell a server that takes `seq`.
 - **Not checked:** on a bench (unit tests only); the new `cancelled_by` field needs a migrate.

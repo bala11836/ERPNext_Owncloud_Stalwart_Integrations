@@ -31,6 +31,7 @@ BOUNDARY = 'Field Site Boundary'
 SESSION = 'Field Site Boundary Session'
 TOKEN = 'Field Site Boundary Token'
 ADMIN_ROLE = 'System Manager'
+MAX_TRIES = 5  # recordings one invitation may start (NP-2 review): a refused walk is walked again, not without end
 
 
 def values():
@@ -78,7 +79,12 @@ def _end_idle(site):
     since = add_to_date(now_datetime(), hours=-values()['idle_hours'])
     for row in frappe.get_all(SESSION, filters={'site': site, 'status': 'Open'},
                               fields=['name', 'started_at', 'modified']):
-        if get_datetime(row.modified or row.started_at) <= since:
+        if get_datetime(row.modified or row.started_at) > since:
+            continue
+        # Read again under the row lock: a walk whose batch was just saved is never cancelled (review).
+        now = frappe.db.get_value(SESSION, row.name, ['status', 'started_at', 'modified'], as_dict=True,
+                                  for_update=True)
+        if now and now.status == 'Open' and get_datetime(now.modified or now.started_at) <= since:
             frappe.db.set_value(SESSION, row.name, {'status': 'Cancelled', 'closed_at': now_datetime(),
                                                     'refusal_code': 'idle'})
 
@@ -214,7 +220,8 @@ def start(site, token=None):
     require_signed_in()
     user = frappe.session.user
     try:
-        if not frappe.db.exists('Field Site', site):
+        # The site's row is locked first: two starts for one site (or one invitation) never both open a recording.
+        if not frappe.db.get_value('Field Site', site, 'name', for_update=True):
             raise RuleError('Unknown site.', 'site_unknown')
         _end_idle(site)
         # NP-2: the person's own open recording first: its invitation is used up by now, and the walk goes on there.
@@ -223,7 +230,15 @@ def start(site, token=None):
         if own:
             return _session_open(own, True)
         admin = is_admin(user)
+        if may_cancel_any(user):  # the admin and the HR Head learn an open recording's ID to cancel it (NP-2)
+            other = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open'}, ['name', 'started_at'],
+                                        as_dict=True)
+            if other:
+                return _session_open(other, False)
         invitation = _valid_token(token, site, user) if token else (None if admin else _own_invitation(site, user))
+        if invitation and frappe.db.count(SESSION, {'token': invitation.name}) >= MAX_TRIES:
+            raise RuleError(f'This invitation has started {MAX_TRIES} recordings. Ask the admin for a new one.',
+                            'too_many_tries')
         if not admin and not invitation:
             raise RuleError('Only the admin, or someone the admin invited, may record this site boundary.',
                             'not_allowed')
@@ -326,8 +341,13 @@ def close(session, signed=None, signature=None):
     require_signed_in()
     try:
         doc = _own_open(session)
-        if doc.token and frappe.db.get_value(TOKEN, doc.token, 'status') == 'Cancelled':
+        # Locked, and still open: one invitation never gives two accepted boundaries. One that expired while its walk
+        # went on still closes (offline first: the walker may have been in a tunnel).
+        invitation = frappe.get_doc(TOKEN, doc.token, for_update=True) if doc.token else None
+        if invitation and invitation.status == 'Cancelled':
             raise RuleError('This invitation was cancelled.', 'token_cancelled')
+        if invitation and invitation.status not in ('Issued', 'Expired'):
+            raise RuleError('This invitation has already given an accepted boundary.', 'token_used')
         if not signed or not signature:
             raise RuleError('Sign the recording with your phone key to close it.', 'signature_needed')
         payload = site_boundary.verify_recording(phone_key_spki(frappe.session.user), signed, signature)
@@ -356,8 +376,7 @@ def close(session, signed=None, signature=None):
     doc.status, doc.closed_at, doc.area_m2 = 'Accepted', now_datetime(), round(area, 1)
     doc.previous_boundary = json.dumps(previous) if previous else None
     _saved(doc).save(ignore_permissions=True)
-    if doc.token:  # single use: the invitation is used up by the accepted recording
-        invitation = frappe.get_doc(TOKEN, doc.token)
+    if invitation:  # single use: the invitation is used up by the accepted recording
         invitation.status, invitation.used_session = 'Used', doc.name
         _saved(invitation).save(ignore_permissions=True)
         _tell(invitation, False)

@@ -115,7 +115,7 @@ $version = (Get-Content (Join-Path $here 'version') -TotalCount 1).Trim()
 
 if ($upgrade) {
   # ---- the upgrade: the new system into the idle slot, new boot files and menu, then a trial at the next start ----
-  if ($upgrade.version -eq $version) { Say "This PC already has version $version: nothing to do."; return }
+  if ($upgrade.version -eq $version) { Say "This PC already has version ${version}: nothing to do."; return }
   $part = Get-Partition -DiskNumber $upgrade.disk | Where-Object { $_.Offset -eq [int64]$upgrade.partition_offset }
   if (-not $part) { throw 'The TC_DATA partition is not at the place the record names: not touched.' }
   if (-not $PSCmdlet.ShouldProcess('this PC', "upgrade the thin client from $($upgrade.version) to $version")) { return }
@@ -136,7 +136,7 @@ if ($upgrade) {
     $envPath = "$d\grubenv"
     $boot = Read-GrubEnv $envPath
     $good = if ($boot['slot'] -eq 'B') { 'B' } else { 'A' }
-    if ($boot["version_$($good.ToLower())"] -eq $version) { Say "This PC already runs version $version: nothing to do."; return }
+    if ($boot["version_$($good.ToLower())"] -eq $version) { Say "This PC already runs version ${version}: nothing to do."; return }
     $idle = if ($good -eq 'A') { 'B' } else { 'A' }
     $dir = if ($idle -eq 'A') { 'live' } else { 'live-b' }
     $inIdle = 0

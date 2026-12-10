@@ -38,6 +38,8 @@ RESTART = {                # what each group of changed files needs
                 ['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
+    # P219: the Web app reads its files at its next start; an open Web window is never restarted under the person.
+    'web': [['systemctl', 'daemon-reload']],
     'update': [],
 }
 

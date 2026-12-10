@@ -353,6 +353,7 @@ every message, including the kiosk's own errors. Photograph the screen where it 
 | A black screen with a mouse pointer, or the browser restarting | The browser cannot start (graphics) | Try `display_scale` or another PC; a test boot with `boot.serial_log` true shows the reason on a serial cable. |
 | The browser's "This site can't be reached" | Network, DNS or time | Check the office network; wait a minute (the clock); the address is in the private profile. |
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
+| A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address | Update the thin client (the update or a new stick). |
 | A printer "has not answered yet" | The printer was asleep or off at start-up | Switch it on; the PC tries again every `printer_retry_seconds`. If it never works, check the printer's address (DHCP reservation) and that IPP is on in its settings. |
 
 If several PCs fail after an update, **roll back first**, then look for the cause.

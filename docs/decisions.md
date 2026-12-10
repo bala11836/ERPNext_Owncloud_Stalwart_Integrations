@@ -7570,3 +7570,14 @@ check themselves in keep their existing workflows.
   README; `integrations/authentik/thinclient-only/`, README; `tests/test_thinclient_tailnet.py`,
   `tests/test_headscale_module.py`; register AUTHENTIK-18. Guide `docs/guides/thin-client-only.md`; SOP
   `docs/sop/thin-client-only-group.md`. AI-assisted by Claude Code.
+
+### Thin client: our own sites may call the sign-in gate's private address (P193, 10 December 2026)
+
+- **Why:** the owner's HP, on the first image with the sign-in gate, showed the Drive's "We're having trouble
+  connecting to the login service". The sign-in service logs showed sign-ins through the gate working and the Drive's
+  background call never arriving: Chromium's Local Network Access blocks a public page's call to a private address.
+- **Decision (owner: "go"):** the kiosk's managed policy `LocalNetworkAccessAllowedForUrls` lists exactly the allowed
+  hosts; no other site may call a private address.
+- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
+  `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
+  Code.

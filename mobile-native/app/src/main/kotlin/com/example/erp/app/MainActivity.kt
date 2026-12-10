@@ -188,8 +188,11 @@ class MainActivity : FragmentActivity() {
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
     private val sendLater = Runnable { sendWaiting() }
 
-    /** S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes now, as at a network's return. */
-    private val sendWake: () -> Unit = { later.removeCallbacks(sendLater); later.post(sendLater) }
+    /**
+     * S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes as at a network's return,
+     * after 0 to 60 s at random (b56, `Spread` S3b), so the phones of one site do not all send in the same second.
+     */
+    private val sendWake: () -> Unit = { later.post { later.removeCallbacks(sendLater); later.postDelayed(sendLater, Spread.SHARED.firstSend()) } }
 
     /** b56 review S1: the outbox's own later send (a hold's end, an own check-in's last call, OB12). */
     private val sendHeld = Runnable {

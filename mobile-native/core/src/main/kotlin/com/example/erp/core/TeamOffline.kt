@@ -68,7 +68,10 @@ import kotlin.math.sqrt
  * |     |                                                                | names                                                      |
  * | X32 | a refusal of the phone with `marks_final: true` (TM-W1, S7):   | not sent again: the outbox and My team say "<name>: this   |
  * |     | `phone_not_attested` (the wipe codes stay X25's)               | mark can't be sent. Mark the worker again."; the mark is   |
- * |     |                                                                | kept until the normal wipes (a server mistake costs none)  |
+ * |     |                                                                | kept (a server mistake costs none): OK hides its row; it   |
+ * |     |                                                                | goes at the age limit (X17's, on the true time), a sign-   |
+ * |     |                                                                | out, key erase or `no_access`, and is hidden as X7; the    |
+ * |     |                                                                | field beside any other code is not read                    |
  */
 
 /** X1, X2, X4: whom the phone recognised ([recognised]), and the best worker and their [score] even when not. */
@@ -273,6 +276,9 @@ object TeamOffline {
 
     /** The outbox bar while team marks wait and the phone is online (an answer held them: sent again later). */
     const val MARKS_AGAIN = "Marks waiting: they will be sent again soon."
+
+    /** X32: the row in ROWS that says OK was pressed on a final mark's row (never shown; the mark itself stays). */
+    const val SEEN_FINAL = "final-seen"
 
     /** X32: the MD's words for a mark that can never go (TM-W1). */
     fun finalWords(name: String): String = "$name: this mark can't be sent. Mark the worker again."
@@ -479,8 +485,9 @@ object TeamOffline {
     fun whole(status: Int, code: String?, marksFinal: Boolean = false): WholeSync = when {
         FacePhone.wipeCode(code) -> WholeSync.WIPE
         status == 401 -> WholeSync.STOP
-        // X32: only the server's field beside a code, never the code alone (`phone_not_attested` without it may still pass).
-        marksFinal && code != null -> WholeSync.FINAL
+        // X32: only the server's field beside `phone_not_attested` (the final hardware verdict); any other code with it
+        // is read as without it.
+        marksFinal && code == "phone_not_attested" -> WholeSync.FINAL
         Requests.newIdNeeded(code) -> WholeSync.NEW_ID
         // Only a refusal that names a lasting reason clears the mark; an answer without a code (a gateway's 403, 404, 413
         // or a page) and a code this app does not know keep it, until its age limit (opus review, 8 Dec).
@@ -502,7 +509,8 @@ object TeamOffline {
     fun apply(waiting: List<TeamMark>, rows: List<MarkRow>, answers: List<CaptureAnswer>, nowMs: Long?, newId: () -> String): Applied {
         val byId = answers.filter { it.captureId != null }.associateBy { it.captureId!! }
         // A told row carries a worker's name: kept a week, then gone (opus review, 8 Dec); one on its way stays.
-        val outRows = rows.filter { nowMs == null || nowMs - it.takenAtMs < (if (it.open) Requests.KEEP_DAYS else TOLD_DAYS) * DAY }.map { r ->
+        // X32: a seen mark lives as long as its kept final mark (TeamMarks takes both together).
+        val outRows = rows.filter { it.words == SEEN_FINAL || nowMs == null || nowMs - it.takenAtMs < (if (it.open) Requests.KEEP_DAYS else TOLD_DAYS) * DAY }.map { r ->
             val a = byId[r.captureId]?.takeIf { r.state == MarkState.CHECKING } ?: return@map r
             when (val s = settle(a, r.name)) {
                 is Settle.Told -> r.copy(state = s.state, words = s.words)

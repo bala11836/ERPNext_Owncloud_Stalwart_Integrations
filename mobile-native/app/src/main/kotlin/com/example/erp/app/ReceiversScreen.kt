@@ -147,6 +147,9 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
     val shown = remember { AtomicBoolean(true) }
     DisposableEffect(Unit) { onDispose { shown.set(false); FingerprintQuestion.left(asking) } }
     val back = { if (!(onWay || AdminListIds.sending)) (if (sent) onFresh() else onBack()) }
+    // Review 3: Switch on again has its own words; the add words only for a real add.
+    val again = step == ReceiverStep.ADD && row != null
+    val button = if (again) "Switch on" else step.button
     val title = when {
         row == null -> "Add a receiver phone"
         step == ReceiverStep.REMOVE -> "Switch off ${row.person}"
@@ -157,7 +160,7 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
         if (asking || onWay || AdminListIds.sending) return
         asking = true
         val who = row?.person ?: args["user"].orEmpty()
-        val what = listOfNotNull("${step.button}: $who", args["number"]?.let { AdminLists.numberEnding(it) }, "Reason: ${args["reason"]}").joinToString(". ")
+        val what = listOfNotNull("$button: $who", args["number"]?.let { AdminLists.numberEnding(it) }, "Reason: ${args["reason"]}").joinToString(". ")
         sign(what) { signed, trouble ->
             if (!shown.get()) return@sign
             asking = false
@@ -177,7 +180,7 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
                             AdminListIds.forget(key)
                             kept = null
                             done = true
-                            val (ok, words) = AdminLists.receiverResult(step, result.fields)
+                            val (ok, words) = AdminLists.receiverResult(step, result.fields, again)
                             answer = (if (ok) StatusKind.OK else StatusKind.WARN) to (if (ok && Requests.repeated(result.fields)) SAVED_BEFORE else words)
                         }
                         Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (result.unsafe) {
@@ -208,23 +211,23 @@ private fun ReceiverPage(server: ServerAdminLists, open: ReceiverOpened, sign: (
     AdminPage(back, title) {
         row?.let { Text(AdminLists.numberEnding(it.number), style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
         answer?.let { (kind, words) -> Notice(kind, words) }
-        val again = kept
+        val keptStep = kept
         when {
             onWay || AdminListIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
             stale -> MainButton("Read the list again", back)
-            again != null -> {
-                Text("Reason: ${again.second["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
-                MainButton("Try again", { send(again.first, again.second) })
+            keptStep != null -> {
+                Text("Reason: ${keptStep.second["reason"]}", style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
+                MainButton("Try again", { send(keptStep.first, keptStep.second) })
             }
             else -> {
                 if (step == ReceiverStep.REMOVE) Notice(StatusKind.WARN, "It stops receiving the text messages of number checks. You can switch it on again later.")
                 else Text("The SIM must be in the person's own Android key phone. It waits for its test message after this.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-                if (step == ReceiverStep.ADD && row == null) LineField("Their sign-in mail address", user, { user = it }, KeyboardType.Email)
-                if (step == ReceiverStep.ADD) LineField("Number of the SIM in their phone", number, { number = it }, KeyboardType.Phone)
+                if (step == ReceiverStep.ADD && row == null) LineField("Their sign-in mail address", user, { user = it.take(AdminLists.USER_MAX) }, KeyboardType.Email)
+                if (step == ReceiverStep.ADD) LineField("Number of the SIM in their phone", number, { number = it.take(AdminLists.NUMBER_MAX) }, KeyboardType.Phone)
                 ReasonField(reason, { reason = Presence.limit(it) }, "Reason (5 to 1,000 characters)")
                 if (reason.isNotEmpty()) Presence.reasonProblem(reason)?.let { Status(StatusKind.WARN, it) }
-                OutlineButton("${step.button} with your fingerprint", {
+                OutlineButton("$button with your fingerprint", {
                     val args = AdminLists.receiverArgs(step, row, user, number, reason, "")
                     if (args == null) answer = StatusKind.WARN to (AdminLists.receiverProblem(step, row, user, number, reason) ?: Presence.REASON_SHORT)
                     else send(AdminLists.receiverKey(step, row, user, number, reason), args - "request_id")

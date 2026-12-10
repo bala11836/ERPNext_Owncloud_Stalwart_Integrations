@@ -121,14 +121,47 @@ object TeamMarks {
     private fun names(context: Context): List<String> =
         dir(context).list().orEmpty().filter { it.endsWith(SEALED) }.map { it.removeSuffix(SEALED) }.filter { it != ROWS && !it.startsWith(FINAL) }.sorted()
 
-    /** X32: the marks kept after a `marks_final` refusal, as rows; nothing while locked. One that does not open is left as it is. */
-    private fun finalRows(context: Context): List<MarkRow> =
-        dir(context).list().orEmpty().filter { it.startsWith(FINAL) && it.endsWith(SEALED) }.sorted().mapNotNull { f ->
-            val name = f.removeSuffix(SEALED)
-            read(context, name) { Log.e(TAG, "a mark that can't be sent could not be opened; it stays") }
-                ?.let { TeamOffline.mark(jsonOf(it)) }
-                ?.let { TeamOffline.row(it).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.finalWords(it.name)) }
+    private fun finalNames(context: Context): List<String> =
+        dir(context).list().orEmpty().filter { it.startsWith(FINAL) && it.endsWith(SEALED) }.map { it.removeSuffix(SEALED) }.sorted()
+
+    /**
+     * X32: the marks kept after a `marks_final` refusal; nothing while locked. They follow a waiting mark's limits: one
+     * past the age limit on the true time (X17's: `days_without_sync_stop` + 1 days, at most [Requests.KEEP_DAYS]
+     * when no limits are held) goes with its seen mark, and so does one that does not open (X31); while no true time
+     * is known they stay, hidden as every mark ([shown], X7).
+     */
+    private fun finals(context: Context, token: Int): List<TeamMark> {
+        val now = PhoneFaces.provenNowMs(context)
+        val limitMs = PhoneFaces.held(context)?.answer?.limits?.let { TeamOffline.ageLimitDays(it) * TeamOffline.DAY }
+        val kept = mutableListOf<TeamMark>()
+        val gone = mutableListOf<String>()
+        for (name in finalNames(context)) {
+            var bad = false
+            val text = read(context, name) { bad = true }
+            val mark = text?.let { TeamOffline.mark(jsonOf(it)) }
+            when {
+                bad || (text != null && mark == null) -> gone += name.also { Log.e(TAG, "a mark that can't be sent could not be read; deleted") }
+                mark == null -> Unit
+                now != null && TeamOffline.tooOld(mark.takenAtMs, now, limitMs) -> gone += name
+                else -> kept += mark
+            }
         }
+        if (gone.isNotEmpty()) {
+            val ids = gone.map { it.removePrefix(FINAL) }.toSet()
+            try {
+                PhoneFaces.unlessWiped(token) {
+                    for (name in gone) file(context, name).delete()
+                    val rows = storedRows(context)
+                    val next = rows.filterNot { it.words == TeamOffline.SEEN_FINAL && it.captureId in ids }
+                    if (next.size != rows.size) write(context, ROWS, TeamOffline.rowsText(next))
+                }
+            } catch (e: IOException) {
+                Log.e(TAG, "a seen mark could not be cleared now; it goes next time", e)
+            }
+            changes.value++
+        }
+        return kept
+    }
 
     /** True when any mark waits to be sent (no key needed): no complete sync is sent then (X29). */
     fun anyWaiting(context: Context): Boolean = names(context).isNotEmpty()
@@ -233,16 +266,31 @@ object TeamMarks {
      */
     fun shown(context: Context, user: String?): List<MarkRow> {
         if (user == null || !Session.isOpen || !PhoneFaces.inTime(context)) return emptyList()
-        val (marks, rows) = stored(context, PhoneFaces.wipeToken(), user)
-        return (marks.map(TeamOffline::row) + rows + finalRows(context)).filter { it.user == user }
+        val token = PhoneFaces.wipeToken()
+        val (marks, rows) = stored(context, token, user)
+        // X32: a final mark's row until OK is pressed on it (its seen mark); the mark itself stays either way.
+        val seen = rows.filter { it.words == TeamOffline.SEEN_FINAL }.map { it.captureId }.toSet()
+        val finals = finals(context, token).filter { it.captureId !in seen }
+            .map { TeamOffline.row(it).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.finalWords(it.name)) }
+        return (marks.map(TeamOffline::row) + rows.filter { it.words != TeamOffline.SEEN_FINAL } + finals).filter { it.user == user }
     }
 
-    /** The person read a told row: it goes. A waiting or checking row stays. */
+    /**
+     * The person read a told row: it goes. A waiting or checking row stays. A final mark's row (X32) is hidden by a seen
+     * mark in the rows; the mark itself stays until its limits or a wipe.
+     */
     fun dismiss(context: Context, captureId: String) {
         val token = PhoneFaces.wipeToken()
         try {
             PhoneFaces.unlessWiped(token) {
                 val rows = storedRows(context)
+                if (file(context, FINAL + captureId).exists()) {
+                    val mark = read(context, FINAL + captureId) {}?.let { TeamOffline.mark(jsonOf(it)) } ?: return@unlessWiped
+                    if (rows.none { it.captureId == captureId && it.words == TeamOffline.SEEN_FINAL }) {
+                        write(context, ROWS, TeamOffline.rowsText(rows + TeamOffline.row(mark).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.SEEN_FINAL)))
+                    }
+                    return@unlessWiped
+                }
                 val next = rows.filterNot { it.captureId == captureId && !it.open }
                 if (next.size != rows.size) write(context, ROWS, TeamOffline.rowsText(next))
             }
@@ -428,6 +476,8 @@ object TeamMarks {
                 val store = OutboxStore.of(context)
                 val me = store.user() ?: return
                 if (!Session.isOpen) return
+                // X32: the final marks past their limits go, also when nobody opens My team.
+                finals(context, PhoneFaces.wipeToken())
                 val have = store.waiting.filter { it.method == TeamOffline.SYNC }.mapNotNull { it.args[CAPTURE] }.toSet()
                 val limitMs = PhoneFaces.held(context)?.answer?.limits?.let { TeamOffline.ageLimitDays(it) * TeamOffline.DAY }
                 for (m in stored(context, PhoneFaces.wipeToken(), me).first) {

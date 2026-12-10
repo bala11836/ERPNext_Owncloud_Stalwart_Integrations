@@ -52,7 +52,8 @@ import java.time.LocalDateTime
  * |      | (S6, MD-2)          | new one always offered                                       |                                                       |
  * | AL20 | what is sent        | add: user, number, reason, request_id (a row's own user for  | no user, no number, a reason problem (5 to 1,000), a  |
  * |      |                     | Switch on again); remove: receiver, reason, request_id       | step the row does not allow: not sent                 |
- * | AL21 | the answer          | done: the step's words, the number's last four; nothing_to_do| another code: "could not be read", never done         |
+ * | AL21 | the answer          | done: the step's words, the number's last four ("Switched    | another code: "could not be read", never done         |
+ * |      |                     | on." for Switch on again); nothing_to_do                     |                                                       |
  * | AL22 | receiver refusals   | each code of API.md its sentence (receiver_*, reason_needed, | an unknown code: the request-ID sentences, else null; |
  * |      |                     | not_found, key phone)                                        | not_found: read the list again                        |
  */
@@ -329,6 +330,10 @@ object AdminLists {
         else -> emptyList()
     }
 
+    /** Review 4: the longest a mail address may be (RFC 5321), and a SIM number with its spaces. */
+    const val USER_MAX = 254
+    const val NUMBER_MAX = 20
+
     const val USER_NEEDED = "Enter the person's sign-in mail address."
     const val NUMBER_NEEDED = "Enter the number of the SIM in their phone."
 
@@ -354,9 +359,11 @@ object AdminLists {
     fun receiverKey(step: ReceiverStep, row: ReceiverRow?, user: String, number: String, reason: String): String =
         listOf("receiver", step.name, row?.name ?: user.trim(), number.trim(), reason.trim()).joinToString("\n")
 
-    /** AL21: the answer of a step in words; [ok] false when it cannot be read as done. */
-    fun receiverResult(step: ReceiverStep, fields: Map<String, String?>): Pair<Boolean, String> = when (fields["code"]) {
-        "done" -> true to (step.done + (fields["number"]?.let { " " + numberEnding(it) + "." }?.takeIf { "No number" !in it }.orEmpty()))
+    const val SWITCHED_ON = "Switched on."
+
+    /** AL21: the answer of a step in words; [ok] false when it cannot be read as done. [again]: "Switch on again". */
+    fun receiverResult(step: ReceiverStep, fields: Map<String, String?>, again: Boolean = false): Pair<Boolean, String> = when (fields["code"]) {
+        "done" -> if (step == ReceiverStep.ADD && again) true to SWITCHED_ON else true to (step.done + (fields["number"]?.let { " " + numberEnding(it) + "." }?.takeIf { "No number" !in it }.orEmpty()))
         "nothing_to_do" -> true to "It was already switched off."
         else -> false to "The answer could not be read. Read the list again."
     }

@@ -240,6 +240,9 @@ class TeamOfflineTest {
         assertEquals("without the field it may still pass later", WholeSync.KEEP, TeamOffline.whole(403, "phone_not_attested"))
         assertEquals("the wipe codes stay a wipe", WholeSync.WIPE, TeamOffline.whole(403, "phone_revoked", marksFinal = true))
         assertEquals("the field without a code is not read", WholeSync.KEEP, TeamOffline.whole(403, null, marksFinal = true))
+        assertEquals("only beside phone_not_attested", WholeSync.KEEP, TeamOffline.whole(403, "phone_key_unsupported", marksFinal = true))
+        assertEquals(WholeSync.NEW_ID, TeamOffline.whole(409, "request_id_used", marksFinal = true))
+        assertEquals(WholeSync.DROP, TeamOffline.whole(400, "capture_invalid", marksFinal = true))
         assertEquals(WholeSync.STOP, TeamOffline.whole(401, "x", marksFinal = true))
         assertEquals("Worker A: this mark can't be sent. Mark the worker again.", TeamOffline.finalWords("Worker A"))
     }

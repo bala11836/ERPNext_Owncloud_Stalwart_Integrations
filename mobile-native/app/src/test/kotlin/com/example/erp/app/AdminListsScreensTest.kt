@@ -539,9 +539,37 @@ class AdminListsScreensTest {
         val fields = compose.onAllNodes(hasSetTextAction())
         reach(fields[0]).performTextInput("+919000005555")
         reach(fields[1]).performTextInput("Back from repair")
-        tap("Add the receiver with your fingerprint")
+        tap("Switch on with your fingerprint")
         shown("The most receiver phones are already set up. Switch one off first.")
         assertEquals("rec3@example.com", sent.single().args["user"])
+        assertEquals("Switch on: Receiver Three. Number ending 5555. Reason: Back from repair", signed.single())
+        absent("Add the receiver")
+    }
+
+    @Test
+    fun switchOnAgain_saysSwitchedOn() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "receiver" to "NCR-3", "number" to "xxxxxxxx5555", "enabled" to "true", "state" to "testing"))
+        showReceivers()
+        tap("Switch on Receiver Three again")
+        val fields = compose.onAllNodes(hasSetTextAction())
+        reach(fields[0]).performTextInput("+919000005555")
+        reach(fields[1]).performTextInput("Back from repair")
+        tap("Switch on with your fingerprint")
+        shown("Switched on.")
+        absent("Added.")
+    }
+
+    /** Review 4: the address is capped at 254 characters, the number at 20. */
+    @Test
+    fun theFieldsAreCapped() {
+        showReceivers()
+        tap("Add a receiver phone")
+        val fields = compose.onAllNodes(hasSetTextAction())
+        reach(fields[0]).performTextInput("a".repeat(300))
+        reach(fields[1]).performTextInput("1".repeat(30))
+        val texts = compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().map { it.config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty() }
+        assertEquals(254, texts[0].length)
+        assertEquals(20, texts[1].length)
     }
 
     @Test

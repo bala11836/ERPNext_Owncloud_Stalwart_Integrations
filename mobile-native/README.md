@@ -320,10 +320,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **S7 on the outbox** (P214, contract 5222f136c096; `core` `Attendance` O44, `TeamOffline` X32, `Alerts`): the online
   signed own check-in also carries `device_captured_at` (the selfie's phone time) and `clock_offset_s`, signed, so a
   resend after a lost answer keeps the first time (the server holds it inside the cue's window). A team mark refused
-  with `marks_final` (the phone failed its hardware check, removed, or the role ended) is never sent again: the outbox
-  says at once "<name>: this mark can't be sent. Mark the worker again.", and My team shows the same; the mark itself
-  stays stored (a server mistake must not cost real attendance) until the normal wipes (sign-out, key erase). Google's `send_wake`
-  (nothing in it but its kind) is never shown: while the app's screen is alive and unlocked it runs the sending at once.
+  with `marks_final` beside `phone_not_attested` (only a final hardware verdict; never for a removal or the end of a
+  role, which keep their own handling) is never sent again: the outbox says at once "<name>: this mark can't be sent.
+  Mark the worker again.", and My team shows the same until OK is pressed; the mark itself stays stored (a server
+  mistake must not cost real attendance) under a waiting mark's limits: hidden at the offline limit, deleted at the
+  age limit on the true time, and wiped at sign-out, key erase or `no_access`. Google's `send_wake`
+  (nothing in it but its kind) is never shown: while the app's screen is alive and unlocked it runs the sending after
+  the same random 0 to 60 s as a network's return, so the phones of one site do not all send in the same second.
   **Not yet:** a closed or locked app sends nothing on it (this app has no send-only token yet).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a

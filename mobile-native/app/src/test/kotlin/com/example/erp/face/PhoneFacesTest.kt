@@ -1533,6 +1533,43 @@ class PhoneFacesTest {
         assertTrue(TeamMarks.shown(app, me).isEmpty())
     }
 
+    private val finalFile get() = File(marksDir, "final-capture-0000000000000001.sealed")
+
+    private fun finalMark() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, { Reply.Answer(403, "x", mapOf("code" to "phone_not_attested", "marks_final" to "true")) })
+        flush(s)
+        assertTrue(finalFile.exists())
+    }
+
+    /** X32 (review 1): OK on the row (what My team's OK runs) hides it; the mark itself stays stored. */
+    @Test
+    fun x32_okHidesTheRow_theMarkStaysStored() {
+        finalMark()
+        TeamMarks.dismiss(app, "capture-0000000000000001")
+        assertTrue("hidden", TeamMarks.shown(app, me).isEmpty())
+        assertTrue("still stored", finalFile.exists())
+        TeamMarks.dismiss(app, "capture-0000000000000001")
+        assertTrue(TeamMarks.shown(app, me).isEmpty())
+        assertTrue(finalFile.exists())
+    }
+
+    /** X32 (review 7): a final mark goes at the age limit on the true time, also when My team is never opened. */
+    @Test
+    fun x32_aFinalMarkGoesAtTheAgeLimit() {
+        finalMark()
+        TeamMarks.Sender(app).mend()
+        assertTrue("within its limit it stays", finalFile.exists())
+        clock.wall += 100 * day
+        clock.up += 100 * day
+        TeamMarks.Sender(app).mend()
+        assertFalse("past the limit: gone, its photo with it", finalFile.exists())
+        assertTrue(TeamMarks.shown(app, me).isEmpty())
+    }
+
     @Test
     fun afterAWithdrawal_theMarkIsStillSent_theServersCodeDecides_andTheOwnCheckInGoes() {
         registeredWithFaces()

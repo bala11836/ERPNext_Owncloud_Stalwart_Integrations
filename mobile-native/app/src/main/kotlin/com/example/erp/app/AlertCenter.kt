@@ -254,8 +254,8 @@ object AlertCenter {
     var inAppGone: (() -> Unit)? = null
 
     /**
-     * S7 (BG-S9): set while the app's screen exists (also in the background): a `send_wake` runs the outbox's sending
-     * now. It sends only while the app is unlocked ([Session.isOpen]); a closed or locked app sends nothing (no
+     * S7 (BG-S9): set while the app's screen exists (also in the background): a `send_wake` runs the outbox's sending,
+     * after the 0 to 60 s spread. It sends only while the app is unlocked ([Session.isOpen]); a closed or locked app sends nothing (no
      * send-only token in this app yet).
      */
     @Volatile

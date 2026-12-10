@@ -292,6 +292,7 @@ class AdminListsTest {
         assertEquals(true to ReceiverStep.REMOVE.done, AdminLists.receiverResult(ReceiverStep.REMOVE, mapOf("code" to "done")))
         assertEquals(true to "It was already switched off.", AdminLists.receiverResult(ReceiverStep.REMOVE, mapOf("code" to "nothing_to_do")))
         assertFalse(AdminLists.receiverResult(ReceiverStep.ADD, mapOf("code" to "partly")).first)
+        assertEquals(true to "Switched on.", AdminLists.receiverResult(ReceiverStep.ADD, mapOf("code" to "done", "number" to "xxxxxxxx2345"), again = true))
     }
 
     @Test

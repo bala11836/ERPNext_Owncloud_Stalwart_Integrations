@@ -101,19 +101,24 @@ def fake_frappe():
                                         sum(1 for x in Walk.sessions.values() if matches(x, filters))))
     f.get_doc = get_doc
 
-    def get_values(doctype, filters, fieldname='name', as_dict=False, for_update=False, *, pluck=False):
-        # Same parameters as frappe.db.get_values in v16: a wrong keyword fails here as it would there.
+    def get_values(doctype, filters=None, fieldname='name', ignore=False, as_dict=False, debug=False,
+                   order_by=None, update=None, cache=False, for_update=False, *, run=True, pluck=False,
+                   distinct=False, limit=None):
+        # The order of frappe.db.get_values in v16: a wrong keyword or position fails here as it would there.
         assert doctype == 'Field Site Boundary Session'
         Walk.locked.append(('sessions', for_update))
         rows = [Bag(s) for s in Walk.sessions.values() if matches(s, filters)]
-        return [r[fieldname] for r in rows] if pluck else rows
+        names = [fieldname] if isinstance(fieldname, str) else list(fieldname)
+        if pluck:
+            return [r[names[0]] for r in rows]
+        return rows if as_dict else [tuple(r[n] for n in names) for r in rows]
     f.db.get_values = get_values
 
     def get_all(doctype, filters=None, pluck=None, **_):
         # v16 frappe.get_all has no for_update: passing it must fail, as it does in Frappe.
         assert 'for_update' not in _, 'frappe.get_all takes no for_update in v16'
         if doctype == 'Field Site Boundary Session':
-            Walk.locked.append(('sessions', for_update))
+            Walk.locked.append(('sessions', False))
             rows = [Bag(s) for s in Walk.sessions.values() if matches(s, filters)]
             return [r[pluck] for r in rows] if pluck else rows
         if doctype == 'Field Site Boundary Token':

@@ -176,6 +176,16 @@ class BuiltInLogo(unittest.TestCase):
     from a profile with start_screen.logo_file carries that logo, so a new or rewritten stick shows it from the first
     second. The logo itself stays with the private profile: none is in this repository but ours."""
 
+    def test_the_container_build_mounts_the_logo_next_to_the_profile(self):
+        # The first test build stopped at "No such file or directory: '/company-logo.svg'": the container saw only the
+        # profile. Only the logo file is added, at the same place next to the container's profile; nothing outside.
+        script = (Path(__file__).resolve().parents[1] / 'integrations' / 'thinclient' /
+                  'build_in_container.sh').read_text(encoding='utf-8')
+        self.assertIn('-v "$profile:/p/profile.json:ro" "${logo_mount[@]}"', script)
+        self.assertIn('logo_dst=$(realpath -m "/p/$logo")', script)
+        self.assertIn("must stay in or below the profile's folder", script)
+        self.assertIn('/module/build.sh --profile /p/profile.json', script)
+
     def test_the_profile_logo_is_built_in_and_shown_until_a_signed_one(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, 'brand.svg').write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"></svg>')

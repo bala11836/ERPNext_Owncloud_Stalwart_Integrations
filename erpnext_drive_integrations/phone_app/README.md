@@ -335,7 +335,10 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   `request_id` and the receiver phone's device-key `signature` over `rules.signed_receive` (MD, 10 December 2026,
   option A; `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`), so a copied token alone
   marks nothing; the phone registers that key with the full session (`number_check_receiver_key_challenge`,
-  `number_check_receiver_key_register`, attested as a face phone's; switching off or another person removes it). An
+  `number_check_receiver_key_register`, attested as a face phone's, kept with its SHA-256 and chain serials; a Desk
+  insert never carries one, switching off or another person removes it, and the daily `key_sweep` removes one Google
+  revoked). The check-in is signed by the same key over `rules.signed_beat` (`request_id`, `sent_at` within 15
+  minutes). An
   SMS of ours on the other SIM of a dual-SIM receiver counts as on that receiver: harmless, the proof is the sender's
   number as signed by the receiver's own device key (RV-S6).
 - **The check-in and the alerts:** the phone calls `number_check_receiver_beat` (optionally `battery_pct`,

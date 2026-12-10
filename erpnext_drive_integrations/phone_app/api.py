@@ -158,14 +158,18 @@ def number_check_receiver_key_register(chain=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def number_check_receiver_beat(battery_pct=None, charging=None):
+def number_check_receiver_beat(battery_pct=None, charging=None, request_id=None, sent_at=None, signature=None):
     """A receiver phone's check-in; `battery_pct` (0 to 100) and `charging` are optional. Answers {ok: true,
     every_s, silent_after_s, word, state: testing | confirmed}: check in every `every_s` seconds, and when woken
     (the data message `receiver_wake`, high priority: a check started, or a check-in was missed); hand over only
     messages that begin with `word`, a space and the code; `testing` means the admin has not sent the test message
-    yet. Also with the send-only token (RV-S1). Refusals: not_available, not_signed_in, not_allowed."""
+    yet. Also with the send-only token (RV-S1). Signed by the receiver phone's device key (option A): `request_id`,
+    `sent_at` (UTC, `2026-12-05T06:10:00Z`, the phone's clock corrected to the server's) and `signature` over
+    `number_check_rules.signed_beat`. Refusals: not_available, not_signed_in, not_allowed, request_id_needed,
+    receiver_key_needed, receiver_signature_needed, receiver_signature_bad (also a `sent_at` more than 15 minutes
+    from the server's clock)."""
     from erpnext_drive_integrations.phone_app import number_check
-    return number_check.beat(battery_pct, charging)
+    return number_check.beat(battery_pct, charging, request_id, sent_at, signature)
 
 
 @frappe.whitelist(methods=['GET', 'POST'])

@@ -2074,14 +2074,26 @@ EC P-256 key in its hardware once, without user authentication (so it signs whil
 it with the full session (`number_check_receiver_key_challenge`, `number_check_receiver_key_register` below). For each
 hand-over it signs, with that key, the bytes `unformat-number_check_receive-v1` + a newline + the canonical document:
 UTF-8 JSON of exactly `{"received_at", "request_id", "sender", "text"}` with the values exactly as sent (an absent
-`received_at` is `null`), keys sorted, no spaces (`,` and `:` only), `/` not escaped, non-ASCII characters as
-themselves (not `\u` escapes); `"`, `\` and control characters escaped as JSON requires (`\n`, `\r`, `\t`, `\b`,
-`\f`, otherwise `\u00xx` in lower case). For example
+`received_at` is `null`), keys sorted, no spaces (`,` and `:` only). **Only** `"` (as `\"`), `\` (as `\\`) and
+U+0000 to U+001F are escaped: `\b`, `\f`, `\n`, `\r`, `\t`, every other one as `\u00xx` in lower case. **Every other
+character stays as itself, in UTF-8**: `/`, DEL (U+007F), the C1 controls (U+0080 to U+009F), U+2028, U+2029,
+`<`, `>`, `&`, `=`, `'` and all non-ASCII text (never a `\u` escape). A text or sender that is not valid Unicode (a
+lone surrogate) cannot be signed and is refused `receiver_signature_bad`. A fixed example with these characters is in
+`tests/test_number_check.py` (`test_the_signed_bytes`) for the app's own test. For example
 `{"received_at":"2026-12-05T06:10:00Z","request_id":"<id>","sender":"+919876543210","text":"VERIFY ABCD2345"}`.
 `signature` is base64url (ECDSA with SHA-256, DER as Android gives it, or the 64-byte r||s form). Refusals, before
 anything is kept: `receiver_key_needed` (no key registered: register it, then send again), `receiver_signature_needed`,
 `receiver_signature_bad` (not this key's, or over other bytes), `request_id_needed`. A copied send-only token alone can
 no longer mark a check Matched. Once per request ID: a repeat gets the first answer with `repeated`.
+
+**The check-in is signed too** (option A: a copied token alone must not keep a dead receiver alive).
+`number_check_receiver_beat` also takes `request_id`, `sent_at` (UTC, `2026-12-05T06:10:00Z`: the phone's clock
+corrected to the server's, within 15 minutes of it) and `signature`, by the same key, over
+`unformat-number_check_receiver_beat-v1` + a newline + the same canonical rule applied to exactly
+`{"battery_pct", "charging", "request_id", "sent_at"}` as sent (an absent one is `null`; a number sent as a number,
+a text as a text). The same refusals: `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`
+(also a `sent_at` that cannot be read or is more than 15 minutes from the server's clock), `request_id_needed`. A
+repeat of a request ID within half an hour counts once.
 
 `number_check_receiver_beat` takes `battery_pct` (0 to 100) and `charging` (true or false), both optional, and
 answers:
@@ -2288,7 +2300,7 @@ is unchanged: it was signed when it was made). It is accepted only by:
 | `phone_heartbeat` | as with the session (it counts as the key phone's) |
 | `request_status` | only for the person's own request IDs of the calls above; another call's ID is refused `send_only` |
 | `send_token_revoke` | ends this token |
-| `number_check_receive`, `number_check_receiver_beat` | a number-check receiver's phone (RV-S1, 10 December 2026): as with the session; still only for a person the admin designated, on their key phone. `number_check_receive` is the one verify allowed under the token, because each hand-over must also carry the receiver phone's device-key signature (option A, MD, 10 December 2026): a copied token alone marks nothing. `number_check_receiver_beat` verifies nothing and is not signed. The key itself is registered with the session only |
+| `number_check_receive`, `number_check_receiver_beat` | a number-check receiver's phone (RV-S1, 10 December 2026): as with the session; still only for a person the admin designated, on their key phone. `number_check_receive` is the one verify allowed under the token, because each hand-over must also carry the receiver phone's device-key signature (option A, MD, 10 December 2026): a copied token alone marks nothing. `number_check_receiver_beat` is signed by the same key, so a copied token alone cannot keep a dead receiver alive. The key itself is registered with the session only |
 
 Every other call (also `bootstrap`, every list and detail, every decision, `send_token_issue`), Frappe's own routes
 (`/api/resource`, `/api/v2/document`, `frappe.client`, `run_doc_method`) and every page are refused `send_only`, as is
@@ -2438,8 +2450,12 @@ list no older than the setting) and keeps the public key as a JWK with the time 
 hidden, written only here). Answers `{ok: true, receiver}`. Registering again replaces the key; switching the
 receiver off, or giving it to another person, removes it. Refusals: `not_available`, `not_signed_in`, `not_allowed`,
 `challenge_expired`, `receiver_key_not_attested` (with `attestation_code`; also a chain that cannot be read),
-`receiver_key_unsupported` (not EC P-256), `attestation_list_stale`, `attestation_not_configured`. In the Activity Log
-(subject `number-check-receiver`), without the number.
+`receiver_key_unsupported` (not EC P-256), `receiver_key_revoked` (HR removed a phone with this key and has not
+lifted it), `attestation_list_stale`, `attestation_not_configured`. The key's SHA-256 and its chain's serial numbers
+are kept beside it (`device_key_sha256`, `device_key_serials`), as for a face phone; the daily sweep
+(`number_check.key_sweep`) removes a key whose chain Google lists as revoked, and the phone registers a new one. A
+Desk insert or edit can never set a key (a new record, also one inserted again after a delete, has none). In the
+Activity Log (subject `number-check-receiver`), without the number.
 
 #### `number_check_receiver_add` and `number_check_receiver_remove` (POST; MD-2, 10 December 2026)
 

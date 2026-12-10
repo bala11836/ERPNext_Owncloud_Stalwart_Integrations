@@ -218,8 +218,9 @@ late save, so a token never outlives the entries it may send.
   inside an allowed call, every verify, approve and pay is refused `send_only`, with one exception: the receiver's
   hand-over (`number_check_receive`) marks a number check Matched, and is allowed because each one must carry the
   receiver phone's own device-key signature (the MD, 10 December 2026, option A), so a copied token alone marks
-  nothing. The receiver phone registers that key, made in its hardware without user authentication, with the full
-  session only. Every check those calls make applies
+  nothing; its check-in (`number_check_receiver_beat`) is signed by the same key, so a copied token cannot keep a
+  dead receiver looking alive either. The receiver phone registers that key, made in its hardware without user
+  authentication, with the full session only; a key Google lists as revoked is removed by the daily sweep. Every check those calls make applies
   unchanged: the offline check-in is still signed by the key, which needed the fingerprint when it was made.
 - *A signature per late save (BG-S6; owner, 6 December 2026, on the developer's proposal):* a token is a secret that
   lives for days; copied out of a broken phone it could make new writes. So every late save sent with it

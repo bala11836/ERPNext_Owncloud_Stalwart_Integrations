@@ -153,6 +153,16 @@ class OutboxTest {
     }
 
     @Test
+    fun ob13_theNoAnswerPageSaysItWaitsThenWhenItWasMade() {
+        Format.use("d MMM yyyy", "24h")
+        val made = java.time.LocalDateTime.of(2026, 11, 30, 8, 57, 41)
+        assertEquals("Check-in waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_IN))
+        assertEquals("Check-out waiting for signal. It will send by itself.", Outbox.lostWaitingWords(Attendance.CHECK_OUT))
+        assertEquals("Check-in sent (made at 08:57).", Outbox.lostSentWords(Attendance.CHECK_IN, made))
+        assertEquals("Check-out sent (made at 08:57).", Outbox.lostSentWords(Attendance.CHECK_OUT, made))
+    }
+
+    @Test
     fun ob9_anOfflineCheckInTrustsThePhonesClockOnlySinceTheLastAnswer() {
         val at = ClockMark(1_000_000, 50_000, 3)
         assertNull(Outbox.clockTrouble(at, ClockMark(1_000_000 + 3_600_000, 50_000 + 3_600_000, 3)))

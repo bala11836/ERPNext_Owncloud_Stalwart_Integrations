@@ -44,6 +44,7 @@ import com.example.erp.core.Palettes
 import com.example.erp.core.PlaceRead
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
+import com.example.erp.core.Requests
 import com.example.erp.core.Saver
 import com.example.erp.core.SentRecord
 import com.example.erp.core.SiteAsset
@@ -211,10 +212,10 @@ class AttendanceScreensTest {
     private var ownFacts by mutableStateOf(OwnFacts("EMP-ME", listOf(ownSite), emptyList()))
     private var onScreen by mutableStateOf(true)
 
-    private fun showOwn(script: Script, facts: OwnFacts = ownFacts, settings: AppSettings = AppSettings.DEFAULTS, draft: AttendanceDraft = AttendanceDraft()) {
+    private fun showOwn(script: Script, facts: OwnFacts = ownFacts, settings: AppSettings = AppSettings.DEFAULTS, draft: AttendanceDraft = AttendanceDraft(), palette: Palette = Palettes.LIGHT) {
         ownFacts = facts
         settingsNow = settings
-        compose.setContent { ErpTheme(Palettes.LIGHT) { if (onScreen) AttendanceScreen(ownFacts, script.actions, onLeave = { onScreen = false }, draft = draft, settings = settingsNow) } }
+        compose.setContent { ErpTheme(palette) { if (onScreen) AttendanceScreen(ownFacts, script.actions, onLeave = { onScreen = false }, draft = draft, settings = settingsNow) } }
     }
 
     private fun worker(id: String, name: String, state: String = Attendance.NOT_RECORDED, entry: String? = null, capture: Boolean = true, edit: Boolean = false, machine: Boolean = false) =
@@ -2220,15 +2221,14 @@ class AttendanceScreensTest {
             assertEquals(script.sent[0].id, kept.id)
             assertTrue("made online: no phone time, kept minutes only", kept.online && kept.tried)
             assertEquals(5 * 60_000L, kept.limitMs)
-            tap("Try again")
-            shown("Checked in at 08:57. Waiting for approval.")
+            // OB13 (b75): the phone sends it by itself; the page offers neither Try again nor Discard.
+            absent("Try again")
+            absent("Discard")
+            val calls = outboxSends(box, Requests.STATUS to notReceived, Attendance.CHECK_IN to checkedIn)
+            assertEquals(listOf(Requests.STATUS, Attendance.CHECK_IN), calls.map { it.first })
+            sentWords("Check-in sent (made at 09:00).")
             assertTrue("answered: gone, its selfie with it", box.waiting.isEmpty())
-            tap("Back to my attendance")
-            tap("Take a selfie and check in, with your fingerprint")
-            shown("No answer yet")
-            assertEquals(1, box.waiting.size)
-            tap("Discard")
-            assertTrue("discarded: gone", box.waiting.isEmpty())
+            assertEquals("the same request ID", script.sent[0].id, JSONObject(calls.last().second.getValue("payload")!!).getString("request_id"))
         } finally {
             box.forget()
             Session.lock()
@@ -2259,15 +2259,16 @@ class AttendanceScreensTest {
                 tap("Take a selfie and check in, with your fingerprint")
                 shown("No answer yet")
                 val id = box.waiting.single().id
-                tap("Try again")
-                shown(Outbox.KEPT_ONLINE)
-                absent("when there is signal")
+                // OB13 (b75): no Try again: the outbox sends it by itself, and the page keeps saying it waits.
+                val calls = outboxSends(box, Requests.STATUS to notReceived, Attendance.CHECK_IN to second)
+                compose.waitForIdle()
+                shown(Outbox.lostWaitingWords(Attendance.CHECK_IN))
                 assertEquals("kept after $second", id, box.waiting.single().id)
                 assertTrue(box.waiting.single().tried)
-                assertNull("no unanswered page: it is sent by itself", draft.unanswered)
                 absent("Discard")
+                absent("Try again")
                 absent("no answer came")
-                assertEquals("the same request each time", setOf(id), script.sent.map { it.id }.toSet())
+                assertEquals("the same request each time", setOf(id), (script.sent.map { it.id } + calls.filter { it.first == Attendance.CHECK_IN }.map { JSONObject(it.second.getValue("payload")!!).getString("request_id") }).toSet())
             } finally {
                 box.forget()
                 Session.lock()
@@ -2290,11 +2291,112 @@ class AttendanceScreensTest {
             assertTrue("kept for its minutes", kept.online)
             assertNull(draft.unanswered)
             absent("Please try again later.")
+            // OB13 (b75): once the outbox sent it, the same page says so with the time it was made.
+            outboxSends(box, Attendance.CHECK_IN to checkedIn)
+            sentWords("Check-in sent (made at 09:00).")
+            assertTrue(box.waiting.isEmpty())
         } finally {
             box.forget()
             Session.lock()
         }
     }
+
+    private val notReceived = Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90"))
+
+    /** OB13: one outbox run against a pretend server, as the app's recovery pass runs it; the calls it made. */
+    private fun outboxSends(box: OutboxStore, vararg script: Pair<String, Reply>): List<Pair<String, Map<String, String?>>> {
+        val answers = script.groupBy({ it.first }, { it.second }).mapValues { ArrayDeque(it.value) }
+        val calls = mutableListOf<Pair<String, Map<String, String?>>>()
+        val server = com.example.erp.core.Transport { method, args, _ ->
+            calls += method to args
+            answers[method]?.let { if (it.size > 1) it.removeFirst() else it.first() } ?: Reply.NoConnection("no route")
+        }
+        // The wall clock of the screen's time (I8 judges the age on it).
+        box.flush(server, server, Tracer(), now = { now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }, pause = {})
+        return calls
+    }
+
+    private fun sentWords(text: String) {
+        compose.waitUntil(30_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        shown(text)
+    }
+
+    /** OB13 (b75): a lost own check-out waits on the page, the way back goes home, and the screen still says when it was sent. */
+    @Test
+    fun ob13_aLostCheckOutWaitsGoesHomeAndIsSaidSent() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val draft = AttendanceDraft()
+            val script = Script(Reply.NoConnection("lost", sent = true), signing = true, outbox = box)
+            showOwn(script, me.copy(days = listOf(OwnEntry("FAE-1", "SITE-A", "SHIFT-DAY", today, "Approved", now))), draft = draft)
+            tap("Check out")
+            shown("No answer yet")
+            shown(Outbox.lostWaitingWords(Attendance.CHECK_OUT))
+            absent("Try again")
+            absent("Discard")
+            tap("Back to my attendance")
+            absent("No answer yet")
+            assertNull(draft.unanswered)
+            assertEquals("the outbox holds its ID", script.sent.single().id, box.waiting.single().id)
+            val calls = outboxSends(box, Requests.STATUS to notReceived, Attendance.CHECK_OUT to Reply.Answer(200, fields = mapOf("name" to "FAE-1", "check_out_time" to "2026-11-30 18:05:00")))
+            sentWords("Check-out sent (made at 09:00).")
+            assertEquals(listOf(Requests.STATUS, Attendance.CHECK_OUT), calls.map { it.first })
+            assertTrue("told on the page, not again over the app", box.told.isEmpty())
+            assertTrue(script.refreshed > 0)
+            tap("Back to my attendance")
+            absent("Check-out sent")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** OB13: the company system still saving it past its minutes: the maybe-saved words stay, never "sent". */
+    @Test
+    fun ob13_aLostCheckInTheServerCannotSettleSaysItMayBeSaved() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            showOwn(Script(Reply.NoConnection("lost", sent = true), signing = true, outbox = box), me, settings = fingerprintOn)
+            tap("Take a selfie and check in, with your fingerprint")
+            shown(Outbox.lostWaitingWords(Attendance.CHECK_IN))
+            box.phoneClock = { steady.copy(sinceBootMs = steady.sinceBootMs + 11 * 60_000) }
+            outboxSends(box, Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress")))
+            sentWords("This check-in may already be saved. Look at My days before you check in again.")
+            absent("sent (made at")
+            absent("No answer yet")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** OB13: the waiting page and the sent page in every look: 48 dp targets, no text off the side. */
+    private fun waitingPageIn(palette: Palette) {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            showOwn(Script(Reply.NoConnection("lost", sent = true), signing = true, outbox = box), me, settings = fingerprintOn, palette = palette)
+            tap("Take a selfie and check in, with your fingerprint")
+            shown(Outbox.lostWaitingWords(Attendance.CHECK_IN))
+            checkLayout("${palette.name} / waiting")
+            outboxSends(box, Requests.STATUS to notReceived, Attendance.CHECK_IN to checkedIn)
+            sentWords("Check-in sent (made at 09:00).")
+            checkLayout("${palette.name} / sent")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    @Test fun ob13_theWaitingPageLight() = waitingPageIn(Palettes.LIGHT)
+
+    @Test fun ob13_theWaitingPageDark() = waitingPageIn(Palettes.DARK)
+
+    @Test fun ob13_theWaitingPageOutdoor() = waitingPageIn(Palettes.OUTDOOR)
+
+    @Test @Config(fontScale = 2.0f) fun ob13_theWaitingPageAtDoubleFontSize() = waitingPageIn(Palettes.OUTDOOR)
 
     @Test
     fun ob_whileACheckInWaitsOnThePhoneNoOtherIsOfferedOnline() {

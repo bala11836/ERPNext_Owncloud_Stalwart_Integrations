@@ -126,10 +126,31 @@ class SheetReviewTest {
         assertEquals("1 approved. 1 to approve on its own: open it below.", SheetReview.summary(got))
         // By the server's fields: `skipped` alone, or the code alone.
         assertTrue(SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().onItsOwn)
-        assertTrue(SheetReview.results(listOf(skipped + ("code" to "refused")), listOf("A")).single().onItsOwn)
+        // A bare `skipped` gets the plain words: the zone sentence only for `review_one_by_one`.
+        assertEquals(
+            SheetReview.Result("A", false, SheetReview.ON_ITS_OWN_PLAIN, onItsOwn = true),
+            SheetReview.results(listOf(skipped + ("code" to "refused")), listOf("A")).single(),
+        )
+        assertEquals(SheetReview.ON_ITS_OWN, SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().sentence)
         val two = SheetReview.results(listOf(skipped, skipped + ("name" to "B")), listOf("A", "B"))
         assertEquals("2 to approve on their own: open each below.", SheetReview.summary(two))
         assertTrue("an older server never sends the field: warnings not known", "outside_zones" in SheetReview.WARNING_FIELDS)
+    }
+
+    @Test
+    fun s14_aKnownServerWithoutZonesNeverSendsOutsideZones() {
+        val row = SheetReview.WARNING_FIELDS.associateWith { null as Any? }.minus("outside_zones") +
+            mapOf("name" to "A", "employee_name" to "Worker A", "site" to "SITE-A", "attendance_date" to "2026-12-11", "state" to "Pending")
+        // Without S8 (a known older contract): Approve all keeps working.
+        assertTrue(SheetReview.rows(listOf(row), zones = Zones.zonesServer("ca5cbfaaff58"))!!.single().warningsKnown)
+        // A zones server, or an unknown one: the missing field is not known.
+        assertFalse(SheetReview.rows(listOf(row), zones = Zones.zonesServer("5e492f859333"))!!.single().warningsKnown)
+        assertFalse(SheetReview.rows(listOf(row), zones = Zones.zonesServer(null))!!.single().warningsKnown)
+        assertFalse(SheetReview.rows(listOf(row))!!.single().warningsKnown)
+        assertTrue(SheetReview.rows(listOf(row + ("outside_zones" to false)))!!.single().warningsKnown)
+        val ok = Reply.Answer(200)
+        assertTrue(SheetReview.read(ok, listOf(row), zones = false).rows!!.single().warningsKnown)
+        assertFalse(SheetReview.read(ok, listOf(row)).rows!!.single().warningsKnown)
     }
 
     @Test

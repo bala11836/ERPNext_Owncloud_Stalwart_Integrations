@@ -248,4 +248,14 @@ class AccessTest {
         for (one in bad) assertEquals(one.toString(), emptyList<Grant>(), Access.granted(listOf(receiver, one)))
         for (value in listOf(null, "[]", mapOf("module" to "number_receiver", "state" to "testing"), 1)) assertEquals(emptyList<Grant>(), Access.granted(value))
     }
+
+    @Test
+    fun siteZonesForTheAdminAndTheProjectManagerOnly() {
+        assertEquals(true, Access.zones(Facts(manager = true)))
+        assertEquals(true, Access.zones(Facts(approves = true)))
+        assertEquals(false, Access.zones(Facts(employee = true, checkIn = true, supervises = true, verifies = true, hr = true)))
+        assertEquals(false, Access.zones(Facts()))
+        // A stand-in sign-in (no facts yet): nothing.
+        assertEquals(false, Access.zones(null))
+    }
 }

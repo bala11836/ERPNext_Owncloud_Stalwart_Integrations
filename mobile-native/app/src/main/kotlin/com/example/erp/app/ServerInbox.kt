@@ -48,6 +48,7 @@ import com.example.erp.core.Transport
 import com.example.erp.core.SheetReview
 import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
+import com.example.erp.core.Zones
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -129,7 +130,7 @@ class ServerInbox(private val reader: Transport, writer: Transport, tracer: Trac
 
     /** b72: one site's sheet, read live (`approvals`), or why not. Never kept on the phone. */
     fun sheet(site: String): SheetReview.Read = reader.call(SheetReview.APPROVALS, mapOf("site" to site), UUID.randomUUID().toString())
-        .let { SheetReview.read(it, (it as? Reply.Answer)?.let { a -> ServerAttendance.nested(a.fields["value"]) }) }
+        .let { SheetReview.read(it, (it as? Reply.Answer)?.let { a -> ServerAttendance.nested(a.fields["value"]) }, Zones.zonesServer(read(ServerAttendance.BOOTSTRAP)?.get("contract"))) }
 
     /** b72: the whole sheet in one call (`review_many`), and the top refusal's `code` when the server gave one. */
     fun reviewMany(id: String, args: Map<String, String?>): Pair<SaveResult, String?> =

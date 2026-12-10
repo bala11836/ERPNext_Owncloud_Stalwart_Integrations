@@ -92,7 +92,6 @@ class ZonesScreenTest {
                         "issued_to_role_word": "Supervisor", "issued_by": "admin@example.com", "issued_by_name": "Asha", "issued_by_role_word": "Admin", "expires_at": "2026-12-12 10:00:00"}]""",
                 ),
             )
-            Zones.PEOPLE -> Reply.Answer(200, fields = mapOf("ok" to "true", "people" to """[{"user": "k@example.com", "name": "Kiran", "role_word": "Engineer"}]""", "more" to "true"))
             else -> Reply.Answer(404)
         }
     }
@@ -104,7 +103,10 @@ class ZonesScreenTest {
 
     private val server = ServerZones(reader, writer, Tracer(), isAdmin = { admin })
 
-    private val here = PlaceReader { done -> done(PlaceRead.Fix(12.9715987, 77.5945627, 6.0, LocalDateTime.now())) }
+    @Volatile
+    private var accuracyM = 6.0
+
+    private val here = PlaceReader { done -> done(PlaceRead.Fix(12.9715987, 77.5945627, accuracyM, LocalDateTime.now())) }
 
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
         ErpTheme(palette) { ZonesScreen(server, here, { what, done -> signed += what; done(true, null) }, onLeave = {}) }
@@ -161,7 +163,8 @@ class ZonesScreenTest {
         shown("Stop using Plant")
         absent("Approve Plant")
         shown("Ravi (Supervisor)")
-        shown("Invite someone to walk this site")
+        shown("Cancel the invitation of Ravi (Supervisor)")
+        absent("Invite someone")
         absent("@example.com")
         checkLayout("${palette.name} / zones")
         tap("Change the zone settings")
@@ -204,6 +207,19 @@ class ZonesScreenTest {
         shown(Zones.KM_PROBLEM)
         assertTrue(sent.isEmpty())
         assertTrue(signed.isEmpty())
+    }
+
+    /** Review 5: a rough place is said and never filled in as the centre. */
+    @Test
+    fun aRoughPlaceIsNotUsedAsTheCentre() {
+        accuracyM = 45.0
+        show()
+        tap("Add a circle zone")
+        tap("Use this phone's place as the centre")
+        shown(Zones.centreTooRough(45.0)!!)
+        absent("12.97")
+        absent("77.59")
+        absent("This phone's place, within")
     }
 
     @Test
@@ -250,25 +266,34 @@ class ZonesScreenTest {
         shown("Zones: Site A")
     }
 
+    /** Review 1: a lost answer, by whether the call left the phone; never "Try again" as a button, never "done only once". */
     @Test
-    fun anInviteeIsFoundAndInvited_withoutTheSecret() {
+    fun anAnswerLostAfterSendingCannotTell() {
         show()
-        tap("Invite someone to walk this site")
-        type("Name of the person", "k")
-        tap("Find")
-        shown(Zones.refusal("query_too_short")!!)
-        type("Name of the person", "Kir")
-        tap("Find")
-        shown("Kiran (Engineer)")
-        shown(Zones.MORE)
-        tap("Kiran (Engineer)")
-        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "token" to "SECRET-VALUE", "name" to "FSBT-2", "expires_at" to "2026-12-12 10:00:00"))
-        tap("Invite Kiran (Engineer) with your fingerprint")
-        shown("Invited. Kiran (Engineer) sees it in the app until")
-        absent("SECRET-VALUE")
-        val one = sent.single()
-        assertEquals(Zones.INVITE, one.method)
-        assertEquals(mapOf("site" to "SITE-A", "user" to "k@example.com"), one.args)
+        tap("Approve North camp")
+        answers += Reply.NoConnection("timeout", sent = true)
+        tap("Approve with your fingerprint")
+        shown(Zones.NOT_TOLD)
+        absent("No answer came. It may")
+        absent("only once")
+        absent("Approve with your fingerprint")
+        shown("Back to the zones")
+        assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun nothingSentWithoutSignalKeepsTheForm() {
+        show()
+        tap("Approve North camp")
+        answers += Reply.NoConnection("no route", sent = false)
+        tap("Approve with your fingerprint")
+        shown(Zones.NOT_SENT)
+        absent(Zones.NOT_TOLD)
+        absent("No connection.")
+        absent("only once")
+        absent("Back to the zones")
+        shown("Approve with your fingerprint")
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
     }
 
     @Test

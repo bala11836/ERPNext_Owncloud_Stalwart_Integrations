@@ -126,6 +126,7 @@ object Zones {
     const val NONE_YET = "No zones yet. Until there is one, a check-in is measured from the site's point."
     const val UNREADABLE = "The zones came back damaged, so they are not shown. Nothing was changed."
     const val NOT_TOLD = "No answer came, so the app cannot tell whether it was saved. Read the list again before you do it again."
+    const val NOT_SENT = "Nothing was sent. Try again when there is signal."
 
     // ---- Reading.
 
@@ -300,10 +301,27 @@ object Zones {
         "remarks_too_long" -> "Keep the remarks under $REMARKS_MAX letters."
         "query_too_short" -> "Type at least $QUERY_MIN letters of the name."
         "token_not_open" -> "This invitation has already been used, cancelled or has ended."
+        "token_already_open" -> "This person already has an open invitation for this site. Cancel it first to give a new one."
         else -> null
     }
 
     /** The codes after which what is shown is out of date: the list is read again. */
+    /**
+     * The contracts that send the zone fields (S8, P215): `dc161e3d7a9a`, then `5e492f859333` (11 Dec 2026). A server
+     * whose contract is known and not one of these has no zones, so a missing `outside_zones` there means "not outside";
+     * an unknown or missing contract may be newer and stays strict.
+     */
+    val ZONE_CONTRACTS = setOf("dc161e3d7a9a", "5e492f859333")
+
+    fun zonesServer(contract: String?): Boolean = contract !in SignIn.KNOWN_CONTRACTS - ZONE_CONTRACTS
+
+    /** Circle centre from the phone: only as close as the server's default point accuracy (`point_accuracy_m`, 20 m). */
+    const val CENTRE_ACCURACY_M = 20.0
+
+    fun centreTooRough(accuracyM: Double): String? =
+        if (accuracyM <= CENTRE_ACCURACY_M) null
+        else "This phone's place is only known within ${accuracyM.toInt()} m, not close enough for a centre (${CENTRE_ACCURACY_M.toInt()} m). Wait for a better signal outdoors, or type the centre."
+
     fun stale(code: String?): Boolean = code in setOf("zone_unknown", "zone_not_open", "site_unknown", "token_not_open")
 
     // ---- Walk invitations and the people search.
@@ -336,7 +354,8 @@ object Zones {
             val row = Row(r as? Map<*, *> ?: return null)
             val user = row.text("user") ?: return null
             val name = row.text("name")?.takeIf { '@' !in it } ?: "Name not known"
-            val word = row.text("role_word")
+            // The department after the role word tells people of the same name and role apart (S8, 11 Dec 2026); it may be null.
+            val word = listOfNotNull(row.text("role_word"), row.text("department")).joinToString(", ").takeIf { it.isNotEmpty() }
             if (row.bad) return null
             Invitee(user, Format.person(name, word) ?: name)
         } ?: return null
@@ -349,8 +368,4 @@ object Zones {
     fun inviteArgs(site: String, who: Invitee): Map<String, String?> = mapOf("site" to site, "user" to who.user)
 
     fun inviteQuestion(siteLabel: String, who: Invitee): String = "Invite ${who.shown} to walk $siteLabel once"
-
-    /** The invitation's answer: never its secret part; only until when it is open. */
-    fun invited(fields: Map<String, String?>, who: Invitee, now: LocalDateTime): String =
-        "Invited. ${who.shown} sees it in the app" + (Attendance.time(fields["expires_at"])?.let { " until ${Format.dateTime(it, now)}" } ?: "") + "."
 }

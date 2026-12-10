@@ -23,7 +23,9 @@ package com.example.erp.core
  * | S11 | the sheet not read                                      | no connection, not allowed, damaged, refused: each its own words |
  * | S12 | warned entries (MD, 9 Dec, option A)                    | never in "Approve all" (also "not known"); decided one by one |
  * | S13 | P215 (S8): `skipped: true` or `review_one_by_one`       | "Approve this one on its own", kept with its Open button;    |
- * |     |                                                         | never counted as refused or approved                          |
+ * |     |                                                         | never counted as refused or approved; the zone words only     |
+ * |     |                                                         | for `review_one_by_one`                                       |
+ * | S14 | a known server without zones omits `outside_zones`      | not a missing warning; a zones or unknown server stays strict |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -63,22 +65,29 @@ object SheetReview {
     const val WARNINGS_NOT_KNOWN = "Its warnings could not all be read. Open it on its own to see them."
     const val NOT_TOLD = "No answer came for this one, so the app cannot tell whether it was approved. Read the sheet again."
     const val ON_ITS_OWN = "Approve this one on its own: it is outside every zone of the site."
+    const val ON_ITS_OWN_PLAIN = "Approve this one on its own."
 
-    /** S1: `approvals`' rows; null when the answer or any row cannot be read. */
-    fun rows(answer: Any?): List<Row>? = (answer as? List<*>)?.map { r ->
-        val row = (r as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: return null
-        Row(Attendance.entryPage(row) ?: return null, WARNING_FIELDS.all { it in row })
+    /**
+     * S1: `approvals`' rows; null when the answer or any row cannot be read. [zones] false (a known server without S8,
+     * [Zones.zonesServer]): `outside_zones` is not one of its fields, so its absence leaves the warnings known.
+     */
+    fun rows(answer: Any?, zones: Boolean = true): List<Row>? {
+        val fields = if (zones) WARNING_FIELDS else WARNING_FIELDS - "outside_zones"
+        return (answer as? List<*>)?.map { r ->
+            val row = (r as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value } ?: return null
+            Row(Attendance.entryPage(row) ?: return null, fields.all { it in row })
+        }
     }
 
     /** S11: what was read, from `approvals`' reply and its `value` (already read as a list). */
-    fun read(reply: Reply, value: Any?): Read = when {
+    fun read(reply: Reply, value: Any?, zones: Boolean = true): Read = when {
         reply is Reply.Unsafe -> Read(null, reply.sentence)
         reply is Reply.NoConnection -> Read(null, NO_CONNECTION, again = true)
         reply !is Reply.Answer -> Read(null, NO_CONNECTION, again = true)
         reply.status == 403 -> Read(null, NOT_ALLOWED)
         reply.status in 500..599 -> Read(null, NO_CONNECTION, again = true)
         reply.status !in 200..299 -> Read(null, NOT_GIVEN)
-        else -> rows(value)?.let { Read(it) } ?: Read(null, DAMAGED)
+        else -> rows(value, zones)?.let { Read(it) } ?: Read(null, DAMAGED)
     }
 
     /** S10: the entry page's warnings, and that some could not be read. */
@@ -120,7 +129,8 @@ object SheetReview {
             told[name] = when {
                 code == "done" && r["ok"] != false -> Result(name, true, "Approved.")
                 // S13 (P215): left out of the batch on purpose; its own page approves it.
-                r["skipped"] == true || code == "review_one_by_one" -> Result(name, false, ON_ITS_OWN, onItsOwn = true)
+                code == "review_one_by_one" -> Result(name, false, ON_ITS_OWN, onItsOwn = true)
+                r["skipped"] == true -> Result(name, false, ON_ITS_OWN_PLAIN, onItsOwn = true)
                 else -> Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String))
             }
         }

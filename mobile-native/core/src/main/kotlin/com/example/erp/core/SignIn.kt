@@ -315,6 +315,9 @@ object SignIn {
         // 11 Dec 2026, b86 (additive): dc161e3d7a9a, S8 alone (P215, PR #319: zones per site, `outside_zones` on check-ins
         // and approvals, `review_many`'s `review_one_by_one` skip, the zone walk's `walk_open`). Built without S5.
         "dc161e3d7a9a",
+        // 11 Dec 2026, b86 review (additive): 5e492f859333, S8 as PR #319 after a9b7a3ca (one open invitation per
+        // person and site, `token_already_open`; `department` on people rows). dc161e3d7a9a stays known as the earlier one.
+        "5e492f859333",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

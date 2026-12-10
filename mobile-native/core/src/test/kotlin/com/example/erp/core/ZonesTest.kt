@@ -127,7 +127,7 @@ class ZonesTest {
         for (code in listOf(
             "not_allowed", "setting_invalid", "site_unknown", "circle_invalid", "area_too_small", "area_too_large", "zone_label_invalid",
             "zone_label_taken", "zone_limit_reached", "zone_too_far", "site_point_missing", "zone_unknown", "zone_not_open", "decision_invalid",
-            "remarks_too_long", "query_too_short", "token_not_open",
+            "remarks_too_long", "query_too_short", "token_not_open", "token_already_open",
         )) assertTrue(code, Zones.refusal(code)!!.endsWith("."))
         assertEquals("This site already has a zone with this name. Choose another name.", Zones.refusal("zone_label_taken"))
         assertNull(Zones.refusal("something_new"))
@@ -168,7 +168,35 @@ class ZonesTest {
         assertNull(Zones.people(listOf(mapOf("user" to "w@example.com", "name" to 4)), "false"))
         assertNull(Zones.people(null, "false"))
         assertNull(Zones.people(emptyList<Any>(), "maybe"))
+        // Same name and role, told apart by the department (null: the role word alone).
+        val two = Zones.people(listOf(
+            mapOf("user" to "a@example.com", "name" to "Ravi", "role_word" to "Supervisor", "department" to "Civil"),
+            mapOf("user" to "b@example.com", "name" to "Ravi", "role_word" to "Supervisor", "department" to null),
+            mapOf("user" to "c@example.com", "name" to "Ravi", "role_word" to null, "department" to "Plant"),
+        ), "false")!!
+        assertEquals(listOf("Ravi (Supervisor, Civil)", "Ravi (Supervisor)", "Ravi (Plant)"), two.people.map { it.shown })
+        assertNull(Zones.people(listOf(mapOf("user" to "a@example.com", "name" to "Ravi", "department" to 3)), "false"))
         assertEquals(mapOf("site" to "SITE-A", "user" to "w@example.com"), Zones.inviteArgs("SITE-A", found.people[0]))
+    }
+
+    @Test
+    fun z11AServerWithZonesByItsContract() {
+        for (zones in listOf("dc161e3d7a9a", "5e492f859333")) assertTrue(zones, Zones.zonesServer(zones))
+        // Known, older: no zones. Unknown or missing: may be newer, so strict.
+        for (older in listOf("3b1c4c8c58ca", "ca5cbfaaff58", "c41365d957e6")) assertFalse(older, Zones.zonesServer(older))
+        assertTrue(Zones.zonesServer("000000000000"))
+        assertTrue(Zones.zonesServer(null))
+        assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(Zones.ZONE_CONTRACTS))
+    }
+
+    @Test
+    fun z12ACircleCentreFromThePhoneOnlyWhenCloseEnough() {
+        assertNull(Zones.centreTooRough(6.0))
+        assertNull(Zones.centreTooRough(20.0))
+        assertEquals(
+            "This phone's place is only known within 35 m, not close enough for a centre (20 m). Wait for a better signal outdoors, or type the centre.",
+            Zones.centreTooRough(35.4),
+        )
     }
 
     @Test
@@ -184,7 +212,5 @@ class ZonesTest {
         assertEquals("Saved. The zone is in use now.", Zones.answered(mapOf("status" to "Approved")))
         assertEquals("Saved. The zone waits for approval.", Zones.answered(mapOf("status" to "Proposed")))
         assertNull(Zones.answered(emptyMap()))
-        assertEquals("Invited. Ravi sees it in the app.", Zones.invited(mapOf("token" to "secret"), Invitee("w@example.com", "Ravi"), now))
-        assertFalse("the invitation's secret is never said", Zones.invited(mapOf("token" to "secret", "expires_at" to "2026-12-12 10:00:00"), Invitee("w@example.com", "Ravi"), now).contains("secret"))
     }
 }

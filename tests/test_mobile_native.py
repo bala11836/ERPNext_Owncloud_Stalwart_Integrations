@@ -1138,7 +1138,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('fun mine(rows: List<Row>): List<Row> = rows.filter { it.page.canReview && it.revision != null }', rules)
         # One warning list for both pages (Approvals.cautions); a field `approvals` lacks: the warnings are not known.
         self.assertIn('Approvals.cautions(row.page, sites)', rules)
-        self.assertIn('WARNING_FIELDS.all { it in row }', rules)
+        self.assertIn('fields.all { it in row }', rules)
+        self.assertIn('if (zones) WARNING_FIELDS else WARNING_FIELDS - "outside_zones"', rules)
         self.assertIn('results.isNotEmpty() && results.all { it.done }', rules)
         # MD, 9 Dec (option A): "Approve all" takes only entries with no warning; warned ones are decided one by one.
         self.assertIn('fun clean(rows: List<Row>, sites: List<TeamSite>): List<Row> = mine(rows).filter { warnings(it, sites).isEmpty() }', rules)

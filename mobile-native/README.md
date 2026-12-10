@@ -661,10 +661,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   used, with who proposed and decided it) and its three settings. The admin changes who approves (project manager or
   admin), what happens to a check-in outside every zone (keep for review or refuse) and the distance limit (1 to 200 km)
   with `zone_settings`; only what changed is sent. The admin or the site's project manager adds a circle zone with this
-  phone's place (or a typed one) and a radius (`propose_circle`). The zone approver (the server's `may_decide`)
+  phone's place (only when it is known within 20 m; or a typed one) and a radius (`propose_circle`). The zone approver (the server's `may_decide`)
   approves, declines or stops using a zone (`decide_zone`, `retire_zone`), with optional remarks. The admin sees the open
-  walk invitations, cancels one, and invites someone found by name (`people`, 2 letters or more, at most 20 and "more";
-  `issue_token`, whose secret is never shown or kept). Each step is signed with the fingerprint and sent once; the zone
+  walk invitations and cancels one. Inviting someone (`people`, `issue_token`) waits for the walk screen (cleanup
+  3.56 f); core `Zones` already reads both, the department telling people of the same name apart. Each step is signed with the fingerprint and sent once; the zone
   calls take no request ID, so a lost answer is never sent again by itself and the list is read again. An Inbox row of a
   waiting zone opens Site zones. Approvals say "Outside every zone of the site." (`outside_zones`), and a whole sheet
   keeps an entry the server skipped (`review_one_by_one`) with "Approve this one on its own" and its Open button. An own

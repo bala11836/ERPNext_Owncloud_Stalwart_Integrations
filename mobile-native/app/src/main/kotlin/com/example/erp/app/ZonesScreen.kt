@@ -17,10 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.erp.core.Attendance
 import com.example.erp.core.HrRead
-import com.example.erp.core.Invitee
 import com.example.erp.core.OutsideRule
 import com.example.erp.core.Outcome
-import com.example.erp.core.PeopleFound
 import com.example.erp.core.PlaceRead
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
@@ -31,7 +29,6 @@ import com.example.erp.core.TeamSite
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WalkInvitation
-import com.example.erp.core.Why
 import com.example.erp.core.Zone
 import com.example.erp.core.ZoneApprover
 import com.example.erp.core.ZoneStep
@@ -51,7 +48,11 @@ import kotlinx.coroutines.withContext
  */
 class ServerZones(private val reader: Transport, writer: Transport, tracer: Tracer, private val isAdmin: () -> Boolean) {
     val admin: Boolean get() = isAdmin()
-    private val codes = RefusalCodes(writer)
+    // The steps whose call never left the phone (no signal before sending), by tracking number.
+    private val notSent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val codes = RefusalCodes { method, args, id ->
+        writer.call(method, args, id).also { if (it is Reply.NoConnection && !it.sent) notSent += id else notSent -= id }
+    }
     private val saver = Saver(tracer, codes)
 
     private fun problem(reply: Reply): String? {
@@ -76,14 +77,21 @@ class ServerZones(private val reader: Transport, writer: Transport, tracer: Trac
 
     fun invitations(site: String): Listed<List<WalkInvitation>> = read(Zones.INVITATIONS, mapOf("site" to site)) { Zones.invitations(ServerAttendance.nested(it["invitations"])) }
 
-    fun people(query: String, site: String): Listed<PeopleFound> = read(Zones.PEOPLE, Zones.peopleArgs(query, site)) { Zones.people(ServerAttendance.nested(it["people"]), it["more"]) }
-
-    /** One step; the refusal's `code` when the server gave one. The zone calls take no request ID: never sent again by itself. */
-    fun send(label: String, method: String, args: Map<String, String?>): Pair<SaveResult, String?> {
+    /**
+     * One step: its result, the refusal's `code` when the server gave one, and whether the call surely never left the
+     * phone. The zone calls take no request ID: never sent again by itself.
+     */
+    fun send(label: String, method: String, args: Map<String, String?>): ZoneSent {
         val id = UUID.randomUUID().toString()
-        return saver.save(id, label, method, args) to codes.take(id)
+        val result = saver.save(id, label, method, args)
+        return ZoneSent(result, codes.take(id), notSent.remove(id))
     }
 }
+
+class ZoneSent(val result: SaveResult, val code: String?, val notSent: Boolean)
+
+/** b86 review 1: the words after a step without an answer, by whether it left the phone; no Try again (no request ID). */
+internal fun lostWords(sent: ZoneSent): String = if (sent.notSent) Zones.NOT_SENT else Zones.NOT_TOLD
 
 /** A step's answer in words; [back]: the page offers only the way back to the list, which is read again. */
 private class ZoneAnswer(val kind: StatusKind, val words: String, val back: Boolean)
@@ -105,11 +113,18 @@ private class ZoneSending(private val server: ServerZones, private val sign: (St
             }
             scope.launch {
                 try {
-                    val (result, code) = withContext(Dispatchers.IO) { server.send(label, method, args) }
+                    val sent = withContext(Dispatchers.IO) { server.send(label, method, args) }
+                    val result = sent.result
+                    val code = sent.code
                     answer = when (result.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> words(result.fields)?.let { ZoneAnswer(StatusKind.OK, it, back = true) } ?: ZoneAnswer(StatusKind.WARN, Zones.ANSWER_UNREADABLE, back = true)
                         // No request ID here: never sent again by itself; the list read again shows what was kept.
-                        Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (result.unsafe) ZoneAnswer(StatusKind.BAD, result.sentence, back = false) else ZoneAnswer(StatusKind.NONE, "${result.sentence} ${Zones.NOT_TOLD}", back = true)
+                        Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> when {
+                            result.unsafe -> ZoneAnswer(StatusKind.BAD, result.sentence, back = false)
+                            // Nothing left the phone: the form stays, to send when there is signal.
+                            sent.notSent -> ZoneAnswer(StatusKind.NONE, lostWords(sent), back = false)
+                            else -> ZoneAnswer(StatusKind.NONE, lostWords(sent), back = true)
+                        }
                         else -> ZoneAnswer(StatusKind.BAD, Zones.refusal(code) ?: result.sentence, back = Zones.stale(code))
                     }
                 } finally {
@@ -142,7 +157,6 @@ private fun Answered(sending: ZoneSending, onDone: () -> Unit, form: @Composable
 private sealed interface ZonePage {
     data object Settings : ZonePage
     data object Circle : ZonePage
-    data object Invite : ZonePage
     data class Step(val zone: Zone, val step: ZoneStep) : ZonePage
 }
 
@@ -203,7 +217,6 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
             zones == null -> page = null
             open == ZonePage.Settings -> SettingsPage(site, zones, sending, back, again)
             open == ZonePage.Circle -> CirclePage(site, place, sending, back, again)
-            open == ZonePage.Invite -> InvitePage(server, site, sending, back, again)
             open is ZonePage.Step -> StepPage(site, open, sending, back, again)
         }
         return
@@ -231,16 +244,16 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
                     }
                 }
                 if (fresh && (server.admin || site.approver)) OutlineButton("Add a circle zone", { sending.answer = null; page = ZonePage.Circle })
-                if (invitations != null) Invitations(site, invitations, fresh, sending, onInvite = { sending.answer = null; page = ZonePage.Invite }, onDone = again)
+                if (invitations != null) Invitations(site, invitations, fresh, sending, onDone = again)
             }
         }
     }
 }
 
 @Composable
-private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fresh: Boolean, sending: ZoneSending, onInvite: () -> Unit, onDone: () -> Unit) {
+private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fresh: Boolean, sending: ZoneSending, onDone: () -> Unit) {
     Eyebrow("Walk invitations")
-    Text("Someone invited walks the site's boundary once, or a new zone, in the app.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+    Text("Open invitations to walk this site. Cancel one that is no longer needed.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     val list = read?.value
     when {
         read == null -> Status(StatusKind.WAIT, "Reading the invitations.")
@@ -259,7 +272,7 @@ private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fre
         }
     }
     if (sending.answer?.back == true) OutlineButton("Read the list again", onDone)
-    if (fresh) OutlineButton("Invite someone to walk this site", onInvite)
+    // b86 review 3: no "Invite someone" until the app has a walk screen (cleanup 3.56 f); the rules wait in core `Zones`.
 }
 
 @Composable
@@ -314,7 +327,8 @@ private fun CirclePage(site: TeamSite, place: PlaceReader, sending: ZoneSending,
                     reading = false
                     note = when (found) {
                         is PlaceRead.Missing -> StatusKind.WARN to found.why.line
-                        is PlaceRead.Fix -> if (found.mock) StatusKind.WARN to "This place comes from an app that makes up places, so it is not used." else {
+                        is PlaceRead.Fix -> if (found.mock) StatusKind.WARN to "This place comes from an app that makes up places, so it is not used."
+                        else Zones.centreTooRough(found.accuracyM)?.let { StatusKind.WARN to it } ?: run {
                             latitude = Zones.typed(found.latitude)
                             longitude = Zones.typed(found.longitude)
                             StatusKind.OK to "This phone's place, within ${found.accuracyM.toInt()} m."
@@ -351,54 +365,6 @@ private fun StepPage(site: TeamSite, open: ZonePage.Step, sending: ZoneSending, 
                 problem = if (args == null) Zones.refusal("remarks_too_long") else null
                 if (args != null) sending.send(Zones.stepQuestion(open.step, zone, site.label), "${open.step.button} a zone", Zones.method(open.step), args, Zones::answered)
             }, danger = open.step != ZoneStep.APPROVE)
-        }
-    }
-}
-
-@Composable
-private fun InvitePage(server: ServerZones, site: TeamSite, sending: ZoneSending, onBack: () -> Unit, onDone: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var typed by remember { mutableStateOf("") }
-    var found by remember { mutableStateOf<Listed<PeopleFound>?>(null) }
-    var searching by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    var chosen by remember { mutableStateOf<Invitee?>(null) }
-    AdminPage(onBack, "Invite someone to walk") {
-        Text(site.label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-        Answered(sending, onDone) {
-            Field("Name of the person (2 letters or more)", typed, { typed = it.take(100) })
-            problem?.let { Status(StatusKind.WARN, it) }
-            if (searching) Status(StatusKind.WAIT, "Looking for people.")
-            else OutlineButton("Find", {
-                val query = Zones.query(typed)
-                problem = if (query == null) Zones.refusal("query_too_short") else null
-                if (query != null) {
-                    searching = true
-                    scope.launch {
-                        try {
-                            found = OfflineReads.within({ Listed<PeopleFound>(null, Why.NO_CONNECTION.sentence, offline = true) }) { server.people(query, site.name) }
-                        } finally {
-                            searching = false
-                        }
-                    }
-                }
-            })
-            val result = found
-            val people = result?.value
-            when {
-                result == null -> Unit
-                people == null -> Status(if (result.offline) StatusKind.NONE else StatusKind.BAD, result.problem ?: "")
-                people.people.isEmpty() -> Text(Zones.NOBODY, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
-                else -> {
-                    for (one in people.people) Choice(one.shown, chosen == one, { chosen = one })
-                    if (people.more) Status(StatusKind.INFO, Zones.MORE)
-                }
-            }
-            chosen?.takeIf { people?.people?.contains(it) == true }?.let { who ->
-                MainButton("Invite ${who.shown} with your fingerprint", {
-                    sending.send(Zones.inviteQuestion(site.label, who), "Invite to walk a site", Zones.INVITE, Zones.inviteArgs(site.name, who)) { Zones.invited(it, who, LocalDateTime.now()) }
-                })
-            }
         }
     }
 }

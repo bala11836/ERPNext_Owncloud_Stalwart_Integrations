@@ -43,6 +43,10 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   Managed policy (`/etc/chromium/policies/managed/thinclient.json`): only the allowed hosts open
   (`URLBlocklist *`, `URLAllowlist`), no developer tools, extensions, password manager, sign-in to Chromium, guest
   or extra profiles. Print preview and the PDF viewer stay allowed (printing needs them).
+  `LocalNetworkAccessAllowedForUrls` lists the same hosts (`https://[*.]<host>`; owner's HP, 10 December 2026): the
+  sign-in host is reached through the sign-in gate's private-network address (P193), and Chromium blocks a page on a
+  public address (the Drive's own sign-in page) from calling a private address unless the policy allows that page.
+  Without it the Drive showed "We're having trouble connecting to the login service". No other site is allowed.
 - **Sign-in: by the person's phone only** (owner, 2 December 2026: a USB security key "is not an option. it can
   be exchanged more easily than a personal phone"). The passkey stays on the phone; Chromium's own "use a phone"
   sign-in shows a QR code and checks that the phone is near over Bluetooth: `bluez` is installed and the
@@ -58,8 +62,11 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 - **Network and time:** systemd-networkd (DHCP on every wired port), systemd-resolved, systemd-timesyncd. The kiosk
   does not wait for either (7 December 2026): it starts at once with the start page, which waits until the Desk
   answers. The start waits at most `time_wait_seconds` (5) for the clock. On a PC without a cable, the Wi-Fi page's
-  own program sends the kiosk there after 20 seconds without network (45 seconds when the stick has a saved network;
-  it listens first). Saved networks go back to iwd before iwd starts (`thinclient-wifi-restore.service`), the start
+  own program asks for its page after 20 seconds without network (45 seconds when the stick has a saved network; it
+  listens first): it writes `wifi-needed.js` next to the start page, and the start page, which looks for it every 2
+  seconds, opens the Wi-Fi page itself (P207, 10 December 2026: the browser was restarted for it, which blanked the
+  screen and played the start again). The browser is restarted only for the approval page of a new PC, and when the
+  settings change what it shows; the approval page opens the Desk itself once it is approved. Saved networks go back to iwd before iwd starts (`thinclient-wifi-restore.service`), the start
   page says "Connecting to <network>" meanwhile, and the Wi-Fi page moves on by itself once any network is up
   (owner's HP, 9 December 2026). Each start leaves a short note, `wifi-start.log` on the stick's data partition
   (vault open or not, networks put back, network up or page shown; never a password).
@@ -71,6 +78,18 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   username and password box (our sign-in uses tokens).
 - **Logs:** the journal is in memory (32 MB at most). `thinclient-report` writes one line about memory and the
   browser two minutes after start and every ten minutes (for the trial's memory measurements).
+- **Support report** (owner, 10 December 2026: the HP's Wi-Fi start note was on its stick, out of reach):
+  `thinclient-support-report send` (timer: four minutes after the start, then every `support.report_minutes`) sends
+  one text file to the settings server, `PUT /thinclient/reports/<node name>/report.txt`, **through the sign-in gate
+  only** (it connects to `tailnet.signin_address` and checks the certificate for the settings host's name). It holds
+  the node's name, the system's slot and version, the uptime, `wifi-start.log`, a Bluetooth section (P205: the PC's
+  model, the adapters and their drivers, the radio switches, whether BlueZ has the adapter powered, the wireless USB
+  devices, the kernel's and BlueZ's lines, every Bluetooth address masked; never a serial number) and this start's log
+  lines of the thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
+  a report only from the gate's address (the proxy route's `reports_from`), at most 256 KB, and never serves it back:
+  the administrator reads it on the server (the SOP). Nothing is sent without the gate or with
+  `support.report_minutes` 0. A node that has not joined yet, or a send that fails, is tried again every 30 seconds for
+  up to 10 minutes in the same run (P205), then the timer takes over.
 
 ## Contents
 
@@ -118,6 +137,7 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | Setting | Default | Range and meaning |
 |---|---|---|
 | `desk_url` | `https://desk.example.com/` | The page the browser opens. `https://` only, no user name or password. |
+| `brand_name` | `Unformat` | The name on the boot menu and the PC's boot list (P206): a letter or digit, then letters, digits, space, `.` `_` `(` `)` `+` `-`, up to 32. A client's name goes in its private profile only. Built in: a change needs a new image, and a Windows or Linux PC's boot entry is renamed when its installer is run again. |
 | `allowed_hosts` | `[]` = the Desk's domain and its subdomains | 0 to 50 host names (`*.` allowed) the browser may open; everything else is blocked. Add the sign-in, mail, Drive and chat hosts if they are on another domain. |
 | `language` | `en-US` | Browser language, such as `en-US`. |
 | `timezone` | `UTC` | `UTC` or `Area/City`. |
@@ -153,10 +173,12 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `settings_interval_minutes` | `5` | 1 to 60: how often a running thin client fetches the settings file again (in the file). |
 | `support.consent_timeout_seconds` | `30` | 10 to 120: a support request the person has not answered by then is refused (in the file). |
 | `support.max_session_minutes` | `60` | 5 to 480: a support session ends by itself after this (in the file). |
-| `start_screen.logo_file` | `""` = the built-in logo | The first screen at every start shows a logo coming together from thin vertical lines that flip in from left to right, then the Desk (owner, 7 and 8 December 2026). The logo is **not in the image**: this is a path on the signing computer (relative to the profile) to an `.svg` or `.png` of at most 2 MB. `sign_settings.py` publishes it next to `settings.json` as `logo.svg` or `logo.png` and signs its SHA-256 into the file, so a new logo needs no new image. A logo that does not match is refused and the last good one (or the built-in Unformat logo) shows. Keep a client's logo in the private profile, never here. |
+| `support.report_minutes` | `60` | 0 to 1440: how often the support report is sent (see "Support report"); 0 = never. Left out of the signed file while it is the default, so images built before 10 December 2026 still take the file. |
+| `start_screen.logo_file` | `""` = the built-in logo | The first screen at every start shows a logo coming together from thin vertical lines that flip in from left to right, then the Desk (owner, 7 and 8 December 2026). The logo is **not in the image**: this is a path on the signing computer (relative to the profile) to an `.svg` or `.png` of at most 2 MB. `sign_settings.py` publishes it next to `settings.json` as `logo.svg` or `logo.png` and signs its SHA-256 into the file, so a new logo needs no new image. A logo that does not match is refused and the last good one (or the built-in logo) shows. **The same file is built into the image** (owner, 10 December 2026: "replace the initial unformat splash image"): `thinclient.py render` copies it into the start page's folder as `builtin-logo.svg` or `builtin-logo.png`, so a new or rewritten stick shows the deployment's logo from the first second, before its first settings arrive. Without it, ours (`default-logo.svg`, Unformat) is the built-in one. Keep a client's logo in the private profile, never here. |
 | `start_screen.style` | `flip` | `flip`: vertical lines flip in from left to right (owner, 8 December 2026: "60 lines, flip left to right"); `tiles`: square tiles in random order (in the file). |
 | `start_screen.grid` | `60` | `flip`: how many lines, 4 to 120; `tiles`: tiles per side, 4 to 24 (in the file). |
 | `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |
+| `start_screen.repeat` | `alternate` | `alternate`: the start screen stays until the next page, and the lines go over the logo again, the other way each time (left to right, right to left, ...); `once`: the logo comes together once and stays (P207; in the file, left out at the default so older images still take it). |
 | `boot.serial_log` | `false` | `true` sends the kernel and journal messages to the serial port (for the virtual-machine test). It never opens a login. The other `boot.*` settings of the network-boot days are ignored when an old profile still carries them. |
 
 ## The USB stick (P166, decided 6 December 2026)
@@ -202,7 +224,19 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   passing error does not cost an approval.
 - **An office desktop without a stick** (P195): `desktop_in_container.sh` makes a bundle (signed shim and grub, the
   system, `windows/install-thinclient.ps1` and `uninstall-thinclient.ps1`); the installer takes 2 GB of C: for one
-  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. Setting:
+  FAT32 partition `TC_DATA`, where the vault is a file (`vault.img`) rather than a partition. **The menu finds TC_DATA
+  by the partition's own ID** (`search --fs-uuid`, `live-media=/dev/disk/by-uuid/...`, `tc_data=` for the system's
+  helpers), never by its label: a thin-client stick plugged into the PC has a partition labelled TC_DATA too, and the
+  menu once took the stick's and stopped with "file /live/vmlinuz not found" (owner, 10 December 2026). On a desktop
+  (`tc_route=desktop`) the system never uses a plugged-in stick's TC_VAULT or TC_DATA. **Two slots, as on the stick**
+  (owner, 10 December 2026): slot A is `\live`, slot B `\live-b`, the state is `TC_DATA\grubenv` (the same
+  `slot`, `trial`, `tries`, `version_a`, `version_b` as the stick's), so **a desktop takes the same signed updates as
+  the sticks** (`thinclient-stick update` writes the idle slot's folder and nothing else on the partition), with the
+  same fall-back after two failed starts. **Upgrading a PC set up before** (owner, 10 December 2026: "allow upgrading
+  to the new image if it already has earlier efi image"): run the new bundle's `install.cmd`; on a PC already set up it
+  writes the new system into the idle slot, replaces the boot files and the menu (now with the partition's ID), and
+  makes the new version the trial; the vault, so the approval, the saved Wi-Fi and the settings are kept. A PC set up
+  before the slots counts as slot A. Updates need room for two versions (about 1.5 GB of the default 2 GB). Setting:
   `--menu-seconds` (default 5, 1 to 30), how long the menu waits before the thin client starts. **A Linux PC**
   (owner, 7 December 2026): the bundle also carries `linux/install-thinclient.sh` and `linux/uninstall-thinclient.sh`
   (run as root from the bundle folder; `--dry-run` shows every step and changes nothing). They mirror the Windows
@@ -252,8 +286,9 @@ sudo integrations/thinclient/qemu_stick_test.sh ...                             
 sudo integrations/thinclient/desktop_in_container.sh --out OUT --version VERSION      # the office desktop option's bundle
 ```
 
-A new version reaches the sticks through their update address (`update_url`, a signed `latest.json`) and the desktop
-option through its bundle; both keep the previous version as the way back (the SOP).
+A new version reaches the sticks and the office desktops through their update address (`update_url`, a signed
+`latest.json`); a desktop set up before 10 December 2026 takes the new bundle's `install.cmd` once (it upgrades in
+place). Both keep the previous version as the way back (the SOP).
 
 ## History: network boot
 

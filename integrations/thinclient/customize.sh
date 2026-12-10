@@ -11,7 +11,7 @@ echo "== our files"
 cp -a "$work/render/rootfs/." "$root/"
 chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thinclient-printers" \
   "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi" "$root/usr/local/sbin/thinclient-stick"
-chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"
+chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"
 if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then
   chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 fi
@@ -69,7 +69,7 @@ fi
 if [ "$TC_WIFI" = yes ]; then
   in_root systemctl enable iwd.service thinclient-wifi-restore.service thinclient-wifi.service
 fi
-in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer
+in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer thinclient-support-report.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).
 in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
 # P194: the signed settings file (at start and every few minutes).

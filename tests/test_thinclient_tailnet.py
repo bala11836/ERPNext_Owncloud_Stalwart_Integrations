@@ -100,6 +100,22 @@ class Helper(unittest.TestCase):
         self.mod.DATA_LABEL = str(self.label)
         self.mod.VAULT_PART = str(self.root / 'no-vault-part')
 
+    def test_a_desktop_never_uses_a_plugged_in_sticks_vault(self):
+        # Owner, 10 December 2026: a stick plugged into a desktop has its own TC_VAULT and TC_DATA.
+        part = self.root / 'TC_VAULT'
+        part.write_bytes(b'')
+        self.mod.VAULT_PART = str(part)
+        cmd = self.root / 'cmdline'
+        cmd.write_text('boot=live tc_slot=A quiet\n', encoding='utf-8')
+        with mock.patch.dict(os.environ, {'THINCLIENT_CMDLINE': str(cmd)}):
+            self.assertEqual(self.mod.vault_part(), str(part))
+            self.assertEqual(self.mod.data_device(), '/dev/disk/by-label/TC_DATA')
+            cmd.write_text('boot=live tc_route=desktop tc_slot=A tc_data=1A2B-3C4D\n', encoding='utf-8')
+            self.assertEqual(self.mod.vault_part(), '')
+            self.assertEqual(self.mod.data_device(), '/dev/disk/by-uuid/1A2B-3C4D')
+            cmd.write_text('boot=live tc_route=desktop tc_data=../../x\n', encoding='utf-8')
+            self.assertEqual(self.mod.data_device(), '/dev/disk/by-label/TC_DATA', 'only a well-formed ID is used')
+
     def test_enabled_follows_the_login_server(self):
         self.assertEqual(self.mod.cmd_enabled(), 0)
         self.conf.write_text(json.dumps({'login_server': ''}), encoding='utf-8')

@@ -4,8 +4,8 @@ Written with AI assistance (Claude). Full steps: docs/sop/thin-client-image.md, 
 
 What it does
 - Takes 2 GB from the end of C: for one partition (TC_DATA). Nothing on C: is changed.
-- Puts the signed boot files on the EFI partition and a "Thin client" boot entry first. A menu offers
-  "Thin client" (starts after a few seconds) and "Windows".
+- Puts the signed boot files on the EFI partition and a boot entry first, named in the bundle's boot-name file
+  (the deployment's own name). A menu offers that name (starts after a few seconds) and "Windows".
 - At the first start the screen shows a code: the administrator approves the PC on the private network's server.
 
 Before you start
@@ -23,6 +23,12 @@ Set up
    The setup also turns off Windows' Fast startup, so the Wi-Fi card works in the thin client; the uninstall puts
    it back. If a step fails, the script undoes what it made and stops: the PC is as before.
 3. Restart. The thin client starts. Give the code on the screen to the administrator.
+
+Upgrade a PC that already has the thin client
+- Run the new bundle's install.cmd as administrator, as above. It does not refuse: it copies the new version next to
+  the one in use, replaces the boot files and the menu, and the next start tries the new version. If it does not
+  start twice, the PC goes back to the version before by itself. No new approval: the PC keeps its vault.
+- PCs set up with this bundle or later also take new versions over the network by themselves, like the sticks.
 
 Undo
 - Start Windows (choose "Windows" in the menu), then as administrator: .\uninstall-thinclient.ps1

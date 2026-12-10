@@ -154,13 +154,43 @@ class RenderTest(unittest.TestCase):
         self.assertTrue(compose["read_only"])
         self.assertEqual(len(compose["ports"]), 1)
         self.assertTrue(compose["ports"][0].startswith("${SETTINGS_BIND:?"))
-        self.assertTrue(all(v.endswith(":ro") for v in compose["volumes"]))
+        # Read-only, except the support reports' own folder (10 December 2026)
+        self.assertEqual([v for v in compose["volumes"] if not v.endswith(":ro")],
+                         ["${REPORTS_FOLDER:-./thinclient-reports}:/srv/thinclient-reports:rw"])
         conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
         # The signed file, its signature and the start-screen logo the file names (7 December 2026); nothing else.
         self.assertIn(r"^/thinclient/settings/(settings\.json|settings\.json\.sig|logo\.svg|logo\.png)$", conf)
         self.assertIn("autoindex off;", conf)
         self.assertRegex(conf, r"location / \{\s*return 404;")
         self.assertIn("limit_except GET HEAD { deny all; }", conf)
+
+    def test_reports_route_only_with_reports_from_and_only_from_the_gate(self):
+        # Owner, 10 December 2026: a thin client's support report reaches the server only through the sign-in gate.
+        with_settings = yaml.safe_load(render.render_route(dict(PROFILE, settings_port=8086)))["http"]
+        self.assertNotIn("cloud-headscale-thinclient-reports", with_settings["routers"])
+        self.assertNotIn("middlewares", with_settings)
+        text = render.render_route(dict(PROFILE, settings_port=8086, reports_from="10.0.1.250"))
+        self.assertNotIn("__REPORTS", text)
+        http = yaml.safe_load(text)["http"]
+        router = http["routers"]["cloud-headscale-thinclient-reports"]
+        self.assertEqual(router["rule"], "Host(`vpn.example.com`) && PathPrefix(`/thinclient/reports/`)")
+        self.assertEqual(router["middlewares"], ["cloud-headscale-reports-from-gate"])
+        self.assertEqual(http["middlewares"]["cloud-headscale-reports-from-gate"]["ipAllowList"]["sourceRange"],
+                         ["10.0.1.250/32"])
+        self.assertNotIn("ipStrategy", http["middlewares"]["cloud-headscale-reports-from-gate"]["ipAllowList"],
+                         "the address the proxy saw, never a forwarded header")
+        for bad in (dict(PROFILE, reports_from="10.0.1.250"), dict(PROFILE, settings_port=8086, reports_from="x"),
+                    dict(PROFILE, settings_port=8086, reports_from="10.0.1.0/24")):
+            with self.assertRaises(render.ProfileError, msg=str(bad)):
+                render.render_route(bad)
+
+    def test_the_settings_server_takes_reports_by_put_only_and_never_serves_them(self):
+        conf = (MODULE / "settings-nginx.conf").read_text(encoding="utf-8")
+        self.assertIn(r'location ~ "^/thinclient/reports/([a-z][a-z0-9-]{0,62})/report\.txt$"', conf)
+        self.assertIn("limit_except PUT { deny all; }", conf)
+        self.assertIn("client_max_body_size 256k;", conf)
+        self.assertIn("dav_methods PUT;", conf)
+        self.assertNotIn("dav_methods PUT DELETE", conf)
 
     def test_settings_server_serves_the_sticks_signed_updates_and_nothing_else(self):
         # Owner, 9 December 2026: the sticks fetch new versions by themselves (thinclient-stick update).

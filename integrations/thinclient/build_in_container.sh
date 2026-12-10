@@ -30,9 +30,22 @@ commit=$(git -C "$here" rev-parse --short=7 HEAD 2>/dev/null || echo local)
 [ -n "$version" ] || version="$(date -u +%Y%m%d)-$commit"
 epoch=${SOURCE_DATE_EPOCH:-$(git -C "$here" log -1 --format=%ct 2>/dev/null || date +%s)}
 
+# The deployment's logo (start_screen.logo_file, built in since 10 December 2026) is found next to the profile, as
+# sign_settings.py finds it; only that one file is mounted, at the same place next to the container's profile.
+logo=$(python3 -c 'import json,sys; print((json.load(open(sys.argv[1])).get("start_screen") or {}).get("logo_file") or "")' "$profile")
+logo_mount=()
+if [ -n "$logo" ]; then
+  case "$logo" in /*) die "start_screen.logo_file: give it relative to the profile for a container build" ;; esac
+  logo_src=$(readlink -f "$(dirname "$profile")/$logo")
+  logo_dst=$(realpath -m "/p/$logo")
+  [ -f "$logo_src" ] || die "start_screen.logo_file not found: $logo"
+  case "$logo_dst" in /p/*) ;; *) die "start_screen.logo_file must stay in or below the profile's folder" ;; esac
+  logo_mount=(-v "$logo_src:$logo_dst:ro")
+fi
+
 docker run --rm --privileged --network host \
   -e SOURCE_DATE_EPOCH="$epoch" -e TC_TOOLS_MIRROR="$snapshot" \
-  -v "$here:/module:ro" -v "$profile:/profile.json:ro" -v "$out:/out" \
+  -v "$here:/module:ro" -v "$profile:/p/profile.json:ro" "${logo_mount[@]}" -v "$out:/out" \
   "$IMAGE" bash -euo pipefail -c '
     rm -f /etc/apt/sources.list.d/debian.sources
     # Plain HTTP for this first step only: the slim image has no CA certificates yet; apt checks the signatures.
@@ -40,4 +53,4 @@ docker run --rm --privileged --network host \
     apt-get -q update >/dev/null
     apt-get -q install -y --no-install-recommends mmdebstrap squashfs-tools python3 ca-certificates \
       debian-archive-keyring gpg >/dev/null
-    /module/build.sh --profile /profile.json --out /out --version "'"$version"'"'
+    /module/build.sh --profile /p/profile.json --out /out --version "'"$version"'"'

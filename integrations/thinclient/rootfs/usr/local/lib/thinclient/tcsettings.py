@@ -50,6 +50,10 @@ DEFAULTS = {
     'support': {
         'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
         'max_session_minutes': 60,       # a support session ends by itself after this
+        # How often the thin client sends its support report (the Wi-Fi start note and its own services' log since
+        # this start) to the settings server, through the sign-in gate (owner, 10 December 2026: the HP's Wi-Fi log was
+        # out of reach). 0 = never. Sent only when the gate is set (tailnet.signin_address).
+        'report_minutes': 60,
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches this file again
     # The first screen at every start (owner, 7 December 2026): the logo comes together from small square tiles, then
@@ -62,12 +66,15 @@ DEFAULTS = {
         'style': 'flip',             # 'flip': vertical lines flip in from left to right; 'tiles': square tiles
         'grid': 60,                  # flip: how many lines; tiles: tiles per side (at most 24)
         'seconds': 4,                # how long the logo takes to come together
+        # P207 (owner, 10 December 2026): "make it stay always but reverse the animation 2nd time": the start screen
+        # stays until the next page, and the lines go over the logo again, left to right, then right to left, ...
+        'repeat': 'alternate',       # 'alternate' or 'once' (the logo comes together once and stays)
     },
 }
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
-    'max_session_minutes': (5, 480), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
+    'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
     'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10),
 }
 GROUPS = ('tailnet', 'support', 'start_screen')
@@ -251,6 +258,7 @@ def check(raw):
     errors.extend(signin_errors(tn))
     _int(errors, 'support.consent_timeout_seconds', s['support']['consent_timeout_seconds'], 'consent_timeout_seconds')
     _int(errors, 'support.max_session_minutes', s['support']['max_session_minutes'], 'max_session_minutes')
+    _int(errors, 'support.report_minutes', s['support']['report_minutes'], 'report_minutes')
     _int(errors, 'settings_interval_minutes', s['settings_interval_minutes'])
     ss = s['start_screen']
     if ss['logo'] not in ('',) + LOGO_NAMES:
@@ -265,6 +273,8 @@ def check(raw):
     if ss['style'] == 'tiles' and isinstance(ss['grid'], int) and ss['grid'] > 24:
         errors.append('start_screen.grid: at most 24 tiles per side')
     _int(errors, 'start_screen.seconds', ss['seconds'], 'seconds')
+    if ss['repeat'] not in ('alternate', 'once'):
+        errors.append('start_screen.repeat: "alternate" or "once"')
     if errors:
         raise SettingsError('the thin-client settings have problems:\n  ' + '\n  '.join(errors))
     if s['desk_url'] and not s['allowed_hosts']:
@@ -297,6 +307,10 @@ def chromium_policy(s, wifi=False, consent=True):
         h = h[2:] if h.startswith('*.') else h
         if h not in allow:
             allow.append(h)
+    # Chromium's Local Network Access (owner's HP, 10 December 2026): the sign-in host is reached through the sign-in
+    # gate's private-network address (P193), and Chromium blocks a page on a public address (the Drive) from calling
+    # an address on a private network unless a policy allows that page. Our own sites are allowed; nothing else is.
+    local_network = [('https://' if is_ip(h) else 'https://[*.]') + h for h in allow]
     allow.append('file://' + PAGES_DIR)          # the start page (logo, then the Desk; or why it waits)
     if wifi:
         allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
@@ -306,6 +320,7 @@ def chromium_policy(s, wifi=False, consent=True):
     policy = {
         'URLBlocklist': ['*'],
         'URLAllowlist': allow,
+        'LocalNetworkAccessAllowedForUrls': local_network,
         'DeveloperToolsAvailability': 2,
         'BrowserSignin': 0,
         'SyncDisabled': True,
@@ -370,10 +385,12 @@ def files(s, build=None):
             {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port', 'signin_address',
                                           'signin_hosts')}, indent=2) + '\n', 'tailnet'),
         'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
+        'etc/systemd/system/thinclient-support-report.timer.d/interval.conf':
+            (f"[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec={max(s['support']['report_minutes'], 1)}min\n", 'report'),
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
             {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
-             'seconds': s['start_screen']['seconds']})
+             'seconds': s['start_screen']['seconds'], 'repeat': s['start_screen']['repeat']})
             + ';\n', 'kiosk'),
         # The kiosk extension sends a page the thin client may not open (the website a sign-out ends on, an outside
         # link) back to the Desk, which shows the sign-in page when nobody is signed in (owner, 7 December 2026).
@@ -457,6 +474,18 @@ def logo_ok(blob, s):
     ss = s['start_screen']
     return bool(ss['logo']) and blob is not None and len(blob) <= LOGO_MAX_BYTES and \
         hashlib.sha256(blob).hexdigest() == ss['logo_sha256']
+
+
+BUILTIN_LOGOS = ('builtin-logo.svg', 'builtin-logo.png')   # the deployment's own logo, built in (owner, 10 December 2026)
+
+
+def builtin_logo(pages=PAGES_DIR):
+    """The logo the start page shows before (or without) a signed logo: the deployment's own, when the image was built
+    with one (start_screen.logo_file in the build profile), else ours (default-logo.svg)."""
+    for name in BUILTIN_LOGOS:
+        if os.path.isfile(os.path.join(pages, name)):
+            return name
+    return 'default-logo.svg'
 
 
 def logo_script(name):

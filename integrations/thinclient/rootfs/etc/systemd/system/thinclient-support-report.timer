@@ -1,0 +1,12 @@
+# Four minutes after the start (the Wi-Fi, the vault and the node are up by then), then every
+# support.report_minutes (the signed settings write the interval into thinclient-support-report.timer.d/).
+[Unit]
+Description=Send the support report after the start and then now and then
+
+[Timer]
+OnBootSec=240s
+OnUnitActiveSec=60min
+RandomizedDelaySec=60s
+
+[Install]
+WantedBy=timers.target

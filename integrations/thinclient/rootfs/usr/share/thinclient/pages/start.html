@@ -1,8 +1,10 @@
 <!doctype html>
 <!-- The thin client's first screen at every start (owner, 7 December 2026): the logo comes together from thin vertical
      lines flipping in from left to right (owner, 8 December 2026; square tiles are the other style), then the page the kiosk is to open (the Desk, the Wi-Fi page or the approval page) follows. The Desk opens
-     once it answers; until then the page says why it waits, so the screen is never blank. The logo, the grid and the
-     time come from the signed settings (config.js and logo.js, written by thinclient-settings). Written with AI
+     once it answers; until then the page says why it waits, so the screen is never blank. The page stays until then,
+     and the lines go over the logo again, the other way each time (P207, 10 December 2026); it opens the Wi-Fi page
+     itself when thinclient-wifi asks for it, so the browser is not restarted. The logo, the grid, the time and the
+     repeat come from the signed settings (config.js and logo.js, written by thinclient-settings). Written with AI
      assistance (Claude). -->
 <meta charset="utf-8">
 <title>Starting</title>
@@ -17,6 +19,10 @@
   .flip{transform:rotateY(-90deg);transform-origin:left center;
         transition:opacity .5s ease-out,transform .8s cubic-bezier(.25,.9,.35,1)}
   .flip.in{transform:rotateY(0deg)}
+  /* P207: the sweeps after the first: each line turns away and back, one after the other, the other way each time */
+  .flip.in.turn{transform:rotateY(-90deg)}
+  .flip.in.turn.back{transform:rotateY(90deg)}
+  .tile.in.turn{opacity:.35;transform:scale(.7)}
   .msg{opacity:0;transition:opacity .8s;text-align:center;max-width:36em;line-height:1.5}
   .msg.in{opacity:1}
   .dots::after{content:'';animation:d 1.5s steps(4) infinite}
@@ -31,7 +37,7 @@
 </div>
 <script>
 'use strict';
-const cfg = Object.assign({desk: '', style: 'flip', grid: 60, seconds: 4}, window.TC || {});
+const cfg = Object.assign({desk: '', style: 'flip', grid: 60, seconds: 4, repeat: 'alternate'}, window.TC || {});
 const logoFile = window.TC_LOGO || 'default-logo.svg';
 const savedWifi = (window.TC_WIFI || {}).saved || '';   // a saved Wi-Fi network being joined (thinclient-wifi)
 const next = decodeURIComponent((location.hash.match(/^#next=(.*)$/) || [])[1] || '');
@@ -58,6 +64,22 @@ function tiles(img, done) {
   const step = total / order.length;
   order.forEach((t, i) => setTimeout(() => t.classList.add('in'), 200 + i * step));
   setTimeout(done, 200 + total + 700);
+  if (cfg.repeat !== 'once') setTimeout(() => sweep(order, step, 1), 200 + total + 700 + HOLD);
+}
+
+// P207 (owner, 10 December 2026: "make it stay always but reverse the animation 2nd time, that is 1st time its left to
+// right, 2nd time its right to left, 3rd time its again left to right"): the logo stays, and the lines go over it again
+// until the next page opens, the other way each time. Pass 0 is the logo coming together, left to right.
+const HOLD = 1200;   // ms the whole logo rests between two sweeps
+function sweep(order, step, pass) {
+  const rtl = pass % 2 === 1, lines = rtl ? order.slice().reverse() : order;
+  lines.forEach((t, i) => setTimeout(() => {
+    t.style.transformOrigin = rtl ? 'right center' : 'left center';
+    t.classList.toggle('back', rtl);
+    t.classList.add('turn');
+    setTimeout(() => t.classList.remove('turn'), 380);
+  }, i * step));
+  setTimeout(() => sweep(order, step, pass + 1), lines.length * step + 900 + HOLD);
 }
 
 // The Desk opens when it answers (an opaque answer is enough: only that the network reaches it).
@@ -65,17 +87,33 @@ async function reachable(url) {
   try { await fetch(url, {mode: 'no-cors', cache: 'no-store'}); return true; } catch (e) { return false; }
 }
 
+// A sign from a program on this computer, as a small script next to this page (a page opened from a file cannot read a
+// file any other way): there means yes. thinclient-wifi writes wifi-needed.js when the Wi-Fi page is needed, so the
+// browser is not restarted for it (P207: every restart blanked the screen and played the start again).
+function sign(name) {
+  return new Promise(resolve => {
+    const s = document.createElement('script');
+    s.onload = () => { s.remove(); resolve(true); };
+    s.onerror = () => { s.remove(); resolve(false); };
+    s.src = name + '?' + Date.now();
+    document.head.append(s);
+  });
+}
+const WIFI_PAGE = 'http://127.0.0.1:8766/';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
 async function go() {
-  if (!next) { say('This computer is waiting for its settings. It starts by itself when the network is there.'); return; }
   // A page on this computer (the Wi-Fi or approval page): its program listens before it sends the kiosk there.
   if (/^http:\/\/127\.0\.0\.1:/.test(next)) { location.replace(next); return; }
-  say('Starting', true);
+  say(next ? 'Starting' : 'This computer is waiting for its settings. It starts by itself when the network is there.',
+      !!next);
   const started = Date.now();
-  while (!(await reachable(next))) {
-    if (Date.now() - started > 8000) say(savedWifi ? 'Connecting to ' + savedWifi : 'Waiting for the network', true);
-    await new Promise(r => setTimeout(r, 3000));
+  for (;;) {
+    if (await sign('wifi-needed.js')) { location.replace(WIFI_PAGE); return; }
+    if (next && await reachable(next)) { location.replace(next); return; }
+    if (next && Date.now() - started > 8000) say(savedWifi ? 'Connecting to ' + savedWifi : 'Waiting for the network', true);
+    await wait(2000);
   }
-  location.replace(next);
 }
 
 const img = new Image();

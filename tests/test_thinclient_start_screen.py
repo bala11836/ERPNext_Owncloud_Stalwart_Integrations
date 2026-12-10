@@ -58,6 +58,52 @@ class Settings(unittest.TestCase):
         self.assertEqual(tcsettings.check({'start_screen': {'logo': 'logo.png', 'logo_sha256': sha}})['start_screen']['logo'],
                          'logo.png')
 
+    def test_repeat_alternates_by_default_and_stays_out_of_the_file_for_older_images(self):
+        # P207 (owner, 10 December 2026): the start screen stays and the lines go over the logo, the other way each time
+        self.assertEqual(tcsettings.check({})['start_screen']['repeat'], 'alternate')
+        self.assertEqual(tcsettings.check({'start_screen': {'repeat': 'once'}})['start_screen']['repeat'], 'once')
+        for bad in ('twice', '', 2):
+            with self.assertRaises(tcsettings.SettingsError, msg=bad):
+                tcsettings.check({'start_screen': {'repeat': bad}})
+        s = tc.check_profile(example())
+        self.assertNotIn('repeat', tc.settings_file(s, 1).get('start_screen', {}))
+        with_logo = sign_settings.make(example(), 1, (b'<svg/>', 'logo.svg'))
+        self.assertEqual(with_logo['start_screen']['logo'], 'logo.svg')
+        self.assertNotIn('repeat', with_logo['start_screen'], 'an image of 10 December refuses keys it does not know')
+        once = tc.check_profile(dict(example(), start_screen={'repeat': 'once'}))
+        self.assertEqual(tc.settings_file(once, 1)['start_screen']['repeat'], 'once')
+        config = tcsettings.files(tcsettings.check({}), {'wifi': True})['usr/share/thinclient/pages/config.js'][0]
+        self.assertIn('"repeat": "alternate"', config)
+
+
+class OneBrowser(unittest.TestCase):
+    """P207: the start screen stays until the next page and opens the Wi-Fi page itself; the browser is not restarted
+    for the Wi-Fi page or after an approval (every restart blanked the screen and played the start again)."""
+
+    def test_the_page_sweeps_the_other_way_each_time_and_waits_for_the_next_page(self):
+        page = (PAGES / 'start.html').read_text(encoding='utf-8')
+        self.assertIn("repeat: 'alternate'", page)
+        self.assertIn("const rtl = pass % 2 === 1, lines = rtl ? order.slice().reverse() : order;", page)
+        self.assertIn("if (cfg.repeat !== 'once') setTimeout(() => sweep(order, step, 1)", page)
+        self.assertIn(".flip.in.turn.back{transform:rotateY(90deg)}", page)
+        self.assertIn("if (await sign('wifi-needed.js')) { location.replace(WIFI_PAGE); return; }", page)
+        self.assertIn("const WIFI_PAGE = 'http://127.0.0.1:8766/';", page)
+
+    def test_the_wifi_program_raises_a_sign_instead_of_restarting_the_browser(self):
+        text = (MODULE / 'rootfs/usr/local/sbin/thinclient-wifi').read_text(encoding='utf-8')
+        watch = text[text.index('def watch():'):text.index('def wait_seconds')]
+        self.assertNotIn('thinclient-kiosk', watch)
+        self.assertIn('show_page(True)', watch)
+        self.assertIn("MARKER = 'wifi-needed.js'", text)
+        self.assertIn("if(!d.desk||d.desk==='/')", text, 'no settings yet: the page does not reload itself')
+
+    def test_the_approval_restarts_the_browser_once_and_the_page_moves_on_by_itself(self):
+        text = (MODULE / 'rootfs/usr/local/sbin/thinclient-tailnet').read_text(encoding='utf-8')
+        kiosk = text[text.index('def kiosk('):text.index('def wait_for_approval')]
+        self.assertEqual(kiosk.count("'systemctl', 'restart', 'thinclient-kiosk.service'"), 1)
+        self.assertLess(kiosk.index('if show_approval:'), kiosk.index("'systemctl', 'restart'"))
+        self.assertLess(kiosk.index("'systemctl', 'restart'"), kiosk.index('elif os.path.exists(flag):'))
+
     def test_a_file_without_a_logo_still_reaches_older_images(self):
         """Images built before the start screen refuse unknown keys: the group stays out while it holds defaults."""
         s = tc.check_profile(example())
@@ -169,6 +215,58 @@ class Image(unittest.TestCase):
     def test_the_settings_server_serves_the_logo_and_nothing_else_new(self):
         conf = (ROOT / 'integrations/headscale/settings-nginx.conf').read_text(encoding='utf-8')
         self.assertIn(r'(settings\.json|settings\.json\.sig|logo\.svg|logo\.png)$', conf)
+
+
+class BuiltInLogo(unittest.TestCase):
+    """Owner, 10 December 2026: "replace the initial unformat splash image" with the deployment's own. The image built
+    from a profile with start_screen.logo_file carries that logo, so a new or rewritten stick shows it from the first
+    second. The logo itself stays with the private profile: none is in this repository but ours."""
+
+    def test_the_container_build_mounts_the_logo_next_to_the_profile(self):
+        # The first test build stopped at "No such file or directory: '/company-logo.svg'": the container saw only the
+        # profile. Only the logo file is added, at the same place next to the container's profile; nothing outside.
+        script = (Path(__file__).resolve().parents[1] / 'integrations' / 'thinclient' /
+                  'build_in_container.sh').read_text(encoding='utf-8')
+        self.assertIn('-v "$profile:/p/profile.json:ro" "${logo_mount[@]}"', script)
+        self.assertIn('logo_dst=$(realpath -m "/p/$logo")', script)
+        self.assertIn("must stay in or below the profile's folder", script)
+        self.assertIn('/module/build.sh --profile /p/profile.json', script)
+
+    def test_the_profile_logo_is_built_in_and_shown_until_a_signed_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'brand.svg').write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+            profile = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
+            profile['start_screen'] = {'logo_file': 'brand.svg'}
+            Path(d, 'p.json').write_text(json.dumps(profile), encoding='utf-8')
+            out = Path(d, 'out')
+            self.assertEqual(tc.main(['render', '--profile', str(Path(d, 'p.json')), '--out', str(out)]), 0)
+            pages = out / 'rootfs/usr/share/thinclient/pages'
+            self.assertEqual((pages / 'builtin-logo.svg').read_bytes(), Path(d, 'brand.svg').read_bytes())
+            self.assertEqual((pages / 'logo.js').read_text(encoding='utf-8'), 'window.TC_LOGO = "builtin-logo.svg";\n')
+            self.assertTrue((pages / 'default-logo.svg').exists(), 'ours stays in the image, unused')
+            self.assertEqual(tcsettings.builtin_logo(str(pages)), 'builtin-logo.svg')
+
+    def test_without_a_profile_logo_ours_is_the_built_in_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, 'out')
+            self.assertEqual(tc.main(['render', '--profile', str(MODULE / 'profile.example.json'), '--out', str(out)]), 0)
+            pages = out / 'rootfs/usr/share/thinclient/pages'
+            self.assertFalse([p for p in pages.iterdir() if p.name.startswith('builtin-logo')])
+            self.assertEqual((pages / 'logo.js').read_text(encoding='utf-8'), 'window.TC_LOGO = "default-logo.svg";\n')
+            self.assertEqual(tcsettings.builtin_logo(str(pages)), 'default-logo.svg')
+
+    def test_a_wrong_built_in_logo_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'brand.png').write_bytes(b'<html>')
+            profile = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
+            profile['start_screen'] = {'logo_file': 'brand.png'}
+            Path(d, 'p.json').write_text(json.dumps(profile), encoding='utf-8')
+            self.assertEqual(tc.main(['render', '--profile', str(Path(d, 'p.json')), '--out', str(Path(d, 'o'))]), 2)
+
+    def test_the_settings_helper_falls_back_to_the_built_in_logo(self):
+        text = (MODULE / 'rootfs/usr/local/sbin/thinclient-settings').read_text(encoding='utf-8')
+        self.assertIn("tcsettings.logo_script(name or tcsettings.builtin_logo(pages))", text)
+        self.assertNotIn("logo_script(name or 'default-logo.svg')", text)
 
 
 if __name__ == '__main__':

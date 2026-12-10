@@ -2386,6 +2386,17 @@ Answers `items` and `count`. Each item: `name` (what `face_phone_revoke` and `fa
 `full_name`, `state`, `face_granted`, `attested_at`, `last_contact`, `revoked_at`, `revoked_by`, `revoked_reason`,
 `revoked_kind`, `lifted`, `lifted_by`, `lifted_at`, `lift_reason`. Refusals: `not_allowed`, `phone_only`.
 
+#### `admin_request_trace` (GET)
+
+TR-1 (P216), read only. Takes `user` (a person) or `phone` (a Field Face Phone `name`, as `admin_face_phones` lists
+it: that person's requests from a phone sign-in), and `limit` (default 50, 1 to 200). Answers `person` (`user`,
+`full_name`, `role_word`), `phone`, `items` (newest first; each `at`, `device`, `call`, `code`, `http_status`,
+`request_id`, `app_version`), `count`, `limit` and `keep_days`. `code` is the call's outcome code (its refusal
+code, its answer's `code`, `ok`, or `http_<status>`; for a renewal `refresh_ok`, `refresh_grace`, `refresh_reused`,
+`sign_in_ended`, `client_revoked`, `sign_in_expired`). No values, places, record names or other people's names.
+Refusals: `not_allowed`, `phone_only`, `person_needed`, `not_found`, `phone_mismatch` (the phone is someone else's),
+`limit_invalid`.
+
 #### `admin_blocked_tablets` (GET)
 
 Answers `items` (each `user`, what `tablet_allow` takes; `full_name`, `since`, `reason`) and `count`. Read from the

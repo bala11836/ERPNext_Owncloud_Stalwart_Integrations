@@ -12,6 +12,7 @@ otherwise; an Apple sign-in never counts). The lists change nothing, hold no sec
   (subject `block-person`) and the admin alerted (no names). Lifting is as before: `face_phone_lift` and
   `presence_incident_decide` (Lift) or the sign-in service's lift.
 * `face_phone_list`, `blocked_tablets`: the lists the admin's screens call revoke, lift and `tablet_allow` from.
+* `request_trace` (TR-1): what one person's or one phone's latest app requests got (portal/trace.py).
 
 Each step's outcome is `done`, `nothing_to_do` or `failed` (with a `code`). Refusals: `phone_only`, `not_allowed`,
 `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error` (a list that could not be read, or
@@ -89,6 +90,16 @@ def blocked_tablets():
     items = [{'user': row['user'], 'full_name': full_name(row['user']), 'since': text(row.get('since')),
               'reason': row.get('reason')} for row in rows[:LIST_CAP]]
     return {'items': items, 'count': len(items)}
+
+
+def request_trace(user=None, phone=None, limit=None):
+    """TR-1: the newest app request outcomes of one person or one phone (portal/trace.lookup). Read only."""
+    from erpnext_drive_integrations.portal import trace
+    require_admin()
+    try:
+        return trace.lookup(user, phone, limit)
+    except trace.Refused as refused:
+        presence.refuse(str(refused), refused.code, frappe.ValidationError)
 
 
 def _other_enrolled_admin(target):

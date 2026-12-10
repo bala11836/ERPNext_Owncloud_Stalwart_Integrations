@@ -45,6 +45,8 @@ class FakeDB:
             if isinstance(found, Exception):
                 raise found
             return found
+        if isinstance(name, dict):  # filters, as Frappe takes them (RT-1: the pair of a refresh token)
+            name = next((n for n, t in self.tokens.items() if all(t.get(k) == v for k, v in name.items())), None)
         token = self.tokens.get(name)
         if token is None:
             return None
@@ -63,9 +65,13 @@ class FakeDB:
 
 
 def get_all(doctype, filters, pluck):
-    op, allowed = filters['client']
+    allowed = filters['client']
+    if isinstance(allowed, str):  # one client (RT-1)
+        allowed = ('in', [allowed])
+    op, allowed = allowed
     assert op == 'in'
-    return [n for n, t in frappe.db.tokens.items() if t['client'] in allowed and t['status'] == filters['status']]
+    return [n for n, t in frappe.db.tokens.items() if t['client'] in allowed and t['status'] == filters['status']
+            and filters.get('user', t['user']) == t['user']]
 
 
 frappe.get_all = get_all
@@ -463,6 +469,18 @@ class MaximumSignInAge(unittest.TestCase):
             settings.max_sign_in_days = right
             settings.validate()
             self.assertEqual(settings.max_sign_in_days, kept)
+        # RT-1 and TR-1: the grace (0 to 120 seconds, 0 is real) and the trace's keep time (1 to 30 days).
+        self.assertEqual((settings.refresh_grace_seconds, settings.trace_keep_days), (30, 14), 'unset: the defaults')
+        for field, wrong, right in (('refresh_grace_seconds', (121, -1, 'x', 1.5, True), (0, 120, '45')),
+                                    ('trace_keep_days', (31, -1, 'x', 1.5, True), (1, 30, '7'))):
+            for value in wrong:
+                setattr(settings, field, value)
+                with self.assertRaises(ValueError, msg=(field, value)):
+                    settings.validate()
+            for value in right:
+                setattr(settings, field, value)
+                settings.validate()
+                self.assertEqual(getattr(settings, field), int(value))
 
     def test_the_setting_is_the_owners_logged_and_30_days_by_default(self):
         import json
@@ -471,8 +489,10 @@ class MaximumSignInAge(unittest.TestCase):
         self.assertEqual((definition['name'], definition['issingle'], definition['track_changes']),
                          (mobile.SIGN_IN_SETTINGS, 1, 1))
         self.assertEqual([p['role'] for p in definition['permissions']], ['System Manager'])
-        field, = definition['fields']
-        self.assertEqual((field['fieldname'], field['fieldtype'], field['default']), ('max_sign_in_days', 'Int', '30'))
+        self.assertEqual([(f['fieldname'], f['fieldtype'], f['default']) for f in definition['fields']],
+                         [('max_sign_in_days', 'Int', '30'), ('refresh_grace_seconds', 'Int', '30'),
+                          ('trace_keep_days', 'Int', '14')])
+        self.assertEqual((mobile.GRACE_DEFAULT, mobile.GRACE_MIN, mobile.GRACE_MAX), (30, 0, 120))
         self.assertEqual((mobile.SIGN_IN_DAYS_DEFAULT, mobile.SIGN_IN_DAYS_MIN, mobile.SIGN_IN_DAYS_MAX), (30, 1, 90))
         from erpnext_drive_integrations.portal import hooks
         self.assertIn('erpnext_drive_integrations.portal.mobile.refuse_expired_refresh', hooks.before_request)
@@ -490,6 +510,141 @@ class MaximumSignInAge(unittest.TestCase):
             row = db.execute('SELECT * FROM mobile_tokens WHERE hash=?', (mobile.digest('old'),)).fetchone()
         self.assertIsNone(row['signed_in'])
         self.assertEqual(mobile.signed_in_at(row), 123)
+
+
+class RenewalGrace(unittest.TestCase):
+    """RT-1 (owner, question 18 on #225): a refresh token is used once; a lost answer may be retried once within the
+    grace; any other reuse revokes the whole chain with `refresh_reused`; never for an ended sign-in."""
+    for _name in ('setUp', 'tearDown', 'add_browser', 'authorize', 'exchange', 'store_token', 'call_api', 'sign_in',
+                  'assertRefused'):
+        locals()[_name] = getattr(MobileBindingTests, _name)
+    del _name
+
+    def grace(self, seconds):
+        frappe.get_cached_doc = lambda doctype: Bag(max_sign_in_days=30, refresh_grace_seconds=seconds)
+
+    def refresh(self, refresh, access, new_refresh):
+        """Both before_request checks, then Frappe's own rule (the old pair must be Active) and its new token."""
+        frappe.request = Bag(path=TOKEN_PATH, method='POST')
+        frappe.form_dict = Bag(grant_type='refresh_token', refresh_token=refresh)
+        frappe.local.response = {}
+        mobile.refuse_expired_refresh()
+        mobile.guard_refresh()
+        assert frappe.db.get_value('OAuth Bearer Token', {'refresh_token': refresh}, 'status') == 'Active'
+        mobile.token_created(Bag(client=HOV, user='user-a', access_token=access, refresh_token=new_refresh))
+        self.store_token(access, HOV, refresh=new_refresh)
+
+    def refused(self, code, *args):
+        with self.assertRaises(frappe.AuthenticationError):
+            self.refresh(*args)
+        self.assertEqual(frappe.local.response['code'], code)
+
+    def status(self, *names):
+        return [frappe.db.tokens[n]['status'] for n in names]
+
+    def age_first_use(self, refresh, seconds):
+        with sso.registry() as db:
+            db.execute('UPDATE mobile_tokens SET replaced=replaced-? WHERE refresh_hash=?', (seconds, mobile.digest(refresh)))
+
+    def setUp(self):
+        MobileBindingTests.setUp(self)
+        self.grace(30)
+        self.sign_in(HOV)  # at-1 / rt-1
+
+    def test_a_lost_answer_is_retried_once_and_the_lost_pair_is_revoked(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')  # the answer never reaches the phone
+        self.assertEqual(frappe.local.cloud_trace['code'], 'refresh_ok')
+        self.refresh('rt-1', 'at-3', 'rt-3')  # the phone sends the old token again
+        self.assertEqual(frappe.local.cloud_trace['code'], 'refresh_grace')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Active', 'Revoked', 'Active'])
+        self.assertEqual(self.call_api('at-3'), {'authorized': True})
+        self.refresh('rt-3', 'at-4', 'rt-4')  # and renews on from the new pair as usual
+        self.assertEqual(self.call_api('at-4'), {'authorized': True})
+
+    def test_a_second_reuse_is_a_stolen_token_and_ends_the_chain(self):
+        self.store_token('at-other', HOV, refresh='rt-other')  # another sign-in of the same person: untouched
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.refresh('rt-1', 'at-3', 'rt-3')
+        frappe.db.commits = 0
+        self.refused('refresh_reused', 'rt-1', 'at-4', 'rt-4')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
+        self.assertEqual(frappe.db.tokens['at-other']['status'], 'Active')
+        self.assertEqual(frappe.db.commits, 1, 'the revocation is kept although the request is refused')
+        self.assertNotIn('at-4', frappe.db.tokens)
+
+    def test_a_reuse_after_the_grace_ends_the_chain(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.age_first_use('rt-1', 31)
+        self.refused('refresh_reused', 'rt-1', 'at-3', 'rt-3')
+        self.assertEqual(self.status('at-1', 'at-2'), ['Revoked'] * 2)
+
+    def test_a_reuse_after_the_newer_pair_was_renewed_ends_the_chain(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.refresh('rt-2', 'at-3', 'rt-3')  # the phone got rt-2 and used it: rt-1 again can only be a copy
+        self.refused('refresh_reused', 'rt-1', 'at-4', 'rt-4')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
+
+    def test_the_pair_the_grace_revoked_ends_the_chain_when_it_is_used(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.refresh('rt-1', 'at-3', 'rt-3')
+        self.refused('refresh_reused', 'rt-2', 'at-4', 'rt-4')  # the lost answer was read by someone else
+        self.assertEqual(self.status('at-1', 'at-3'), ['Revoked'] * 2)
+
+    def test_grace_zero_means_never(self):
+        self.grace(0)
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.age_first_use('rt-1', 1)
+        self.refused('refresh_reused', 'rt-1', 'at-3', 'rt-3')
+
+    def test_never_for_a_disabled_person_an_ended_sign_in_or_a_revoked_pair(self):
+        for number, end in enumerate(('disabled', 'signed_out', 'revoked')):
+            if number:  # a fresh sign-in for each
+                self.tearDown()
+                self.setUp()
+            self.refresh('rt-1', 'at-2', 'rt-2')
+            if end == 'disabled':
+                frappe.db.users['user-a'] = 0
+            elif end == 'signed_out':
+                with sso.registry() as db:
+                    db.execute("UPDATE browsers SET revoked=1")
+            else:  # the phone's tokens were ended (kill switch, key erased, ended sessions)
+                mobile.end_tokens('user-a')
+            self.refused('sign_in_ended', 'rt-1', 'at-3', 'rt-3')
+            self.assertEqual(self.status('at-1', 'at-2'), ['Revoked'] * 2, end)
+
+    def test_never_for_an_app_client_no_longer_approved(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        frappe.conf.cloud_native_mobile_clients = [SECOND]
+        self.refused('client_revoked', 'rt-1', 'at-3', 'rt-3')
+        self.assertEqual(self.status('at-1', 'at-2'), ['Revoked'] * 2)
+
+    def test_two_retries_at_once_get_one_grace(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        frappe.request = Bag(path=TOKEN_PATH, method='POST')
+        frappe.form_dict = Bag(grant_type='refresh_token', refresh_token='rt-1')
+        frappe.local.response = {}
+        mobile.guard_refresh()  # the first retry passes the guard
+        with self.assertRaises(frappe.AuthenticationError):
+            mobile.guard_refresh()  # the second, before the first got its pair
+        self.assertEqual(frappe.local.response['code'], 'refresh_reused')
+
+    def test_other_clients_tokens_and_grants_are_not_touched(self):
+        self.store_token('at-x', OTHER, refresh='rt-x')  # not in our registry
+        for form in (Bag(grant_type='refresh_token', refresh_token='rt-x'), Bag(grant_type='authorization_code', code='c')):
+            frappe.request, frappe.form_dict = Bag(path=TOKEN_PATH, method='POST'), form
+            mobile.guard_refresh()
+            mobile.guard_refresh()
+        frappe.request, frappe.form_dict = Bag(path='/api/method/x', method='POST'), Bag(grant_type='refresh_token',
+                                                                                          refresh_token='rt-1')
+        mobile.guard_refresh()
+        mobile.guard_refresh()
+        self.assertEqual(self.status('at-1', 'at-x'), ['Active', 'Active'])
+
+    def test_the_guard_runs_after_the_age_check(self):
+        from erpnext_drive_integrations.portal import hooks
+        order = hooks.before_request
+        self.assertLess(order.index('erpnext_drive_integrations.portal.mobile.refuse_expired_refresh'),
+                        order.index('erpnext_drive_integrations.portal.mobile.guard_refresh'))
 
 
 class AgeFromThePasskey(unittest.TestCase):

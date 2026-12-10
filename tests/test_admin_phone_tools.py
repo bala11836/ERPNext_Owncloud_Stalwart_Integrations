@@ -53,6 +53,7 @@ class AdminTools(gates.Site):
             mock.patch.object(fake.db, 'get_value', side_effect=self.get_value),
             mock.patch.object(fake, 'get_all', side_effect=self.get_all, create=True),
             mock.patch.object(fake, 'log_error', create=True),
+            mock.patch.object(fake, 'get_roles', side_effect=lambda user=None: [], create=True),
             mock.patch.object(face_phone, 'revoke', side_effect=self.revoke),
             mock.patch.object(signin_service, 'suspend_key', side_effect=self.suspend),
             mock.patch.object(signin_service, 'end_other_sessions', side_effect=self.end_other),
@@ -70,11 +71,17 @@ class AdminTools(gates.Site):
             return fake.db.employees.get(filters.get('user_id')) if isinstance(filters, dict) else None
         if doctype == 'User':
             return {'hr@x': 'Hari Admin', 'boss@x': 'Bina Boss', 'pm@x': 'Priya User'}.get(filters) if field == 'full_name' else 1
+        if doctype == admin_tools.PHONE:
+            return self.phones.get(filters, {}).get(field)
         return None
 
     def get_all(self, doctype, filters=None, fields=None, **kw):
         if doctype == 'Has Role':
             return sorted(self.admins | {'Administrator'})
+        if doctype == 'App Request Trace':
+            self.trace_query = (filters, fields, kw)
+            return [dict(creation='2026-12-10 09:00:00', user=PERSON, device='phone', method='x.y', code='ok',
+                         http_status=200, request_id='r' * 20, app_version='1.2.3')]
         if doctype == admin_tools.PHONE:
             rows = [r for r in self.phones.values() if not filters or (
                 r['user'] == filters.get('user') and r['state'] != 'Revoked' or 'user' not in filters)]
@@ -210,7 +217,7 @@ class AdminTools(gates.Site):
 
     # ---------- the lists ----------
     def test_the_lists_are_for_the_admin_on_the_key_phone_only(self):
-        for call in (admin_tools.face_phone_list, admin_tools.blocked_tablets):
+        for call in (admin_tools.face_phone_list, admin_tools.blocked_tablets, admin_tools.request_trace):
             for claim in ('qr', 'tablet', 'apple', None):
                 self.as_admin(claim)
                 self.assertEqual(self.code(call), 'phone_only', (call.__name__, claim))
@@ -218,6 +225,25 @@ class AdminTools(gates.Site):
             self.as_admin()
             self.assertEqual(self.code(call), 'not_allowed')
             self.admins.add(ADMIN)
+
+    def test_the_request_trace_for_a_person_or_a_phone(self):
+        # TR-1: one person's (or one phone's) newest outcomes, capped; that person's own name and role word only.
+        self.as_admin()
+        answer = admin_tools.request_trace(PERSON)
+        self.assertEqual(answer['person'], {'user': PERSON, 'full_name': 'Priya Person', 'role_word': None})
+        self.assertEqual(answer['items'], [{'at': '2026-12-10 09:00:00', 'device': 'phone', 'call': 'x.y', 'code': 'ok',
+                                            'http_status': 200, 'request_id': 'r' * 20, 'app_version': '1.2.3'}])
+        self.assertEqual((answer['count'], answer['limit'], answer['keep_days']), (1, 50, 14))
+        self.assertEqual(self.trace_query[0], {'user': PERSON})
+        self.assertEqual(self.trace_query[2], {'order_by': 'creation desc', 'limit': 50})
+        answer = admin_tools.request_trace(None, 'FP-1', '200')
+        self.assertEqual((answer['phone'], answer['limit']), ('FP-1', 200))
+        self.assertEqual(self.trace_query[0], {'user': PERSON, 'device': 'phone'})
+        for args, code in (((), 'person_needed'), (('nobody@x',), 'not_found'), ((None, 'FP-9'), 'not_found'),
+                           ((ADMIN, 'FP-1'), 'phone_mismatch'), ((PERSON, None, 201), 'limit_invalid'),
+                           ((PERSON, None, 'x'), 'limit_invalid'), ((PERSON, None, True), 'limit_invalid')):
+            self.as_admin()
+            self.assertEqual(self.code(admin_tools.request_trace, *args), code, args)
 
     def test_the_face_phone_list_has_what_revoke_and_lift_need(self):
         self.as_admin()

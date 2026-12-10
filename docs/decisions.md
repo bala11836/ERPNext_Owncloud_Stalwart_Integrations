@@ -4,6 +4,46 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A lost renewal answer gets one grace; any other reuse of a renewal token ends that sign-in; the admin's request trace (P216, RT-1 and TR-1 on #225, 10 December 2026)
+
+- **Why:** the phone renews its sign-in in the background; when the answer is lost (no signal in the middle of it),
+  the phone holds only the old renewal token and had to sign in again through the browser. Reading Frappe 16.63.1
+  (`frappe/oauth.py`) showed more: a renewal never revokes the old pair (`save_bearer_token` adds a new one;
+  `validate_refresh_token` only asks for status Active), so every renewal token stayed usable until the sign-in's
+  maximum age, and a copied one could renew in parallel with the phone unseen. For TR-1, the request log (App Request)
+  keeps only the writes that succeeded, with their whole answer, so it cannot say what a refused or a read call got.
+- **Decision (owner, questions 18 and 22 on #225; "both" for the trace):**
+  - RT-1, our app only (a `before_request` hook on the token endpoint, `portal/mobile.guard_refresh`, after the maximum
+    age check; no Frappe file changed): every pair of a sign-in belongs to a chain, and a renewal token is used once.
+    Sent again once, within `refresh_grace_seconds` (Native Sign-in Settings, default 30, 0 to 120) of its first use
+    and while the pair it gave was not renewed itself, it gives a fresh pair of the same chain and the pair the lost
+    answer carried is revoked (`refresh_grace`). Any other reuse (later, a second time, after the newer pair was
+    renewed, or of a pair the grace revoked) revokes every pair of the chain, committed before the refusal, and
+    answers 401 `refresh_reused`. An ended sign-in (sign-out, disabled account, ended sessions, a phone whose tokens
+    were revoked) answers `sign_in_ended`, and an app client no longer approved `client_revoked`, each with the chain
+    revoked; neither ever gets the grace. Two retries at once get one grace (an atomic claim in the sign-in registry).
+  - TR-1: a small log, App Request Trace (time, person, device kind, call name, outcome code, HTTP status, request
+    ID, app version; no values, places, record names or tokens), written after each phone app request
+    (`portal/trace.py`, `after_request`) and kept `trace_keep_days` (default 14, 1 to 30; swept daily). Read by the
+    admin on the key phone (`admin_request_trace`, last 50 by default, at most 200, for one person or one phone) and
+    by a System Manager in the Desk (Script Report "App Request Trace", same columns and filters). Others are refused
+    `not_allowed` (and `phone_only` on the phone).
+- **Stricter choices taken (not in the question):** a refused renewal revokes the whole chain also for an ended
+  sign-in and a client no longer approved (before, Frappe only refused); a grace never applies once the newer pair
+  was renewed; the gateway's own check (`check_access`) is traced only when it refused; the role word shown is the
+  role-based one only (Admin, HR Head, HR Exec).
+- **Limits:** chains from before this change start at their next renewal (older pairs that were renewed before are
+  not linked); if Frappe fails after the guard claimed the first use, the phone's retry within the grace still works,
+  after it the sign-in ends. Defaults are written by the patch `mobile_push.patches.sign_in_defaults` (a Single gets
+  no values for new fields from the migrate).
+- **Where:** `portal/mobile.py` (`guard_refresh`, `revoke_chain`, `refresh_grace_seconds`), `portal/trace.py`,
+  `portal/hooks.py`, `mobile_push/doctype/app_request_trace`, `mobile_push/report/app_request_trace`,
+  `mobile_push/doctype/native_sign_in_settings`, `custom_hr/admin_tools.py` (`request_trace`), `custom_hr/api.py`
+  (`admin_request_trace`; contract renewed); `custom_hr/API.md`, `portal/README.md`, `mobile_push/README.md`,
+  guides `docs/guides/sign-in.md`, `docs/guides/device-and-presence.md`, SOP `docs/sop/device-and-session-review.md`;
+  tests `tests/portal/test_mobile.py` (`RenewalGrace`), `tests/portal/test_request_trace.py`,
+  `tests/test_admin_phone_tools.py`. AI-assisted by Claude Code.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

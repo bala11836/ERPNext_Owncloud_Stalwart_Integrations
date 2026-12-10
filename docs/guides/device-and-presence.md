@@ -170,13 +170,16 @@ only and from the key phone only (an Apple sign-in never counts), capped at 500,
 that cannot be read is a refusal (`signin_service_error`), never an empty list. No operational setting: who may do
 it and the three steps are the product's rule.
 
-**Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`),
+**Code.** `custom_hr/admin_tools.py` (`block_person`, `face_phone_list`, `blocked_tablets`, `request_trace`),
 `custom_hr/signin_service.py` (`blocked_tablets`, reading `attributes.app_keys_tablet_blocked`: `since`, `reason`),
 `phone_app/number_check.py` (`receiver_listing`), `phone_app/signup.py` (`number_verified` on each `pending` item).
-Calls: `person_block` (POST), `admin_face_phones`, `admin_blocked_tablets`, `admin_number_check_receivers` (GET);
+Calls: `person_block` (POST), `admin_face_phones`, `admin_blocked_tablets`, `admin_number_check_receivers`,
+`admin_request_trace` (GET; TR-1, P216: one person's or phone's newest app request outcomes, `portal/trace.py`, also
+the Desk report "App Request Trace");
 what each takes and answers: [API.md](../../erpnext_drive_integrations/custom_hr/API.md). Refusal codes:
 `phone_only`, `not_allowed`, `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error`, and
-those of every approval (`no_check_in`, `away_today`, `key_suspended`). Tests: `tests/test_admin_phone_tools.py`,
+those of every approval (`no_check_in`, `away_today`, `key_suspended`); for the trace also `person_needed`,
+`phone_mismatch`, `limit_invalid`. Tests: `tests/test_admin_phone_tools.py`, `tests/portal/test_request_trace.py`,
 `tests/test_number_check.py` (`TheAdminsPhone`).
 
 **Setup checklist.** (1) The admin is enrolled on a phone key and checks in. (2) The sign-in service can be asked

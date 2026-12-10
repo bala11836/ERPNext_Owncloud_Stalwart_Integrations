@@ -93,6 +93,19 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
   - the account being disabled.
 
   An authentik session that only runs out is not reported to the ERP; the maximum age is the backstop for that.
+- **A renewal token is used once; a lost answer gets one grace (RT-1, P216).** Frappe 16 never revokes the old pair
+  at a renewal, so `mobile.guard_refresh` (before_request on the token endpoint, after the age check) does: each pair
+  of a sign-in belongs to a chain (registry columns `chain`, `parent`, `replaced`, `reuses`). The old renewal token
+  sent again once, within `refresh_grace_seconds` of its first use and while the newer pair was not renewed itself,
+  gives a fresh pair and the pair of the lost answer is revoked (`refresh_grace`). Any other reuse revokes every pair
+  of the chain (committed before the refusal) and answers **401 `refresh_reused`**; an ended sign-in answers
+  `sign_in_ended` and an app client no longer approved `client_revoked`, never with a grace. Two retries at once get
+  one grace. Other OAuth clients are not touched.
+- **The admin's request trace (TR-1, P216).** `trace.after_request` keeps one row per phone app request in App Request
+  Trace (time, person, device kind, call name, outcome code, HTTP status, request ID, app version; no values,
+  places, record names or tokens); the gateway's passing `check_access` is not kept. Swept daily after
+  `trace_keep_days`. Read by the admin's phone (`custom_hr.api.admin_request_trace`) and the Desk report "App
+  Request Trace" (System Manager).
 - **For the app's developer: do not rely on the id_token.** Frappe signs the `id_token` with HS256 using the
   client's secret, which Frappe generates for every client and a public app never has. The app cannot verify it, so
   it must not trust anything in it; it reads who is signed in from `bootstrap` (or `openid_profile`) with its
@@ -102,6 +115,8 @@ The native Android app signs in in the phone's browser with Frappe's own OAuth (
 
 | Setting | Where | Default | Range | What it does |
 |---|---|---|---|---|
+| Grace for a lost renewal answer (seconds) (`refresh_grace_seconds`) | Native Sign-in Settings | 30 | 0 to 120, refused on save | RT-1: how long after a renewal token's first use the phone may send it once more and get a fresh pair; any other reuse ends that sign-in. 0: never. Why 30: a lost answer is retried within seconds; a longer window only helps a copy |
+| Keep the app request trace (days) (`trace_keep_days`) | Native Sign-in Settings | 14 | 1 to 30, refused on save | TR-1: how long App Request Trace rows are kept; older rows are removed daily. Why 14: enough for a fault reported a week later, little kept |
 | Maximum age of a phone sign-in (days) (`max_sign_in_days`) | Native Sign-in Settings | 30 | 1 to 90, refused on save | How long a native app sign-in lasts at most, from the sign-in itself. A change applies at once to the phones already signed in. Every change is kept in the record's versions (who, what, when). Why 30: the app asks for the fingerprint at every opening and an unused phone key is removed after 7 days, so this is only a backstop; 30 days means a field person signs in through the browser about once a month, which suits sites without signal |
 
 The record type lives in the Mobile Push module (`mobile_push/doctype/native_sign_in_settings`, a Frappe module

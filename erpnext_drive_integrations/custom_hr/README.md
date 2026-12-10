@@ -587,8 +587,8 @@ November 2026 (P95).
     `api.face_queue_resolve(name, employee, work_mode, asset, remarks)`, `api.face_queue_reject(name, reason)`:
     the project manager **approves the worker the server suggests** (`suggested_employee`, the server's own face
     match; `can_approve` in the list) **or rejects the capture** with a reason (owner, 1 December 2026: never another
-    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`; from the app,
-    an approval needs the setting `face_approve_on_phone`, else `approve_off`). An
+    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`; from the app or
+    the Apple sign-in route, an approval needs the setting `face_approve_on_phone`, else `approve_off`). An
     approved capture is recorded as the server's match (`matched`) for a worker the capturing supervisor may record
     on that shift; a rejection opens an attendance exception for HR and the admin (P156; it names the capture,
     `face_capture`) and tells the supervisor to mark the worker again, under the hand-marking rules. An approver
@@ -874,7 +874,7 @@ list.
 | `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
 | `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
 | `late_save_max_days` | 7 | 1 to 30 | Days a save kept on the phone without signal may be sent later: the server refuses an older one (`too_old_to_save`); decisions are never saved late (owner, 6 December 2026). Also the longest life of the phone's send-only token (BG-1b, "Sending while the phone is locked" below). |
-| `face_approve_on_phone` | no | yes or no | MDD-3 (10 December 2026): the project manager may approve a face capture in the app; no: the app offers only the rejection, and `face_queue_resolve` refuses an approval sent from the app (`approve_off`). A rejection always works. |
+| `face_approve_on_phone` | no | yes or no | MDD-3 (10 December 2026): the project manager may approve a face capture in the app; no: the app offers only the rejection, and `face_queue_resolve` refuses an approval sent from the app or the Apple sign-in route (`approve_off`). A rejection always works. |
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |

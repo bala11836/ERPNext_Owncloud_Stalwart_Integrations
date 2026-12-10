@@ -128,8 +128,8 @@ SETTINGS = (
             'the server refuses an older one (too_old_to_save); decisions are never saved late', 1, 30),
     # MDD-3, MDD-3b (10 December 2026): the server refuses an approval from the app while this is no (approve_off).
     Setting('face_approve_on_phone', 'no', 'yes_no', 'The project manager may approve a face capture in the app',
-            'no: the app offers only the rejection, and the server refuses an approval sent from the app '
-            '(approve_off); a rejection always works'),
+            'no: the app offers only the rejection, and the server refuses an approval sent from the app or '
+            'the Apple sign-in route (approve_off); a rejection always works'),
     Setting('photo_max_side_px', 1280, 'number', 'Longest side of a photo, in pixels', 'sent from the phone', 640, 1920,
             owner_only=True),
     Setting('key_unused_days', 7, 'number', 'Days a phone key may stay unused', 'then the phone signs in again; the '

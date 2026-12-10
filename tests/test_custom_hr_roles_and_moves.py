@@ -190,7 +190,7 @@ class Queue(More):
 
     def test_an_approval_from_the_app_is_refused_while_the_setting_is_off_and_nothing_is_read(self):
         # MDD-3b (10 December 2026): `approve_off` before the capture is read or written.
-        for device in ('phone', 'tablet'):
+        for device in ('phone', 'tablet', 'apple'):  # the Apple sign-in route follows the same setting (MD)
             q, decided = self.app_approval(device, 'no')
             self.assertEqual(self.code(lambda: q.resolve('CAP-1')), 'approve_off', device)
             self.assertEqual((decided, self.recorded, self.doc.state), ([], [], 'Needs review'), device)
@@ -221,7 +221,7 @@ class Queue(More):
         self.assertFalse(presence_rules.phone_only_refused('verify', 'phone'))
 
     def test_other_routes_are_not_touched_by_the_setting(self):
-        for device in (None, 'apple'):
+        for device in (None,):  # a request outside the presence rules (no device)
             q, _ = self.app_approval(device, 'no')
             self.doc.update(state='Needs review')
             self.recorded.clear()

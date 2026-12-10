@@ -263,9 +263,11 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
     # P172: verify only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence, presence_rules
     presence.guard('verify')
-    # MDD-3b: from the app, an approval needs the admin setting `face_approve_on_phone`; a rejection always works.
-    # Checked before the capture is read, so a refusal keeps nothing and a resend after the switch is carried out.
-    if (presence.applies() and presence.request_device() in (presence_rules.PHONE, presence_rules.TABLET)
+    # MDD-3b: from the app or the Apple sign-in route, an approval needs the admin setting `face_approve_on_phone`; a
+    # rejection always works. Checked before the capture is read, so a refusal keeps nothing and a resend after the
+    # switch is carried out.
+    if (presence.applies()
+            and presence.request_device() in (presence_rules.PHONE, presence_rules.TABLET, presence_rules.APPLE)
             and presence.setting('face_approve_on_phone') != 'yes'):
         face_service.refuse('Approving a face capture in the app is switched off. Reject it with a reason; the '
                             'supervisor marks the worker again.', 'approve_off', frappe.PermissionError)

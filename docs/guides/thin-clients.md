@@ -123,6 +123,10 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   into its idle slot only when the signature and every checksum match, and falls back to the good slot by itself if
   the new one does not start twice. The settings server serves the updates; nothing else is added. The first image
   with the address still has to be written onto each stick once.
+- **Our own sites may call the sign-in gate's private address** (owner's HP, 10 December 2026: the Drive showed
+  "We're having trouble connecting to the login service"). With the sign-in gate (P193) the sign-in host has a
+  private-network address on a thin client, and Chromium blocks a public page's call to a private address unless a
+  policy allows that page. The browser policy allows exactly the allowed hosts; no other site.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 

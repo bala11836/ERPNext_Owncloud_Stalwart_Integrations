@@ -2978,6 +2978,21 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **Upgrade:** **re-check** after a wayvnc update: an accepted session shows the screen. **Loud** when it breaks (the
   gate logs "accepted, but the screen could not be shared").
 
+### THINCLIENT-5 Chromium's Local Network Access policy lets our own sites call the sign-in gate
+
+- **What and why (P193, owner's HP, 10 December 2026):** with the sign-in gate, a thin client's `/etc/hosts` sends the
+  sign-in host to the gate's private-network address (100.64/10). Chromium's Local Network Access blocks a page loaded
+  from a public address from calling a private one unless the page is allowed; a top-level page change is not blocked.
+  So signing in worked, but the Drive's own sign-in page, which fetches the sign-in service's discovery document in the
+  background, showed "We're having trouble connecting to the login service". The managed policy
+  `LocalNetworkAccessAllowedForUrls` lists our allowed hosts (`https://[*.]<host>`), and nothing else.
+- **How:** `tcsettings.chromium_policy` (`integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py`).
+- **Upgrade:** **re-check** after every Chromium update in the image, on a thin client with the gate: the Drive's
+  sign-in page opens the sign-in service. **Silent** if Chromium renames the policy (the Drive shows the error again):
+  look for the policy in `chrome://policy` on a test boot. If Chromium starts to treat 100.64/10 as public, the policy
+  is no longer needed but stays harmless.
+- **Tests:** `tests/test_thinclient.py` (the policy's list); the Drive's sign-in through the gate on the test site.
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

@@ -297,6 +297,10 @@ def chromium_policy(s, wifi=False, consent=True):
         h = h[2:] if h.startswith('*.') else h
         if h not in allow:
             allow.append(h)
+    # Chromium's Local Network Access (owner's HP, 10 December 2026): the sign-in host is reached through the sign-in
+    # gate's private-network address (P193), and Chromium blocks a page on a public address (the Drive) from calling
+    # an address on a private network unless a policy allows that page. Our own sites are allowed; nothing else is.
+    local_network = [('https://' if is_ip(h) else 'https://[*.]') + h for h in allow]
     allow.append('file://' + PAGES_DIR)          # the start page (logo, then the Desk; or why it waits)
     if wifi:
         allow.append('http://127.0.0.1:8766')   # the start-up Wi-Fi page (thinclient-wifi)
@@ -306,6 +310,7 @@ def chromium_policy(s, wifi=False, consent=True):
     policy = {
         'URLBlocklist': ['*'],
         'URLAllowlist': allow,
+        'LocalNetworkAccessAllowedForUrls': local_network,
         'DeveloperToolsAvailability': 2,
         'BrowserSignin': 0,
         'SyncDisabled': True,

@@ -703,6 +703,37 @@ class AttendanceScreensTest {
         }
     }
 
+    /** b78: two quick taps while the fingerprint question is open ask once, so the page still knows its question is open. */
+    @Test
+    fun aSecondTapWhileTheFingerprintIsAskedAsksNothing() {
+        var closes = 0
+        FingerprintQuestion.close = { closes++ }
+        try {
+            val script = Script(checkedIn).apply { place = PlaceRead.Fix(17.0, 78.0, 8.0, now) }
+            val facts = OwnFacts("EMP-ME", listOf(ownSite), emptyList())
+            val signed = AppSettings.DEFAULTS.with(AppSettings.OWN_REQUEST_FINGERPRINT, true)!!
+            var asked = 0
+            // The app refuses a second question while one is open, at once, as MainActivity.sign does.
+            val actions = AttendanceActions(
+                { _, done -> asked++; if (asked > 1) done(false, "Another fingerprint question is open. Try again.") },
+                script.actions.save, script.actions.place, script.actions.photo, script.actions.refresh, script.actions.phoneSettings, identify = null, now = { now },
+            )
+            var open by mutableStateOf(true)
+            compose.setContent { ErpTheme(Palettes.LIGHT) { if (open) AttendanceScreen(facts, actions, onLeave = {}, draft = AttendanceDraft(), settings = signed) } }
+            val button = reach(compose.onNode(hasText("Check in, with your fingerprint") and hasClickAction()))
+            val press = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+            compose.runOnUiThread { repeat(2) { press() } }
+            compose.waitForIdle()
+            assertEquals("one question", 1, asked)
+            open = false
+            compose.waitForIdle()
+            assertEquals("the first question is still known as open", 1, closes)
+            assertEquals(0, script.sent.size)
+        } finally {
+            FingerprintQuestion.close = {}
+        }
+    }
+
     /** O28: with `own_request_fingerprint`, the age is checked again after the fingerprint question too. */
     @Test
     fun o28_aPlaceThatAgedDuringTheFingerprintQuestion_isReadAgain() {

@@ -313,6 +313,7 @@ fun TeamScreen(
         val drafts = Attendance.sendable(team)
         val shift = Attendance.shiftLine(at.shifts, at.shiftNow).orEmpty()
         trouble = null
+        if (asking) return
         asking = true
         actions.sign("Send ${entries(drafts.size)} for approval: ${at.label}, $shift") answered@{ signed, why ->
             asking = false

@@ -29,9 +29,9 @@ request whichever credential sends it (BG-S5).
 
 Every other call, a REST document route, a page, a request that also carries a cookie session, a bearer token or an
 API key, and every verify, approve and pay inside an allowed call, is refused `send_only`, with one exception:
-`number_check_receive` marks a number check Matched, which is a verify. RISK (open, the MD decides): whoever holds a
-leaked send-only token of a receiver phone can hand over a made-up message; with a check's code and the number being
-checked, which the person being checked knows, that check is marked Matched without any SMS from that number. The token is never a
+`number_check_receive` marks a number check Matched, which is a verify. It is allowed because every hand-over, under
+the token and under the session alike, must carry the receiver phone's own device-key signature over the message (MD,
+10 December 2026, option A; `number_check.check_signed_receive`): a copied token alone marks nothing. The token is never a
 normal session and never an OAuth token: Frappe does not know it, and only `authenticate` here reads it.
 
 **What it is tied to.** The person, the key phone's sign-in it was issued from (the phone app's sign-in in the
@@ -91,10 +91,10 @@ CALLS = {
     _P + 'custom_hr.api.request_status': None,
     _P + 'custom_hr.api.send_token_revoke': None,
     # RV-S1 (10 December 2026): a receiver phone hands over the SMS it got and checks in while it is locked. Both
-    # still need the admin's designation and the key phone (`number_check._receiver`). RISK (open, the MD decides):
-    # `number_check_receive` marks a check Matched, a verify; a leaked token of a receiver phone lets its holder hand
-    # over a made-up message and, with a check's code and number (the person being checked knows both), mark it.
-    _P + 'phone_app.api.number_check_receive': None,
+    # still need the admin's designation and the key phone (`number_check._receiver`). `number_check_receive` is a
+    # verify (it marks a check Matched); it also needs the receiver phone's device-key signature over the message (MD,
+    # 10 December 2026, option A), so a copied token alone marks nothing. The key is registered with the session only.
+    _P + 'phone_app.api.number_check_receive': 'number_check_receive',
     _P + 'phone_app.api.number_check_receiver_beat': None,
 }
 LOGGED = frozenset(name for name in CALLS.values() if name)

@@ -15,6 +15,7 @@ or authority. `number_check.py` applies these rules on a site.
 """
 import hashlib
 import hmac
+import json
 import re
 
 from erpnext_drive_integrations.phone_app import signup_rules
@@ -250,6 +251,17 @@ def leading_code(text):
         return None
     found = LEADING.match(text)
     return found.group(1).upper() if found else None
+
+
+SIGNED_KIND = 'number_check_receive'   # presence_rules.message's prefix: `unformat-number_check_receive-v1\n`
+
+
+def signed_receive(sender, text, received_at, request_id):
+    """The exact bytes a receiver phone signs with its device key for one hand-over (MD, 10 December 2026, option
+    A): UTF-8 JSON of the four fields exactly as sent (an absent one is null), keys sorted, no spaces, `/` not escaped,
+    non-ASCII as itself (not `\\u` escapes)."""
+    return json.dumps({'received_at': received_at, 'request_id': request_id, 'sender': sender, 'text': text},
+                      sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode('utf-8')
 
 
 def has_word(text):

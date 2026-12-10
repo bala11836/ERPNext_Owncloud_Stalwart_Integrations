@@ -120,15 +120,41 @@ def number_check_receiver_remove(receiver=None, reason=None, request_id=None):
 
 
 @frappe.whitelist(methods=['POST'])
-def number_check_receive(sender=None, text=None, received_at=None):
+def number_check_receive(sender=None, text=None, received_at=None, request_id=None, signature=None):
     """A receiver's phone hands over one SMS it got that begins with our fixed word (`word` in the check-in's
     answer), a space and the 8-character code, at most 500 characters: `sender` and `text` as they arrived,
-    `received_at` when it arrived (optional; `2026-12-05T06:10:00Z`, UTC, whole seconds). Only for a person the admin
-    designated as a receiver, on their key phone; also with the send-only token (RV-S1). Answers {ok: true} for every
-    message, matched or not; the phone decides nothing and keeps no code. Safe to send again. Refusals: not_available,
-    not_signed_in, not_allowed."""
+    `received_at` when it arrived (optional; `2026-12-05T06:10:00Z`, UTC, whole seconds), `request_id`, and
+    `signature`: the receiver phone's device key over `number_check_rules.signed_receive` (MD, 10 December 2026,
+    option A; with the session and with the send-only token alike). Only for a person the admin designated as a
+    receiver, on their key phone; also with the send-only token (RV-S1). Answers {ok: true} for every message, matched
+    or not; the phone decides nothing and keeps no code. Once per request ID. Refusals: not_available, not_signed_in,
+    not_allowed, request_id_needed, receiver_key_needed, receiver_signature_needed, receiver_signature_bad."""
+    from erpnext_drive_integrations.custom_hr import request_log
     from erpnext_drive_integrations.phone_app import number_check
-    return number_check.receive_from_phone(sender, text, received_at)
+    number_check.check_signed_receive(sender, text, received_at, request_id, signature)
+    return request_log.once('number_check_receive', request_id,
+                            lambda: number_check.receive_from_phone(sender, text, received_at), header=False,
+                            content={'sender': sender, 'text': text, 'received_at': received_at})
+
+
+@frappe.whitelist(methods=['GET'])
+def number_check_receiver_key_challenge():
+    """Option A (MD, 10 December 2026): a one-time challenge for the receiver phone's device key (`challenge`,
+    `expires_in_s`). The receiver's own person on their key phone, with the full session only (never the send-only
+    token). Refusals: not_available, not_signed_in, not_allowed."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.receiver_key_challenge()
+
+
+@frappe.whitelist(methods=['POST'])
+def number_check_receiver_key_register(chain=None):
+    """Option A: the receiver phone's device key (EC P-256, made in its hardware without user authentication) with
+    its attestation chain over the challenge (`chain`, leaf first, Base64 DER each). Registering again replaces the
+    key. Full session only. Answers {ok: true, receiver}. Refusals: not_available, not_signed_in, not_allowed,
+    challenge_expired, receiver_key_not_attested (with `attestation_code`), receiver_key_unsupported,
+    attestation_list_stale, attestation_not_configured."""
+    from erpnext_drive_integrations.phone_app import number_check
+    return number_check.receiver_key_register(chain)
 
 
 @frappe.whitelist(methods=['POST'])

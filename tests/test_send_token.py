@@ -435,6 +435,10 @@ class WhatItMayDo(SendToken):
         self.assertIn('number_check_receive', send_token.call_names())
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_test')
         self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_add')
+        # Option A: the receiver phone's device key is registered with the full session only.
+        self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_key_challenge')
+        self.refused_send('send_only', raw, 'phone_app.api.number_check_receiver_key_register')
+        self.assertIn('number_check_receive', send_token.LOGGED, 'its request IDs answer request_status')
 
     def test_request_status_only_for_the_calls_it_may_send(self):
         self.store.app_requests[('a' * 20, 'pm@x')] = {'method': 'approval_decide', 'creation': 'x',

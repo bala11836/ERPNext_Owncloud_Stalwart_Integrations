@@ -4,6 +4,34 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### A receiver's hand-over is signed by a key that never leaves its phone (P213, option A, 10 December 2026)
+
+- **Decision (the MD, 10 December 2026: option A, after the Opus review of P213):** every `number_check_receive`, under
+  the send-only token and under the full session, carries `request_id` and a `signature` by the receiver phone's own
+  device key over `unformat-number_check_receive-v1`, a newline and the canonical document (UTF-8 JSON of
+  `received_at`, `request_id`, `sender`, `text` exactly as sent, keys sorted, no spaces;
+  `number_check_rules.signed_receive`), checked with `presence_rules.verify_signature` against the stored key. The
+  key is EC P-256, made in the phone's hardware without user authentication (so it signs while the phone is locked),
+  attested as a face phone's key and registered with the full session only
+  (`number_check_receiver_key_challenge`, `number_check_receiver_key_register`), kept as a JWK in two hidden fields
+  (`device_key_jwk`, `device_key_at`). Registering again replaces it; switching the receiver off or giving it to
+  another person removes it. Refusals `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`;
+  a refusal keeps nothing, and each hand-over runs once per request ID. `number_check_receiver_beat` stays unsigned
+  (it verifies nothing). No new setting.
+- **Why:** with the send-only token alone, a copied token let its holder hand over a made-up message and mark a check
+  Matched without any SMS from that number. The device key cannot be copied out of the phone, so a copied token alone
+  marks nothing.
+- **Not weakened:** the hand-over still needs the admin's designation, the role and the key phone; the attestation is
+  the face phone's own (configuration, revocation list, minimum security); the race refusal
+  `receiver_changed_meanwhile` is raised without the database error chained to it.
+- **Where:** `docs/sop/number-check-receiver-phone.md` (setting up a receiver phone: the key at first sign-in),
+  `docs/guides/device-and-presence.md` (the send-only token's one verify). Code: `phone_app/number_check.py`
+  (`receiver_key_challenge`, `receiver_key_register`, `check_signed_receive`, `check_receiver`),
+  `number_check_rules.py` (`signed_receive`), `phone_app/api.py`, the Number Check Receiver DocType,
+  `custom_hr/send_token.py`, `custom_hr/API.md`, `phone_app/README.md`; tests `tests/test_number_check.py`,
+  `tests/test_send_token.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); a real receiver phone's key and chain are checked on the test site.
+
 ### The number check's receivers: phone admin, last four digits, a locked receiver keeps working (P213: NP-16, MD-2, RV-S1..6 on #225, 10 December 2026)
 
 - **Decision (the developer's items, the MD's yes on each, for the owner's review):** the admin's receiver list on the
@@ -19,15 +47,16 @@ discussion that led to a decision is not repeated here.
   its last four digits;
   the wake-up stays a high-priority data message with nothing in it (RV-S4); `received_at` is read as
   `2026-12-05T06:10:00Z`, put on the site's time zone (RV-S5; it used to fail on a time with a zone); an SMS of ours on
-  the other SIM of a dual-SIM receiver counts as on that receiver (RV-S6).
+  the other SIM of a dual-SIM receiver counts as on that receiver, since the proof is the sender's number as signed by
+  the receiver's own device key (RV-S6).
 - **Why:** the MD wants every admin action on the phone; a full number on a phone list is more than the admin needs;
   a locked receiver phone could neither hand messages over nor check in, and Android holds a sleeping phone's own
   timer back, so receivers looked silent; a word anywhere in a text let the phone hand over the person's other
   messages, and the server read codes from anywhere in them.
-- **Weakened, open for the MD (Opus review, 10 December 2026):** `number_check_receive` marks a number check Matched,
-  so it is a verify, and the send-only token now reaches it. Whoever holds a leaked send-only token of a receiver phone
-  can hand over a made-up message: with a check's code and the number being checked, which the person being checked
-  knows, that check is marked Matched without any SMS from that number. The code is unchanged until the MD decides.
+- **The one verify under the token (the MD, 10 December 2026, option A; see the entry above):** `number_check_receive`
+  marks a number check Matched, so it is a verify; it is allowed under the send-only token only because every hand-over
+  must carry the receiver phone's own device-key signature. A copied send-only token alone can no longer mark a check
+  Matched.
 - **Not weakened:** the token reaches only these two calls, which still need the admin's designation and the key
   phone; add and remove follow the admin's other
   phone changes (`person_block`, `tablet_allow`: the key-phone approval rule, the admin role, a reason).

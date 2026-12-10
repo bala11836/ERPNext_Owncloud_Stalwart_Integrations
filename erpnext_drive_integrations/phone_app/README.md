@@ -331,8 +331,13 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   `2026-12-05T06:10:00Z`) and is answered `{ok: true}` for every message; the server decides the match, drops any
   other message unread, looks up only the code after the word, and the phone keeps no code. Only a person with a
   receiver that is on, from our app on their key phone (P172's device): anything else is `not_allowed`. The two
-  receiver calls also take the send-only token (RV-S1), so a locked phone keeps working. An SMS of ours on the other
-  SIM of a dual-SIM receiver counts as on that receiver: harmless, the sender's number is the proof (RV-S6).
+  receiver calls also take the send-only token (RV-S1), so a locked phone keeps working. Every hand-over carries
+  `request_id` and the receiver phone's device-key `signature` over `rules.signed_receive` (MD, 10 December 2026,
+  option A; `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`), so a copied token alone
+  marks nothing; the phone registers that key with the full session (`number_check_receiver_key_challenge`,
+  `number_check_receiver_key_register`, attested as a face phone's; switching off or another person removes it). An
+  SMS of ours on the other SIM of a dual-SIM receiver counts as on that receiver: harmless, the proof is the sender's
+  number as signed by the receiver's own device key (RV-S6).
 - **The check-in and the alerts:** the phone calls `number_check_receiver_beat` (optionally `battery_pct`,
   `charging`) every `number_check_receiver_beat_minutes`; a handed-over message counts too. `number_check.watch`
   (every five minutes) first wakes every receiver late by 1.5 check-ins (`receiver_wake`; the check-in it answers

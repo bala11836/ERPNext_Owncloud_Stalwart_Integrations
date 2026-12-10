@@ -215,7 +215,11 @@ late save, so a token never outlives the entries it may send.
   revoke, and a number-check receiver's two calls (`number_check_receive`, `number_check_receiver_beat`; RV-S1,
   10 December 2026: a locked receiver phone keeps handing messages over; who is a receiver is decided as before).
   Every other call, Frappe's own routes, pages, and the token beside any other sign-in are refused `send_only`;
-  inside an allowed call, every verify, approve and pay is refused `send_only`. Every check those calls make applies
+  inside an allowed call, every verify, approve and pay is refused `send_only`, with one exception: the receiver's
+  hand-over (`number_check_receive`) marks a number check Matched, and is allowed because each one must carry the
+  receiver phone's own device-key signature (the MD, 10 December 2026, option A), so a copied token alone marks
+  nothing. The receiver phone registers that key, made in its hardware without user authentication, with the full
+  session only. Every check those calls make applies
   unchanged: the offline check-in is still signed by the key, which needed the fingerprint when it was made.
 - *A signature per late save (BG-S6; owner, 6 December 2026, on the developer's proposal):* a token is a secret that
   lives for days; copied out of a broken phone it could make new writes. So every late save sent with it

@@ -11,6 +11,7 @@ is not reported to the admin, or reported twice; if a person gets more codes tha
 day's tries; if anyone but the person's project manager or the admin records the in-person check, or the person
 does it themself; if a number changed on record still counts as verified; or if a setting leaves its range.
 """
+import base64
 import json
 import sys
 import types
@@ -24,7 +25,10 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_phone_signup as base  # noqa: E402  (the small Frappe; imported as a module, so its tests run once, there)
 
-from erpnext_drive_integrations.custom_hr import request_log  # noqa: E402
+from cryptography.hazmat.primitives import hashes  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
+
+from erpnext_drive_integrations.custom_hr import presence_rules, request_log  # noqa: E402
 from erpnext_drive_integrations.phone_app import api, number_check, signup, signup_rules  # noqa: E402
 from erpnext_drive_integrations.phone_app import number_check_rules as rules  # noqa: E402
 
@@ -49,7 +53,7 @@ def _checked(original):
 
 base.Doc.save, base.Doc.insert = _checked(_save), _checked(_insert)
 JOBS, NOTICES, RESOLVED, KEPT, ALERTS, WOKEN = [], [], [], [], [], []
-GLOBALS, DEVICE = {}, ['phone']
+GLOBALS, DEVICE, KEYS, SENT = {}, ['phone'], {}, [0]
 fake.db.set_global = lambda key, value: GLOBALS.__setitem__(key, value)
 fake.db.get_global = lambda key: GLOBALS.get(key)
 alerts = types.SimpleNamespace(validate=lambda body: body,
@@ -84,6 +88,7 @@ def once(method, request_id, action, reference=None, reference_doctype=None, con
 def setup():
     base.reset()
     JOBS.clear(), NOTICES.clear(), RESOLVED.clear(), KEPT.clear(), ALERTS.clear(), GLOBALS.clear(), WOKEN.clear()
+    KEYS.clear()
     DEVICE[0] = 'phone'
     base.TABLES[rules.DOCTYPE] = {}
     base.TABLES[rules.RECEIVER] = {}
@@ -101,8 +106,24 @@ def receiver(name, user, number, state=rules.CONFIRMED, heard='now', platform='A
                 'last_used_at': None, 'alerted': None, 'test_seed': 'seed-' + name,
                 'test_digest': rules.code_digest(signup.secret(), rules.code(signup.secret(), 'seed-' + name))},
                **more)
+    if 'device_key_jwk' not in more:
+        row['device_key_jwk'] = device_key(user)
     base.TABLES[rules.RECEIVER][name] = row
     return row
+
+
+def device_key(user):
+    """The receiver phone's device key (option A): made here, its public half as the server keeps it."""
+    KEYS[user] = ec.generate_private_key(ec.SECP256R1())
+    numbers = KEYS[user].public_key().public_numbers()
+    part = lambda n: base64.urlsafe_b64encode(n.to_bytes(32, 'big')).rstrip(b'=').decode()
+    return json.dumps({'kty': 'EC', 'crv': 'P-256', 'x': part(numbers.x), 'y': part(numbers.y)}, sort_keys=True)
+
+
+def signed(key, sender, text, received_at, request_id):
+    document = rules.signed_receive(sender, text, received_at, request_id)
+    raw = key.sign(presence_rules.message(rules.SIGNED_KIND, document), ec.ECDSA(hashes.SHA256()))
+    return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
 
 
 def give_role(name, role):
@@ -123,9 +144,17 @@ def status(user=RAVI):
     return api.number_check_status()
 
 
-def sms(sender, text, received_at=None, by=RECEIVER):
+def sms(sender, text, received_at=None, by=RECEIVER, request_id=None, signature=None):
+    """A hand-over as the receiver app sends it: its own request ID, signed by the phone's device key."""
     base.as_user(by)
-    return api.number_check_receive(sender=sender, text=text, received_at=received_at)
+    SENT[0] += 1
+    request_id = request_id or f'req-sms-{SENT[0]:06d}-' + 's' * 8
+    if signature is None and by in KEYS:
+        signature = signed(KEYS[by], sender, text, received_at, request_id)
+    answer = api.number_check_receive(sender=sender, text=text, received_at=received_at, request_id=request_id,
+                                      signature=signature)
+    assert answer.pop('request_id') == request_id
+    return answer
 
 
 def beat(by=RECEIVER, **more):
@@ -905,7 +934,10 @@ class TheAdminsPhone(Site):
         self.assertEqual(logged[-1]['user'], ADMIN)
         self.assertIn('second SIM', logged[-1]['content'])
         rcv(name)['state'] = rules.CONFIRMED   # its test message came
+        rcv(name)['device_key_jwk'], rcv(name)['device_key_at'] = device_key(PM), base.NOW[0]   # and its key
         removed = self.change('remove', receiver=name)
+        self.assertEqual((rcv(name)['device_key_jwk'], rcv(name)['device_key_at']), (None, None),
+                         'switched off: its key goes')
         self.assertEqual((removed['code'], removed['enabled'], rcv(name)['enabled']), ('done', False, 0))
         self.assertEqual(roles[-1], (PM, False), 'the role goes with it')
         self.assertEqual(self.change('remove', receiver=name)['code'], 'nothing_to_do')
@@ -925,6 +957,22 @@ class TheAdminsPhone(Site):
                 self.change('add', user=PM, number='+919000033333')
             self.assertEqual(fake.local.response.get('code'), 'receiver_changed_meanwhile')
             self.assertNotIn('9000033333', str(seen.exception))
+            self.assertTrue(seen.exception.__suppress_context__, 'the database error is not chained')
+
+    def test_a_receiver_given_to_another_person_loses_its_key_and_a_hand_edit_cannot_set_one(self):
+        base.TABLES['Mobile Device']['dev-pm'] = {'name': 'dev-pm', 'user': PM, 'enabled': 1, 'platform': 'Android'}
+        self.controller()
+        rcv().update(device_key_at=base.NOW[0], doctype=rules.RECEIVER, modified=base.NOW[0])
+        doc = fake.get_doc(rules.RECEIVER, 'rcv1')
+        doc.user = PM
+        doc.save()
+        self.assertEqual((rcv()['user'], rcv()['device_key_jwk'], rcv()['device_key_at']), (PM, None, None))
+        kept = device_key(PM)
+        rcv()['device_key_jwk'] = kept
+        doc = fake.get_doc(rules.RECEIVER, 'rcv1')
+        doc.device_key_jwk = device_key('someone')
+        doc.save()
+        self.assertEqual(rcv()['device_key_jwk'], kept, 'only the phone itself registers a key')
 
     def test_who_may_change_receivers_and_what_it_needs(self):
         base.ROLES[ADMIN] = ['System Manager']
@@ -970,6 +1018,143 @@ class TheAdminsPhone(Site):
         self.assertIs(signup.pending()['items'][0]['number_verified'], False)
         check['number'], check['state'] = '9876543210', rules.EXPIRED
         self.assertIs(signup.pending()['items'][0]['number_verified'], False)
+
+
+class TheDeviceKey(Site):
+    """Option A (MD, 10 December 2026): every hand-over is signed by a key that never leaves the receiver phone, so a
+    copied send-only token alone can no longer mark a check Matched."""
+
+    def receive(self, **kw):
+        base.as_user(RECEIVER)
+        args = dict(sender=RAVI_NUMBER, text=self.answer['text'], received_at=None, request_id='req-key-0001-' + 'k' * 8)
+        args.update(kw)
+        if 'signature' not in kw:
+            args['signature'] = signed(KEYS[RECEIVER], args['sender'], args['text'], args['received_at'],
+                                       args['request_id'])
+        return api.number_check_receive(**args)
+
+    def refused(self, code, **kw):
+        heard = rcv()['last_heard']
+        base.NOW[0] += timedelta(seconds=1)
+        self.assertEqual(base.code_of(lambda: self.receive(**kw))[0], code)
+        self.assertEqual((only()['state'], rcv()['last_heard'], KEPT), ('Waiting', heard, []), 'nothing kept')
+
+    def setUp(self):
+        super().setUp()
+        if not hasattr(base.Cache, 'delete_value'):   # Frappe's cache has it; the small Frappe did not need it yet
+            base.Cache.delete_value = lambda self, key: self.store.pop(key, None)
+        self.answer = start()
+        KEPT.clear()
+
+    def test_a_good_signature_matches_and_a_replay_does_nothing_more(self):
+        first = self.receive()
+        self.assertEqual((first['ok'], only()['state']), (True, 'Matched'))
+        again = self.receive()
+        self.assertTrue(again.get('repeated'), 'the same request ID gets the first answer')
+        self.assertEqual(len(KEPT), 1)
+
+    def test_no_key_no_signature_a_bad_one_or_one_over_other_text_is_refused(self):
+        self.refused('receiver_signature_needed', signature=None)
+        self.refused('receiver_signature_needed', signature='')
+        self.refused('receiver_signature_bad', signature='not-a-signature')
+        other = ec.generate_private_key(ec.SECP256R1())
+        rid = 'req-key-0002-' + 'k' * 8
+        self.refused('receiver_signature_bad', request_id=rid,
+                     signature=signed(other, RAVI_NUMBER, self.answer['text'], None, rid))
+        self.refused('receiver_signature_bad', request_id=rid,
+                     signature=signed(KEYS[RECEIVER], RAVI_NUMBER, 'VERIFY ABCDEFGH', None, rid))
+        self.refused('receiver_signature_bad', request_id=rid,
+                     signature=signed(KEYS[RECEIVER], '+919000000000', self.answer['text'], None, rid))
+        self.refused('receiver_signature_bad', request_id='req-key-0003-' + 'k' * 8,
+                     signature=signed(KEYS[RECEIVER], RAVI_NUMBER, self.answer['text'], None, rid))
+        self.refused('request_id_needed', request_id=None, signature='x')
+        rcv()['device_key_jwk'] = None
+        self.refused('receiver_key_needed')
+
+    def test_the_signed_bytes(self):
+        self.assertEqual(rules.signed_receive('+91 98/76', 'VERIFY é', None, 'r1'),
+                         '{"received_at":null,"request_id":"r1","sender":"+91 98/76","text":"VERIFY é"}'.encode())
+        self.assertEqual(presence_rules.message(rules.SIGNED_KIND, b'x'), b'unformat-number_check_receive-v1\nx')
+
+    # ---------- registering the key ----------
+    def attested(self, verdict=None, revoked=frozenset(), config_error=False, key=None):
+        from erpnext_drive_integrations import custom_hr
+        from erpnext_drive_integrations.custom_hr import attestation
+        key = key or ec.generate_private_key(ec.SECP256R1())
+        from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+        der = key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        seen = []
+
+        def verify(certificates, challenge=None, revoked=None, **config):
+            seen.append((certificates, challenge, revoked, config))
+            if config_error:
+                raise ValueError('configuration')
+            return verdict or types.SimpleNamespace(ok=True, code='ok', public_key_der=der)
+        stub = types.SimpleNamespace(_attestation_config=lambda: {'package': 'app', 'signing_cert_sha256': {'d'}},
+                                     current_revocations=lambda: revoked)
+        for patch in (mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.face_phone': stub}),
+                      mock.patch.object(custom_hr, 'face_phone', stub, create=True),
+                      mock.patch.object(attestation, 'verify', verify)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return seen, key
+
+    def register(self, chain=('AAAA',), by=RECEIVER):
+        base.as_user(by)
+        return api.number_check_receiver_key_register(chain=json.dumps(list(chain)))
+
+    def challenge(self, by=RECEIVER):
+        base.as_user(by)
+        return api.number_check_receiver_key_challenge()
+
+    def test_a_good_chain_registers_the_key_and_again_replaces_it(self):
+        seen, key = self.attested()
+        old = rcv()['device_key_jwk']
+        given = self.challenge()
+        self.assertEqual(self.register(), {'ok': True, 'receiver': 'rcv1'})
+        certificates, challenge, revoked, config = seen[0]
+        self.assertEqual((certificates, challenge, revoked, config['package']),
+                         ([base64.b64decode('AAAA')], base64.b64decode(given['challenge']), frozenset(), 'app'),
+                         'the chain, the challenge given, the list and the configuration of the face phones')
+        self.assertNotEqual(rcv()['device_key_jwk'], old)
+        self.assertEqual(rcv()['device_key_at'], base.NOW[0])
+        logged = list(base.TABLES['Activity Log'].values())[-1]
+        self.assertNotIn('12345', logged['content'] + logged['subject'], 'no number in the log')
+        KEYS[RECEIVER] = key   # the phone now signs with the new key
+        self.assertEqual(self.receive()['ok'], True)
+        self.assertEqual(only()['state'], 'Matched')
+        self.assertEqual(base.code_of(self.register)[0], 'challenge_expired', 'a challenge is used once')
+
+    def test_a_wrong_challenge_a_stale_list_a_bad_configuration_or_another_key_is_refused(self):
+        old = rcv()['device_key_jwk']
+        self.attested(verdict=types.SimpleNamespace(ok=False, code='challenge_mismatch', public_key_der=None))
+        self.challenge()
+        self.assertEqual(base.code_of(self.register)[0], 'receiver_key_not_attested')
+        self.assertEqual(base.fake.local.response.get('attestation_code'), 'challenge_mismatch')
+        self.attested(revoked=None)
+        self.challenge()
+        self.assertEqual(base.code_of(self.register)[0], 'attestation_list_stale')
+        self.attested(config_error=True)
+        self.challenge()
+        self.assertEqual(base.code_of(self.register)[0], 'attestation_not_configured')
+        from cryptography.hazmat.primitives.asymmetric import ec as curves
+        self.attested(key=curves.generate_private_key(curves.SECP384R1()))
+        self.challenge()
+        self.assertEqual(base.code_of(self.register)[0], 'receiver_key_unsupported', 'EC P-256 only')
+        self.challenge()
+        self.assertEqual(base.code_of(lambda: self.register(chain=()))[0], 'receiver_key_not_attested')
+        self.assertEqual(rcv()['device_key_jwk'], old, 'nothing replaced')
+
+    def test_only_the_receivers_own_person_on_the_key_phone_registers(self):
+        self.attested()
+        for by in (RAVI, PM, ADMIN):
+            self.assertEqual(base.code_of(lambda: self.challenge(by=by))[0], 'not_allowed', by)
+            self.assertEqual(base.code_of(lambda: self.register(by=by))[0], 'not_allowed', by)
+        DEVICE[0] = 'tablet'
+        self.assertEqual(base.code_of(self.challenge)[0], 'not_allowed')
+        DEVICE[0] = 'phone'
+        rcv()['enabled'] = 0
+        self.assertEqual(base.code_of(self.challenge)[0], 'not_allowed', 'a receiver that is off')
 
 
 class TheSource(unittest.TestCase):

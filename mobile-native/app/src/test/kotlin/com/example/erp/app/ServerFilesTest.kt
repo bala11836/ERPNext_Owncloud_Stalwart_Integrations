@@ -322,6 +322,32 @@ class ServerFilesTest {
         compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /**
+     * b78: Try again after damaged bytes, with the very same details read again. The page is held between frames, so
+     * the read comes back before the null before it is drawn: the fetch must still go (the page's `reads` count).
+     */
+    @Test
+    fun df6TryAgainWithTheSameDetailsStillFetches() {
+        saidSha = "0".repeat(64)
+        openFile("site.png", details("site.png", "image/png", 5000, image = true))
+        tap("Open")
+        shown(DriveFiles.DAMAGED)
+        saidSha = null
+        compose.mainClock.autoAdvance = false
+        try {
+            reach(compose.onNode(hasText("Try again") and hasClickAction())).performClick()
+            // One frame: the read starts (the null is set); it comes back before the next frame is drawn.
+            compose.mainClock.advanceTimeByFrame()
+            val until = System.currentTimeMillis() + WAIT_MS
+            while (read.count { it.method == DriveFiles.DETAILS } < 2 && System.currentTimeMillis() < until) Thread.sleep(10)
+            Thread.sleep(200)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        compose.waitUntil(WAIT_MS) { fetched.size == 2 }
+        compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test
     fun df23LinksInChatHaveTheirOwnGroupAndAreNeverSentOn() {
         replies[DriveFiles.MINE] = ok("links" to """[{"link": "FL-4", "state": "open", "file_name": "drawing.pdf", "size": 1000, "inside": true,

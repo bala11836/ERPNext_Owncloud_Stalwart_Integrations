@@ -304,6 +304,7 @@ object Outbox {
     fun maybeSavedWords(item: Pending): String = when (item.method) {
         Attendance.CHECK_OUT -> "This check-out may already be saved. Look at My days before you check out again."
         Attendance.CHECK_IN -> "This check-in may already be saved. Look at My days before you check in again."
+        HR + "self_correct" -> "${item.what}: it may already be saved. Look at My days before you do it again."
         else -> "${item.what}: it may already be saved. Look at the task before you do it again."
     }
 

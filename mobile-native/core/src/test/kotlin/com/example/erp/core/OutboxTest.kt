@@ -138,6 +138,7 @@ class OutboxTest {
         assertEquals("This check-out may already be saved. Look at My days before you check out again.", Outbox.maybeSavedWords(lost.copy(method = Attendance.CHECK_OUT)))
         // OB11 (b78): a late save still being saved, in a task's words.
         assertEquals("New task: Fix the gate: it may already be saved. Look at the task before you do it again.", Outbox.maybeSavedWords(lost.copy(method = Tasks.ADD, what = "New task: Fix the gate")))
+        assertEquals("Correct my day: it may already be saved. Look at My days before you do it again.", Outbox.maybeSavedWords(lost.copy(method = "erpnext_drive_integrations.custom_hr.api.self_correct", what = "Correct my day")))
         assertTrue(Tasks.ADD in Outbox.LATE_SAVES && Tasks.ACT in Outbox.LATE_SAVES && Attendance.CHECK_IN !in Outbox.LATE_SAVES)
     }
 

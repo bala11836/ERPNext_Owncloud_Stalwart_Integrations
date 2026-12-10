@@ -135,6 +135,17 @@
       "not_covered": "The test site covers the tool and the manifest call; on production check the manifest call's list and one file's checksum right after the fetch."
     },
     {
+      "name": "Sign-in text and the deployment's name (operator tool, P206)",
+      "paths": [
+        "integrations/authentik/signin-text/**"
+      ],
+      "stacks": [],
+      "live": [
+        "run signin-text/signin_text.py in ak shell with the deployment's private sign-in text profile (plan, apply with a receipt, check) on the sign-in service; then a browser check of the sign-in page"
+      ],
+      "not_covered": "Test Authentik covers the tool on its own login flow; production's brand and flows are named only in the private profile, so the sign-in page needs a browser check right after it runs there."
+    },
+    {
       "name": "First administrator (operator tool, P77)",
       "paths": ["integrations/authentik/first-admin/**"],
       "stacks": [],

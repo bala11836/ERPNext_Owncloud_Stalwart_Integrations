@@ -241,7 +241,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 | Field Site | Engineer checks attendance before the project manager | off | on, off |
 | Field Approval Settings | team setup / team change / away check-in / supervisor review / no-location review approver | Either / Either / HR Head / Either / Either | Project manager, HR Head, Either |
 | Phone App Settings | `late_save_max_days` | 7 | 1 to 30 |
-| Phone App Settings | `face_approve_on_phone` (the app may approve a face capture; admin) | no | yes, no |
+| Phone App Settings | `face_approve_on_phone` (the project manager may approve a face capture on the key phone; while no, a capture can only be rejected; admin) | no | yes, no |
 | Field Attendance Exception Settings | `reminder_days` | 3 | 1 to 14 |
 | Field Attendance Exception Settings | `no_location_review_count` | 3 | 1 to 7 |
 | Field Face Settings | `match_line` (owner) | 0.45 | 0.38 to 0.70 |

@@ -126,10 +126,10 @@ SETTINGS = (
     # Late saves (owner, 6 December 2026, OUT-1 item 3; late_save.py): a write kept on the phone without signal.
     Setting('late_save_max_days', 7, 'number', 'Days a save kept on the phone without signal may be sent later',
             'the server refuses an older one (too_old_to_save); decisions are never saved late', 1, 30),
-    # MDD-3, MDD-3b (10 December 2026): the server refuses an approval from the app while this is no (approve_off).
-    Setting('face_approve_on_phone', 'no', 'yes_no', 'The project manager may approve a face capture in the app',
-            'no: the app offers only the rejection, and the server refuses an approval sent from the app or '
-            'the Apple sign-in route (approve_off); a rejection always works'),
+    # MDD-3, MDD-3b (10 December 2026): while this is no, a face capture can only be rejected (approve_off).
+    Setting('face_approve_on_phone', 'no', 'yes_no', 'The project manager may approve a face capture on the key phone',
+            'while no, a face capture can only be rejected (approvals happen only on the key phone): the server '
+            'refuses every approval from any device, a computer included (approve_off); a rejection always works'),
     Setting('photo_max_side_px', 1280, 'number', 'Longest side of a photo, in pixels', 'sent from the phone', 640, 1920,
             owner_only=True),
     Setting('key_unused_days', 7, 'number', 'Days a phone key may stay unused', 'then the phone signs in again; the '

@@ -261,7 +261,7 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
     must be that worker (`not_suggested`); a capture without a suggestion is refused (`no_suggestion`): reject it.
     The work mode and the machine complete what a rule needed (a machine allocation)."""
     # P172: verify only on the key phone, after the day's check-in; nobody away today.
-    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    from erpnext_drive_integrations.custom_hr import presence
     # MDD-3b: while the admin setting `face_approve_on_phone` is not `yes`, a face capture can only be rejected, from
     # any device (approvals happen only on the key phone, and only while the setting is `yes`). Checked before the
     # verify guard, so a computer is answered `approve_off` at once and no phone request is opened (owner's review,

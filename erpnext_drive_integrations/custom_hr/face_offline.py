@@ -50,7 +50,7 @@ CODES = (
     'worker_has_no_site',
     # Owner, 1 December 2026: the project manager approves the face queue's suggestion or rejects the capture.
     'no_suggestion', 'not_suggested',
-    # MDD-3b: approving a face capture in the app follows the admin setting `face_approve_on_phone`.
+    # MDD-3b: while the admin setting `face_approve_on_phone` is no, a face capture can only be rejected.
     'approve_off',
     # P159 (owner, 1 December 2026): nobody removes a face by hand; it goes when the employee leaves.
     'no_manual_removal',

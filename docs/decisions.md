@@ -7697,13 +7697,14 @@ check themselves in keep their existing workflows.
   `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
   `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
 
-### Face captures approved in the app only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
+### Face captures approved only on the key phone and only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
 
 - **Why:** the phone app hides the approve button of a matched team capture until the project manager may see the
   capture's photo in the app; a changed phone could still send the approval. The server now holds the same line.
 - **Decision:**
   - two admin settings in Phone App Settings, both yes/no and `no` by default, sent to the app in `bootstrap`'s
-    `settings`: `face_approve_on_phone` (the project manager may approve a face capture in the app) and
+    `settings`: `face_approve_on_phone` (the project manager may approve a face capture on the key phone; while no, a face
+    capture can only be rejected) and
     `signout_on_unauthorized_client` (a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone,
     as an expired one does; the app applies it);
   - whoever may change Phone App Settings may change them (the admin); no new role;

@@ -148,7 +148,11 @@ def issue_token(site, user):
     if not frappe.db.get_value('User', user, 'enabled'):
         frappe.throw('Choose an enabled user.')
     frappe.db.get_value('Field Site', site, 'name', for_update=True)  # one invitation at a time per site
-    open_ = _own_invitation(site, user)
+    # A locking read after the lock: it sees an invitation another request committed meanwhile (a plain read keeps
+    # the snapshot taken before the lock).
+    open_ = frappe.db.get_value(TOKEN, {'site': site, 'issued_to': user, 'status': 'Issued',
+                                        'expires_at': ['>', now_datetime()]}, ['name', 'expires_at'], as_dict=True,
+                                for_update=True)
     if open_:
         answer = refuse(RuleError('This person has an open invitation for this site.', 'token_already_open'))
         answer.update(name=open_.name, expires_at=str(open_.expires_at))

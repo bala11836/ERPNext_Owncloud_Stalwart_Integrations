@@ -148,8 +148,8 @@ ZONE, SESSION, TOKEN = 'Field Site Zone', 'Field Site Boundary Session', 'Field 
 
 
 class World:
-    zones, sessions, saved, notices, closed, sites, members, roles, tokens, employees, listed, users = (
-        {}, {}, [], [], [], {}, [], {}, [], [], [], {})
+    zones, sessions, saved, notices, closed, sites, members, roles, tokens, employees, listed, users, locked = (
+        {}, {}, [], [], [], {}, [], {}, [], [], [], {}, [])
 
 
 def matches(row, filters):
@@ -196,7 +196,16 @@ def fake_frappe():
             return site.get(fields) if fields != 'name' else name
         if doctype == 'User':
             return enabled(name)
+        if doctype == TOKEN:
+            World.locked.append((TOKEN, for_update))
+            row = next((t for t in World.tokens if matches(t, name)), None)
+            return row and Bag({k: row.get(k) for k in fields})
         return None
+
+    def get_values(doctype, filters, fields, as_dict=False, for_update=False):
+        assert doctype == ZONE and as_dict
+        World.locked.append((ZONE, for_update))
+        return [Bag({k: z.get(k) for k in fields}) for z in World.zones.values() if matches(z, filters)]
 
     def exists(doctype, filters=None):
         if doctype == 'Field Site':
@@ -209,7 +218,7 @@ def fake_frappe():
             return any(matches(x, filters) for x in World.sessions.values())
         return False
 
-    f.db = types.SimpleNamespace(get_value=get_value, exists=exists)
+    f.db = types.SimpleNamespace(get_value=get_value, get_values=get_values, exists=exists)
 
     def get_all(doctype, filters=None, fields=None, pluck=None, order_by=None, limit_page_length=None, **_):
         if doctype == ZONE:
@@ -313,7 +322,7 @@ class Faked(unittest.TestCase):
         for bag in (World.zones, World.sessions, World.users):
             bag.clear()
         for bag in (World.saved, World.notices, World.closed, World.members, World.tokens, World.employees,
-                    World.listed):
+                    World.listed, World.locked):
             bag.clear()
         World.sites.clear()
         World.sites.update({'S1': Doc(name='S1', site_name='North works', latitude=17.44, longitude=78.40,
@@ -546,6 +555,7 @@ class Walk(Faked):
         self.assertEqual((again['name'], again['expires_at']), (first['name'], first['expires_at']))
         self.assertNotIn('token', again, 'the token is shown once only')
         self.assertEqual(len(World.tokens), 1)
+        self.assertEqual(World.locked, [(TOKEN, True)] * 2, 'a locking read of the open invitations')
         self.assertTrue(self.walk.issue_token('S1', PM)['ok'], 'another person')
         World.sites['S3'] = Doc(name='S3', site_name='Third')
         self.assertTrue(self.walk.issue_token('S3', ENG)['ok'], 'another site')
@@ -553,6 +563,15 @@ class Walk(Faked):
         self.assertTrue(self.walk.issue_token('S1', ENG)['ok'], 'after the open one expired')
         World.tokens[-1].status = 'Cancelled'
         self.assertTrue(self.walk.issue_token('S1', ENG)['ok'], 'after it was cancelled')
+
+    def test_the_name_and_count_checks_are_locking_reads(self):
+        self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
+        session = self.walked('Portal')
+        World.locked.clear()
+        self.assertTrue(self.close(session)['ok'])
+        self.assertEqual(World.locked, [(ZONE, True)], 'close reads the zones with FOR UPDATE')
+        source = (HR / 'site_zones.py').read_text(encoding='utf-8')
+        self.assertNotIn('get_all(ZONE, filters={\'site\': site, \'status\': [\'in\', LIVE]}', source)
 
     def test_start_checks_the_name(self):
         self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)

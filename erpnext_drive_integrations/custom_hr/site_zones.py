@@ -164,7 +164,9 @@ def check_new_label(site, label):
     label = ' '.join(str(label or '').split())
     if not label or len(label) > LABEL_MAX:
         raise RuleError(f'Give the zone a name of at most {LABEL_MAX} characters.', 'zone_label_invalid')
-    live = frappe.get_all(ZONE, filters={'site': site, 'status': ['in', LIVE]}, fields=['zone_label'])
+    # A locking read: under the site's lock (propose_circle, a zone walk's close) it sees zones committed meanwhile.
+    live = frappe.db.get_values(ZONE, {'site': site, 'status': ['in', LIVE]}, ['zone_label'], as_dict=True,
+                                for_update=True)
     if any(str(z.zone_label).casefold() == label.casefold() for z in live):
         raise RuleError('Another zone of this site has this name.', 'zone_label_taken')
     if len(live) >= values()['max_zones']:

@@ -100,6 +100,14 @@ object Format {
         return roleWord?.trim()?.takeIf { it.isNotEmpty() }?.let { "$shown ($it)" } ?: shown
     }
 
-    /** [person] from a row's `<field>_name` and `<field>_role_word` (a value that is not text counts as absent). */
-    fun person(row: Map<*, *>, field: String): String? = person(row["${field}_name"] as? String, row["${field}_role_word"] as? String)
+    /**
+     * [person] from a row's `<field>_name` and `<field>_role_word`. Either present but not text: the row is damaged
+     * ([damaged] is called), as the strict readers of Exceptions and AdminLists treat it; never silently absent.
+     */
+    inline fun person(row: Map<*, *>, field: String, damaged: () -> Nothing): String? {
+        val name = row["${field}_name"]
+        val word = row["${field}_role_word"]
+        if ((name != null && name !is String) || (word != null && word !is String)) damaged()
+        return person(name as String?, word as String?)
+    }
 }

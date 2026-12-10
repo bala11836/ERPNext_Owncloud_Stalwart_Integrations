@@ -202,7 +202,10 @@ class ReadBackTest {
         assertEquals("no name: the caller keeps its words", null, Format.person(null, "HR Exec"))
         assertEquals(null, Format.person("  ", "HR Exec"))
         assertEquals("a mail address is no name", null, Format.person("meena@example.com", "HR Exec"))
-        assertEquals("Ravi (Project Manager)", Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to "Project Manager"), "decided_by"))
-        assertEquals("not text: absent", "Ravi", Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to 7), "decided_by"))
+        assertEquals("Ravi (Project Manager)", Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to "Project Manager"), "decided_by") { error("damaged") })
+        assertEquals("absent: the name alone", "Ravi", Format.person(mapOf("decided_by_name" to "Ravi"), "decided_by") { error("damaged") })
+        // Present but not text: damaged, as the strict readers treat it; never silently absent.
+        assertThrows(IllegalStateException::class.java) { Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to 7), "decided_by") { error("damaged") } }
+        assertThrows(IllegalStateException::class.java) { Format.person(mapOf("decided_by_name" to 7), "decided_by") { error("damaged") } }
     }
 }

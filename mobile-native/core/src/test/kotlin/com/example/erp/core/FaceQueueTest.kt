@@ -145,5 +145,6 @@ class FaceQueueTest {
         assertEquals("Taken by Sam Supervisor, $at. Shift: Morning.", FaceQueue.taken(one("captured_by_role_word" to null)))
         assertEquals("Taken, $at. Shift: Morning.", FaceQueue.taken(one("captured_by_name" to null, "captured_by_role_word" to "Supervisor")))
         assertEquals("Taken, $at. Shift: Morning.", FaceQueue.taken(one("captured_by_name" to "sup@example.com")))
+        assertNull("a role word that is not text: unreadable", FaceQueue.captures(listOf(row + ("captured_by_role_word" to 3))))
     }
 }

@@ -229,7 +229,7 @@ class ExceptionsTest {
         val named = one(rejection("captured_by_name" to "Sam", "captured_by_role_word" to "Supervisor", "rejected_by_name" to "Ravi",
             "rejected_by_role_word" to "Project Manager", "reviewed_by_name" to "Meena", "reviewed_by_role_word" to null, "reviewed_at" to "2026-12-04 10:00:00"))
         assertEquals("Worker One: the day of 2 Dec 2026 was rejected on 3 Dec 2026 by Ravi (Project Manager).", Exceptions.summary(named))
-        assertEquals(listOf("Marked by Sam (Supervisor).", "Last reviewed 4 Dec 2026 by Meena"), Exceptions.people(named))
+        assertEquals(listOf("Marked by Sam (Supervisor).", "Last reviewed 4 Dec 2026 by Meena."), Exceptions.people(named))
         assertEquals("Sam (Supervisor) marked 6 of 50 workers by hand (12 %) between 1 Dec 2026 and 7 Dec 2026.",
             Exceptions.summary(one(supervisor("supervisor_name" to "Sam", "supervisor_role_word" to "Supervisor"))))
         assertEquals("no name: the supervisor stays unnamed", "The supervisor marked 6 of 50 workers by hand (12 %) between 1 Dec 2026 and 7 Dec 2026.",

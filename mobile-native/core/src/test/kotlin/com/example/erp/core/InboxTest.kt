@@ -540,5 +540,6 @@ class ApprovalsTest {
         assertTrue(Approvals.cautions(Attendance.entryPage(row + ("captured_by_role_word" to "Supervisor"))!!).contains("Marked by Supervisor Gone (Supervisor), who no longer marks at this site."))
         assertTrue(Approvals.cautions(Attendance.entryPage(row + ("captured_by_role_word" to null))!!).contains("Marked by Supervisor Gone, who no longer marks at this site."))
         assertTrue(Approvals.cautions(Attendance.entryPage(row - "captured_by_name" + ("captured_by_role_word" to "Supervisor"))!!).contains("Marked by someone who no longer marks here."))
+        assertNull("a name that is not text: unreadable", Attendance.entryPage(row + ("captured_by_name" to listOf("x"))))
     }
 }

@@ -843,7 +843,7 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
-            capturedBy = answer.text("captured_by"), capturedByName = Format.person(answer, "captured_by"), capturedByRemoved = answer.yes("captured_by_removed"),
+            capturedBy = answer.text("captured_by"), capturedByName = Format.person(answer, "captured_by") { return null }, capturedByRemoved = answer.yes("captured_by_removed"),
             otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
         )
     }

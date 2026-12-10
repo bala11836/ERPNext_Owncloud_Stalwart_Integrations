@@ -152,7 +152,7 @@ class FaceChecksScreenTest {
         shown("Registered again.")
         shown("Reason given: The face changed after an injury.")
         shown("Registered by Hema (HR Exec),")
-        shown("Asked for by Eve Engineer (Engineer).")
+        shown("New photo asked for by Eve Engineer (Engineer).")
         shown(FaceRegistration.REPLACES)
         shown("Confirm with your fingerprint")
         shown("Reject with your fingerprint")

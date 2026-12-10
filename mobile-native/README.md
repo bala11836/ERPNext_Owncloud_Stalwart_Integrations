@@ -761,7 +761,10 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (`SEQ_CONTRACTS`); a lost answer, a server failure or `seq_gap` sends again from the right point by itself, `busy`
   sends the same call again by itself, `start`'s `session_open` with `yours` resumes the open walk from `count` + 1,
   and for the admin or the HR Head (`may_cancel`) asks "A walk is still open here. Cancel it?"; on an older server no
-  `seq` is sent and a lost answer or an open walk is told, never guessed.
+  `seq` is sent and a lost answer or an open walk is told, never guessed. b84b: a resume only into the walk the held
+  points went to (W16), nothing sent or closed before the first point (W17), a `count` above what was sent is damaged,
+  and a lost close is settled by itself: `boundary` is read, and an unaccepted walk gets the same signed close again
+  (W18).
 
 - **Round 8, work from home on the own check-in** (P174; `core` `Attendance` rows O38-O42): on a day the server marks
   `check_in_sites[].work_from_home_today`, the place line says "Work from home today (approved)." instead of inside or
@@ -1145,7 +1148,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1132), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1566, one of them skipped) and a
+runs the rules module's unit tests (1135), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1566, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -284,7 +284,7 @@ object FaceRegistration {
             yesNo(r["may_decide"]) ?: return null,
             registeredAt = at?.let { Attendance.time(it) ?: return null }, kind = r["kind"] as? String, replacesAFace = yesNo(r["replaces_a_face"]) ?: return null,
             requestReason = (r["request_reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
-            registeredByShown = Format.person(r, "registered_by"), requestedByShown = Format.person(r, "requested_by"),
+            registeredByShown = Format.person(r, "registered_by") { return null }, requestedByShown = Format.person(r, "requested_by") { return null },
         )
     }
 
@@ -298,8 +298,8 @@ object FaceRegistration {
         }
     }
 
-    /** S4: who asked for a re-registration, "Asked for by Ravi (Project Manager)."; null when not named. */
-    fun requestedWords(r: WaitingRegistration): String? = r.requestedByShown?.let { "Asked for by $it." }
+    /** S4: who asked for a re-registration, "New photo asked for by Ravi (Project Manager)."; null when not named. */
+    fun requestedWords(r: WaitingRegistration): String? = r.requestedByShown?.let { "New photo asked for by $it." }
 
     /** R16: a waiting registration's kind in words; an unknown kind: none (never guessed). */
     fun kindWords(kind: String?): String? = when (kind) {

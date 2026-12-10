@@ -268,8 +268,8 @@ object Exceptions {
     /** X14: who marked the day and who reviewed it last, in words. */
     fun people(x: AttendanceException): List<String> = listOfNotNull(
         x.capturedBy?.let { "Marked by $it." },
-        x.reviewedAt?.let { "Last reviewed ${Format.date(it.toLocalDate())}" + (x.reviewedBy?.let { by -> " by $by" } ?: "") }
-            ?: x.reviewedBy?.let { "Last reviewed by $it" },
+        x.reviewedAt?.let { "Last reviewed ${Format.date(it.toLocalDate())}" + (x.reviewedBy?.let { by -> " by $by" } ?: "") + "." }
+            ?: x.reviewedBy?.let { "Last reviewed by $it." },
     )
 
     private fun days(n: Int) = if (n == 1) "1 day" else "$n days"

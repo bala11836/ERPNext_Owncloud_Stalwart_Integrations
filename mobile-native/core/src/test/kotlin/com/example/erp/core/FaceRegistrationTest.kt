@@ -248,12 +248,14 @@ class FaceRegistrationTest {
             "requested_by_name" to "Ravi", "requested_by_role_word" to "Project Manager")))!!.single()
         val at = Format.dayTime(java.time.LocalDateTime.of(2026, 12, 3, 18, 4))
         assertEquals("Registered by Meena (HR Exec), $at.", FaceRegistration.registeredWords(r))
-        assertEquals("Asked for by Ravi (Project Manager).", FaceRegistration.requestedWords(r))
+        assertEquals("New photo asked for by Ravi (Project Manager).", FaceRegistration.requestedWords(r))
         val noWord = FaceRegistration.pending(listOf(base + mapOf("registered_by_name" to "Meena")))!!.single()
         assertEquals("Registered by Meena, $at.", FaceRegistration.registeredWords(noWord))
         val noName = FaceRegistration.pending(listOf(base + mapOf("registered_by_role_word" to "HR Exec")))!!.single()
         assertEquals("no name: today's words", "Registered $at.", FaceRegistration.registeredWords(noName))
         assertNull(FaceRegistration.requestedWords(noName))
         assertNull(FaceRegistration.registeredWords(noName.copy(registeredAt = null)))
+        assertNull("a name that is not text: unreadable", FaceRegistration.pending(listOf(base + ("registered_by_name" to 4))))
+        assertNull("a role word that is not text: unreadable", FaceRegistration.pending(listOf(base + ("requested_by_role_word" to true))))
     }
 }

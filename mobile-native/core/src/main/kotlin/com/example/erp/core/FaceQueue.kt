@@ -135,7 +135,7 @@ object FaceQueue {
             shift = r.text("shift"),
             attendanceDate = r.text("attendance_date")?.let { Attendance.day(it) ?: return null },
             capturedBy = r.text("captured_by"),
-            capturedByName = Format.person(r, "captured_by"),
+            capturedByName = Format.person(r, "captured_by") { return null },
             capturedAt = r.text("captured_at")?.let { Attendance.time(it) ?: return null },
             capturedOffline = yesNo(r["captured_offline"]) ?: return null,
             accuracyM = r["accuracy_m"]?.let { v -> (v as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 } ?: return null },

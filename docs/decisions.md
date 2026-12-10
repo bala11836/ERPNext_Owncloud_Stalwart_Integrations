@@ -7577,9 +7577,10 @@ check themselves in keep their existing workflows.
   answered `in_progress` until the 90-day purge, so the phone could not tell "still running" from "dropped". And a
   POST's 401 may reach the phone app without its body, so the code `account_disabled` (DA-1) could be lost.
 - **Decision:**
-  - `request_status`: a row without its answer older than `ABANDONED_AFTER` (10 minutes, as `once` already uses) is
-    removed and the ID answers `not_received`, `received: false`; the app sends the call again with the same ID and
-    it is carried out once. A younger row still answers `in_progress`. Another person's row is never touched.
+  - `request_status`: a row without its answer older than `ABANDONED_AFTER` (10 minutes, as `once` already uses)
+    answers `not_received`, `received: false`; the app sends the call again with the same ID, and `once` removes the
+    row and carries the call out once. `request_status` is a GET and writes nothing. A younger row still answers
+    `in_progress`. `ABANDONED_AFTER` must stay above the web server's and the workers' timeouts.
   - `require_user`: a disabled user's 401 also carries the header `X-Unformat-Code: account_disabled` (the app
     headers' prefix, as `X-Unformat-Send-Token`), through Frappe's `frappe.local.response_headers`, which Frappe v16
     adds to every answer, an error's too. Not signed in: still no code and no header.

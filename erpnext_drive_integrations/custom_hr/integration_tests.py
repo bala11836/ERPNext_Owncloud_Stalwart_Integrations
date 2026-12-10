@@ -138,14 +138,15 @@ def run():
         frappe.set_user(a)
         denied('a request ID of someone else is refused',lambda:api.submit(doc.name,request_id=rid))
         check('nobody sees what someone else did with an ID',api.request_status(rid)['found']==[])
-        # RS-1: a row written down long ago without its answer (its call ended) answers not_received and is removed.
+        # RS-1: a row written down long ago without its answer (its call ended) answers not_received; status (a GET)
+        # leaves it, and a resend through `once` removes it.
         lost='rq'+uuid.uuid4().hex
         row=frappe.get_doc(dict(doctype='App Request',request_id=lost,user=a,method='self_check_in'))
         row.flags.field_service=True
         row.insert(ignore_permissions=True)
         frappe.db.set_value('App Request',row.name,'creation',add_days(now_datetime(),-1),update_modified=False)
         check('an abandoned request ID answers not_received',api.request_status(lost)['state']=='not_received')
-        check('and its row is removed',not frappe.db.exists('App Request',row.name))
+        check('and status writes nothing',frappe.db.exists('App Request',row.name))
         frappe.set_user(boss)
         check('approval creates submitted HR attendance',frappe.db.get_value('Attendance',approved['attendance'],'docstatus')==1)
         check('approved attendance retains Project dimension',frappe.db.get_value('Attendance',approved['attendance'],'custom_field_project')==project.name)

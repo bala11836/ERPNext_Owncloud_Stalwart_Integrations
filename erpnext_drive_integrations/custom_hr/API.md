@@ -1323,8 +1323,8 @@ Takes `request_id` (for `save_capture`, `face_capture` and `upload_photo`, the `
 kept under; an own check-in's or a capture's entry is also found by its `request_id`). For the signed-in person's own
 IDs only. Every write in "Every write, once" is covered. Answers `request_id`, `received` (true when the server has
 the ID), `state` (`done`, `in_progress` when the call is written down but its answer is not there yet, or
-`not_received`; a call written down without its answer for longer than 10 minutes was abandoned: its row is removed
-and it answers `not_received`, RS-1, 10 December 2026), `keep_days` (how long the server keeps IDs) and `found[]`:
+`not_received`; a call written down without its answer for longer than 10 minutes was abandoned: it answers
+`not_received`, and the resend with the same ID removes the row and carries the call out, RS-1, 10 December 2026), `keep_days` (how long the server keeps IDs) and `found[]`:
 
 - `what: "call"`: a call carried out with this ID: `method`, `at`, `entry`, `answer` (what the call answered), and
   `state_now` (the entry's state now);

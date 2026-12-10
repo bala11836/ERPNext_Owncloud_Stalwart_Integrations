@@ -308,11 +308,11 @@ private fun PhonePage(
         Text(line(phone), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
         shownTime(phone.attestedAt)?.let { Text("Registered: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
         shownTime(phone.revokedAt)?.let { at ->
-            val words = listOfNotNull("Removed: $at", AdminLists.kindWords(phone.revokedKind), phone.revokedReason?.let { "Reason: $it" })
+            val words = listOfNotNull("Removed: $at" + (phone.revokedBy?.let { " by $it" } ?: ""), AdminLists.kindWords(phone.revokedKind), phone.revokedReason?.let { "Reason: $it" })
             Text(words.joinToString(". ") + ".", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
         if (phone.lifted) {
-            val words = listOfNotNull(shownTime(phone.liftedAt)?.let { "Lifted: $it" } ?: "Lifted", phone.liftReason?.let { "Reason: $it" })
+            val words = listOfNotNull((shownTime(phone.liftedAt)?.let { "Lifted: $it" } ?: "Lifted") + (phone.liftedBy?.let { " by $it" } ?: ""), phone.liftReason?.let { "Reason: $it" })
             Text(words.joinToString(". ") + ".", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
         }
         val steps = AdminLists.steps(phone)

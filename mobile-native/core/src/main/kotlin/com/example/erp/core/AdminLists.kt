@@ -44,6 +44,8 @@ import java.time.LocalDateTime
  * |      |                     | nothing_to_do, failed with its code); partly says so first   | read" for that step, and never "done"                  |
  * | AL17 | block refusals      | each code of API.md its sentence (last_admin, own_request,   | an unknown code: the request-ID sentences, else null  |
  * |      |                     | reason_needed, not_found, signin_service_error, key phone)   |                                                       |
+ * | AL18 | names (S4, NM-1)    | the person, who removed and who lifted as "Name (Role)" from | no role word: the name alone; no name: "Name not      |
+ * |      |                     | `user_name` (else `full_name`), `*_by_name`, `*_role_word`   | known" / not named; not text: unreadable              |
  */
 
 enum class FacePhoneState(val word: String, val tone: Tone) {
@@ -69,9 +71,13 @@ data class FacePhoneRow(
     val lifted: Boolean,
     val liftedAt: LocalDateTime?,
     val liftReason: String?,
+    /** S4 (NM-1): what the person is (`user_role_word`), and who removed and lifted it as shown ("Meena (HR Head)"). */
+    val roleWord: String? = null,
+    val revokedBy: String? = null,
+    val liftedBy: String? = null,
 ) {
-    /** Who it belongs to: the name, never the mail address. */
-    val person: String get() = fullName ?: "Name not known"
+    /** Who it belongs to: the name with the role word ("Meena (HR Exec)", S4), never the mail address. */
+    val person: String get() = Format.person(fullName, roleWord) ?: "Name not known"
 
     val state: FacePhoneState
         get() = when (serverState) {
@@ -166,14 +172,18 @@ object AdminLists {
 
     /** AL1: `admin_face_phones`' items; null when they cannot be read. */
     fun phones(value: Any?): List<FacePhoneRow>? = rows(value)?.map { row ->
-        val values = listOf("name", "user", "full_name", "state", "revoked_reason", "revoked_kind", "lift_reason").associateWith { row.text(it) }
+        val values = listOf(
+            "name", "user", "user_name", "full_name", "state", "revoked_reason", "revoked_kind", "lift_reason",
+            "user_role_word", "revoked_by_name", "revoked_by_role_word", "lifted_by_name", "lifted_by_role_word",
+        ).associateWith { row.text(it) }
         val times = listOf("attested_at", "last_contact", "revoked_at", "lifted_at").associateWith { row.time(it) }
         val flags = listOf("face_granted", "lifted").associateWith { row.flag(it) }
         if ((values.values + times.values + flags.values).any { it === BAD }) return null
         FacePhoneRow(
             name = values["name"] as? String ?: return null,
             user = values["user"] as String?,
-            fullName = values["full_name"] as String?,
+            // S4: `user_name` is the User's full name first; `full_name` as before when it is not sent.
+            fullName = (values["user_name"] ?: values["full_name"]) as String?,
             serverState = values["state"] as? String ?: return null,
             faceGranted = flags["face_granted"] as Boolean,
             attestedAt = times["attested_at"] as LocalDateTime?,
@@ -184,6 +194,9 @@ object AdminLists {
             lifted = flags["lifted"] as Boolean,
             liftedAt = times["lifted_at"] as LocalDateTime?,
             liftReason = values["lift_reason"] as String?,
+            roleWord = values["user_role_word"] as String?,
+            revokedBy = Format.person(values["revoked_by_name"] as String?, values["revoked_by_role_word"] as String?),
+            liftedBy = Format.person(values["lifted_by_name"] as String?, values["lifted_by_role_word"] as String?),
         )
     }
 

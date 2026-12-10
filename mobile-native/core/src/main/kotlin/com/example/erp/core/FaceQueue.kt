@@ -43,7 +43,10 @@ import java.time.LocalDateTime
  * |     |                                                     | web" where the row has one                                  |
  */
 
-/** One photo waiting in the queue (`face_queue_pending`). [capturedBy] is a user ID: only compared, never shown. */
+/**
+ * One photo waiting in the queue (`face_queue_pending`). [capturedBy] is a user ID: only compared, never shown.
+ * [capturedByName]: who took it as shown, "Sam (Supervisor)" (S4, [Format.person]), or null.
+ */
 data class QueuedCapture(
     val name: String,
     val state: String,
@@ -132,7 +135,7 @@ object FaceQueue {
             shift = r.text("shift"),
             attendanceDate = r.text("attendance_date")?.let { Attendance.day(it) ?: return null },
             capturedBy = r.text("captured_by"),
-            capturedByName = r.text("captured_by_name"),
+            capturedByName = Format.person(r, "captured_by"),
             capturedAt = r.text("captured_at")?.let { Attendance.time(it) ?: return null },
             capturedOffline = yesNo(r["captured_offline"]) ?: return null,
             accuracyM = r["accuracy_m"]?.let { v -> (v as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0 } ?: return null },

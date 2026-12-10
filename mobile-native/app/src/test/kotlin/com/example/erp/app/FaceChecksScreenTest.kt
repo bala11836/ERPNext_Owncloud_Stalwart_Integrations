@@ -70,6 +70,7 @@ class FaceChecksScreenTest {
 
     @Volatile
     private var registrations = """[{"employee": "EMP-1", "employee_name": "Worker One", "site": "S1", "registered_by": "sup@example.com", "registered_at": "2026-12-03 08:15:00",
+        "registered_by_name": "Hema", "registered_by_role_word": "HR Exec", "requested_by_name": "Eve Engineer", "requested_by_role_word": "Engineer",
         "look_alike": false, "replaces_a_face": true, "may_decide": true, "kind": "reregistration", "requested_by": "eng@example.com", "request_reason": "The face changed after an injury.",
         "failed_photos_score": 0.71, "version": "2026-12-03 08:15:00"},
         {"employee": "EMP-4", "employee_name": "Worker Four", "site": "S1", "registered_by": "pm@example.com", "registered_at": "2026-12-03 09:00:00",
@@ -77,7 +78,7 @@ class FaceChecksScreenTest {
 
     @Volatile
     private var queue = """[{"name": "FFC-1", "state": "Needs review", "site": "S1", "shift": "Morning", "attendance_date": "2026-12-03", "captured_by": "sup@example.com",
-        "captured_by_name": "Sam Supervisor", "captured_at": "2026-12-03 08:20:00", "captured_offline": 1, "accuracy_m": 12.4, "photo": "/private/files/face-FFC-1.jpg",
+        "captured_by_name": "Sam Supervisor", "captured_by_role_word": "Supervisor", "captured_at": "2026-12-03 08:20:00", "captured_offline": 1, "accuracy_m": 12.4, "photo": "/private/files/face-FFC-1.jpg",
         "decision": "uncertain", "candidates": [], "note": "Two faces in the photo.", "employee": null, "entry": null, "remarks": "",
         "suggested_employee": "EMP-2", "suggested_employee_name": "Worker Two", "can_approve": true},
         {"name": "FFC-2", "state": "Needs review", "site": "S1", "shift": "Morning", "attendance_date": "2026-12-03", "captured_by": "eng@example.com",
@@ -140,7 +141,9 @@ class FaceChecksScreenTest {
         shown("Worker One")
         shown("Site A, Registered again")
         shown("Team photos to check")
-        shown("Taken by Sam Supervisor")
+        // S4 (NM-1): another person with the role word; Eve Engineer's row has none, so her name alone.
+        shown("Taken by Sam Supervisor (Supervisor)")
+        shown("Taken by Eve Engineer,")
         shown("No face match")
         // Never a user ID or mail address, never the photo's address.
         absent("@example.com")
@@ -148,6 +151,8 @@ class FaceChecksScreenTest {
         tap("Worker One")
         shown("Registered again.")
         shown("Reason given: The face changed after an injury.")
+        shown("Registered by Hema (HR Exec),")
+        shown("Asked for by Eve Engineer (Engineer).")
         shown(FaceRegistration.REPLACES)
         shown("Confirm with your fingerprint")
         shown("Reject with your fingerprint")

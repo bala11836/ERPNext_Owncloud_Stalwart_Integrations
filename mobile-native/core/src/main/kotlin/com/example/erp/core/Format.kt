@@ -89,4 +89,17 @@ object Format {
         val atWord = cut.substringBeforeLast(' ', cut)
         return (if (atWord.length >= max / 2) atWord else cut).trimEnd() + "…"
     }
+
+    /**
+     * S4 (NM-1): another person as "Meena (HR Exec)": the server's `<field>_name` with its `<field>_role_word`; the
+     * name alone when no word is sent; null without a name, so the caller keeps its own words. Never a user ID: a
+     * "name" holding "@" (a mail address) is no name. The word is only shown, never acted on.
+     */
+    fun person(name: String?, roleWord: String?): String? {
+        val shown = name?.trim()?.takeIf { it.isNotEmpty() && '@' !in it } ?: return null
+        return roleWord?.trim()?.takeIf { it.isNotEmpty() }?.let { "$shown ($it)" } ?: shown
+    }
+
+    /** [person] from a row's `<field>_name` and `<field>_role_word` (a value that is not text counts as absent). */
+    fun person(row: Map<*, *>, field: String): String? = person(row["${field}_name"] as? String, row["${field}_role_word"] as? String)
 }

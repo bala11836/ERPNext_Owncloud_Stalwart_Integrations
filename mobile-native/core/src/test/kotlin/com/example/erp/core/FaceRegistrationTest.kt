@@ -238,4 +238,22 @@ class FaceRegistrationTest {
         val refused = FaceRegistration.answered(Reply.Answer(417, "x", mapOf("code" to "not_registered"))) as Enrolled.Refused
         assertTrue(refused.sentence.startsWith("This worker has no registered face"))
     }
+
+    /** S4 (NP-8, NM-1): who registered it and who asked for it, "Name (Role)"; never the user ID. */
+    @Test
+    fun s4_whoRegisteredAndWhoAsked() {
+        val base = mapOf("employee" to "W1", "employee_name" to "Worker One", "site" to "S1", "registered_by" to "hr@example.com", "version" to 3, "may_decide" to true,
+            "registered_at" to "2026-12-03 18:04:00", "requested_by" to "pm@example.com")
+        val r = FaceRegistration.pending(listOf(base + mapOf("registered_by_name" to "Meena", "registered_by_role_word" to "HR Exec",
+            "requested_by_name" to "Ravi", "requested_by_role_word" to "Project Manager")))!!.single()
+        val at = Format.dayTime(java.time.LocalDateTime.of(2026, 12, 3, 18, 4))
+        assertEquals("Registered by Meena (HR Exec), $at.", FaceRegistration.registeredWords(r))
+        assertEquals("Asked for by Ravi (Project Manager).", FaceRegistration.requestedWords(r))
+        val noWord = FaceRegistration.pending(listOf(base + mapOf("registered_by_name" to "Meena")))!!.single()
+        assertEquals("Registered by Meena, $at.", FaceRegistration.registeredWords(noWord))
+        val noName = FaceRegistration.pending(listOf(base + mapOf("registered_by_role_word" to "HR Exec")))!!.single()
+        assertEquals("no name: today's words", "Registered $at.", FaceRegistration.registeredWords(noName))
+        assertNull(FaceRegistration.requestedWords(noName))
+        assertNull(FaceRegistration.registeredWords(noName.copy(registeredAt = null)))
+    }
 }

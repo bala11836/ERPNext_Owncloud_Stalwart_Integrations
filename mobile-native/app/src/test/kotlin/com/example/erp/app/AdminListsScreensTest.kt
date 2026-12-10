@@ -79,7 +79,7 @@ class AdminListsScreensTest {
             "items" to """[{"name": "FFP-1", "user": "sup@example.com", "full_name": "Supervisor One", "state": "Active", "face_granted": true, "attested_at": "2026-12-01 09:00:00",
                 "last_contact": "2026-12-01 10:42:00", "revoked_at": null, "revoked_by": null, "revoked_reason": null, "revoked_kind": null, "lifted": false, "lifted_by": null, "lifted_at": null, "lift_reason": null},
                 {"name": "FFP-2", "user": "eng@example.com", "full_name": "Engineer Two", "state": "Revoked", "face_granted": false, "attested_at": "2026-11-20 09:00:00",
-                "last_contact": "2026-11-30 08:00:00", "revoked_at": "2026-11-30 09:00:00", "revoked_by": "admin@example.com", "revoked_reason": "Phone lost on site", "revoked_kind": "manual", "lifted": false, "lifted_by": null, "lifted_at": null, "lift_reason": null}]""",
+                "last_contact": "2026-11-30 08:00:00", "revoked_at": "2026-11-30 09:00:00", "revoked_by": "admin@example.com", "revoked_by_name": "Asha", "revoked_by_role_word": "Admin", "user_role_word": "Engineer", "revoked_reason": "Phone lost on site", "revoked_kind": "manual", "lifted": false, "lifted_by": null, "lifted_at": null, "lift_reason": null}]""",
             "count" to "2",
         ),
     )
@@ -178,8 +178,11 @@ class AdminListsScreensTest {
         shown("Last contact: 1 Dec")
         absent("@example.com")
         checkLayout("${palette.name} / phones")
+        // S4 (NM-1): the person and who removed it with their role words; Supervisor One's row has none: the name alone.
+        shown("Engineer Two (Engineer)")
         tap("Engineer Two")
         shown("Removed: 30 Nov")
+        shown("by Asha (Admin)")
         shown("Removed by HR or the admin. Reason: Phone lost on site.")
         shown("Lift the removal with your fingerprint")
         absent("Remove the face part")

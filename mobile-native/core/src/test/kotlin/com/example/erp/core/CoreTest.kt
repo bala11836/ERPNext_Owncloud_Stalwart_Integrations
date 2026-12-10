@@ -191,4 +191,18 @@ class ReadBackTest {
             Format.use("d MMM yyyy", "24h")
         }
     }
+
+    /** S4 (NM-1): another person as "Name (Role)"; the name alone without a word; never a user ID. */
+    @Test
+    fun s4_aPersonWithTheRoleWord() {
+        assertEquals("Meena (HR Exec)", Format.person("Meena", "HR Exec"))
+        assertEquals("Meena (HR Exec)", Format.person(" Meena ", " HR Exec "))
+        assertEquals("no role word: the name only", "Meena", Format.person("Meena", null))
+        assertEquals("Meena", Format.person("Meena", "  "))
+        assertEquals("no name: the caller keeps its words", null, Format.person(null, "HR Exec"))
+        assertEquals(null, Format.person("  ", "HR Exec"))
+        assertEquals("a mail address is no name", null, Format.person("meena@example.com", "HR Exec"))
+        assertEquals("Ravi (Project Manager)", Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to "Project Manager"), "decided_by"))
+        assertEquals("not text: absent", "Ravi", Format.person(mapOf("decided_by_name" to "Ravi", "decided_by_role_word" to 7), "decided_by"))
+    }
 }

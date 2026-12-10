@@ -35,7 +35,6 @@ import com.example.erp.core.ExceptionKind
 import com.example.erp.core.ExceptionPage
 import com.example.erp.core.ExceptionState
 import com.example.erp.core.Exceptions
-import com.example.erp.core.Format
 import com.example.erp.core.HrRead
 import com.example.erp.core.Outcome
 import com.example.erp.core.Part
@@ -330,7 +329,7 @@ private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, onSe
     x.actionTaken?.let { Text("What was done: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     if (x.attendanceRecord != null) Status(StatusKind.OK, "HR's attendance record for the day is linked.")
     x.correctionReason?.let { Text("Reason for the record: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
-    x.reviewedAt?.let { Text("Last reviewed ${Format.date(it.toLocalDate())}", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+    for (line in Exceptions.people(x)) Text(line, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     if (x.kind == ExceptionKind.REJECTION && x.attendanceRecord == null) Text(Exceptions.LINK_ON_COMPUTER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     when {
         busy -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")

@@ -23,8 +23,10 @@ import java.time.LocalDateTime
  * |     |                  | window and `no_location_check_ins`                          |                                                     |
  * | X3  | the state        | Open, Under review, Closed: "Open", "Being reviewed",       | any other word: unreadable                          |
  * |     |                  | "Closed", each with its icon                                |                                                     |
- * | X4  | the summary      | each kind's own sentence, with the person's name            | no name: "A worker" / "Someone"; the supervisor is a |
- * |     |                  |                                                             | user ID: never shown ("The supervisor")             |
+ * | X4  | the summary      | each kind's own sentence, with the person's name; S4: the   | no name: "A worker" / "Someone"; the supervisor is a |
+ * |     |                  | supervisor and who rejected as "Name (Role)" when named     | user ID: never shown ("The supervisor")             |
+ * | X14 | other people     | S4 (NP-11): `captured_by`, `rejected_by`, `supervisor`,     | no `_name`: not named (today's words); no           |
+ * |     |                  | `reviewed_by` by `_name` and `_role_word`                   | `_role_word`: the name alone; not text: unreadable  |
  * | X5  | how long open    | `days_open` 0: "Opened today", 1: "Open 1 day", n: "Open n  | closed, or no `days_open`: nothing said             |
  * |     |                  | days"                                                       |                                                     |
  * | X6  | the detail       | `causes` (server order), the entry's or capture's details   | `causes` not a list of words, details not an object |
@@ -91,6 +93,11 @@ data class AttendanceException(
     val revision: Int,
     val canReview: Boolean,
     val daysOpen: Int?,
+    /** S4 (NP-11): the people it names, as shown ("Meena (Supervisor)", [Format.person]); null when not named. */
+    val capturedBy: String? = null,
+    val rejectedBy: String? = null,
+    val supervisor: String? = null,
+    val reviewedBy: String? = null,
 ) {
     /** Who it is about, in words: the name, else the Employee ID; never a user ID or mail address. */
     val person: String? get() = employeeName ?: employee
@@ -149,6 +156,9 @@ object Exceptions {
         else -> throw Damaged()
     }
 
+    /** X14: `<field>_name` with `<field>_role_word`, each text or absent. */
+    private fun Map<String, Any?>.person(field: String): String? = Format.person(maybe("${field}_name"), maybe("${field}_role_word"))
+
     private fun Map<String, Any?>.date(key: String): LocalDate? = maybe(key)?.let { Attendance.day(it) ?: Attendance.time(it)?.toLocalDate() ?: throw Damaged() }
 
     private fun Map<String, Any?>.moment(key: String): LocalDateTime? = maybe(key)?.let { Attendance.time(it) ?: throw Damaged() }
@@ -187,6 +197,10 @@ object Exceptions {
                 revision = row.count("revision") ?: return null,
                 canReview = row.yes("can_review", strict = true),
                 daysOpen = row.count("days_open"),
+                capturedBy = row.person("captured_by"),
+                rejectedBy = row.person("rejected_by"),
+                supervisor = row.person("supervisor"),
+                reviewedBy = row.person("reviewed_by"),
             )
             // X2: each kind carries its own fields.
             val whole = when (kind) {
@@ -246,10 +260,17 @@ object Exceptions {
     /** X4: what the exception is about, in one sentence. */
     fun summary(x: AttendanceException): String = when (x.kind) {
         ExceptionKind.REJECTION -> "${x.person ?: "A worker"}: the day " + (x.attendanceDate?.let { "of ${Format.date(it)} " } ?: "") + "was rejected" +
-            (x.rejectedAt?.let { " on ${Format.date(it.toLocalDate())}" } ?: "") + "."
-        ExceptionKind.SUPERVISOR -> "The supervisor marked ${x.handMarks} of ${x.teamMarks} workers by hand (${x.handMarkPercent?.stripTrailingZeros()?.toPlainString()} %) ${span(x.windowFrom, x.windowTo)}."
+            (x.rejectedAt?.let { " on ${Format.date(it.toLocalDate())}" } ?: "") + (x.rejectedBy?.let { " by $it" } ?: "") + "."
+        ExceptionKind.SUPERVISOR -> "${x.supervisor ?: "The supervisor"} marked ${x.handMarks} of ${x.teamMarks} workers by hand (${x.handMarkPercent?.stripTrailingZeros()?.toPlainString()} %) ${span(x.windowFrom, x.windowTo)}."
         ExceptionKind.NO_LOCATION -> "${x.person ?: "Someone"} checked in or out without a location on ${days(x.noLocationDays ?: 0)} ${span(x.windowFrom, x.windowTo)}."
     }
+
+    /** X14: who marked the day and who reviewed it last, in words. */
+    fun people(x: AttendanceException): List<String> = listOfNotNull(
+        x.capturedBy?.let { "Marked by $it." },
+        x.reviewedAt?.let { "Last reviewed ${Format.date(it.toLocalDate())}" + (x.reviewedBy?.let { by -> " by $by" } ?: "") }
+            ?: x.reviewedBy?.let { "Last reviewed by $it" },
+    )
 
     private fun days(n: Int) = if (n == 1) "1 day" else "$n days"
 

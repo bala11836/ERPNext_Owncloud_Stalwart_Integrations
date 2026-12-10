@@ -91,12 +91,14 @@ data class Unanswered(val method: String, val employee: String, val args: Map<St
 
 /**
  * One waiting registration for the project manager (`face_registrations_pending`). [registeredBy] is a user ID: never
- * shown (NP-8 asks for a name). [kind]: `first`, `second`, `look_alike`, `reregistration`, `after_deletion`,
- * `model_change`.
+ * shown. [kind]: `first`, `second`, `look_alike`, `reregistration`, `after_deletion`, `model_change`. S4 (NP-8, NM-1):
+ * [registeredByShown] and [requestedByShown], who registered it and who asked for a re-registration, as shown
+ * ("Meena (HR Exec)", [Format.person]), or null.
  */
 data class WaitingRegistration(
     val employee: String, val employeeName: String?, val site: String?, val registeredBy: String?, val version: String?, val mayDecide: Boolean,
     val registeredAt: java.time.LocalDateTime? = null, val kind: String? = null, val replacesAFace: Boolean = false, val requestReason: String? = null,
+    val registeredByShown: String? = null, val requestedByShown: String? = null,
 )
 
 object FaceRegistration {
@@ -282,8 +284,22 @@ object FaceRegistration {
             yesNo(r["may_decide"]) ?: return null,
             registeredAt = at?.let { Attendance.time(it) ?: return null }, kind = r["kind"] as? String, replacesAFace = yesNo(r["replaces_a_face"]) ?: return null,
             requestReason = (r["request_reason"] as? String)?.trim()?.takeIf { it.isNotEmpty() },
+            registeredByShown = Format.person(r, "registered_by"), requestedByShown = Format.person(r, "requested_by"),
         )
     }
+
+    /** S4: when and by whom it was registered, "Registered by Meena (HR Exec), 3 Dec 18:04."; null when neither is known. */
+    fun registeredWords(r: WaitingRegistration): String? {
+        val at = r.registeredAt?.let(Format::dayTime)
+        return when {
+            r.registeredByShown != null -> "Registered by ${r.registeredByShown}" + (at?.let { ", $it" } ?: "") + "."
+            at != null -> "Registered $at."
+            else -> null
+        }
+    }
+
+    /** S4: who asked for a re-registration, "Asked for by Ravi (Project Manager)."; null when not named. */
+    fun requestedWords(r: WaitingRegistration): String? = r.requestedByShown?.let { "Asked for by $it." }
 
     /** R16: a waiting registration's kind in words; an unknown kind: none (never guessed). */
     fun kindWords(kind: String?): String? = when (kind) {

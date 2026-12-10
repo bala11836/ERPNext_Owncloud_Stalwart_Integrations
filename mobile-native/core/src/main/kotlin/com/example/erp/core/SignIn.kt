@@ -302,6 +302,9 @@ object SignIn {
         // 4aec240c266b: the owner's main before our server PRs S1-S3 (10 Dec 2026). 58bea1355f79: with S3 (additive:
         // `auto_checkout_at` on `my_attendance`). Both kept, so a rolled-back server is not reported as newer.
         "4aec240c266b", "58bea1355f79",
+        // af4dd9747dd0: our server PR S4 (names and role words beside other people, NM-1; additive). 3b1c4c8c58ca: S4
+        // with S5 (the boundary walk's `seq`, `session_open` with `yours`, `busy`; additive; BoundaryWalk.SEQ_CONTRACTS).
+        "af4dd9747dd0", "3b1c4c8c58ca",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

@@ -97,6 +97,8 @@ class ExceptionsScreenTest {
             "name" to "FAX-1", "kind" to "Rejection", "opened_at" to "2026-12-03 09:15:00", "site" to "Site A", "entry" to "FAE-9", "employee" to "EMP-1",
             "employee_name" to "Worker One", "attendance_date" to "2026-12-02", "captured_by" to "sup@example.com", "rejected_by" to "pm@example.com",
             "rejected_at" to "2026-12-03 09:15:00", "rejection_remarks" to "Not on site.", "state" to "Open", "cause" to null, "action_taken" to null,
+            // S4 (NP-11): the people it names, with their role words.
+            "captured_by_name" to "Sam", "captured_by_role_word" to "Supervisor", "rejected_by_name" to "Ravi", "rejected_by_role_word" to "Project Manager",
             "revision" to "$revision", "can_review" to "$canReview", "days_open" to "4", "causes" to """["Supervisor", "Process", "Technical", "Other"]""",
             "entry_details" to """{"attendance_status": "Present", "shift": "Day", "check_in_time": "2026-12-02 08:00:00", "location_missing": 1, "has_photo": 1, "verified_by": "eng@example.com"}""",
             "capture_details" to null,
@@ -229,7 +231,8 @@ class ExceptionsScreenTest {
         if (wide) shown("An exception you open is shown here.")
         checkLayout("${palette.name} / the list")
         tap("Worker One, Site A")
-        shown("Worker One: the day of 2 Dec 2026 was rejected on 3 Dec 2026.")
+        shown("Worker One: the day of 2 Dec 2026 was rejected on 3 Dec 2026 by Ravi (Project Manager).")
+        shown("Marked by Sam (Supervisor).")
         shown("Site: Site A")
         shown("Remarks when rejected: Not on site.")
         shown("Marked: present")

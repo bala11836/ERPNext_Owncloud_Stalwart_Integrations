@@ -243,4 +243,18 @@ class AdminListsTest {
         assertNull(AdminLists.refusal(PhoneStep.BLOCK, "something_new"))
         assertTrue(AdminLists.stale(PhoneStep.BLOCK, "not_found"))
     }
+
+    /** AL18 (S4, NM-1): the person, who removed and who lifted, "Name (Role)"; never the mail address. */
+    @Test
+    fun al18Names() {
+        assertEquals("Supervisor One (Supervisor)", phone("user_role_word" to "Supervisor").person)
+        assertEquals("`user_name` first", "Sam (Supervisor)", phone("user_name" to "Sam", "user_role_word" to "Supervisor").person)
+        assertEquals("Supervisor One", phone().person)
+        assertEquals("Name not known", phone("full_name" to null, "user_role_word" to "Supervisor").person)
+        val removed = phone("state" to "Revoked", "revoked_by_name" to "Meena", "revoked_by_role_word" to "HR Head", "lifted_by_name" to "Asha", "lifted_by_role_word" to null)
+        assertEquals("Meena (HR Head)", removed.revokedBy)
+        assertEquals("Asha", removed.liftedBy)
+        assertNull(phone().revokedBy)
+        assertNull("not text: unreadable", AdminLists.phones(listOf(phoneRow("revoked_by_name" to 3))))
+    }
 }

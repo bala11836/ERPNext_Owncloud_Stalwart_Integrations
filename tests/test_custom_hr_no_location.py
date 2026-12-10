@@ -20,7 +20,7 @@ import json
 import sys
 import types
 import unittest
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -123,6 +123,56 @@ class OwnCheckIn(More):
         self.patch(self.m.exception, 'no_location_check', lambda doc, user: self.reviews.append((doc['employee'], user)))
         return s.self_capture(dict(site='SITE-1', request_id='r' * 20, photo=photo, latitude=latitude, longitude=78,
                                    accuracy_m=10, no_location=no_location, gps_captured_at=str(NOW)))
+
+    def test_out_2_the_check_in_passes_its_cue_window_to_both_times(self):
+        s = self.m.service
+        seen, patch = [], self.patch
+        self.patch(s, '_cue_window', lambda data: 17)
+
+        def recorded(module, name, value):
+            patch(module, name, (lambda data, with_gps=False, made=None, window_s=None:
+                                 seen.append(window_s) or ((NOW, NOW) if with_gps else NOW)) if name == 'moment' else value)
+        self.patch = recorded
+        try:
+            self.code(lambda: self.check_in(no_location=0, latitude=17, photo='data:image/jpeg;base64,AA'))
+        finally:
+            self.patch = patch
+        self.assertEqual(seen, [17, 17], 'the shift time and the capture time both keep the phone time in the window')
+
+    def test_out_2_the_cue_window_is_never_before_the_cue_and_none_without_one(self):
+        import time
+        s = self.m.service
+        from erpnext_drive_integrations.custom_hr import presence
+        self.patch(presence, 'applies', lambda: True)
+        self.patch(presence, 'setting', lambda key: 30)
+        self.frappe.session.user = 'emp@x'
+        self.frappe.cached['p172:cue:' + 'c' * 20] = {'user': 'emp@x', 'cue': 'x', 'at': int(time.time()) - 10}
+        self.frappe.cached['p172:cue:' + 'o' * 20] = {'user': 'other@x', 'cue': 'x', 'at': int(time.time()) - 10}
+        self.frappe.cached['p172:cue:' + 'e' * 20] = {'user': 'emp@x', 'cue': 'x', 'at': int(time.time()) - 300}
+        self.assertIn(s._cue_window({'cue_id': 'c' * 20}), (10, 11), 'since the cue was given, not the whole 30 s')
+        self.assertEqual(s._cue_window({'cue_id': 'e' * 20}), 30, 'at most check_in_cue_seconds')
+        self.assertIn('p172:cue:' + 'c' * 20, self.frappe.cached, 'only read: check_in_proof takes it once')
+        for data in ({'cue_id': 'o' * 20}, {'cue_id': 'n' * 20}, {'cue_id': None}, {'cue_id': 'c' * 20, 'offline': 1}):
+            self.assertIsNone(s._cue_window(data), data)
+        self.patch(presence, 'applies', lambda: False)
+        self.assertIsNone(s._cue_window({'cue_id': 'c' * 20}), 'no key-phone rules: no cue, no phone time')
+        # The phone's time, or a changed clock_offset_s (it is not signed), never goes before the cue.
+        now = datetime(2026, 12, 10, 9, 0, 30)
+        window = 10
+        cue = now - timedelta(seconds=window)
+        for device, offset in ((cue - timedelta(minutes=3), 0), (now, -86400), (now, -10 ** 9), (cue, -1)):
+            self.assertGreaterEqual(self.m.domain.kept_online_time(now, device, offset, window), cue, (device, offset))
+
+    def test_out_2_the_phones_own_time_as_sent(self):
+        s = self.m.service
+        from erpnext_drive_integrations.custom_hr import late_save
+        self.patch(late_save, '_zone', lambda: 'Asia/Kolkata')
+        device, offset = s._online_device_time({'device_captured_at': '2026-12-10T03:30:00Z', 'clock_offset_s': '4'})
+        self.assertEqual((device, offset), (datetime(2026, 12, 10, 9, 0), 4.0), 'a zoned time on the site clock')
+        self.assertEqual(s._online_device_time({'device_captured_at': 'soon', 'clock_offset_s': 'x'}), (None, 0))
+        for bad in ('inf', '-inf', 'nan', float('inf'), float('nan')):
+            self.assertEqual(s._online_device_time({'clock_offset_s': bad}), (None, 0), bad)
+        self.assertEqual(s._online_device_time({}), (None, 0))
 
     def test_without_a_location_at_any_other_site_it_is_refused_and_nothing_kept(self):
         self.assertEqual(self.code(lambda: self.check_in()), 'location_needed')

@@ -590,6 +590,16 @@ class WhatEndsIt(SendToken):
         self.assertEqual((message['android']['priority'], message['android']['ttl']), ('HIGH', '86400s'))
         with mock.patch.object(service, '_sender', return_value=None):
             self.assertEqual(send_token.wake_job(), 0, 'no phone alerts on this site')
+        # Google took it for none of the phones: tried again in the same silence, marked once it goes.
+        self.row()['status'] = 'Live'
+        beat(int(time.time()) - 90 * 60)
+        tries = []
+        failing = types.SimpleNamespace(deliver=lambda users, kind, *more: tries.append(list(users)) and 0)
+        with mock.patch.object(service, '_sender', return_value=failing):
+            self.assertEqual((send_token.wake_job(), send_token.wake_job()), (0, 0))
+        self.assertEqual(tries, [['pm@x'], ['pm@x']], 'a failed wake-up is not marked as sent')
+        with mock.patch.object(service, '_sender', return_value=sender):
+            self.assertEqual((send_token.wake_job(), send_token.wake_job()), (1, 0))
         from erpnext_drive_integrations.custom_hr import presence_hooks
         self.assertIn(send_token.__name__ + '.wake_job', presence_hooks.scheduler_events['cron']['*/15 * * * *'])
 

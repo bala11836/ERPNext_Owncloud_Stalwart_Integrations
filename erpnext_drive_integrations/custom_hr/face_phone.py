@@ -130,12 +130,12 @@ def _register_stand_in(user, device_id, certificates):
         refuse('This test phone’s key cannot receive face data.', 'phone_key_unsupported')
     key_sha256 = hashlib.sha256(public_key_der).hexdigest()
     if revoked_for(key_sha256=key_sha256):
-        refuse_final('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
-                     frappe.PermissionError)
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     doc = _phone(user, device_id) or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
     if doc.get('state') == 'Revoked' and not doc.get('revocation_lifted'):
-        refuse_final('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
-                     frappe.PermissionError)
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     doc.update(dict(attestation_code=STAND_IN_CODE, security_level='TestStandIn', verified_boot_state='TestStandIn',
                     device_locked=0, os_patch_level=None, package=STAND_IN_CODE, attested_at=now_datetime(),
                     last_contact=now_datetime(), state='Active', face_granted=1,
@@ -202,7 +202,7 @@ def challenge(device_id):
     user = require_user()
     device_id = _device_id(device_id)
     if not needs_face_part(user):
-        refuse_final('Your role does not use face attendance.', 'face_part_not_granted', frappe.PermissionError)
+        refuse('Your role does not use face attendance.', 'face_part_not_granted', frappe.PermissionError)
     value = secrets.token_bytes(32)
     frappe.cache.set_value(_challenge_key(user, device_id), face_crypto.b64(value), expires_in_sec=CHALLENGE_SECONDS)
     return {'challenge': face_crypto.b64(value), 'expires_in_s': CHALLENGE_SECONDS}
@@ -351,10 +351,10 @@ def register(device_id, chain):
     user = require_user()
     device_id = _device_id(device_id)
     if not needs_face_part(user):
-        refuse_final('Your role does not use face attendance.', 'face_part_not_granted', frappe.PermissionError)
+        refuse('Your role does not use face attendance.', 'face_part_not_granted', frappe.PermissionError)
     if revoked_for(user=user):
-        refuse_final('Your phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
-                     frappe.PermissionError)
+        refuse('Your phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     certificates = _chain(chain)
     value = _take_challenge(user, device_id)
     if test_stand_in_for(user):
@@ -373,8 +373,8 @@ def register(device_id, chain):
                'attestation_not_configured')
     doc = _phone(user, device_id) or frappe.get_doc(dict(doctype=PHONE, user=user, device_id=device_id))
     if doc.get('state') == 'Revoked' and not doc.get('revocation_lifted'):
-        refuse_final('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
-                     frappe.PermissionError)
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     doc.update(dict(attestation_code=verdict.code, security_level=verdict.security_level,
                     verified_boot_state=verdict.verified_boot_state, device_locked=1 if verdict.device_locked else 0,
                     os_patch_level=verdict.os_patch_level, package=verdict.package, attested_at=now_datetime(),
@@ -402,12 +402,13 @@ def register(device_id, chain):
         frappe.local.response['attestation_code'] = code
         if verdict.ok:
             refuse(f'This phone’s key cannot receive face data ({why}). Update the app.', 'phone_key_unsupported')
-        refuse_final('This phone did not pass the hardware check (a locked, unmodified phone running our app is '
-                     'needed). It gets no face data.', 'phone_not_attested')
+        _final_if(code)
+        refuse('This phone did not pass the hardware check (a locked, unmodified phone running our app is needed). '
+               'It gets no face data.', 'phone_not_attested')
     key_sha256 = hashlib.sha256(verdict.public_key_der).hexdigest()
     if revoked_for(key_sha256=key_sha256):
-        refuse_final('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
-                     frappe.PermissionError)
+        refuse('This phone’s face part was removed. HR or the admin must lift that first.', 'phone_revoked',
+               frappe.PermissionError)
     doc.update(dict(state='Active', face_granted=1, public_key=face_crypto.b64(verdict.public_key_der), key_kind=kind,
                     key_sha256=key_sha256, chain_serials=json.dumps(chain_serials(certificates)), revoked_at=None,
                     revoked_by=None, revoked_reason=None, revoked_kind=None, revocation_lifted=0))
@@ -473,33 +474,36 @@ def role_withdrawn(doc):
 
 
 MARKS_FINAL = 'marks_final'
+# TM-W1: the hardware check's verdicts that this phone can never turn around (an unlocked or modified phone, no
+# hardware key, a revoked key). Not: not_yet_valid, expired, patch_level (a clock or an update mends them),
+# untrusted_root, package_mismatch, signature_mismatch, challenge_mismatch (the app or the site's settings mend them).
+FINAL_CODES = frozenset({'device_unlocked', 'boot_state', 'root_of_trust_missing', 'security_level', 'revoked'})
 
 
-def refuse_final(message, code, exc=None):
-    """TM-W1 (10 December 2026): a refusal after which the team marks this phone keeps will never be accepted
-    (`marks_final: true` beside the code): the phone was removed, failed the hardware check, or its person's role does
-    not use face attendance. Nothing the phone can do by itself changes it, so the app tells the supervisor at once to
-    mark another way instead of waiting. A refusal without it (`phone_not_registered`, `phone_key_unsupported`,
-    `attestation_list_stale`, a busy server) may still pass later."""
+def _final_if(code):
+    """TM-W1 (10 December 2026): `marks_final: true` beside a `phone_not_attested` whose verdict is in FINAL_CODES:
+    the team marks this phone keeps will never be accepted from it, so the app tells the supervisor at once to mark
+    another way. Every other refusal (a removal HR can lift, a role that can come back, a busy server) may pass later."""
     response = getattr(getattr(frappe, 'local', None), 'response', None)
-    if isinstance(response, dict):
+    if code in FINAL_CODES and isinstance(response, dict):
         response[MARKS_FINAL] = True
-    refuse(message, code, exc)
 
 
 def require_allowed(doc):
     if stand_in_phone(doc) and not test_stand_in_for(doc.get('user')):
-        refuse_final('This phone’s face part was removed. It deletes its face data now.', 'phone_revoked',
-                     frappe.PermissionError)
+        refuse('This phone’s face part was removed. It deletes its face data now.', 'phone_revoked',
+               frappe.PermissionError)
     if doc.state == 'Revoked':
-        refuse_final('This phone’s face part was removed. It deletes its face data now.', 'phone_revoked',
-                     frappe.PermissionError)
+        refuse('This phone’s face part was removed. It deletes its face data now.', 'phone_revoked',
+               frappe.PermissionError)
     if doc.state != 'Active':
-        refuse_final('This phone did not pass the hardware check. It gets no face data.', 'phone_not_attested',
-                     frappe.PermissionError)
+        if doc.state == 'Refused':
+            _final_if(doc.get('attestation_code'))
+        refuse('This phone did not pass the hardware check. It gets no face data.', 'phone_not_attested',
+               frappe.PermissionError)
     if not doc.face_granted:
-        refuse_final('Your role no longer uses face attendance. The phone deletes its face data now.',
-                     'face_part_not_granted', frappe.PermissionError)
+        refuse('Your role no longer uses face attendance. The phone deletes its face data now.',
+               'face_part_not_granted', frappe.PermissionError)
 
 
 def status(device_id):

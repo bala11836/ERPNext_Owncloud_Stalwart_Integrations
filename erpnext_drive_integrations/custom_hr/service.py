@@ -300,16 +300,20 @@ def _online_device_time(data):
         offset=float(data.get('clock_offset_s') or 0)
     except (TypeError,ValueError):
         offset=0
-    return device,offset
+    return device,(offset if math.isfinite(offset) else 0)
 
 
 def _cue_window(data):
-    """OUT-2: the window an online own check-in's server cue proves (`check_in_cue_seconds`), or None: offline, or
-    where the key-phone rules do not apply (no cue is checked, so no phone time is kept)."""
+    """OUT-2: how far back the server cue of an online own check-in proves it was taken: since the cue was given, and
+    at most `check_in_cue_seconds`, so the kept time is never before the cue. None: offline, where the key-phone rules
+    do not apply, or no cue of the person's (no phone time is kept; `check_in_proof` refuses a missing cue)."""
+    import time
     from erpnext_drive_integrations.custom_hr import presence
     if data.get('offline') or not presence.applies():
         return None
-    return int(presence.setting('check_in_cue_seconds'))
+    at=presence.cue_issued_at(data.get('cue_id'))
+    if at is None:return None
+    return max(0,min(int(presence.setting('check_in_cue_seconds')),int(time.time())-at))
 
 
 def mark_offline(doc,data):

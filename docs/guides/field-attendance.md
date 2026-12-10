@@ -98,8 +98,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **A made-up location is refused** for team marks as for one's own check-in (owner, 30 November 2026; P136).
 - **Marks of someone removed since** reach the project manager, marked (owner, 1 December 2026, G4).
 - **The supervisor is told early when a phone's marks can never go** (TM-W1, 10 December 2026, the MD's yes): when
-  the phone itself is refused for good (removed, failed the hardware check, or its person's role no longer marks),
-  the answer says `marks_final`, and the app tells the supervisor at once to mark those people another way (by hand
+  the phone failed the hardware check in a way no phone can turn around (unlocked, modified, no hardware key, or a
+  revoked key), the answer says `marks_final`, and the app tells the supervisor at once to mark those people another way (by hand
   on another phone, or by the project manager), instead of waiting.
 - **The face engine:** AuraFace with MiniFASNet (owner and management, 29 November 2026; ~~SFace~~, 26 November),
   accepted with a recorded exception to "actively maintained" (owner, 30 November 2026), to be reviewed before real
@@ -161,9 +161,10 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   arrival. Approving, rejecting, verifying and paying are never kept for later. Why: a person in the field often has
   no signal; the write should not be lost, and its real time is kept beside its arrival. Replaces: a correction had
   to be sent at once.
-- **A check-in whose first send never arrived keeps the time it was taken** (OUT-2, 10 December 2026, the MD's yes):
-  the phone sends the same check-in again by itself, with the time it took it (signed); the server takes that time
-  only within the check-in step's window (`check_in_cue_seconds`), never earlier and never after its arrival. Why:
+- **An online check-in keeps the time it was taken** (OUT-2, 10 December 2026, the MD's yes): every online check-in
+  that sends the time it was taken (a resend after a lost answer, or a first send) keeps it, with the phone's clock
+  difference (not signed); the server takes that time only within the check-in step's window: never before the step
+  was given, never more than `check_in_cue_seconds` before arrival, never after its arrival. Why:
   the person checked in when they did; a lost answer should not move the time. Limit: past the step's window the
   check-in is still refused (`cue_expired`) and the person checks in again.
 - **A project manager's own check-in** inside the fence needs no approval (owner, 25 November 2026); outside the

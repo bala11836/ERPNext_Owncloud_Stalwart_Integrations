@@ -281,9 +281,9 @@ engineer assignment changes.
   `clock_offset_s` (server minus phone, measured at its last connection, for example from `bootstrap`'s
   `server_now`). The server uses the corrected time, accepts it only within the last day and not in the future, and
   marks the entry **"Captured offline"** for the approver. A later development build will add an exact native clock.
-  An online own check-in sent again after its first send never arrived keeps the phone's signed `device_captured_at`,
-  held inside its cue's window (`check_in_cue_seconds` before arrival at the earliest; OUT-2, 10 December 2026,
-  `domain.kept_online_time`).
+  An online own check-in that carries `device_captured_at` (a resend or a first send) keeps it, with `clock_offset_s`
+  (not signed), held inside its cue's window: never before the cue was given, `check_in_cue_seconds` before arrival at
+  the earliest (OUT-2, 10 December 2026, `service._cue_window`, `domain.kept_online_time`).
 - **Approval:** every entry, team or self, is approved by the site's approvers (the project manager); nobody approves
   their own attendance or their own submission. `api.review_many` approves or returns up to 200 entries, each under
   all the rules, and reports per entry what happened. Approval creates the HR Attendance, as before.
@@ -639,9 +639,9 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
-  (request ID, capture ID, attempt ID). A refusal of the phone itself after which its kept marks can never be
-  accepted (`phone_revoked`, `phone_not_attested`, `face_part_not_granted`) carries `marks_final: true` (TM-W1,
-  10 December 2026), so the supervisor is told early. Only workers of the person's own team (or the team they verify) are counted
+  (request ID, capture ID, attempt ID). A `phone_not_attested` whose hardware verdict no phone can turn around
+  (`device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`; `face_phone.FINAL_CODES`) carries `marks_final: true` (TM-W1, 10 December 2026), so the
+  supervisor is told early; no other refusal does. Only workers of the person's own team (or the team they verify) are counted
   or answered (`not_your_worker` otherwise). A time that is no time refuses that one capture (`capture_invalid`). The
   phone's offline failed checks (no photo) count towards "mark by hand" only, never towards re-registration, and must
   lie after the phone's last complete sync. A capture whose phone marked the location as made up is refused
@@ -920,7 +920,8 @@ accepted only by `self_check_in` and `self_check_out` (offline only), `face_sync
 approve and pay, is refused `send_only`. Each late save sent with it (`self_correct`, `self_check_out`, task `add`
 and `act`) carries the phone key's signature from when it was saved (`late_signed`, `late_signature`, a prefix per
 call, bound to its request ID, its time and its content; BG-S6), checked as the offline check-in's signature. A key phone silent for 30 minutes with a live token gets one content-free,
-high-priority `send_wake` per silence (BG-S9, `send_token.wake_job`, every 15 minutes), so it sends what it holds as
+high-priority `send_wake` per silence (BG-S9, `send_token.wake_job`, every 15 minutes; tried again while Google takes
+it for none of their phones), so it sends what it holds as
 soon as it can. The DocType **Phone Send Token** keeps
 only digests (the token, the phone sign-in's browser, the phone key), the person, when it was issued, used and ends,
 and why it ended. Its life is `late_save_max_days` at most (no setting of its own) and never past the phone sign-in's

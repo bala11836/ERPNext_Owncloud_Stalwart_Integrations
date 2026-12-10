@@ -501,7 +501,8 @@ WAKE_MARK = 'unformat:send_wake:'
 
 def wake_job():
     """Every 15 minutes (BG-S9): one content-free `send_wake` to each person whose key phone holds a live send-only
-    token and has not been heard for WAKE_AFTER_MINUTES, once per silence. Answers how many people were woken."""
+    token and has not been heard for WAKE_AFTER_MINUTES, once per silence (tried again while Google takes it for none
+    of their phones). Answers how many people were woken."""
     from erpnext_drive_integrations.custom_hr import presence
     from erpnext_drive_integrations.mobile_push import rules as push_rules
     from erpnext_drive_integrations.notifications import service
@@ -509,17 +510,18 @@ def wake_job():
     if not sender:
         return 0
     now = int(time.time())
-    users = []
+    woken = 0
     for user in sorted(set(frappe.get_all(DOCTYPE, filters={'status': LIVE}, pluck='user'))):
         beat = presence.phone_beat(user)
         heard = int(beat['at']) if beat else 0
         if now - heard < WAKE_AFTER_MINUTES * 60 or frappe.cache.get_value(WAKE_MARK + user) == heard:
             continue
-        frappe.cache.set_value(WAKE_MARK + user, heard, expires_in_sec=2 * 86400)
-        users.append(user)
-    if users:
-        sender.deliver(users, push_rules.SEND_WAKE)
-    return len(users)
+        # One person at a time, so the mark is written only when Google took the message for a phone of theirs: a
+        # wake-up that did not go is tried again at the next run of the same silence.
+        if sender.deliver([user], push_rules.SEND_WAKE):
+            frappe.cache.set_value(WAKE_MARK + user, heard, expires_in_sec=2 * 86400)
+            woken += 1
+    return woken
 
 
 def expire_job():

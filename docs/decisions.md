@@ -7696,3 +7696,44 @@ check themselves in keep their existing workflows.
 - **Where:** `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/local/sbin/thinclient-wifi`,
   `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
   `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
+
+### The Web app on thin clients, the Desk's side (P219, 10 December 2026)
+
+- **Why (owner):** thin clients need a few government sites beside the Desk. "Web" app on the Desk bar, like Mail and
+  Drive, opening a separate sandboxed browser window with tiles of the allowed sites, no address bar, no tabs, staying
+  open beside the Desk; files from Drive usable on the sites; downloads saved to the person's Drive; "at the logoff,
+  let the user get a notice saying his files in memory need to be stored"; "go, save straight away".
+- **Decision (owner: "go", 10 December 2026):** the thin client builds the window, its helper (`127.0.0.1:8768`) and
+  the switching; the Desk builds, against the agreed calls:
+  - a **Web** button at the end of the bar, only in a browser the thin client marked (`?thinclient=1`), only for people
+    Desk App Access allows (new application `Web`), and only while the helper answers. Its menu: open the web window,
+    one row per site, "Add a file from Drive…", and whether downloads wait to be saved;
+  - **"Add a file from Drive"**: a Desk dialog lists the person's spaces and folders and copies one file (at most
+    `handover_max_mb`) into the web browser's handover folder;
+  - **downloads saved straight away** into Drive, Personal, folder Downloads (never overwriting), on a timer
+    (`downloads_check_seconds`) and again each time the Desk comes to the front, because a browser slows the timers of a
+    page behind another window; a failed save stays unsaved and is tried again, waiting longer each time;
+  - **at sign-out, before anything else,** one more try to save what waits (at most 15 seconds), then the downloads
+    still not saved: "Save to my Drive → Downloads" (preselected),
+    "Delete them" (asked twice), "Stay signed in" (also Escape); then the web session ends as the sign-out goes ahead,
+    and also when the session ends elsewhere;
+  - every call to the helper carries the start's token (`X-Thinclient-Web-Token`, from `window.thinclientWebToken`
+    when the thin client set it) and no cookies.
+- **Choices made in building it:**
+  - **Drive through the Drive page, not a server method.** The server holds no person's Drive sign-in; the only server
+    credential (the photo store's account) cannot and must not reach personal spaces. The Drive page in the Desk
+    already acts with the person's own sign-in (P190's `save-download`), so it lists and reads files too. No new
+    server call reaches Drive; the permission check is Drive's own, for that person.
+  - **The mark is also a cookie.** Every sign-out sends `Clear-Site-Data: "storage"`, which empties localStorage, so
+    the agreed `localStorage['thinclient']` alone would be gone at the next sign-in from the website; the cookie
+    `cloud_thinclient` keeps it. The mark is kept through the sign-in redirect, and `?thinclient=0` removes it.
+  - **A menu under the button** rather than opening the window at once: the sites and "Add a file from Drive" need a
+    place, and the person's menu already works this way.
+  - **No idle sign-out:** the Desk has none, and downloads are saved as they come.
+- **Settings** (Desk Web Settings, System Manager): `downloads_check_seconds` 4 (2 to 60); `handover_max_mb` 100
+  (1 to 100, the thin client's own limit). Defaults: P190 looks every 4 seconds; 100 MB is what the thin client takes.
+- **Where:** guide `docs/guides/thin-client-web.md` (no manual step: the admin's choices are settings), the Desk guide
+  `docs/guides/desk-portal.md`; `erpnext_drive_integrations/www/place_holder.html` and `.py`,
+  `erpnext_drive_integrations/portal/web_app.py`, `cloud_integrations/doctype/desk_web_settings/`,
+  `desk_app_access_rule.json`, `portal/app_access.py`, `integrations/drive/workspace.js`; register DRIVE-7d; tests
+  `tests/test_desk_web_app.py`. AI-assisted by Claude Code.

@@ -624,12 +624,12 @@ class SiteValidate(unittest.TestCase):
         self.assertEqual(domain.outside_setting(doc.outside_zones), domain.OUTSIDE_REFUSE)
 
     def test_the_zone_distance_is_range_checked(self):
-        for km in (0.5, 201, 'x', float('nan')):
+        for km in (0.5, 201, -1, 'x', float('nan')):
             self.frappe.local.response.clear()
             doc, why = self.site(False, outside_zones='review', zone_max_distance_km=km)
             self.assertEqual((self.frappe.local.response.get('code'), why),
                              ('setting_invalid', 'The largest distance of a zone from the site: 1 to 200 km.'), km)
-        for km in (None, '', 1, 30, 200):
+        for km in (None, '', 0, 0.0, 1, 30, 200):  # empty or 0: a site saved before P215 still saves
             self.frappe.local.response.clear()
             doc, why = self.site(False, outside_zones='review', zone_max_distance_km=km)
             self.assertEqual(why, 'Choose different day and night shifts.', km)

@@ -406,6 +406,19 @@ class DecisionCodes(Base):
                          [('FAE-1', False, 'review_one_by_one', True), ('FAE-2', True, 'done', None)])
         self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
         self.assertEqual(s.review_entry('FAE-1', 'Approve')['state'], 'Approved', 'on its own it is approved')
+        self.assertEqual([(r['ok'], r['code'], r.get('skipped')) for r in s.review_many(['FAE-1'], 'Approve')],
+                         [(True, 'done', None)], 'a repeat still gets the repeat answer')
+
+    def test_a_non_approver_in_a_batch_is_refused_not_skipped(self):
+        s = self.m.service
+        self.frappe.session.user = 'sup2@x'
+        self.entry('FAE-1', outside_zones=1)
+        result, = s.review_many(['FAE-1'], 'Approve')
+        # The approver rule answers first, as for any entry (P158: code `refused`, rule `not_approver`); the skip,
+        # which would tell the entry is outside every zone, is never reached.
+        self.assertEqual((result['ok'], result['code'], result['rule'], result.get('skipped')),
+                         (False, 'refused', 'not_approver', None), result)
+        self.assertEqual(self.entries['FAE-1']['state'], 'Submitted')
 
 
 class RejectWithoutReason(Base):

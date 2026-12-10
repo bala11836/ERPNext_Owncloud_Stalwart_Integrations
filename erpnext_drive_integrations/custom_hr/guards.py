@@ -22,8 +22,9 @@ class FieldSiteBase(Document):
             # which means refuse (domain.outside_setting), so nothing loosens on migrate.
             self.outside_zones = 'review'
         distance=self.get('zone_max_distance_km')
-        if distance not in (None,''):
-            # P215: the same range and code as site_zones.zone_settings.
+        if distance not in (None,'',0,'0'):
+            # P215: the same range and code as site_zones.zone_settings; empty or 0 (a site saved before P215) means
+            # the default of 30 km (site_zones.settings_of) and never blocks a save.
             from erpnext_drive_integrations.custom_hr.domain import zone_distance_ok
             if not zone_distance_ok(distance):
                 frappe.local.response['code']='setting_invalid'

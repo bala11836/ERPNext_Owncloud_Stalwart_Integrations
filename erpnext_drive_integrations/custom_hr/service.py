@@ -1204,10 +1204,10 @@ def review_entry(name,decision,remarks='',revision=None,batch=False):
     if doc.verified_by == user:
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
     check_revision(doc, revision)
+    if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
     if batch and decision=='Approve' and doc.get('outside_zones'):
         # P215: outside every zone of the site: approved one by one, never in a batch; read under the entry's lock.
         stop('Outside every zone of the site: open it and approve it on its own.','review_one_by_one')
-    if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,

@@ -3030,7 +3030,7 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   PC starts slot B after an update and falls back to slot A when slot B is damaged. **Loud** if `save_env` stops
   working (the trial never counts down and the PC keeps starting a broken slot): the virtual test shows it.
 
-### THINCLIENT-7 The Web app's browser relies on Chromium's policy folder, its URL filter and systemd's sandbox
+### THINCLIENT-9 The Web app's browser relies on Chromium's policy folder, its URL filter and systemd's sandbox
 
 - **What and why (P219, owner, 10 December 2026):** the Web app is a second Chromium for a few outside sites, as its own
   user, that must never get the Desk's policy, session or network. It relies on: Chromium on Linux reading managed

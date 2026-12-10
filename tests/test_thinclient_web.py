@@ -521,6 +521,41 @@ class RootService(CtlCase):
         self.assertFalse(self.ctl.has_session())
 
 
+class RootActions(unittest.TestCase):
+    """The real System's command handling (subprocess faked): pkill finding no process is not a failure."""
+
+    def system(self, codes, logged):
+        system = ctl_mod.System.__new__(ctl_mod.System)    # without the image's users
+        system.web = User(990, 990)
+        calls = iter(codes)
+
+        def fake_run(command, **kwargs):
+            return subprocess.CompletedProcess(command, next(calls), '', 'pkill: some error')
+        self.addCleanup(setattr, ctl_mod.subprocess, 'run', ctl_mod.subprocess.run)
+        self.addCleanup(setattr, ctl_mod, 'log', ctl_mod.log)
+        ctl_mod.subprocess.run = fake_run
+        ctl_mod.log = logged.append
+        return system
+
+    def test_no_process_to_stop_is_quiet(self):
+        logged = []
+        system = self.system([1, 0], logged)
+        self.assertTrue(system.kill_web_user())     # exit 1: no process matched
+        self.assertTrue(system.kill_web_user())     # exit 0: processes stopped
+        self.assertEqual(logged, [])
+
+    def test_a_real_failure_is_logged(self):
+        for code in (2, 3):
+            logged = []
+            system = self.system([code], logged)
+            self.assertFalse(system.kill_web_user())
+            self.assertEqual(len(logged), 1)
+            self.assertIn(f'exit {code}', logged[0])
+        logged = []
+        self.assertFalse(self.system([1], logged).firewall([443]))   # other commands: only 0 is success
+        self.assertEqual(len(logged), 1)
+
+
 # ---------- the helper the Desk calls ----------
 
 class LocalClient:

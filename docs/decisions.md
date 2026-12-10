@@ -7728,6 +7728,6 @@ check themselves in keep their existing workflows.
   `rootfs/etc/systemd/system/thinclient-web*.service`, `thinclient-kiosk.service`, `rootfs/usr/local/bin/thinclient-web-browser`,
   `rootfs/usr/share/thinclient/web/`, `web-extension/`, `consent-extension/`, `templates/thinclient-browser.template`,
   `thinclient.py`, `customize.sh`; tests `test_thinclient_web.py`; guide `docs/guides/thin-clients.md` (section 7),
-  SOP `docs/sop/thin-client-image.md` ("The Web app's sites"), the module README; register THINCLIENT-7. AI-assisted
+  SOP `docs/sop/thin-client-image.md` ("The Web app's sites"), the module README; register THINCLIENT-9. AI-assisted
   by Claude Code.
 

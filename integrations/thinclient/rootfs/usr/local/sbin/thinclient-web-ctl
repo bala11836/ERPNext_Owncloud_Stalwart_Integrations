@@ -83,11 +83,13 @@ class System:
         self.web = pwd.getpwnam(WEB_USER)
         self.kiosk = pwd.getpwnam(KIOSK_USER)
 
-    def run(self, command, data=None):
+    def run(self, command, data=None, ok=(0,)):
+        """Run a command; True when its exit code is one of ok. Any other code is logged (the command and its error
+        only, never data)."""
         done = subprocess.run(command, input=data, capture_output=True, text=True)
-        if done.returncode != 0:
-            log(f"{' '.join(command[:3])}: {(done.stderr or '').strip()[:200]}")
-        return done.returncode == 0
+        if done.returncode not in ok:
+            log(f"{' '.join(command[:3])}: exit {done.returncode} {(done.stderr or '').strip()[:200]}")
+        return done.returncode in ok
 
     def mount_tmpfs(self, path, size_mb, uid=0, gid=0, mode='0755'):
         os.makedirs(path, exist_ok=True)
@@ -110,7 +112,8 @@ class System:
 
     def kill_web_user(self):
         """Nothing of the Web user may outlive a session (its unit's whole control group is stopped first)."""
-        self.run(['pkill', '-KILL', '-U', str(self.web.pw_uid)])
+        # pkill exits 1 when no process matched: the usual case, nothing to stop (2 and 3 are real failures).
+        return self.run(['pkill', '-KILL', '-U', str(self.web.pw_uid)], ok=(0, 1))
 
     def firewall(self, ports):
         return self.run(['nft', '-f', '-'], data=tcweb.firewall_rules(self.web.pw_uid, ports))

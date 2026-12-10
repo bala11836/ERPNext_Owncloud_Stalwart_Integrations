@@ -59,6 +59,14 @@ Private inputs: template slugs, exact callbacks, approved group and gateway for 
   defaults leave every file unchanged.
 - **Webmail product name:** `CI_MAIL_WEBMAIL_APP_NAME` in the profile's `settings`; without it webmail shows "Mail".
 
+### The sign-in screen's words and the tab's title (P206)
+
+The sign-in screen shows the logo and one line, "Log in to continue"; the passkey screens "Set up your passkey" and
+"Replace your passkeys"; the browser tab the deployment's `brand_name`. `signin-text/signin_text.py` (run in `ak
+shell`: `plan`, `apply` with a receipt, `check`, `rollback`) sets them from a private profile and hides authentik's
+"Log in to continue to <app>." line with a marked style block (register AUTHENTIK-19). See
+[`signin-text/README.md`](signin-text/README.md).
+
 ### The "thin client only" group (P193)
 
 Members sign in only on our thin clients. `thinclient-only/thinclient_only_access.py` (run in `ak shell`: `plan`,

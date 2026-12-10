@@ -48,7 +48,12 @@ Desk and every application behind it (the business system, Drive, the DMS, mail,
    (the sign-in service's half). Put the token, the address and ERP Mobile's AAGUID in the business system's site
    config `cloud_signup_authentik` through the private profile (section 5). Open the proxy route of the two open
    calls (`deployment/config/proxy/cloud-native-clients.yaml`).
-9. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
+9. **Set the sign-in screen's words and the tab's title** (P206) with
+   `integrations/authentik/signin-text/signin_text.py` in `ak shell`, from the private profile: the deployment's
+   `brand_name` and the slugs of the flows a person sees. `plan`, then `apply` (keep the receipt), then `check` must be
+   empty. The screen then shows the logo and one line, "Log in to continue", and the tab "Log in to continue -
+   <brand_name>" (the tool's README).
+10. **Check it in a browser:** sign in once with a passkey in a fresh session, sign out, and see that you land on
    the company website. Do this after **every** business-system or sign-in deployment, because the unit tests
    cannot see the live mapping (SOP A8).
 
@@ -157,6 +162,7 @@ activity.
 | The business system admits only an identity whose approval claim is a literal `true` (active, and in the approved-user group). | Owner and agent, 20 November 2026 (P49): production's mapping sent an older name and new sign-ins failed for days, so the name is one setting and a test compares the two sides. | "Sign-in settings the ERP depends on are one setting each, and tested against authentik (P49)" |
 | Only approved passkey providers: Apple Passwords, Bitwarden (also with Vaultwarden), Google Password Manager, Chrome on Mac. Anything else is refused, including providers that report no identity. | Owner, 25 November 2026 (P79): phones on Android 13 or older need Google Password Manager; Chrome on Mac keeps the key on that Mac only, so a lost Mac needs a recovery invitation. | "Approved passkey providers are one setting (P79)" |
 | One passkey prompt per sign-in: the business system accepts an authentication from the last 10 minutes. | Owner, 20 November 2026 (P56): with "0 seconds" a one-second-old sign-in counted as too old and the person was asked twice. | "Logout ends on the website; one passkey prompt per sign-in (P56)" |
+| The sign-in screen shows the logo and one line, "Log in to continue", never an app's name; the passkey screens say "Set up your passkey" and "Replace your passkeys"; the browser tab carries the deployment's `brand_name`. authentik's own line "Log in to continue to <app>." is hidden by a marked block in the brand's style sheet (register AUTHENTIK-19). | Owner, 10 December 2026 (P206): "keep a single line as 'Log in to continue'"; "tomorrow we're not sure what will be hosted in the apps, lets keep it generic". Replaces "Sign in to <our name>" and "Log in to continue to <app>". | "One line on the sign-in screen, and the deployment's name on the boot menu and the tab (P206)" |
 | Every sign-out ends on the company website. | Owner, 20 November 2026 (P56); on the test site too from 1 December 2026 (P133). | "Logout ends on the website…", "Sign-out ends on the landing page on the test site too (P133)" |
 | Mail and chat are used only in the Desk and our phone app; the servers refuse other apps. | Owner, 29 November 2026 (P18, P73): "both access is controlled by passkeys". | "Mail only in our own clients: the server refuses other mail apps (P18)" |
 | Mail and chat sign in again by themselves inside the Desk after a sign-out. | Owner, 1 December 2026 (P139). | "After a sign-out, Mail and chat sign in again by themselves inside the Desk (P139)" |
@@ -183,6 +189,10 @@ activity.
 ## 5. In the code
 
 **Where:**
+- `integrations/authentik/signin-text/signin_text.py`: the sign-in screens' titles, the tab's title (`brand_name`) and
+  the block that hides the application line; settings: `brand_name` (a letter or digit, then letters, digits, space,
+  `. _ ( ) + -`, up to 32), `texts` (per kind, 1 to 80 characters; defaults "Log in to continue", "Set up your
+  passkey", "Replace your passkeys"), `hide_application_line` (default on); set by the operator in the private profile;
 - `erpnext_drive_integrations/portal/sso.py`: the sign-in callback, browser binding, global sign-out and landing page;
 - `portal/mobile.py`: the phone app route;
 - `phone_app/mobile_signup.py`, `signup.py`, `signup_rules.py`, `signup_authentik.py`: the phone sign-up (P82), with

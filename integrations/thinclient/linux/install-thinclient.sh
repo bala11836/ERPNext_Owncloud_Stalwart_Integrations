@@ -14,7 +14,7 @@
 #     files and the node's vault file. GPT attributes 62 and 63 are set (hidden, no automount), as on Windows.
 #  4. Copies Debian's Microsoft-signed shim and signed grub to the EFI partition (/EFI/thinclient, the menu in
 #     /EFI/debian/grub.cfg), so Secure Boot stays on. The menu's second entry starts this PC's own system.
-#  5. Adds a firmware boot entry "Thin client" first in BootOrder, the old order after it; a small boot-time service
+#  5. Adds a firmware boot entry (named by the bundle's boot-name) first in BootOrder, the old order after it; a small boot-time service
 #     puts it first again if a system update moves it.
 # --dry-run prints every step and changes nothing. Undo everything with uninstall-thinclient.sh.
 # Written with AI assistance (Claude Code).
@@ -30,7 +30,9 @@ state=$state_dir/install.json
 esp_type=c12a7328-f81f-11d2-ba4b-00a0c93ec93b
 marker='# thinclient-desktop'
 loader='\EFI\thinclient\shimx64.efi'
-entry_label='Thin client'
+# The firmware boot entry's name: the bundle's boot-name (the profile's brand_name, P206); without one, ours.
+entry_label=$(head -n1 "$bundle/boot-name" 2>/dev/null || true); entry_label=${entry_label:-Unformat}
+printf '%s' "$entry_label" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || { echo "boot-name: not a boot name" >&2; exit 1; }
 helper=/usr/local/sbin/thinclient-bootorder
 unit=/etc/systemd/system/thinclient-bootorder.service
 
@@ -244,11 +246,30 @@ else
   [ -n "$part" ] || fail "The new partition $partnum on $disk did not appear (partx)."
 fi
 run mkfs.ext4 -F -q -L TC_DATA "$part"
+# The menu finds TC_DATA by this ID, never by the label: a thin-client stick plugged in has a TC_DATA too.
+if [ "$dry" = 1 ]; then data_uuid='00000000-0000-0000-0000-000000000000'; else
+  data_uuid=$(blkid -s UUID -o value "$part")
+  printf '%s' "$data_uuid" | grep -Eq '^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$' || fail "Could not read the ID of $part."
+fi
+sed -i "s/@DATA_UUID@/$data_uuid/g" "$menu"
 say "Copying the system files to the TC_DATA partition ($part)"
 if [ "$dry" = 1 ]; then tc_mnt='<TC_DATA mounted>'; say "[dry-run] would mount $part"; else tc_mnt=$(mktemp -d /run/thinclient-data.XXXXXX); mount "$part" "$tc_mnt"; fi
 run mkdir -p "$tc_mnt/live"
 run cp "$bundle/live/vmlinuz" "$bundle/live/initrd.img" "$bundle/live/filesystem.squashfs" "$tc_mnt/live/"
 run cp "$bundle/version" "$tc_mnt/version"
+run cp "$bundle/version" "$tc_mnt/live/version"
+# The boot state the menu and the updates keep (as on the stick): slot A is /live, slot B /live-b. grub's format:
+# exactly 1024 bytes, padded with '#'.
+if [ "$dry" = 1 ]; then say '[dry-run] would write the boot state (slot A) to TC_DATA/grubenv'; else
+  { printf '# GRUB Environment Block
+slot=A
+trial=
+tries=0
+version_a=%s
+version_b=
+' "$version"
+    head -c 1024 /dev/zero | tr ' ' '#'; } | head -c 1024 > "$tc_mnt/grubenv"
+fi
 # The vault file: zeros here; the thin client makes it an encrypted vault at its first start, bound to this PC.
 run dd if=/dev/zero of="$tc_mnt/vault.img" bs=1M count=64 status=none
 printf '' | write_file "$tc_mnt/wifi-name"

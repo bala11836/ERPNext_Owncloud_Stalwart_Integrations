@@ -59,7 +59,7 @@ with transaction.atomic():
             policy.save(update_fields=["expression"])
         PolicyBinding.objects.filter(policy=policy).update(negate=True, failure_result=True)
     recovery, _ = Flow.objects.update_or_create(slug="cloud-passkey-recovery-invitation", defaults={
-        "name": "Cloud passkey recovery invitation", "title": "Replace your Cloud passkeys",
+        "name": "Cloud passkey recovery invitation", "title": "Replace your passkeys",
         "designation": "enrollment", "authentication": "require_unauthenticated", "denied_action": "message"})
     deny, _ = DenyStage.objects.update_or_create(name="cloud-recovery-deny", defaults={
         "deny_message": "This recovery cannot continue. Your old passkeys have not been replaced. Contact your administrator."})

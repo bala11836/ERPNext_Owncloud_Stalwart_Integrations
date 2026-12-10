@@ -33,13 +33,21 @@ for f in "$shim" "$mm" "$grub"; do [ -e "$f" ] || die "$f is missing (apt instal
 dest="$src/desktop"
 rm -rf "$dest"; mkdir -p "$dest/efi" "$dest/live"
 cp "$shim" "$dest/efi/shimx64.efi"; cp "$mm" "$dest/efi/mmx64.efi"; cp "$grub" "$dest/efi/grubx64.efi"
-cmdline=$(cat "$src/stick-cmdline.txt")
-sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" "$here/templates/desktop-grub.cfg" > "$dest/efi/grub.cfg"
+# The menu names its own slot folder (live-media-path=/live or /live-b), so the stick's folder is taken out here.
+cmdline=$(sed -e 's/ *live-media-path=[^ ]*//g' "$src/stick-cmdline.txt")
+# The boot menu's name (brand_name in the profile, P206); a build made before it has none: ours.
+boot_name=$(head -n1 "$src/boot-name.txt" 2>/dev/null || true); boot_name=${boot_name:-Unformat}
+printf '%s' "$boot_name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$' || die "boot-name.txt: not a boot name"
+sed -e "s|@CMDLINE@|$cmdline|" -e "s|@SECONDS@|$seconds|" -e "s|@NAME@|$boot_name|" "$here/templates/desktop-grub.cfg" \
+  > "$dest/efi/grub.cfg"
+# @DATA_UUID@ stays in the bundle's menu: the installer writes in the ID of the partition it made (or found).
+grep -q '@DATA_UUID@' "$dest/efi/grub.cfg" || die "the menu template has no @DATA_UUID@"
 cp "$src/vmlinuz" "$src/initrd.img" "$src/filesystem.squashfs" "$dest/live/"
 cp "$here/windows/install-thinclient.ps1" "$here/windows/uninstall-thinclient.ps1" "$here/windows/README.txt" "$dest/"
 cp -r "$here/linux" "$dest/linux"   # the Linux PC's install and uninstall scripts and README (run from the bundle folder)
 printf '%s\n' "$version" > "$dest/version"
-( cd "$dest" && find efi live version -type f | sort | xargs sha256sum > SHA256SUMS )
+printf '%s\n' "$boot_name" > "$dest/boot-name"   # the installers name the PC's boot entry with it (P206)
+( cd "$dest" && find efi live version boot-name -type f | sort | xargs sha256sum > SHA256SUMS )
 # One click on Windows (owner, 8 December 2026): install.cmd runs the installer as administrator with this build's
 # fingerprint (the SHA-256 of SHA256SUMS). It is not in SHA256SUMS itself; the fingerprint is also printed here and
 # goes into the release record and the message to the administrator, the copy that proves a bundle unchanged.

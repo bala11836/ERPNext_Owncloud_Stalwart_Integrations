@@ -164,6 +164,14 @@ class RenderedFiles(unittest.TestCase):
         other = tc.chromium_policy(tc.check_profile({'desk_url': 'https://desk.example.org/', 'allowed_hosts': ['sso.example.net']}))
         self.assertEqual(other['URLAllowlist'][:2], ['desk.example.org', 'sso.example.net'], 'the Desk is always allowed')
         self.assertIn('chrome://print', policy['URLAllowlist'])
+        # Local Network Access (owner's HP, 10 December 2026): our own sites may call the sign-in gate's private
+        # address; no other site may, and no browser page or extension is on the list.
+        self.assertEqual(other['LocalNetworkAccessAllowedForUrls'],
+                         ['https://[*.]desk.example.org', 'https://[*.]sso.example.net'])
+        self.assertIn('https://[*.]desk.example.com', policy['LocalNetworkAccessAllowedForUrls'])
+        self.assertFalse([u for u in policy['LocalNetworkAccessAllowedForUrls'] if not u.startswith('https://')])
+        by_ip = tc.chromium_policy(tc.check_profile({'desk_url': 'https://desk.example.org/', 'allowed_hosts': ['192.0.2.7']}))
+        self.assertIn('https://192.0.2.7', by_ip['LocalNetworkAccessAllowedForUrls'])
         self.assertEqual(policy['DeveloperToolsAvailability'], 2)
         self.assertFalse(policy['PasswordManagerEnabled'])
         self.assertEqual(policy['ExtensionInstallBlocklist'], ['*'])

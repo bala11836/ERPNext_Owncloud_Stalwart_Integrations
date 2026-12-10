@@ -5395,7 +5395,8 @@ Release notes: [Stalwart 1.1.1](https://github.com/stalwartlabs/stalwart/release
 Keep PostgreSQL on major version 16 and move its identity pin to 16.16.
 The November PostgreSQL release addresses high-severity advisories affecting
 16.15. Use NGINX 1.30.8 for both identity support services so the gateway's
-upstream DNS resolver also receives the November fixes. Retain the existing
+upstream DNS resolver also receives the November fixes. (Version replaced: both moved to
+1.30.9 on 10 December 2026, P202; see "nginx 1.30.9 for the sign-in services, the settings server and the website".) Retain the existing
 Authentik version and test the database upgrade and gateway routes in isolation.
 Render both identity proxy configurations from their repository templates.
 TLS certificate material stays in its existing private mount.
@@ -7272,7 +7273,8 @@ check themselves in keep their existing workflows.
   The resolver flaw and the end of life still do.
 - **Decision:** `nginx:1.30.8-alpine`, pinned by its index digest (`sha256:8eb04fe3…c0d3`). It is the same Alpine
   variant the website already used, in the supported 1.30 line. `default.conf` is unchanged (register NGINX-1
-  re-checked on the test site).
+  re-checked on the test site). (Version replaced: the website moved to 1.30.9-alpine on 10 December 2026, P202; see
+  "nginx 1.30.9 for the sign-in services, the settings server and the website".)
 - **Where:** `deployment/stacks/website.compose.json`, `deployment/upstream-watch.json`. AI-assisted by Claude Code.
 - **Where (SOP, guide):** `docs/guides/insights-and-website.md`; no manual step: the stack carries the pin.
 
@@ -7570,6 +7572,130 @@ check themselves in keep their existing workflows.
   README; `integrations/authentik/thinclient-only/`, README; `tests/test_thinclient_tailnet.py`,
   `tests/test_headscale_module.py`; register AUTHENTIK-18. Guide `docs/guides/thin-client-only.md`; SOP
   `docs/sop/thin-client-only-group.md`. AI-assisted by Claude Code.
+
+### Thin client: office desktops take the same updates, upgrade in place and find their own partition (P195, 10 December 2026)
+
+- **Why (owner):** a Windows laptop with an earlier desktop install refused the new bundle ("may be you need to change
+  the script to allow upgrading ... alternatively, try to send an OTA upgrade"), then "capability for admin to push
+  live upgrades for windows efi image too". A Windows PC also stopped at "error: file `/live/vmlinuz` not found": its
+  menu found TC_DATA by the label, which a plugged-in stick also has.
+- **Decision (owner: "go"):**
+  - a desktop's TC_DATA holds two slots, `\live` (A) and `\live-b` (B), and grub's state file `TC_DATA\grubenv`,
+    with the stick's rule: a new version is a trial of two starts, then the good slot again by itself;
+  - `thinclient-stick update` serves desktops too: the same signed list and files, only the idle slot's folder is
+    written, never the vault, settings or notes; publishing the update is the administrator's push for both;
+  - the Windows installer upgrades a PC already set up instead of refusing: new system into the idle slot, new boot
+    files and menu, the trial written last; the vault, so the approval, is kept; a part-way setup is still undone
+    first;
+  - the menu and the system find the desktop's partition by its own ID (`search --fs-uuid`, `tc_data=`), never by
+    the label; on a desktop a plugged-in stick's TC_VAULT and TC_DATA are never used.
+- **Alternatives:** uninstall and install again (works today, but costs the PC its approval and takes C: space twice);
+  an update only through new bundles (no push).
+- **Where:** `integrations/thinclient/templates/desktop-grub.cfg`, `build_desktop.sh`, `windows/install-thinclient.ps1`,
+  `linux/install-thinclient.sh`, `rootfs/usr/local/sbin/thinclient-stick`, `thinclient-tailnet`, `thinclient-settings`,
+  `thinclient-wifi`, the module README; tests `test_thinclient_desktop.py`, `test_thinclient_stick.py`,
+  `test_thinclient_tailnet.py`; register THINCLIENT-6; guide `docs/guides/thin-clients.md`; SOP
+  `docs/sop/thin-client-image.md` ("Upgrade a desktop set up before"). AI-assisted by Claude Code.
+
+### Thin client: our own sites may call the sign-in gate's private address (P193, 10 December 2026)
+
+- **Why:** the owner's HP, on the first image with the sign-in gate, showed the Drive's "We're having trouble
+  connecting to the login service". The sign-in service logs showed sign-ins through the gate working and the Drive's
+  background call never arriving: Chromium's Local Network Access blocks a public page's call to a private address.
+- **Decision (owner: "go"):** the kiosk's managed policy `LocalNetworkAccessAllowedForUrls` lists exactly the allowed
+  hosts; no other site may call a private address.
+- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
+  `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
+  Code.
+
+### Thin client: a support report through the sign-in gate, and the deployment's logo built in (P194, 10 December 2026)
+
+- **Why (owner):** the HP's Wi-Fi was not used at its second start, and the note that would say why (`wifi-start.log`)
+  was on its stick, out of reach. And: "replace the initial unformat splash image" with the client's logo.
+- **Decision (owner: "go"):**
+  - each thin client sends a short text report (node, slot and version, uptime, the Wi-Fi note, its own services' log
+    since the start; never iwd's log or a password) to the settings server through the sign-in gate, four minutes after
+    the start and every `support.report_minutes` (60, 0 to 1440, 0 = never; left out of the signed file at the default
+    so older images still take it);
+  - the server takes it by PUT only, at most 256 KB, one file per node, never serves it back, and the proxy admits the
+    path only from the gate's address (`reports_from`), so only an approved thin client can send one;
+  - the profile's `start_screen.logo_file` is also built into the image (`builtin-logo.svg` or `.png`), so a new or
+    rewritten stick shows the deployment's logo from the first second; ours stays the default without one, and the
+    client's logo stays in the private profile.
+- **Trade-off:** a report holds our own service logs on our own server; a thin client could fill its own file only.
+- **Where:** `rootfs/usr/local/sbin/thinclient-support-report` (+ service, timer), `tcsettings.py`, `thinclient.py`,
+  `thinclient-settings`, `customize.sh`; `integrations/headscale/settings-nginx.conf`, `settings.compose.yml`,
+  `render.py`, `deployment/config/proxy/cloud-headscale.yaml`; tests `test_thinclient_report.py`,
+  `test_thinclient_start_screen.py`, `test_headscale_module.py`; guide `docs/guides/thin-clients.md` sections 4 and 5;
+  SOP `docs/sop/thin-client-image.md` ("The support report", the built-in logo step). AI-assisted by Claude Code.
+
+### nginx 1.30.9 for the sign-in services, the settings server and the website (P202, 10 December 2026)
+
+- **Found:** nginx 1.30.9 (9 December 2026) fixes six advisories whose vulnerable range includes 1.30.8:
+  CVE-2026-137663 (use-after-free when discarding a request body), CVE-2026-141128 (TLS 1.3 keepalive crash),
+  CVE-2026-141132 (`underscores_in_headers` overflow), CVE-2026-141133 (memory disclosure via `$document_root`),
+  CVE-2026-141135 (HTTP/3 with OCSP) and CVE-2026-141138 (mp4 module); "not vulnerable" is 1.30.9 and later
+  (nginx.org security advisories, checked 10 December 2026; no advisory lists 1.30.9 as vulnerable). The first one is
+  reached by any client that sends a request body, so the settings server (which now takes support reports) and the
+  identity gateway are exposed to it.
+- **Decision:** the settings server, the sign-in gate, the identity gateway, the invitation page and the public
+  website move to `nginx:1.30.9-alpine`, pinned by its index digest (`sha256:f4d899d8…82d5`). It is the same Alpine variant as the
+  1.30.8 image they ran: the Debian image of 1.30.9 has no `wget` or `nc`, and the invitation page's health check uses
+  `wget` (found on the test site, where the Debian image made it unhealthy). The configurations are unchanged
+  (register NGINX-1 re-checked on the test site). The website joined on the owner's second go the same day; with it
+  every nginx we run is on one image, so `deployment/upstream-watch.json` lists one nginx digest.
+- **Where:** `integrations/headscale/settings.compose.yml`, `integrations/headscale/signin-gate.compose.yml`,
+  `deployment/stacks/website.compose.json`,
+  `integrations/authentik/identity-support/compose.yaml`, `deployment/stacks/identity-support.compose.json`,
+  `integrations/authentik/invite-recovery/compose.yml`, `deployment/upstream-watch.json`,
+  `erpnext_drive_integrations/portal/components.json`; register NGINX-1; SOP `docs/sop/upgrade-checklist.md` (an
+  image pin is an upgrade). AI-assisted by Claude Code.
+
+### One line on the sign-in screen, and the deployment's name on the boot menu and the tab (P206, 10 December 2026)
+
+- **Why (owner):** "change the word unformat to <the client's name> ... make it change automatically everywhere when
+  we're building to 'xyz' client, it should read as 'xyz'"; "when windows start, name of the boot shows 'thinclient'";
+  and for the sign-in screen: "keep a single line as 'Log in to continue'", because "tomorrow we're not sure what will
+  be hosted in the apps, lets keep it generic".
+- **Decision (owner: "go"):**
+  - one setting, `brand_name`, our "Unformat" by default (`branding/unformat/brand.json` "name"); a client's name is
+    only ever in its private profile, so the public code holds none;
+  - thin client: the build profile's `brand_name` names the stick's and the desktop's boot menu entry, the Windows
+    firmware boot entry (`bcdedit /d`; an upgrade renames an existing entry) and the Linux one (`efibootmgr -L`);
+    one rule for the name everywhere it goes (a letter or digit, then letters, digits, space, `. _ ( ) + -`, up to
+    32), so it is safe in the menu's quotes, sed and bcdedit;
+  - sign-in service: the sign-in screen's heading is "Log in to continue", the passkey screens "Set up your passkey"
+    and "Replace your passkeys", the browser tab the deployment's `brand_name`; authentik's own line "Log in to
+    continue to <app>." is hidden by a marked style block, since authentik has no setting for it (register
+    AUTHENTIK-19, re-checked at every upgrade). Set by `integrations/authentik/signin-text/signin_text.py` from the
+    private profile, with a receipt and a rollback.
+- **Replaces:** "Sign in to <our name>" with "Log in to continue to <app>." under it, the boot entry "Thin client", and
+  the tab title "authentik".
+- **Limits:** a PC's firmware boot entry is renamed when its installer is run again (an update over the network
+  changes the image, not the firmware's list); the boot menu inside the image changes with the next stick or bundle.
+- **Where:** `integrations/thinclient/thinclient.py` (`brand_name`, `boot-name.txt`), `build.sh`, `build_desktop.sh`,
+  `build_stick.sh`, `templates/*-grub.cfg`, `windows/install-thinclient.ps1`, `linux/install-thinclient.sh`;
+  `integrations/authentik/signin-text/`, `configuration.json`, `invite-recovery/install_native.py`; tests
+  `test_thinclient_desktop.py`, `test_signin_text.py`; guides `docs/guides/sign-in.md`,
+  `docs/guides/operations-branding-and-client-identity.md`, the thin-client README. AI-assisted by Claude Code.
+
+### Thin client: one browser through the start, and a start screen that stays (P207, 10 December 2026)
+
+- **Why (owner):** "after the wifi key is entered, the screen flickers"; "now the splash screen comes and goes 2-3
+  times. pl make it stay always but reverse the animation 2nd time, that is 1st time its left to right, 2nd time its
+  right to left, 3rd time its again left to right". Cause: the browser was restarted to show the Wi-Fi page and again
+  after an approval, and each restart blanked the screen and played the start again.
+- **Decision (owner: "go"):** the start page stays until the next page opens, and after the logo has come together
+  its lines turn over it again, the other way each time (`start_screen.repeat`: `alternate` by default, or `once`;
+  left out of the signed file at its default, so the images in use still take the file). The Wi-Fi program writes a
+  sign next to the start page instead of restarting the browser, and the start page opens the Wi-Fi page itself; the
+  approval page opens the Desk itself once approved. The browser is still restarted once for a new PC's approval
+  page and when new settings change what it shows.
+- **Checked:** in Chromium on the test VM (the sweeps alternate, the Wi-Fi page opens within 2 seconds of the sign,
+  the Desk as soon as it answers); on a real PC with the next image.
+- **Where:** `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/local/sbin/thinclient-wifi`,
+  `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
+  `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
 
 ### Face captures approved in the app only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
 

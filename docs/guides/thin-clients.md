@@ -116,6 +116,13 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   of 20 before it shows the page, and the start page says "Connecting to <network>". The page moves on by itself
   as soon as any network is up. A saved network is written to the stick at once (synced), and each start leaves a
   short note (`wifi-start.log` on the stick's data partition) to find the cause next time.
+- **The vault opens after the settings, before the Wi-Fi** (P203, 10 December 2026, from the owner's laptop's first
+  support report). With a settings address, the private-network settings (`tailnet.json`) are written at start by
+  `thinclient-settings.service`, not built into the image. The vault's start checked for that file before it was
+  written, so it was skipped at every start; the vault opened only later with the node, after the Wi-Fi had looked
+  for saved networks, and the page showed although the network was saved. `thinclient-vault.service` now starts after
+  `thinclient-settings.service` (which reads only the last good copy on the disk, no network), so saved networks are
+  back before iwd starts.
 - **Production sticks update themselves** (owner, 9 December 2026: "i need this built into the image now
   regardless"; before: production images had no update address, so every fix meant writing each stick again). Every
   production image carries `update_url` (`https://<vpn host>/thinclient/updates`) and the public key of a key used only
@@ -123,6 +130,53 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   into its idle slot only when the signature and every checksum match, and falls back to the good slot by itself if
   the new one does not start twice. The settings server serves the updates; nothing else is added. The first image
   with the address still has to be written onto each stick once.
+- **Office desktops update themselves too** (owner, 10 December 2026: "capability for admin to push live upgrades for
+  windows efi image too"; before: a desktop was updated only by running a new bundle). A desktop's partition holds two
+  slots, `\live` and `\live-b`, with the stick's boot state and fall-back rule, and takes the same published update.
+  Publishing the update is the administrator's push for sticks and desktops alike. Why: one way to roll out a fix to
+  every thin client, with the version before kept as the way back.
+- **The Windows installer upgrades a PC already set up** (owner, 10 December 2026: "allow upgrading to the new image
+  if it already has earlier efi image"; before: it refused and asked for an uninstall first, which also cost the PC
+  its approval). It writes the new system into the idle slot, replaces the boot files and the menu, and makes the new
+  version a trial; the vault (approval, saved Wi-Fi) stays. A setup that stopped part-way is still undone first.
+  **Version names are kept as plain text** (P204, 10 December 2026, from a laptop's first support report): the
+  installer before P195 kept PowerShell's whole answer as the version, with the path of the share it was read from,
+  and an upgrade copied that into the boot settings as the old slot's version. The installer now keeps only a version
+  name (letters, digits, `.`, `_`, `-`), from the bundle and from an old record alike; anything else becomes empty.
+  On a PC that already has such a name, the next update writes over it.
+- **A desktop finds its own partition by its ID, never by its label** (owner, 10 December 2026, a Windows PC stopped with
+  "file /live/vmlinuz not found"). A thin-client stick plugged into the PC has partitions labelled TC_DATA and TC_VAULT
+  too; the menu and the system use only the desktop's own, named by its ID on the kernel command line (`tc_data=`).
+- **Our own sites may call the sign-in gate's private address** (owner's HP, 10 December 2026: the Drive showed
+  "We're having trouble connecting to the login service"). With the sign-in gate (P193) the sign-in host has a
+  private-network address on a thin client, and Chromium blocks a public page's call to a private address unless a
+  policy allows that page. The browser policy allows exactly the allowed hosts; no other site.
+- **A support report reaches the server, through the gate only** (owner, 10 December 2026: "the Wi-Fi start log sent to
+  the settings server", because the HP's note was on its stick, out of reach). It holds the thin client's own state
+  and log lines, never a password or a Wi-Fi network name; the server takes it only from the gate's address and never
+  serves it back. Interval: `support.report_minutes` (60, 0 to 1440, 0 = never).
+- **The report carries the Bluetooth state and does not miss its first chance** (P205, 10 December 2026: a laptop's
+  phone sign-in found no Bluetooth, and its first report was due seconds before its node joined, so the next try was
+  an hour later). A Bluetooth section gives the PC's model (never its serial number), each adapter and its driver, the
+  radio switches (switched off by software or blocked by a key or the firmware), the drivers loaded, whether BlueZ
+  has the adapter powered, the wireless USB devices, and the kernel's and BlueZ's own lines; every Bluetooth address
+  is masked. A run waits up to 10 minutes, trying every 30 seconds, for the node to join or for a failed send to go
+  through, then leaves it to the timer.
+- **One browser through the start; the start screen stays and sweeps the other way each time** (P207, owner, 10
+  December 2026: "after the wifi key is entered, the screen flickers"; "now the splash screen comes and goes 2-3 times.
+  pl make it stay always but reverse the animation 2nd time, that is 1st time its left to right, 2nd time its right to
+  left, 3rd time its again left to right"). Before, the browser was restarted to show the Wi-Fi page and again after
+  an approval: each restart blanked the screen and played the start from the beginning. Now the start page stays until
+  the next page opens; after the logo has come together (left to right), its lines turn over it again, right to left,
+  then left to right, with a short rest between (`start_screen.repeat`, `alternate` or `once`). The Wi-Fi program
+  writes a small sign next to the start page (`wifi-needed.js`) instead of restarting the browser, and the start page
+  opens the Wi-Fi page itself; the approval page opens the Desk itself once its program has stopped. The browser is
+  still restarted once to show a new PC's approval page (the browser may be on any page then) and when new settings
+  change what it shows.
+- **The deployment's own logo is built into the image** (owner, 10 December 2026: "replace the initial unformat splash
+  image"). The logo published with the signed settings is also built in, so a new or rewritten stick shows it from the
+  first second instead of ours until its settings arrive. The logo stays with the private profile; ours is the default
+  for an image built without one.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
@@ -148,6 +202,9 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page (our extension, the only one allowed), and its native-messaging link to the gate |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
+| `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good` timers) | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good |
+| `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
+| `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
 `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
@@ -158,7 +215,8 @@ changes them through the private profile and a new image; the owner decides on p
 **With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `language`, `keyboard_layout`,
 `display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
 `update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
-`support.max_session_minutes` (60, 5 to 480) and `settings_interval_minutes` (5, 1 to 60)) go into the signed file
+`support.max_session_minutes` (60, 5 to 480), `support.report_minutes` (60, 0 to 1440; 0 = no report) and
+`settings_interval_minutes` (5, 1 to 60)) go into the signed file
 instead (`sign_settings.py`); a change needs a new signed file, not a new image (SOP, "The signed settings file").
 Refusals logged by the thin client: a bad signature, a value out of range, an older serial; the last good copy stays.
 
@@ -167,7 +225,15 @@ the administrator approves it with one command (SOP `thin-client-image.md`, step
 an admin screen for it comes with P196).
 
 Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py`,
-`tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194).
+`tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,
+sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers), `tests/test_thinclient_report.py`
+(the support report), `tests/test_thinclient_start_screen.py` (the built-in logo).
+
+**Refusals the Windows installer gives** (each changes nothing): "A setup on this PC stopped part-way" (run the
+uninstall, then the install); "The record does not say where TC_DATA is" (a record from before partition offsets: same);
+"The TC_DATA partition is not at the place the record names" and "The partition at the recorded place is '...', not
+TC_DATA" (not ours: nothing is touched); "TC_DATA has no room for a second version"; "The bundle's menu has no place for
+the partition's ID: an old bundle?".
 
 **Downloads and the way home (P190, 5 December 2026):** a person's downloads are saved into their Drive folder
 `Downloads` (see the Desk guide); the browser shows no login box; **Alt+Home** returns to the Desk from any page (the

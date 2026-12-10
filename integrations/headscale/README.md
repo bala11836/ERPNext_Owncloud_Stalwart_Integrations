@@ -24,7 +24,11 @@ stands up the server and its policy.
   only the signed settings file, its signature and the start-screen logo under `/thinclient/settings/`, and the
   sticks' signed updates under `/thinclient/updates/` (`latest.json`, its signature and per version the three system
   files; owner, 9 December 2026). Folders: `SETTINGS_FOLDER` and `UPDATES_FOLDER`. The route sends both paths there when
-  the profile names `settings_port`.
+  the profile names `settings_port`. It also **takes the thin clients' support reports** (owner, 10 December 2026):
+  `PUT /thinclient/reports/<node name>/report.txt`, at most 256 KB, never served back, into `REPORTS_FOLDER` (the only
+  writable folder; owned by nginx's uid 101, with `.incoming/` inside). The route sends that path there only when the
+  profile also names `reports_from`, the sign-in gate's internal address, and admits it only from that address
+  (`ipAllowList`), so only an approved thin client, through the gate, can send one.
 - `signin-gate.compose.yml` and `signin-gate-nginx.conf`: the sign-in gate (P193), a private-network node
   (`tag:signin-gate`, reachable only from thin clients) that passes sign-in connections unchanged to the proxy from
   one fixed internal address, so the sign-in service can tell a thin client's sign-in from any other

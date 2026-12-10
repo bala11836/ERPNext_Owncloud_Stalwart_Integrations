@@ -34,7 +34,7 @@ def make(profile, serial, logo=None):
         blob, name = logo
         out['start_screen'] = dict(out.get('start_screen') or thinclient.tcsettings.DEFAULTS['start_screen'],
                                    logo=name, logo_sha256=hashlib.sha256(blob).hexdigest())
-        out = thinclient.tcsettings.check(out)
+        out = thinclient.leave_out_defaults(thinclient.tcsettings.check(out))   # P207: older images still take it
     return out
 
 

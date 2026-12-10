@@ -7678,3 +7678,21 @@ check themselves in keep their existing workflows.
   `integrations/authentik/signin-text/`, `configuration.json`, `invite-recovery/install_native.py`; tests
   `test_thinclient_desktop.py`, `test_signin_text.py`; guides `docs/guides/sign-in.md`,
   `docs/guides/operations-branding-and-client-identity.md`, the thin-client README. AI-assisted by Claude Code.
+
+### Thin client: one browser through the start, and a start screen that stays (P207, 10 December 2026)
+
+- **Why (owner):** "after the wifi key is entered, the screen flickers"; "now the splash screen comes and goes 2-3
+  times. pl make it stay always but reverse the animation 2nd time, that is 1st time its left to right, 2nd time its
+  right to left, 3rd time its again left to right". Cause: the browser was restarted to show the Wi-Fi page and again
+  after an approval, and each restart blanked the screen and played the start again.
+- **Decision (owner: "go"):** the start page stays until the next page opens, and after the logo has come together
+  its lines turn over it again, the other way each time (`start_screen.repeat`: `alternate` by default, or `once`;
+  left out of the signed file at its default, so the images in use still take the file). The Wi-Fi program writes a
+  sign next to the start page instead of restarting the browser, and the start page opens the Wi-Fi page itself; the
+  approval page opens the Desk itself once approved. The browser is still restarted once for a new PC's approval
+  page and when new settings change what it shows.
+- **Checked:** in Chromium on the test VM (the sweeps alternate, the Wi-Fi page opens within 2 seconds of the sign,
+  the Desk as soon as it answers); on a real PC with the next image.
+- **Where:** `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/local/sbin/thinclient-wifi`,
+  `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
+  `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.

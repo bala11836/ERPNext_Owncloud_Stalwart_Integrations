@@ -162,6 +162,17 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   has the adapter powered, the wireless USB devices, and the kernel's and BlueZ's own lines; every Bluetooth address
   is masked. A run waits up to 10 minutes, trying every 30 seconds, for the node to join or for a failed send to go
   through, then leaves it to the timer.
+- **One browser through the start; the start screen stays and sweeps the other way each time** (P207, owner, 10
+  December 2026: "after the wifi key is entered, the screen flickers"; "now the splash screen comes and goes 2-3 times.
+  pl make it stay always but reverse the animation 2nd time, that is 1st time its left to right, 2nd time its right to
+  left, 3rd time its again left to right"). Before, the browser was restarted to show the Wi-Fi page and again after
+  an approval: each restart blanked the screen and played the start from the beginning. Now the start page stays until
+  the next page opens; after the logo has come together (left to right), its lines turn over it again, right to left,
+  then left to right, with a short rest between (`start_screen.repeat`, `alternate` or `once`). The Wi-Fi program
+  writes a small sign next to the start page (`wifi-needed.js`) instead of restarting the browser, and the start page
+  opens the Wi-Fi page itself; the approval page opens the Desk itself once its program has stopped. The browser is
+  still restarted once to show a new PC's approval page (the browser may be on any page then) and when new settings
+  change what it shows.
 - **The deployment's own logo is built into the image** (owner, 10 December 2026: "replace the initial unformat splash
   image"). The logo published with the signed settings is also built in, so a new or rewritten stick shows it from the
   first second instead of ours until its settings arrive. The logo stays with the private profile; ours is the default

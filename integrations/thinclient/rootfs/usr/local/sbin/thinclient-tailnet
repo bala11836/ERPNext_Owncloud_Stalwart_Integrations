@@ -504,14 +504,34 @@ def approval_code(url):
     return ' '.join(code[i:i + 4] for i in range(0, len(code), 4))
 
 
-def approval_page(code):
-    return ('<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="5">'
+DESK_URL = os.environ.get('THINCLIENT_DESK_URL_FILE', '/etc/thinclient/desk-url')
+
+
+def desk_url():
+    """The Desk's address (written by thinclient-settings), or '' when there is none yet."""
+    try:
+        with open(DESK_URL, encoding='utf-8') as handle:
+            url = handle.read().strip()
+    except OSError:
+        return ''
+    return url if re.fullmatch(r'https://[^\s"\'<>\\]+', url) else ''
+
+
+def approval_page(code, desk=''):
+    """The page with the code. It asks its own program for the code every 3 seconds; once the program has stopped
+    (approved, or given up for now) it opens the Desk itself, so the browser is not restarted (P207, 10 December 2026:
+    every restart blanked the screen and played the start again)."""
+    return ('<!doctype html><meta charset="utf-8">'
             '<title>Approval needed</title><body style="font:24px sans-serif;margin:10% auto;max-width:40em">'
             '<h1>This stick needs an administrator\'s approval</h1>'
             '<p>It was started in a PC it does not know, or its time on the private network ran out.</p>'
             '<p>Give this code to an administrator:</p>'
-            f'<p style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>'
-            '<p>This page goes on by itself once it is approved.</p></body>')
+            f'<p id="code" style="font:40px monospace;letter-spacing:.1em">{code or "&hellip;"}</p>'
+            '<p>This page goes on by itself once it is approved.</p>'
+            '<script>const desk=' + json.dumps(desk).replace('<', '\\u003c') + ';'
+            'setInterval(async()=>{try{const d=await (await fetch("/code",{cache:"no-store"})).json();'
+            'if(d.code)document.getElementById("code").textContent=d.code}'
+            'catch(e){if(desk)location.replace(desk)}},3000);</script></body>')
 
 
 def serve_approval(get_code):
@@ -523,9 +543,12 @@ def serve_approval(get_code):
             pass
 
         def do_GET(self):
-            body = approval_page(get_code()).encode()
+            if self.path == '/code':
+                body, kind = json.dumps({'code': get_code()}).encode(), 'application/json'
+            else:
+                body, kind = approval_page(get_code(), desk_url()).encode(), 'text/html; charset=utf-8'
             self.send_response(200)
-            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Type', kind)
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
             self.wfile.write(body)
@@ -535,12 +558,15 @@ def serve_approval(get_code):
 
 
 def kiosk(show_approval):
+    """Show the approval page: the browser may be on any page (the Desk's sign-in, the Wi-Fi page), so it is restarted
+    once to open it; that happens only when a PC is new or its time ran out. Afterwards no restart (P207): the page
+    opens the Desk itself once its program has stopped."""
     flag = os.path.join(RUN, 'approval-needed')
     if show_approval:
         open(flag, 'w').close()
+        subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
     elif os.path.exists(flag):
         os.remove(flag)
-    subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
 
 
 def wait_for_approval(base):

@@ -58,6 +58,52 @@ class Settings(unittest.TestCase):
         self.assertEqual(tcsettings.check({'start_screen': {'logo': 'logo.png', 'logo_sha256': sha}})['start_screen']['logo'],
                          'logo.png')
 
+    def test_repeat_alternates_by_default_and_stays_out_of_the_file_for_older_images(self):
+        # P207 (owner, 10 December 2026): the start screen stays and the lines go over the logo, the other way each time
+        self.assertEqual(tcsettings.check({})['start_screen']['repeat'], 'alternate')
+        self.assertEqual(tcsettings.check({'start_screen': {'repeat': 'once'}})['start_screen']['repeat'], 'once')
+        for bad in ('twice', '', 2):
+            with self.assertRaises(tcsettings.SettingsError, msg=bad):
+                tcsettings.check({'start_screen': {'repeat': bad}})
+        s = tc.check_profile(example())
+        self.assertNotIn('repeat', tc.settings_file(s, 1).get('start_screen', {}))
+        with_logo = sign_settings.make(example(), 1, (b'<svg/>', 'logo.svg'))
+        self.assertEqual(with_logo['start_screen']['logo'], 'logo.svg')
+        self.assertNotIn('repeat', with_logo['start_screen'], 'an image of 10 December refuses keys it does not know')
+        once = tc.check_profile(dict(example(), start_screen={'repeat': 'once'}))
+        self.assertEqual(tc.settings_file(once, 1)['start_screen']['repeat'], 'once')
+        config = tcsettings.files(tcsettings.check({}), {'wifi': True})['usr/share/thinclient/pages/config.js'][0]
+        self.assertIn('"repeat": "alternate"', config)
+
+
+class OneBrowser(unittest.TestCase):
+    """P207: the start screen stays until the next page and opens the Wi-Fi page itself; the browser is not restarted
+    for the Wi-Fi page or after an approval (every restart blanked the screen and played the start again)."""
+
+    def test_the_page_sweeps_the_other_way_each_time_and_waits_for_the_next_page(self):
+        page = (PAGES / 'start.html').read_text(encoding='utf-8')
+        self.assertIn("repeat: 'alternate'", page)
+        self.assertIn("const rtl = pass % 2 === 1, lines = rtl ? order.slice().reverse() : order;", page)
+        self.assertIn("if (cfg.repeat !== 'once') setTimeout(() => sweep(order, step, 1)", page)
+        self.assertIn(".flip.in.turn.back{transform:rotateY(90deg)}", page)
+        self.assertIn("if (await sign('wifi-needed.js')) { location.replace(WIFI_PAGE); return; }", page)
+        self.assertIn("const WIFI_PAGE = 'http://127.0.0.1:8766/';", page)
+
+    def test_the_wifi_program_raises_a_sign_instead_of_restarting_the_browser(self):
+        text = (MODULE / 'rootfs/usr/local/sbin/thinclient-wifi').read_text(encoding='utf-8')
+        watch = text[text.index('def watch():'):text.index('def wait_seconds')]
+        self.assertNotIn('thinclient-kiosk', watch)
+        self.assertIn('show_page(True)', watch)
+        self.assertIn("MARKER = 'wifi-needed.js'", text)
+        self.assertIn("if(!d.desk||d.desk==='/')", text, 'no settings yet: the page does not reload itself')
+
+    def test_the_approval_restarts_the_browser_once_and_the_page_moves_on_by_itself(self):
+        text = (MODULE / 'rootfs/usr/local/sbin/thinclient-tailnet').read_text(encoding='utf-8')
+        kiosk = text[text.index('def kiosk('):text.index('def wait_for_approval')]
+        self.assertEqual(kiosk.count("'systemctl', 'restart', 'thinclient-kiosk.service'"), 1)
+        self.assertLess(kiosk.index('if show_approval:'), kiosk.index("'systemctl', 'restart'"))
+        self.assertLess(kiosk.index("'systemctl', 'restart'"), kiosk.index('elif os.path.exists(flag):'))
+
     def test_a_file_without_a_logo_still_reaches_older_images(self):
         """Images built before the start screen refuse unknown keys: the group stays out while it holds defaults."""
         s = tc.check_profile(example())

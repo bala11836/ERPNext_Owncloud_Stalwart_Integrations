@@ -120,6 +120,9 @@ DEFAULTS = {
         'style': 'flip',             # 'flip' (lines flip in from left to right) or 'tiles'
         'grid': 60,                  # flip: lines, 4 to 120; tiles: tiles per side, 4 to 24
         'seconds': 4,                # how long the logo takes to come together, 1 to 10
+        # P207 (owner, 10 December 2026): the start screen stays until the sign-in page, and the lines go over the logo
+        # again and again, the other way each time. 'alternate' (left to right, right to left, ...) or 'once'.
+        'repeat': 'alternate',
     },
     'boot': {
         'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)
@@ -449,7 +452,8 @@ def operational(s):
         'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
         'settings_interval_minutes': s['settings_interval_minutes'],
         'start_screen': {'logo': '', 'logo_sha256': '', 'style': s['start_screen']['style'],
-                         'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds']},
+                         'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds'],
+                         'repeat': s['start_screen']['repeat']},
     }
 
 
@@ -549,11 +553,21 @@ def settings_file(s, serial):
     """The operational settings as the signed file carries them (for sign_settings.py)."""
     out = tcsettings.check(operational(s))
     out['serial'] = serial
-    out = tcsettings.check(out)
-    # Images built before the start screen refuse a file with keys they do not know: leave the group out while it
-    # holds only defaults, so a file without a logo still reaches them (sign_settings.py adds it with a logo).
-    if out['start_screen'] == tcsettings.DEFAULTS['start_screen']:
+    return leave_out_defaults(tcsettings.check(out))
+
+
+def leave_out_defaults(out):
+    """An image refuses a signed file with keys it does not know, so keys added later stay out of the file while they
+    hold their defaults: older images in use still take the file (sign_settings.py calls this again after adding a
+    logo)."""
+    out = dict(out)
+    # Images built before the start screen: leave the group out while it holds only defaults, so a file without a
+    # logo still reaches them (sign_settings.py adds it with a logo).
+    if out.get('start_screen') == tcsettings.DEFAULTS['start_screen']:
         del out['start_screen']
+    # The start screen's repeat (P207, 10 December 2026): only when it is not the default.
+    if 'start_screen' in out and out['start_screen'].get('repeat') == tcsettings.DEFAULTS['start_screen']['repeat']:
+        out['start_screen'] = {k: v for k, v in out['start_screen'].items() if k != 'repeat'}
     # The same for the support report's interval (10 December 2026): only when it is not the default.
     if out['support'].get('report_minutes') == tcsettings.DEFAULTS['support']['report_minutes']:
         out['support'] = {k: v for k, v in out['support'].items() if k != 'report_minutes'}

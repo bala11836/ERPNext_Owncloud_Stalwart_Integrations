@@ -243,4 +243,63 @@ class AdminListsTest {
         assertNull(AdminLists.refusal(PhoneStep.BLOCK, "something_new"))
         assertTrue(AdminLists.stale(PhoneStep.BLOCK, "not_found"))
     }
+
+    @Test
+    fun al18TheSilentMark() {
+        val list = AdminLists.receivers(listOf(receiverRow("silent" to true, "number" to "xxxxxxxx4321")), "5", "1800")!!
+        val row = list.items.single()
+        assertTrue(row.silent)
+        assertEquals(1800L, list.silentAfterS)
+        assertEquals("Silent: no check-in for over 30 minutes. Check that the phone is on, charged and has signal.", AdminLists.silentWords(row, list))
+        assertEquals("Number ending 4321", AdminLists.numberEnding(row.number))
+        assertNull("switched off: never silent", AdminLists.silentWords(row.copy(enabled = false), list))
+        assertFalse("an older server sends none", receiver().silent)
+        assertNull("not true/false: unreadable", AdminLists.receivers(listOf(receiverRow("silent" to "yes")), "5"))
+        val old = AdminLists.receivers(listOf(receiverRow("silent" to true)), "5", null)!!
+        assertEquals("Silent: it has not checked in lately. Check that the phone is on, charged and has signal.", AdminLists.silentWords(old.items.single(), old))
+        assertNull("no whole seconds: not used", AdminLists.receivers(listOf(receiverRow()), "5", "half")!!.silentAfterS)
+    }
+
+    @Test
+    fun al19ReceiverSteps() {
+        assertEquals(listOf(ReceiverStep.REMOVE), AdminLists.receiverSteps(receiver()))
+        assertEquals(listOf(ReceiverStep.REMOVE), AdminLists.receiverSteps(receiver("state" to "Something new")))
+        assertEquals(listOf(ReceiverStep.ADD), AdminLists.receiverSteps(receiver("enabled" to false)))
+        assertEquals(emptyList<ReceiverStep>(), AdminLists.receiverSteps(receiver("enabled" to false, "user" to null)))
+    }
+
+    @Test
+    fun al20WhatIsSent() {
+        val why = "A second receiver"
+        assertEquals(
+            mapOf("user" to "new@example.com", "number" to "+919000012345", "reason" to why, "request_id" to "r1"),
+            AdminLists.receiverArgs(ReceiverStep.ADD, null, " new@example.com ", " +919000012345 ", " $why ", "r1"),
+        )
+        assertEquals("the row's own person", "rec@example.com", AdminLists.receiverArgs(ReceiverStep.ADD, receiver("enabled" to false), "", "+919000012345", why, "r1")!!["user"])
+        assertEquals(mapOf("receiver" to "NCR-1", "reason" to why, "request_id" to "r1"), AdminLists.receiverArgs(ReceiverStep.REMOVE, receiver(), "", "", why, "r1"))
+        assertEquals(AdminLists.USER_NEEDED, AdminLists.receiverProblem(ReceiverStep.ADD, null, " ", "+919000012345", why))
+        assertEquals(AdminLists.NUMBER_NEEDED, AdminLists.receiverProblem(ReceiverStep.ADD, null, "a@example.com", " - ", why))
+        assertEquals(Presence.REASON_SHORT, AdminLists.receiverProblem(ReceiverStep.REMOVE, receiver(), "", "", "abcd"))
+        assertNull("a step the row does not allow", AdminLists.receiverArgs(ReceiverStep.REMOVE, receiver("enabled" to false), "", "", why, "r1"))
+        assertNull(AdminLists.receiverArgs(ReceiverStep.ADD, receiver(), "", "+919000012345", why, "r1"))
+        assertNull(AdminLists.receiverArgs(ReceiverStep.REMOVE, null, "", "", why, "r1"))
+        assertEquals("the same request", AdminLists.receiverKey(ReceiverStep.REMOVE, receiver(), "", "", why), AdminLists.receiverKey(ReceiverStep.REMOVE, receiver(), "", "", " $why"))
+    }
+
+    @Test
+    fun al21TheAnswer() {
+        assertEquals(true to "Added. It waits for its test message: send it from the list. Number ending 2345.", AdminLists.receiverResult(ReceiverStep.ADD, mapOf("code" to "done", "number" to "xxxxxxxx2345")))
+        assertEquals(true to ReceiverStep.REMOVE.done, AdminLists.receiverResult(ReceiverStep.REMOVE, mapOf("code" to "done")))
+        assertEquals(true to "It was already switched off.", AdminLists.receiverResult(ReceiverStep.REMOVE, mapOf("code" to "nothing_to_do")))
+        assertFalse(AdminLists.receiverResult(ReceiverStep.ADD, mapOf("code" to "partly")).first)
+    }
+
+    @Test
+    fun al22ReceiverStepRefusals() {
+        for (code in listOf("not_available", "not_allowed", "reason_needed", "not_found", "receiver_user_invalid", "receiver_number_invalid", "receiver_no_phone", "receiver_not_android", "receiver_limit", "phone_only", "no_check_in", "away_today", "key_suspended")) {
+            assertNotNull(code, AdminLists.receiverRefusal(code))
+        }
+        assertEquals(Requests.sentence("request_id_mismatch"), AdminLists.receiverRefusal("request_id_mismatch"))
+        assertNull(AdminLists.receiverRefusal("something_new"))
+    }
 }

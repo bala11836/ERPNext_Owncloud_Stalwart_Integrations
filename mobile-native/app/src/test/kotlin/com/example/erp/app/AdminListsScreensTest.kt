@@ -88,11 +88,13 @@ class AdminListsScreensTest {
     private var receivers: Reply = Reply.Answer(
         200,
         fields = mapOf(
-            "items" to """[{"name": "NCR-1", "user": "rec@example.com", "full_name": "Receiver One", "number": "+919000004321", "enabled": true, "state": "Confirmed",
+            "items" to """[{"name": "NCR-1", "user": "rec@example.com", "full_name": "Receiver One", "number": "xxxxxxxx4321", "enabled": true, "silent": false, "state": "Confirmed",
                 "battery_pct": 45, "charging": true, "last_heard": "2026-12-01 10:40:00", "last_used_at": null},
-                {"name": "NCR-2", "user": "rec2@example.com", "full_name": "Receiver Two", "number": "+919000007777", "enabled": true, "state": "Waiting for its test message",
+                {"name": "NCR-2", "user": "rec2@example.com", "full_name": "Receiver Two", "number": "xxxxxxxx7777", "enabled": true, "silent": true, "state": "Waiting for its test message",
+                "battery_pct": null, "charging": null, "last_heard": null, "last_used_at": null},
+                {"name": "NCR-3", "user": "rec3@example.com", "full_name": "Receiver Three", "number": "xxxxxxxx5555", "enabled": false, "silent": false, "state": "Confirmed",
                 "battery_pct": null, "charging": null, "last_heard": null, "last_used_at": null}]""",
-            "count" to "2", "limit" to "5",
+            "count" to "3", "limit" to "5", "silent_after_s" to "1800",
         ),
     )
 
@@ -137,7 +139,7 @@ class AdminListsScreensTest {
     }
 
     private fun showReceivers(palette: Palette = Palettes.LIGHT) = compose.setContent {
-        ErpTheme(palette) { ReceiversScreen(server, onLeave = {}) }
+        ErpTheme(palette) { ReceiversScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}) }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -203,9 +205,16 @@ class AdminListsScreensTest {
         shown("Testing: send the test message")
         shown("Send the test message to Receiver Two")
         absent("Send the test message to Receiver One")
+        shown("Silent: no check-in for over 30 minutes.")
+        shown("Switch off Receiver One")
+        shown("Switch on Receiver Three again")
+        absent("Switch off Receiver Three")
         absent("90000")
         absent("@example.com")
         checkLayout("${palette.name} / receivers")
+        tap("Add a receiver phone")
+        shown("Number of the SIM in their phone")
+        checkLayout("${palette.name} / add a receiver")
     }
 
     @Test fun phonesLight() = walkPhones(Palettes.LIGHT)
@@ -480,6 +489,59 @@ class AdminListsScreensTest {
         val before = reads.get()
         tap("Read again")
         compose.waitUntil(WAIT_MS) { reads.get() > before }
+    }
+
+    /** S6 (MD-2): a new receiver, signed with the fingerprint and sent once with its reason and request ID. */
+    @Test
+    fun addAReceiver_isSignedAndSentOnce() {
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "receiver" to "NCR-4", "number" to "xxxxxxxx2345", "enabled" to "true", "state" to "testing"))
+        showReceivers()
+        tap("Add a receiver phone")
+        val fields = compose.onAllNodes(hasSetTextAction())
+        reach(fields[0]).performTextInput("new@example.com")
+        reach(fields[1]).performTextInput("+91 90000 12345")
+        tap("Add the receiver with your fingerprint")
+        shown(com.example.erp.core.Presence.REASON_SHORT)
+        assertEquals(0, sent.size)
+        reach(fields[2]).performTextInput("A second receiver for the site")
+        tap("Add the receiver with your fingerprint")
+        shown("Added. It waits for its test message: send it from the list. Number ending 2345.")
+        val one = sent.single()
+        assertEquals(AdminLists.RECEIVER_ADD, one.method)
+        assertEquals(mapOf("user" to "new@example.com", "number" to "+91 90000 12345", "reason" to "A second receiver for the site", "request_id" to one.id), one.args)
+        assertEquals("Add the receiver: new@example.com. Number ending 2345. Reason: A second receiver for the site", signed.single())
+        absent("90000")
+    }
+
+    /** S6 (MD-2): switch off, with Try again under the same ID after a lost answer, and a refusal by its code. */
+    @Test
+    fun switchOffAReceiver_triesAgainWithTheSameId_andARefusalSaysItsSentence() {
+        answers += Reply.NoConnection("timeout", sent = true)
+        answers += Reply.Answer(200, fields = mapOf("code" to "done", "receiver" to "NCR-1", "number" to "xxxxxxxx4321", "enabled" to "false", "state" to "confirmed"))
+        showReceivers()
+        tap("Switch off Receiver One")
+        reason("The phone broke on site")
+        tap("Switch off the receiver with your fingerprint")
+        compose.waitUntil(WAIT_MS) { sent.size == 1 }
+        tap("Try again")
+        shown("Switched off. It no longer receives number checks. Number ending 4321.")
+        assertEquals(2, sent.size)
+        assertEquals(mapOf("receiver" to "NCR-1", "reason" to "The phone broke on site", "request_id" to sent[0].id), sent[0].args)
+        assertEquals(sent[0].args, sent[1].args)
+        assertEquals(AdminLists.RECEIVER_REMOVE, sent[0].method)
+    }
+
+    @Test
+    fun switchOnAgain_sendsTheRowsOwnPerson_andTheLimitIsSaid() {
+        answers += Reply.Answer(417, fields = mapOf("code" to "receiver_limit"))
+        showReceivers()
+        tap("Switch on Receiver Three again")
+        val fields = compose.onAllNodes(hasSetTextAction())
+        reach(fields[0]).performTextInput("+919000005555")
+        reach(fields[1]).performTextInput("Back from repair")
+        tap("Add the receiver with your fingerprint")
+        shown("The most receiver phones are already set up. Switch one off first.")
+        assertEquals("rec3@example.com", sent.single().args["user"])
     }
 
     @Test

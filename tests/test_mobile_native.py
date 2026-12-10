@@ -294,7 +294,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.ACCESS) {\n        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         # Phones and Number-check receivers (AD5, AD6; R17): only with the server's part for the admin, never a stand-in.
         self.assertIn('if (tool == Tool.PHONES) {\n        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }', frame)
-        self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, onLeave = { onTool(null) }) }', frame)
+        self.assertIn('if (tool == Tool.RECEIVERS) {\n        state.adminLists?.let { ReceiversScreen(it, sign, onLeave = { onTool(null) }) }', frame)
         self.assertIn('(it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null)', frame)
         # Attendance exceptions (AD3): only with the server's part, never a stand-in; no screenshot; every review signed.
         self.assertIn('if (tool == Tool.EXCEPTIONS) {\n        state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }', frame)
@@ -1842,6 +1842,10 @@ class MobileNativeTests(unittest.TestCase):
         # MD-3 (8 Dec 2026): Block this person now, at its real path, never waiting in the outbox.
         self.assertIn('const val BLOCK = "erpnext_drive_integrations.custom_hr.api.person_block"', rules)
         self.assertNotIn('person_block', receivers)
+        # S6 (MD-2, 10 Dec 2026): add and switch off a receiver at their real paths, signed, never waiting in the outbox.
+        self.assertIn('const val RECEIVER_ADD = "erpnext_drive_integrations.phone_app.api.number_check_receiver_add"', rules)
+        self.assertIn('const val RECEIVER_REMOVE = "erpnext_drive_integrations.phone_app.api.number_check_receiver_remove"', rules)
+        self.assertIn('sign(what) { signed, trouble ->', receivers)
         self.assertIn('phone.user != null && phone.user != server.user()', phones)
         # A connection refused as not safe offers no Try again of the same request (main's Reply.Unsafe).
         self.assertIn('Outcome.NO_CONNECTION, Outcome.SERVER_FAILED -> if (result.unsafe) {', phones)
@@ -2205,7 +2209,7 @@ class MobileNativeTests(unittest.TestCase):
         core = NATIVE / 'core' / 'src'
         offline = (core / 'main' / 'kotlin' / 'com' / 'example' / 'erp' / 'core' / 'TeamOffline.kt').read_text(encoding='utf-8')
         rows = sorted(set(re.findall(r'^ \* \| (X\d+) ', offline, re.M)), key=lambda r: int(r[1:]))
-        self.assertEqual(rows, [f'X{n}' for n in range(1, 32)])
+        self.assertEqual(rows, [f'X{n}' for n in range(1, 33)])
         tests = ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'core' / 'src' / 'test').rglob('*.kt'))
         tests += ''.join(p.read_text(encoding='utf-8') for p in (NATIVE / 'app' / 'src' / 'test').rglob('*.kt'))
         for row in rows:

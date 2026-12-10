@@ -253,6 +253,17 @@ object AlertCenter {
     @Volatile
     var inAppGone: (() -> Unit)? = null
 
+    /**
+     * S7 (BG-S9): set while the app's screen exists (also in the background): a `send_wake` runs the outbox's sending
+     * now. It sends only while the app is unlocked ([Session.isOpen]); a closed or locked app sends nothing (no
+     * send-only token in this app yet).
+     */
+    @Volatile
+    var sendWake: (() -> Unit)? = null
+
+    /** BG-S9 and the number check's `receiver_wake` (RV-S4): content-free wake-ups, never shown, never counted. */
+    val WAKE_KINDS = setOf(com.example.erp.core.Alerts.SEND_WAKE, com.example.erp.core.Alerts.RECEIVER_WAKE)
+
     /** b74: also set while the app is open and unlocked: a mail alert (new or read elsewhere) arrived, so Mail reads again. */
     @Volatile
     var inAppMail: (() -> Unit)? = null
@@ -630,6 +641,12 @@ class AlertService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         // A test is the phone's own: one that comes from outside is dropped.
         if (message.data["kind"] == "test") return
+        // S7 (BG-S9): a wake-up shows nothing and is not an alert; `send_wake` only runs the sending (this app has no
+        // receiver module, so `receiver_wake` is dropped).
+        if (message.data["kind"] in AlertCenter.WAKE_KINDS) {
+            if (message.data["kind"] == com.example.erp.core.Alerts.SEND_WAKE) AlertCenter.sendWake?.invoke()
+            return
+        }
         AlertCenter.receive(this, message.data)
         // Contract round 6: `bootstrap` `granted` is read again on a decision's or work's alert (only while the app is
         // open; Account), off this thread; never for chat, mail, `read` or `remove`.

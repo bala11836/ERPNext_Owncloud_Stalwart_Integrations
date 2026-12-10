@@ -723,7 +723,8 @@ open class HttpTransport(
                 else -> emptyMap()
             }
             // P118: `approval_decide`'s `decided` and `changed` carry `now` beside the code (who decided, the state now).
-            val now = if (status >= 400 && wrapped && json.has("now") && !json.isNull("now")) mapOf("now" to plain(json.get("now"))) else emptyMap()
+            // S7 (TM-W1): `marks_final` beside the code of a refusal of the phone: its kept team marks can never go.
+            val now = if (status >= 400 && wrapped) listOf("now", "marks_final").filter { json.has(it) && !json.isNull(it) }.associateWith { plain(json.get(it)) } else emptyMap()
             // A refusal of the sign-in's own calls has no sentence for a person: the app says its own.
             return Reply.Answer(status, if (status >= 400 && wrapped) sentence(json) else null, fields + code + now, tookMs)
         }

@@ -77,7 +77,7 @@ class ServerAdminLists(
 
     fun phones(): Listed<List<FacePhoneRow>> = read(AdminLists.PHONES) { AdminLists.phones(ServerAttendance.nested(it["items"])) }
 
-    fun receivers(): Listed<Receivers> = read(AdminLists.RECEIVERS) { AdminLists.receivers(ServerAttendance.nested(it["items"]), it["limit"]) }
+    fun receivers(): Listed<Receivers> = read(AdminLists.RECEIVERS) { AdminLists.receivers(ServerAttendance.nested(it["items"]), it["limit"], it["silent_after_s"]) }
 
     /** The test message for [receiver], or why there is none (its refusal in words). */
     fun testMessage(receiver: String): Pair<TestMessage?, String?> {
@@ -88,15 +88,23 @@ class ServerAdminLists(
     }
 
     /** One step under [id] (also the tracking number), and the refusal's `code` (a bare 404: `not_found`). */
-    fun send(id: String, step: PhoneStep, args: Map<String, String?>): Pair<SaveResult, String?> {
+    fun send(id: String, step: PhoneStep, args: Map<String, String?>): Pair<SaveResult, String?> = save(
+        id, step.button,
+        when (step) {
+            PhoneStep.REMOVE -> AdminLists.REMOVE
+            PhoneStep.LIFT -> AdminLists.LIFT
+            PhoneStep.BLOCK -> AdminLists.BLOCK
+        },
+        args,
+    )
+
+    /** S6 (MD-2): a receiver added or switched off, as [send]. */
+    fun send(id: String, step: com.example.erp.core.ReceiverStep, args: Map<String, String?>): Pair<SaveResult, String?> = save(id, step.button, step.method, args)
+
+    private fun save(id: String, label: String, method: String, args: Map<String, String?>): Pair<SaveResult, String?> {
         AdminListIds.sending = true
         try {
-            val method = when (step) {
-                PhoneStep.REMOVE -> AdminLists.REMOVE
-                PhoneStep.LIFT -> AdminLists.LIFT
-                PhoneStep.BLOCK -> AdminLists.BLOCK
-            }
-            val result = saver.save(id, step.button, method, args)
+            val result = saver.save(id, label, method, args)
             return result to AdminLists.refusedCode(codes.take(id), statuses.remove(id)?.takeIf { result.outcome != Outcome.SAVED && result.outcome != Outcome.STORED_DIFFERENTLY })
         } finally {
             AdminListIds.sending = false

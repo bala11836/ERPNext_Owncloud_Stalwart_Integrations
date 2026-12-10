@@ -66,6 +66,9 @@ import kotlin.math.sqrt
  * | X30 | a project manager (G1)                                         | no marking without signal either                           |
  * | X31 | a damaged stored mark                                          | not sent; "could not be read, mark again"; traced without  |
  * |     |                                                                | names                                                      |
+ * | X32 | a refusal of the phone with `marks_final: true` (TM-W1, S7):   | not sent again: the outbox and My team say "<name>: this   |
+ * |     | `phone_not_attested` (the wipe codes stay X25's)               | mark can't be sent. Mark the worker again."; the mark is   |
+ * |     |                                                                | kept until the normal wipes (a server mistake costs none)  |
  */
 
 /** X1, X2, X4: whom the phone recognised ([recognised]), and the best worker and their [score] even when not. */
@@ -207,11 +210,17 @@ enum class WholeSync {
 
     /** Refused for good (`not_your_worker`, `capture_invalid`, ...): told, cleared. */
     DROP,
+
+    /** X32 (TM-W1): the phone itself is refused with `marks_final`: no mark of it will ever go; told on the outbox at once. */
+    FINAL,
 }
 
 object TeamOffline {
     private const val API = "erpnext_drive_integrations.custom_hr.face_api."
     const val SYNC = API + "face_sync"
+
+    /** X32 (TM-W1): the field beside a refusal of the phone after which its kept marks can never go. */
+    const val MARKS_FINAL = "marks_final"
     const val DAY = 86_400_000L
 
     const val WAITING = "Waiting to send"
@@ -264,6 +273,9 @@ object TeamOffline {
 
     /** The outbox bar while team marks wait and the phone is online (an answer held them: sent again later). */
     const val MARKS_AGAIN = "Marks waiting: they will be sent again soon."
+
+    /** X32: the MD's words for a mark that can never go (TM-W1). */
+    fun finalWords(name: String): String = "$name: this mark can't be sent. Mark the worker again."
 
     fun tooOldWords(name: String): String = "$name: saved on this phone too long ago, so it was not sent. Ask your project manager to record the day."
 
@@ -464,9 +476,11 @@ object TeamOffline {
     }
 
     /** X21, X25: a whole sync refused with [status] and [code]. */
-    fun whole(status: Int, code: String?): WholeSync = when {
+    fun whole(status: Int, code: String?, marksFinal: Boolean = false): WholeSync = when {
         FacePhone.wipeCode(code) -> WholeSync.WIPE
         status == 401 -> WholeSync.STOP
+        // X32: only the server's field beside a code, never the code alone (`phone_not_attested` without it may still pass).
+        marksFinal && code != null -> WholeSync.FINAL
         Requests.newIdNeeded(code) -> WholeSync.NEW_ID
         // Only a refusal that names a lasting reason clears the mark; an answer without a code (a gateway's 403, 404, 413
         // or a page) and a code this app does not know keep it, until its age limit (opus review, 8 Dec).

@@ -858,7 +858,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.RECEIVERS) {
-        state.adminLists?.let { ReceiversScreen(it, onLeave = { onTool(null) }) }
+        state.adminLists?.let { ReceiversScreen(it, sign, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.EXCEPTIONS) {

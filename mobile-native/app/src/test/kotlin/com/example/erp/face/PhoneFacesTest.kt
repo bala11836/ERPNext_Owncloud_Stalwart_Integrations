@@ -1502,6 +1502,37 @@ class PhoneFacesTest {
         assertEquals(com.example.erp.core.TeamOffline.removedWords("Worker E2"), outbox.told.single().sentence)
     }
 
+    /**
+     * X32 (S7, TM-W1; S7 review): `marks_final` beside the code: told at once on the outbox, never sent again, and the
+     * mark itself stays stored (a server mistake must not cost real attendance) until the normal wipes.
+     */
+    @Test
+    fun x32_aMarkThatCanNeverGo_isToldAtOnce_notTriedAgain_andStaysStored() {
+        registeredWithFaces()
+        wiredOutbox()
+        assertTrue(keep())
+        val s = Server()
+        s.on(com.example.erp.core.TeamOffline.SYNC, { Reply.Answer(403, "x", mapOf("code" to "phone_not_attested", "marks_final" to "true")) })
+        flush(s)
+        assertTrue("not tried again", outbox.waiting.isEmpty())
+        val told = outbox.told.single()
+        assertFalse(told.ok)
+        assertEquals("Worker E1: this mark can't be sent. Mark the worker again.", told.sentence)
+        val row = TeamMarks.shown(app, me).single()
+        assertEquals("still stored and shown", "Worker E1: this mark can't be sent. Mark the worker again.", row.words)
+        assertFalse("the worker can be marked again", row.open)
+        assertFalse("no complete sync waits for it", TeamMarks.anyWaiting(app))
+        // Neither a later run nor the mend gives it an outbox item again.
+        TeamMarks.Sender(app).mend()
+        assertTrue(outbox.waiting.isEmpty())
+        val t = Server()
+        flush(t)
+        assertEquals("nothing sent again", null, t.args[com.example.erp.core.TeamOffline.SYNC])
+        // The normal wipe takes it.
+        TeamMarks.wipe(app)
+        assertTrue(TeamMarks.shown(app, me).isEmpty())
+    }
+
     @Test
     fun afterAWithdrawal_theMarkIsStillSent_theServersCodeDecides_andTheOwnCheckInGoes() {
         registeredWithFaces()

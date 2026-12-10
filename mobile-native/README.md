@@ -317,6 +317,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   the correction (`self_correct`: a late save, but no screen calls it), and the ASK rows (leave, chat, mail, a
   manager's done on someone else's task) until the owner decides. Cleanup row 2.78; classes in the private plan `native-app-outbox-classes-2026-12-06.md`. Only a phone shows the camera's step and the
   fingerprint question.
+- **S7 on the outbox** (P214, contract 5222f136c096; `core` `Attendance` O44, `TeamOffline` X32, `Alerts`): the online
+  signed own check-in also carries `device_captured_at` (the selfie's phone time) and `clock_offset_s`, signed, so a
+  resend after a lost answer keeps the first time (the server holds it inside the cue's window). A team mark refused
+  with `marks_final` (the phone failed its hardware check, removed, or the role ended) is never sent again: the outbox
+  says at once "<name>: this mark can't be sent. Mark the worker again.", and My team shows the same; the mark itself
+  stays stored (a server mistake must not cost real attendance) until the normal wipes (sign-out, key erase). Google's `send_wake`
+  (nothing in it but its kind) is never shown: while the app's screen is alive and unlocked it runs the sending at once.
+  **Not yet:** a closed or locked app sends nothing on it (this app has no send-only token yet).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
@@ -646,9 +654,13 @@ tap leads to a finished screen. This folder currently holds the foundation every
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone
   after the day's check-in), each signed with the fingerprint and sent once per request ID. The receivers
-  (`admin_number_check_receivers`), read only: on or off, in use or waiting for the test message, battery, last
-  check-in, only the number's last four digits; "Send the test message" opens the messaging app with the text ready
-  (`number_check_receiver_test`, no SMS permission). Without signal a list read before stays on screen "As of 10:42,
+  (`admin_number_check_receivers`): on or off, in use or waiting for the test message, battery, last check-in, the
+  silent mark ("Silent: no check-in for over 30 minutes.", S6 NP-16), only the number's last four digits; "Send the test
+  message" opens the messaging app with the text ready (`number_check_receiver_test`, no SMS permission); S6 (MD-2):
+  "Add a receiver phone" (`number_check_receiver_add`: the person's sign-in address, the SIM's number), "Switch off"
+  and "Switch on again" (`number_check_receiver_remove`, `_add` with the row's own person), each with a reason of 5 to
+  1,000 characters, signed with the fingerprint and sent once per request ID. This app has no receiver module (it
+  never reads SMS): the server's `receiver_wake` is dropped unshown. Without signal a list read before stays on screen "As of 10:42,
   no connection". "Block this person now" (`person_block`, MD-3) on a phone's page: a reason of 5 to 1,000
   characters, the fingerprint, one request ID; each of its three steps is said in words, and "Partly done. See what
   failed below." when one failed. Its request ID, like every admin step's, is kept in memory only: an app that is closed

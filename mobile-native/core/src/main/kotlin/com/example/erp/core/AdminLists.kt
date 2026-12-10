@@ -9,9 +9,11 @@ import java.time.LocalDateTime
  * (`face_phone_lift`, reason 10 to 300, on the key phone after the day's check-in), each signed with the fingerprint
  * and sent once under one request ID; "Block this person now" (`custom_hr.api.person_block`, MD-3 = yes, 8 Dec 2026):
  * all their face phones removed, their phone key stopped and all their sign-ins ended, one step each. Receivers: the
- * number-check receiver phones (`admin_number_check_receivers`), read only, with "Send the test message" for one that
- * waits for it (`number_check_receiver_test`: the messaging app opens with the text ready; no SMS permission). Only the
- * number's last four digits are ever shown. The server decides again on every call; these rules only read its answers.
+ * number-check receiver phones (`admin_number_check_receivers`), with "Send the test message" for one that waits for it
+ * (`number_check_receiver_test`: the messaging app opens with the text ready; no SMS permission), the silent mark (S6,
+ * NP-16), and adding or switching off a receiver (S6, MD-2: `number_check_receiver_add` and `_remove`, a reason of 5 to
+ * 1,000, signed with the fingerprint and sent once under one request ID). Only the number's last four digits are ever
+ * shown. The server decides again on every call; these rules only read its answers.
  *
  * Path table (one test per row in AdminListsTest, named by its number):
  *
@@ -44,6 +46,15 @@ import java.time.LocalDateTime
  * |      |                     | nothing_to_do, failed with its code); partly says so first   | read" for that step, and never "done"                  |
  * | AL17 | block refusals      | each code of API.md its sentence (last_admin, own_request,   | an unknown code: the request-ID sentences, else null  |
  * |      |                     | reason_needed, not_found, signin_service_error, key phone)   |                                                       |
+ * | AL18 | the silent mark     | `silent` true: "Silent: no check-in for over 30 minutes."   | absent (an older server): not silent; not true/false: |
+ * |      | (S6, NP-16)         | (from `silent_after_s`); said for a switched-on receiver     | unreadable; no `silent_after_s`: the words without it |
+ * | AL19 | receiver steps      | on: Switch off; off with its person: Switch on again; Add a  | an unknown state still offers Switch off when on     |
+ * |      | (S6, MD-2)          | new one always offered                                       |                                                       |
+ * | AL20 | what is sent        | add: user, number, reason, request_id (a row's own user for  | no user, no number, a reason problem (5 to 1,000), a  |
+ * |      |                     | Switch on again); remove: receiver, reason, request_id       | step the row does not allow: not sent                 |
+ * | AL21 | the answer          | done: the step's words, the number's last four; nothing_to_do| another code: "could not be read", never done         |
+ * | AL22 | receiver refusals   | each code of API.md its sentence (receiver_*, reason_needed, | an unknown code: the request-ID sentences, else null; |
+ * |      |                     | not_found, key phone)                                        | not_found: read the list again                        |
  */
 
 enum class FacePhoneState(val word: String, val tone: Tone) {
@@ -106,7 +117,10 @@ data class BlockResult(val partly: Boolean, val lines: List<BlockLine>) {
 
 enum class ReceiverState { TESTING, CONFIRMED, UNKNOWN }
 
-/** One receiver of `admin_number_check_receivers`. [number] is never shown whole ([AdminLists.numberEnding]). */
+/**
+ * One receiver of `admin_number_check_receivers`. [number] is never shown whole ([AdminLists.numberEnding]); [user] is
+ * never shown (a mail address), only sent again by "Switch on again". [silent]: on and not checked in lately (S6).
+ */
 data class ReceiverRow(
     val name: String,
     val fullName: String?,
@@ -117,11 +131,20 @@ data class ReceiverRow(
     val charging: Boolean?,
     val lastHeard: LocalDateTime?,
     val lastUsedAt: LocalDateTime?,
+    val user: String? = null,
+    val silent: Boolean = false,
 ) {
     val person: String get() = fullName ?: "Name not known"
 }
 
-data class Receivers(val items: List<ReceiverRow>, val limit: Int)
+/** [silentAfterS]: after how long without a check-in a receiver counts as silent (S6); null from an older server. */
+data class Receivers(val items: List<ReceiverRow>, val limit: Int, val silentAfterS: Long? = null)
+
+/** S6 (MD-2): the admin's changes to the receivers from the phone; [done] is said after `done`. */
+enum class ReceiverStep(val button: String, val method: String, val done: String) {
+    ADD("Add the receiver", AdminLists.RECEIVER_ADD, "Added. It waits for its test message: send it from the list."),
+    REMOVE("Switch off the receiver", AdminLists.RECEIVER_REMOVE, "Switched off. It no longer receives number checks."),
+}
 
 /** The test message for one receiver: [to] and [text] exactly as the server wrote them. */
 data class TestMessage(val to: String, val text: String)
@@ -132,6 +155,8 @@ object AdminLists {
     const val LIFT = "erpnext_drive_integrations.custom_hr.face_api.face_phone_lift"
     const val RECEIVERS = "erpnext_drive_integrations.phone_app.api.admin_number_check_receivers"
     const val RECEIVER_TEST = "erpnext_drive_integrations.phone_app.api.number_check_receiver_test"
+    const val RECEIVER_ADD = "erpnext_drive_integrations.phone_app.api.number_check_receiver_add"
+    const val RECEIVER_REMOVE = "erpnext_drive_integrations.phone_app.api.number_check_receiver_remove"
     const val BLOCK = "erpnext_drive_integrations.custom_hr.api.person_block"
     const val REASON_MAX = 300
     const val BLOCK_WARNING = "This removes the face part from all their phones, stops their phone key and signs them out everywhere, at once. They cannot use the app until HR or the admin lifts it."
@@ -249,10 +274,12 @@ object AdminLists {
     fun refusedCode(code: String?, status: Int?): String? = code ?: if (status == 404) "not_found" else null
 
     /** AL7: `admin_number_check_receivers`' answer (its fields as text, the list nested); null when it cannot be read. */
-    fun receivers(items: Any?, limit: String?): Receivers? {
+    fun receivers(items: Any?, limit: String?, silentAfterS: String? = null): Receivers? {
         val max = limit?.trim()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
+        // AL18: absent from an older server; anything that is no whole number of seconds is not used.
+        val after = silentAfterS?.trim()?.toLongOrNull()?.takeIf { it > 0 }
         val list = rows(items)?.map { row ->
-            val values = listOf("name", "full_name", "number", "state").associateWith { row.text(it) }
+            val values = listOf("name", "full_name", "number", "state", "user").associateWith { row.text(it) }
             val times = listOf("last_heard", "last_used_at").associateWith { row.time(it) }
             if ((values.values + times.values).any { it === BAD }) return null
             val battery = when (val b = row["battery_pct"]) {
@@ -265,6 +292,11 @@ object AdminLists {
                 is Boolean -> c
                 else -> return null
             }
+            val silent = when (val v = row["silent"]) {
+                null -> false
+                is Boolean -> v
+                else -> return null
+            }
             ReceiverRow(
                 name = values["name"] as? String ?: return null,
                 fullName = values["full_name"] as String?,
@@ -275,9 +307,73 @@ object AdminLists {
                 charging = charging,
                 lastHeard = times["last_heard"] as LocalDateTime?,
                 lastUsedAt = times["last_used_at"] as LocalDateTime?,
+                user = values["user"] as String?,
+                silent = silent,
             )
         } ?: return null
-        return Receivers(list, max)
+        return Receivers(list, max, after)
+    }
+
+    /** AL18: the silent mark in words, for a receiver that is on and silent; null otherwise. */
+    fun silentWords(row: ReceiverRow, receivers: Receivers): String? {
+        if (!row.enabled || !row.silent) return null
+        val minutes = receivers.silentAfterS?.let { (it + 59) / 60 }
+        return (if (minutes != null) "Silent: no check-in for over $minutes minutes." else "Silent: it has not checked in lately.") +
+            " Check that the phone is on, charged and has signal."
+    }
+
+    /** AL19: what the admin may do with [row]: switch it off when on, switch it on again when off (its person known). */
+    fun receiverSteps(row: ReceiverRow): List<ReceiverStep> = when {
+        row.enabled -> listOf(ReceiverStep.REMOVE)
+        row.user != null -> listOf(ReceiverStep.ADD)
+        else -> emptyList()
+    }
+
+    const val USER_NEEDED = "Enter the person's sign-in mail address."
+    const val NUMBER_NEEDED = "Enter the number of the SIM in their phone."
+
+    /** AL20: why the step cannot go yet (the first problem), or null. [row] null: a new receiver ([user] typed). */
+    fun receiverProblem(step: ReceiverStep, row: ReceiverRow?, user: String, number: String, reason: String): String? = when {
+        row != null && step !in receiverSteps(row) -> "Nothing to do here on the phone."
+        step == ReceiverStep.ADD && (row?.user ?: user.trim()).isEmpty() -> USER_NEEDED
+        step == ReceiverStep.ADD && number.trim().none(Char::isDigit) -> NUMBER_NEEDED
+        step == ReceiverStep.REMOVE && row == null -> "Nothing to do here on the phone."
+        else -> Presence.reasonProblem(reason)
+    }
+
+    /** AL20: the fields of one step, or null when it may not be sent. The server checks the person and the number again. */
+    fun receiverArgs(step: ReceiverStep, row: ReceiverRow?, user: String, number: String, reason: String, requestId: String): Map<String, String?>? {
+        if (receiverProblem(step, row, user, number, reason) != null) return null
+        return when (step) {
+            ReceiverStep.ADD -> mapOf("user" to (row?.user ?: user.trim()), "number" to number.trim(), "reason" to reason.trim(), "request_id" to requestId)
+            ReceiverStep.REMOVE -> mapOf("receiver" to row!!.name, "reason" to reason.trim(), "request_id" to requestId)
+        }
+    }
+
+    /** One request ID per step, receiver (or typed person), number and reason: a retry is the same request. */
+    fun receiverKey(step: ReceiverStep, row: ReceiverRow?, user: String, number: String, reason: String): String =
+        listOf("receiver", step.name, row?.name ?: user.trim(), number.trim(), reason.trim()).joinToString("\n")
+
+    /** AL21: the answer of a step in words; [ok] false when it cannot be read as done. */
+    fun receiverResult(step: ReceiverStep, fields: Map<String, String?>): Pair<Boolean, String> = when (fields["code"]) {
+        "done" -> true to (step.done + (fields["number"]?.let { " " + numberEnding(it) + "." }?.takeIf { "No number" !in it }.orEmpty()))
+        "nothing_to_do" -> true to "It was already switched off."
+        else -> false to "The answer could not be read. Read the list again."
+    }
+
+    /** AL22: the plain sentence for a refused receiver step. */
+    fun receiverRefusal(code: String?): String? = when (code) {
+        "not_available" -> "Number checks are not switched on."
+        "not_allowed" -> "Only the admin sets up receivers."
+        "reason_needed" -> Presence.REASON_SHORT
+        "not_found" -> "This receiver is no longer in the list. Read the list again."
+        "receiver_user_invalid" -> "Nobody has this sign-in mail address. Check it and try again."
+        "receiver_number_invalid" -> "This number is not accepted. Check it, with the country code, and try again."
+        "receiver_no_phone" -> "This person has no key phone yet. They sign in on their own phone first."
+        "receiver_not_android" -> "Their key phone is not an Android phone. A receiver must be an Android phone."
+        "receiver_limit" -> "The most receiver phones are already set up. Switch one off first."
+        "phone_only", "apple_pay_limit", "no_check_in", "away_today", "key_suspended" -> refusal(PhoneStep.LIFT, code)
+        else -> Requests.sentence(code)
     }
 
     /** AL8: the list sends the record's own words; the receiver's check-in sends `testing`/`confirmed`. Both are read. */

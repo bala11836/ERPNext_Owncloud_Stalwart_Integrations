@@ -188,6 +188,9 @@ class MainActivity : FragmentActivity() {
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
     private val sendLater = Runnable { sendWaiting() }
 
+    /** S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes now, as at a network's return. */
+    private val sendWake: () -> Unit = { later.removeCallbacks(sendLater); later.post(sendLater) }
+
     /** b56 review S1: the outbox's own later send (a hold's end, an own check-in's last call, OB12). */
     private val sendHeld = Runnable {
         heldAt = Long.MAX_VALUE
@@ -298,6 +301,7 @@ class MainActivity : FragmentActivity() {
         // The account outlives this screen; it must not hold on to it. (A newer screen may have taken over already.)
         if (account.onChange === onAccount) account.onChange = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
+        if (AlertCenter.sendWake === sendWake) AlertCenter.sendWake = null
         later.removeCallbacks(sendLater)
         later.removeCallbacks(sendHeld)
         heldAt = Long.MAX_VALUE
@@ -576,6 +580,7 @@ class MainActivity : FragmentActivity() {
         account.onChange = onAccount
         door = account.door
         getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network)
+        AlertCenter.sendWake = sendWake
         val settings = getSharedPreferences("display", Context.MODE_PRIVATE)
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)

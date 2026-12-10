@@ -302,6 +302,10 @@ object SignIn {
         // 4aec240c266b: the owner's main before our server PRs S1-S3 (10 Dec 2026). 58bea1355f79: with S3 (additive:
         // `auto_checkout_at` on `my_attendance`). Both kept, so a rolled-back server is not reported as newer.
         "4aec240c266b", "58bea1355f79",
+        // 10 Dec 2026, b85 (additive): 99c825c543ce, S6 alone (P213: the receivers' silent mark, last four digits,
+        // `number_check_receiver_add` and `_remove`); 5222f136c096, S7 alone (P214: an online check-in's own time,
+        // `marks_final`, `send_wake`). The fingerprint of S1 to S7 merged together is added when it is known.
+        "99c825c543ce", "5222f136c096",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

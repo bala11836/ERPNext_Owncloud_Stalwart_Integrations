@@ -139,6 +139,16 @@ class AlertsTest {
         }
     }
 
+    /** S6 (RV-S4), S7 (BG-S9): the wake-ups carry nothing and are never shown, counted or kept. */
+    @Test
+    fun theWakeUpsShowNothing() {
+        for (kind in listOf(Alerts.SEND_WAKE, Alerts.RECEIVER_WAKE)) {
+            val (state, action) = Alerts.handle(signal(kind, "v" to "2"), AlertState())
+            assertEquals(kind, AlertAction.Ignore, action)
+            assertEquals(AlertState(), state)
+        }
+    }
+
     @Test
     fun anUnknownOrBrokenSignalShowsNothingButARealApprovalIsNeverDropped() {
         for (bad in listOf(emptyMap(), signal(""), signal("APPROVAL"), signal("pay-now"), signal("remove"), signal("remove", "mark" to "X"), signal("remove", "doctype" to "Purchase Order", "docname" to "PO-1"))) {

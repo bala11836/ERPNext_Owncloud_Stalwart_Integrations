@@ -598,7 +598,8 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                     else -> {
                         val keyName = "in|${target.name}|${target.shiftNow}|${Attendance.attendanceDate(target.shifts, target.shiftNow)}"
                         val id = draft.id(keyName)
-                        val fields = Attendance.checkInFields(target.name, at, shot.photo, id, facts.clockOffsetS, CueSeen(step.cue, step.id))
+                        // O44 (S7, OUT-2): the selfie's time, signed, so a resend after a lost answer keeps it.
+                        val fields = Attendance.checkInFields(target.name, at, shot.photo, id, facts.clockOffsetS, CueSeen(step.cue, step.id)) + Attendance.onlineTimeFields(actions.now(), facts.clockOffsetS)
                         val signed = Attendance.signed(user, fields)
                         if (signed == null) trouble = Attendance.NOT_SIGNABLE
                         else key.sign(signed) { outcome ->

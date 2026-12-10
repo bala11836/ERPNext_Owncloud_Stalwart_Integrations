@@ -41,6 +41,12 @@ object TeamMarks {
     private const val ROWS = "rows"
     private const val SEALED = ".sealed"
 
+    /**
+     * X32 (TM-W1): a mark the server refused with `marks_final` is kept under this prefix: never sent again, never
+     * deleted by it (a server's mistake must not cost real attendance), shown until the normal wipes take it.
+     */
+    private const val FINAL = "final-"
+
     /** The running time (ms) of the last failed check without signal; a session is open for [SESSION_MS] after it. */
     @Volatile
     internal var lastFailedCheck: Long? = null
@@ -113,7 +119,16 @@ object TeamMarks {
     }
 
     private fun names(context: Context): List<String> =
-        dir(context).list().orEmpty().filter { it.endsWith(SEALED) }.map { it.removeSuffix(SEALED) }.filter { it != ROWS }.sorted()
+        dir(context).list().orEmpty().filter { it.endsWith(SEALED) }.map { it.removeSuffix(SEALED) }.filter { it != ROWS && !it.startsWith(FINAL) }.sorted()
+
+    /** X32: the marks kept after a `marks_final` refusal, as rows; nothing while locked. One that does not open is left as it is. */
+    private fun finalRows(context: Context): List<MarkRow> =
+        dir(context).list().orEmpty().filter { it.startsWith(FINAL) && it.endsWith(SEALED) }.sorted().mapNotNull { f ->
+            val name = f.removeSuffix(SEALED)
+            read(context, name) { Log.e(TAG, "a mark that can't be sent could not be opened; it stays") }
+                ?.let { TeamOffline.mark(jsonOf(it)) }
+                ?.let { TeamOffline.row(it).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.finalWords(it.name)) }
+        }
 
     /** True when any mark waits to be sent (no key needed): no complete sync is sent then (X29). */
     fun anyWaiting(context: Context): Boolean = names(context).isNotEmpty()
@@ -219,7 +234,7 @@ object TeamMarks {
     fun shown(context: Context, user: String?): List<MarkRow> {
         if (user == null || !Session.isOpen || !PhoneFaces.inTime(context)) return emptyList()
         val (marks, rows) = stored(context, PhoneFaces.wipeToken(), user)
-        return (marks.map(TeamOffline::row) + rows).filter { it.user == user }
+        return (marks.map(TeamOffline::row) + rows + finalRows(context)).filter { it.user == user }
     }
 
     /** The person read a told row: it goes. A waiting or checking row stays. */
@@ -318,9 +333,11 @@ object TeamMarks {
             if (reply !is Reply.Answer || reply.status == 401 || reply.status in 300..399) return Settled.Keep(stop = true)
             if (reply.status !in 200..299) {
                 val code = reply.fields["code"]
-                return when (TeamOffline.whole(reply.status, code)) {
+                return when (TeamOffline.whole(reply.status, code, reply.fields[TeamOffline.MARKS_FINAL] == "true")) {
                     // A refusal for good of this mark (P8's codes): told, its photo deleted; the other items go on.
                     WholeSync.WIPE -> removed(mark, item, token).also { PhoneFaces.refusedFace(context, reply) }
+                    // X32 (TM-W1): `marks_final`: never tried again, told at once on the outbox, the mark itself kept.
+                    WholeSync.FINAL -> final(mark, item, token).also { PhoneFaces.refusedFace(context, reply) }
                     WholeSync.KEEP -> Settled.Keep(stop = false)
                     WholeSync.STOP -> Settled.Keep(stop = true)
                     WholeSync.NEW_ID -> again(mark, item, token).also { Log.e(TAG, "a team mark's request ID was refused: $code") }
@@ -365,6 +382,22 @@ object TeamMarks {
             if (!done) return Settled.Keep(stop = false)
             changes.value++
             return Settled.Done(com.example.erp.core.Told(item.id, TeamOffline.removedWords(mark.name), ok = false))
+        }
+
+        /**
+         * X32: kept whole under [FINAL] (the new file first, then the waiting one goes), so nothing sends or re-makes its
+         * outbox item ([mend]) and no complete sync waits for it; its row and the outbox say it can't be sent. A write
+         * that fails keeps it waiting as it was.
+         */
+        private fun final(mark: TeamMark, item: Pending, token: Int): Settled {
+            val done = PhoneFaces.unlessWiped(token) {
+                write(context, FINAL + mark.captureId, TeamOffline.text(mark))
+                file(context, mark.captureId).delete()
+                true
+            } == true
+            if (!done) return Settled.Keep(stop = false)
+            changes.value++
+            return Settled.Done(com.example.erp.core.Told(item.id, TeamOffline.finalWords(mark.name), ok = false))
         }
 
         /** The mark is not recorded: its row says [words], its file goes, its item goes untold. */

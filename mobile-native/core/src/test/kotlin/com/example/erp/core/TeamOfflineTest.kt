@@ -235,6 +235,16 @@ class TeamOfflineTest {
     }
 
     @Test
+    fun x32_marksFinal_isNeverTriedAgain() {
+        assertEquals(WholeSync.FINAL, TeamOffline.whole(403, "phone_not_attested", marksFinal = true))
+        assertEquals("without the field it may still pass later", WholeSync.KEEP, TeamOffline.whole(403, "phone_not_attested"))
+        assertEquals("the wipe codes stay a wipe", WholeSync.WIPE, TeamOffline.whole(403, "phone_revoked", marksFinal = true))
+        assertEquals("the field without a code is not read", WholeSync.KEEP, TeamOffline.whole(403, null, marksFinal = true))
+        assertEquals(WholeSync.STOP, TeamOffline.whole(401, "x", marksFinal = true))
+        assertEquals("Worker A: this mark can't be sent. Mark the worker again.", TeamOffline.finalWords("Worker A"))
+    }
+
+    @Test
     fun myTeam_countsWhatIsSavedOnThisPhone() {
         // X22 itself: the outbox lists each waiting mark at sign-out by its line (PhoneFacesTest x22).
         assertEquals("Mark Worker One present, without signal", TeamOffline.what("Worker One"))

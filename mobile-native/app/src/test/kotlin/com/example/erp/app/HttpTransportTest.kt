@@ -331,6 +331,19 @@ class HttpTransportTest {
         }
     }
 
+    /** S7 (TM-W1, X32): a refusal of the phone hands on `marks_final` beside its code; a success never does. */
+    @Test
+    fun aFinalRefusalHandsOnMarksFinal() {
+        Pretend(403, """{"exc_type": "PermissionError", "code": "phone_not_attested", "marks_final": true}""").use { server ->
+            val reply = HttpTransport(server.base).call("custom_hr.face_api.face_sync", emptyMap(), id) as com.example.erp.core.Reply.Answer
+            assertEquals("phone_not_attested", reply.fields["code"])
+            assertEquals("true", reply.fields["marks_final"])
+        }
+        Pretend(200, """{"message": {"code": "done"}, "marks_final": true}""").use { server ->
+            assertEquals(null, (HttpTransport(server.base).call("custom_hr.face_api.face_sync", emptyMap(), id) as com.example.erp.core.Reply.Answer).fields["marks_final"])
+        }
+    }
+
     @Test
     fun signedOutAndNotAllowedAreToldApart() {
         Pretend(401, """{"message": "Not signed in"}""").use { server ->

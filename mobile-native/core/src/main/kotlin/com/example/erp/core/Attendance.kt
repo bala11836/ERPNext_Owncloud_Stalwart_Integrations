@@ -106,6 +106,9 @@ import java.util.Locale
  * | O43 | `my_attendance`'s `auto_checkout_at`     | My days says "Checks out by itself at 20:00." while open, "Checked    |
  * |     | (S3, AT-1; absent on older servers)      | out by itself at 20:00." once it did; nothing when absent or when the |
  * |     |                                          | person checked out themselves (another day: date and time)            |
+ * | O44 | an online signed check-in (S7, OUT-2)    | `device_captured_at` (the selfie's phone time) and `clock_offset_s`,  |
+ * |     |                                          | signed; a resend after a lost answer sends the same, so it keeps the  |
+ * |     |                                          | first time (the server holds it inside the cue's window)              |
  *
  * Team attendance. Every site is face-only (P155; the MD, 1 December: no switch turns face off for team marking): a
  * present worker is marked by face, by hand only after the failed face checks of one capture session (`FacePicks`
@@ -1090,6 +1093,14 @@ object Attendance {
     /** O33: a check-out taken without signal: as [checkOutFields], with the phone's times and the last offset. */
     fun offlineCheckOutFields(entry: String, place: PlaceRead, requestId: String, clockOffsetS: Long, capturedAt: LocalDateTime): Map<String, Any?> =
         checkOutFields(entry, place, requestId, 0) + offlineFields(capturedAt, clockOffsetS)
+
+    /**
+     * O44 (S7, OUT-2): an online signed check-in carries the time its selfie was taken on the phone's clock and the last
+     * offset, signed with it, so a resend after a lost answer keeps that time. The server takes it only inside the cue's
+     * window (never before arrival minus `check_in_cue_seconds`, never after arrival); an older server ignores it online.
+     */
+    fun onlineTimeFields(capturedAt: LocalDateTime, clockOffsetS: Long): Map<String, Any?> =
+        mapOf("device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)
 
     private fun offlineFields(capturedAt: LocalDateTime, clockOffsetS: Long) =
         mapOf("offline" to true, "device_captured_at" to SERVER_TIME.format(capturedAt), "clock_offset_s" to clockOffsetS)

@@ -59,6 +59,23 @@ class AlertCenterTest {
         key(false)
     }
 
+    /** S7 (BG-S9): `send_wake` runs the sending and shows nothing; `receiver_wake` (no receiver module here) does neither. */
+    @Test
+    fun theWakeUpsShowNothing_andSendWakeRunsTheSending() {
+        var woken = 0
+        AlertCenter.sendWake = { woken++ }
+        try {
+            // Never attached: a wake-up must not need the service's context (it reaches nothing that shows).
+            val service = AlertService()
+            service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "send_wake").build())
+            service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "receiver_wake").build())
+            assertEquals(1, woken)
+            assertEquals(emptyMap<Int, String?>(), shown())
+        } finally {
+            AlertCenter.sendWake = null
+        }
+    }
+
     @Test
     fun anApprovalIsAQuietEntryAndARingingOneAndGoesWhenItIsDecided() {
         AlertCenter.receive(app, payment)

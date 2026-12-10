@@ -1088,6 +1088,19 @@ class AttendanceTest {
     }
 
     @Test
+    fun o44_anOnlineSignedCheckIn_carriesItsOwnTime_signed_withoutOffline() {
+        val phone = LocalDateTime.of(2026, 12, 10, 9, 1, 2)
+        val fields = Attendance.checkInFields("SITE-A", inside, photo, "req-0000000000000001", 45, CueSeen(Cue.BLINK, "cue-1")) + Attendance.onlineTimeFields(phone, 45)
+        assertFalse("online: never `offline`", "offline" in fields)
+        assertEquals("2026-12-10 09:01:02", fields["device_captured_at"])
+        assertEquals(45L, fields["clock_offset_s"])
+        val json = String(java.util.Base64.getUrlDecoder().decode(Attendance.signed("a@example.com", fields)!!), Charsets.UTF_8)
+        assertTrue(json, json.contains("\"device_captured_at\":\"2026-12-10 09:01:02\""))
+        assertTrue(json, json.endsWith(",\"clock_offset_s\":45}"))
+        assertTrue("the payload sends the same", Attendance.payload(fields).getValue("payload")!!.contains("\"device_captured_at\":\"2026-12-10 09:01:02\""))
+    }
+
+    @Test
     fun o33_offline_theAppsOwnStepWithoutCueId() {
         val steps = (0 until 200).map { Cue.random(java.util.Random(it.toLong())) }.toSet()
         assertEquals("every step can come", Cue.entries.toSet(), steps)

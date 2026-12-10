@@ -110,6 +110,12 @@ object Alerts {
      */
     const val MAX_MARKS = 500
 
+    /** S7 (BG-S9): "send what you hold now", nothing in it but its kind; never shown ([handle] ignores it too). */
+    const val SEND_WAKE = "send_wake"
+
+    /** S6 (RV-S4): the number-check receiver's wake-up; this app has no receiver module, so it is dropped. */
+    const val RECEIVER_WAKE = "receiver_wake"
+
     private val MARK = Regex("[0-9a-f]{32}")
 
     /**

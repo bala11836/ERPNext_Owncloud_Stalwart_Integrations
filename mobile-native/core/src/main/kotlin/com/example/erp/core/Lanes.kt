@@ -27,7 +27,8 @@ import java.util.concurrent.Semaphore
  * | L7  | a big transfer not started yet, while waiting marks are     | waits before it starts (checked each [STEP_MS]), at    |
  * |     | being sent or the busy hold is on                           | most [PAUSE_MAX_MS]; one on its way is not stopped     |
  * | L8  | a 429 or 503 with Retry-After on any call                   | the busy hold until then; the latest time wins         |
- * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go           |
+ * | L9  | sign-out, another person, the sign-in ended, key erase      | the busy hold and the answers kept for L5 go; a read   |
+ * |     |                                                             | on its way then is never kept                          |
  * | L10 | the phone's clock is changed during the hold                | the hold keeps its length (the steady clock)           |
  */
 class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
@@ -92,10 +93,10 @@ class Lanes(private val slowDown: SlowDown, private val clock: () -> Long = { Sy
         }
     }
 
-    /** L9. */
+    /** L9: a background read on its way during the wipe is answered, never kept (it counts as a tap). */
     fun clear() {
         slowDown.clearBusy()
-        last.clear()
+        tap()
     }
 
     companion object {

@@ -37,6 +37,8 @@ import java.time.LocalDateTime
  * |     |                                                     | shown in the app. Check it on a computer before you approve"|
  * |     |                                                     | yes, a face match but `can_approve` false: "Another approver|
  * |     |                                                     | decides this one." and Reject                               |
+ * |     |                                                     | the server's `approve_off` (403, the switch went off): its  |
+ * |     |                                                     | sentence, never sent again, the settings read again         |
  * | Q7  | the photo                                           | never fetched, never on the phone: "Open the photo on the   |
  * |     |                                                     | web" where the row has one                                  |
  */
@@ -95,6 +97,10 @@ object FaceQueue {
 
     /** Q8: [ANOTHER_DECIDES] is said for this photo. */
     fun anotherDecides(capture: QueuedCapture, onPhone: Boolean): Boolean = onPhone && capture.suggested != null && !capture.canApprove
+    /** Q8: the server refused an approval because the switch is off (`approve_off`, 403). */
+    const val APPROVE_OFF_CODE = "approve_off"
+    const val APPROVE_OFF = "Approving faces on the phone is switched off. You can still reject, or approve on the computer if allowed."
+
     const val APPROVE_LATER = "Approving here comes later, when the app can show the photo. Look at the photo on a computer. If it is not this worker, reject it here."
 
     const val OPEN_ON_WEB = "Open the photo on the web"
@@ -184,6 +190,7 @@ object FaceQueue {
 
     /** Q6: the sentence of a refused decision. */
     fun refusal(code: String?, server: String?): String = when (code) {
+        APPROVE_OFF_CODE -> APPROVE_OFF
         "no_suggestion" -> "No face match was found. Reject it, and the supervisor marks the worker again."
         "not_suggested" -> "Only the worker of the face match can be approved. Reject the photo instead."
         "not_allowed" -> "Only the project manager of this site decides this, and never for a photo they took."

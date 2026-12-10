@@ -184,6 +184,10 @@ class LanesTest {
         busy(60, "app.own")
         lanes.clear()
         assertTrue(slowDown.held("app.own"))
+        // A read on its way during the sign-out is answered, never kept for the next person.
+        lanes.read("wipe", { Lanes.HELD }) { sent.incrementAndGet(); lanes.clear(); ok }
+        lanes.read("wipe", { Lanes.HELD }, ::send)
+        assertEquals("read anew after the sign-out", 4, sent.get())
     }
 
     @Test

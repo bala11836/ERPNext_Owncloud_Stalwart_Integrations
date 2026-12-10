@@ -130,5 +130,10 @@ class FaceQueueTest {
         assertFalse("no match: nothing to approve", FaceQueue.anotherDecides(one("can_approve" to false, "suggested_employee" to null), onPhone = true))
         assertFalse("may approve", FaceQueue.anotherDecides(one(), onPhone = true))
         assertEquals("Another approver decides this one.", FaceQueue.ANOTHER_DECIDES)
+        // The server's refusal while the switch is off (approve_off, 403): its own sentence, never the server's words.
+        assertEquals(
+            "Approving faces on the phone is switched off. You can still reject, or approve on the computer if allowed.",
+            FaceQueue.refusal("approve_off", "server words"),
+        )
     }
 }

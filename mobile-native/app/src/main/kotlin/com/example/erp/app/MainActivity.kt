@@ -706,6 +706,8 @@ class MainActivity : FragmentActivity() {
                     onAutomaticOutdoor = { automatic = it; settings.edit { putBoolean("outdoor-automatic", it) } },
                     onForcedOutdoor = { forced = it; settings.edit { putBoolean("outdoor-forced", it) } },
                     onSettings = { SettingsInUse.now = it },
+                    // Q8 (`approve_off`): the start answer read again, as when the app comes to the front.
+                    onSettingsStale = { starting { account.start() } },
                     onSignOut = if (now is Door.In) ::signOut else null,
                     onOpenWeb = if (account.config.ready) ({ openWeb() }) else null,
                     onOpenItem = if (account.config.ready) ({ item -> openWeb(com.example.erp.core.Approvals.webAddress(account.config.server, item)) }) else null,

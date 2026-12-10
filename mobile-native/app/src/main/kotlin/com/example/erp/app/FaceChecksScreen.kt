@@ -146,6 +146,8 @@ fun FaceChecksScreen(
     server: ServerFaceChecks, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit,
     /** The admin's `face_approve_on_phone` (B69, core `FaceQueue` Q8); the server still decides each approval. */
     approveOnPhone: Boolean = false,
+    /** Q8: the server said `approve_off`: the settings are read again (the start answer), so the switch follows the admin's. */
+    onSwitchedOff: () -> Unit = {},
 ) {
     KeepOffScreenshots()
     var version by remember { mutableIntStateOf(0) }
@@ -154,6 +156,9 @@ fun FaceChecksScreen(
     var open by remember { mutableStateOf<Opened?>(null) }
     // A refusal sent the person back to the list: its sentence stays on top of the list read again.
     var said by remember { mutableStateOf<String?>(null) }
+    // Q8: the server refused an approval with `approve_off`: Approve stays hidden here until the settings say on again.
+    var switchedOff by remember(approveOnPhone) { mutableStateOf(false) }
+    val currentSwitchedOff by rememberUpdatedState(onSwitchedOff)
     val currentSign by rememberUpdatedState(sign)
     LaunchedEffect(version) { read = withContext(Dispatchers.IO) { server.read() } }
     val again: () -> Unit = { read = null; version++ }
@@ -170,9 +175,12 @@ fun FaceChecksScreen(
         val o = open ?: return@remember null
         movableContentOf {
             DecisionPage(
-                server, o.checks, o.reg, o.cap, approveOnPhone, { what, done -> currentSign(what, done) },
+                server, o.checks, o.reg, o.cap, approveOnPhone && !switchedOff, { what, done -> currentSign(what, done) },
                 onBack = { open = null },
-                onRefused = { sentence -> said = sentence; open = null; again() },
+                onRefused = { sentence, code ->
+                    if (code == FaceQueue.APPROVE_OFF_CODE) { switchedOff = true; currentSwitchedOff() }
+                    said = sentence; open = null; again()
+                },
             )
         }
     }
@@ -241,7 +249,7 @@ private fun FaceLists(checks: FaceChecks, selected: String?, onOpen: (Opened) ->
 @Composable
 private fun DecisionPage(
     server: ServerFaceChecks, checks: FaceChecks, reg: WaitingRegistration?, cap: QueuedCapture?, approveOnPhone: Boolean,
-    sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onRefused: (String) -> Unit,
+    sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onRefused: (String, String?) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var reason by remember { mutableStateOf("") }
@@ -291,7 +299,7 @@ private fun DecisionPage(
                             // The key phone's guard (`away_today`, `key_suspended` come as 401) before "signed out".
                             val sentence = if (code !in FaceRegistration.KEY_PHONE && result.outcome == Outcome.NOT_SIGNED_IN) result.sentence
                                 else if (reg != null) FaceRegistration.decideRefusal(code, result.sentence) else FaceQueue.refusal(code, result.sentence)
-                            onRefused(sentence)
+                            onRefused(sentence, code)
                         }
                     }
                 } finally {

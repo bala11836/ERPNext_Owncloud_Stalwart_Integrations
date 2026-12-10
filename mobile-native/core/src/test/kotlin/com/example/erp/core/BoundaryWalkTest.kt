@@ -1,0 +1,250 @@
+package com.example.erp.core
+
+import com.example.erp.core.BoundaryWalk.Next
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One test per row of the path table in BoundaryWalk.kt; answers shaped as sir's `site_boundary_service` with S5. */
+class BoundaryWalkTest {
+    private val p1 = BoundaryWalk.Point(12.9716, 77.5946, 4.5, "2026-12-10 09:00:01")
+    private val p2 = BoundaryWalk.Point(12.9717, 77.5947, 5.0, "2026-12-10 09:00:11")
+
+    /** As the connection hands a refusal on: 409 and the refusal's fields as text. */
+    private fun refused(code: String, vararg more: Pair<String, String?>) = Reply.Answer(409, "x", mapOf("ok" to "false", "code" to code) + more)
+
+    private fun ok(vararg fields: Pair<String, String?>) = Reply.Answer(200, null, mapOf("ok" to "true") + fields)
+
+    @Test
+    fun w1TheArguments() {
+        val args = BoundaryWalk.addArgs("FSBS-1", listOf(p1, p2), 11, seq = true)
+        assertEquals("FSBS-1", args["session"])
+        assertEquals("11", args["seq"])
+        assertEquals(
+            "[{\"latitude\":12.9716,\"longitude\":77.5946,\"accuracy_m\":4.5,\"device_captured_at\":\"2026-12-10 09:00:01\"}," +
+                "{\"latitude\":12.9717,\"longitude\":77.5947,\"accuracy_m\":5,\"device_captured_at\":\"2026-12-10 09:00:11\"}]",
+            args["points"],
+        )
+        assertFalse("an older server: no seq", "seq" in BoundaryWalk.addArgs("FSBS-1", listOf(p1), 1, seq = false))
+        assertThrows(IllegalArgumentException::class.java) { BoundaryWalk.addArgs("FSBS-1", listOf(p1), 0, seq = true) }
+        assertThrows(IllegalArgumentException::class.java) { BoundaryWalk.addArgs("FSBS-1", listOf(p1.copy(capturedAt = "a\"b")), 1, seq = true) }
+        assertTrue(BoundaryWalk.takesSeq("3b1c4c8c58ca"))
+        assertFalse(BoundaryWalk.takesSeq("af4dd9747dd0"))
+        assertFalse(BoundaryWalk.takesSeq(null))
+        assertEquals(mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A"))
+        assertEquals(mapOf("site" to "SITE-A", "token" to "FSBT-1"), BoundaryWalk.startArgs("SITE-A", "FSBT-1"))
+    }
+
+    @Test
+    fun w2PointsKept() {
+        assertEquals(Next.Send("S", 11), BoundaryWalk.afterAdd(ok("count" to "10"), true, "S", 1, 10, 25))
+        assertEquals("all kept: close", Next.Close("S"), BoundaryWalk.afterAdd(ok("count" to "25"), true, "S", 16, 10, 25))
+        assertEquals("the server's count, not the batch", Next.Send("S", 8), BoundaryWalk.afterAdd(ok("count" to "7"), true, "S", 1, 10, 25))
+        assertEquals("older server: the next batch", Next.Send("S", 11), BoundaryWalk.afterAdd(ok("count" to "7"), false, "S", 1, 10, 25))
+        assertEquals(Next.Close("S"), BoundaryWalk.afterAdd(ok(), false, "S", 16, 10, 25))
+    }
+
+    @Test
+    fun w3Repeated() {
+        assertEquals(Next.Send("S", 11), BoundaryWalk.afterAdd(ok("count" to "10", "repeated" to "true"), true, "S", 1, 10, 20))
+        assertEquals(Next.Close("S"), BoundaryWalk.afterAdd(ok("count" to "20", "repeated" to "true"), true, "S", 11, 10, 20))
+    }
+
+    @Test
+    fun w4SeqGap() {
+        assertEquals("from count + 1 by itself", Next.Send("S", 6), BoundaryWalk.afterAdd(refused("seq_gap", "count" to "5"), true, "S", 11, 10, 20))
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "S"), BoundaryWalk.afterAdd(refused("seq_gap"), true, "S", 11, 10, 20))
+        assertEquals(Next.Stop(BoundaryWalk.REFUSED), BoundaryWalk.afterAdd(refused("seq_gap", "count" to "5"), false, "S", 11, 10, 20))
+    }
+
+    @Test
+    fun w5SeqMismatch() {
+        assertEquals(Next.Stop(BoundaryWalk.MISMATCH, "S"), BoundaryWalk.afterAdd(refused("seq_mismatch", "count" to "12"), true, "S", 11, 10, 20))
+    }
+
+    @Test
+    fun w6SeqInvalid() {
+        assertEquals(Next.Stop(BoundaryWalk.SEQ_INVALID, "S"), BoundaryWalk.afterAdd(refused("seq_invalid", "count" to "0"), true, "S", 1, 10, 20))
+    }
+
+    @Test
+    fun w7Busy() {
+        for (seq in listOf(true, false)) {
+            assertEquals(Next.Again, BoundaryWalk.afterAdd(refused("busy"), seq, "S", 1, 10, 20))
+            assertEquals(Next.Again, BoundaryWalk.afterStart(refused("busy"), seq, 0, null))
+        }
+        assertEquals(Next.Again, BoundaryWalk.afterClose(refused("busy"), "S"))
+        assertEquals(Next.Again, BoundaryWalk.afterCancel(refused("busy")))
+    }
+
+    @Test
+    fun w8LostAnswer() {
+        val lost = Reply.NoConnection("timeout", sent = true)
+        assertEquals("the same batch again, safe with seq", Next.Send("S", 11), BoundaryWalk.afterAdd(lost, true, "S", 11, 10, 20))
+        assertEquals(Next.Send("S", 11), BoundaryWalk.afterAdd(Reply.Answer(502), true, "S", 11, 10, 20))
+        assertEquals("a second start names the first", Next.Again, BoundaryWalk.afterStart(lost, true, 0, null))
+        assertEquals(Next.Stop(BoundaryWalk.START_NOT_KNOWN), BoundaryWalk.afterStart(lost, false, 0, null))
+        assertEquals("older server: told, with the walk to cancel", Next.Stop(BoundaryWalk.NOT_KNOWN, "S"), BoundaryWalk.afterAdd(lost, false, "S", 11, 10, 20))
+        val unsafe = Reply.Unsafe("pin")
+        assertEquals(Next.Stop(unsafe.sentence), BoundaryWalk.afterAdd(unsafe, true, "S", 11, 10, 20))
+    }
+
+    @Test
+    fun w9OwnOpenSessionResumes() {
+        val own = refused("session_open", "yours" to "true", "session" to "FSBS-7", "started_at" to "2026-12-10 08:50:00", "count" to "12", "may_cancel" to "true")
+        assertEquals("from count + 1 by itself", Next.Send("FSBS-7", 13), BoundaryWalk.afterStart(own, true, 30, "FSBS-7"))
+        assertEquals("all kept already: close", Next.Close("FSBS-7"), BoundaryWalk.afterStart(own, true, 12, "FSBS-7"))
+        assertEquals("the phone holds fewer", Next.Stop(BoundaryWalk.POINTS_LOST, "FSBS-7"), BoundaryWalk.afterStart(own, true, 5, "FSBS-7"))
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "FSBS-7"), BoundaryWalk.afterStart(refused("session_open", "yours" to "true", "session" to "FSBS-7"), true, 5, "FSBS-7"))
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED), BoundaryWalk.afterStart(refused("session_open", "yours" to "true", "count" to "3"), true, 5, "FSBS-7"))
+        assertEquals("older server: told", Next.Stop(BoundaryWalk.OWN_OPEN), BoundaryWalk.afterStart(own, false, 30, "FSBS-7"))
+    }
+
+    @Test
+    fun w10AdminOrHrHeadMayCancel() {
+        val other = refused("session_open", "yours" to "false", "session" to "FSBS-8", "count" to "40", "may_cancel" to "true")
+        assertEquals(Next.AskCancel("FSBS-8"), BoundaryWalk.afterStart(other, true, 0, null))
+        assertEquals("A walk is still open here. Cancel it?", BoundaryWalk.CANCEL_QUESTION)
+        assertEquals(mapOf("session" to "FSBS-8"), BoundaryWalk.cancelArgs("FSBS-8"))
+        assertEquals(Next.Stop(BoundaryWalk.OTHER_OPEN), BoundaryWalk.afterStart(other, false, 0, null))
+    }
+
+    @Test
+    fun w11SomeoneElsesWalk() {
+        assertEquals(Next.Stop(BoundaryWalk.OTHER_OPEN), BoundaryWalk.afterStart(refused("session_open", "yours" to "false", "count" to "40"), true, 0, null))
+        assertEquals("no session: nothing to cancel", Next.Stop(BoundaryWalk.OTHER_OPEN), BoundaryWalk.afterStart(refused("session_open", "yours" to "false", "may_cancel" to "true"), true, 0, null))
+    }
+
+    @Test
+    fun w12Refusals() {
+        for (code in listOf("too_many_tries", "token_used", "token_cancelled", "session_closed", "idle", "point_inaccurate", "not_allowed", "boundary_locked", "site_unknown", "too_many_points")) {
+            assertTrue(code, BoundaryWalk.sentence(code) != BoundaryWalk.REFUSED)
+        }
+        assertEquals(BoundaryWalk.REFUSED, BoundaryWalk.sentence("something_new"))
+        assertEquals(Next.Stop(BoundaryWalk.sentence("too_many_tries")), BoundaryWalk.afterStart(refused("too_many_tries"), true, 0, null))
+        assertEquals(Next.Stop(BoundaryWalk.sentence("token_used")), BoundaryWalk.afterClose(refused("token_used"), "S"))
+        assertEquals(Next.Stop(BoundaryWalk.sentence("token_cancelled")), BoundaryWalk.afterClose(refused("token_cancelled"), "S"))
+        assertEquals(Next.Stop(BoundaryWalk.sentence("session_closed")), BoundaryWalk.afterAdd(refused("session_closed"), true, "S", 1, 10, 20))
+        assertEquals(Next.Stop(BoundaryWalk.sentence("point_inaccurate"), "S"), BoundaryWalk.afterAdd(refused("point_inaccurate", "count" to "3"), true, "S", 4, 10, 20))
+    }
+
+    @Test
+    fun w13Started() {
+        assertEquals(Next.Send("FSBS-9", 1), BoundaryWalk.afterStart(ok("session" to "FSBS-9"), true, 3, null))
+        assertEquals(Next.Send("FSBS-9", 1), BoundaryWalk.afterStart(ok("session" to "FSBS-9"), false, 3, null))
+    }
+
+    @Test
+    fun w14CloseAndCancel() {
+        assertEquals(Next.Done(BoundaryWalk.CLOSED), BoundaryWalk.afterClose(ok("site" to "SITE-A", "points" to "20", "area_m2" to "1200.5"), "S"))
+        assertEquals(Next.Done(BoundaryWalk.CANCELLED), BoundaryWalk.afterCancel(ok()))
+        assertEquals("already ended", Next.Done(BoundaryWalk.CANCELLED), BoundaryWalk.afterCancel(refused("session_closed")))
+        assertEquals("a lost cancel is asked again", Next.Again, BoundaryWalk.afterCancel(Reply.NoConnection("x")))
+    }
+
+    @Test
+    fun w15Damaged() {
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED), BoundaryWalk.afterStart(ok(), true, 0, null))
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "S"), BoundaryWalk.afterAdd(ok(), true, "S", 1, 10, 20))
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "S"), BoundaryWalk.afterAdd(ok("count" to "-1"), true, "S", 1, 10, 20))
+        // More kept than this phone ever sent (points 1 to 10): not this walk's answer, never a close.
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "S"), BoundaryWalk.afterAdd(ok("count" to "11"), true, "S", 1, 10, 10))
+        assertEquals(Next.Stop(BoundaryWalk.DAMAGED, "S"), BoundaryWalk.afterAdd(ok("count" to "30", "repeated" to "true"), true, "S", 11, 10, 20))
+        assertEquals("exactly what was sent: close", Next.Close("S"), BoundaryWalk.afterAdd(ok("count" to "10"), true, "S", 1, 10, 10))
+    }
+
+    @Test
+    fun w16AnotherWalkIsNeverMixed() {
+        val own = refused("session_open", "yours" to "true", "session" to "FSBS-7", "count" to "4", "may_cancel" to "true")
+        assertEquals("held points went to another walk", Next.Stop(BoundaryWalk.POINTS_LOST, "FSBS-7"), BoundaryWalk.afterStart(own, true, 30, "FSBS-6"))
+        assertEquals("a fresh walk meets an old one with points", Next.Stop(BoundaryWalk.POINTS_LOST, "FSBS-7"), BoundaryWalk.afterStart(own, true, 30, null))
+        val empty = refused("session_open", "yours" to "true", "session" to "FSBS-7", "count" to "0", "may_cancel" to "true")
+        assertEquals("the first start's answer was lost: that walk keeps nothing", Next.Send("FSBS-7", 1), BoundaryWalk.afterStart(empty, true, 30, null))
+        assertEquals(Next.Stop(BoundaryWalk.POINTS_LOST, "FSBS-7"), BoundaryWalk.afterStart(empty, true, 30, "FSBS-6"))
+    }
+
+    @Test
+    fun w17NoPointHeldYet() {
+        assertEquals(Next.WaitForPoints("FSBS-9"), BoundaryWalk.afterStart(ok("session" to "FSBS-9"), true, 0, null))
+        assertEquals(Next.WaitForPoints("FSBS-9"), BoundaryWalk.afterStart(ok("session" to "FSBS-9"), false, 0, null))
+        val empty = refused("session_open", "yours" to "true", "session" to "FSBS-9", "count" to "0", "may_cancel" to "true")
+        assertEquals(Next.WaitForPoints("FSBS-9"), BoundaryWalk.afterStart(empty, true, 0, null))
+        assertEquals(Next.WaitForPoints("FSBS-9"), BoundaryWalk.afterStart(empty, true, 0, "FSBS-9"))
+    }
+
+    @Test
+    fun w18ALostCloseIsSettledByItself() {
+        val lost = Reply.NoConnection("timeout", sent = true)
+        assertEquals(Next.CheckClose("S"), BoundaryWalk.afterClose(lost, "S"))
+        assertEquals(Next.CheckClose("S"), BoundaryWalk.afterClose(Reply.Answer(502), "S", BoundaryWalk.CloseSend.NOT_ACCEPTED))
+        assertEquals(mapOf("site" to "SITE-A"), BoundaryWalk.boundaryArgs("SITE-A"))
+        val accepted = listOf(mapOf("name" to "S", "closed_at" to "2026-12-10 09:30:00"), mapOf("name" to "OLD"))
+        assertEquals("accepted there: done", Next.Done(BoundaryWalk.CLOSED), BoundaryWalk.afterCheck(ok(), accepted, "S"))
+        assertEquals("not there: the same signed close again", Next.CloseAgain("S", BoundaryWalk.CloseSend.NOT_ACCEPTED), BoundaryWalk.afterCheck(ok(), listOf(mapOf("name" to "OLD")), "S"))
+        assertEquals(Next.CloseAgain("S", BoundaryWalk.CloseSend.NOT_ACCEPTED), BoundaryWalk.afterCheck(ok(), emptyList<Any>(), "S"))
+        assertEquals("the reading lost: read again", Next.Again, BoundaryWalk.afterCheck(lost, null, "S"))
+        assertEquals("not allowed to read: close again unread", Next.CloseAgain("S", BoundaryWalk.CloseSend.UNCHECKED), BoundaryWalk.afterCheck(Reply.Answer(403), null, "S"))
+        assertEquals(Next.Stop(BoundaryWalk.CLOSE_NOT_KNOWN), BoundaryWalk.afterCheck(ok(), "x", "S"))
+        assertEquals(Next.Stop(BoundaryWalk.CLOSE_NOT_KNOWN), BoundaryWalk.afterCheck(ok(), listOf(mapOf("name" to 3)), "S"))
+        // The close sent again: saved, or refused as no longer open.
+        assertEquals(Next.Done(BoundaryWalk.CLOSED), BoundaryWalk.afterClose(ok(), "S", BoundaryWalk.CloseSend.NOT_ACCEPTED))
+        assertEquals("not accepted and no longer open: ended", Next.Stop(BoundaryWalk.sentence("session_closed")), BoundaryWalk.afterClose(refused("session_closed"), "S", BoundaryWalk.CloseSend.NOT_ACCEPTED))
+        assertEquals("unread: cannot tell, says whom to ask", Next.Stop(BoundaryWalk.CLOSE_NOT_KNOWN), BoundaryWalk.afterClose(refused("session_closed"), "S", BoundaryWalk.CloseSend.UNCHECKED))
+        // Every "cannot tell" sentence says what happens next.
+        for (said in listOf(BoundaryWalk.NOT_KNOWN, BoundaryWalk.START_NOT_KNOWN, BoundaryWalk.CLOSE_NOT_KNOWN)) {
+            assertTrue(said, said.contains("Cancel") || said.contains("Start it again") || said.contains("ask"))
+        }
+    }
+
+    /**
+     * The rows together against a pretend S5 server: a lost answer and a stopped app resumed; what the phone sends is
+     * counted against what the server keeps, and the server keeps exactly the walk's points in walking order.
+     */
+    @Test
+    fun aWalkAgainstAPretendServer() {
+        val walk = (1..23).map { p1.copy(latitude = 12.9 + it / 10_000.0, capturedAt = "2026-12-10 09:00:%02d".format(it)) }
+        val objects = Regex("\\{[^}]*\\}")
+        val expected = objects.findAll(BoundaryWalk.addArgs("S1", walk, 1, seq = true)["points"]!!).map { it.value }.toList()
+        val kept = mutableListOf<String>()
+        var sentPoints = 0
+        var adds = 0
+        var started = false
+        val server = Transport { method, args, _ ->
+            when (method) {
+                BoundaryWalk.START -> if (!started) ok("session" to "S1").also { started = true }
+                else refused("session_open", "yours" to "true", "session" to "S1", "count" to kept.size.toString(), "may_cancel" to "true")
+                BoundaryWalk.ADD_POINTS -> {
+                    val seq = args["seq"]!!.toInt()
+                    val points = objects.findAll(args["points"]!!).map { it.value }.toList()
+                    sentPoints += points.size
+                    if (seq > kept.size + 1) return@Transport refused("seq_gap", "count" to kept.size.toString())
+                    points.drop(kept.size - seq + 1).forEach { kept += it }
+                    // The second batch is kept, but its answer is lost.
+                    if (++adds == 2) Reply.NoConnection("lost", sent = true) else ok("count" to kept.size.toString())
+                }
+                else -> error(method)
+            }
+        }
+        fun run(start: Next, held: List<BoundaryWalk.Point>): Next {
+            var next = start
+            while (next is Next.Send) {
+                val batch = held.drop(next.from - 1).take(5)
+                val args = BoundaryWalk.addArgs(next.session, batch, next.from, seq = true)
+                next = BoundaryWalk.afterAdd(server.call(BoundaryWalk.ADD_POINTS, args, "t"), true, next.session, next.from, batch.size, held.size)
+            }
+            return next
+        }
+        fun start(held: List<BoundaryWalk.Point>, heldSession: String?) =
+            BoundaryWalk.afterStart(server.call(BoundaryWalk.START, BoundaryWalk.startArgs("SITE-A"), "t"), true, held.size, heldSession)
+        // 10 points walked: batches 1-5 and 6-10; the second's answer is lost, so 6-10 go again and add nothing.
+        assertEquals(Next.Close("S1"), run(start(walk.take(10), null), walk.take(10)))
+        assertEquals(expected.take(10), kept)
+        assertEquals("15 sent for 10 kept: one batch went twice", 15, sentPoints)
+        // The app stopped before the close; the walk went on. Started again, `start` names the same walk: from 11.
+        assertEquals(Next.Close("S1"), run(start(walk, "S1"), walk))
+        assertEquals(expected, kept)
+        assertEquals("the resume sends only points 11 to 23", 15 + 13, sentPoints)
+    }
+}

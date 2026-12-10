@@ -497,7 +497,10 @@ data class EntryPage(
     val photoCheck: String? = null,
     /** Who made the entry (`captured_by`, the server's user ID). */
     val capturedBy: String? = null,
-    /** 3.5 (ead47fb): the full name of `captured_by`, or null; never a user ID or a mail address. */
+    /**
+     * 3.5 (ead47fb): the full name of `captured_by`, or null; never a user ID or a mail address. S4 (NM-1): with the
+     * role word when the server sends one, "Meena (Supervisor)" ([Format.person]).
+     */
     val capturedByName: String? = null,
     /** G4: marked offline by someone who has since left this site; the PM decided it (`captured_by_removed`). */
     val capturedByRemoved: Boolean = false,
@@ -843,7 +846,7 @@ object Attendance {
             canReview = answer.yes("can_review"), canVerify = answer.yes("can_verify"),
             flagged = answer.yes("verification_flagged"), flagRemarks = answer.text("verification_remarks"),
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
-            capturedBy = answer.text("captured_by"), capturedByName = answer.text("captured_by_name"), capturedByRemoved = answer.yes("captured_by_removed"),
+            capturedBy = answer.text("captured_by"), capturedByName = Format.person(answer, "captured_by") { return null }, capturedByRemoved = answer.yes("captured_by_removed"),
             otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
         )
     }

@@ -136,4 +136,15 @@ class FaceQueueTest {
             FaceQueue.refusal("approve_off", "server words"),
         )
     }
+
+    /** S4 (NM-1): who took it, with the role word; without one the name alone; never the user ID. */
+    @Test
+    fun s4_whoTookItWithTheRoleWord() {
+        val at = Format.dayTime(LocalDateTime.of(2026, 12, 3, 8, 15))
+        assertEquals("Taken by Sam Supervisor (Supervisor), $at. Shift: Morning.", FaceQueue.taken(one("captured_by_role_word" to "Supervisor")))
+        assertEquals("Taken by Sam Supervisor, $at. Shift: Morning.", FaceQueue.taken(one("captured_by_role_word" to null)))
+        assertEquals("Taken, $at. Shift: Morning.", FaceQueue.taken(one("captured_by_name" to null, "captured_by_role_word" to "Supervisor")))
+        assertEquals("Taken, $at. Shift: Morning.", FaceQueue.taken(one("captured_by_name" to "sup@example.com")))
+        assertNull("a role word that is not text: unreadable", FaceQueue.captures(listOf(row + ("captured_by_role_word" to 3))))
+    }
 }

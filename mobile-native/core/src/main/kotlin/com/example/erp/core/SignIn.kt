@@ -302,6 +302,9 @@ object SignIn {
         // 4aec240c266b: the owner's main before our server PRs S1-S3 (10 Dec 2026). 58bea1355f79: with S3 (additive:
         // `auto_checkout_at` on `my_attendance`). Both kept, so a rolled-back server is not reported as newer.
         "4aec240c266b", "58bea1355f79",
+        // af4dd9747dd0: our server PR S4 (names and role words beside other people, NM-1; additive). 3b1c4c8c58ca: S4
+        // with S5 (the boundary walk's `seq`, `session_open` with `yours`, `busy`; additive; BoundaryWalk.SEQ_CONTRACTS).
+        "af4dd9747dd0", "3b1c4c8c58ca",
         // 10 Dec 2026, b85 (additive): 99c825c543ce, S6 alone (P213: the receivers' silent mark, last four digits,
         // `number_check_receiver_add` and `_remove`); 5222f136c096, S7 alone (P214: an online check-in's own time,
         // `marks_final`, `send_wake`). The fingerprint of S1 to S7 merged together is added when it is known.

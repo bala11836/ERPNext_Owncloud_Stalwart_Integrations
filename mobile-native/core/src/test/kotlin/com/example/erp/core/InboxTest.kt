@@ -531,4 +531,15 @@ class ApprovalsTest {
         // Not text, or blank: the row is damaged and the list unreadable, never shorter (fail closed).
         for (bad in listOf(1, true, listOf("x"), " ", "")) assertNull(Approvals.phonePending(mapOf("items" to listOf(pending(mark2), pending(mark1, "pressed_version" to bad)))))
     }
+
+    /** L3 (S4, NM-1): who marked, with the role word when sent; the name alone without one. */
+    @Test
+    fun l3_whoMarkedWithTheRoleWord() {
+        val row = mapOf("name" to "FAE-5", "employee_name" to "Worker Five", "site" to "SITE-A", "attendance_date" to "2026-12-02", "state" to "Approved",
+            "captured_by" to "gone@example.com", "captured_by_name" to "Supervisor Gone", "captured_by_removed" to "true")
+        assertTrue(Approvals.cautions(Attendance.entryPage(row + ("captured_by_role_word" to "Supervisor"))!!).contains("Marked by Supervisor Gone (Supervisor), who no longer marks at this site."))
+        assertTrue(Approvals.cautions(Attendance.entryPage(row + ("captured_by_role_word" to null))!!).contains("Marked by Supervisor Gone, who no longer marks at this site."))
+        assertTrue(Approvals.cautions(Attendance.entryPage(row - "captured_by_name" + ("captured_by_role_word" to "Supervisor"))!!).contains("Marked by someone who no longer marks here."))
+        assertNull("a name that is not text: unreadable", Attendance.entryPage(row + ("captured_by_name" to listOf("x"))))
+    }
 }

@@ -46,15 +46,17 @@ import java.time.LocalDateTime
  * |      |                     | nothing_to_do, failed with its code); partly says so first   | read" for that step, and never "done"                  |
  * | AL17 | block refusals      | each code of API.md its sentence (last_admin, own_request,   | an unknown code: the request-ID sentences, else null  |
  * |      |                     | reason_needed, not_found, signin_service_error, key phone)   |                                                       |
- * | AL18 | the silent mark     | `silent` true: "Silent: no check-in for over 30 minutes."   | absent (an older server): not silent; not true/false: |
+ * | AL18 | names (S4, NM-1)    | the person, who removed and who lifted as "Name (Role)" from | no role word: the name alone; no name: "Name not      |
+ * |      |                     | `user_name` (else `full_name`), `*_by_name`, `*_role_word`   | known" / not named; not text: unreadable              |
+ * | AL19 | the silent mark     | `silent` true: "Silent: no check-in for over 30 minutes."   | absent (an older server): not silent; not true/false: |
  * |      | (S6, NP-16)         | (from `silent_after_s`); said for a switched-on receiver     | unreadable; no `silent_after_s`: the words without it |
- * | AL19 | receiver steps      | on: Switch off; off with its person: Switch on again; Add a  | an unknown state still offers Switch off when on     |
+ * | AL20 | receiver steps      | on: Switch off; off with its person: Switch on again; Add a  | an unknown state still offers Switch off when on     |
  * |      | (S6, MD-2)          | new one always offered                                       |                                                       |
- * | AL20 | what is sent        | add: user, number, reason, request_id (a row's own user for  | no user, no number, a reason problem (5 to 1,000), a  |
+ * | AL21 | what is sent        | add: user, number, reason, request_id (a row's own user for  | no user, no number, a reason problem (5 to 1,000), a  |
  * |      |                     | Switch on again); remove: receiver, reason, request_id       | step the row does not allow: not sent                 |
- * | AL21 | the answer          | done: the step's words, the number's last four ("Switched    | another code: "could not be read", never done         |
+ * | AL22 | the answer          | done: the step's words, the number's last four ("Switched    | another code: "could not be read", never done         |
  * |      |                     | on." for Switch on again); nothing_to_do                     |                                                       |
- * | AL22 | receiver refusals   | each code of API.md its sentence (receiver_*, reason_needed, | an unknown code: the request-ID sentences, else null; |
+ * | AL23 | receiver refusals   | each code of API.md its sentence (receiver_*, reason_needed, | an unknown code: the request-ID sentences, else null; |
  * |      |                     | not_found, key phone)                                        | not_found: read the list again                        |
  */
 
@@ -81,9 +83,13 @@ data class FacePhoneRow(
     val lifted: Boolean,
     val liftedAt: LocalDateTime?,
     val liftReason: String?,
+    /** S4 (NM-1): what the person is (`user_role_word`), and who removed and lifted it as shown ("Meena (HR Head)"). */
+    val roleWord: String? = null,
+    val revokedBy: String? = null,
+    val liftedBy: String? = null,
 ) {
-    /** Who it belongs to: the name, never the mail address. */
-    val person: String get() = fullName ?: "Name not known"
+    /** Who it belongs to: the name with the role word ("Meena (HR Exec)", S4), never the mail address. */
+    val person: String get() = Format.person(fullName, roleWord) ?: "Name not known"
 
     val state: FacePhoneState
         get() = when (serverState) {
@@ -192,14 +198,18 @@ object AdminLists {
 
     /** AL1: `admin_face_phones`' items; null when they cannot be read. */
     fun phones(value: Any?): List<FacePhoneRow>? = rows(value)?.map { row ->
-        val values = listOf("name", "user", "full_name", "state", "revoked_reason", "revoked_kind", "lift_reason").associateWith { row.text(it) }
+        val values = listOf(
+            "name", "user", "user_name", "full_name", "state", "revoked_reason", "revoked_kind", "lift_reason",
+            "user_role_word", "revoked_by_name", "revoked_by_role_word", "lifted_by_name", "lifted_by_role_word",
+        ).associateWith { row.text(it) }
         val times = listOf("attested_at", "last_contact", "revoked_at", "lifted_at").associateWith { row.time(it) }
         val flags = listOf("face_granted", "lifted").associateWith { row.flag(it) }
         if ((values.values + times.values + flags.values).any { it === BAD }) return null
         FacePhoneRow(
             name = values["name"] as? String ?: return null,
             user = values["user"] as String?,
-            fullName = values["full_name"] as String?,
+            // S4: `user_name` is the User's full name first; `full_name` as before when it is not sent.
+            fullName = (values["user_name"] ?: values["full_name"]) as String?,
             serverState = values["state"] as? String ?: return null,
             faceGranted = flags["face_granted"] as Boolean,
             attestedAt = times["attested_at"] as LocalDateTime?,
@@ -210,6 +220,9 @@ object AdminLists {
             lifted = flags["lifted"] as Boolean,
             liftedAt = times["lifted_at"] as LocalDateTime?,
             liftReason = values["lift_reason"] as String?,
+            roleWord = values["user_role_word"] as String?,
+            revokedBy = Format.person(values["revoked_by_name"] as String?, values["revoked_by_role_word"] as String?),
+            liftedBy = Format.person(values["lifted_by_name"] as String?, values["lifted_by_role_word"] as String?),
         )
     }
 
@@ -277,7 +290,7 @@ object AdminLists {
     /** AL7: `admin_number_check_receivers`' answer (its fields as text, the list nested); null when it cannot be read. */
     fun receivers(items: Any?, limit: String?, silentAfterS: String? = null): Receivers? {
         val max = limit?.trim()?.toIntOrNull()?.takeIf { it >= 0 } ?: return null
-        // AL18: absent from an older server; anything that is no whole number of seconds is not used.
+        // AL19: absent from an older server; anything that is no whole number of seconds is not used.
         val after = silentAfterS?.trim()?.toLongOrNull()?.takeIf { it > 0 }
         val list = rows(items)?.map { row ->
             val values = listOf("name", "full_name", "number", "state", "user").associateWith { row.text(it) }
@@ -315,7 +328,7 @@ object AdminLists {
         return Receivers(list, max, after)
     }
 
-    /** AL18: the silent mark in words, for a receiver that is on and silent; null otherwise. */
+    /** AL19: the silent mark in words, for a receiver that is on and silent; null otherwise. */
     fun silentWords(row: ReceiverRow, receivers: Receivers): String? {
         if (!row.enabled || !row.silent) return null
         val minutes = receivers.silentAfterS?.let { (it + 59) / 60 }
@@ -323,7 +336,7 @@ object AdminLists {
             " Check that the phone is on, charged and has signal."
     }
 
-    /** AL19: what the admin may do with [row]: switch it off when on, switch it on again when off (its person known). */
+    /** AL20: what the admin may do with [row]: switch it off when on, switch it on again when off (its person known). */
     fun receiverSteps(row: ReceiverRow): List<ReceiverStep> = when {
         row.enabled -> listOf(ReceiverStep.REMOVE)
         row.user != null -> listOf(ReceiverStep.ADD)
@@ -337,7 +350,7 @@ object AdminLists {
     const val USER_NEEDED = "Enter the person's sign-in mail address."
     const val NUMBER_NEEDED = "Enter the number of the SIM in their phone."
 
-    /** AL20: why the step cannot go yet (the first problem), or null. [row] null: a new receiver ([user] typed). */
+    /** AL21: why the step cannot go yet (the first problem), or null. [row] null: a new receiver ([user] typed). */
     fun receiverProblem(step: ReceiverStep, row: ReceiverRow?, user: String, number: String, reason: String): String? = when {
         row != null && step !in receiverSteps(row) -> "Nothing to do here on the phone."
         step == ReceiverStep.ADD && (row?.user ?: user.trim()).isEmpty() -> USER_NEEDED
@@ -346,7 +359,7 @@ object AdminLists {
         else -> Presence.reasonProblem(reason)
     }
 
-    /** AL20: the fields of one step, or null when it may not be sent. The server checks the person and the number again. */
+    /** AL21: the fields of one step, or null when it may not be sent. The server checks the person and the number again. */
     fun receiverArgs(step: ReceiverStep, row: ReceiverRow?, user: String, number: String, reason: String, requestId: String): Map<String, String?>? {
         if (receiverProblem(step, row, user, number, reason) != null) return null
         return when (step) {
@@ -361,14 +374,14 @@ object AdminLists {
 
     const val SWITCHED_ON = "Switched on."
 
-    /** AL21: the answer of a step in words; [ok] false when it cannot be read as done. [again]: "Switch on again". */
+    /** AL22: the answer of a step in words; [ok] false when it cannot be read as done. [again]: "Switch on again". */
     fun receiverResult(step: ReceiverStep, fields: Map<String, String?>, again: Boolean = false): Pair<Boolean, String> = when (fields["code"]) {
         "done" -> if (step == ReceiverStep.ADD && again) true to SWITCHED_ON else true to (step.done + (fields["number"]?.let { " " + numberEnding(it) + "." }?.takeIf { "No number" !in it }.orEmpty()))
         "nothing_to_do" -> true to "It was already switched off."
         else -> false to "The answer could not be read. Read the list again."
     }
 
-    /** AL22: the plain sentence for a refused receiver step. */
+    /** AL23: the plain sentence for a refused receiver step. */
     fun receiverRefusal(code: String?): String? = when (code) {
         "not_available" -> "Number checks are not switched on."
         "not_allowed" -> "Only the admin sets up receivers."

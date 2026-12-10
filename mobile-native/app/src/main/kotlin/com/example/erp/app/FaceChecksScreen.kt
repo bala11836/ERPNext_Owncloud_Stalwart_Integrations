@@ -32,7 +32,6 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.example.erp.core.FaceQueue
 import com.example.erp.core.FaceRegistration
-import com.example.erp.core.Format
 import com.example.erp.core.HrRead
 import com.example.erp.core.Inbox
 import com.example.erp.core.Outcome
@@ -351,7 +350,8 @@ private fun DecisionPage(
 private fun RegistrationFacts(checks: FaceChecks, r: WaitingRegistration) {
     checks.place(r.site)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
     FaceRegistration.kindWords(r.kind)?.let { Text("$it.", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
-    r.registeredAt?.let { Text("Registered ${Format.dayTime(it)}.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+    FaceRegistration.registeredWords(r)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
+    FaceRegistration.requestedWords(r)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     r.requestReason?.let { Text("Reason given: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     if (r.replacesAFace) Notice(StatusKind.INFO, FaceRegistration.REPLACES)
 }

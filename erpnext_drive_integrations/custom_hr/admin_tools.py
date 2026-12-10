@@ -12,6 +12,8 @@ otherwise; an Apple sign-in never counts). The lists change nothing, hold no sec
   (subject `block-person`) and the admin alerted (no names). Lifting is as before: `face_phone_lift` and
   `presence_incident_decide` (Lift) or the sign-in service's lift.
 * `face_phone_list`, `blocked_tablets`: the lists the admin's screens call revoke, lift and `tablet_allow` from.
+  `face_phone_list` also answers the HR Head (HR Manager), who already removes and lifts face phones (NP-14); each
+  person on it comes with a name and role word (NM-1).
 
 Each step's outcome is `done`, `nothing_to_do` or `failed` (with a `code`). Refusals: `phone_only`, `not_allowed`,
 `own_request`, `reason_needed`, `not_found`, `last_admin`, `signin_service_error` (a list that could not be read, or
@@ -79,8 +81,10 @@ def face_phone_list():
             'lifted': bool(row.get('revocation_lifted')), 'lifted_by': row.get('lifted_by'),
             'lifted_at': text(row.get('lifted_at')), 'lift_reason': row.get('lift_reason')})
     from erpnext_drive_integrations.custom_hr import service
-    for field in ('user', 'revoked_by', 'lifted_by'):  # NM-1: `<field>_name` and `<field>_role_word` beside each
-        service.with_names(items, field)
+    people = {}
+    for field in ('user', 'revoked_by', 'lifted_by'):  # NM-1: `<field>_name` and `<field>_role_word` beside each,
+        # with the words of the person's one site (none when they belong to several or none)
+        service.with_names(items, field, cache=people, site_of=service.sole_site)
     return {'items': items, 'count': len(items)}
 
 

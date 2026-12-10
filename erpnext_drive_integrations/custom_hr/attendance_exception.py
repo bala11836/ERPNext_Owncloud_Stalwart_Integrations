@@ -375,8 +375,9 @@ PEOPLE = ('captured_by', 'rejected_by', 'supervisor', 'reviewed_by')
 
 def with_people(rows):
     """NP-11, NM-1 (on #225, 10 December 2026): `<field>_name` and `<field>_role_word` beside each person of PEOPLE."""
+    people = {}
     for field in PEOPLE:
-        service.with_names(rows, field)
+        service.with_names(rows, field, cache=people)
     return rows
 
 

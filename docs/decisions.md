@@ -27,8 +27,10 @@ discussion that led to a decision is not repeated here.
   (`face_phone_list`), `teams.py` (`requests`), `api.py` (`entry`, `approvals`, `verifications`), `contract.py` (fingerprint), `custom_hr/API.md`, the module
   README, `docs/guides/device-and-presence.md`; tests `tests/test_custom_hr_no_location.py` (`RoleWords`),
   `test_custom_hr_face_review.py`, `test_admin_phone_tools.py`. AI-assisted by Claude Code.
-- **Not checked:** on a bench (unit tests only); the cost of the role look-ups on a 200-row list (cached per person
-  and site).
+- **Cost and limits (review):** one look-up cache for all the fields of one list; each site's enabled member rows are
+  read once per list, each person's roles and account once; a disabled account gets no role word at all. A face
+  phone has no site: its people get a site word only when they belong to exactly one enabled site.
+- **Not checked:** on a bench (unit tests only).
 
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 

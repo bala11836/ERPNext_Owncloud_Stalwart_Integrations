@@ -751,7 +751,7 @@ name of `captured_by` (the User's full name, else their Employee name), or null;
 so the app can name a supervisor who has since left the site. Since 10 December 2026 (NM-1) also
 `captured_by_role_word`: what that person is, for "Name (Role)": `Admin` (System Manager), `HR Head` (HR Manager),
 or at the entry's site `HR Exec`, `Project Manager`, `Engineer` or `Supervisor` from the site's member list (the
-first that applies, in the order of bootstrap's `role_word`), or null. Every row that carries a `<field>_name` beside a person's user ID carries `<field>_role_word` too.
+first that applies, in the order of bootstrap's `role_word`), or null; always null for a disabled account. Every row that carries a `<field>_name` beside a person's user ID carries `<field>_role_word` too.
 
 ### `entry_photo` (GET)
 
@@ -2397,7 +2397,9 @@ Answers `items` and `count`. Each item: `name` (what `face_phone_revoke` and `fa
 `revoked_kind`, `lifted`, `lifted_by`, `lifted_at`, `lift_reason`. For the admin and, since 10 December 2026
 (NP-14), the HR Head (HR Manager), who may already remove and lift a face phone. Since then (NM-1) each item also
 carries `user_role_word`, `revoked_by_name`, `revoked_by_role_word`, `lifted_by_name`, `lifted_by_role_word` (and
-`user_name`, the same as `full_name` from the User first). Refusals: `not_allowed`,
+`user_name`, the same as `full_name` from the User first). A face phone has no site, so a site word (HR Exec,
+Project Manager, Engineer, Supervisor) is given only for a person who is an enabled member of exactly one enabled
+site, from that site; for anyone else only `Admin` or `HR Head`, or null. Refusals: `not_allowed`,
 `phone_only`.
 
 #### `admin_blocked_tablets` (GET)

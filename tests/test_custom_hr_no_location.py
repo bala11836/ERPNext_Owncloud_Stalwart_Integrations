@@ -488,74 +488,149 @@ class Names(More):
             self.assertIn('with_names(', source(module, name), name)
 
 
-class RoleWords(More):
-    """NM-1, NP-8, NP-11 (on #225, 10 December 2026): beside every other person's name, what they are: Admin or HR
-    Head anywhere, else what they are at the row's site from its own member list."""
+SUP, APP, VER = 'Field Supervisor', 'Field Attendance Approver', 'Field Attendance Verifier'
+MEMBERS = {'S1': [dict(user='hr@x', team_role='HR Exec'), dict(user='pm@x', team_role='Approver'),
+                  dict(user='en@x', team_role='Verifier'), dict(user='lone@x', team_role='Verifier'),
+                  dict(user='sup@x', team_role='Supervisor', verifier='en@x'),
+                  dict(user='norole@x', team_role='Supervisor')],
+           'S2': [dict(user='pm@x', team_role='Supervisor')],
+           'S3': [dict(user='sup@x', team_role='Approver')]}  # S3 is switched off
+NAMES = {'hr@x': 'Hema HR', 'pm@x': 'Priya PM', 'en@x': 'Esha Engineer', 'sup@x': 'Ravi Kumar', 'boss@x': 'Bina Boss',
+         'head@x': 'Hari Head', 'gone@x': 'Gopal Gone'}
 
-    def site_roles(self, hr_exec=(), pm=(), engineer=(), supervisor=()):
-        from erpnext_drive_integrations.custom_hr import access
-        s, t = self.m.service, self.m.teams
-        asked = []
-        self.patch(t, 'is_hr_exec', lambda site, u: asked.append((site, u)) or (site, u) in hr_exec)
-        self.patch(t, 'is_project_manager', lambda site, u: (site, u) in pm)
-        self.patch(access, 'engineer_at', lambda site, u: (site, u) in engineer)
-        self.patch(s, 'has_membership', lambda site, u, member, role: member == 'Supervisor' and (site, u) in supervisor)
-        return asked
+
+class RoleWords(More):
+    """NM-1, NP-8, NP-11, NP-14 (on #225, 10 December 2026): beside every other person's name, what they are: Admin
+    or HR Head anywhere, else what they are at the row's site from its own member list; nothing for a disabled
+    account; each person and each site read once per list."""
+
+    def setUp(self):
+        super().setUp()
+        f = self.frappe
+        f.roles = {'hr@x': {'HR User'}, 'pm@x': {APP, SUP}, 'en@x': {VER}, 'lone@x': {VER}, 'sup@x': {SUP, APP},
+                   'boss@x': {'System Manager', 'HR Manager'}, 'head@x': {'HR Manager', 'HR User'},
+                   'gone@x': {'System Manager'}}
+        self.reads = []
+
+        def get_value(doctype, name, field=None, **k):
+            self.reads.append((doctype, name, field))
+            if doctype == 'Field Site':
+                return int(name in ('S1', 'S2'))
+            if doctype == 'User':
+                return int(name != 'gone@x') if field == 'enabled' else NAMES.get(name)
+            return None
+
+        def get_all(doctype, filters=None, fields=None, pluck=None, **k):
+            self.reads.append((doctype, tuple(sorted((filters or {}).items()))))
+            if doctype != 'Field Site Member':
+                return self.other_rows(doctype, filters)
+            if 'parent' in filters:
+                return [Row({'verifier': None, **r}) for r in MEMBERS.get(filters['parent'], [])]
+            return [site for site, rows in MEMBERS.items() if any(r['user'] == filters['user'] for r in rows)]
+        f.db.get_value, f.get_all = get_value, get_all
+        self.other_rows = lambda doctype, filters: []
 
     def test_the_first_word_that_applies_at_that_site(self):
-        s = self.m.service
-        self.site_roles(hr_exec={('S1', 'hr@x')}, pm={('S1', 'pm@x'), ('S1', 'hr@x')}, engineer={('S1', 'en@x')},
-                        supervisor={('S1', 'sup@x'), ('S1', 'en@x'), ('S2', 'pm@x')})
-        self.assertEqual(s.role_word('hr@x', 'S1'), 'HR Exec')
-        self.assertEqual(s.role_word('pm@x', 'S1'), 'Project Manager')
-        self.assertEqual(s.role_word('en@x', 'S1'), 'Engineer')
-        self.assertEqual(s.role_word('sup@x', 'S1'), 'Supervisor')
-        self.assertEqual(s.role_word('pm@x', 'S2'), 'Supervisor', 'what they are at this row\'s site')
-        self.assertIsNone(s.role_word('sup@x', 'S2'), 'no row at that site: the name alone')
-        for user, site in (('sup@x', None), (None, 'S1'), ('Administrator', 'S1'), ('Guest', 'S1')):
-            self.assertIsNone(s.role_word(user, site))
+        word = self.m.service.role_word
+        self.assertEqual([word(u, 'S1') for u in ('hr@x', 'pm@x', 'en@x', 'sup@x')],
+                         ['HR Exec', 'Project Manager', 'Engineer', 'Supervisor'])
+        self.assertIsNone(word('lone@x', 'S1'), 'an engineer with no supervisor assigned is not one (engineer_at)')
+        self.assertIsNone(word('norole@x', 'S1'), 'a member row without the ERPNext role is nothing')
+        self.assertEqual(word('pm@x', 'S2'), 'Supervisor', "what they are at this row's site")
+        self.assertIsNone(word('sup@x', 'S3'), 'a switched-off site gives no word')
+        self.assertIsNone(word('sup@x'), 'no site: no site word')
+        for user in (None, 'Administrator', 'Guest'):
+            self.assertIsNone(word(user, 'S1'))
 
-    def test_the_organisation_roles_come_first_and_need_no_site(self):
-        s = self.m.service
-        self.frappe.roles = {'boss@x': {'System Manager', 'HR Manager'}, 'head@x': {'HR Manager', 'HR User'},
-                             'clerk@x': {'HR User'}}
-        self.site_roles(pm={('S1', 'boss@x')}, hr_exec={('S1', 'head@x')})
-        self.assertEqual(s.role_word('boss@x', 'S1'), 'Admin')
-        self.assertEqual(s.role_word('head@x', 'S1'), 'HR Head')
-        self.assertEqual(s.role_word('head@x'), 'HR Head', 'no site needed')
-        self.assertIsNone(s.role_word('clerk@x'), 'HR Exec only where a site names them so')
+    def test_the_organisation_roles_come_first_and_a_disabled_account_gets_none(self):
+        word = self.m.service.role_word
+        self.assertEqual(word('boss@x', 'S1'), 'Admin')
+        self.assertEqual(word('head@x'), 'HR Head', 'no site needed')
+        self.assertIsNone(word('hr@x'), 'HR Exec only where a site names them so')
+        self.assertIsNone(word('gone@x', 'S1'), 'a disabled account: no word at all, not even Admin')
 
-    def test_with_names_adds_the_word_once_per_person_and_site(self):
+    def test_one_list_reads_each_person_and_each_site_once(self):
+        rows = [Row(site='S1', a='pm@x', b='sup@x', c='pm@x') for _ in range(5)]
+        people = {}
+        for field in ('a', 'b', 'c'):
+            self.m.service.with_names(rows, field, cache=people)
+        self.assertEqual([(r['a_role_word'], r['b_role_word'], r['c_name']) for r in rows[:1]],
+                         [('Project Manager', 'Supervisor', 'Priya PM')])
+        self.assertEqual(sum(1 for r in self.reads if r[0] == 'Field Site Member'), 1, 'the site once')
+        self.assertEqual(self.reads.count(('User', 'pm@x', 'enabled')), 1, 'the person once')
+
+    def test_a_row_without_a_site_uses_the_persons_only_site(self):
         s = self.m.service
-        asked = self.site_roles(supervisor={('S1', 'sup@x')})
-        rows = s.with_names([Row(captured_by='sup@x', site='S1'), Row(captured_by='sup@x', site='S1'),
-                             Row(captured_by='sup@x', site='S2'), Row(captured_by='sup@x')], site='S1')
-        self.assertEqual([r['captured_by_role_word'] for r in rows], ['Supervisor', 'Supervisor', None, 'Supervisor'])
-        self.assertEqual(asked, [('S1', 'sup@x'), ('S2', 'sup@x')], 'looked up once per person and site')
+        self.assertEqual(s.sole_site('en@x'), 'S1')
+        self.assertIsNone(s.sole_site('pm@x'), 'two sites: none')
+        self.assertEqual(s.sole_site('sup@x'), 'S1', 'a switched-off site does not count')
+        rows = s.with_names([Row(user='en@x'), Row(user='pm@x')], 'user', site_of=s.sole_site)
+        self.assertEqual([r['user_role_word'] for r in rows], ['Engineer', None])
+        self.assertIn('site_of=service.sole_site', source('admin_tools', 'face_phone_list'))
 
     def test_the_exception_rows_name_every_person(self):
         x = self.m.exception
-        self.site_roles(pm={('S1', 'pm@x')}, supervisor={('S1', 'sup@x')})
-        names = {'pm@x': 'Priya PM', 'sup@x': 'Ravi Kumar', 'hr@x': 'Hema HR'}
-        self.frappe.db.get_value = lambda doctype, name, field=None, **k: names.get(name) if doctype == 'User' else None
-        row = x.with_people([dict(captured_by='sup@x', rejected_by='pm@x', supervisor='sup@x', reviewed_by='hr@x',
+        row = x.with_people([dict(captured_by='sup@x', rejected_by='pm@x', supervisor='sup@x', reviewed_by='head@x',
                                   site='S1')])[0]
         self.assertEqual([(row[f + '_name'], row[f + '_role_word']) for f in x.PEOPLE],
                          [('Ravi Kumar', 'Supervisor'), ('Priya PM', 'Project Manager'), ('Ravi Kumar', 'Supervisor'),
-                          ('Hema HR', None)])
+                          ('Hari Head', 'HR Head')])
         self.assertIn('with_people(', source('attendance_exception', 'listing'))
         self.assertIn('with_people(', source('attendance_exception', 'read'))
 
+    def test_the_team_requests_name_every_person_and_only_on_rows_the_caller_sees(self):
+        t = self.m.teams
+        self.other_rows = lambda doctype, filters: [
+            Row(name='R1', site='S1', state='Pending', kind='Change', current_supervisor='sup@x',
+                new_supervisor='en@x', requested_by='hr@x', decided_by=None),
+            Row(name='R2', site='S2', state='Pending', kind='Change', current_supervisor='pm@x',
+                new_supervisor=None, requested_by='boss@x', decided_by=None)] if doctype == t.REQUEST else []
+        self.patch(t, 'require_user', lambda: 'pm@x')
+        for name in ('is_manager', 'is_hr_head', 'is_hr_exec'):
+            self.patch(t, name, lambda *a: False)
+        self.patch(t, 'is_project_manager', lambda site, user: site == 'S1')
+        self.patch(t, 'may_approve', lambda *a: True)
+        found = t.requests()
+        self.assertEqual([r['name'] for r in found], ['R1'], "another project's request stays absent")
+        self.assertEqual([(found[0][f + '_name'], found[0][f + '_role_word']) for f in t.PEOPLE],
+                         [('Ravi Kumar', 'Supervisor'), ('Esha Engineer', 'Engineer'), ('Hema HR', 'HR Exec'),
+                          (None, None)])
+
+    def test_the_approvals_name_every_person(self):
+        from unittest import mock
+        if 'frappe.rate_limiter' not in sys.modules:
+            limiter = types.ModuleType('frappe.rate_limiter')
+            limiter.rate_limit = lambda **k: (lambda fn: fn)
+            sys.modules['frappe.rate_limiter'] = self.frappe.rate_limiter = limiter
+            self.addCleanup(sys.modules.pop, 'frappe.rate_limiter', None)
+        from erpnext_drive_integrations.custom_hr import api
+
+        class Query:
+            def __getattr__(self, name):
+                return lambda *a, **k: self
+
+            def run(self, as_dict=False):
+                return [Row(name='E1', site='S1', captured_by='sup@x', verified_by='en@x',
+                            responsible_supervisor='sup@x', employee='EMP-1')]
+
+        table = mock.MagicMock()
+        builder = types.ModuleType('frappe.query_builder')
+        builder.DocType = lambda name: table
+        self.frappe.qb = types.SimpleNamespace(from_=lambda t: Query())
+        self.patch(api, 'require_user', lambda: 'pm@x')
+        self.patch(api, 'require_site', lambda site, role=None: Row(name=site))
+        self.patch(api, 'can_review', lambda doc, user: True)
+        with mock.patch.dict(sys.modules, {'frappe.query_builder': builder}):
+            row = api.approvals('S1')[0]
+        self.assertEqual([(row[f + '_name'], row[f + '_role_word'])
+                          for f in ('captured_by', 'verified_by', 'responsible_supervisor')],
+                         [('Ravi Kumar', 'Supervisor'), ('Esha Engineer', 'Engineer'), ('Ravi Kumar', 'Supervisor')])
+
     def test_the_registrations_name_who_registered_and_who_asked(self):
         text = source('face_service', 'registrations_to_confirm')
-        for field in ('registered_by', 'requested_by'):
-            self.assertIn(f"with_names(found, '{field}')", text)
+        self.assertIn("for field in ('registered_by', 'requested_by'):", text)
         self.assertIn("result['captured_by_role_word']=service.role_word(doc.captured_by,doc.site)", source('api', 'entry'))
         self.assertIn('with_names(records, site=site)', source('api', 'verifications'))
-        for field in ('verified_by', 'responsible_supervisor'):
-            self.assertIn(f"with_names(docs, '{field}')", source('api', 'approvals'))
-        self.assertIn('with_names(found, field)', source('teams', 'requests'))
-        self.assertEqual(self.m.teams.PEOPLE, ('current_supervisor', 'new_supervisor', 'requested_by', 'decided_by'))
 
 
 # ---------- 5.9: who asks for a re-registration ----------

@@ -223,9 +223,9 @@ def approvals(site,shift=None):
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
     docs = query.orderby(entry_table.submitted_at).limit(200).run(as_dict=True)
-    service.with_names(docs)  # 3.5 (#225): `captured_by_name` beside `captured_by`
-    service.with_names(docs, 'verified_by')  # NM-1: every person a row shows, by name and role word
-    service.with_names(docs, 'responsible_supervisor')
+    people = {}  # NM-1: every person a row shows, by name and role word, each person and site read once
+    for field in ('captured_by', 'verified_by', 'responsible_supervisor'):  # 3.5 (#225): `captured_by_name`
+        service.with_names(docs, field, cache=people)
     for doc in docs:
         doc.can_review = can_review(doc, user)
     return docs

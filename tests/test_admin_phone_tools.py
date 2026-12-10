@@ -28,7 +28,7 @@ WORDS = {'hr@x': 'Admin', 'pm@x': None}
 service = types.ModuleType('erpnext_drive_integrations.custom_hr.service')
 
 
-def _with_names(rows, field='captured_by', site=None):
+def _with_names(rows, field='captured_by', site=None, cache=None, site_of=None):
     for row in rows:
         row[field + '_name'] = {'hr@x': 'Hari Admin', 'pm@x': 'Priya Person'}.get(row.get(field))
         row[field + '_role_word'] = WORDS.get(row.get(field))
@@ -36,6 +36,7 @@ def _with_names(rows, field='captured_by', site=None):
 
 
 service.with_names = _with_names
+service.sole_site = lambda user, cache=None: None
 from erpnext_drive_integrations.custom_hr import access, admin_tools, app_settings, signin_service  # noqa: E402
 
 fake = gates.fake

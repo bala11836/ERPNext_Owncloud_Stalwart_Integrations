@@ -278,8 +278,9 @@ def requests(site=None, state=None):
     found = [summary(row, user) for row in rows
              if everything or row.requested_by == user or is_project_manager(row.site, user)
              or is_hr_exec(row.site, user)]
+    people = {}
     for field in PEOPLE:  # NM-1 (on #225, 10 December 2026): `<field>_name` and `<field>_role_word` beside each
-        service.with_names(found, field)
+        service.with_names(found, field, cache=people)
     return found
 
 

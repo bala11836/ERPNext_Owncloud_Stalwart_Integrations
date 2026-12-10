@@ -673,3 +673,25 @@ class AlertReceiver : BroadcastReceiver() {
         }
     }
 }
+
+/**
+ * S7 (BG-S9): one send after a `send_wake`, [delay] later (the 0 to 60 s spread). A send already waiting is kept, so
+ * wakes in a row never put it off. On one thread only (the main one).
+ */
+internal class WakeSend(
+    private val post: (Runnable, Long) -> Unit, private val unpost: (Runnable) -> Unit, private val delay: () -> Long, private val send: () -> Unit,
+) {
+    private var waiting = false
+    private val run = Runnable { waiting = false; send() }
+
+    fun ask() {
+        if (waiting) return
+        waiting = true
+        post(run, delay())
+    }
+
+    fun cancel() {
+        unpost(run)
+        waiting = false
+    }
+}

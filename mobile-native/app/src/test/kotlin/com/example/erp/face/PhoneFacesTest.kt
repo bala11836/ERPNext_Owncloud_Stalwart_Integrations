@@ -112,8 +112,11 @@ class PhoneFacesTest {
     // A plausible day (2027): the server's time of an answer outside 2020 to 2200 is no time at all (N3).
     private val clock = Clock(1_800_000_000_000L, 1_000, 3)
 
+    private var outboxClock: (() -> com.example.erp.core.ClockMark)? = null
+
     @Before
     fun setUp() {
+        outboxClock = com.example.erp.app.OutboxStore.of(app).phoneClock
         PhoneFaces.key = key
         PhoneFaces.clock = clock
         Session.open(ByteArray(32) { 7 })
@@ -129,6 +132,7 @@ class PhoneFacesTest {
         PhoneFaces.wipeThread = null
         com.example.erp.app.OutboxStore.of(app).forget()
         com.example.erp.app.OutboxStore.of(app).senders = emptyMap()
+        outboxClock?.let { com.example.erp.app.OutboxStore.of(app).phoneClock = it }
         TeamMarks.lastFailedCheck = null
         PhoneFaces.onWipe.clear()
         PhoneFaces.beforeRoleWipe.clear()
@@ -1534,15 +1538,26 @@ class PhoneFacesTest {
     }
 
     private val finalFile get() = File(marksDir, "final-capture-0000000000000001.sealed")
+    private val finalRow = "Worker E1: this mark can't be sent. Mark the worker again."
 
-    private fun finalMark() {
-        registeredWithFaces()
-        wiredOutbox()
-        assertTrue(keep())
+    /** Mark E1 without signal (its age limit [limitDays]), refused with `marks_final`; the outbox's clock is trusted. */
+    private fun finalMark(limitDays: Int = 3, fresh: Boolean = true) {
+        if (fresh) {
+            registeredWithFaces()
+            wiredOutbox()
+        }
+        outbox.phoneClock = { com.example.erp.core.ClockMark(clock.wall, clock.up, clock.boot) }
+        outbox.keepClock(0)
+        assertTrue(TeamMarks.keep(app, teamMark(), PhoneFaces.wipeToken(), limitDays))
         val s = Server()
         s.on(com.example.erp.core.TeamOffline.SYNC, { Reply.Answer(403, "x", mapOf("code" to "phone_not_attested", "marks_final" to "true")) })
         flush(s)
         assertTrue(finalFile.exists())
+    }
+
+    private fun later(ms: Long) {
+        clock.wall += ms
+        clock.up += ms
     }
 
     /** X32 (review 1): OK on the row (what My team's OK runs) hides it; the mark itself stays stored. */
@@ -1557,18 +1572,76 @@ class PhoneFacesTest {
         assertTrue(finalFile.exists())
     }
 
-    /** X32 (review 7): a final mark goes at the age limit on the true time, also when My team is never opened. */
+    /** X32 (review 7, recheck 1): it goes at its age limit, also past `wipe_after_days` (7), when My team is never opened. */
     @Test
-    fun x32_aFinalMarkGoesAtTheAgeLimit() {
+    fun x32_aFinalMarkGoesAtTheAgeLimit_alsoPastSevenDays() {
         finalMark()
         TeamMarks.Sender(app).mend()
         assertTrue("within its limit it stays", finalFile.exists())
-        // Past the age limit (`days_without_sync_stop` 2 + 1 days), within `wipe_after_days` (7): the time is still proven.
-        clock.wall += 4 * day
-        clock.up += 4 * day
+        later(10 * day)
         TeamMarks.Sender(app).mend()
         assertFalse("past the limit: gone, its photo with it", finalFile.exists())
         assertTrue(TeamMarks.shown(app, me).isEmpty())
+    }
+
+    /** X32 (recheck 1): `phone_revoked` (a withdrawal) deletes no final mark, which still goes at its age limit. */
+    @Test
+    fun x32_afterPhoneRevoked_theFinalMarkStays_thenGoesAtItsAgeLimit() {
+        finalMark()
+        assertTrue(keep(teamMark(id = "capture-0000000000000002", employee = "E2").copy(requestId = "request-0000000000000002")))
+        val t = Server()
+        t.on(com.example.erp.core.TeamOffline.SYNC, no(403, "phone_revoked"))
+        flush(t)
+        assertNull("withdrawn", PhoneFaces.faces(app))
+        TeamMarks.Sender(app).mend()
+        assertTrue("not deleted by the withdrawal", finalFile.exists())
+        later(4 * day)
+        TeamMarks.Sender(app).mend()
+        assertFalse(finalFile.exists())
+    }
+
+    /** X32 (recheck 1): an untrusted clock (a restart since the last start answer) keeps it, hidden. */
+    @Test
+    fun x32_anUntrustedClock_keepsItHidden() {
+        finalMark()
+        restart(later = 10 * day)
+        TeamMarks.Sender(app).mend()
+        assertTrue("not deleted on a clock it cannot trust", finalFile.exists())
+        assertTrue("hidden", TeamMarks.shown(app, me).isEmpty())
+    }
+
+    /** X32 (recheck 5): past the offline limit (`wipe_after_days`) the row is hidden; within its age limit it stays. */
+    @Test
+    fun x32_pastTheOfflineLimit_theRowIsHidden_theMarkStays() {
+        finalMark(limitDays = 30)
+        assertEquals(finalRow, TeamMarks.shown(app, me).single().words)
+        later(8 * day)
+        TeamMarks.Sender(app).mend()
+        assertTrue(finalFile.exists())
+        assertTrue("hidden", TeamMarks.shown(app, me).isEmpty())
+    }
+
+    /** X32 (recheck 2, 5): a seen mark goes with its final mark, so the same capture refused again is shown. */
+    @Test
+    fun x32_theSeenMarkGoesWithItsMark() {
+        finalMark()
+        TeamMarks.dismiss(app, "capture-0000000000000001")
+        later(4 * day)
+        TeamMarks.Sender(app).mend()
+        assertFalse(finalFile.exists())
+        finalMark(fresh = false)
+        assertEquals("no seen mark left behind", finalRow, TeamMarks.shown(app, me).single().words)
+    }
+
+    /** X32 (recheck 2): a seen mark whose final file is gone (any way) is dropped, never left with a name. */
+    @Test
+    fun x32_aSeenMarkWithoutItsFile_isDropped() {
+        finalMark()
+        TeamMarks.dismiss(app, "capture-0000000000000001")
+        assertTrue(finalFile.delete())
+        assertTrue(TeamMarks.shown(app, me).isEmpty())
+        finalMark(fresh = false)
+        assertEquals(finalRow, TeamMarks.shown(app, me).single().words)
     }
 
     @Test

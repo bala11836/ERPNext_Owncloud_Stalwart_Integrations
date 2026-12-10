@@ -76,6 +76,27 @@ class AlertCenterTest {
         }
     }
 
+    /** S7 (BG-S9, recheck 6): a send already waiting after a wake is kept; more wakes never restart its wait. */
+    @Test
+    fun wakesInARow_keepTheWaitingSend() {
+        val posted = mutableListOf<Pair<Runnable, Long>>()
+        var sent = 0
+        var delays = 0L
+        val wake = WakeSend({ run, ms -> posted += run to ms }, { run -> posted.removeAll { it.first === run } }, { delays += 10_000; delays }) { sent++ }
+        wake.ask()
+        wake.ask()
+        wake.ask()
+        assertEquals(listOf(10_000L), posted.map { it.second })
+        posted.removeAt(0).first.run()
+        assertEquals(1, sent)
+        wake.ask()
+        assertEquals("after it ran, the next wake waits anew", 1, posted.size)
+        wake.cancel()
+        assertEquals(0, posted.size)
+        wake.ask()
+        assertEquals("after a cancel a wake is taken again", 1, posted.size)
+    }
+
     @Test
     fun anApprovalIsAQuietEntryAndARingingOneAndGoesWhenItIsDecided() {
         AlertCenter.receive(app, payment)

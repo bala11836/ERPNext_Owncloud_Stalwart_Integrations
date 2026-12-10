@@ -230,6 +230,8 @@ class SignInTest {
         for (known in listOf("4aec240c266b", "58bea1355f79")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         // Our server PRs S4 alone, and S4 with S5 (10 Dec 2026).
         for (known in listOf("af4dd9747dd0", "3b1c4c8c58ca")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
+        // S6 alone, S7 alone, S6 as PR #318, and S1 to S5 with S7 merged (10 Dec 2026, b85).
+        for (known in listOf("99c825c543ce", "5222f136c096", "b68ab49e6a51", "ca5cbfaaff58")) assertFalse(known, (SignIn.start(answer + ("contract" to known), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to "000000000000"), "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer - "contract", "0.1.0", null) as Start.Go).newerServer)
         assertTrue((SignIn.start(answer + ("contract" to 7), "0.1.0", null) as Start.Go).newerServer)

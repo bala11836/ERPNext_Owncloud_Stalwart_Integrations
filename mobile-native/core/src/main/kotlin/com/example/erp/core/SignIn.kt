@@ -309,6 +309,9 @@ object SignIn {
         // `number_check_receiver_add` and `_remove`); 5222f136c096, S7 alone (P214: an online check-in's own time,
         // `marks_final`, `send_wake`). The fingerprint of S1 to S7 merged together is added when it is known.
         "99c825c543ce", "5222f136c096",
+        // 10 Dec 2026, b85 recheck: b68ab49e6a51, S6 as its final PR #318 (the server changed after 99c825c543ce);
+        // ca5cbfaaff58, S1 to S5 with S7 merged together (what our test ERPNext reports).
+        "b68ab49e6a51", "ca5cbfaaff58",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

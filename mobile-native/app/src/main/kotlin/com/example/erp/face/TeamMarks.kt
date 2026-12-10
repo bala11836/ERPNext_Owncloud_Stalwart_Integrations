@@ -27,7 +27,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * still to be told. Both sealed with the app's data key (the fingerprint) and bound to their names, in the no-backup
  * folder. They go only at a sign-out, another person's sign-in, a key erase ([PhoneFaces.wipe] with the files) and
  * `no_access` (the outbox's [Sender.forget]); never at a withdrawal of the faces (a bare 403, a second 401, the role's
- * end: MD's rule) and never by the time limit, which only hides them (X7). Nothing is readable while the app is locked
+ * end: MD's rule). The time limit only hides a waiting mark (X7); it goes at its age limit when it is sent (X17). A
+ * mark refused with `marks_final` (X32) is kept apart, never sent, and goes at its age limit on the outbox's trusted
+ * clock, also after a withdrawal or past `wipe_after_days`. Nothing is readable while the app is locked
  * (X27). Every write goes through [PhoneFaces.unlessWiped] with the token taken before it, so nothing lands after a wipe.
  *
  * Sending is b35's outbox (one queue for the whole app): each waiting mark is one `Pending` there (C12) holding only
@@ -42,8 +44,9 @@ object TeamMarks {
     private const val SEALED = ".sealed"
 
     /**
-     * X32 (TM-W1): a mark the server refused with `marks_final` is kept under this prefix: never sent again, never
-     * deleted by it (a server's mistake must not cost real attendance), shown until the normal wipes take it.
+     * X32 (TM-W1): a mark the server refused with `marks_final` is kept under this prefix with its age limit: never sent
+     * again and not deleted by the refusal (a server's mistake must not cost real attendance); shown until OK, and gone
+     * at its age limit ([finals]) or at the normal wipes.
      */
     private const val FINAL = "final-"
 
@@ -124,42 +127,52 @@ object TeamMarks {
     private fun finalNames(context: Context): List<String> =
         dir(context).list().orEmpty().filter { it.startsWith(FINAL) && it.endsWith(SEALED) }.map { it.removeSuffix(SEALED) }.sorted()
 
+    /** X32: a final mark as kept: the mark and the age limit its outbox item had (null: the server's keep days). */
+    private fun finalText(mark: TeamMark, limitMs: Long?): String =
+        org.json.JSONObject().put("limit_ms", limitMs ?: org.json.JSONObject.NULL).put("mark", org.json.JSONObject(TeamOffline.text(mark))).toString()
+
+    private fun finalOf(text: String): Pair<TeamMark, Long?>? = try {
+        val o = org.json.JSONObject(text)
+        TeamOffline.mark(jsonOf(o.getJSONObject("mark").toString()))?.let { it to (if (o.isNull("limit_ms")) null else o.getLong("limit_ms")) }
+    } catch (e: org.json.JSONException) {
+        null
+    }
+
     /**
-     * X32: the marks kept after a `marks_final` refusal; nothing while locked. They follow a waiting mark's limits: one
-     * past the age limit on the true time (X17's: `days_without_sync_stop` + 1 days, at most [Requests.KEEP_DAYS]
-     * when no limits are held) goes with its seen mark, and so does one that does not open (X31); while no true time
-     * is known they stay, hidden as every mark ([shown], X7).
+     * X32: the marks kept after a `marks_final` refusal; nothing while locked. Each goes at its age limit (its outbox
+     * item's, at most [Requests.KEEP_DAYS]) judged on the outbox's clock (the server's offset of the last start answer,
+     * trusted only while the phone's clock was neither changed nor restarted since), so a withdrawal or a long time
+     * without contact never keeps it for good; an untrusted clock keeps it, hidden, until a start answer proves the time.
+     * One that does not open goes too (X31). A seen mark whose final mark is gone goes with it.
      */
     private fun finals(context: Context, token: Int): List<TeamMark> {
-        val now = PhoneFaces.provenNowMs(context)
-        val limitMs = PhoneFaces.held(context)?.answer?.limits?.let { TeamOffline.ageLimitDays(it) * TeamOffline.DAY }
+        val now = OutboxStore.of(context).trustedNowMs()
+        val names = finalNames(context)
         val kept = mutableListOf<TeamMark>()
         val gone = mutableListOf<String>()
-        for (name in finalNames(context)) {
+        for (name in names) {
             var bad = false
             val text = read(context, name) { bad = true }
-            val mark = text?.let { TeamOffline.mark(jsonOf(it)) }
+            val found = text?.let(::finalOf)
             when {
-                bad || (text != null && mark == null) -> gone += name.also { Log.e(TAG, "a mark that can't be sent could not be read; deleted") }
-                mark == null -> Unit
-                now != null && TeamOffline.tooOld(mark.takenAtMs, now, limitMs) -> gone += name
-                else -> kept += mark
+                bad || (text != null && found == null) -> gone += name.also { Log.e(TAG, "a mark that can't be sent could not be read; deleted") }
+                found == null -> Unit
+                now != null && TeamOffline.tooOld(found.first.takenAtMs, now, found.second) -> gone += name
+                else -> kept += found.first
             }
         }
-        if (gone.isNotEmpty()) {
-            val ids = gone.map { it.removePrefix(FINAL) }.toSet()
-            try {
-                PhoneFaces.unlessWiped(token) {
-                    for (name in gone) file(context, name).delete()
-                    val rows = storedRows(context)
-                    val next = rows.filterNot { it.words == TeamOffline.SEEN_FINAL && it.captureId in ids }
-                    if (next.size != rows.size) write(context, ROWS, TeamOffline.rowsText(next))
-                }
-            } catch (e: IOException) {
-                Log.e(TAG, "a seen mark could not be cleared now; it goes next time", e)
+        val alive = (names - gone.toSet()).map { it.removePrefix(FINAL) }.toSet()
+        try {
+            PhoneFaces.unlessWiped(token) {
+                for (name in gone) file(context, name).delete()
+                val rows = storedRows(context)
+                val next = rows.filterNot { it.words == TeamOffline.SEEN_FINAL && it.captureId !in alive }
+                if (next.size != rows.size) write(context, ROWS, TeamOffline.rowsText(next))
             }
-            changes.value++
+        } catch (e: IOException) {
+            Log.e(TAG, "a seen mark could not be cleared now; it goes next time", e)
         }
+        if (gone.isNotEmpty()) changes.value++
         return kept
     }
 
@@ -285,7 +298,7 @@ object TeamMarks {
             PhoneFaces.unlessWiped(token) {
                 val rows = storedRows(context)
                 if (file(context, FINAL + captureId).exists()) {
-                    val mark = read(context, FINAL + captureId) {}?.let { TeamOffline.mark(jsonOf(it)) } ?: return@unlessWiped
+                    val mark = read(context, FINAL + captureId) {}?.let(::finalOf)?.first ?: return@unlessWiped
                     if (rows.none { it.captureId == captureId && it.words == TeamOffline.SEEN_FINAL }) {
                         write(context, ROWS, TeamOffline.rowsText(rows + TeamOffline.row(mark).copy(state = MarkState.NOT_RECORDED, words = TeamOffline.SEEN_FINAL)))
                     }
@@ -439,7 +452,7 @@ object TeamMarks {
          */
         private fun final(mark: TeamMark, item: Pending, token: Int): Settled {
             val done = PhoneFaces.unlessWiped(token) {
-                write(context, FINAL + mark.captureId, TeamOffline.text(mark))
+                write(context, FINAL + mark.captureId, finalText(mark, item.limitMs))
                 file(context, mark.captureId).delete()
                 true
             } == true

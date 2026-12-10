@@ -190,9 +190,11 @@ class MainActivity : FragmentActivity() {
 
     /**
      * S7 (BG-S9): Google's content-free `send_wake` ([AlertCenter.sendWake]): what waits goes as at a network's return,
-     * after 0 to 60 s at random (b56, `Spread` S3b), so the phones of one site do not all send in the same second.
+     * after 0 to 60 s at random (b56, `Spread` S3b), so the phones of one site do not all send in the same second. A send
+     * already waiting is kept ([WakeSend]), so wakes in a row never put it off.
      */
-    private val sendWake: () -> Unit = { later.post { later.removeCallbacks(sendLater); later.postDelayed(sendLater, Spread.SHARED.firstSend()) } }
+    private val wakeSend = WakeSend({ run, ms -> later.postDelayed(run, ms) }, { later.removeCallbacks(it) }, { Spread.SHARED.firstSend() }) { sendWaiting() }
+    private val sendWake: () -> Unit = { later.post { wakeSend.ask() } }
 
     /** b56 review S1: the outbox's own later send (a hold's end, an own check-in's last call, OB12). */
     private val sendHeld = Runnable {
@@ -305,6 +307,7 @@ class MainActivity : FragmentActivity() {
         if (account.onChange === onAccount) account.onChange = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         if (AlertCenter.sendWake === sendWake) AlertCenter.sendWake = null
+        wakeSend.cancel()
         later.removeCallbacks(sendLater)
         later.removeCallbacks(sendHeld)
         heldAt = Long.MAX_VALUE

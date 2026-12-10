@@ -314,6 +314,21 @@ class WifiHelper(unittest.TestCase):
         tailnet = (MODULE / 'rootfs/usr/local/sbin/thinclient-tailnet').read_text(encoding='utf-8')
         self.assertIn('def wait_for_tpm', tailnet)
 
+    def test_the_vault_waits_for_the_settings_that_its_condition_reads(self):
+        # P203: with a settings address, tailnet.json is written at start by thinclient-settings; checked before it,
+        # the condition failed, the vault stayed shut and a saved network was put back too late.
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-vault.service').read_text(encoding='utf-8')
+        self.assertIn('ConditionPathExists=/etc/thinclient/tailnet.json', unit)
+        after = next(line for line in unit.splitlines() if line.startswith('After='))
+        self.assertIn('thinclient-settings.service', after.split('=', 1)[1].split())
+        settings = (MODULE / 'rootfs/etc/systemd/system/thinclient-settings.service').read_text(encoding='utf-8')
+        # no loop: the settings service is not ordered after the vault, the Wi-Fi or the network
+        self.assertNotIn('thinclient-vault', settings)
+        self.assertNotRegex(settings, r'(?m)^After=.*(iwd|network|wifi)')
+        # and it is that service which writes the file
+        self.assertIn("'etc/thinclient/tailnet.json'",
+                      (MODULE / 'rootfs/usr/local/lib/thinclient/tcsettings.py').read_text(encoding='utf-8'))
+
 
 if __name__ == '__main__':
     unittest.main()

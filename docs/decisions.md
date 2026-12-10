@@ -7578,4 +7578,6 @@ check themselves in keep their existing workflows.
   background call never arriving: Chromium's Local Network Access blocks a public page's call to a private address.
 - **Decision (owner: "go"):** the kiosk's managed policy `LocalNetworkAccessAllowedForUrls` lists exactly the allowed
   hosts; no other site may call a private address.
-- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5. AI-assisted by Claude Code.
+- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
+  `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
+  Code.

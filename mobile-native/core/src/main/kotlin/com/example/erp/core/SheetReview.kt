@@ -22,6 +22,8 @@ package com.example.erp.core
  * | S10 | the warnings                                            | the entry page's own list; a field `approvals` lacks: not known |
  * | S11 | the sheet not read                                      | no connection, not allowed, damaged, refused: each its own words |
  * | S12 | warned entries (MD, 9 Dec, option A)                    | never in "Approve all" (also "not known"); decided one by one |
+ * | S13 | P215 (S8): `skipped: true` or `review_one_by_one`       | "Approve this one on its own", kept with its Open button;    |
+ * |     |                                                         | never counted as refused or approved                          |
  */
 object SheetReview {
     const val APPROVALS = "erpnext_drive_integrations.custom_hr.api.approvals"
@@ -36,7 +38,7 @@ object SheetReview {
      */
     val WARNING_FIELDS = listOf(
         "verification_flagged", "location_missing", "face_chosen_by", "hand_photo_check", "captured_by_removed",
-        "other_team_mark", "outside_fence", "checkout_outside_fence",
+        "other_team_mark", "outside_fence", "checkout_outside_fence", "outside_zones",
     )
 
     /** One row of `approvals`, read as the entry page is. [warningsKnown]: every field of [WARNING_FIELDS] was sent. */
@@ -45,8 +47,11 @@ object SheetReview {
         val revision get() = page.revision
     }
 
-    /** One entry's answer: [done] by the server's `code`; [told] false when no readable answer came for it. */
-    data class Result(val name: String, val done: Boolean, val sentence: String, val told: Boolean = true)
+    /**
+     * One entry's answer: [done] by the server's `code`; [told] false when no readable answer came for it; [onItsOwn]
+     * (S13): the server left it out of the batch, to be approved on its own page.
+     */
+    data class Result(val name: String, val done: Boolean, val sentence: String, val told: Boolean = true, val onItsOwn: Boolean = false)
 
     /** The sheet as read: [rows], or [trouble] in words; [again] when reading again by itself may help. */
     data class Read(val rows: List<Row>?, val trouble: String? = null, val again: Boolean = false)
@@ -57,6 +62,7 @@ object SheetReview {
     const val NOT_GIVEN = "The company system did not give the sheet. Nothing was decided."
     const val WARNINGS_NOT_KNOWN = "Its warnings could not all be read. Open it on its own to see them."
     const val NOT_TOLD = "No answer came for this one, so the app cannot tell whether it was approved. Read the sheet again."
+    const val ON_ITS_OWN = "Approve this one on its own: it is outside every zone of the site."
 
     /** S1: `approvals`' rows; null when the answer or any row cannot be read. */
     fun rows(answer: Any?): List<Row>? = (answer as? List<*>)?.map { r ->
@@ -111,8 +117,12 @@ object SheetReview {
             r as? Map<*, *> ?: continue
             val name = (r["name"] as? String)?.trim() ?: continue
             val code = (r["code"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-            told[name] = if (code == "done" && r["ok"] != false) Result(name, true, "Approved.")
-            else Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String))
+            told[name] = when {
+                code == "done" && r["ok"] != false -> Result(name, true, "Approved.")
+                // S13 (P215): left out of the batch on purpose; its own page approves it.
+                r["skipped"] == true || code == "review_one_by_one" -> Result(name, false, ON_ITS_OWN, onItsOwn = true)
+                else -> Result(name, false, entrySentence(code, (r["rule"] as? String)?.trim(), r["error"] as? String))
+            }
         }
         return sent.map { told[it] ?: Result(it, false, NOT_TOLD, told = false) }
     }
@@ -131,11 +141,13 @@ object SheetReview {
     /** S5, S6, S9: the summary over the entries. */
     fun summary(results: List<Result>): String {
         val done = results.count { it.done }
-        val not = results.count { !it.done && it.told }
+        val own = results.count { it.onItsOwn }
+        val not = results.count { !it.done && it.told && !it.onItsOwn }
         val unknown = results.count { !it.told }
         return listOfNotNull(
             "$done approved.".takeIf { done > 0 },
             "$not not approved: see why below.".takeIf { not > 0 },
+            "$own to approve on ${if (own == 1) "its" else "their"} own: open ${if (own == 1) "it" else "each"} below.".takeIf { own > 0 },
             // b77: plain words, right for one and for many.
             "$unknown with no answer: the app cannot tell whether ${if (unknown == 1) "it was" else "they were"} approved. Read the sheet again.".takeIf { unknown > 0 },
         ).joinToString(" ").ifEmpty { "Nothing was approved." }

@@ -157,17 +157,21 @@ class OutboxStore private constructor(private val app: Context) {
      * mark with an older offset. [Checked.offsetS] when the clock can be trusted, else [Checked.trouble] in words: the
      * caller's own words for a changed clock and a restart ([changed], [restarted]), picked by which check failed.
      */
-    fun checked(noServerTime: String, changed: String = Outbox.CLOCK_CHANGED, restarted: String = Outbox.CLOCK_RESTARTED): Checked {
+    fun checked(noServerTime: String, changed: String = Outbox.CLOCK_CHANGED, restarted: String = Outbox.CLOCK_RESTARTED, clock: ClockMark = phoneClock()): Checked {
         val now = opened() ?: return Checked(null, if (unreadable) Outbox.UNREADABLE else Outbox.NOT_KEPT, noTime = !unreadable)
         val offset = now.clock ?: return Checked(null, noServerTime, noTime = true)
-        return Outbox.clockTrouble(now.clockAt, phoneClock(), changed, restarted)?.let { Checked(null, it) } ?: Checked(offset, null)
+        return Outbox.clockTrouble(now.clockAt, clock, changed, restarted)?.let { Checked(null, it) } ?: Checked(offset, null)
     }
 
     /**
      * X32: the server's time now by the last start answer's offset, only while [checked] trusts the phone's clock (not
      * changed, not restarted since); null otherwise. It survives a withdrawal of the faces and any time without contact.
      */
-    fun trustedNowMs(): Long? = checked("").offsetS?.let { phoneClock().wallMs + it * 1000 }
+    fun trustedNowMs(): Long? {
+        // Cleanup 3.54 a: one reading of the phone's clocks, both for the check and for the time it gives.
+        val clock = phoneClock()
+        return checked("", clock = clock).offsetS?.let { clock.wallMs + it * 1000 }
+    }
 
     /** One clock check: the offset to send, or why nothing can be kept now. */
     /** [noTime]: no server time could be read (none yet, or the safe is not open), as opposed to a clock not trusted. */

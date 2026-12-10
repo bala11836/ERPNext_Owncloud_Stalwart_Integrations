@@ -204,6 +204,8 @@ fun ServerInboxScreen(
     onNumber: (() -> Unit)? = null,
     /** Opens the Attendance exceptions tool on one exception (AD3); null when this person has no such tool. */
     onException: ((String) -> Unit)? = null,
+    /** P215 (S8): opens Site zones, where a waiting zone is decided; null when this person has no such tool. */
+    onZones: (() -> Unit)? = null,
     /** P173 (other approvals): My attendance to check in, and signing out. */
     onCheckIn: (() -> Unit)? = null, onSignOut: (() -> Unit)? = null,
 ) {
@@ -331,6 +333,11 @@ fun ServerInboxScreen(
             onNumber()
             return@LaunchedEffect
         }
+        if (found != null && Approvals.lead(found.doctype) == Lead.ZONES && onZones != null) {
+            onJumped()
+            onZones()
+            return@LaunchedEffect
+        }
         if (found != null && Approvals.lead(found.doctype) == Lead.EXCEPTIONS && onException != null) {
             onJumped()
             onException(found.name)
@@ -392,7 +399,7 @@ fun ServerInboxScreen(
                     // The delta of 5 Dec: what came back is told at a glance: its own icon in a warning tile and "! Needs fix".
                     val back = row.reason == Approvals.RETURNED
                     RowCard(
-                        if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
+                        if (back) R.drawable.ic_return else R.drawable.ic_inbox, Approvals.heading(row, presenceTool = onPresence != null, numberTool = onNumber != null, zonesTool = onZones != null), other.line(row, now()) ?: Approvals.rowLine(row, now()),
                         pill = sent?.let { StatusKind.INFO to Approvals.FROM_COMPUTER } ?: if (back) StatusKind.WARN to "Needs fix" else null,
                         warn = back, chevron = true, minHeight = 84.dp,
                         onClick = {
@@ -402,6 +409,7 @@ fun ServerInboxScreen(
                                 lead == Lead.PRESENCE && onPresence != null -> onPresence(row.name)
                                 lead == Lead.NUMBER && onNumber != null -> onNumber()
                                 lead == Lead.EXCEPTIONS && onException != null -> onException(row.name)
+                                lead == Lead.ZONES && onZones != null -> onZones()
                                 else -> {
                                     open = row
                                     openFrom = listAsOf

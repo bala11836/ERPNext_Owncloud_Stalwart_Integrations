@@ -312,6 +312,9 @@ object SignIn {
         // 10 Dec 2026, b85 recheck: b68ab49e6a51, S6 as its final PR #318 (the server changed after 99c825c543ce);
         // ca5cbfaaff58, S1 to S5 with S7 merged together (what our test ERPNext reports).
         "b68ab49e6a51", "ca5cbfaaff58",
+        // 11 Dec 2026, b86 (additive): dc161e3d7a9a, S8 alone (P215, PR #319: zones per site, `outside_zones` on check-ins
+        // and approvals, `review_many`'s `review_one_by_one` skip, the zone walk's `walk_open`). Built without S5.
+        "dc161e3d7a9a",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

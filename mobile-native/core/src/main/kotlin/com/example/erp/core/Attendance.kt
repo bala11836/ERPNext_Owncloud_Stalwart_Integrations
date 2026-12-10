@@ -512,6 +512,8 @@ data class EntryPage(
     val outsideFence: Boolean = false,
     /** Q5: the own check-out was outside the site's fence (`checkout_outside_fence`). */
     val checkoutOutsideFence: Boolean = false,
+    /** P215 (S8): outside every zone of the site, kept for the approver (`outside_zones`); approved only on its own. */
+    val outsideZones: Boolean = false,
 )
 
 /** Why the phone has no place. */
@@ -848,6 +850,7 @@ object Attendance {
             chosenBy = answer.text("face_chosen_by"), photoCheck = answer.text("hand_photo_check"),
             capturedBy = answer.text("captured_by"), capturedByName = Format.person(answer, "captured_by") { return null }, capturedByRemoved = answer.yes("captured_by_removed"),
             otherTeamMark = answer.yes("other_team_mark"), responsibleSupervisor = answer.text("responsible_supervisor"), outsideFence = answer.yes("outside_fence"), checkoutOutsideFence = answer.yes("checkout_outside_fence"),
+            outsideZones = answer.yes("outside_zones"),
         )
     }
 
@@ -1268,8 +1271,16 @@ object Attendance {
         val missing = answer["location_missing"]?.lowercase().let { it == "true" || it == "1" }
         // O42 (P174): the answer's `work_from_home`.
         val home = if (answer["work_from_home"]?.lowercase().let { it == "true" || it == "1" }) "Work from home. " else ""
-        return "Checked in$at. $home" + where(answer["state"], unapprovedWaiting) + if (missing) " No location was recorded, so the approver decides." else ""
+        // P215 (S8): kept although outside every zone of the site, at a site whose rule is "keep for review".
+        val zones = if (answer["outside_zones"]?.lowercase().let { it == "true" || it == "1" }) " $OUTSIDE_ZONES_SAVED" else ""
+        return "Checked in$at. $home" + where(answer["state"], unapprovedWaiting) + (if (missing) " No location was recorded, so the approver decides." else "") + zones
     }
+
+    /** P215 (S8): an own check-in saved outside every zone of its site. */
+    const val OUTSIDE_ZONES_SAVED = "Saved outside the site's zones, so your manager will check it."
+
+    /** P215 (S8): an entry outside every zone of its site, on the approver's and the person's pages. */
+    const val OUTSIDE_ZONES = "Outside every zone of the site."
 
     /**
      * After `self_check_out`. O23: a PM's check-out away from the site is accepted and waits for HR (Q5). O26 (4.6,

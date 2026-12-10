@@ -121,6 +121,7 @@ fun alertPlace(lead: Lead): Pair<Place, Tool?> = when (lead) {
     Lead.PRESENCE -> Place.MORE to Tool.PRESENCE
     Lead.NUMBER -> Place.MORE to Tool.NUMBER
     Lead.EXCEPTIONS -> Place.MORE to Tool.EXCEPTIONS
+    Lead.ZONES -> Place.MORE to Tool.ZONES
 }
 
 /** What a tapped alert says when its place is not in this build yet: the tap is never dropped without a word. */
@@ -244,6 +245,9 @@ enum class Tool(val title: String, val text: String, val icon: Int, val group: G
     /** AD6 (R17): the number-check receiver phones and their test message; the admin only, with the server's part. */
     RECEIVERS("Number-check receivers", "The phones that receive number-check messages: in use, battery, last check-in.", R.drawable.ic_phone, Group.ADMIN),
 
+    /** P215 (S8, b86): each site's zones and their settings; the admin and a project manager, with the server's part. */
+    ZONES("Site zones", "Where a check-in counts as at the site: zones, their approval and settings.", R.drawable.ic_fact_check, Group.ADMIN),
+
     /** Every setting, where it came from, and a way to change it for the stand-ins. Test builds only. */
     SETTINGS("Settings preview", "Every setting, its value and where it came from. Change them for the stand-ins. Test builds.", R.drawable.ic_display, Group.TEST, testOnly = true),
 }
@@ -316,6 +320,8 @@ class FrameState(
     val accessRequests: ServerSignups? = null,
     /** AD5, AD6 (R17): Phones and Number-check receivers against the server, for the admin only; null otherwise (never a stand-in). */
     val adminLists: ServerAdminLists? = null,
+    /** P215 (S8, b86): Site zones against the server, for the admin and a project manager (core `Access.zones`); null otherwise (never a stand-in). */
+    val zones: ServerZones? = null,
     /** AD3: attendance exceptions against the server, for the admin, HR and a project manager (core `Access.exceptions`); null otherwise (never a stand-in). */
     val exceptions: ServerExceptions? = null,
     /** Tasks against the server and the signed-in user (never shown), while someone is signed in; null otherwise (a test build then shows the stand-in). */
@@ -414,7 +420,7 @@ fun AppFrame(
         (!it.testOnly || state.testBuild) && (it.module == null || it.module in settings.modules) && (!it.needsServer || state.testBuild || state.attendance != null) && mine(it.screen) &&
             (it != Tool.HR || state.testBuild || state.hr != null) && (it != Tool.PRESENCE || state.presence != null) && (it != Tool.FACE_CHECKS || state.faceChecks != null) && (it != Tool.SESSIONS || state.sessions != null) &&
             (it != Tool.NUMBER || state.numberCheck != null) && (it != Tool.FILES || state.files != null) && (it != Tool.COMPUTER || computerWhy == null) && (it != Tool.ACCESS || state.accessRequests != null) &&
-            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) &&
+            (it !in setOf(Tool.PHONES, Tool.RECEIVERS) || state.adminLists != null) && (it != Tool.ZONES || state.zones != null) &&
             (it != Tool.EXCEPTIONS || state.exceptions != null)
     }
     var chosen by rememberSaveable { mutableStateOf(places.first()) }
@@ -443,7 +449,7 @@ fun AppFrame(
         Lead.INBOX.takeIf { Place.INBOX in places }, Lead.CHAT.takeIf { Place.CHAT in places }, Lead.MAIL.takeIf { Tool.MAIL in tools },
         Lead.MY_ATTENDANCE.takeIf { Tool.ATTENDANCE in tools }, Lead.MY_TEAM.takeIf { Tool.TEAM in tools }, Lead.TEAM_RECORDS.takeIf { Tool.TEAM in tools },
         Lead.FACES.takeIf { Tool.FACES in tools }, Lead.TASKS.takeIf { Place.TASKS in places }, Lead.PRESENCE.takeIf { Tool.PRESENCE in tools }, Lead.NUMBER.takeIf { Tool.NUMBER in tools },
-        Lead.EXCEPTIONS.takeIf { Tool.EXCEPTIONS in tools },
+        Lead.EXCEPTIONS.takeIf { Tool.EXCEPTIONS in tools }, Lead.ZONES.takeIf { Tool.ZONES in tools },
     )
     // The unread mail is said on More only while Mail is shown.
     val mailCount = { counts: Map<Place, Int> -> if (Tool.MAIL in tools) counts[Place.MORE] ?: 0 else 0 }
@@ -637,6 +643,7 @@ fun AppFrame(
                     Lead.PRESENCE -> open(Tool.PRESENCE)
                     Lead.NUMBER -> open(Tool.NUMBER)
                     Lead.EXCEPTIONS -> open(Tool.EXCEPTIONS)
+                    Lead.ZONES -> open(Tool.ZONES)
                 }
             }
             // Cockpit's account button: More's own list, where signing out and This phone are.
@@ -670,6 +677,7 @@ fun AppFrame(
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
                         onException = if (Tool.EXCEPTIONS in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.EXCEPTIONS, about = name) }) else null,
+                        onZones = if (Tool.ZONES in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.ZONES) }) else null,
                     )
                     else TestParts.Inbox(sign, jump = jump, onJumped = { jump = null }, state = testState, remind = alertActions.remind, onCount = { counts[Place.INBOX] = it }, remindHours = settings.remindHours)
                 }
@@ -861,6 +869,10 @@ private fun MoreScreen(
         state.adminLists?.let { ReceiversScreen(it, sign, onLeave = { onTool(null) }) }
         return
     }
+    if (tool == Tool.ZONES) {
+        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, sign, onLeave = { onTool(null) }) }
+        return
+    }
     if (tool == Tool.EXCEPTIONS) {
         state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
         return
@@ -903,7 +915,7 @@ private fun MoreScreen(
         Box(Modifier.weight(1f)) {
             when (tool) {
                 Tool.MAIL -> Unit // drawn above
-                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
+                Tool.HR, Tool.PRESENCE, Tool.FACE_CHECKS, Tool.SESSIONS, Tool.NUMBER, Tool.FILES, Tool.ACCESS, Tool.PHONES, Tool.RECEIVERS, Tool.ZONES, Tool.EXCEPTIONS, Tool.ATTENDANCE, Tool.TEAM, Tool.FACES, Tool.FACE_TEST, Tool.FACE_PHONE -> Unit // drawn above
                 Tool.TRACE -> TraceScreen(state.traces, showValues = state.testBuild, onAddSample = if (state.testBuild) onAddSample else null)
                 Tool.PHONE -> PhoneScreen(state.phone, state.model, state.version, state.signedIn, state.newerServer, onSignOut, state.updateNotice, if (state.markByFace) ({ com.example.erp.face.FaceWorkCard() }) else null)
                 Tool.LICENCES -> LicencesScreen()

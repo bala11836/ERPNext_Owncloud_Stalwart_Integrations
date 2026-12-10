@@ -820,6 +820,7 @@ private fun EntryView(name: String, pages: EntryPages, sites: List<TeamSite>, ed
                     entry.checkInTime?.let { "In: ${Attendance.clock(it)}" },
                     entry.checkOutTime?.let { "Out: ${Attendance.clock(it)}" },
                     "No location was recorded.".takeIf { entry.locationMissing },
+                    Attendance.OUTSIDE_ZONES.takeIf { entry.outsideZones },
                     Attendance.OTHER_TEAM.takeIf { entry.otherTeamMark },
                     entry.remarks?.let { "Remarks: $it" },
                 )) Text(line, style = MaterialTheme.typography.bodyLarge)

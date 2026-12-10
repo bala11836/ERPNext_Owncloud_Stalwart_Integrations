@@ -116,6 +116,23 @@ class SheetReviewTest {
     }
 
     @Test
+    fun s13_anEntryOutsideEveryZoneIsLeftForItsOwnPage() {
+        // P215 (S8): `review_many` answers such an entry `skipped: true`, code `review_one_by_one` (the rule the same).
+        val skipped = mapOf("name" to "A", "ok" to false, "error" to "Outside every zone", "code" to "review_one_by_one", "rule" to "review_one_by_one", "skipped" to true)
+        val got = SheetReview.results(listOf(skipped, mapOf("name" to "B", "ok" to true, "code" to "done")), listOf("A", "B"))
+        assertEquals(SheetReview.Result("A", false, SheetReview.ON_ITS_OWN, onItsOwn = true), got[0])
+        assertTrue(got[1].done)
+        assertFalse(SheetReview.allDone(got))
+        assertEquals("1 approved. 1 to approve on its own: open it below.", SheetReview.summary(got))
+        // By the server's fields: `skipped` alone, or the code alone.
+        assertTrue(SheetReview.results(listOf(skipped - "skipped"), listOf("A")).single().onItsOwn)
+        assertTrue(SheetReview.results(listOf(skipped + ("code" to "refused")), listOf("A")).single().onItsOwn)
+        val two = SheetReview.results(listOf(skipped, skipped + ("name" to "B")), listOf("A", "B"))
+        assertEquals("2 to approve on their own: open each below.", SheetReview.summary(two))
+        assertTrue("an older server never sends the field: warnings not known", "outside_zones" in SheetReview.WARNING_FIELDS)
+    }
+
+    @Test
     fun s9_everySentEntryWithoutAResultCannotBeToldAndAnEmptyListIsNeverOk() {
         for (answer in listOf(null, "[]", emptyList<Any>(), listOf("x"), listOf(mapOf("name" to "A")))) {
             val got = SheetReview.results(answer, listOf("A", "B"))
@@ -166,6 +183,7 @@ class SheetReviewTest {
             "other_team_mark" to (1 to Attendance.OTHER_TEAM),
             "outside_fence" to (1 to "Checked in outside the site."),
             "checkout_outside_fence" to (1 to "Checked out outside the site."),
+            "outside_zones" to (1 to Attendance.OUTSIDE_ZONES),
         )
         assertEquals(one.keys, SheetReview.WARNING_FIELDS.toSet())
         assertEquals(one.size, SheetReview.WARNING_FIELDS.size)

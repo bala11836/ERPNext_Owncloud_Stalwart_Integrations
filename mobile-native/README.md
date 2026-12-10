@@ -656,6 +656,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
   back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
   the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).
+- **Site zones** (`core` `Zones`, `app` `ZonesScreen.kt`; P215, our server PR S8, b86: the admin and a project manager,
+  More, group Admin): each site's zones (name, circle or walked, state: waiting for approval, in use, declined, no longer
+  used, with who proposed and decided it) and its three settings. The admin changes who approves (project manager or
+  admin), what happens to a check-in outside every zone (keep for review or refuse) and the distance limit (1 to 200 km)
+  with `zone_settings`; only what changed is sent. The admin or the site's project manager adds a circle zone with this
+  phone's place (or a typed one) and a radius (`propose_circle`). The zone approver (the server's `may_decide`)
+  approves, declines or stops using a zone (`decide_zone`, `retire_zone`), with optional remarks. The admin sees the open
+  walk invitations, cancels one, and invites someone found by name (`people`, 2 letters or more, at most 20 and "more";
+  `issue_token`, whose secret is never shown or kept). Each step is signed with the fingerprint and sent once; the zone
+  calls take no request ID, so a lost answer is never sent again by itself and the list is read again. An Inbox row of a
+  waiting zone opens Site zones. Approvals say "Outside every zone of the site." (`outside_zones`), and a whole sheet
+  keeps an entry the server skipped (`review_one_by_one`) with "Approve this one on its own" and its Open button. An own
+  check-in kept outside every zone says "Saved outside the site's zones, so your manager will check it." **Not yet:** a
+  walk screen (so no zone walk on the phone; the rules are in `BoundaryWalk`, W20, W21), a map.
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone

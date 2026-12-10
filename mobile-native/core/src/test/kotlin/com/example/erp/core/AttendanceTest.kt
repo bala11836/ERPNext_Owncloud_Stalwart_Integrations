@@ -59,6 +59,12 @@ class AttendanceTest {
         }
         assertEquals(NoPlace.entries.size, NoPlace.entries.map { it.line }.toSet().size)
         assertTrue(Attendance.checkedIn(mapOf("state" to "Submitted", "location_missing" to "true"), true).endsWith("No location was recorded, so the approver decides."))
+        // P215 (S8): kept outside every zone of the site, in plain words; without the field nothing more is said.
+        assertEquals(
+            "Checked in at 08:57. Waiting for approval. Saved outside the site's zones, so your manager will check it.",
+            Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03", "outside_zones" to "true", "outside_fence" to "true"), true),
+        )
+        assertEquals("Checked in at 08:57. Waiting for approval.", Attendance.checkedIn(mapOf("state" to "Submitted", "check_in_time" to "2026-11-30 08:57:03", "outside_zones" to "false"), true))
     }
 
     @Test

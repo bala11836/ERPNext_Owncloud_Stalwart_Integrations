@@ -182,6 +182,7 @@ private fun Figure(card: NumberCard, figure: Part<BigDecimal>?, lead: Lead?, onO
         lead == Lead.PRESENCE -> "Opens Away-day incidents."
         lead == Lead.NUMBER -> "Opens Verify my number."
         lead == Lead.EXCEPTIONS -> "Opens Attendance exceptions."
+        lead == Lead.ZONES -> "Opens Site zones."
         Cockpit.opensFullList(card) -> "$WEB_FOR_NOW Opens the full list."
         else -> WEB_FOR_NOW
     }

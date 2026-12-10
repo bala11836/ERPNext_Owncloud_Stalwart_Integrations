@@ -104,6 +104,33 @@ class OutboxStoreTest {
         assertNull(store().pendingCheckIn())
     }
 
+    /**
+     * X32 (cleanup 3.54 a, b): the trusted time reads the phone's clocks once, and gives nothing when the wall clock was
+     * set back or forward on the same boot since the last start answer; within the slack it is the wall time plus the
+     * offset of that reading.
+     */
+    @Test
+    fun x32_theTrustedTimeReadsTheClockOnceAndNotAfterTheWallClockMoved() {
+        val box = store()
+        box.keepClock(30)
+        var reads = 0
+        var wallNow = T0
+        box.phoneClock = { reads++; com.example.erp.core.ClockMark(wallNow, 50_000, 3) }
+        reads = 0
+        assertEquals(T0 + 30_000, box.trustedNowMs())
+        assertEquals("one reading of the clocks", 1, reads)
+        wallNow = T0 + 60_000
+        assertEquals("a minute of drift is within the slack", T0 + 60_000 + 30_000, box.trustedNowMs())
+        wallNow = T0 - 3_600_000
+        assertNull("set back an hour, same boot", box.trustedNowMs())
+        wallNow = T0 + 3_600_000
+        assertNull("set forward an hour, same boot", box.trustedNowMs())
+        // The same instant on both readings: a clock that moves between two reads can no longer pair a check with another time.
+        var flip = false
+        box.phoneClock = { flip = !flip; com.example.erp.core.ClockMark(if (flip) T0 else T0 + 3_600_000, 50_000, 3) }
+        assertEquals(T0 + 30_000, box.trustedNowMs())
+    }
+
     @Test
     fun i2_survivesANewProcess() {
         store().keep(checkIn())

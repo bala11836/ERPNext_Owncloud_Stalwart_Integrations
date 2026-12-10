@@ -127,6 +127,7 @@ class MainActivity : FragmentActivity() {
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
     /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
+    private val serverZones by lazy { ServerZones(account.reader, account.transport, account.tracer, isAdmin = { (account.door as? Door.In)?.facts?.manager == true }) }
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
     /**
      * Chat (P1b): the library's client and its sign-in round, on the chat server built in. [chatVersion] moves when a
@@ -670,6 +671,8 @@ class MainActivity : FragmentActivity() {
                         files = if (now is Door.In) serverFiles else null,
                         // AD5, AD6 (R17): the admin only; the server refuses anyone else and anything but the key phone.
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
+                        // P215 (S8, b86): the admin and a project manager; the admin sees every site and the settings.
+                        zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,

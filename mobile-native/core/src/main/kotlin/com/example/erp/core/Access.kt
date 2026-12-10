@@ -160,6 +160,9 @@ object Access {
     /** R17: Phones and Number-check receivers under More (AD5, AD6): the admin only. The server decides each call. */
     fun adminLists(facts: Facts?): Boolean = facts?.manager == true
 
+    /** P215 (S8, b86): Site zones under More: the admin and a project manager. The server decides each call (`may_decide`). */
+    fun zones(facts: Facts?): Boolean = facts != null && (facts.manager || facts.approves)
+
     /** R18: Attendance exceptions (AD3) under More: the admin, HR and a project manager. The server decides who reviews each one. */
     fun exceptions(facts: Facts?): Boolean = facts != null && (facts.manager || facts.hrHead || facts.hr || facts.approves)
 

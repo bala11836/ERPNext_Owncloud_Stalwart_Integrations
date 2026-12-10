@@ -32,6 +32,7 @@ class BoundaryWalkTest {
         assertThrows(IllegalArgumentException::class.java) { BoundaryWalk.addArgs("FSBS-1", listOf(p1.copy(capturedAt = "a\"b")), 1, seq = true) }
         assertTrue(BoundaryWalk.takesSeq("3b1c4c8c58ca"))
         assertFalse(BoundaryWalk.takesSeq("af4dd9747dd0"))
+        assertFalse("S8 is built without S5 (3.54 c)", BoundaryWalk.takesSeq("dc161e3d7a9a"))
         assertFalse(BoundaryWalk.takesSeq(null))
         assertEquals(mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A"))
         assertEquals(mapOf("site" to "SITE-A", "token" to "FSBT-1"), BoundaryWalk.startArgs("SITE-A", "FSBT-1"))
@@ -190,12 +191,47 @@ class BoundaryWalkTest {
         assertEquals(Next.Stop(BoundaryWalk.CLOSE_NOT_KNOWN), BoundaryWalk.afterCheck(ok(), listOf(mapOf("name" to 3)), "S"))
         // The close sent again: saved, or refused as no longer open.
         assertEquals(Next.Done(BoundaryWalk.CLOSED), BoundaryWalk.afterClose(ok(), "S", BoundaryWalk.CloseSend.NOT_ACCEPTED))
-        assertEquals("not accepted and no longer open: ended", Next.Stop(BoundaryWalk.sentence("session_closed")), BoundaryWalk.afterClose(refused("session_closed"), "S", BoundaryWalk.CloseSend.NOT_ACCEPTED))
+        assertEquals("W19: sent again and no longer open: cannot tell", Next.Stop(BoundaryWalk.CLOSE_NOT_KNOWN), BoundaryWalk.afterClose(refused("session_closed"), "S", BoundaryWalk.CloseSend.NOT_ACCEPTED))
         assertEquals("unread: cannot tell, says whom to ask", Next.Stop(BoundaryWalk.CLOSE_NOT_KNOWN), BoundaryWalk.afterClose(refused("session_closed"), "S", BoundaryWalk.CloseSend.UNCHECKED))
-        // Every "cannot tell" sentence says what happens next.
-        for (said in listOf(BoundaryWalk.NOT_KNOWN, BoundaryWalk.START_NOT_KNOWN, BoundaryWalk.CLOSE_NOT_KNOWN)) {
-            assertTrue(said, said.contains("Cancel") || said.contains("Start it again") || said.contains("ask"))
+        // Every "cannot tell" sentence says what happens next (cleanup 3.53 b: the exact words).
+        assertEquals("No answer came, so the app cannot tell whether the points were kept. Cancel this walk and walk again.", BoundaryWalk.NOT_KNOWN)
+        assertEquals("No answer came, so the app cannot tell whether the walk was started. Start it again; if it says your walk is still open, cancel that walk first.", BoundaryWalk.START_NOT_KNOWN)
+        assertEquals("The app cannot tell whether the boundary was saved. The project managers are told when it is; ask one of them before walking again.", BoundaryWalk.CLOSE_NOT_KNOWN)
+        assertEquals("The app cannot tell whether the zone was saved. Look at the site's zones before walking again.", BoundaryWalk.ZONE_CLOSE_NOT_KNOWN)
+    }
+
+    @Test
+    fun w19ACloseSentAgainAndRefusedAsClosedCannotTell() {
+        // 3.53 a: after a reading (not accepted then) or unread, `session_closed` may follow the first close's acceptance.
+        for (how in listOf(BoundaryWalk.CloseSend.NOT_ACCEPTED, BoundaryWalk.CloseSend.UNCHECKED)) {
+            assertEquals(how.name, Next.Stop(BoundaryWalk.CLOSE_NOT_KNOWN), BoundaryWalk.afterClose(refused("session_closed"), "S", how))
+            assertEquals(how.name, Next.Stop(BoundaryWalk.ZONE_CLOSE_NOT_KNOWN), BoundaryWalk.afterClose(refused("session_closed"), "S", how, zoneWalk = true))
         }
+        assertEquals("the first close: the walk ended", Next.Stop(BoundaryWalk.sentence("session_closed")), BoundaryWalk.afterClose(refused("session_closed"), "S"))
+    }
+
+    @Test
+    fun w20AZoneWalkWhoseNameIsTakenIsKeptForANewName() {
+        assertEquals(mapOf("site" to "SITE-A", "zone" to "Camp north"), BoundaryWalk.startArgs("SITE-A", zone = "  Camp   north "))
+        assertEquals("a blank name: the boundary walk", mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A", zone = "  "))
+        assertEquals(mapOf("session" to "S", "signed" to "eyJ1", "signature" to "AQID"), BoundaryWalk.closeArgs("S", "eyJ1", "AQID"))
+        assertEquals("the same signed close with the new name", mapOf("session" to "S", "signed" to "eyJ1", "signature" to "AQID", "zone" to "Camp 2"), BoundaryWalk.closeArgs("S", "eyJ1", "AQID", "Camp 2"))
+        for (code in listOf("zone_label_taken", "zone_limit_reached", "zone_label_invalid")) {
+            assertEquals(code, Next.NewName("S", Zones.refusal(code)!!), BoundaryWalk.afterClose(refused(code, "walk_open" to "true"), "S", zoneWalk = true))
+            assertEquals("without walk_open: told, nothing kept", Next.Stop(Zones.refusal(code)!!), BoundaryWalk.afterClose(refused(code), "S", zoneWalk = true))
+            assertEquals("at start: told in the same words", Next.Stop(Zones.refusal(code)!!), BoundaryWalk.afterStart(refused(code), false, 0, null))
+        }
+        assertEquals("too far: the walk is refused", Next.Stop(Zones.refusal("zone_too_far")!!), BoundaryWalk.afterClose(refused("zone_too_far"), "S", zoneWalk = true))
+        assertEquals(Next.Done(BoundaryWalk.ZONE_PROPOSED), BoundaryWalk.afterClose(ok("zone" to "FSZ-1", "zone_status" to "Proposed"), "S", zoneWalk = true))
+        assertEquals(Next.Done(BoundaryWalk.ZONE_APPROVED), BoundaryWalk.afterClose(ok("zone" to "FSZ-1", "zone_status" to "Approved"), "S", zoneWalk = true))
+        assertEquals("a state not known: never claimed in use", Next.Done(BoundaryWalk.ZONE_SAVED), BoundaryWalk.afterClose(ok("zone" to "FSZ-1", "zone_status" to "Other"), "S", zoneWalk = true))
+    }
+
+    @Test
+    fun w21AZoneWalksLostCloseIsSentAgainUnread() {
+        val lost = Reply.NoConnection("timeout", sent = true)
+        assertEquals(Next.CloseAgain("S", BoundaryWalk.CloseSend.UNCHECKED), BoundaryWalk.afterClose(lost, "S", zoneWalk = true))
+        assertEquals(Next.Done(BoundaryWalk.ZONE_PROPOSED), BoundaryWalk.afterClose(ok("zone_status" to "Proposed"), "S", BoundaryWalk.CloseSend.UNCHECKED, zoneWalk = true))
     }
 
     /**

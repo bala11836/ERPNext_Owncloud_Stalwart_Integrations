@@ -41,6 +41,14 @@ import java.math.BigDecimal
  * | W18 | a lost `close`                                        | `boundary` read: accepted there: done; not: the same | the same                        |
  * |     |                                                       | signed close again by itself (a close is refused,    |                                 |
  * |     |                                                       | never done twice); the read not allowed: close again |                                 |
+ * | W19 | a close sent again (after a reading or unread) is     | "cannot tell" ([CLOSE_NOT_KNOWN]), never "walk       | the same                        |
+ * |     | refused `session_closed` (cleanup 3.53 a)             | again": the first close may have been accepted        |                                 |
+ * | W20 | a zone walk (P215, S8): `start` with `zone`; `close`  | `walk_open: true` with `zone_label_taken`,           | the same                        |
+ * |     | refused for its name                                  | `zone_limit_reached`, `zone_label_invalid`: the walk |                                 |
+ * |     |                                                       | is kept, a new name is asked, the same signed close  |                                 |
+ * |     |                                                       | goes again with `zone`; without `walk_open`: told    |                                 |
+ * | W21 | a zone walk's close lost                              | sent again unread (the site's `boundary` never holds |                                 |
+ * |     |                                                       | a zone walk); `zone_status` in words when saved      | the same                        |
  */
 object BoundaryWalk {
     private const val API = "erpnext_drive_integrations.custom_hr.site_boundary_service."
@@ -50,7 +58,12 @@ object BoundaryWalk {
     const val CANCEL = API + "cancel"
     const val BOUNDARY = API + "boundary"
 
-    /** The contracts whose walk takes `seq` and whose `start` names an open session: S4 with S5 (10 Dec 2026). */
+    /**
+     * The contracts whose walk takes `seq` and whose `start` names an open session: S4 with S5 (10 Dec 2026).
+     * Not `dc161e3d7a9a` (S8, P215, 11 Dec 2026): S8 is built on the owner's main without S5, so its walk takes no
+     * `seq` and names no open session (cleanup 3.54 c). Its fingerprint goes here only once S8 is merged with S5 and
+     * the walk part is checked to be S5's.
+     */
     val SEQ_CONTRACTS = setOf("3b1c4c8c58ca")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
@@ -87,6 +100,12 @@ object BoundaryWalk {
 
         /** W18: send the same signed close again by itself (no new fingerprint), then [afterClose] with [how]. */
         data class CloseAgain(val session: String, val how: CloseSend) : Next
+
+        /**
+         * W20: a zone walk kept open because its name cannot be used ([sentence] says why): ask for a new name, then
+         * send the same signed close again with it ([closeArgs] with `zone`). Nothing walked is lost.
+         */
+        data class NewName(val session: String, val sentence: String) : Next
     }
 
     /** Which close an answer is for (W18). */
@@ -111,6 +130,10 @@ object BoundaryWalk {
     const val START_NOT_KNOWN = "No answer came, so the app cannot tell whether the walk was started. Start it again; if it says your walk is still open, cancel that walk first."
     const val CLOSE_NOT_KNOWN = "The app cannot tell whether the boundary was saved. The project managers are told when it is; ask one of them before walking again."
     const val DAMAGED = "The answer came back damaged. Nothing more was sent."
+    const val ZONE_CLOSE_NOT_KNOWN = "The app cannot tell whether the zone was saved. Look at the site's zones before walking again."
+    const val ZONE_PROPOSED = "Saved. The new zone waits for approval."
+    const val ZONE_APPROVED = "Saved. The new zone is in use now."
+    const val ZONE_SAVED = "Saved. Look at the site's zones to see whether it is in use."
     const val CLOSED = "Saved. The site boundary is recorded."
     const val CANCELLED = "Cancelled. The walk can be started again."
     const val REFUSED = "The company system refused it."
@@ -126,11 +149,27 @@ object BoundaryWalk {
         "not_allowed" -> "Only the admin, or someone the admin invited, may record this site's boundary."
         "boundary_locked" -> "This boundary was set a short time ago. Only the admin may change it now."
         "site_unknown" -> "This site is not known."
-        else -> REFUSED
+        // P215 (S8): the zone walk's codes, in the same words as the zones screen.
+        else -> Zones.refusal(code) ?: REFUSED
     }
 
-    /** `start`'s arguments; without [token] the person's own invitation for the site is used. */
-    fun startArgs(site: String, token: String? = null): Map<String, String?> = mapOf("site" to site) + (token?.let { mapOf("token" to it) } ?: emptyMap())
+    /** W20: the codes after which a zone walk is kept open for a new name (only with `walk_open: true`). */
+    private val NAME_CODES = setOf("zone_label_taken", "zone_limit_reached", "zone_label_invalid")
+
+    /**
+     * `start`'s arguments; without [token] the person's own invitation for the site is used. W20: with [zone] (a name)
+     * the walk records a new zone of the site and leaves its boundary as it is.
+     */
+    fun startArgs(site: String, token: String? = null, zone: String? = null): Map<String, String?> = mapOf("site" to site) +
+        (token?.let { mapOf("token" to it) } ?: emptyMap()) + (zone?.let(Zones::label)?.takeIf { it.isNotEmpty() }?.let { mapOf("zone" to it) } ?: emptyMap())
+
+    /**
+     * `close`'s arguments. The screen keeps [signed] and [signature] of the first close and sends exactly these again
+     * (W18, W20; cleanup 3.53 c): the signature covers the points, never the zone's name, so a new [zone] needs no new
+     * fingerprint.
+     */
+    fun closeArgs(session: String, signed: String, signature: String, zone: String? = null): Map<String, String?> =
+        mapOf("session" to session, "signed" to signed, "signature" to signature) + (zone?.let(Zones::label)?.takeIf { it.isNotEmpty() }?.let { mapOf("zone" to it) } ?: emptyMap())
 
     /** W1: `add_points`' arguments for [points], whose first is walking number [from]; `seq` only when [seq]. */
     fun addArgs(session: String, points: List<Point>, from: Int, seq: Boolean): Map<String, String?> {
@@ -230,16 +269,26 @@ object BoundaryWalk {
      * locks the walk and refuses one that is no longer open (`session_closed`), so it is never done twice; but that
      * refusal alone does not say whether the walk was accepted, so a lost answer is settled by reading `boundary`.
      */
-    fun afterClose(reply: Reply, session: String, how: CloseSend = CloseSend.FIRST): Next {
+    fun afterClose(reply: Reply, session: String, how: CloseSend = CloseSend.FIRST, zoneWalk: Boolean = false): Next {
         if (reply is Reply.Unsafe) return Next.Stop(reply.sentence)
-        if (lost(reply)) return Next.CheckClose(session)
+        // W21: the site's `boundary` never lists a zone walk, so its lost close is sent again unread.
+        if (lost(reply)) return if (zoneWalk) Next.CloseAgain(session, CloseSend.UNCHECKED) else Next.CheckClose(session)
         val answer = reply as Reply.Answer
-        if (answer.status in 200..299) return Next.Done(CLOSED)
-        return when (code(answer)) {
-            "busy" -> Next.Again
-            // Sent again without a reading: the first may have been accepted; the app cannot tell.
-            "session_closed" -> Next.Stop(if (how == CloseSend.UNCHECKED) CLOSE_NOT_KNOWN else sentence("session_closed"))
-            else -> Next.Stop(sentence(code(answer)))
+        if (answer.status in 200..299) return Next.Done(
+            when (answer.fields["zone_status"]) {
+                "Approved" -> ZONE_APPROVED
+                "Proposed" -> ZONE_PROPOSED
+                else -> if (zoneWalk) ZONE_SAVED else CLOSED
+            },
+        )
+        val code = code(answer)
+        return when {
+            code == "busy" -> Next.Again
+            // W20: kept open only when the server says so; otherwise it is told.
+            code in NAME_CODES && answer.fields["walk_open"] == "true" -> Next.NewName(session, sentence(code))
+            // W19 (3.53 a): any close sent again may have been accepted the first time; the app cannot tell.
+            code == "session_closed" && how != CloseSend.FIRST -> Next.Stop(if (zoneWalk) ZONE_CLOSE_NOT_KNOWN else CLOSE_NOT_KNOWN)
+            else -> Next.Stop(sentence(code))
         }
     }
 

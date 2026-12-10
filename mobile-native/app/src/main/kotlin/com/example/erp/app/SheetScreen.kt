@@ -148,7 +148,9 @@ internal fun SheetPage(
                         val byName = read?.rows.orEmpty().associateBy { it.name }
                         for (r in results) Panel {
                             Text(byName[r.name]?.page?.employeeName?.let(Inbox::short) ?: Inbox.short(r.name), style = MaterialTheme.typography.titleMedium, color = Look.Ink)
-                            Status(if (r.done) StatusKind.OK else if (r.told) StatusKind.BAD else StatusKind.WARN, r.sentence)
+                            Status(if (r.done) StatusKind.OK else if (r.told && !r.onItsOwn) StatusKind.BAD else StatusKind.WARN, r.sentence)
+                            // S13 (P215): kept in the list with its own page, where it is approved alone.
+                            if (r.onItsOwn) OutlineButton("Open ${byName[r.name]?.page?.employeeName?.let(Inbox::short) ?: Inbox.short(r.name)}", { onOne(r.name) })
                         }
                     }
                     OutlineButton("Read the sheet again", { answer = null; readCount++ })

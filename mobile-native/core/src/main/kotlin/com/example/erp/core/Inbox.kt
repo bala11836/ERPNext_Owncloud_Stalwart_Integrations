@@ -283,6 +283,7 @@ object Inbox {
  * | H4  | `not_for_hr`, `already_decided`                            | nothing decided now; back to the list, which is read again          |
  * | H5  | `hr_confirmations` cannot be read, `waiting` can           | the waiting rows, and "Check-ins waiting for HR could not be read." with its own Try again |
  * | L4  | `other_team_mark` (P159)                                   | "Marked from another team: waits for the PM."                       |
+ * | L5  | `outside_zones` (P215, S8)                                 | "Outside every zone of the site." in place of "Checked in outside the site." |
  * | L3  | `captured_by_removed` (G4), `outside_fence`,               | "Marked by <`captured_by_name` (3.5), else the name in `sites[].supervisors[]`>, who no longer marks at this site.", else "Marked by someone who no longer marks here." (never the user ID); "Checked in outside the site."; "Checked out outside the site." |
  * |     | `checkout_outside_fence` (Q5)                              | HR's fingerprint question names the outside check-in and check-out |
  * | O1  | "Open it on the web"                                       | the item's own page: the server's `path` when it sends one, else `/desk/<doctype>/<name>` as the server writes it; https on the app's own server only; otherwise the home page |
@@ -373,6 +374,9 @@ object Approvals {
     const val HR_REASON = "hr_confirm"
     const val ATTENDANCE = "Field Attendance Entry"
     const val EXCEPTION = "Field Attendance Exception"
+
+    /** P215 (S8): a new zone of a site waiting for the zone approver (`decide`, reason `approval`). */
+    const val ZONE = "Field Site Zone"
 
     /** The reason of a row left over from before 1 December, when entries could still be returned (P156). */
     const val RETURNED = "returned"
@@ -476,6 +480,7 @@ object Approvals {
         PRESENCE -> Lead.PRESENCE
         NUMBER_CHECK -> Lead.NUMBER
         EXCEPTION -> Lead.EXCEPTIONS
+        ZONE -> Lead.ZONES
         ATTENDANCE -> Lead.INBOX
         else -> null
     }
@@ -496,12 +501,13 @@ object Approvals {
     fun find(items: List<WaitingItem>, mark: String): WaitingItem? = items.firstOrNull { it.mark == mark }
 
     /** What a row is, in the app's own words. [presenceTool]: this person has the tool that decides away-day incidents; [numberTool]: the one that confirms numbers. */
-    fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false): String {
+    fun heading(item: WaitingItem, presenceTool: Boolean = false, numberTool: Boolean = false, zonesTool: Boolean = false): String {
         if (item.reason == RETURNED) return RETURNED_HEADING
         if (item.doctype == EXCEPTION) return "Attendance exception to review"
         if (SignupChecks.isSignup(item)) return SignupChecks.heading(item)
         if (item.doctype == PRESENCE) return if (presenceTool) "Away-day incident to decide" else "Away-day incident"
         if (item.doctype == NUMBER_CHECK) return if (numberTool) "Number check to confirm" else "Number check"
+        if (item.doctype == ZONE) return if (zonesTool) "Site zone to decide" else "Site zone"
         item.hr?.takeIf { it.found }?.let { return if (it.checkoutOnly) "Check-out to confirm" else "Check-in to confirm" }
         if (item.reason == HR_REASON) return "Attendance to confirm"
         val noun = item.about?.noun ?: return "Approval waiting"
@@ -519,6 +525,7 @@ object Approvals {
         item.reason == RETURNED -> "This entry was returned to you before 1 December, so it can still be corrected. The app cannot correct a team entry: correct it on the web."
         item.doctype == PRESENCE -> "Only HR decides this, in the app."
         item.doctype == NUMBER_CHECK -> "Only the person's project manager confirms this, in the app."
+        item.doctype == ZONE -> "A site zone is decided under More, Site zones."
         !opensHere(item) -> "The app cannot open ${what(item)} yet. Open it on the web."
         item.reason == HR_REASON && item.hr == null -> "The check-ins waiting for HR could not be read, so this cannot be decided here now. Read the list again."
         item.reason == HR_REASON && item.hr?.found == false -> "You cannot decide this one here."
@@ -578,7 +585,9 @@ object Approvals {
 
     /** L3: a check-in or check-out outside the site (a PM's own day, which HR confirms). */
     private fun place(page: EntryPage): List<String> = listOfNotNull(
-        "Checked in outside the site.".takeIf { page.outsideFence },
+        // L5 (P215, S8): outside every zone carries `outside_fence` too; it is said once, in the zone's words.
+        Attendance.OUTSIDE_ZONES.takeIf { page.outsideZones },
+        "Checked in outside the site.".takeIf { page.outsideFence && !page.outsideZones },
         "Checked out outside the site.".takeIf { page.checkoutOutsideFence },
     )
 

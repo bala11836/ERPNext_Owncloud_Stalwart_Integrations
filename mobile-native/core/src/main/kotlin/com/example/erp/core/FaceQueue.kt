@@ -32,7 +32,7 @@ import java.time.LocalDateTime
  * |     |                                                     | place's accuracy in words, the face match or "No face match"|
  * | Q6  | refusals                                            | every code of the calls its sentence; the key phone's guard |
  * |     |                                                     | as Presence; an unknown code: the server's readable words   |
- * | Q8  | the admin's `face_approve_on_phone` (B69)           | no (default): no approve button, [APPROVE_LATER], Reject;   |
+ * | Q8  | the admin's `face_approve_on_phone` (B69)           | no (default): no approve button, [APPROVE_OFF], Reject;     |
  * |     |                                                     | yes: the button where Q3 allows it, under "The photo is not |
  * |     |                                                     | shown in the app. Check it on a computer before you approve"|
  * |     |                                                     | yes, a face match but `can_approve` false: "Another approver|
@@ -85,7 +85,7 @@ object FaceQueue {
 
     /**
      * Q8: "Yes, it is <name>" on the phone only with the admin's `face_approve_on_phone` (B69, default no; the MD, 9 Dec).
-     * Off: [APPROVE_LATER] and Reject only. On: the button, only where the server allows it ([resolveArgs]); while the
+     * Off: [APPROVE_OFF] and Reject only. On: the button, only where the server allows it ([resolveArgs]); while the
      * photo cannot be shown here (NP-9) [CHECK_PHOTO_FIRST] stands above it.
      */
     fun approveShown(capture: QueuedCapture, me: String?, onPhone: Boolean): Boolean = onPhone && resolveArgs(capture, me, "") != null
@@ -101,7 +101,6 @@ object FaceQueue {
     const val APPROVE_OFF_CODE = "approve_off"
     const val APPROVE_OFF = "Approving faces on the phone is switched off. You can still reject, or approve on the computer if allowed."
 
-    const val APPROVE_LATER = "Approving here comes later, when the app can show the photo. Look at the photo on a computer. If it is not this worker, reject it here."
 
     const val OPEN_ON_WEB = "Open the photo on the web"
     const val NO_MATCH = "No face match. You can only reject this photo."

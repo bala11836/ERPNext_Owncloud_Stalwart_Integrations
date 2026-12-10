@@ -636,8 +636,8 @@ tap leads to a finished screen. This folder currently holds the foundation every
   without signal.", the place's accuracy, the note, the face match; Reject with a reason; never a photo the person took).
   "Yes, it is <name>" (only with `can_approve`, never another worker) shows only when the admin's setting
   `face_approve_on_phone` is yes (B69, default no; `FaceQueue` Q8), under "The photo is not shown in the app. Check it
-  on a computer before you approve." (NP-9). With it off the page says "Approving here comes later, when the app can
-  show the photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
+  on a computer before you approve." (NP-9). With it off the page says "Approving faces on the phone is switched
+  off. You can still reject, or approve on the computer if allowed." (also after the server's `approve_off`). Each decision is signed with the
   fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
   back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
   the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).
@@ -1135,7 +1135,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1105), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1540, one of them skipped) and a
+runs the rules module's unit tests (1105), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1541, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

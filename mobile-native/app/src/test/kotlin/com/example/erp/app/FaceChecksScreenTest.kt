@@ -223,7 +223,7 @@ class FaceChecksScreenTest {
         shown("Note: Two faces in the photo.")
         shown(FaceQueue.OPEN_ON_WEB)
         shown("Face match: Worker Two.")
-        shown(FaceQueue.APPROVE_LATER)
+        shown(FaceQueue.APPROVE_OFF)
         absent("Yes, it is")
         // Reject stays on the phone.
         reason("Not our worker.")
@@ -239,12 +239,23 @@ class FaceChecksScreenTest {
         show(approveOnPhone = true)
         tap("Taken by Sam Supervisor")
         shown(FaceQueue.CHECK_PHOTO_FIRST)
-        absent(FaceQueue.APPROVE_LATER)
+        absent(FaceQueue.APPROVE_OFF)
         tap("Yes, it is Worker Two")
         shown("Saved. Worker Two is marked present for this shift.")
         val one = sent.single()
         assertEquals(FaceQueue.RESOLVE, one.method)
         assertEquals(mapOf("name" to "FFC-1", "employee" to "EMP-2", "request_id" to one.id), one.args)
+    }
+
+    @Test
+    fun theSettingOff_noRefusal_saysApprovingIsSwitchedOff() {
+        show(approveOnPhone = false)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.APPROVE_OFF)
+        absent("Yes, it is")
+        absent(FaceQueue.CHECK_PHOTO_FIRST)
+        shown("Reject")
+        assertEquals(0, sent.size)
     }
 
     @Test
@@ -260,7 +271,6 @@ class FaceChecksScreenTest {
         // Back on the list: the photo opened again says why and offers Reject only, until the settings say on again.
         tap("Taken by Sam Supervisor")
         shown(FaceQueue.APPROVE_OFF)
-        absent(FaceQueue.APPROVE_LATER)
         absent("Yes, it is")
         shown("Reject")
         assertEquals(1, sent.size)
@@ -273,7 +283,7 @@ class FaceChecksScreenTest {
         tap("Taken by Sam Supervisor")
         shown(FaceQueue.ANOTHER_DECIDES)
         absent("Yes, it is")
-        absent(FaceQueue.APPROVE_LATER)
+        absent(FaceQueue.APPROVE_OFF)
         shown("Reject")
     }
 
@@ -475,7 +485,7 @@ class FaceChecksScreenTest {
     @Test
     fun theFramePassesTheAdminsApproveSwitch_off() {
         throughTheFrame(AppSettings.DEFAULTS)
-        shown(FaceQueue.APPROVE_LATER)
+        shown(FaceQueue.APPROVE_OFF)
         absent("Yes, it is")
     }
 

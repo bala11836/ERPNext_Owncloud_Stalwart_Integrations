@@ -333,6 +333,29 @@ class ServerMailScreenTest {
         compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(10_000); calls.count { "Mailbox/get" in it } > later }
     }
 
+    /** b80 (cleanup 3.50 b): the repeat every minute is a background read: during the busy hold it is not sent, the list stays. */
+    @Test
+    fun b80_theMinuteRepeatWaitsDuringTheBusyHold() {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitForIdle()
+        try {
+            APP_HOLDS.note("lane.test_only", 429, "600", System.currentTimeMillis())
+            val before = calls.count { "Mailbox/get" in it }
+            repeat(8) {
+                compose.mainClock.advanceTimeBy(10_000)
+                compose.waitForIdle()
+            }
+            assertEquals("not sent during the hold", before, calls.count { "Mailbox/get" in it })
+            shown("Pour checklist")
+            APP_HOLDS.clearBusy()
+            compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(10_000); calls.count { "Mailbox/get" in it } > before }
+        } finally {
+            APP_HOLDS.clearBusy()
+        }
+    }
+
     private fun secure(): Boolean = (view!!.context as android.app.Activity).window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
 
     /** Review 1: Mail's words, addresses and files are kept off screenshots and the recent apps, the viewer too. */

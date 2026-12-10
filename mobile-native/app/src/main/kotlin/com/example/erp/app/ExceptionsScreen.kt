@@ -151,7 +151,8 @@ fun ExceptionsScreen(server: ServerExceptions, sign: (String, (Boolean, String?)
     var sites by remember { mutableStateOf<Set<String>>(emptySet()) }
     LaunchedEffect(version, state, kind, site) {
         read = null
-        val now = withContext(Dispatchers.IO) { server.list(Exceptions.filters(state, kind, site)) }
+        // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+        val now = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.list(Exceptions.filters(state, kind, site)) }
         (now as? Part.Shown)?.value?.map { it.site }?.let { seen -> if (!sites.containsAll(seen)) sites = (sites + seen).toSortedSet() }
         read = now
     }
@@ -225,7 +226,7 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     var read by remember(name) { mutableStateOf<Part<ExceptionPage>?>(null) }
     LaunchedEffect(name, version) {
         read = null
-        read = withContext(Dispatchers.IO) { server.page(name) }
+        read = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.page(name) }
     }
     // A review this page did not send ended (it was sent before the page was opened again): what is shown is from
     // before it landed, so it is read again.

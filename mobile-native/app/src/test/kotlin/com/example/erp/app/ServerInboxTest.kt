@@ -348,7 +348,18 @@ class ServerInboxTest {
         assertEquals(0, sent.size)
     }
 
-    /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */
+    /** b80 (cleanup 3.52 e): no attendance sheet waits for approval (only one to verify): no "Approve a whole sheet". */
+    @Test
+    fun b80_noWholeSheetButtonWithoutAnAttendanceApproval() {
+        listReply = Reply.Answer(200, fields = mapOf("items" to "[" + row(verify, "verify", Approvals.ATTENDANCE, "FAE-3", "attendance") + "]"))
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Attendance to verify")
+        absent("Approve a whole sheet")
+    }
+
+    /** The server cuts the list at 50:a list that long may not be all of it, so the foot does not say that nothing else waits. */
     @Test
     fun theFootDoesNotSayNothingElseWaitsOverAListTheServerMayHaveCut() {
         listReply = Reply.Answer(200, fields = mapOf("items" to (1..Approvals.WAITING_LIMIT).joinToString(",", "[", "]") { row("%032x".format(it), "verify", Approvals.ATTENDANCE, "FAE-$it", "attendance") }))

@@ -2154,9 +2154,7 @@ class MobileNativeTests(unittest.TestCase):
             for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                 if not_shown.search(line):
                     continue
-                # b55 changes the "Reading ..." lines and has its own check for them.
-                if 'StatusKind.WAIT, "Reading' in line or 'Text("Reading' in line:
-                    continue
+                # The "Reading ..." lines are checked here too (b55 changed them; cleanup 3.48 b, b80).
                 for m in literal.finditer(line):
                     words = re.sub(r'\$\{[^}]*\}|\$\w+', '', m.group(1))
                     if ' ' in words.strip() and forbidden.search(words):
@@ -2171,7 +2169,7 @@ class MobileNativeTests(unittest.TestCase):
         # (KeptCopies.around); the busy hold goes with every wipe; attendance and the outbox never pass a lane.
         lanes = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/Lanes.kt').read_text(encoding='utf-8')
         rows = sorted(set(re.findall(r'^ \* \| (L\d+) ', lanes, re.M)), key=lambda r: int(r[1:]))
-        self.assertEqual(rows, [f'L{n}' for n in range(1, 11)])
+        self.assertEqual(rows, [f'L{n}' for n in range(1, 12)])
         tests = (NATIVE / 'core/src/test/kotlin/com/example/erp/core/LanesTest.kt').read_text(encoding='utf-8')
         for row in rows:
             self.assertRegex(tests, r'fun ' + row.lower() + r'_\w+\(', row)
@@ -2182,6 +2180,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('APP_LANES.clear()', kept)
         self.assertIn('KeptCopies.wipe(context)', (KOTLIN / 'Safe.kt').read_text(encoding='utf-8'))
         self.assertIn('APP_LANES.big({ outbox.sending })', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
+        # b80 (L11): Mail's repeat every minute takes a lane-3 place; its first read is the person's.
+        mail = (KOTLIN / 'ServerMailScreen.kt').read_text(encoding='utf-8')
+        self.assertIn('fun <T> lane(held: T, read: () -> T): T = if (auto) APP_LANES.slot({ held }, read) else read()', mail)
+        self.assertLess(mail.index('delay(minOf(MAIL_RECHECK_MS'), mail.index('auto = true'))
         for name in ('OutboxStore.kt', 'ServerAttendance.kt', 'HttpTransport.kt'):
             self.assertNotIn('Lanes', (KOTLIN / name).read_text(encoding='utf-8'), name)
 

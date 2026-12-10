@@ -134,6 +134,11 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
     DisposableEffect(Unit) { onDispose { DriveOpen.sweep(context) } }
 
     LaunchedEffect(here.version, tick, chosenAccount) {
+        // b80 (cleanup 3.50 b): the repeat every minute is a background read (lane 3, core `Lanes` L11): at most two at
+        // once, none during the busy hold (the list on screen stays and is read again at the next minute). Opening Mail,
+        // an alert and another mailbox are the person's reads (lane 2), as before.
+        var auto = false
+        fun <T> lane(held: T, read: () -> T): T = if (auto) APP_LANES.slot({ held }, read) else read()
         while (true) {
             val now = withContext(Dispatchers.IO) { current.gate() }
             gate = now
@@ -144,14 +149,14 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
             } else {
                 note = null
                 // The gate first, always: only then is the kept copy read (and only the gate's RUN shows it).
-                val got = withContext(Dispatchers.IO) { link.session(current.mailboxes, fresh = freshSession) }
+                val got = withContext(Dispatchers.IO) { lane(MailResult.ReadAgain) { link.session(current.mailboxes, fresh = freshSession) } }
                 when (got) {
                     is MailResult.Got -> {
                         freshSession = false
                         session = got.value
                         val account = got.value.accounts.firstOrNull { it.id == chosenAccount } ?: got.value.accounts.first()
                         if (window?.account != account.id) window = withContext(Dispatchers.IO) { link.kept(account.id) }
-                        when (val read = withContext(Dispatchers.IO) { link.refresh(got.value, account.id) }) {
+                        when (val read = withContext(Dispatchers.IO) { lane(MailResult.ReadAgain) { link.refresh(got.value, account.id) } }) {
                             is MailResult.Got -> {
                                 window = read.value
                                 trouble = null
@@ -183,6 +188,7 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
             }
             // The next look at the gate: in a minute, or when the offline limit ends if that comes first.
             delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }.coerceAtLeast(MIN_WAKE_MS)))
+            auto = true
         }
     }
     // An alert for one mail opens it once the list is there.

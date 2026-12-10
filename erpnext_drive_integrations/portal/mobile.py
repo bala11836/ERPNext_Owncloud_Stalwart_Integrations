@@ -401,21 +401,23 @@ def checked_token():
     header=frappe.get_request_header('Authorization','').split()
     if len(header)!=2 or header[0].lower()!='bearer' or len(header[1])>4096:
         raise frappe.AuthenticationError('A native mobile token is required')
-    # Called after native validate_oauth in the auth hook/whitelisted endpoint.
-    if frappe.session.user in ('Guest',''):
-        raise frappe.AuthenticationError('Invalid native token')
-    token=frappe.db.get_value('OAuth Bearer Token',header[1],['user','client','status','expiration_time'],as_dict=True)
+    # RT-1, first, keyed on the token string only: Frappe's validate_oauth signs nobody in for a Revoked bearer
+    # (validate_bearer_token), so this request is a Guest's when it reaches the auth hook. A pair a grace revoked (or
+    # of a sign-in ended for a copied token) used again: whoever holds the other pairs of this sign-in may be a copy,
+    # so all of them end now, whatever Frappe's status says.
     init_state()
     with sso.registry() as db:
         binding=db.execute('SELECT * FROM mobile_tokens WHERE hash=? AND site=?',
             (digest(header[1]),frappe.local.site)).fetchone()
-    if token and token.client in clients() and binding is not None and binding['reuses']==2:
-        # RT-1: a pair a grace revoked (or of a sign-in ended for a copied token), used again: whoever holds the
-        # other pairs of this sign-in may be a copy, so all of them end now, whatever Frappe's status says.
+    if binding is not None and binding['reuses']==2 and binding['client'] in clients():
         revoke_sign_in(binding)
         frappe.db.commit()
         frappe.local.response['code']=REUSED
         raise frappe.AuthenticationError(REUSED_MESSAGE)
+    # Called after native validate_oauth in the auth hook/whitelisted endpoint.
+    if frappe.session.user in ('Guest',''):
+        raise frappe.AuthenticationError('Invalid native token')
+    token=frappe.db.get_value('OAuth Bearer Token',header[1],['user','client','status','expiration_time'],as_dict=True)
     if not token or token.client not in clients() or token.status!='Active' or token.user!=frappe.session.user:
         raise frappe.AuthenticationError('Invalid native mobile token')
     from frappe.utils import get_datetime, now_datetime

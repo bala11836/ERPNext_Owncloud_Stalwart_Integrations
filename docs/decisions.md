@@ -47,7 +47,11 @@ discussion that led to a decision is not repeated here.
   grace window (it counts from the registry's first-use time).
 - **Phone calls with a pair the grace revoked (recheck):** the gate (`checked_token`) reads the registry row before
   Frappe's status; a pair marked never renewable that is used again ends the whole native sign-in at once
-  (committed, 401 `refresh_reused`), so a copy that won a grace dies at the phone's next call of any kind.
+  (committed, 401 `refresh_reused`), so a copy that won a grace dies at the phone's next call of any kind. The check
+  comes before the gate's "signed in" check and is keyed on the token string only: in Frappe 16.63.1
+  (`frappe/auth.py` `validate_auth`) `validate_oauth` signs the user in only when `validate_bearer_token` accepts the
+  token (not expired, not Revoked, user enabled), then the auth hooks run, then a bearer request still Guest is
+  refused; so a Revoked pair reaches our hook as a Guest.
 - **Racing renewals (recheck):** the first-use check and its insert run under one `BEGIN IMMEDIATE` registry
   transaction (and the grace's check and mark too); the losing renewal answers `refresh_raced`, which the app
   ignores when its other request holds the new pair.

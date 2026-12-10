@@ -631,6 +631,42 @@ class RenewalGrace(unittest.TestCase):
             self.guard('rt-3')  # nor can the copy renew on
         self.assertEqual(frappe.local.response['code'], 'refresh_reused')
 
+    def frappe_auth(self, access):
+        """Frappe 16.63.1's own order (frappe/auth.py validate_auth): validate_oauth signs the token's user in only when
+        validate_bearer_token accepts it (not expired, status not Revoked, user enabled), then the auth hooks
+        (`mobile.validate`) run, then a bearer request still Guest is refused."""
+        frappe.session = Bag(user='Guest', sid='Guest')
+        frappe.local.headers = {'Authorization': 'Bearer ' + access}
+        frappe.local.response = {}
+        token = frappe.db.tokens.get(access)
+        if token and token['status'] != 'Revoked' and token['expiration_time'] > datetime.datetime.now() \
+                and frappe.db.users.get(token['user']):
+            frappe.session = Bag(user=token['user'], sid='token-session')
+        mobile.validate()
+        if frappe.session.user in ('', 'Guest'):
+            raise frappe.AuthenticationError
+
+    def test_a_revoked_pair_reaches_the_gate_as_a_guest_and_still_ends_the_sign_in(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.refresh('rt-1', 'at-3', 'rt-3')  # the copy's grace: the phone's at-2 is Revoked in Frappe
+        frappe.session = Bag(user='Guest', sid='Guest')  # Frappe signed nobody in for it
+        frappe.local.headers, frappe.local.response = {'Authorization': 'Bearer at-2'}, {}
+        with self.assertRaises(frappe.AuthenticationError):
+            mobile.checked_token()
+        self.assertEqual(frappe.local.response['code'], 'refresh_reused')
+        self.assertEqual(self.status('at-1', 'at-2', 'at-3'), ['Revoked'] * 3)
+
+    def test_in_frappes_real_order_the_phones_revoked_pair_ends_the_copys_pair(self):
+        self.refresh('rt-1', 'at-2', 'rt-2')
+        self.refresh('rt-1', 'at-3', 'rt-3')
+        self.frappe_auth('at-3')  # the copy works for now
+        with self.assertRaises(frappe.AuthenticationError):
+            self.frappe_auth('at-2')  # the phone's next call
+        self.assertEqual(frappe.local.response['code'], 'refresh_reused')
+        self.assertEqual(self.status('at-3'), ['Revoked'])
+        with self.assertRaises(frappe.AuthenticationError):
+            self.frappe_auth('at-3')
+
     def test_the_first_use_check_and_its_insert_are_one_transaction(self):
         # A grace is given (another connection holds the write lock) while the first use's pair is being written:
         # the insert waits for it, then sees the grace and fails with `refresh_raced`; no second pair exists.

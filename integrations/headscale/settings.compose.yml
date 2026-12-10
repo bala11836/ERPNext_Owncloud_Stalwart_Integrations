@@ -6,7 +6,7 @@
 #   SETTINGS_BIND=<address> docker compose -p headscale-settings -f settings.compose.yml up -d
 services:
   settings:
-    image: nginx@sha256:6437a63b5c529f0e06162b3f593c0154cff6fa2ea0f94fd7c27928cb399e022d   # nginx 1.30.8
+    image: nginx@sha256:f4d899d80aace5e118306956588eb256be0a1bcac97058d98e4788cd1c9082d5   # nginx 1.30.9-alpine
     restart: always
     mem_limit: 64m
     read_only: true
@@ -22,6 +22,9 @@ services:
       # The sticks' updates (owner, 9 December 2026): latest.json, its signature and one folder per version, filled by
       # the operator with stick_manifest.py (docs/sop/thin-client-image.md, 3.1).
       - ${UPDATES_FOLDER:-./thinclient-updates}:/srv/thinclient-updates:ro
+      # The thin clients' support reports (owner, 10 December 2026): the only folder this server writes to. Owned by
+      # nginx's user (101) with a .incoming folder inside; root-only on the host otherwise (docs/sop/thin-client-image.md).
+      - ${REPORTS_FOLDER:-./thinclient-reports}:/srv/thinclient-reports:rw
     healthcheck:
       test: [CMD-SHELL, "curl -fsS -o /dev/null http://127.0.0.1:8080/healthz || wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
       interval: 30s

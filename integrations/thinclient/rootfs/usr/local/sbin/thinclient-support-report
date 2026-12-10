@@ -1,0 +1,226 @@
+#!/usr/bin/python3
+"""The thin client's support report (owner, 10 December 2026: the HP's Wi-Fi start log was on its stick, out of reach).
+
+  thinclient-support-report send     send the report now (thinclient-support-report.timer: a few minutes after the
+                                     start, then every support.report_minutes)
+  thinclient-support-report show     print the report instead of sending it
+
+The report is plain text: the node's name, which system and slot it runs, how long it has been up, the Wi-Fi start
+note (wifi-start.log on TC_DATA; never a password or a network name), the PC's model and its Bluetooth state (P205: the
+adapter, its driver and firmware, whether it is blocked or switched off, with every Bluetooth address masked), and this
+start's log lines of the thin client's own services (never iwd's, which name the networks it sees). It goes to the settings server's /thinclient/reports/<node
+name>/report.txt with an HTTP PUT, through the sign-in gate on the private network (tailnet.signin_address), never over
+the internet: the server takes a report only from the gate's address, so only an approved thin client can send one.
+Nothing is sent when the gate is not set or support.report_minutes is 0. A node that has not joined yet, or a send that
+fails, is tried again every RETRY_SECONDS for up to WAIT_SECONDS (P205, 10 December 2026: the first report of a new
+laptop was due a few seconds before its node joined, was skipped, and the next try was an hour later).
+"""
+import json
+import os
+import re
+import socket
+import ssl
+import subprocess
+import sys
+import time
+from http.client import HTTPSConnection
+from urllib.parse import urlsplit
+
+SOURCE = os.environ.get('THINCLIENT_SETTINGS_SOURCE', '/etc/thinclient/settings-source.json')
+TAILNET = os.environ.get('THINCLIENT_TAILNET_CONF', '/etc/thinclient/tailnet.json')
+SUPPORT = os.environ.get('THINCLIENT_SUPPORT_CONF', '/etc/thinclient/support.json')
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
+NOTE = 'wifi-start.log'
+MAX_BYTES = 200 * 1024        # the server takes at most 256 KB
+UNITS = ('thinclient-wifi-restore', 'thinclient-wifi', 'thinclient-vault', 'thinclient-tailnet', 'thinclient-settings',
+         'thinclient-kiosk', 'thinclient-stick-update', 'thinclient-stick-good', 'thinclient-report')
+NODE = re.compile(r'^[a-z][a-z0-9-]{0,62}$')
+WAIT_SECONDS = 600            # how long one run waits for the node to join, or for a send that failed to go through
+RETRY_SECONDS = 30
+SYS = os.environ.get('THINCLIENT_SYS', '/sys')
+ADDRESS = re.compile(r'\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b')   # a Bluetooth or network card address
+BT_MODULES = ('bluetooth', 'btusb', 'btintel', 'btrtl', 'btmtk', 'btbcm', 'btqca', 'hci_uart')
+
+
+def read_json(path):
+    try:
+        with open(path, encoding='utf-8') as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def run(command):
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ''
+
+
+def node_name():
+    """The node's name on the private network ('' when it has not joined)."""
+    try:
+        status = json.loads(run(['/usr/bin/tailscale', '--socket', '/run/tailscale/tailscaled.sock', 'status', '--json']) or '{}')
+    except ValueError:
+        return ''
+    if status.get('BackendState') != 'Running':
+        return ''
+    name = ((status.get('Self') or {}).get('HostName') or '').lower()
+    return name if NODE.match(name) else ''
+
+
+def read_text(path):
+    try:
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            return handle.read().strip()
+    except OSError:
+        return ''
+
+
+def masked(text):
+    return ADDRESS.sub('xx:xx:xx:xx:xx:xx', text)
+
+
+def bluetooth():
+    """What a support person needs to tell why phone sign-in finds no Bluetooth (P205): the PC's model, each Bluetooth
+    adapter the kernel made and its driver, the radio switches (rfkill: soft = switched off by software, hard = by a
+    key or the firmware), the Bluetooth drivers loaded, what BlueZ says about the adapter (powered or not), the
+    wireless USB devices (a chip whose driver did not start), and the kernel's and BlueZ's own lines about it.
+    Never a serial number; every Bluetooth address is masked."""
+    out = []
+    dmi = os.path.join(SYS, 'class/dmi/id')
+    model = ' '.join(v for v in (read_text(os.path.join(dmi, f)) for f in ('sys_vendor', 'product_name',
+                                                                         'product_version')) if v)
+    out.append('model: ' + (model or '(not known)'))
+    adapters = sorted(os.listdir(os.path.join(SYS, 'class/bluetooth'))) if os.path.isdir(
+        os.path.join(SYS, 'class/bluetooth')) else []
+    adapters = [a for a in adapters if re.fullmatch(r'hci\d+', a)]
+    for a in adapters:
+        driver = os.path.basename(os.path.realpath(os.path.join(SYS, 'class/bluetooth', a, 'device/driver')))
+        out.append(f'adapter: {a}, driver {driver or "(none)"}')
+    if not adapters:
+        out.append('adapter: none (the kernel made no Bluetooth adapter)')
+    rfkill = os.path.join(SYS, 'class/rfkill')
+    for r in sorted(os.listdir(rfkill)) if os.path.isdir(rfkill) else []:
+        base = os.path.join(rfkill, r)
+        kind = read_text(os.path.join(base, 'type'))
+        if kind in ('bluetooth', 'wlan'):
+            out.append(f'radio switch: {kind} ({read_text(os.path.join(base, "name"))}): '
+                       f'soft {"on" if read_text(os.path.join(base, "soft")) == "1" else "off"}, '
+                       f'hard {"on" if read_text(os.path.join(base, "hard")) == "1" else "off"} (on = blocked)')
+    loaded = [line.split()[0] for line in read_text('/proc/modules').splitlines() if line.split()
+              and line.split()[0] in BT_MODULES]
+    out.append('drivers loaded: ' + (', '.join(loaded) or 'none'))
+    usb = os.path.join(SYS, 'bus/usb/devices')
+    for d in sorted(os.listdir(usb)) if os.path.isdir(usb) else []:
+        if ':' in d and read_text(os.path.join(usb, d, 'bInterfaceClass')) == 'e0':   # wireless controller
+            parent = os.path.join(usb, d.split(':')[0])
+            out.append(f'wireless USB device: {read_text(os.path.join(parent, "idVendor"))}:'
+                       f'{read_text(os.path.join(parent, "idProduct"))} {read_text(os.path.join(parent, "product"))}'
+                       f' (interface {d}, driver '
+                       f'{os.path.basename(os.path.realpath(os.path.join(usb, d, "driver"))) if os.path.exists(os.path.join(usb, d, "driver")) else "(none)"})')
+    shown = run(['bluetoothctl', '--timeout', '5', 'show']).strip()
+    out.append('BlueZ: ' + (' | '.join(line.strip() for line in shown.splitlines()
+                                       if re.match(r'\s*(Controller|Powered|PowerState|Discoverable|Pairable)\b',
+                                                   line)) or '(no answer)'))
+    out.append('-- kernel lines --')
+    out.append(run(['journalctl', '-k', '-b', '--no-pager', '-o', 'short-iso', '--grep',
+                    '(?i)bluetooth|btusb|btintel|btrtl|btmtk|btbcm|btqca|hci[0-9]', '-n', '80']).strip() or '(none)')
+    out.append('-- BlueZ (bluetooth.service) --')
+    out.append(run(['journalctl', '-b', '--no-pager', '-o', 'short-iso', '-u', 'bluetooth.service', '-n', '40']).strip()
+               or '(none)')
+    return masked('\n'.join(out))
+
+
+def report(name):
+    parts = [f'node: {name or "(not joined)"}', 'time: ' + time.strftime('%Y-%m-%dT%H:%M:%S%z')]
+    try:
+        with open('/proc/uptime', encoding='utf-8') as handle:
+            parts.append(f'up: {int(float(handle.read().split()[0]))} s')
+    except OSError:
+        pass
+    parts.append('system: ' + ' | '.join(run(['/usr/local/sbin/thinclient-stick', 'status']).split('\n')).strip(' |'))
+    parts.append('report: ' + run(['/usr/local/sbin/thinclient-report']).strip())
+    note = os.path.join(DATA, NOTE)
+    parts.append('\n== Wi-Fi start note (wifi-start.log, the last starts) ==')
+    try:
+        with open(note, encoding='utf-8', errors='replace') as handle:
+            parts.append(handle.read().strip() or '(empty)')
+    except OSError:
+        parts.append('(not there: no TC_DATA mounted, or no start wrote it yet)')
+    parts.append('\n== Bluetooth (for phone sign-in) ==')
+    parts.append(bluetooth())
+    parts.append('\n== this start: the thin client\'s own services ==')
+    command = ['journalctl', '-b', '--no-pager', '-o', 'short-iso', '-n', '600']
+    for unit in UNITS:
+        command += ['-u', unit + '.service']
+    parts.append(run(command).strip())
+    text = '\n'.join(parts) + '\n'
+    data = text.encode('utf-8', errors='replace')
+    return data[-MAX_BYTES:] if len(data) > MAX_BYTES else data
+
+
+class GateConnection(HTTPSConnection):
+    """HTTPS to the settings server's name, connected to the sign-in gate's private address instead of the name's
+    public one; the certificate is still checked for the name."""
+    def __init__(self, host, gate, **kw):
+        super().__init__(host, 443, context=ssl.create_default_context(), timeout=30, **kw)
+        self.gate = gate
+
+    def connect(self):
+        sock = socket.create_connection((self.gate, 443), self.timeout)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+def send():
+    if read_json(SUPPORT).get('report_minutes', 60) == 0:
+        return 0
+    gate = read_json(TAILNET).get('signin_address') or ''
+    url = read_json(SOURCE).get('url') or ''
+    host = urlsplit(url).hostname if url.startswith('https://') else ''
+    if not gate or not host:
+        print('support report: not sent (no sign-in gate or no settings address)')
+        return 0
+    deadline = time.monotonic() + WAIT_SECONDS
+    while True:
+        name = node_name()
+        why = put(host, gate, name) if name else 'the node has not joined yet'
+        if why is None:
+            print(f'support report: sent as {name}')
+            return 0
+        if time.monotonic() + RETRY_SECONDS > deadline:
+            print(f'support report: not sent ({why}); the timer tries again later', file=sys.stderr)
+            return 0 if not name else 1
+        print(f'support report: not sent yet ({why}); trying again in {RETRY_SECONDS} s')
+        time.sleep(RETRY_SECONDS)
+
+
+def put(host, gate, name):
+    """One try: None when the server took the report, else why not."""
+    connection = GateConnection(host, gate)
+    try:
+        connection.request('PUT', f'/thinclient/reports/{name}/report.txt', body=report(name),
+                           headers={'Content-Type': 'text/plain; charset=utf-8'})
+        answer = connection.getresponse()
+        answer.read()
+    except OSError as exc:
+        return type(exc).__name__
+    finally:
+        connection.close()
+    if answer.status not in (200, 201, 204):
+        return f'the server answered {answer.status}'
+    return None
+
+
+def main(argv):
+    if len(argv) == 2 and argv[1] == 'send':
+        return send()
+    if len(argv) == 2 and argv[1] == 'show':
+        sys.stdout.write(report(node_name()).decode('utf-8'))
+        return 0
+    print(__doc__.split('\n\n')[1], file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

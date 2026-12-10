@@ -1,8 +1,11 @@
 """P195 (owner, 7 December 2026): an office desktop without a stick. The bundle carries the signed boot files, the
 system and two PowerShell scripts; it holds no key; the install is undone by the uninstall script; the risks are
 handled (BitLocker suspended for one restart, the signed shim, the boot order restored after a Windows update)."""
+import json
 import re
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,16 +13,81 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / 'integrations' / 'thinclient'
 WIN = MODULE / 'windows'
+sys.path.insert(0, str(MODULE))
+import thinclient as tc  # noqa: E402
 
 
 class Bundle(unittest.TestCase):
     def test_the_menu_starts_the_thin_client_and_offers_windows(self):
         cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
         self.assertTrue(cfg.startswith('# thinclient-desktop'), 'the uninstaller recognises its own menu by this line')
-        self.assertIn('live-media=/dev/disk/by-label/TC_DATA', cfg)
+        # Found by the partition's own ID, never the label a plugged-in stick also has (owner, 10 December 2026)
+        self.assertNotIn('by-label', cfg)
+        self.assertNotIn('--label', cfg)
+        self.assertIn('search --no-floppy --fs-uuid --set=tcroot @DATA_UUID@', cfg)
+        self.assertIn('live-media=/dev/disk/by-uuid/@DATA_UUID@', cfg)
+        self.assertIn('tc_data=@DATA_UUID@', cfg)
+        self.assertIn('tc_route=desktop tc_slot=$pick', cfg)
         self.assertIn('set timeout=@SECONDS@', cfg)
         self.assertIn('chainloader /EFI/Microsoft/Boot/bootmgfw.efi', cfg)
-        self.assertLess(cfg.index('menuentry "Thin client"'), cfg.index('menuentry "Windows"'))
+        self.assertLess(cfg.index('menuentry "@NAME@"'), cfg.index('menuentry "Windows"'))
+
+    def test_the_boot_name_comes_from_the_profile_everywhere_a_person_sees_it(self):
+        # P206 (owner, 10 December 2026): the boot showed the thin client's own name; it shows the deployment's brand
+        for name in ('desktop-grub.cfg', 'stick-grub.cfg'):
+            cfg = (MODULE / 'templates' / name).read_text(encoding='utf-8')
+            self.assertIn('menuentry "@NAME@" {', cfg)
+            self.assertNotIn('menuentry "Thin client', cfg)
+        desktop = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn('-e "s|@NAME@|$boot_name|"', desktop)
+        self.assertIn('find efi live version boot-name -type f', desktop, 'the name is in the checked files')
+        stick = (MODULE / 'build_stick.sh').read_text(encoding='utf-8')
+        self.assertIn('-e "s|@NAME@|$boot_name|"', stick)
+        build = (MODULE / 'build.sh').read_text(encoding='utf-8')
+        self.assertIn('cp "$work/render/boot-name.txt" "$dest/boot-name.txt"', build)
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.assertIn("bcdedit /copy '{bootmgr}' /d $bootName", install)
+        self.assertIn('bcdedit /set $upgrade.entry description $bootName', install)
+        self.assertNotIn("/d 'Thin client'", install)
+        linux = (MODULE / 'linux' / 'install-thinclient.sh').read_bytes().decode('utf-8')
+        self.assertIn('entry_label=$(head -n1 "$bundle/boot-name"', linux)
+        # one rule for the name in the profile check, the builders and both installers
+        rule = "^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$"
+        for text in (desktop, stick, install, linux):
+            self.assertIn(rule, text)
+        self.assertEqual(tc.BRAND_NAME.pattern, rule)
+
+    def test_the_profile_checks_the_boot_name_and_defaults_to_our_brand(self):
+        brand = json.loads((ROOT / 'branding/unformat/brand.json').read_text(encoding='utf-8'))
+        self.assertEqual(tc.DEFAULTS['brand_name'], brand['name'])
+        example = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
+        for good in ('Unformat', 'Acme Ltd.', 'A1 (North)', 'x'):
+            tc.check_profile(example | {'brand_name': good})
+        for bad in ('', ' lead', 'quote"', 'dollar$', 'amp&', 'pipe|', 'back\\slash', 'x' * 33, 7):
+            with self.assertRaises(tc.ProfileError, msg=repr(bad)):
+                tc.check_profile(example | {'brand_name': bad})
+        with tempfile.TemporaryDirectory() as out:
+            tc.render(tc.check_profile(example | {'brand_name': 'Acme'}), Path(out), 'v1')
+            self.assertEqual((Path(out) / 'boot-name.txt').read_text(encoding='utf-8'), 'Acme\n')
+
+    def test_two_slots_with_a_trial_that_falls_back(self):
+        # Updates for desktops (owner, 10 December 2026): slot A is /live, slot B /live-b, as the stick's slots.
+        cfg = (MODULE / 'templates' / 'desktop-grub.cfg').read_text(encoding='utf-8')
+        self.assertIn('load_env -f ($tcroot)/grubenv', cfg)
+        self.assertIn('save_env -f ($tcroot)/grubenv tries trial', cfg)
+        self.assertIn('if [ "$pick" = B ]; then set tcdir=live-b; else set pick=A; set tcdir=live; fi', cfg)
+        self.assertIn('linux /$tcdir/vmlinuz', cfg)
+        self.assertIn('initrd /$tcdir/initrd.img', cfg)
+        self.assertIn('live-media-path=/$tcdir', cfg)
+        stick = (MODULE / 'templates' / 'stick-grub.cfg').read_text(encoding='utf-8')
+        trial = 'if [ -n "$trial" ]; then\n  if [ "$tries" = 2 ]; then set tries=1\n  elif [ "$tries" = 1 ]; then set tries=0'
+        self.assertIn(trial, cfg)
+        self.assertIn(trial, stick, 'the same fall-back rule as the stick')
+
+    def test_the_builder_leaves_the_id_to_the_installer_and_drops_the_sticks_folder(self):
+        text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
+        self.assertIn("sed -e 's/ *live-media-path=[^ ]*//g' \"$src/stick-cmdline.txt\"", text)
+        self.assertIn("grep -q '@DATA_UUID@'", text)
 
     def test_the_builder_checks_its_setting_and_ships_no_key(self):
         text = (MODULE / 'build_desktop.sh').read_text(encoding='utf-8')
@@ -39,7 +107,55 @@ class Bundle(unittest.TestCase):
                 self.assertNotEqual(done.returncode, 0, bad)
 
 
+PARSE = r"""
+$bad = 0
+foreach ($f in $args) {
+  $errors = $null
+  [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$errors) | Out-Null
+  foreach ($e in $errors) { $bad++; "{0}:{1}: {2}" -f $f, $e.Extent.StartLineNumber, $e.Message }
+}
+exit $bad
+"""
+
+
 class Windows(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell (pwsh) is not installed here; GitHub runners have it')
+    def test_scripts_parse(self):
+        # A text check cannot see that "$version:" is a drive-qualified variable (10 December 2026): parse for real.
+        scripts = [str(p) for p in sorted(WIN.glob('*.ps1'))]
+        with tempfile.TemporaryDirectory() as tmp:
+            check = Path(tmp) / 'parse.ps1'
+            check.write_text(PARSE, encoding='utf-8')
+            run = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(check), *scripts],
+                                 capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell (pwsh) is not installed here; GitHub runners have it')
+    def test_an_old_record_gives_a_plain_version_name(self):
+        # P204: the installer before P195 kept Get-Content's whole answer as the version; read back from its JSON record
+        # it is an object with the text and the path it came from, and that went into the boot settings.
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        function = re.search(r'(?ms)^function Plain-Version\(\$v\) \{.*?^\}$', install).group(0)
+        check = function + r"""
+$old = '{"version": {"value": "20261208-843c70e", "PSPath": "Microsoft.PowerShell.Core\\FileSystem::\\\\share\\x\\version", "ReadCount": 1}, "stage": "done"}' | ConvertFrom-Json
+$out = @((Plain-Version $old.version), (Plain-Version '20261210-0f816b3'), (Plain-Version " 20261210-0f816b3`r`n"),
+         (Plain-Version $null), (Plain-Version 'a b;c'), (Plain-Version '@{value=1}'))
+$out -join '|'
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'check.ps1'
+            path.write_text(check, encoding='utf-8')
+            run = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(path)],
+                                 capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), '20261208-843c70e|20261210-0f816b3|20261210-0f816b3|||')
+
+    def test_the_version_name_is_made_plain_where_it_is_read(self):
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.assertIn('$upgrade.version = Plain-Version $upgrade.version', install)
+        self.assertIn("$version = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)", install)
+        self.assertNotRegex(install, r"version = \(Get-Content")
+
     def setUp(self):
         self.install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
         self.uninstall = (WIN / 'uninstall-thinclient.ps1').read_text(encoding='utf-8')
@@ -62,6 +178,30 @@ class Windows(unittest.TestCase):
         self.assertIn("displayorder $guid /addfirst", self.install)
         self.assertIn('Register-ScheduledTask -TaskName $taskName', self.install, 'a Windows update reordering is undone')
         self.assertIn('-NoDefaultDriveLetter $true', self.install)
+
+    def test_the_menu_gets_the_partitions_id_and_the_boot_state(self):
+        self.assertIn("Write-Menu \"$e\\EFI\\debian\\grub.cfg\" $uuid", self.install)
+        self.assertNotIn("Copy-Item (Join-Path $here 'efi\\grub.cfg')", self.install, 'never the bundle menu as it is')
+        self.assertIn("Win32_LogicalDisk", self.install)
+        self.assertIn("Write-GrubEnv \"$d\\grubenv\" ([ordered]@{ slot = 'A'", self.install)
+        self.assertIn(".PadRight(1024, '#')", self.install, "grub's state file is exactly 1024 bytes")
+
+    def test_a_pc_already_set_up_is_upgraded_in_place(self):
+        # Owner, 10 December 2026: "allow upgrading to the new image if it already has earlier efi image".
+        self.assertNotIn('Run uninstall-thinclient.ps1 first."', self.install.split('$upgrade = $null')[1][:300])
+        up = self.install[self.install.index('if ($upgrade) {'):self.install.index('$need = $system + 160MB')]
+        self.assertIn("if ($was -ne 'done')", self.install, 'a part-way setup is still undone first')
+        self.assertIn("$idle = if ($good -eq 'A') { 'B' } else { 'A' }", up)
+        self.assertIn("$dir = if ($idle -eq 'A') { 'live' } else { 'live-b' }", up)
+        self.assertIn("-ne 'TC_DATA'", up, 'only our own partition is written to')
+        self.assertNotIn('vault.img', up, 'the vault, so the approval, is kept')
+        self.assertNotIn('Resize-Partition', up)
+        self.assertNotIn('New-Partition', up)
+        self.assertNotIn('Format-Volume', up)
+        # the trial is written last: until then the PC starts the version it had
+        self.assertGreater(up.index("$boot['trial'] = $idle"), up.index('Write-Menu'))
+        self.assertGreater(up.index("$boot['trial'] = $idle"), up.index("Copy-Item (Join-Path $here 'live\\*')"))
+        self.assertIn("-IsHidden $true", up, 'the partition is hidden again')
 
     def test_uninstall_undoes_everything(self):
         for step in ('bcdedit /delete', 'Unregister-ScheduledTask', 'EFI\\thinclient', 'Remove-Partition',
@@ -105,7 +245,7 @@ class Windows(unittest.TestCase):
         self.assertIn('s/@SUMS@/$sums/', build)
         self.assertIn('fingerprint (SHA-256 of SHA256SUMS)', build)
         # install.cmd is not in SHA256SUMS: the list covers efi, live and version only
-        self.assertIn('find efi live version -type f', build)
+        self.assertIn('find efi live version boot-name -type f', build)
 
 
 LINUX = MODULE / 'linux'

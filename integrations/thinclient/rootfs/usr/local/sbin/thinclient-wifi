@@ -98,7 +98,8 @@ button{background:#1a56db;color:#fff;border:0;border-radius:6px;padding:.45em 1.
 <script>
 const $=id=>document.getElementById(id),m=$('m');let pick=null;
 function say(t,err){m.textContent=t;m.className=err?'err':''}
-function go(d){say('Connected. Opening the Desk...');location=d.desk}
+function go(d){if(!d.desk||d.desk==='/'){say('Connected. Waiting for the settings of this computer...');return}
+ say('Connected. Opening the Desk...');location=d.desk}
 function bars(n){return '\\u2582\\u2584\\u2586\\u2588'.slice(0,Math.max(1,Math.ceil(n/25)))}
 function choose(n,li){pick=n;for(const x of document.querySelectorAll('#list li'))x.classList.remove('sel');
  if(li)li.classList.add('sel');$('f').hidden=false;$('nl').hidden=!!n.name;$('pl').hidden=n.security==='open';
@@ -383,12 +384,31 @@ def preferred():
     return stick_ssid()
 
 
+def kernel_value(key):
+    """A value from the kernel command line ('' when absent)."""
+    try:
+        with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def data_device():
+    """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    uuid = kernel_value('tc_data')
+    if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
+        return f'/dev/disk/by-uuid/{uuid}'
+    return '/dev/disk/by-label/TC_DATA'
+
+
 def stick_ssid():
     """The Wi-Fi name (not a secret) saved on the stick's small data partition, if the stick is attached."""
     if os.path.ismount(DATA):
         name = read(os.path.join(DATA, 'wifi-name'))
         return name if valid_name(name) else ''
-    label = '/dev/disk/by-label/TC_DATA'
+    label = data_device()
     if not os.path.exists(label):
         return ''
     with tempfile.TemporaryDirectory() as folder:
@@ -520,25 +540,41 @@ class Handler(BaseHTTPRequestHandler):
 
 
 FLAG = os.environ.get('THINCLIENT_WIFI_FLAG', '/run/thinclient/wifi-needed')
+# The start page's sign (P207): the start page checks for this script every 2 seconds and opens the Wi-Fi page when it
+# is there, so the browser is not restarted (every restart blanked the screen and played the start again).
+MARKER = 'wifi-needed.js'
+
+
+def show_page(on):
+    """Raise or clear the flag (for a kiosk that starts later) and the start page's sign."""
+    os.makedirs(os.path.dirname(FLAG), exist_ok=True)
+    marker = os.path.join(PAGES, MARKER)
+    if on:
+        open(FLAG, 'w').close()
+        os.makedirs(PAGES, exist_ok=True)
+        with open(marker + '.tmp', 'w', encoding='utf-8') as handle:
+            handle.write('// the Wi-Fi page is needed (thinclient-wifi, P207)\n')
+        os.replace(marker + '.tmp', marker)
+        return
+    for path in (FLAG, marker):
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
 
 
 def watch():
-    """After the wait: no network and a Wi-Fi adapter: show the page (flag, kiosk restart). Online again: clear it."""
+    """After the wait: no network and a Wi-Fi adapter: show the page (the start page opens it). Online: clear it."""
     started = time.time()
     if needed() == 0:
         note(f'no network after {int(time.time() - started)} s: the Wi-Fi page is shown')
-        os.makedirs(os.path.dirname(FLAG), exist_ok=True)
-        open(FLAG, 'w').close()
-        subprocess.run(['systemctl', 'restart', 'thinclient-kiosk.service'], capture_output=True)
+        show_page(True)
         while not default_route():
             time.sleep(2)
         note(f'network up {int(time.time() - started)} s after the page started')
     else:
         note(f'network up after {int(time.time() - started)} s' if default_route() else 'no Wi-Fi card and no network')
-    try:
-        os.remove(FLAG)
-    except FileNotFoundError:
-        pass
+    show_page(False)
 
 
 def wait_seconds():

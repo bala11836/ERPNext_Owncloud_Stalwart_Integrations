@@ -1934,6 +1934,28 @@ every authentik upgrade.**
 - **Files:** `integrations/authentik/thinclient-only/`, `docs/guides/thin-client-only.md`,
   `docs/sop/thin-client-only-group.md`. Object names on production are in the private companion.
 
+### AUTHENTIK-19 One line on the sign-in screen; the tab carries the deployment's name (P206)
+
+- **What and why:** the owner (10 December 2026): "keep a single line as 'Log in to continue'"; the apps behind the
+  sign-in may change, so no app's name. `integrations/authentik/signin-text/signin_text.py` sets the title of each
+  flow the profile names ("Log in to continue", "Set up your passkey", "Replace your passkeys"), the brand's title
+  (the browser tab) to the deployment's `brand_name`, and adds one marked block to the brand's style sheet that hides
+  authentik's own line "Log in to continue to <application>." (`renderPrelude` of the identification stage: the first
+  `<p>` of its form, drawn only when an application started the sign-in). authentik has no setting for that line.
+  Settings made in the admin screens (flow titles, brand title) are covered by the same tool: `check(profile)` lists
+  any difference, `apply` puts the profile's text back, `rollback(receipt)` puts the titles back and takes the block
+  out. The fresh-install graph (`configuration.json`) carries the same title and block.
+- **Relies on:** the tag `ak-stage-identification`, its form `pf-c-form` and the line being its first `<p>`; the brand
+  style sheet being adopted into the stage's shadow root (as AUTHENTIK-5 is). Made against authentik 2026.8.7.
+- **Upgrade:** **re-check** on an authentik upgrade: open an application's sign-in on the test site and see that only
+  the heading "Log in to continue" is above the field (the check in `integrations/authentik/signin-text/README.md`).
+  If the line shows again, it is **loud** (visible on the screen), never a security problem. Then `check(profile)` on
+  the live instance (empty).
+- **Workaround to retire:** if authentik adds a setting to leave out the application line, use it and drop the block.
+- **Files:** `integrations/authentik/signin-text/`, `integrations/authentik/configuration.json`,
+  `docs/guides/sign-in.md`. The profiles (with the deployment's name and the live flow names) are in the private
+  companion.
+
 ## ownCloud oCIS and ownCloud Web (Drive)
 
 Made against: oCIS 8.2.3, ownCloud Web 12.5.0. Being moved to 9.0 (P126): checked from the source of
@@ -2700,8 +2722,11 @@ Made against: 3.4.2.
   **Re-check.**
 - **REDIS-1** Redis: broker with `--appendonly yes`; restore runs `FLUSHALL`. **None.**
 - **NGINX-1** nginx: our own full `nginx.conf` for the identity gateway and invitation
-  companion (Docker DNS `127.0.0.11`) and the website `default.conf` (the website on `1.30.8-alpine` since
-  P163, 2 December 2026, re-checked on the test site). **Re-check** (low).
+  companion (Docker DNS `127.0.0.11`), the thin clients' settings server (`settings-nginx.conf`, with the
+  support-report upload) and the sign-in gate (`stream` pass-through), and the website `default.conf`. All five on
+  `1.30.9-alpine` since P202, 10 December 2026 (the website was on `1.30.8-alpine` since P163): re-checked on the
+  test site (configuration test, the report upload and its refusals, a connection through the gate, the
+  invitation page's health check, the gateway's TLS start, the website's pages). Keep the Alpine variant: the health checks use `wget`, which the Debian image lacks. **Re-check** (low).
 - **MONITORING-1** Prometheus, Grafana, Loki, Alloy, node_exporter, cAdvisor
   (`integrations/monitoring/observability/compose.yml`): pinned and, since P91, in
   `deployment/upstream-watch.json` (the watch now reads the module compose files).
@@ -2977,6 +3002,33 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
 - **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-vnc`, `thinclient-vnc-gate`.
 - **Upgrade:** **re-check** after a wayvnc update: an accepted session shows the screen. **Loud** when it breaks (the
   gate logs "accepted, but the screen could not be shared").
+
+### THINCLIENT-5 Chromium's Local Network Access policy lets our own sites call the sign-in gate
+
+- **What and why (P193, owner's HP, 10 December 2026):** with the sign-in gate, a thin client's `/etc/hosts` sends the
+  sign-in host to the gate's private-network address (100.64/10). Chromium's Local Network Access blocks a page loaded
+  from a public address from calling a private one unless the page is allowed; a top-level page change is not blocked.
+  So signing in worked, but the Drive's own sign-in page, which fetches the sign-in service's discovery document in the
+  background, showed "We're having trouble connecting to the login service". The managed policy
+  `LocalNetworkAccessAllowedForUrls` lists our allowed hosts (`https://[*.]<host>`), and nothing else.
+- **How:** `tcsettings.chromium_policy` (`integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py`).
+- **Upgrade:** **re-check** after every Chromium update in the image, on a thin client with the gate: the Drive's
+  sign-in page opens the sign-in service. **Silent** if Chromium renames the policy (the Drive shows the error again):
+  look for the policy in `chrome://policy` on a test boot. If Chromium starts to treat 100.64/10 as public, the policy
+  is no longer needed but stays harmless.
+- **Tests:** `tests/test_thinclient.py` (the policy's list); the Drive's sign-in through the gate on the test site.
+
+### THINCLIENT-6 Debian's signed grub reads and writes the desktop's boot state on its FAT32 partition
+
+- **What and why (P195, owner, 10 December 2026):** an office desktop keeps two system slots on its `TC_DATA`
+  partition and grub's state file `TC_DATA/grubenv`, as the stick does on its own boot partition. It relies on Debian's
+  signed grub (`grubx64.efi.signed`) having `search --fs-uuid`, `load_env -f` and `save_env -f` built in, `save_env`
+  writing a 1024-byte file in place on FAT32, and live-boot taking the last `live-media-path=` on the command line.
+- **How:** `integrations/thinclient/templates/desktop-grub.cfg`, `build_desktop.sh`; the installers write the state
+  file and the partition's ID.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (the signed grub comes from it): the desktop's virtual
+  PC starts slot B after an update and falls back to slot A when slot B is damaged. **Loud** if `save_env` stops
+  working (the trial never counts down and the PC keeps starting a broken slot): the virtual test shows it.
 
 ## Headscale (private network control server)
 

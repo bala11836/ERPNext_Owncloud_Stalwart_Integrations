@@ -13,6 +13,7 @@ file never locks a branch out. Nothing is printed but the outcome and the serial
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -27,7 +28,7 @@ BUILD = os.environ.get('THINCLIENT_BUILD_INFO', '/etc/thinclient/build.json')
 ROOT = os.environ.get('THINCLIENT_ROOT', '/')
 RUN = os.environ.get('THINCLIENT_RUN', '/run/thinclient')
 DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')
-DATA_LABEL = '/dev/disk/by-label/TC_DATA'
+DATA_LABEL = ''   # set below from the kernel command line (data_device)
 KEEP = 'settings'          # the folder on TC_DATA with the last good copy
 FETCH_TIMEOUT = 20
 RESTART = {                # what each group of changed files needs
@@ -36,8 +37,31 @@ RESTART = {                # what each group of changed files needs
     'tailnet': [['systemctl', 'restart', 'thinclient-tailnet.service'],
                 ['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
+    'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
     'update': [],
 }
+
+
+def kernel_value(key):
+    """A value from the kernel command line ('' when absent)."""
+    try:
+        with open(os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline'), encoding='utf-8') as handle:
+            match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    except OSError:
+        return ''
+    return match.group(1) if match else ''
+
+
+def data_device():
+    """TC_DATA: on an office desktop by the ID its menu passed (tc_data=), never by the label, which a thin-client
+    stick plugged into the PC also has (owner, 10 December 2026); else (a stick) by the label."""
+    uuid = kernel_value('tc_data')
+    if re.match(r'^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12})$', uuid):
+        return f'/dev/disk/by-uuid/{uuid}'
+    return '/dev/disk/by-label/TC_DATA'
+
+
+DATA_LABEL = data_device()
 
 
 def log(text):
@@ -159,7 +183,7 @@ def install_logo(source, folder, s, may_fetch=True):
             os.chmod(tmp, 0o644)
             os.replace(tmp, target)
             changed = True
-    script = tcsettings.logo_script(name or 'default-logo.svg')
+    script = tcsettings.logo_script(name or tcsettings.builtin_logo(pages))
     path = os.path.join(pages, 'logo.js')
     try:
         with open(path, encoding='utf-8') as handle:

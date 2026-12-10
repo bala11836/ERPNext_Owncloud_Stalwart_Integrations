@@ -10,7 +10,7 @@
 # in the profile, so the same profile and commit give the same package versions.
 #
 # Writes into DIR (mode 700; the image holds the profile's private values, such as printer addresses):
-#   VERSION/vmlinuz, initrd.img, filesystem.squashfs, stick-cmdline.txt, packages.txt, build-info.json, SHA256SUMS
+#   VERSION/vmlinuz, initrd.img, filesystem.squashfs, stick-cmdline.txt, boot-name.txt, packages.txt, build-info.json, SHA256SUMS
 set -euo pipefail
 
 die() { echo "build.sh: $*" >&2; exit 1; }
@@ -74,6 +74,7 @@ cp "$root"/boot/vmlinuz-* "$dest/vmlinuz"
 cp "$root"/boot/initrd.img-* "$dest/initrd.img"
 cp "$work/packages.txt" "$dest/packages.txt"
 cp "$work/render/stick-cmdline.txt" "$dest/stick-cmdline.txt"
+cp "$work/render/boot-name.txt" "$dest/boot-name.txt"   # the boot menus' name (brand_name, P206)
 
 echo "== squashfs ($TC_SQUASHFS_OPTIONS)"
 # shellcheck disable=SC2086

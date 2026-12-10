@@ -8,6 +8,7 @@
   rootfs/     files copied over the Debian system before it is packed (kiosk, browser policy, printers, network)
   build.env   the shell variables build.sh reads (suite, mirrors, packages, compression); values are shell-quoted
   stick-cmdline.txt   the kernel command line of the stick and the desktop option
+  boot-name.txt       the name on the boot menu and the PC's boot list (brand_name)
 
 Every setting has a default (DEFAULTS) and a checked range (check_profile). Addresses and the Desk address come
 from the private profile only; the defaults and the example use reserved names (example.com, .example, 192.0.2.x).
@@ -36,6 +37,10 @@ sys.dont_write_bytecode = False
 # One place for every default (owner's rule: every setting has a default and limits).
 DEFAULTS = {
     'desk_url': 'https://desk.example.com/',
+    # The name on the PC's boot list and boot menu (P206, owner, 10 December 2026: the boot showed the thin client's
+    # name; it should show the deployment's own). Ours by default (branding/unformat/brand.json "name"); a client's
+    # name comes from its private profile only.
+    'brand_name': 'Unformat',
     'allowed_hosts': [],            # empty: the Desk's domain and its subdomains
     'language': 'en-US',
     'timezone': 'UTC',
@@ -104,6 +109,7 @@ DEFAULTS = {
     'support': {
         'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
         'max_session_minutes': 60,       # a support session ends by itself after this
+        'report_minutes': 60,            # how often the support report is sent (0 = never; see tcsettings)
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches its settings file again
     # The first screen (owner, 7 December 2026). logo_file: the logo to publish with the signed settings (a path on the
@@ -114,6 +120,9 @@ DEFAULTS = {
         'style': 'flip',             # 'flip' (lines flip in from left to right) or 'tiles'
         'grid': 60,                  # flip: lines, 4 to 120; tiles: tiles per side, 4 to 24
         'seconds': 4,                # how long the logo takes to come together, 1 to 10
+        # P207 (owner, 10 December 2026): the start screen stays until the sign-in page, and the lines go over the logo
+        # again and again, the other way each time. 'alternate' (left to right, right to left, ...) or 'once'.
+        'repeat': 'alternate',
     },
     'boot': {
         'serial_log': False,        # also show the kernel and journal on the serial port (a virtual PC's test)
@@ -166,6 +175,8 @@ HOST_PATTERN = re.compile(r'^(\*\.)?' + HOST.pattern[1:])
 PRINTER_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_-]{0,31}$')
 PACKAGE = re.compile(r'^[a-z0-9][a-z0-9+.-]{1,62}$')
 SNAPSHOT = re.compile(r'^\d{8}T\d{6}Z$')
+# The boot name goes into the boot menu (in double quotes), sed and bcdedit: no quote, $, \, & or |.
+BRAND_NAME = re.compile(r'^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,31}$')
 LANGUAGE = re.compile(r'^[a-z]{2,3}(-[A-Z]{2})?$')
 TIMEZONE = re.compile(r'^(UTC|[A-Z][A-Za-z_]+(/[A-Z][A-Za-z0-9_+-]+){1,2})$')
 LAYOUT = re.compile(r'^[a-z]{2,8}(\([a-z0-9_-]{1,20}\))?$')
@@ -262,6 +273,8 @@ def check_profile(profile):
         for h in s['allowed_hosts']:
             if not isinstance(h, str) or not HOST_PATTERN.match(h.lower()):
                 errors.append(f'allowed_hosts: {h!r} is not a host name (a leading "*." is allowed)')
+    if not isinstance(s['brand_name'], str) or not BRAND_NAME.match(s['brand_name']):
+        errors.append('brand_name: a letter or digit, then letters, digits, space, . _ ( ) + - (up to 32)')
     if not isinstance(s['language'], str) or not LANGUAGE.match(s['language']):
         errors.append('language must look like en-US')
     if not isinstance(s['timezone'], str) or not TIMEZONE.match(s['timezone']):
@@ -439,7 +452,8 @@ def operational(s):
         'tailnet': dict(s['tailnet']), 'support': dict(s['support']),
         'settings_interval_minutes': s['settings_interval_minutes'],
         'start_screen': {'logo': '', 'logo_sha256': '', 'style': s['start_screen']['style'],
-                         'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds']},
+                         'grid': s['start_screen']['grid'], 'seconds': s['start_screen']['seconds'],
+                         'repeat': s['start_screen']['repeat']},
     }
 
 
@@ -539,18 +553,50 @@ def settings_file(s, serial):
     """The operational settings as the signed file carries them (for sign_settings.py)."""
     out = tcsettings.check(operational(s))
     out['serial'] = serial
-    out = tcsettings.check(out)
-    # Images built before the start screen refuse a file with keys they do not know: leave the group out while it
-    # holds only defaults, so a file without a logo still reaches them (sign_settings.py adds it with a logo).
-    if out['start_screen'] == tcsettings.DEFAULTS['start_screen']:
+    return leave_out_defaults(tcsettings.check(out))
+
+
+def leave_out_defaults(out):
+    """An image refuses a signed file with keys it does not know, so keys added later stay out of the file while they
+    hold their defaults: older images in use still take the file (sign_settings.py calls this again after adding a
+    logo)."""
+    out = dict(out)
+    # Images built before the start screen: leave the group out while it holds only defaults, so a file without a
+    # logo still reaches them (sign_settings.py adds it with a logo).
+    if out.get('start_screen') == tcsettings.DEFAULTS['start_screen']:
         del out['start_screen']
+    # The start screen's repeat (P207, 10 December 2026): only when it is not the default.
+    if 'start_screen' in out and out['start_screen'].get('repeat') == tcsettings.DEFAULTS['start_screen']['repeat']:
+        out['start_screen'] = {k: v for k, v in out['start_screen'].items() if k != 'repeat'}
+    # The same for the support report's interval (10 December 2026): only when it is not the default.
+    if out['support'].get('report_minutes') == tcsettings.DEFAULTS['support']['report_minutes']:
+        out['support'] = {k: v for k, v in out['support'].items() if k != 'report_minutes'}
     # The same for the sign-in gate (P193, 9 December 2026): its keys go in only when they are set.
     if not out['tailnet']['signin_address'] and not out['tailnet']['signin_hosts']:
         out['tailnet'] = {k: v for k, v in out['tailnet'].items() if k not in ('signin_address', 'signin_hosts')}
     return out
 
 
-def render(s, out, version):
+def builtin_logo(profile, profile_path):
+    """The logo built into the image (owner, 10 December 2026: "replace the initial splash image"): the profile's
+    start_screen.logo_file, the same file the signed settings publish, so a new or rewritten stick shows the
+    deployment's own logo from the first second instead of ours until its first settings arrive. (bytes, name) or
+    None. The logo is the deployment's, so it lives with the private profile, never in this repository."""
+    rel = (profile.get('start_screen') or {}).get('logo_file') or ''
+    if not rel:
+        return None
+    path = (Path(profile_path).resolve().parent / rel).resolve()
+    blob = path.read_bytes()
+    if len(blob) > tcsettings.LOGO_MAX_BYTES:
+        raise ProfileError('start_screen.logo_file: larger than 2 MB')
+    if path.suffix.lower() == '.png' and blob.startswith(b'\x89PNG\r\n\x1a\n'):
+        return blob, 'builtin-logo.png'
+    if path.suffix.lower() == '.svg' and b'<svg' in blob[:4096]:
+        return blob, 'builtin-logo.svg'
+    raise ProfileError('start_screen.logo_file: an .svg or .png file')
+
+
+def render(s, out, version, logo=None):
     if not VERSION.match(version):
         raise ProfileError('version: letters, digits, dot, dash or underscore (up to 64)')
     out = Path(out)
@@ -563,8 +609,14 @@ def render(s, out, version):
             path = out / 'rootfs' / src.relative_to(STATIC)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(src.read_bytes().replace(b'\r\n', b'\n'))
+    if logo:   # the deployment's own logo, shown until (or without) a signed one
+        blob, name = logo
+        pages = out / 'rootfs' / tcsettings.PAGES_DIR.lstrip('/')
+        (pages / name).write_bytes(blob)
+        (pages / 'logo.js').write_text(tcsettings.logo_script(name), encoding='utf-8', newline='\n')
     (out / 'build.env').write_text(build_env(s, version), encoding='utf-8', newline='\n')
     (out / 'stick-cmdline.txt').write_text(kernel_args(s, version, stick=True) + '\n', encoding='utf-8', newline='\n')
+    (out / 'boot-name.txt').write_text(s['brand_name'] + '\n', encoding='utf-8', newline='\n')   # the boot menus (P206)
 
 
 def main(argv=None):
@@ -576,17 +628,18 @@ def main(argv=None):
     ap.add_argument('--serial', type=int, default=0, help='settings: the serial of the signed file')
     a = ap.parse_args(argv)
     try:
-        s = check_profile(json.loads(Path(a.profile).read_text(encoding='utf-8')))
+        profile = json.loads(Path(a.profile).read_text(encoding='utf-8'))
+        s = check_profile(profile)
         if a.command == 'render':
             if not a.out:
                 raise ProfileError('render needs --out')
-            render(s, a.out, a.version)
+            render(s, a.out, a.version, logo=builtin_logo(profile, a.profile))
         if a.command == 'settings':
             if not a.out:
                 raise ProfileError('settings needs --out (the settings.json to sign)')
             Path(a.out).write_text(json.dumps(settings_file(s, a.serial), indent=2) + '\n', encoding='utf-8',
                                    newline='\n')
-    except (ProfileError, tcsettings.SettingsError, json.JSONDecodeError) as exc:
+    except (ProfileError, tcsettings.SettingsError, json.JSONDecodeError, OSError) as exc:
         print(exc, file=sys.stderr)
         return 2
     # Never print the settings themselves: printer addresses and the Desk address are private.

@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-"""The USB stick's slot and update helper (P166, decided 6 December 2026).
+"""The USB stick's and the office desktop's slot and update helper (P166, decided 6 December 2026; the desktop
+option since 10 December 2026, owner: "capability for admin to push live upgrades for windows efi image too").
 
   thinclient-stick good     this start worked: make the slot we started from the good one (called by a timer a
                             minute after the kiosk is up)
@@ -9,6 +10,12 @@
 
 The stick's boot partition keeps grub's small state file (EFI/debian/grubenv): slot (good), trial (a slot just
 written), tries (starts left), version_a, version_b. Nothing secret is on the stick.
+
+An office desktop (P195, kernel command line tc_route=desktop) has one partition, TC_DATA, found by the ID on the
+command line (tc_data=), never by its label (a stick plugged in has a TC_DATA too). Its slots are folders on it: slot A
+is live/, slot B is live-b/, each with vmlinuz, initrd.img, filesystem.squashfs and version. The state file is
+TC_DATA/grubenv, read by the desktop's menu (templates/desktop-grub.cfg). Only the idle slot's folder is ever cleared:
+the vault file, the settings and the Wi-Fi note on TC_DATA are never touched.
 
 An update is trusted only when its list of files (latest.json) carries a signature that gpgv accepts with the
 keyring built into this system (/etc/thinclient/update-keyring.gpg), and every file matches its listed SHA-256. It
@@ -32,6 +39,9 @@ CMDLINE = os.environ.get('THINCLIENT_CMDLINE', '/proc/cmdline')
 FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')
 VERSION = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 STATE_SIZE = 1024
+DATA = os.environ.get('THINCLIENT_DATA', '/run/thinclient-data')   # where the other helpers mount TC_DATA
+DESKTOP_DIRS = {'A': 'live', 'B': 'live-b'}
+UUID = re.compile(r'^[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}$|^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$')
 
 
 def my_slot():
@@ -40,8 +50,27 @@ def my_slot():
     return match.group(1) if match else ''
 
 
+def cmdline_value(key):
+    with open(CMDLINE, encoding='utf-8') as handle:
+        match = re.search(r'(?:^| )' + key + r'=(\S+)', handle.read())
+    return match.group(1) if match else ''
+
+
+def desktop():
+    """True on an office desktop (P195): its slots are folders on TC_DATA, not partitions."""
+    return cmdline_value('tc_route') == 'desktop'
+
+
+def data_device():
+    """The desktop's TC_DATA, by the ID its menu passed (tc_data=); the label only for a desktop set up before."""
+    uuid = cmdline_value('tc_data')
+    return f'/dev/disk/by-uuid/{uuid}' if UUID.match(uuid) else '/dev/disk/by-label/TC_DATA'
+
+
 def read_state(path):
     out = {}
+    if not os.path.exists(path):   # a desktop set up before its menu kept a state: slot A, nothing else
+        return out
     with open(path, encoding='utf-8', errors='replace') as handle:
         lines = handle.read().splitlines()[1:]
     for line in lines:
@@ -64,7 +93,14 @@ def write_state(path, state):
 
 @contextlib.contextmanager
 def mounted(label, rw=True):
-    device = f'/dev/disk/by-label/{label}'
+    if label == 'TC_DATA':
+        # Mounted already by the vault, settings or Wi-Fi helper: use it there, and leave it mounted.
+        if os.path.ismount(DATA):
+            yield DATA
+            return
+        device = data_device()
+    else:
+        device = f'/dev/disk/by-label/{label}'
     if not os.path.exists(device):
         raise RuntimeError(f'the stick partition {label} is not there')
     with tempfile.TemporaryDirectory() as folder:
@@ -77,15 +113,47 @@ def mounted(label, rw=True):
             subprocess.run(['umount', folder], capture_output=True)
 
 
+def state_label():
+    return 'TC_DATA' if desktop() else 'TC_EFI'
+
+
 def state_path(folder):
-    return os.path.join(folder, 'EFI', 'debian', 'grubenv')
+    return os.path.join(folder, 'grubenv') if desktop() else os.path.join(folder, 'EFI', 'debian', 'grubenv')
+
+
+@contextlib.contextmanager
+def slot_folder(slot):
+    """The folder an update writes into: the stick's slot partition, or the desktop's slot folder on TC_DATA."""
+    if desktop():
+        with mounted('TC_DATA') as data:
+            folder = os.path.join(data, DESKTOP_DIRS[slot])
+            os.makedirs(folder, exist_ok=True)
+            yield folder
+    else:
+        with mounted(f'TC_{slot}') as folder:
+            yield folder
+
+
+def file_path(folder, name):
+    """Where a file of the system goes in a slot: all three in the desktop's slot folder; on a stick the system image
+    in live/ and the kernel and start-up image at the top."""
+    if desktop() or name != 'filesystem.squashfs':
+        return os.path.join(folder, name)
+    return os.path.join(folder, 'live', name)
+
+
+def used(folder):
+    total = 0
+    for base, _, names in os.walk(folder):
+        total += sum(os.path.getsize(os.path.join(base, n)) for n in names)
+    return total
 
 
 def good():
     slot = my_slot()
     if not slot:
         return 0   # not started from a stick
-    with mounted('TC_EFI') as efi:
+    with mounted(state_label()) as efi:
         state = read_state(state_path(efi))
         if state.get('slot') == slot and not state.get('trial'):
             return 0
@@ -148,7 +216,7 @@ def update(conf=None):
         if not VERSION.match(version) or set(files) != set(FILES):
             print('update refused: the list of files is not in the expected shape', file=sys.stderr)
             return 3
-        with mounted('TC_EFI') as efi:
+        with mounted(state_label()) as efi:
             state = read_state(state_path(efi))
         good_slot = state.get('slot', 'A')
         idle = 'B' if good_slot == 'A' else 'A'
@@ -156,15 +224,16 @@ def update(conf=None):
             return 0   # a trial is still running: one update at a time
         if version in (state.get('version_a'), state.get('version_b')):
             return 0   # already on it
-        with mounted(f'TC_{idle}') as target:
+        with slot_folder(idle) as target:
             need = sum(int(files[f]['size']) for f in FILES)
-            if shutil.disk_usage(target).free < need * 1.05:
+            if shutil.disk_usage(target).free + used(target) < need * 1.05:
                 print('update skipped: the idle slot is too small', file=sys.stderr)
                 return 4
             clear(target)
-            os.makedirs(os.path.join(target, 'live'))
+            if not desktop():
+                os.makedirs(os.path.join(target, 'live'))
             for name in FILES:
-                dest = os.path.join(target, 'live' if name == 'filesystem.squashfs' else '', name)
+                dest = file_path(target, name)
                 digest, size = hashlib.sha256(), 0
                 with open(dest, 'wb') as handle:
                     for chunk in fetch(f'{base}/{version}/{name}', kbps):
@@ -179,7 +248,7 @@ def update(conf=None):
                     return 3
             with open(os.path.join(target, 'version'), 'w', encoding='utf-8') as handle:
                 handle.write(version + '\n')
-        with mounted('TC_EFI') as efi:
+        with mounted(state_label()) as efi:
             state = read_state(state_path(efi))
             state.update(trial=idle, tries='2')
             state[f'version_{idle.lower()}'] = version
@@ -190,9 +259,10 @@ def update(conf=None):
 
 def status():
     slot = my_slot()
-    print('not started from a stick' if not slot else f'running slot {slot}')
+    print('not started from a stick or a desktop slot' if not slot else
+          f"running {'desktop' if desktop() else 'stick'} slot {slot}")
     if slot:
-        with mounted('TC_EFI', rw=False) as efi:
+        with mounted(state_label(), rw=False) as efi:
             print(read_state(state_path(efi)))
     return 0
 

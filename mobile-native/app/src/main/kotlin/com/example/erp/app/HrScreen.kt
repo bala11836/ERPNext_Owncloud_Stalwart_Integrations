@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -149,6 +150,7 @@ fun HrScreen(facts: HrFacts, today: LocalDate, actions: HrActions, onLeave: () -
     var cancelRetry by remember { mutableStateOf(false) }
     // The fingerprint question is open: nothing is sent yet, the button is switched off and a second tap asks nothing.
     var asking by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(asking) } } // b78: its open question is closed
     val form = draft.form ?: LeaveForm(from = today, to = today)
     val home = { view = HrView.HOME; trouble = null; openId = null }
     val request = MyHr.mine(facts).firstOrNull { it.id == openId }

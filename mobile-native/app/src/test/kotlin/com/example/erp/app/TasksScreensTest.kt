@@ -765,6 +765,35 @@ class TasksScreensTest {
         for (action in TaskAction.entries - TaskAction.START) assertEquals(action.label, 0, buttons(action.label))
     }
 
+    /** b78: the place going while its fingerprint question is open closes that question; one not asked closes nothing. */
+    @Test
+    fun thePlaceGoingClosesItsOpenFingerprintQuestion() {
+        var closes = 0
+        FingerprintQuestion.close = { closes++ }
+        try {
+            holdFingerprint = true
+            direct(sequenced())
+            tap("New task")
+            type("What is to be done (needed)", "Sweep the store room")
+            tap("Add with your fingerprint")
+            compose.waitForIdle()
+            assertEquals(1, signed.size)
+            here = false
+            compose.waitForIdle()
+            assertEquals(1, closes)
+            assertEquals(emptyList<String>(), ids)
+            // Not asking: going away closes nothing.
+            holdFingerprint = false
+            here = true
+            compose.waitForIdle()
+            here = false
+            compose.waitForIdle()
+            assertEquals(1, closes)
+        } finally {
+            FingerprintQuestion.close = {}
+        }
+    }
+
     /** A second tap while the fingerprint is asked asks nothing more and adds nothing more; the button says so. */
     @Test
     fun aSecondTapOnAddWhileTheFingerprintIsAskedDoesNothing() {

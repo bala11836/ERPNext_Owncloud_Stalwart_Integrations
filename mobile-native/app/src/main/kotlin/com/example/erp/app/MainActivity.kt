@@ -664,7 +664,7 @@ class MainActivity : FragmentActivity() {
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
                         chat = if (now is Door.In) {
-                            ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) })
+                            ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) }, hiddenIn = account::copiesHiddenInMs)
                         } else null,
                         // b74: the real Mail only in a build with the mail values; the gate decides everything else each time.
                         mail = if (now is Door.In && mail.config.ready) {

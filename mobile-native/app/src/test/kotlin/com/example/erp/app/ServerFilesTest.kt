@@ -313,6 +313,9 @@ class ServerFilesTest {
         shown(DriveFiles.DAMAGED)
         assertEquals(1, read.count { it.method == DriveFiles.DETAILS })
         saidSha = null
+        // b78: the file changed meanwhile (a new version). The same details twice can miss the fetch: the page's
+        // LaunchedEffect(got) was keyed on an equal value when the null between was never drawn (fixed: `reads`).
+        replies[DriveFiles.DETAILS] = details("site.png", "image/png", 5000, image = true).let { it.copy(fields = it.fields + ("version" to "\"e2\"")) }
         tap("Try again")
         compose.waitUntil(WAIT_MS) { fetched.size == 2 }
         assertEquals(2, read.count { it.method == DriveFiles.DETAILS })

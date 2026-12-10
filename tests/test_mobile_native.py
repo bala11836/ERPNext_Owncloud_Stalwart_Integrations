@@ -870,6 +870,10 @@ class MobileNativeTests(unittest.TestCase):
         self.assertLess(loop.index('if (now != MailGate.RUN) {'), loop.index('clear()'))
         self.assertEqual(screen.count('link.kept('), 2)
         self.assertEqual(screen.count('delay(minOf(MAIL_RECHECK_MS, withContext(Dispatchers.IO) { current.hiddenIn() }'), 1)
+        # b78: Chat also looks again when the offline limit ends, with the account's own time left.
+        chat = (KOTLIN / 'ServerChatScreen.kt').read_text(encoding='utf-8')
+        self.assertEqual(chat.count('delay(minOf(RECHECK_MS, withContext(Dispatchers.IO) { here.hiddenIn() }'), 1)
+        self.assertIn('hiddenIn = account::copiesHiddenInMs)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8').split('ChatHere(chatLink')[1].split('\n')[0])
         # Nothing of a mail in the state Android keeps, no other app, no web view, no saving.
         self.assertNotIn('rememberSaveable', screen)
         self.assertNotRegex(screen, r'WebView|UriHandler|Intent\(|FileProvider|MediaStore|getExternal')

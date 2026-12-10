@@ -150,6 +150,9 @@ class OutboxTest {
         assertTrue("no boot count: judged on the time since boot", Outbox.busyPast(noBoot, ClockMark(0, 50_000 + 5 * 60_000, -1)))
         assertEquals("This check-in may already be saved. Look at My days before you check in again.", Outbox.maybeSavedWords(lost))
         assertEquals("This check-out may already be saved. Look at My days before you check out again.", Outbox.maybeSavedWords(lost.copy(method = Attendance.CHECK_OUT)))
+        // OB11 (b78): a late save still being saved, in a task's words.
+        assertEquals("New task: Fix the gate: it may already be saved. Look at the task before you do it again.", Outbox.maybeSavedWords(lost.copy(method = Tasks.ADD, what = "New task: Fix the gate")))
+        assertTrue(Tasks.ADD in Outbox.LATE_SAVES && Tasks.ACT in Outbox.LATE_SAVES && Attendance.CHECK_IN !in Outbox.LATE_SAVES)
     }
 
     @Test

@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -341,6 +342,8 @@ internal fun sendOnce(
      * screen says so ([Outbox.KEPT]) instead of "no answer". Null: shown as an unanswered request (the team's marks).
      */
     onKept: (() -> Unit)? = null,
+    /** b78: true while this request's fingerprint question is open, so a page left closes it (FingerprintQuestion). */
+    onAsking: (Boolean) -> Unit = {},
 ) {
     onTrouble(null)
     val go = go@{
@@ -410,7 +413,10 @@ internal fun sendOnce(
             }
         }
     }
-    if (sign) actions.sign(request.what) { signed, why -> if (signed) go() else onTrouble(why ?: NOT_SIGNED) } else go()
+    if (sign) {
+        onAsking(true)
+        actions.sign(request.what) { signed, why -> onAsking(false); if (signed) go() else onTrouble(why ?: NOT_SIGNED) }
+    } else go()
 }
 
 /** Every attendance screen is one scrolling page in one readable column, so nothing is squeezed at any size. */
@@ -492,6 +498,9 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
     var trouble by remember { mutableStateOf<String?>(null) }
     var sending by remember { mutableStateOf(false) }
     var askingStep by remember { mutableStateOf(false) }
+    // b78: the app's fingerprint question for an own check-in or check-out is open; a page left closes it.
+    var asking by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { FingerprintQuestion.left(asking) } }
     var place by remember { mutableStateOf<PlaceRead?>(null) }
     // The server asked for a selfie the site's settings did not announce (`photo_needed`).
     var selfieAsked by remember { mutableStateOf(false) }
@@ -543,6 +552,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                 followed = request
                 resultFor = request.id
             },
+            onAsking = { asking = it },
             onRefused = { answer, code ->
                 val without = request.noLocation
                 refusal = Attendance.refusal(
@@ -700,8 +710,10 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
         trouble = null
         // OB9 again after the fingerprint, just before it is kept with the time read above; before the place's age, as for
         // a check-in, so a changed clock is said as such.
-        if (fingerprint) actions.sign(request.what) { ok, why -> if (!ok) trouble = why ?: NOT_SIGNED else if (sameClock(box, offset) && !tooOld(at)) keep() }
-        else if (sameClock(box, offset)) keep()
+        if (fingerprint) {
+            asking = true
+            actions.sign(request.what) { ok, why -> asking = false; if (!ok) trouble = why ?: NOT_SIGNED else if (sameClock(box, offset) && !tooOld(at)) keep() }
+        } else if (sameClock(box, offset)) keep()
     }
 
     fun checkIn(target: CheckInSite, at: PlaceRead) {

@@ -172,7 +172,8 @@ fun NumberCheckScreen(server: ServerNumberCheck, sign: (String, (Boolean, String
     LaunchedEffect(version) {
         // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
         status = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.status() }
-        pending = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.pending() }
+        // No connection for the status: the list is not tried too, so the page waits one limit, not two.
+        pending = if ((status as? Part.Missing)?.why == Why.NO_CONNECTION) Part.Missing(Why.NO_CONNECTION) else OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.pending() }
     }
     // "Check again" and "Try again" read again without clearing what is on screen (the countdown and the message stay).
     val again: () -> Unit = { version++ }

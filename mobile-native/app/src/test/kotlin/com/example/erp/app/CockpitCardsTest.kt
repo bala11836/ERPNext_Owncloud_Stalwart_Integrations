@@ -284,8 +284,12 @@ class CockpitCardsTest {
         figures["Paid this month"] = Reply.Answer(200, fields = mapOf("value" to "1000"))
         show()
         shown("Not read")
+        // The button shows once one figure is missing, while the next may still be on its way (lane 3): the whole first
+        // read (the list and both figures) is waited for, so none of its calls is counted after the tap (batch 10).
+        shown("₹1,000.00")
         compose.waitForIdle()
         val first = lanes.size
+        assertEquals("the list and both figures", 3, first)
         assertTrue("the first read is lane 3", lanes.all { it })
         compose.onNode(hasText("Read the figures again") and hasClickAction()).performClick()
         compose.waitUntil(WAIT_MS) { lanes.size >= first * 2 }

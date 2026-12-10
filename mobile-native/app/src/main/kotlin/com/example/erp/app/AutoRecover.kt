@@ -184,13 +184,13 @@ internal fun QuietRetry(onClick: () -> Unit) {
  * on) the card with its "Try again" as before.
  */
 @Composable
-internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentence, auto: Boolean = Recovery.auto(why)) {
-    if (!auto) return ActionMessage(StatusKind.BAD, text, "Try again", again)
+internal fun MissingRead(why: Why, again: () -> Unit, text: String = why.sentence, auto: Boolean = Recovery.auto(why), tap: () -> Unit = again) {
+    if (!auto) return ActionMessage(StatusKind.BAD, text, "Try again", tap)
     AutoRecover(true, again)
     Panel {
         Status(if (why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, text)
         Text(Recovery.byItself(why), style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
-        QuietRetry(again)
+        QuietRetry(tap)
     }
 }
 

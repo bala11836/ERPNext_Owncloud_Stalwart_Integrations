@@ -67,6 +67,9 @@ class ServerMailScreenTest {
     @Volatile
     private var offline = false
 
+    /** b80 review: how often Mail asked its gate, and what the last ask said. */
+    private val gateAsks = java.util.concurrent.CopyOnWriteArrayList<MailGate>()
+
     @Volatile
     private var noSignal = false
 
@@ -161,7 +164,7 @@ class ServerMailScreenTest {
         ErpTheme(palette) {
             view = androidx.compose.ui.platform.LocalView.current
             val here = MailHere(
-                link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline) }, mailboxes = listOf(me), open = { browser += it; true },
+                link, version, gate = { link.gate(listOf("mail"), hasMailbox = true, open = Session.isOpen, offlineDue = offline).also { gateAsks += it } }, mailboxes = listOf(me), open = { browser += it; true },
                 hiddenIn = { hiddenIn },
             )
             ServerMailScreen(here, AppSettings.DEFAULTS, asked = asked, onOpened = {}, onLeave = { left++ }, maxSide = 1024)
@@ -356,7 +359,10 @@ class ServerMailScreenTest {
         }
     }
 
-    /** Review of 18a9ea72: a minute repeat that waited for its place asks the gate again: past the offline limit it never goes out. */
+    /**
+     * Review of 18a9ea72 (and of d5e58e74): a minute repeat whose gate said RUN, then waited for its place, asks the gate
+     * again inside the place: past the offline limit nothing goes out. Without that ask the waiting repeat would send.
+     */
     @Test
     fun b80_aRepeatThatWaitedForItsPlaceNeverGoesOutPastTheOfflineLimit() {
         signedIn()
@@ -364,24 +370,27 @@ class ServerMailScreenTest {
         shown("Pour checklist")
         compose.waitForIdle()
         // Two other background reads hold both places.
-        val gate = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
         val onWay = java.util.concurrent.atomic.AtomicInteger()
-        val others = List(2) { n -> Thread { APP_LANES.read("other$n", { com.example.erp.core.Lanes.HELD }) { onWay.incrementAndGet(); gate.await(20, java.util.concurrent.TimeUnit.SECONDS); com.example.erp.core.Reply.Answer(200) } }.apply { start() } }
+        val others = List(2) { n -> Thread { APP_LANES.read("other$n", { com.example.erp.core.Lanes.HELD }) { onWay.incrementAndGet(); release.await(20, java.util.concurrent.TimeUnit.SECONDS); com.example.erp.core.Reply.Answer(200) } }.apply { start() } }
         try {
             compose.waitUntil(WAIT_MS) { onWay.get() == 2 }
-            val before = calls.count { "Mailbox/get" in it }
-            repeat(7) {
-                compose.mainClock.advanceTimeBy(10_000)
-                compose.waitForIdle()
-            }
+            val before = calls.size
+            val asked = gateAsks.size
+            // The minute passes: the repeat's gate says RUN, then the repeat waits for a place.
+            compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(10_000); gateAsks.size > asked }
+            assertEquals(MailGate.RUN, gateAsks.last())
             Thread.sleep(500)
+            assertEquals("waiting for its place: nothing sent and the gate not asked again yet", before to asked + 1, calls.size to gateAsks.size)
             offline = true
-            gate.countDown()
+            release.countDown()
             others.forEach { it.join(10_000) }
+            compose.waitUntil(WAIT_MS) { gateAsks.size > asked + 1 }
+            assertTrue("asked inside the place, after the limit", gateAsks.drop(asked + 1).first() != MailGate.RUN)
             compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(1_000); compose.onAllNodesWithText("Pour checklist", substring = true).fetchSemanticsNodes().isEmpty() }
-            assertEquals("never sent past the offline limit", before, calls.count { "Mailbox/get" in it })
+            assertEquals("never sent past the offline limit", before, calls.size)
         } finally {
-            gate.countDown()
+            release.countDown()
         }
     }
 

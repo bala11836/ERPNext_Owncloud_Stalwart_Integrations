@@ -85,10 +85,21 @@ class NumberCheckScreenTest {
         {"user": "other@example.com", "employee": "EMP-2", "person_name": null, "number": null, "check": "PNC-8"}]"""))
 
     private val statusReads = java.util.concurrent.atomic.AtomicInteger()
-    /** b80: set, the list's read waits until the test lets it go. */
+    private val pendingReads = java.util.concurrent.atomic.AtomicInteger()
+
+    /** b80: set, the status read (and the list's, with [hangList]) waits until the test lets it go. */
     @Volatile
     private var hang: java.util.concurrent.CountDownLatch? = null
-    private val reader = Transport { method, _, _ -> if (method == NumberCheck.PENDING) pendingReply else statusReply.also { statusReads.incrementAndGet(); hang?.await(20, java.util.concurrent.TimeUnit.SECONDS) } }
+
+    @Volatile
+    private var hangList = false
+    private val reader = Transport { method, _, _ ->
+        if (method == NumberCheck.PENDING) {
+            pendingReply.also { pendingReads.incrementAndGet(); if (hangList) hang?.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        } else {
+            statusReply.also { statusReads.incrementAndGet(); hang?.await(20, java.util.concurrent.TimeUnit.SECONDS) }
+        }
+    }
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
         answers.poll() ?: if (method == NumberCheck.START) started else Reply.Answer(200, fields = mapOf("code" to "done", "check" to "PNC-7", "user" to "worker@example.com", "state" to "matched", "how" to "in_person"))
@@ -448,6 +459,23 @@ class NumberCheckScreenTest {
             hang = java.util.concurrent.CountDownLatch(1)
             show()
             shown(Why.NO_CONNECTION.sentence)
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
+    }
+
+    /** b80 review: with both reads hanging, the list is not tried once the status had no connection: one limit, not two. */
+    @Test
+    fun b80_bothReadsHangingWaitOneLimitNotTwo() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            hangList = true
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+            compose.waitForIdle()
+            assertEquals("the list is not read after the status had no connection", 0, pendingReads.get())
         } finally {
             hang?.countDown()
             OfflineReads.limitMs = OfflineReads.LIMIT_MS

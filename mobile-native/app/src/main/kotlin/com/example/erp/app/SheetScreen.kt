@@ -179,7 +179,7 @@ internal fun SheetPage(
                 else -> Sheet(chosen, read?.rows.orEmpty(), list, sending, trouble, seen, { seen = it }, { if (!busy) onOne(it) }) { approve(chosen, it) }
             }
             // b80 (cleanup 3.52 c): with several sites, another one is chosen here, not only by Back and opening again.
-            if (got == null && chosen != null && list.orEmpty().size > 1 && !busy) OutlineButton("Choose another site", { site = null; read = null; loaded = false })
+            if (got == null && chosen != null && list.orEmpty().size > 1 && !busy) OutlineButton("Choose another site", { site = null; read = null; loaded = false; trouble = null })
         }
     }
 }

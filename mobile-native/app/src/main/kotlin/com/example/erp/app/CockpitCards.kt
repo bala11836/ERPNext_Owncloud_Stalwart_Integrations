@@ -134,7 +134,7 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
         SectionHeader("My figures")
         when (val read = list) {
             null -> Status(StatusKind.WAIT, "Reading your figures.")
-            is Part.Missing -> MissingRead(read.why, again)
+            is Part.Missing -> MissingRead(read.why, again, tap = { byTap = true; again() })
             is Part.Shown -> {
                 val cards = read.value.cards
                 if (cards.isEmpty()) Text("No figures are set up for you. Your admin chooses them on the web.", style = MaterialTheme.typography.bodyLarge, color = Look.Muted)

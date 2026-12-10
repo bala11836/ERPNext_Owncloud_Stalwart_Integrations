@@ -4,6 +4,34 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### The boundary walk survives a lost answer and a stopped app (P177, NP-1, NP-2 on #225, 10 December 2026)
+
+- **Decision (the developer's items, for the owner's review):** `add_points` takes an optional `seq`, the
+  walking-order number (1..n, as in the signed list) of the batch's first point. Points already kept at those numbers
+  are not added again (a whole batch kept: `repeated: true`); a hole is refused `seq_gap`, points that differ from the
+  kept ones `seq_mismatch`, a bad `seq` `seq_invalid`, each with `count`. The session is read with a row lock, so a
+  resend that arrives while the first is saved waits and then sees its points. `start` refused `session_open` names
+  the person's own open session (`session`, `started_at`, `count`, `yours: true`) and checks it before the invitation,
+  which the first `start` used up; for another person's open session only `yours: false`, `started_at`, `count`.
+- **Why:** a resend after a lost answer added the batch twice, and a walk whose app was stopped could neither go on
+  (the session's ID was lost) nor start again (`session_open`, and for an invited person `not_allowed`).
+- **Not the request ID:** `request_log.once` keeps an answer per ID, but these calls answer refusals instead of raising
+  them, so a refusal would be kept as the answer; `seq` also lets a stopped app resume from `count`, which an ID
+  cannot. An app without `seq` adds points as before.
+- **Where:** no manual step: the server does it by itself. `custom_hr/site_boundary_service.py` (`start`,
+  `add_points`, `_first_new`, `_session_open`, `_own_open`, `_end_idle`, `cancel`, `close`), `site_boundary.py`
+  (`idle_hours`), the session doctype (`cancelled_by`), `contract.py`, `custom_hr/API.md` "Site boundary", the module README,
+  `docs/guides/site-boundary.md`; test `tests/test_site_boundary_walk.py`. AI-assisted by Claude Code.
+- **Nothing stays stuck (the developer's rule "automatic, no human retry"):** an open recording with no new point for
+  `idle_hours` (new setting, default 24, 1 to 168) ends by itself as cancelled (refusal `idle`), checked when anyone
+  calls `start` at that site, so no scheduled job is needed; the admin and the HR Head may `cancel` anyone's open
+  recording (`cancelled_by` kept; they get its `session` in `session_open`); an invitation is used up only when its
+  recording is accepted (`close`), not at `start`, so the invited person walks again after a refusal, a cancel or an
+  idle end, until it expires; a recording under an invitation the admin cancelled is refused `token_cancelled`.
+- **Contract:** `site_boundary_service.py` joins `contract.MODULES`, so the fingerprint moves with these calls and the
+  app can tell a server that takes `seq`.
+- **Not checked:** on a bench (unit tests only); the new `cancelled_by` field needs a migrate.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

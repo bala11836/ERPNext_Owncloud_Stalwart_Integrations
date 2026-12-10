@@ -943,7 +943,10 @@ Pure Python on `cryptography` (already a Frappe dependency); no Frappe imports. 
 
 ### Site boundary (P177)
 
-A site may carry a walked boundary (see `site_boundary.py`, the guide `docs/guides/site-boundary.md`). Settings in
+A site may carry a walked boundary (see `site_boundary.py`, the guide `docs/guides/site-boundary.md`). Adding
+points with `seq` is safe to repeat, and `start` names the person's own open recording so a stopped walk resumes
+(NP-1, NP-2; `site_boundary_service.py`, API.md "Site boundary"). Nothing stays stuck: an idle recording ends by
+itself, the admin and the HR Head cancel anyone's, and an invitation is used up only by an accepted recording. Settings in
 the site config `custom_hr_boundary`, each with its default and allowed range (a value outside it is refused):
 
 | Setting | Default | Range | Meaning |
@@ -955,9 +958,11 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `max_points` | 500 | 3–2000 | points per boundary |
 | `token_hours` | 24 | 1–72 | how long an invitation lasts |
 | `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |
+| `idle_hours` | 24 | 1–168 | an open recording with no new point this long ends by itself (NP-2) |
 
 ## Tests
 
+- `tests/test_site_boundary_walk.py` (offline: the boundary walk's `seq` on `add_points` and `start`'s open session)
 - `tests/test_send_token.py` (offline: the send-only token: who may have one, what it is accepted by, what ends it,
   never kept in plain text)
 - `tests/test_custom_hr.py` (offline)

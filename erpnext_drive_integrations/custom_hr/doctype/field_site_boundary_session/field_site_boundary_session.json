@@ -11,6 +11,7 @@
     "started_at",
     "closed_at",
     "refusal_code",
+    "cancelled_by",
     "area_m2",
     "previous_boundary",
     "signature_verified",
@@ -58,6 +59,13 @@
       "fieldname": "refusal_code",
       "label": "Refusal",
       "fieldtype": "Data"
+    },
+    {
+      "fieldname": "cancelled_by",
+      "label": "Cancelled by",
+      "fieldtype": "Link",
+      "options": "User",
+      "description": "Who cancelled it: the person who recorded it, the admin or the HR Head; empty when it ended by itself (refusal idle)."
     },
     {
       "fieldname": "area_m2",

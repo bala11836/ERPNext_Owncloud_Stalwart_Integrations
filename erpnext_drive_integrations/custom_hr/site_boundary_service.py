@@ -3,8 +3,14 @@
 Calls (all POST except `boundary`), for the phone app's admin screen; see API.md "Site boundary":
 - `issue_token(site, user)` / `cancel_token(token)`: the admin lets one named person record one site's boundary
   once. The token's value is answered once and only its hash is kept.
-- `start(site, token=None)` → a recording session; `add_points(session, points)`; `close(session)` validates and
-  saves the boundary; `cancel(session)`.
+- `start(site, token=None)` → a recording session; `add_points(session, points, seq=None)`; `close(session)`
+  validates and saves the boundary; `cancel(session)`.
+- Safe to repeat (NP-1, NP-2 on #225, 10 December 2026): `add_points` with `seq` (the walking-order number of the
+  batch's first point) keeps each point once, so a batch sent again after a lost answer adds nothing twice; `start`
+  refused `session_open` names the person's own open session (`session`, `started_at`, `count`), so a walk whose
+  app was stopped resumes there instead of being stuck. Nothing stays stuck: an open recording with no new point
+  for `idle_hours` ends by itself (looked at by `start`), the admin and the HR Head may cancel anyone's, and an
+  invitation is used up only when its recording is accepted, so the invited person may walk again after a refusal.
 - `boundary(site)` (GET): the current boundary and its history, for the map review.
 
 Who may record: the admin (System Manager), or the holder of a valid token for that site. A boundary set less than
@@ -31,13 +37,50 @@ def values():
     return site_boundary.settings(frappe.conf.get('custom_hr_boundary') or {})
 
 
-def refuse(error):
+def refuse(error, **more):
     frappe.local.response['http_status_code'] = 409
-    return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error)}
+    return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error), **more}
+
+
+def _point_count(session):
+    return frappe.db.count('Field Site Boundary Point', {'parent': session, 'parenttype': SESSION})
+
+
+def _session_open(row, yours):
+    """The refusal `session_open` with what the app needs to go on (NP-2): for the person's own open session its
+    `session`, `started_at` and the points kept (`count`), to add the rest and close it, or cancel it; for another
+    person's only that one is open (`yours: false`, `started_at`, `count`), never its ID."""
+    if yours:
+        error = RuleError('Your recording for this site is still open. Go on with it, or cancel it.', 'session_open')
+    else:
+        error = RuleError('A recording for this site is already open. Finish or cancel it first.', 'session_open')
+    more = {'yours': yours, 'started_at': str(row.started_at) if row.started_at else None,
+            'count': _point_count(row.name)}
+    if yours or may_cancel_any():
+        more['session'] = row.name  # the admin and the HR Head get it to cancel it (`cancel`)
+        more['may_cancel'] = True
+    return refuse(error, **more)
 
 
 def is_admin(user=None):
     return ADMIN_ROLE in frappe.get_roles(user or frappe.session.user)
+
+
+def may_cancel_any(user=None):
+    """The admin and the HR Head (HR Manager) may cancel anyone's open recording (NP-2), from the phone too."""
+    roles = frappe.get_roles(user or frappe.session.user)
+    return ADMIN_ROLE in roles or 'HR Manager' in roles
+
+
+def _end_idle(site):
+    """Open recordings of this site with no new point for `idle_hours` end by themselves as cancelled (refusal
+    `idle`), so a walk abandoned on a lost phone never blocks the site. Every saved batch moves `modified`."""
+    since = add_to_date(now_datetime(), hours=-values()['idle_hours'])
+    for row in frappe.get_all(SESSION, filters={'site': site, 'status': 'Open'},
+                              fields=['name', 'started_at', 'modified']):
+        if get_datetime(row.modified or row.started_at) <= since:
+            frappe.db.set_value(SESSION, row.name, {'status': 'Cancelled', 'closed_at': now_datetime(),
+                                                    'refusal_code': 'idle'})
 
 
 def require_signed_in():
@@ -173,6 +216,12 @@ def start(site, token=None):
     try:
         if not frappe.db.exists('Field Site', site):
             raise RuleError('Unknown site.', 'site_unknown')
+        _end_idle(site)
+        # NP-2: the person's own open recording first: its invitation is used up by now, and the walk goes on there.
+        own = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open', 'recorded_by': user},
+                                  ['name', 'started_at'], as_dict=True)
+        if own:
+            return _session_open(own, True)
         admin = is_admin(user)
         invitation = _valid_token(token, site, user) if token else (None if admin else _own_invitation(site, user))
         if not admin and not invitation:
@@ -183,24 +232,23 @@ def start(site, token=None):
         if current and not admin and lock and get_datetime(current.set_on) > add_to_date(now_datetime(), hours=-lock):
             raise RuleError(f'This boundary was set less than {lock} hours ago; only the admin may change it now.',
                             'boundary_locked')
-        if frappe.db.exists(SESSION, {'site': site, 'status': 'Open'}):
-            raise RuleError('A recording for this site is already open. Finish or cancel it first.',
-                            'session_open')
+        other = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open'}, ['name', 'started_at'], as_dict=True)
+        if other:
+            return _session_open(other, False)
     except RuleError as error:
         return refuse(error)
     session = _saved(frappe.get_doc(dict(doctype=SESSION, site=site, recorded_by=user, status='Open',
                                          started_at=now_datetime(), token=invitation.name if invitation else None)))
     session.insert(ignore_permissions=True)
-    if invitation:  # single use: the invitation covers this one session
-        invitation.status, invitation.used_session = 'Used', session.name
-        _saved(invitation).save(ignore_permissions=True)
-        _tell(invitation, False)
+    # The invitation stays open until its recording is accepted (`close`; NP-2): after a refusal, a cancel or an
+    # idle end the invited person walks again with it, until it expires.
     return {'ok': True, 'session': session.name, 'settings': {k: values()[k] for k in
             ('point_accuracy_m', 'max_points', 'min_area_m2', 'max_area_m2')}}
 
 
 def _own_open(session):
-    doc = frappe.get_doc(SESSION, session)
+    # Locked (NP-1): a batch sent again while the first is still being saved waits here and then sees its points.
+    doc = frappe.get_doc(SESSION, session, for_update=True)
     if doc.recorded_by != frappe.session.user:
         frappe.throw('This recording is not yours.', frappe.PermissionError)
     if doc.status != 'Open':
@@ -208,12 +256,49 @@ def _own_open(session):
     return doc
 
 
+def _captured(raw):
+    captured = raw.get('device_captured_at') or raw.get('recorded_at')
+    return str(captured)[:40] if captured else None
+
+
+def _same_point(stored, raw, checked):
+    lat, lon, acc = checked
+    return ((round(float(stored.latitude), 7), round(float(stored.longitude), 7), round(float(stored.accuracy_m), 2),
+             stored.device_captured_at or None) == (round(lat, 7), round(lon, 7), round(acc, 2), _captured(raw)))
+
+
+def _first_new(doc, seq, batch, checked):
+    """How many of the batch's first points are kept already (NP-1). `seq` is the walking-order number (1..n, as in
+    the signed list) of the batch's first point: a batch sent again after a lost answer, or partly kept, adds only
+    what is not kept yet. A batch that would leave a hole is refused (`seq_gap`), and one whose kept points differ
+    from what is sent again (`seq_mismatch`), each with the points kept (`count`) so the app sends from there."""
+    if seq in (None, ''):
+        return 0  # an app that sends no `seq` adds the batch as before
+    try:
+        seq = int(seq)
+    except (TypeError, ValueError):
+        raise RuleError('`seq` is the walking-order number of the first point sent, from 1.', 'seq_invalid')
+    if seq < 1:
+        raise RuleError('`seq` is the walking-order number of the first point sent, from 1.', 'seq_invalid')
+    kept = len(doc.points)
+    if seq > kept + 1:
+        raise RuleError(f'Points are missing before this batch: {kept} are kept; send from point {kept + 1}.',
+                        'seq_gap')
+    already = min(kept - seq + 1, len(batch))
+    if not all(_same_point(doc.points[seq - 1 + i], batch[i], checked[i]) for i in range(already)):
+        raise RuleError(f'These points differ from the ones kept as points {seq} on; {kept} are kept.',
+                        'seq_mismatch')
+    return already
+
+
 @frappe.whitelist(methods=['POST'])
-def add_points(session, points):
+def add_points(session, points, seq=None):
     """Add walked points in order: [{latitude, longitude, accuracy_m, device_captured_at}]. A point that is not
     accurate enough refuses the whole batch, so nothing half-recorded is kept; the app records it again. The points
-    are signed once, at close (N16); a per-point `signature` is ignored."""
+    are signed once, at close (N16); a per-point `signature` is ignored. With `seq` it is safe to repeat (NP-1,
+    `_first_new`): a batch already kept answers `repeated: true` and adds nothing."""
     require_signed_in()
+    doc = None
     try:
         doc = _own_open(session)
         batch = json.loads(points) if isinstance(points, str) else points
@@ -221,14 +306,15 @@ def add_points(session, points):
             raise RuleError('Send at least one point.', 'points_invalid')
         limit = values()
         checked = [site_boundary.point(p, limit['point_accuracy_m']) for p in batch]
-        if len(doc.points) + len(checked) > limit['max_points']:
+        already = _first_new(doc, seq, batch, checked)
+        if len(doc.points) + len(checked) - already > limit['max_points']:
             raise RuleError(f'A site boundary may have at most {limit["max_points"]} points.', 'too_many_points')
     except RuleError as error:
-        return refuse(error)
-    for raw, (lat, lon, acc) in zip(batch, checked):
-        captured = raw.get('device_captured_at') or raw.get('recorded_at')
-        doc.append('points', dict(latitude=lat, longitude=lon, accuracy_m=acc,
-                                  device_captured_at=str(captured)[:40] if captured else None))
+        return refuse(error, count=len(doc.points)) if doc is not None else refuse(error)
+    if already == len(batch):
+        return {'ok': True, 'count': len(doc.points), 'repeated': True}
+    for raw, (lat, lon, acc) in list(zip(batch, checked))[already:]:
+        doc.append('points', dict(latitude=lat, longitude=lon, accuracy_m=acc, device_captured_at=_captured(raw)))
     _saved(doc).save(ignore_permissions=True)
     return {'ok': True, 'count': len(doc.points)}
 
@@ -240,6 +326,8 @@ def close(session, signed=None, signature=None):
     require_signed_in()
     try:
         doc = _own_open(session)
+        if doc.token and frappe.db.get_value(TOKEN, doc.token, 'status') == 'Cancelled':
+            raise RuleError('This invitation was cancelled.', 'token_cancelled')
         if not signed or not signature:
             raise RuleError('Sign the recording with your phone key to close it.', 'signature_needed')
         payload = site_boundary.verify_recording(phone_key_spki(frappe.session.user), signed, signature)
@@ -268,18 +356,30 @@ def close(session, signed=None, signature=None):
     doc.status, doc.closed_at, doc.area_m2 = 'Accepted', now_datetime(), round(area, 1)
     doc.previous_boundary = json.dumps(previous) if previous else None
     _saved(doc).save(ignore_permissions=True)
+    if doc.token:  # single use: the invitation is used up by the accepted recording
+        invitation = frappe.get_doc(TOKEN, doc.token)
+        invitation.status, invitation.used_session = 'Used', doc.name
+        _saved(invitation).save(ignore_permissions=True)
+        _tell(invitation, False)
     _tell_project_managers(doc.site, doc)
     return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1)}
 
 
 @frappe.whitelist(methods=['POST'])
 def cancel(session):
+    """Cancel an open recording: one's own, or anyone's for the admin and the HR Head (NP-2), who learn its `session`
+    from `start`'s `session_open`."""
     require_signed_in()
+    user = frappe.session.user
     try:
-        doc = _own_open(session)
+        doc = frappe.get_doc(SESSION, session, for_update=True)
+        if doc.recorded_by != user and not may_cancel_any(user):
+            frappe.throw('This recording is not yours.', frappe.PermissionError)
+        if doc.status != 'Open':
+            raise RuleError('This recording is closed.', 'session_closed')
     except RuleError as error:
         return refuse(error)
-    doc.status, doc.closed_at = 'Cancelled', now_datetime()
+    doc.status, doc.closed_at, doc.cancelled_by = 'Cancelled', now_datetime(), user
     _saved(doc).save(ignore_permissions=True)
     return {'ok': True}
 

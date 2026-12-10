@@ -2,6 +2,7 @@
 system and two PowerShell scripts; it holds no key; the install is undone by the uninstall script; the risks are
 handled (BitLocker suspended for one restart, the signed shim, the boot order restored after a Windows update)."""
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -64,7 +65,29 @@ class Bundle(unittest.TestCase):
                 self.assertNotEqual(done.returncode, 0, bad)
 
 
+PARSE = r"""
+$bad = 0
+foreach ($f in $args) {
+  $errors = $null
+  [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$null, [ref]$errors) | Out-Null
+  foreach ($e in $errors) { $bad++; "{0}:{1}: {2}" -f $f, $e.Extent.StartLineNumber, $e.Message }
+}
+exit $bad
+"""
+
+
 class Windows(unittest.TestCase):
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell (pwsh) is not installed here; GitHub runners have it')
+    def test_scripts_parse(self):
+        # A text check cannot see that "$version:" is a drive-qualified variable (10 December 2026): parse for real.
+        scripts = [str(p) for p in sorted(WIN.glob('*.ps1'))]
+        with tempfile.TemporaryDirectory() as tmp:
+            check = Path(tmp) / 'parse.ps1'
+            check.write_text(PARSE, encoding='utf-8')
+            run = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(check), *scripts],
+                                 capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
     def setUp(self):
         self.install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
         self.uninstall = (WIN / 'uninstall-thinclient.ps1').read_text(encoding='utf-8')

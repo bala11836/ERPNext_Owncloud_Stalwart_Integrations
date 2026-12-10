@@ -24,7 +24,7 @@ import secrets
 import frappe
 from frappe.utils import add_to_date, get_datetime, now_datetime
 
-from erpnext_drive_integrations.custom_hr import site_boundary
+from erpnext_drive_integrations.custom_hr import request_log, site_boundary
 from erpnext_drive_integrations.custom_hr.domain import RuleError
 
 BOUNDARY = 'Field Site Boundary'
@@ -41,6 +41,13 @@ def values():
 def refuse(error, **more):
     frappe.local.response['http_status_code'] = 409
     return {'ok': False, 'code': getattr(error, 'code', 'refused'), 'message': str(error), **more}
+
+
+def busy():
+    """Another call holds a row this one needs (a lock wait ran out, or the database broke a lock cycle:
+    request_log._busy). Nothing of this call is kept; 409 `busy`, and the phone sends it again by itself."""
+    frappe.db.rollback()
+    return refuse(RuleError('The server is busy with this recording. It is sent again by itself.', 'busy'))
 
 
 def _point_count(session):
@@ -78,7 +85,7 @@ def _end_idle(site):
     `idle`), so a walk abandoned on a lost phone never blocks the site. Every saved batch moves `modified`."""
     since = add_to_date(now_datetime(), hours=-values()['idle_hours'])
     for row in frappe.get_all(SESSION, filters={'site': site, 'status': 'Open'},
-                              fields=['name', 'started_at', 'modified']):
+                              fields=['name', 'started_at', 'modified'], for_update=True):
         if get_datetime(row.modified or row.started_at) > since:
             continue
         # Read again under the row lock: a walk whose batch was just saved is never cancelled (review).
@@ -225,18 +232,20 @@ def start(site, token=None):
             raise RuleError('Unknown site.', 'site_unknown')
         _end_idle(site)
         # NP-2: the person's own open recording first: its invitation is used up by now, and the walk goes on there.
+        # Locking reads after the site's lock (REPEATABLE READ): a second start always sees the first one's session.
         own = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open', 'recorded_by': user},
-                                  ['name', 'started_at'], as_dict=True)
+                                  ['name', 'started_at'], as_dict=True, for_update=True)
         if own:
             return _session_open(own, True)
         admin = is_admin(user)
         if may_cancel_any(user):  # the admin and the HR Head learn an open recording's ID to cancel it (NP-2)
             other = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open'}, ['name', 'started_at'],
-                                        as_dict=True)
+                                        as_dict=True, for_update=True)
             if other:
                 return _session_open(other, False)
         invitation = _valid_token(token, site, user) if token else (None if admin else _own_invitation(site, user))
-        if invitation and frappe.db.count(SESSION, {'token': invitation.name}) >= MAX_TRIES:
+        if invitation and len(frappe.get_all(SESSION, filters={'token': invitation.name}, pluck='name',
+                                             for_update=True)) >= MAX_TRIES:
             raise RuleError(f'This invitation has started {MAX_TRIES} recordings. Ask the admin for a new one.',
                             'too_many_tries')
         if not admin and not invitation:
@@ -247,11 +256,14 @@ def start(site, token=None):
         if current and not admin and lock and get_datetime(current.set_on) > add_to_date(now_datetime(), hours=-lock):
             raise RuleError(f'This boundary was set less than {lock} hours ago; only the admin may change it now.',
                             'boundary_locked')
-        other = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open'}, ['name', 'started_at'], as_dict=True)
+        other = frappe.db.get_value(SESSION, {'site': site, 'status': 'Open'}, ['name', 'started_at'], as_dict=True,
+                                    for_update=True)
         if other:
             return _session_open(other, False)
     except RuleError as error:
         return refuse(error)
+    except request_log._busy():
+        return busy()
     session = _saved(frappe.get_doc(dict(doctype=SESSION, site=site, recorded_by=user, status='Open',
                                          started_at=now_datetime(), token=invitation.name if invitation else None)))
     session.insert(ignore_permissions=True)
@@ -326,6 +338,8 @@ def add_points(session, points, seq=None):
             raise RuleError(f'A site boundary may have at most {limit["max_points"]} points.', 'too_many_points')
     except RuleError as error:
         return refuse(error, count=len(doc.points)) if doc is not None else refuse(error)
+    except request_log._busy():
+        return busy()
     if already == len(batch):
         return {'ok': True, 'count': len(doc.points), 'repeated': True}
     for raw, (lat, lon, acc) in list(zip(batch, checked))[already:]:
@@ -356,6 +370,8 @@ def close(session, signed=None, signature=None):
                                       for p in doc.points])
     except RuleError as error:
         return refuse(error)
+    except request_log._busy():
+        return busy()
     doc.signature_verified = 1
     raw = [dict(latitude=p.latitude, longitude=p.longitude, accuracy_m=p.accuracy_m) for p in doc.points]
     try:
@@ -398,6 +414,8 @@ def cancel(session):
             raise RuleError('This recording is closed.', 'session_closed')
     except RuleError as error:
         return refuse(error)
+    except request_log._busy():
+        return busy()
     doc.status, doc.closed_at, doc.cancelled_by = 'Cancelled', now_datetime(), user
     _saved(doc).save(ignore_permissions=True)
     return {'ok': True}

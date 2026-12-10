@@ -30,7 +30,9 @@ discussion that led to a decision is not repeated here.
   from the phone without recording; no key phone needed: nothing is paid or deleted); an invitation is used up only
   when its recording is accepted (`close`), not at `start`, so the invited person walks again after a refusal, a
   cancel or an idle end, until it expires, at most 5 recordings per invitation (`too_many_tries`).
-- **One invitation, one boundary:** `start` locks the site's row first; `close` locks the invitation and refuses
+- **One invitation, one boundary:** `start` locks the site's row first and then reads the open recordings and the
+  invitation's tries with locking reads (a plain read is a snapshot under REPEATABLE READ); a lock that cannot be had
+  answers 409 `busy` after a rollback (request_log._busy's errors), and the phone sends again by itself; `close` locks the invitation and refuses
   `token_cancelled` or `token_used` unless it is still open. An invitation that expired while its walk went on still
   closes (offline first: the walker may be in a tunnel).
 - **Contract:** `site_boundary_service.py` joins `contract.MODULES`, so the fingerprint moves with these calls and the

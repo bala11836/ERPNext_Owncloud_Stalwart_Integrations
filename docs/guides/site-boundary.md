@@ -26,7 +26,7 @@
   `area_too_small`, `area_too_large`, `not_allowed`, `token_invalid`, `token_not_yours`, `token_used`,
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
-  `signature_unavailable`, `seq_invalid`, `seq_gap`, `seq_mismatch`, `too_many_tries`, `token_used`.
+  `signature_unavailable`, `seq_invalid`, `seq_gap`, `seq_mismatch`, `too_many_tries`, `token_used`, `busy` (a row lock could not be had: nothing kept, sent again).
 - Settings (site config `custom_hr_boundary`; default, range): `point_accuracy_m` 20 (3–50), `margin_m` 25
   (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000), `max_points` 500
   (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `idle_hours` 24 (6–168).

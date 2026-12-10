@@ -76,6 +76,7 @@ def fake_frappe():
             Walk.locked.append((filters, for_update))
             return Bag(Walk.sessions[filters]) if filters in Walk.sessions else None
         if doctype == 'Field Site Boundary Session':
+            Walk.locked.append(('open sessions', for_update))
             rows = [s for s in Walk.sessions.values() if matches(s, filters)]
             return Bag(name=rows[0].name, started_at=rows[0].started_at) if rows else None
         if doctype == 'Field Site Boundary Token':
@@ -91,15 +92,19 @@ def fake_frappe():
         Walk.locked.append((name, for_update))
         return Walk.sessions[name]
 
+    f.QueryTimeoutError = type('QueryTimeoutError', (Exception,), {})
     f.db = types.SimpleNamespace(
+        rollback=lambda: Walk.rollbacks.append(1),
         exists=lambda doctype, filters=None: doctype == 'Field Site',
         get_value=get_value, set_value=set_value,
         count=lambda doctype, filters: (len(Walk.sessions[filters['parent']].points) if 'parent' in filters else
                                         sum(1 for x in Walk.sessions.values() if matches(x, filters))))
     f.get_doc = get_doc
-    def get_all(doctype, filters=None, pluck=None, **_):
+    def get_all(doctype, filters=None, pluck=None, for_update=False, **_):
         if doctype == 'Field Site Boundary Session':
-            return [Bag(s) for s in Walk.sessions.values() if matches(s, filters)]
+            Walk.locked.append(('sessions', for_update))
+            rows = [Bag(s) for s in Walk.sessions.values() if matches(s, filters)]
+            return [r[pluck] for r in rows] if pluck else rows
         if doctype == 'Field Site Boundary Token':
             return [t.name for t in Walk.tokens if matches(t, filters)]
         return []
@@ -118,7 +123,7 @@ def walk(n, first=0, accuracy=5.0):
 
 
 class Walk(unittest.TestCase):
-    sessions, tokens, locked = {}, [], []
+    sessions, tokens, locked, rollbacks = {}, [], [], []
 
     @classmethod
     def setUpClass(cls):
@@ -141,13 +146,17 @@ class Walk(unittest.TestCase):
     def setUp(self):
         Walk.sessions.clear()
         Walk.locked.clear()
+        Walk.rollbacks.clear()
         Walk.tokens[:] = [Session(name='T1', site='SITE-1', issued_to=RAVI, status='Issued',
                                   expires_at=NOW + timedelta(hours=2))]
         self.as_user(RAVI)
         get_doc = self.frappe.get_doc
-        self.frappe.get_doc = lambda doctype, name=None, for_update=False: (
-            next(t for t in Walk.tokens if t.name == name) if doctype == self.s.TOKEN else
-            get_doc(doctype, name, for_update))
+        def token_or_session(doctype, name=None, for_update=False):
+            if doctype != self.s.TOKEN:
+                return get_doc(doctype, name, for_update)
+            Walk.locked.append((name, for_update))
+            return next(t for t in Walk.tokens if t.name == name)
+        self.frappe.get_doc = token_or_session
         self.s._tell = lambda token, open_: None
         self.addCleanup(setattr, self.frappe, 'get_doc', get_doc)
 
@@ -252,6 +261,39 @@ class Walk(unittest.TestCase):
         self.assertEqual(len(Walk.sessions), 1)
         self.assertIn(('SITE-1', True), Walk.locked, "the site's row is locked first")
 
+    def test_every_read_after_the_site_lock_is_a_locking_read(self):
+        # Under REPEATABLE READ a plain read is a snapshot: a second start would not see the first one's session.
+        first = self.started()
+        self.assertEqual(self.s.start('SITE-1')['session'], first)
+        self.as_user(ADMIN)
+        self.s.start('SITE-1')
+        reads = [lock for what, lock in Walk.locked if what in ('open sessions', 'sessions')]
+        self.assertTrue(reads and all(reads), Walk.locked)
+
+    def test_a_busy_row_answers_busy_and_keeps_nothing(self):
+        boom = self.frappe.QueryTimeoutError
+        get_value = self.frappe.db.get_value
+
+        def locked_site(doctype, *a, **k):
+            if doctype == 'Field Site':
+                raise boom('Lock wait timeout exceeded')
+            return get_value(doctype, *a, **k)
+        self.frappe.db.get_value = locked_site
+        answer = self.s.start('SITE-1')
+        self.frappe.db.get_value = get_value
+        self.assertEqual((answer['ok'], answer['code'], self.frappe.local.response['http_status_code']),
+                         (False, 'busy', 409))
+        self.assertEqual((Walk.sessions, len(Walk.rollbacks)), ({}, 1), 'nothing opened, the call rolled back')
+        session = self.started()
+        self.add(session, walk(4), seq=1)
+        get_doc = self.frappe.get_doc
+        self.frappe.get_doc = lambda doctype, name=None, for_update=False: (_ for _ in ()).throw(boom('deadlock'))
+        self.assertEqual(self.closing(session)['code'], 'busy')
+        self.assertEqual(self.add(session, walk(1, 4), seq=5)['code'], 'busy')
+        self.assertEqual(self.s.cancel(session)['code'], 'busy')
+        self.frappe.get_doc = get_doc
+        self.assertEqual(Walk.sessions[session].status, 'Open')
+
     def test_one_invitation_starts_at_most_five_recordings(self):
         for _ in range(self.s.MAX_TRIES):
             self.s.cancel(self.started())
@@ -322,8 +364,10 @@ class Walk(unittest.TestCase):
         self.assertEqual((Walk.sessions[session].status, Walk.tokens[0].status), ('Refused', 'Issued'))
         again = self.started()
         self.add(again, walk(4), seq=1)
+        Walk.locked.clear()
         self.assertTrue(self.closing(again)['ok'])
         self.assertEqual((Walk.tokens[0].status, Walk.tokens[0].used_session), ('Used', again))
+        self.assertIn(('T1', True), Walk.locked, 'close reads the invitation with its row lock')
         self.assertEqual(self.s.start('SITE-1')['code'], 'not_allowed', 'used up: no third walk')
 
     def test_an_invitation_used_by_another_recording_closes_nothing(self):

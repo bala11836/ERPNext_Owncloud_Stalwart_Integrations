@@ -7602,8 +7602,9 @@ check themselves in keep their existing workflows.
   background call never arriving: Chromium's Local Network Access blocks a public page's call to a private address.
 - **Decision (owner: "go"):** the kiosk's managed policy `LocalNetworkAccessAllowedForUrls` lists exactly the allowed
   hosts; no other site may call a private address.
-<<<<<<< HEAD
-- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5. AI-assisted by Claude Code.
+- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
+  `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
+  Code.
 
 ### Thin client: a support report through the sign-in gate, and the deployment's logo built in (P194, 10 December 2026)
 
@@ -7625,8 +7626,3 @@ check themselves in keep their existing workflows.
   `render.py`, `deployment/config/proxy/cloud-headscale.yaml`; tests `test_thinclient_report.py`,
   `test_thinclient_start_screen.py`, `test_headscale_module.py`; guide `docs/guides/thin-clients.md` sections 4 and 5;
   SOP `docs/sop/thin-client-image.md` ("The support report", the built-in logo step). AI-assisted by Claude Code.
-=======
-- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
-  `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
-  Code.
->>>>>>> p195/desktop-updates

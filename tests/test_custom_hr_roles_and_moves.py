@@ -177,7 +177,8 @@ class Queue(More):
 
     def app_approval(self, device, setting):
         from erpnext_drive_integrations.custom_hr import presence
-        self.patch(presence, 'guard', lambda action: None)  # the verify rule has its own tests (presence gates)
+        self.guarded = []
+        self.patch(presence, 'guard', lambda action: self.guarded.append(action))  # the verify rule has its own tests
         self.patch(presence, 'applies', lambda: True)  # a person's own request
         self.patch(presence, 'request_device', lambda: device)
         self.patch(presence, 'setting', lambda key: setting if key == 'face_approve_on_phone' else None)
@@ -190,10 +191,13 @@ class Queue(More):
 
     def test_an_approval_from_the_app_is_refused_while_the_setting_is_off_and_nothing_is_read(self):
         # MDD-3b (10 December 2026): `approve_off` before the capture is read or written.
-        for device in ('phone', 'tablet', 'apple'):  # the Apple sign-in route follows the same setting (MD)
+        # Every device: the phone, a tablet, the Apple sign-in route, a computer (None) and a QR sign-in (owner's
+        # review, #311). Refused before the verify guard, so a computer never opens a phone request.
+        for device in ('phone', 'tablet', 'apple', None, 'qr'):
             q, decided = self.app_approval(device, 'no')
             self.assertEqual(self.code(lambda: q.resolve('CAP-1')), 'approve_off', device)
-            self.assertEqual((decided, self.recorded, self.doc.state), ([], [], 'Needs review'), device)
+            self.assertEqual((decided, self.recorded, self.doc.state, self.guarded), ([], [], 'Needs review', []),
+                             device)
 
     def test_with_the_setting_on_the_app_approves_as_before_and_a_resend_is_carried_out(self):
         q, decided = self.app_approval('phone', 'no')
@@ -211,21 +215,22 @@ class Queue(More):
         self.frappe.db.get_value = lambda doctype, name, field=None, **k: 'PROJ-1' if field == 'project' else None
         self.assertEqual(q.reject('CAP-1', 'Not the worker')['state'], 'Rejected')
 
-    def test_a_qr_sign_in_is_not_the_app_and_the_verify_rule_refuses_it(self):
-        # A computer signed in by QR is a second device: this setting does not apply to it, and the verify rule
-        # (presence.require_phone) already refuses it for every approval, setting on or off.
+    def test_with_the_setting_on_a_qr_sign_in_still_meets_the_verify_rule(self):
+        # With the setting on, the verify rule (presence.require_phone) still refuses a computer for every approval.
         from erpnext_drive_integrations.custom_hr import presence_rules
-        q, decided = self.app_approval('qr', 'no')
-        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved', 'not approve_off: the guard is faked here')
+        q, decided = self.app_approval('qr', 'yes')
+        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved', 'the guard is faked here')
+        self.assertEqual(self.guarded, ['verify'])
         self.assertTrue(presence_rules.phone_only_refused('verify', 'qr'))
         self.assertFalse(presence_rules.phone_only_refused('verify', 'phone'))
 
-    def test_other_routes_are_not_touched_by_the_setting(self):
-        for device in (None,):  # a request outside the presence rules (no device)
-            q, _ = self.app_approval(device, 'no')
-            self.doc.update(state='Needs review')
-            self.recorded.clear()
-            self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved', device)
+    def test_a_request_outside_the_presence_rules_is_not_touched_by_the_setting(self):
+        q, _ = self.app_approval(None, 'no')
+        from erpnext_drive_integrations.custom_hr import presence
+        self.patch(presence, 'applies', lambda: False)
+        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved')
+
+    def test_the_code_is_known_offline(self):
         self.assertIn('approve_off', self.m.offline.CODES)
 
     def test_an_older_capture_the_queue_matched_and_a_synced_one(self):

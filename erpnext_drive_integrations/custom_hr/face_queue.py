@@ -262,15 +262,14 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
     The work mode and the machine complete what a rule needed (a machine allocation)."""
     # P172: verify only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    # MDD-3b: while the admin setting `face_approve_on_phone` is not `yes`, a face capture can only be rejected, from
+    # any device (approvals happen only on the key phone, and only while the setting is `yes`). Checked before the
+    # verify guard, so a computer is answered `approve_off` at once and no phone request is opened (owner's review,
+    # #311), and before the capture is read, so a refusal keeps nothing and a resend after the switch is carried out.
+    if presence.applies() and presence.setting('face_approve_on_phone') != 'yes':
+        face_service.refuse('Approving a face capture is switched off. Reject it with a reason; the supervisor marks '
+                            'the worker again.', 'approve_off', frappe.PermissionError)
     presence.guard('verify')
-    # MDD-3b: from the app or the Apple sign-in route, an approval needs the admin setting `face_approve_on_phone`; a
-    # rejection always works. Checked before the capture is read, so a refusal keeps nothing and a resend after the
-    # switch is carried out.
-    if (presence.applies()
-            and presence.request_device() in (presence_rules.PHONE, presence_rules.TABLET, presence_rules.APPLE)
-            and presence.setting('face_approve_on_phone') != 'yes'):
-        face_service.refuse('Approving a face capture in the app is switched off. Reject it with a reason; the '
-                            'supervisor marks the worker again.', 'approve_off', frappe.PermissionError)
     user = require_user()
     doc = _decide(name, user)
     suggested = suggestion(doc)

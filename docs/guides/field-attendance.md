@@ -129,9 +129,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   verifies or flags (`Flag` with a remark), never returns.
 - **The engineer's check is a site setting**, off by default (owner, 30 November 2026); nobody checks their own marks.
 - **The face queue**: the project manager approves only the server's suggestion or rejects (owner, 1 December 2026).
-  In the app, the approval follows the admin setting `face_approve_on_phone` (no by default): while it is no, the
-  app shows only the rejection and the server refuses an approval from the app or the Apple sign-in route with `approve_off`; a rejection always
-  works (MDD-3, MDD-3b, 10 December 2026, until the question of showing the capture's photo in the app is settled).
+  Approvals follow the admin setting `face_approve_on_phone` (no by default). **While it is no, a face capture can
+  only be rejected (approvals happen only on the key phone):** the app shows only the rejection, and the server
+  refuses every approval, from any device, a computer and a QR sign-in included, with `approve_off`, before any phone
+  request is opened. A rejection always works (MDD-3, MDD-3b, 10 December 2026, until the project manager may see the
+  capture's photo, NP-9, P217).
 - **A rejected day is not counted**; HR records a corrected day in HR's own screen while the exception is open
   (owner, 1 December 2026).
 - **The approval screen** (owner, 1 December 2026): team setup, team change, a project manager's away check-in, the

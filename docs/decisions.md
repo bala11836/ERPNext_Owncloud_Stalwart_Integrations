@@ -7707,11 +7707,12 @@ check themselves in keep their existing workflows.
     `signout_on_unauthorized_client` (a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone,
     as an expired one does; the app applies it);
   - whoever may change Phone App Settings may change them (the admin); no new role;
-  - `face_queue_resolve` from a phone or tablet sign-in, or from the Apple sign-in route (owner's switch
-    `apple_signin_approvals`), is refused `approve_off` while `face_approve_on_phone` is no (MD: the Apple route follows
-    the same setting), before the capture is read (nothing kept, so a resend after the switch is carried out);
-    `face_queue_reject` always works; other routes are as before (the verify rule already keeps approvals on the key
-    phone).
+  - while `face_approve_on_phone` is no, a face capture can only be rejected (approvals happen only on the key
+    phone): `face_queue_resolve` is refused `approve_off` from every device (a phone, a tablet, the Apple sign-in
+    route, a computer, a QR sign-in), checked before the verify guard so a computer opens no phone request (owner's
+    review of #311), and before the capture is read (nothing kept, so a resend after the switch is carried out);
+    `face_queue_reject` always works. With the setting yes, the verify rule keeps approvals on the key phone as
+    before.
 - **Where:** `custom_hr/app_settings.py`, the Phone App Settings doctype, `custom_hr/face_queue.py` (`resolve`),
   `custom_hr/face_offline.py` (`CODES`), API.md, the module README, `docs/guides/field-attendance.md`,
   `docs/guides/device-and-presence.md`; tests in `tests/test_custom_hr_app_settings.py` and

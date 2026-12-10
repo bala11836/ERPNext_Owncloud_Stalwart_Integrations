@@ -341,10 +341,10 @@
   },
   {
    "fieldname": "face_approve_on_phone",
-   "label": "The project manager may approve a face capture in the app",
+   "label": "The project manager may approve a face capture on the key phone",
    "fieldtype": "Select",
    "default": "no",
-   "description": "Default no; allowed yes or no. No: the app offers only the rejection, and the server refuses an approval sent from the app or the Apple sign-in route (approve_off); a rejection always works.",
+   "description": "Default no; allowed yes or no. While no, a face capture can only be rejected (approvals happen only on the key phone): the server refuses every approval from any device, a computer included (approve_off). A rejection always works.",
    "options": "yes\nno"
   },
   {

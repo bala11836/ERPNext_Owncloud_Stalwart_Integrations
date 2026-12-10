@@ -1308,8 +1308,9 @@ another worker by name. `face_queue_resolve` takes `name`, and optionally `emplo
 suggested worker: otherwise 403, `not_suggested`), `work_mode`, `asset`, `remarks`; it records and submits the
 attendance for the suggested worker, as the server's match (`face_chosen_by: matched`), under the same rules as
 `save_capture` and `submit`. A capture without a suggestion is refused with `no_suggestion` (417): reject it.
-From the app (a phone or tablet sign-in) or the Apple sign-in route, an approval is refused with `approve_off` (403) while the admin setting
-`face_approve_on_phone` is `no` (the default; MDD-3b, 10 December 2026), before the capture is read: nothing is kept,
+While the admin setting `face_approve_on_phone` is `no` (the default; MDD-3b, 10 December 2026), a face capture can only be
+rejected (approvals happen only on the key phone): every approval, from any device, a computer and a QR sign-in included,
+is refused with `approve_off` (403) before the verify guard (so no phone request is opened) and before the capture is read: nothing is kept,
 so the same `request_id` can be sent again after the setting is switched on. A rejection always works.
 `face_queue_reject` takes `name` and `reason` (needed); it opens an attendance exception for HR and the admin (P156,
 `exception` in the answer) and tells the supervisor to mark the worker again, under the hand-marking rules.
@@ -1678,7 +1679,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `phone_sync_too_old` | P155: the phone had not synced for `days_without_sync_stop` days when the capture was taken |
 | `own_face_not_matched` | P155: the own check-in selfie does not match the person's registered face |
 | `no_suggestion`, `not_suggested` | the face queue: the server suggested no worker (reject it), or the worker sent is not the one it suggested (owner, 1 December 2026) |
-| `approve_off` | the face queue: an approval sent from the app or the Apple sign-in route while the admin setting `face_approve_on_phone` is `no`; reject the capture instead (MDD-3b, 10 December 2026) |
+| `approve_off` | the face queue: an approval from any device while the admin setting `face_approve_on_phone` is `no` (a face capture can then only be rejected); reject the capture instead (MDD-3b, 10 December 2026) |
 | `worker_has_no_site` | a waiting face registration of a worker without a site: only the project manager of the worker's site confirms; assign the worker to a site first (owner, 1 December 2026) |
 | `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
 | `match_not_confirmed` | P155: an online mark `matched` does not name a `face_identify` the server matched to this worker, by this person at this site, within `attempt_window_minutes`, unused |

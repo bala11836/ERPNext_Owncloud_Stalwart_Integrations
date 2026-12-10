@@ -5395,7 +5395,8 @@ Release notes: [Stalwart 1.1.1](https://github.com/stalwartlabs/stalwart/release
 Keep PostgreSQL on major version 16 and move its identity pin to 16.16.
 The November PostgreSQL release addresses high-severity advisories affecting
 16.15. Use NGINX 1.30.8 for both identity support services so the gateway's
-upstream DNS resolver also receives the November fixes. Retain the existing
+upstream DNS resolver also receives the November fixes. (Version replaced: both moved to
+1.30.9 on 10 December 2026, P202; see "nginx 1.30.9 for the sign-in services and the settings server".) Retain the existing
 Authentik version and test the database upgrade and gateway routes in isolation.
 Render both identity proxy configurations from their repository templates.
 TLS certificate material stays in its existing private mount.
@@ -7626,3 +7627,24 @@ check themselves in keep their existing workflows.
   `render.py`, `deployment/config/proxy/cloud-headscale.yaml`; tests `test_thinclient_report.py`,
   `test_thinclient_start_screen.py`, `test_headscale_module.py`; guide `docs/guides/thin-clients.md` sections 4 and 5;
   SOP `docs/sop/thin-client-image.md` ("The support report", the built-in logo step). AI-assisted by Claude Code.
+
+### nginx 1.30.9 for the sign-in services and the settings server (P202, 10 December 2026)
+
+- **Found:** nginx 1.30.9 (9 December 2026) fixes six advisories whose vulnerable range includes 1.30.8:
+  CVE-2026-137663 (use-after-free when discarding a request body), CVE-2026-141128 (TLS 1.3 keepalive crash),
+  CVE-2026-141132 (`underscores_in_headers` overflow), CVE-2026-141133 (memory disclosure via `$document_root`),
+  CVE-2026-141135 (HTTP/3 with OCSP) and CVE-2026-141138 (mp4 module); "not vulnerable" is 1.30.9 and later
+  (nginx.org security advisories, checked 10 December 2026; no advisory lists 1.30.9 as vulnerable). The first one is
+  reached by any client that sends a request body, so the settings server (which now takes support reports) and the
+  identity gateway are exposed to it.
+- **Decision:** the settings server, the sign-in gate, the identity gateway and the invitation page move to
+  `nginx:1.30.9-alpine`, pinned by its index digest (`sha256:f4d899d8…82d5`). It is the same Alpine variant as the
+  1.30.8 image they ran: the Debian image of 1.30.9 has no `wget` or `nc`, and the invitation page's health check uses
+  `wget` (found on the test site, where the Debian image made it unhealthy). The configurations are unchanged
+  (register NGINX-1 re-checked on the test site). The public website stays on its own 1.30.8-alpine pin for now
+  (P163); it is a separate change.
+- **Where:** `integrations/headscale/settings.compose.yml`, `integrations/headscale/signin-gate.compose.yml`,
+  `integrations/authentik/identity-support/compose.yaml`, `deployment/stacks/identity-support.compose.json`,
+  `integrations/authentik/invite-recovery/compose.yml`, `deployment/upstream-watch.json`,
+  `erpnext_drive_integrations/portal/components.json`; register NGINX-1; SOP `docs/sop/upgrade-checklist.md` (an
+  image pin is an upgrade). AI-assisted by Claude Code.

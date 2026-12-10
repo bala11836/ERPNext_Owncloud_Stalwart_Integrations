@@ -557,6 +557,26 @@ class CallBudgetTest {
         }
     }
 
+    /** LB5: the lock drops the background answers just read (b35: nothing opened stays in memory); the busy hold stays. */
+    @Test
+    fun lb5_theLockDropsTheAnswersJustReadButKeepsTheHold() {
+        try {
+            val reader = copies.around(meter)
+            background(reader, Approvals.WAITING)
+            background(reader, Approvals.WAITING)
+            assertEquals("the repeat within seconds is not sent (L5)", 1, meter.calls.count { it == "waiting" })
+            APP_HOLDS.note("lane.test_only", 429, "600", System.currentTimeMillis())
+            Session.lock()
+            Session.open(ByteArray(32) { 7 })
+            assertTrue("the server's hold is not the person's: it stays", APP_HOLDS.busyMs() > 0)
+            APP_HOLDS.clearBusy()
+            background(reader, Approvals.WAITING)
+            assertEquals("after the lock it is read anew", 2, meter.calls.count { it == "waiting" })
+        } finally {
+            APP_LANES.clear()
+        }
+    }
+
     /** LB4: at most two background reads at once, and a tap is never held behind them. */
     @Test
     fun lb4_aTapIsNeverHeldBehindBackgroundReads() {

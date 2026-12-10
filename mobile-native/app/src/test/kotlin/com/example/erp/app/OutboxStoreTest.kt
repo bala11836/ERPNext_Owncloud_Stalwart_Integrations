@@ -250,6 +250,9 @@ class OutboxStoreTest {
         store().phoneClock = { com.example.erp.core.ClockMark(T0, boot, 3) }
         val online = checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null, tried = true)
         assertTrue(store().keep(online))
+        // A later check-in at another site in the same run: it still waits for the hold (Opus review of b58).
+        val later = checkIn("req-0000000000000002", at = T0 + 1).copy(doc = Outbox.ownDoc("SITE-B", java.time.LocalDate.of(2026, 12, 6)), key = "in|SITE-B|2026-12-06")
+        assertTrue(store().keep(later))
         val hold = com.example.erp.core.SlowDown { 0L }.also { it.note(Attendance.CHECK_IN, 429, "1800", T0); it.note(Requests.STATUS, 429, "1800", T0) }
         store().slowDown = hold
         try {
@@ -257,8 +260,9 @@ class OutboxStoreTest {
             boot += Outbox.onlineLimitMs(10) + 1_000
             store().flush(holding(server, hold), holding(server, hold), Tracer(), now = { wall }, pause = {})
             assertEquals("its status asked, nothing sent again", listOf(Requests.STATUS), server.calls.map { it.first })
-            assertTrue("not held: settled", store().waiting.isEmpty())
+            assertEquals("the past one settled; the later one still held, not sent", listOf(later.id), store().waiting.map { it.id })
             assertEquals(Outbox.maybeSavedWords(online), store().told.single().sentence)
+            assertTrue("the check-in's own hold stays", hold.held(Attendance.CHECK_IN))
         } finally {
             store().slowDown = APP_HOLDS
         }

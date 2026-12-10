@@ -358,8 +358,9 @@ class OutboxStore private constructor(private val app: Context) {
                 continue
             }
             if (lastCall == 0L || past) {
-                // Its `request_status` too, so the question before the resend is not held either.
-                slowDown.release(item.method)
+                // Its `request_status` too, so the question before the resend is not held either. A past item is never
+                // sent again, so only its question is released: a later item of the same call still waits (Opus, b58).
+                if (!past) slowDown.release(item.method)
                 slowDown.release(Requests.STATUS)
                 parked -= item.id
             }

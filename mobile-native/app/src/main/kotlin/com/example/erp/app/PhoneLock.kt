@@ -438,6 +438,8 @@ object Session {
         OutboxStore.dropMemory()
         // C6: chat's client, with the store it holds open, and a chat sign-in under way close with the lock (the store and the session stay).
         ChatStore.locked()
+        // b58 (core `Lanes` L5): the background answers just read go too; the server's busy hold stays.
+        APP_LANES.tap()
     }
 
     /**

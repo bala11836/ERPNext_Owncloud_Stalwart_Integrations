@@ -85,7 +85,10 @@ class NumberCheckScreenTest {
         {"user": "other@example.com", "employee": "EMP-2", "person_name": null, "number": null, "check": "PNC-8"}]"""))
 
     private val statusReads = java.util.concurrent.atomic.AtomicInteger()
-    private val reader = Transport { method, _, _ -> if (method == NumberCheck.PENDING) pendingReply else statusReply.also { statusReads.incrementAndGet() } }
+    /** b80: set, the list's read waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
+    private val reader = Transport { method, _, _ -> if (method == NumberCheck.PENDING) pendingReply else statusReply.also { statusReads.incrementAndGet(); hang?.await(20, java.util.concurrent.TimeUnit.SECONDS) } }
     private val writer = Transport { method, args, id ->
         sent += Sent(method, args, id)
         answers.poll() ?: if (method == NumberCheck.START) started else Reply.Answer(200, fields = mapOf("code" to "done", "check" to "PNC-7", "user" to "worker@example.com", "state" to "matched", "how" to "in_person"))
@@ -435,5 +438,19 @@ class NumberCheckScreenTest {
         forgetAttendanceDrafts()
         assertNotEquals(id, NumberCheckIds.startId())
         assertEquals(null, NumberCheckIds.live)
+    }
+
+    /** b80 (cleanup 3.44b a): the status read that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_aStatusReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

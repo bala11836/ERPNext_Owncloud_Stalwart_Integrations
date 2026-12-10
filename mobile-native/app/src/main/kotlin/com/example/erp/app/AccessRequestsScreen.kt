@@ -41,8 +41,6 @@ import com.example.erp.core.SignupChecks
 import com.example.erp.core.SignupItem
 import com.example.erp.core.Why
 import java.time.LocalDateTime
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Access requests (AD1), under More's Admin group for the admin and a project manager: the server's `pending` list in
@@ -63,7 +61,8 @@ fun AccessRequestsScreen(server: ServerSignups, sign: (String, (Boolean, String?
     var sending by remember { mutableStateOf(false) }
     val currentSign by rememberUpdatedState(sign)
     LaunchedEffect(version) {
-        read = withContext(Dispatchers.IO) { server.pending() }
+        // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+        read = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.pending() }
         now = LocalDateTime.now()
     }
     // Every return to the list, and every decision, reads it again.

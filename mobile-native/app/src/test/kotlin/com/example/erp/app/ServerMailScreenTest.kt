@@ -356,6 +356,35 @@ class ServerMailScreenTest {
         }
     }
 
+    /** Review of 18a9ea72: a minute repeat that waited for its place asks the gate again: past the offline limit it never goes out. */
+    @Test
+    fun b80_aRepeatThatWaitedForItsPlaceNeverGoesOutPastTheOfflineLimit() {
+        signedIn()
+        show()
+        shown("Pour checklist")
+        compose.waitForIdle()
+        // Two other background reads hold both places.
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val onWay = java.util.concurrent.atomic.AtomicInteger()
+        val others = List(2) { n -> Thread { APP_LANES.read("other$n", { com.example.erp.core.Lanes.HELD }) { onWay.incrementAndGet(); gate.await(20, java.util.concurrent.TimeUnit.SECONDS); com.example.erp.core.Reply.Answer(200) } }.apply { start() } }
+        try {
+            compose.waitUntil(WAIT_MS) { onWay.get() == 2 }
+            val before = calls.count { "Mailbox/get" in it }
+            repeat(7) {
+                compose.mainClock.advanceTimeBy(10_000)
+                compose.waitForIdle()
+            }
+            Thread.sleep(500)
+            offline = true
+            gate.countDown()
+            others.forEach { it.join(10_000) }
+            compose.waitUntil(WAIT_MS) { compose.mainClock.advanceTimeBy(1_000); compose.onAllNodesWithText("Pour checklist", substring = true).fetchSemanticsNodes().isEmpty() }
+            assertEquals("never sent past the offline limit", before, calls.count { "Mailbox/get" in it })
+        } finally {
+            gate.countDown()
+        }
+    }
+
     private fun secure(): Boolean = (view!!.context as android.app.Activity).window.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_SECURE != 0
 
     /** Review 1: Mail's words, addresses and files are kept off screenshots and the recent apps, the viewer too. */

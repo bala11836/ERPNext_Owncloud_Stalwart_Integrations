@@ -711,10 +711,14 @@ class MobileNativeTests(unittest.TestCase):
         for never in ('HrRead.LIST', 'HrRead.PAY', 'Requests.', 'Face', 'Signup', 'NumberCheck', 'OtherApprovals', 'Presence'):
             self.assertNotIn(never, listed)
         self.assertIn('"Salary Slip"', rules)
-        # Payslips and pay are read outside any offline read, so nothing of them is ever kept or shown from a copy.
+        # Payslips and pay are read outside any offline read, so nothing of them is ever kept or shown from a copy
+        # (b80: `within` only bounds the time; it carries no batch, so KeptCopies.around neither keeps nor serves).
         hr = (KOTLIN / 'ServerHr.kt').read_text(encoding='utf-8')
-        self.assertIn('withContext(Dispatchers.IO) { server.slips(me) }', hr)
-        self.assertIn('withContext(Dispatchers.IO) { server.pay() }', hr)
+        self.assertIn('OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.slips(me) }', hr)
+        self.assertIn('OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.pay() }', hr)
+        kept = (KOTLIN / 'KeptCopies.kt').read_text(encoding='utf-8')
+        within = kept.split('suspend fun <T> within(')[1].split('\n    }')[0]
+        self.assertNotIn('now.asContextElement', within)
         self.assertEqual(hr.count('OfflineReads.read('), 1)
 
     def test_the_safe_stores_nothing_in_the_clear_and_goes_with_the_key(self):
@@ -2182,7 +2186,7 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('APP_LANES.big({ outbox.sending })', (KOTLIN / 'Account.kt').read_text(encoding='utf-8'))
         # b80 (L11): Mail's repeat every minute takes a lane-3 place; its first read is the person's.
         mail = (KOTLIN / 'ServerMailScreen.kt').read_text(encoding='utf-8')
-        self.assertIn('fun <T> lane(held: T, read: () -> T): T = if (auto) APP_LANES.slot({ held }, read) else read()', mail)
+        self.assertIn('fun <T> lane(held: T, read: () -> T): T = if (auto) APP_LANES.slot({ held }) { if (current.gate() == MailGate.RUN) read() else held } else read()', mail)
         self.assertLess(mail.index('delay(minOf(MAIL_RECHECK_MS'), mail.index('auto = true'))
         for name in ('OutboxStore.kt', 'ServerAttendance.kt', 'HttpTransport.kt'):
             self.assertNotIn('Lanes', (KOTLIN / name).read_text(encoding='utf-8'), name)

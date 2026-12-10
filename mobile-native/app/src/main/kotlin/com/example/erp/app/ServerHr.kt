@@ -48,8 +48,6 @@ import com.example.erp.core.Why
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -299,7 +297,8 @@ private fun SlipsPage(server: ServerHr, me: String, onBack: () -> Unit) = Page(o
     var version by remember { mutableIntStateOf(0) }
     var slips by remember { mutableStateOf<Part<List<Slip>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }
-    LaunchedEffect(version) { slips = withContext(Dispatchers.IO) { server.slips(me) } }
+    // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+    LaunchedEffect(version) { slips = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.slips(me) } }
     when (val read = slips) {
         null -> Status(StatusKind.WAIT, "Reading your payslips.")
         is Part.Missing -> MissingRead(read.why, { slips = null; version++ })
@@ -335,7 +334,7 @@ private fun PayPage(server: ServerHr, onBack: () -> Unit) = Page(onBack, "Pay an
     var version by remember { mutableIntStateOf(0) }
     var pay by remember { mutableStateOf<Part<List<PayRecord>>?>(null) }
     var shown by remember { mutableStateOf(setOf<String>()) }
-    LaunchedEffect(version) { pay = withContext(Dispatchers.IO) { server.pay() } }
+    LaunchedEffect(version) { pay = OfflineReads.within({ Part.Missing(Why.NO_CONNECTION) }) { server.pay() } }
     when (val read = pay) {
         null -> Status(StatusKind.WAIT, "Reading your pay and bank details.")
         is Part.Missing -> MissingRead(read.why, { pay = null; version++ })

@@ -129,10 +129,14 @@ class AccessRequestsScreenTest {
 
     private fun json(row: Map<String, Any?>) = JSONObject().also { o -> row.forEach { (k, v) -> o.put(k, if (v is List<*>) JSONArray(v) else v ?: JSONObject.NULL) } }
 
+    /** b80: set, the list's read waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         when (method) {
             SignupChecks.PENDING -> {
                 pendingReads.incrementAndGet()
+                hang?.await(20, java.util.concurrent.TimeUnit.SECONDS)
                 Reply.Answer(200, fields = mapOf("items" to if (listDamaged) "not a list" else JSONArray(items.map(::json)).toString())).also { pendingAnswers.incrementAndGet() }
             }
             SignupChecks.DETAIL -> {
@@ -598,5 +602,20 @@ class AccessRequestsScreenTest {
         compose.waitForIdle()
         shown("Not recognised.")
         assertTrue(sent.isEmpty())
+    }
+
+    /** b80 (cleanup 3.44b a): a list read that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_aListReadThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            show()
+            shown(Why.NO_CONNECTION.sentence)
+            absent("Reading the requests.")
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
+        }
     }
 }

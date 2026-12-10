@@ -136,9 +136,10 @@ fun ServerMailScreen(here: MailHere, settings: AppSettings, asked: String?, onOp
     LaunchedEffect(here.version, tick, chosenAccount) {
         // b80 (cleanup 3.50 b): the repeat every minute is a background read (lane 3, core `Lanes` L11): at most two at
         // once, none during the busy hold (the list on screen stays and is read again at the next minute). Opening Mail,
-        // an alert and another mailbox are the person's reads (lane 2), as before.
+        // an alert and another mailbox are the person's reads (lane 2), as before. The gate is asked again once the place
+        // is there: a repeat that waited never goes out after the lock or the offline limit (review of 18a9ea72).
         var auto = false
-        fun <T> lane(held: T, read: () -> T): T = if (auto) APP_LANES.slot({ held }, read) else read()
+        fun <T> lane(held: T, read: () -> T): T = if (auto) APP_LANES.slot({ held }) { if (current.gate() == MailGate.RUN) read() else held } else read()
         while (true) {
             val now = withContext(Dispatchers.IO) { current.gate() }
             gate = now

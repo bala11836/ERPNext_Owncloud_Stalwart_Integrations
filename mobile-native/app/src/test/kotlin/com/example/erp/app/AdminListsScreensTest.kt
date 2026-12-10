@@ -99,10 +99,13 @@ class AdminListsScreensTest {
     @Volatile
     private var test: Reply = Reply.Answer(200, fields = mapOf("to" to "+919000007777", "text" to "VERIFY AB12CD34"))
 
+    /** b80: set, the list's read waits until the test lets it go. */
+    @Volatile
+    private var hang: java.util.concurrent.CountDownLatch? = null
     private val reader = Transport { method, args, _ ->
         reads.incrementAndGet()
         when (method) {
-            AdminLists.PHONES -> phones
+            AdminLists.PHONES -> phones.also { hang?.await(20, java.util.concurrent.TimeUnit.SECONDS) }
             AdminLists.RECEIVERS -> receivers
             AdminLists.RECEIVER_TEST -> test.also { sent += Sent(method, args, "") }
             else -> Reply.Answer(404)
@@ -538,6 +541,21 @@ class AdminListsScreensTest {
             compose.waitForIdle()
             absent(Tool.PHONES.title)
             absent(Tool.RECEIVERS.title)
+        }
+    }
+
+    /** b80 (cleanup 3.44b a): the phones list that hangs ends after the read limit with the no-connection words. */
+    @Test
+    fun b80_thePhonesListThatHangsEndsWithTheNoConnectionWords() {
+        OfflineReads.limitMs = 500
+        try {
+            hang = java.util.concurrent.CountDownLatch(1)
+            showPhones()
+            shown(com.example.erp.core.Why.NO_CONNECTION.sentence)
+            absent("Supervisor One")
+        } finally {
+            hang?.countDown()
+            OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
     }
 }

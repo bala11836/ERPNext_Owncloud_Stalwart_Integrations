@@ -162,7 +162,8 @@ internal fun <T> rememberListed(version: Int, read: () -> Listed<T>): Listed<T>?
     LaunchedEffect(version) {
         // Nothing read before this reading is offered while it runs: it may be from before a step landed.
         shown = null
-        val now = withContext(Dispatchers.IO) { read() }
+        // b80 (cleanup 3.44b a): a read that hangs ends after OfflineReads.LIMIT_MS with the no-connection words.
+        val now = OfflineReads.within({ Listed<T>(null, com.example.erp.core.Why.NO_CONNECTION.sentence, offline = true) }) { read() }
         val before = last
         shown = if (now.offline && before != null) Listed(before.value, asOf(before.at), offline = true, at = before.at) else now
         if (now.value != null) last = now

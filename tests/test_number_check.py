@@ -1125,6 +1125,8 @@ class TheDeviceKey(Site):
                          ('receiver_clock_wrong', {'sent_at': 'soon'}),
                          ('request_id_needed', {'request_id': '', 'signature': 'c2ln'})):
             self.assertEqual(base.code_of(lambda: beat(**kw))[0], code, kw)
+        self.assertEqual(base.code_of(lambda: beat(sent_at=utc(base.NOW[0] - timedelta(hours=1)), signature='c2ln'))[0],
+                         'receiver_signature_bad', 'a bad signature is told first, whatever the clock says')
         other = ec.generate_private_key(ec.SECP256R1())
         rid, at = 'req-beat-other-' + 'o' * 8, utc(base.NOW[0])
         forged = base64.urlsafe_b64encode(other.sign(presence_rules.message(
@@ -1234,6 +1236,10 @@ class TheDeviceKey(Site):
             self.assertNotIn('12345', text)
             self.assertNotIn(RECEIVER, text)
         self.assertEqual(base.code_of(lambda: self.receive())[0], 'receiver_key_needed')
+        # The phone registers a new key by itself: the admin's alert closes, nobody has to.
+        self.challenge()
+        self.register()
+        self.assertEqual([a[2] for a in ALERTS if a[1] == 'number-check-receiver-key-rcv1'], ['open', 'resolved'])
 
     def test_only_the_receivers_own_person_on_the_key_phone_registers(self):
         self.attested()

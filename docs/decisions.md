@@ -18,7 +18,7 @@ discussion that led to a decision is not repeated here.
   `device_key_serials`) as for a face phone. Registering again replaces it; switching the receiver off or giving it to
   another person removes it, and no Desk insert or edit can set one (also a record deleted and inserted again). The
   daily `key_sweep` removes one whose chain Google lists as revoked, with an Activity Log line (no name, no number)
-  and an alert to the admin. Refusals `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad` (also a
+  and an alert to the admin, which closes by itself when the phone registers a new key. Refusals `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad` (also a
   text that is not valid Unicode); a refusal keeps nothing, and each hand-over runs once per request ID. Only `"`,
   `\` and U+0000 to U+001F are escaped in the canonical bytes; every other character stays as itself.
   `number_check_receiver_beat` is signed by the same key over `unformat-number_check_receiver_beat-v1` and the same

@@ -2456,7 +2456,7 @@ receiver off, or giving it to another person, removes it. Refusals: `not_availab
 are kept beside it (`device_key_sha256`, `device_key_serials`), as for a face phone; the daily sweep
 (`number_check.key_sweep`) removes a key whose chain Google lists as revoked, writes one Activity Log line on the
 receiver (no name, no number) and alerts the admin (key `number-check-receiver-key-<its name>`); the phone registers
-a new one. A
+a new one, and that alert closes by itself. A
 Desk insert or edit can never set a key (a new record, also one inserted again after a delete, has none). In the
 Activity Log (subject `number-check-receiver`), without the number.
 

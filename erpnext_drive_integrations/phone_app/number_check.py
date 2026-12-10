@@ -542,6 +542,9 @@ def receiver_key_register(chain):
         'device_key_sha256': key_sha256, 'device_key_serials': json.dumps(face_phone.chain_serials(certificates))},
         update_modified=False)
     _record(row['user'], f'{row["name"]} device key registered', 'The receiver phone registered its device key')
+    if frappe.db.get_global(_key_alert(row['name'])):   # the sweep's alert closes by itself
+        frappe.db.set_global(_key_alert(row['name']), '')
+        _alert(_key_alert(row['name']), 'warning', True, KEY_ALERT_TITLE, 'The receiver phone registered a new key.')
     return {'ok': True, 'receiver': row['name']}
 
 
@@ -573,6 +576,13 @@ def _verify(jwk, kind, document, signature):
         refuse('The message was not signed by this phone.', 'receiver_signature_bad', frappe.PermissionError)
 
 
+KEY_ALERT_TITLE = 'A number check receiver phone’s key was revoked'
+
+
+def _key_alert(name):
+    return f'{ALERT}-key-{str(name).lower()}'[:80]
+
+
 def key_sweep():
     """Daily (option A): a receiver key whose attestation chain Google lists as revoked is removed; the phone must
     register a new one before it hands anything over again. With no current list nothing is removed (the admin is
@@ -586,8 +596,8 @@ def key_sweep():
         if set(json.loads(row.get('device_key_serials') or '[]')) & set(revoked):
             frappe.db.set_value(RECEIVER, row['name'], {field: None for field in KEY_FIELDS}, update_modified=False)
             _record('Administrator', f'{row["name"]} device key removed', 'Google revoked the receiver phone’s key')
-            _alert(f'{ALERT}-key-{str(row["name"]).lower()}'[:80], 'warning', False,
-                   'A number check receiver phone’s key was revoked',
+            frappe.db.set_global(_key_alert(row['name']), '1')
+            _alert(_key_alert(row['name']), 'warning', False, KEY_ALERT_TITLE,
                    'Google revoked the key of a receiver phone. It hands nothing over until it registers a new key: '
                    'open the app on that phone while signed in; if it cannot, use another phone. See the SOP '
                    '"The number check\'s receiver phones".')

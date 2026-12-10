@@ -88,6 +88,32 @@ class Windows(unittest.TestCase):
                                  capture_output=True, text=True, timeout=120)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
+    @unittest.skipUnless(shutil.which('pwsh'), 'PowerShell (pwsh) is not installed here; GitHub runners have it')
+    def test_an_old_record_gives_a_plain_version_name(self):
+        # P204: the installer before P195 kept Get-Content's whole answer as the version; read back from its JSON record
+        # it is an object with the text and the path it came from, and that went into the boot settings.
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        function = re.search(r'(?ms)^function Plain-Version\(\$v\) \{.*?^\}$', install).group(0)
+        check = function + r"""
+$old = '{"version": {"value": "20261208-843c70e", "PSPath": "Microsoft.PowerShell.Core\\FileSystem::\\\\share\\x\\version", "ReadCount": 1}, "stage": "done"}' | ConvertFrom-Json
+$out = @((Plain-Version $old.version), (Plain-Version '20261210-0f816b3'), (Plain-Version " 20261210-0f816b3`r`n"),
+         (Plain-Version $null), (Plain-Version 'a b;c'), (Plain-Version '@{value=1}'))
+$out -join '|'
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'check.ps1'
+            path.write_text(check, encoding='utf-8')
+            run = subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-File', str(path)],
+                                 capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), '20261208-843c70e|20261210-0f816b3|20261210-0f816b3|||')
+
+    def test_the_version_name_is_made_plain_where_it_is_read(self):
+        install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
+        self.assertIn('$upgrade.version = Plain-Version $upgrade.version', install)
+        self.assertIn("$version = Plain-Version (Get-Content (Join-Path $here 'version') -TotalCount 1)", install)
+        self.assertNotRegex(install, r"version = \(Get-Content")
+
     def setUp(self):
         self.install = (WIN / 'install-thinclient.ps1').read_text(encoding='utf-8')
         self.uninstall = (WIN / 'uninstall-thinclient.ps1').read_text(encoding='utf-8')

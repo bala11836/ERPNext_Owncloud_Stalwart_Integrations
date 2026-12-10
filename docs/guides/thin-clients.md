@@ -139,6 +139,11 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   if it already has earlier efi image"; before: it refused and asked for an uninstall first, which also cost the PC
   its approval). It writes the new system into the idle slot, replaces the boot files and the menu, and makes the new
   version a trial; the vault (approval, saved Wi-Fi) stays. A setup that stopped part-way is still undone first.
+  **Version names are kept as plain text** (P204, 10 December 2026, from a laptop's first support report): the
+  installer before P195 kept PowerShell's whole answer as the version, with the path of the share it was read from,
+  and an upgrade copied that into the boot settings as the old slot's version. The installer now keeps only a version
+  name (letters, digits, `.`, `_`, `-`), from the bundle and from an old record alike; anything else becomes empty.
+  On a PC that already has such a name, the next update writes over it.
 - **A desktop finds its own partition by its ID, never by its label** (owner, 10 December 2026, a Windows PC stopped with
   "file /live/vmlinuz not found"). A thin-client stick plugged into the PC has partitions labelled TC_DATA and TC_VAULT
   too; the menu and the system use only the desktop's own, named by its ID on the kernel command line (`tc_data=`).

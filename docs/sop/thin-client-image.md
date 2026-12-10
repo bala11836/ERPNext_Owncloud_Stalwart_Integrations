@@ -354,9 +354,16 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
 ### The support report (owner, 10 December 2026)
 
 Each thin client sends a short text report four minutes after it starts and every `support.report_minutes` (60) after
-that: its node name, the system's slot and version, the uptime, the Wi-Fi start note and this start's log lines of the
-thin client's own services. It goes through the sign-in gate to the settings server and replaces that node's last one.
-It holds no password and no Wi-Fi network name.
+that: its node name, the system's slot and version, the uptime, the Wi-Fi start note, the Bluetooth state (P205) and
+this start's log lines of the thin client's own services. It goes through the sign-in gate to the settings server and
+replaces that node's last one. It holds no password, no Wi-Fi network name, no serial number and no Bluetooth address
+(masked). If the node has not joined yet at the four-minute mark, the report waits for it up to 10 minutes.
+
+**Phone sign-in finds no Bluetooth** (the browser asks "Turn on Bluetooth?" and cannot): read the report's Bluetooth
+section. "adapter: none" with a wireless USB device listed and a failed firmware line: the image lacks that chip's
+firmware (a work item). "radio switch: bluetooth ... soft on": switched off by software (the PC's own Bluetooth
+setting or airplane mode in Windows, kept by the firmware); "hard on": a key or the firmware setup blocks it.
+"Powered: no" with no block: BlueZ did not switch it on. Meanwhile a USB Bluetooth adapter works.
 
 **Set up on the server** (operator, once, at the release that brings it):
 1. Make the folder next to `thinclient-settings/`: `thinclient-reports/` with a `.incoming/` folder inside, both owned

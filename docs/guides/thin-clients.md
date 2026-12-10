@@ -155,6 +155,13 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   the settings server", because the HP's note was on its stick, out of reach). It holds the thin client's own state
   and log lines, never a password or a Wi-Fi network name; the server takes it only from the gate's address and never
   serves it back. Interval: `support.report_minutes` (60, 0 to 1440, 0 = never).
+- **The report carries the Bluetooth state and does not miss its first chance** (P205, 10 December 2026: a laptop's
+  phone sign-in found no Bluetooth, and its first report was due seconds before its node joined, so the next try was
+  an hour later). A Bluetooth section gives the PC's model (never its serial number), each adapter and its driver, the
+  radio switches (switched off by software or blocked by a key or the firmware), the drivers loaded, whether BlueZ
+  has the adapter powered, the wireless USB devices, and the kernel's and BlueZ's own lines; every Bluetooth address
+  is masked. A run waits up to 10 minutes, trying every 30 seconds, for the node to join or for a failed send to go
+  through, then leaves it to the timer.
 - **The deployment's own logo is built into the image** (owner, 10 December 2026: "replace the initial unformat splash
   image"). The logo published with the signed settings is also built in, so a new or rewritten stick shows it from the
   first second instead of ours until its settings arrive. The logo stays with the private profile; ours is the default

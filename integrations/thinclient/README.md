@@ -79,11 +79,14 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   `thinclient-support-report send` (timer: four minutes after the start, then every `support.report_minutes`) sends
   one text file to the settings server, `PUT /thinclient/reports/<node name>/report.txt`, **through the sign-in gate
   only** (it connects to `tailnet.signin_address` and checks the certificate for the settings host's name). It holds
-  the node's name, the system's slot and version, the uptime, `wifi-start.log` and this start's log lines of the
-  thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
+  the node's name, the system's slot and version, the uptime, `wifi-start.log`, a Bluetooth section (P205: the PC's
+  model, the adapters and their drivers, the radio switches, whether BlueZ has the adapter powered, the wireless USB
+  devices, the kernel's and BlueZ's lines, every Bluetooth address masked; never a serial number) and this start's log
+  lines of the thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
   a report only from the gate's address (the proxy route's `reports_from`), at most 256 KB, and never serves it back:
-  the administrator reads it on the server (the SOP). Nothing is sent without the gate, before the node has joined,
-  or with `support.report_minutes` 0.
+  the administrator reads it on the server (the SOP). Nothing is sent without the gate or with
+  `support.report_minutes` 0. A node that has not joined yet, or a send that fails, is tried again every 30 seconds for
+  up to 10 minutes in the same run (P205), then the timer takes over.
 
 ## Contents
 

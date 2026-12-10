@@ -123,7 +123,7 @@ internal fun madeUpTraces(tracer: Tracer): Trace? {
     tracer.start(bad, "Sample: check-out refused")
     listOf(Point.SCREEN, Point.PHONE_STORE, Point.GATEWAY).forEach { tracer.mark(bad, it, true) }
     tracer.mark(bad, Point.NETWORK, true, tookMs = 420)
-    tracer.mark(bad, Point.SERVER, false, "refused by a server rule (417)", detail = "sample values: distance_m=180, radius_m=100")
+    tracer.mark(bad, Point.SERVER, false, "refused by a rule of the company system (417)", detail = "sample values: distance_m=180, radius_m=100")
     val good = UUID.randomUUID().toString()
     tracer.start(good, "Sample: check-in saved")
     listOf(Point.SCREEN, Point.PHONE_STORE, Point.NETWORK, Point.GATEWAY, Point.SERVER).forEach { tracer.mark(good, it, true) }

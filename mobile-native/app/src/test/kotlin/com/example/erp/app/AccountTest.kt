@@ -90,6 +90,8 @@ class AccountTest {
         @Volatile var boot: String? = null
         @Volatile var codeStatus = 200
         @Volatile var renewStatus = 200
+        /** The OAuth `error` of a refused renewal (S13, S35). */
+        @Volatile var renewError = "invalid_grant"
         @Volatile var challenge: String? = null
 
         /** Holds a renewal's answer until opened, to play a renewal that is still on its way. */
@@ -148,7 +150,7 @@ class AccountTest {
                     }
                     "refresh_token" -> when {
                         renewGate?.await(5, java.util.concurrent.TimeUnit.SECONDS) == false -> 503 to refused
-                        renewStatus != 200 -> renewStatus to refused
+                        renewStatus != 200 -> renewStatus to """{"error": "$renewError"}"""
                         form["refresh_token"] == "refresh-$issued" -> 200 to issue().also { onRenew() }
                         else -> 400 to refused
                     }
@@ -258,6 +260,9 @@ class AccountTest {
     /** True for a call (method, token) refused as not safe, as a certificate the app does not trust would be. */
     @Volatile private var callUnsafe: (String, String?) -> Boolean = { _, _ -> false }
 
+    /** Runs while a picture is on its way (cleanup 2.40). */
+    @Volatile private var duringPicture: () -> Unit = {}
+
     /** [limitMs]: every call's total time limit (b59) instead of the real ones; [renewWaitMs]: a call's wait for a renewal on its way. */
     private fun account(server: Pretend, version: String = "0.1.0", config: SignInConfig = server.config, tracer: Tracer = Tracer(), askAddress: (() -> String?)? = null, limitMs: Long? = null, renewWaitMs: Long = 25_000) =
         Account(app, config, version, PhoneLock(app), tracer, wall = { wall }, running = { running }, askAddress = askAddress, boot = { boot }, autoTime = { autoTime }, renewWaitMs = renewWaitMs, transport = { base, v ->
@@ -268,8 +273,12 @@ class AccountTest {
                 override fun callAs(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, read: Boolean): Reply =
                     if (callUnsafe(method, bearer)) Reply.Unsafe("SSLHandshakeException") else super.callAs(bearer, method, args, trackingId, read)
 
-                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit): Fetched =
-                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress)
+                override fun fetch(bearer: String?, method: String, args: Map<String, String?>, part: java.io.File, size: Long, trackingId: String, progress: (Long) -> Unit, seen: ((String?, Long) -> Unit)?): Fetched =
+                    if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
+
+                // Cleanup 2.40: a picture answered by the test itself; [duringPicture] runs while it is on its way.
+                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String): ByteArray? =
+                    duringPicture().let { "JPEG".toByteArray() }
             }
         })
 
@@ -348,9 +357,10 @@ class AccountTest {
         assertTrue(stored(Account.START).orEmpty().contains("a@example.com"))
         assertEquals(setOf(Account.TOKENS, Account.START), storedRaw().keys)
         assertFalse("sealed, not readable", storedRaw().values.any { "access-1" in it.toString() || "example.com" in it.toString() })
-        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets).
+        // S34: the server's `key_unused_days` and the last opening, plain beside the lock numbers (no secrets); S35: B70's
+        // last word, yes or no.
         assertEquals(setOf("user", "name", "lock-away-minutes", "lock-misses", "lock-offline-hours", "key-unused-days", "last-used", "last-used-phone-clock", "last-used-since-boot", "last-used-boot",
-            "last-answer-server", "last-answer-since-boot", "last-answer-boot"), plain(Account.FILE).keys)
+            "last-answer-server", "last-answer-since-boot", "last-answer-boot", "signout-on-unauthorized-client"), plain(Account.FILE).keys)
         assertNull("the app itself is shown", screen(KeyState.PRESENT, true, account))
         // A locked app has no token: nothing is sent.
         Session.lock()
@@ -520,6 +530,76 @@ class AccountTest {
         assertEquals(3, server.asked.size)
     }
 
+    /** S35: `unauthorized_client` ends the sign-in only with the admin's switch (B70); by default the tokens are kept. */
+    @Test
+    fun s35UnauthorizedClientSignsOutOnlyWithTheAdminsSwitch() = Pretend().use { server ->
+        try {
+            val account = signedInAndOpen(server)
+            server.valid.clear()
+            server.renewStatus = 400
+            server.renewError = "unauthorized_client"
+            // The default (no): kept, as no answer.
+            assertTrue(account.transport.call(ping, emptyMap(), callId) is Reply.NoConnection)
+            assertEquals("a@example.com", person(account.door))
+            assertEquals("access-1", Tokens.parse(stored(Account.TOKENS))?.access)
+            // The admin's switch on: the same answer ends the sign-in, as S13.
+            SettingsInUse.now = AppSettings.DEFAULTS.with(AppSettings.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true)!!
+            account.transport.call(ping, emptyMap(), callId)
+            assertEquals(Door.Out(SignInFailure.ENDED.sentence), account.door)
+            assertEquals("the tokens are gone", nothing, storedRaw())
+        } finally {
+            SettingsInUse.now = settingsBefore
+        }
+    }
+
+    /**
+     * S35 (MD, 9 Dec, A): the server's last word on B70 is kept on the phone, so a renewal after a restart, before any
+     * start answer, follows it; sign-out takes it away and the next sign-in starts from the default.
+     */
+    @Test
+    fun s35TheKeptSwitchHoldsAfterARestartAndGoesWithTheSignOut() = Pretend().use { server ->
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
+        val first = signedInAndOpen(server)
+        until("the start answer is used") { first.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertTrue(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        // A restart: the settings in memory are the door's again, the kept word stays.
+        SettingsInUse.now = settingsBefore
+        Session.lock()
+        server.valid.clear()
+        server.renewStatus = 400
+        server.renewError = "unauthorized_client"
+        val again = account(server)
+        open(again)
+        again.transport.call(ping, emptyMap(), callId)
+        assertEquals(Door.Out(SignInFailure.ENDED.sentence), again.door)
+        assertEquals("the tokens are gone", null, stored(Account.TOKENS))
+        assertTrue("an ending keeps it for the same person", prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        // The next sign-in starts from the default: gone at the exchange, even one that fails.
+        server.codeStatus = 400
+        signIn(again, server)
+        assertFalse("gone at the next sign-in", prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+        // Sign-out wipes it too: the next person starts from the default no.
+        prefs.edit().putBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true).commit()
+        again.signOut()
+        assertFalse(prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+    }
+
+    /** S35: a kept yes is replaced by the server's next word, no. */
+    @Test
+    fun s35ALaterStartAnswerOfNoReplacesAKeptYes() = Pretend().use { server ->
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        val prefs = app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE)
+        assertTrue(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
+        server.settings = """{"signout_on_unauthorized_client": "no"}"""
+        account.start()
+        until("the new start answer is used") { !SettingsInUse.now.signoutOnUnauthorizedClient }
+        assertTrue(prefs.contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
+        assertFalse(prefs.getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, true))
+    }
+
     @Test
     fun s14ARenewalWithoutAnAnswerKeepsTheSignIn() = Pretend().use { server ->
         val account = signedInAndOpen(server)
@@ -601,6 +681,16 @@ class AccountTest {
         while (server.revoked == 0 && System.currentTimeMillis() < told) Thread.sleep(10)
         assertEquals("the renewed pair was ended on the server", 1, server.revoked)
         assertFalse("and never used", ping in server.asked)
+    }
+
+    /** Cleanup 2.40: a picture comes with the sign-in; one whose person changed while it came is never handed on. */
+    @Test
+    fun aPictureOfASignInThatEndedMeanwhileIsDropped() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        assertEquals("JPEG", account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1"))?.let { String(it) })
+        duringPicture = { account.signOut(null) }
+        assertNull(account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1")))
+        assertNull("signed out: nothing is asked", account.picture("custom_hr.api.entry_photo", mapOf("name" to "FAE-1")))
     }
 
     /** b59: waits until [check] holds (another thread's call has reached the server), at most 5 s. */
@@ -1275,7 +1365,7 @@ class AccountTest {
         assertEquals("through the signed connection", "access-1", sent.bearer)
         val report = org.json.JSONObject(org.json.JSONObject(sent.body).getString("report"))
         assertTrue(report.keys().asSequence().toSet().containsAll(setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "occurred_at", "stack")))
-        assertTrue("only the server's fields", setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "device", "occurred_at", "stack").containsAll(report.keys().asSequence().toSet()))
+        assertTrue("only the server's fields", setOf("report_id", "kind", "app_version", "app_build", "android_sdk", "device", "occurred_at", "screen", "stack").containsAll(report.keys().asSequence().toSet()))
         assertEquals("its report ID is the request's", report.getString("report_id"), requestId(sent))
         assertEquals("crash", report.getString("kind"))
         assertEquals(BuildConfig.VERSION_NAME, report.getString("app_version"))
@@ -1488,14 +1578,20 @@ class AccountTest {
     @Test
     fun s19bNoAccessErasesTheUnsentWorkAndSaysHowMuch() = Pretend().use { server ->
         OutboxStoreTest.newStore()
+        server.settings = """{"signout_on_unauthorized_client": "yes"}"""
         val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
         val box = OutboxStore.of(app)
         assertTrue(box.keep(waitingCheckIn()))
+        val chat = chatHeld()
         server.bootstrapStatus = 403
         server.bootstrapCode = "no_access"
         account.start()
         assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1), retry = false), account.door)
         assertNull("erased", Safe(app).sealed(OutboxStore.NAME))
+        chatGone(chat) // review of b60, L1: chat goes with a deactivation
+        // S35 (Opus N2): `no_access` keeps the tokens, so B70's kept word stays for a restart.
+        assertTrue(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).getBoolean(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT, false))
     }
 
     /** DA-1 (sir, #225; PR #286): a 403 without `no_access` (a gateway, a rate limit) takes nothing and shows nothing more. */
@@ -1510,6 +1606,7 @@ class AccountTest {
         try {
             val box = OutboxStore.of(app)
             assertTrue(box.keep(waitingCheckIn("sup@example.com")))
+            val chat = chatHeld()
             server.boot = null
             server.bootstrapStatus = 403 // a gateway or a rate limit: no `no_access`
             account.start()
@@ -1517,9 +1614,68 @@ class AccountTest {
             assertTrue("the grants stay", account.granted.isNotEmpty())
             assertTrue("the downloaded faces stay", faces.exists())
             assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            assertTrue("chat stays", chat.exists())
+            assertEquals("a chat session", stored(ChatStore.SESSION))
         } finally {
+            ChatStore.forget(app)
             held.deleteRecursively()
         }
+    }
+
+    /** b61: mail kept on the phone (its own sealed file); the paths below must each empty it. */
+    private fun mailKept() = assertTrue(app.getSharedPreferences(Safe.MAIL, Context.MODE_PRIVATE).edit().putString(MailLink.TOKENS, "sealed").commit())
+    private fun mailGone() = assertEquals("mail is emptied", nothing, plain(Safe.MAIL))
+
+    @Test
+    fun mailGoesAtSignOut() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        mailKept()
+        account.signOut()()
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheErpSignInEnds() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        mailKept()
+        server.valid.clear()
+        server.renewStatus = 400
+        assertEquals(Outcome.NOT_SIGNED_IN, Saver(Tracer(), account.transport).save(callId, "Check-in", ping, emptyMap()).outcome)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheAccountIsSwitchedOff() = Pretend().use { server ->
+        val account = signedInAndOpen(server)
+        until("the start answer is used") { account.door is Door.In }
+        mailKept()
+        server.valid.clear()
+        server.tokenCode = "account_disabled"
+        assertEquals(401, (account.reader.call(ping, emptyMap(), callId) as Reply.Answer).status)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheAccountMayNotUseTheApp() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        mailKept()
+        server.bootstrapStatus = 403
+        server.bootstrapCode = "no_access"
+        account.start()
+        assertEquals(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence, retry = false), account.door)
+        mailGone()
+    }
+
+    @Test
+    fun mailGoesWhenTheKeyIsErasedAfterMisses() = Pretend().use { server ->
+        signedInAndOpen(server)
+        mailKept()
+        val lock = PhoneLock(app)
+        var erased = false
+        repeat(20) { if (!erased) erased = lock.countMiss() }
+        assertTrue(erased)
+        mailGone()
     }
 
     /** DA-1 (sir's PR #286): a 401 with `account_disabled`: no renewal; copies, grants, faces and unsent work go. */
@@ -1532,6 +1688,7 @@ class AccountTest {
         val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            val chat = chatHeld()
             server.valid.clear()
             server.tokenCode = "account_disabled"
             server.requests.clear()
@@ -1543,6 +1700,8 @@ class AccountTest {
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
             assertEquals(emptyList<com.example.erp.core.Grant>(), account.granted)
             assertNull("the tokens go", stored(Account.TOKENS))
+            chatGone(chat)
+            assertFalse("B70's kept word goes (S35)", app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.SIGNOUT_ON_UNAUTHORIZED_CLIENT))
         } finally {
             held.deleteRecursively()
         }
@@ -1560,7 +1719,9 @@ class AccountTest {
         val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            val chat = chatHeld()
             call(account)
+            chatGone(chat) // every switching off ends chat too (review of b60, L1)
             assertEquals(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + com.example.erp.core.Outbox.erasedWords(1)), account.door)
             assertFalse("the downloaded faces go", faces.exists())
             assertNull("the unsent work goes", Safe(app).sealed(OutboxStore.NAME))
@@ -2578,14 +2739,6 @@ class AccountTest {
         assertEquals("nothing kept is shown yet", Door.Busy, again.door)
         again.start()
         assertTrue("the server's time decides: in", again.door is Door.In)
-    }
-
-    /** Second review of bf3fcd47: the stale clock offset of b5014ac8 goes on upgrade. */
-    @Test
-    fun theOldClockOffsetGoesOnUpgrade() = Pretend().use { server ->
-        app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).edit().putLong(Account.OLD_CLOCK_OFFSET, 5L).commit()
-        account(server)
-        assertFalse(app.getSharedPreferences(Account.FILE, Context.MODE_PRIVATE).contains(Account.OLD_CLOCK_OFFSET))
     }
 
     /** SF1, 401: the server ended the access token before the phone's expiry: one renewal, then the address and the revoke with it. */

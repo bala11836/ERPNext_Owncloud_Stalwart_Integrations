@@ -41,7 +41,7 @@ class OutboxTest {
         assertEquals(NextStep.TAKE_THE_FIRST_ANSWER, RequestStatus(true, RequestProgress.DONE, 90).next)
         assertEquals(NextStep.ASK_AGAIN_LATER, RequestStatus(true, RequestProgress.IN_PROGRESS, 90).next)
         assertEquals(NextStep.SEND_AGAIN_UNCHANGED, RequestStatus(false, RequestProgress.NOT_RECEIVED, 90).next)
-        assertEquals("Sent: Check in at Site A. The server already had it.", Outbox.doneWords(item()))
+        assertEquals("Sent: Check in at Site A. The company system already had it.", Outbox.doneWords(item()))
     }
 
     @Test
@@ -109,6 +109,20 @@ class OutboxTest {
         assertEquals("Check out at Site A: no answer came in time, so it was not sent again. Check out again.", Outbox.tooOldWords(lost.copy(method = Attendance.CHECK_OUT, what = "Check out at Site A")))
     }
 
+    /** OB12 (b56 review B1): an own online check-in or check-out goes at the latest a minute before its minutes end. */
+    @Test
+    fun ob12_anOnlineCheckInGoesAMinuteBeforeItsMinutesEndWhateverAHoldSays() {
+        val at = ClockMark(t0, 50_000, 3)
+        val lost = item().copy(online = true, limitMs = Outbox.onlineLimitMs(10), mark = at)
+        assertEquals(9 * 60_000L, Outbox.lastCallInMs(lost, at))
+        assertEquals(0L, Outbox.lastCallInMs(lost, at.copy(sinceBootMs = at.sinceBootMs + 9 * 60_000L)))
+        assertEquals(0L, Outbox.lastCallInMs(lost, at.copy(sinceBootMs = at.sinceBootMs + 9 * 60_000L + 30_000)))
+        assertNull("past its minutes: OB8 settles it", Outbox.lastCallInMs(lost, at.copy(sinceBootMs = at.sinceBootMs + 10 * 60_000L)))
+        assertEquals(0L, Outbox.lastCallInMs(lost.copy(method = Attendance.CHECK_OUT), at.copy(sinceBootMs = at.sinceBootMs + 9 * 60_000L)))
+        assertNull("an offline item has its day", Outbox.lastCallInMs(lost.copy(online = false), at))
+        assertNull("a task step is no check-in", Outbox.lastCallInMs(lost.copy(method = Tasks.ACT), at))
+    }
+
     /** OB8 (re-review 6): the minutes run on the time since boot; a wall clock set back keeps nothing longer. */
     @Test
     fun ob8_theMinutesOfALostOnlineItemRunOnTheTimeSinceBoot() {
@@ -120,6 +134,22 @@ class OutboxTest {
         assertTrue("a restart: asked about, not kept longer", Outbox.onlinePast(lost, ClockMark(1_000_000 + 60_000, 1_000, 4)))
         assertTrue("the time since boot went back", Outbox.onlinePast(lost, ClockMark(1_000_000 + 60_000, 40_000, 3)))
         assertTrue("no mark", Outbox.onlinePast(lost.copy(mark = null), ClockMark(1_000_000, 50_000, 3)))
+    }
+
+    /** OB8 with `in_progress` (re-check of dc4cfe4d): closed only when surely past within one boot; else it waits. */
+    @Test
+    fun ob8_stillBeingSavedIsClosedOnlyWhenSurelyPastItsMinutes() {
+        val lost = item().copy(online = true, limitMs = Outbox.onlineLimitMs(5), mark = ClockMark(1_000_000, 50_000, 3))
+        assertFalse(Outbox.busyPast(lost, ClockMark(0, 50_000 + 60_000, 3)))
+        assertTrue(Outbox.busyPast(lost, ClockMark(0, 50_000 + 5 * 60_000, 3)))
+        assertTrue("a known restart: closed, so the day's next item can go", Outbox.busyPast(lost, ClockMark(0, 1_000, 4)))
+        assertFalse("the time since boot went back: it waits", Outbox.busyPast(lost, ClockMark(0, 40_000, 3)))
+        assertFalse("no mark: it waits", Outbox.busyPast(lost.copy(mark = null), ClockMark(0, 50_000 + 9 * 60_000, 3)))
+        val noBoot = lost.copy(mark = ClockMark(1_000_000, 50_000, -1))
+        assertFalse("no boot count: not past after one minute", Outbox.busyPast(noBoot, ClockMark(0, 50_000 + 60_000, -1)))
+        assertTrue("no boot count: judged on the time since boot", Outbox.busyPast(noBoot, ClockMark(0, 50_000 + 5 * 60_000, -1)))
+        assertEquals("This check-in may already be saved. Look at My days before you check in again.", Outbox.maybeSavedWords(lost))
+        assertEquals("This check-out may already be saved. Look at My days before you check out again.", Outbox.maybeSavedWords(lost.copy(method = Attendance.CHECK_OUT)))
     }
 
     @Test
@@ -236,8 +266,8 @@ class OutboxTest {
 
     @Test
     fun l2_aLateSavesRefusalsEachHaveTheirSentence() {
-        assertEquals("It waited on this phone longer than the server takes late saves, so it was not done. Do it again.", Outbox.lateRefusal("too_old_to_save"))
-        assertEquals("The server could not read when it was made, so it was not done. Do it again.", Outbox.lateRefusal("time_invalid"))
+        assertEquals("It waited on this phone longer than the company system takes late saves, so it was not done. Do it again.", Outbox.lateRefusal("too_old_to_save"))
+        assertEquals("The company system could not read when it was made, so it was not done. Do it again.", Outbox.lateRefusal("time_invalid"))
         for (clock in listOf("time_future", "clock_invalid")) assertEquals("The phone's clock is wrong, so it was not done. Set the phone to automatic time and do it again.", Outbox.lateRefusal(clock))
         assertEquals("A decision is made only with a connection, so it was not done. Do it again with signal.", Outbox.lateRefusal("online_only"))
         assertNull(Outbox.lateRefusal("changed"))

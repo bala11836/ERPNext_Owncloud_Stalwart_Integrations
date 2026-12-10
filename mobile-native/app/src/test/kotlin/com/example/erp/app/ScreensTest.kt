@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
@@ -83,11 +83,10 @@ class ScreensTest {
             var traces by androidx.compose.runtime.remember { mutableStateOf(tracer.all()) }
             var automatic by androidx.compose.runtime.remember { mutableStateOf(true) }
             var forced by androidx.compose.runtime.remember { mutableStateOf(false) }
-            var note by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
             backs = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
             ErpTheme(if (forced) Palettes.OUTDOOR else palette) {
                 AppFrame(
-                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, safeNote = note, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
+                    FrameState(if (forced) Palettes.OUTDOOR else palette, testBuild, traces, phone, "Test Phone", "0.1.0", hasLightSensor = true, automaticOutdoor = automatic, forcedOutdoor = forced, lux = 24f, alerts = alerts, settings = settings, signedIn = signedIn, newerServer = newerServer, updateNotice = updateNotice),
                     alertActions = AlertActions(
                         fix = { alertCalls += "fix ${it.name}" },
                         openKind = { alertCalls += "kind ${it.id}" },
@@ -106,8 +105,6 @@ class ScreensTest {
                     onAddSample = { TestParts.sampleTraces(tracer); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it },
                     onForcedOutdoor = { forced = it },
-                    onTryConnection = { tracer.start("req_0123456789abcdef", "Connection test"); tracer.mark("req_0123456789abcdef", com.example.erp.core.Point.NETWORK, false, "no answer"); traces = tracer.all() },
-                    onSafeNote = { note = "A note saved Today, 10:42 was read back from the safe." },
                     onSignOut = if (signedIn != null) ({ signOuts++ }) else null,
                 )
             }
@@ -196,7 +193,7 @@ class ScreensTest {
         // Sign in on a computer is reached through its own test (hybrid/ComputerSignInScreenTest.kt); Access requests
         // only with the server's part for the admin or a project manager (AccessRequestsScreenTest.kt); Faces to check only
         // with the server's part for a project manager (FaceChecksScreenTest.kt).
-        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.EXCEPTIONS) {
+        for (tool in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.EXCEPTIONS) {
             tool(tool)
             reach(compose.onNode(hasText(tool.title) and !hasClickAction())).assertIsDisplayed()
             checkLayout("$name / ${tool.title}")
@@ -387,7 +384,7 @@ class ScreensTest {
         tap("Request access")
         shown("Who you are")
         shown("I confirm that the only fingerprints and face enrolled on this phone are my own")
-        tap("Take the photo") // the stand-in starts no camera and answers no photo
+        tap("Open the camera") // the stand-in starts no camera and answers no photo
         shown("Only your project manager sees it, and it is deleted after the check.")
         tap("Confirm with fingerprint and send")
         shown("Show this code to your project manager")
@@ -444,7 +441,7 @@ class ScreensTest {
         tap("Sign in with fingerprint")
         shown("Signing you in")
         go(Situation.SIGN_IN_ENDED)
-        shown("The server ended your sign-in on this phone.")
+        shown("The company system ended your sign-in on this phone.")
         tap("Sign in with fingerprint")
         shown("Signing you in")
         go(Situation.STUCK)
@@ -477,7 +474,7 @@ class ScreensTest {
         tool(Tool.PHONE)
         shown("Signed in")
         shown("Person A (Supervisor), on erp.example.com")
-        shown("The server is newer than this app.")
+        shown("The company system is newer than this app.")
         shown(update)
         assertEquals("the address is text, never a button", 0, compose.onAllNodes(hasText(update, substring = true) and hasClickAction()).fetchSemanticsNodes().size)
         tap("Sign out")
@@ -517,9 +514,9 @@ class ScreensTest {
     fun aTestBuildWithoutAServerSaysThatNobodyIsSignedInAndOffersNoSignOut() {
         show(Palettes.LIGHT)
         tool(Tool.PHONE)
-        shown("Nobody: this test build has no server to sign in to")
+        shown("Nobody: this test build has nothing to sign in to")
         absent("Sign out")
-        absent("The server is newer")
+        absent("The company system is newer")
     }
 
     @Test
@@ -617,6 +614,24 @@ class ScreensTest {
         assertTrue(NEW_KEY_QUESTION.contains("You then prove it's you with your face, and your project manager confirms."))
     }
 
+    /** b63: the titles show the build's app name (private `erpAppName`), the neutral default when it is not set. */
+    @Test
+    fun theWelcomeTitlesShowTheAppName_theDefaultWhenNotSet() {
+        var facts by mutableStateOf(WelcomeFacts(account = "", now = java.time.LocalDateTime.of(2026, 12, 5, 9, 0)))
+        var front by mutableStateOf<com.example.erp.core.Welcome>(com.example.erp.core.Welcome.RequestAccess)
+        val nothing = {}
+        val actions = WelcomeActions(nothing, {}, nothing, {}, nothing, nothing, nothing, nothing, nothing, nothing, nothing, null, nothing, nothing, {}, {}, nothing, nothing)
+        compose.setContent { ErpTheme(Palettes.LIGHT) { WelcomeScreen(front, facts, actions) } }
+        compose.onNodeWithText(com.example.erp.core.AppName.DEFAULT).assertIsDisplayed()
+        facts = facts.copy(appName = com.example.erp.core.AppName.shown("Example Works"))
+        compose.waitForIdle()
+        compose.onNodeWithText("Example Works").assertIsDisplayed()
+        front = com.example.erp.core.Welcome.NeedsSignIn()
+        compose.waitForIdle()
+        compose.onNodeWithText("Example Works").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText(com.example.erp.core.AppName.DEFAULT).fetchSemanticsNodes().size)
+    }
+
     /** SF2: the administrator's sentence only when an enrolled sign-in key went with the lock's key. */
     @Test
     fun theKeyGoneScreenNamesTheAdministratorOnlyWhenAnEnrolledKeyWasLost() {
@@ -652,11 +667,11 @@ class ScreensTest {
         show(Palettes.LIGHT, testBuild = true)
         tool(Tool.TRACE)
         // The row card says the state in words (a pill) and where it stopped, before anything is opened.
-        compose.onNode(hasText("Sample: check-out refused", substring = true) and hasText("Failed") and hasText("Stopped at 5. Server function") and hasClickAction()).assertIsDisplayed()
+        compose.onNode(hasText("Sample: check-out refused", substring = true) and hasText("Failed") and hasText("Stopped at 5. Company system") and hasClickAction()).assertIsDisplayed()
         compose.onNode(hasText("Sample: check-in saved", substring = true) and hasText("Saved") and hasClickAction()).performScrollTo().assertIsDisplayed()
         compose.onNode(hasText("Sample: check-out refused", substring = true) and hasClickAction()).performScrollTo().performClick()
-        compose.onNodeWithText("5. Server function: Failed").assertIsDisplayed()
-        compose.onNodeWithText("Usually means: a server rule said no, or the server failed.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("5. Company system: Failed").assertIsDisplayed()
+        compose.onNodeWithText("Usually means: a rule of the company system said no, or it failed.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("6. Read-back: Not reached").performScrollTo().assertIsDisplayed() // below the first screenful: scrolled to, as a person would
         assertEquals(1, compose.onAllNodesWithText("sample values", substring = true).fetchSemanticsNodes().size)
     }
@@ -697,25 +712,6 @@ class ScreensTest {
     }
 
     @Test
-    fun theSafeTestCardSaysWhatIsInTheSafeAndOnlyInTestBuilds() {
-        show(Palettes.LIGHT)
-        tool(Tool.PHONE)
-        shown("Empty.")
-        tap("Save a test note in the safe")
-        shown("was read back from the safe")
-        checkLayout("safe test card")
-    }
-
-    @Test
-    fun tryingTheConnectionAddsARowThatSaysWhereItStopped() {
-        show(Palettes.LIGHT, withTraces = false)
-        tool(Tool.TRACE)
-        tap("Try the connection (test builds)")
-        compose.onNode(hasText("Connection test") and hasText("Failed") and hasText("Stopped at 3. Network") and hasClickAction()).assertIsDisplayed()
-        checkLayout("after a connection test")
-    }
-
-    @Test
     fun theBarHasTheFivePlacesAndMoreAlwaysLeadsBackToItsList() {
         show(Palettes.LIGHT)
         // The app opens on Cockpit (owner, 29 Nov), and the bar has the owner's five places in his order.
@@ -731,7 +727,7 @@ class ScreensTest {
         tool(Tool.DISPLAY)
         place(Place.MORE).performClick()
         compose.onNode(hasText("More") and !hasClickAction()).assertIsDisplayed()
-        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.EXCEPTIONS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
+        for (item in Tool.entries - Tool.FACES - Tool.PRESENCE - Tool.FACE_CHECKS - Tool.NUMBER - Tool.SESSIONS - Tool.COMPUTER - Tool.FILES - Tool.ACCESS - Tool.PHONES - Tool.RECEIVERS - Tool.EXCEPTIONS) reach(compose.onNode(hasText(item.title) and hasClickAction())).assertIsDisplayed()
         // Access requests is not listed without the server's part for the admin or a project manager (state.accessRequests).
         absent(Tool.ACCESS.title)
         absent(Tool.EXCEPTIONS.title)
@@ -1747,7 +1743,7 @@ class ScreensTest {
         checkLayout("settings preview")
         for (setting in AppSettings.ALL) shown(setting.title)
         // The stand-in server sent the mail domains; everything else is the default.
-        shown("Now: example.com. From: server.")
+        shown("Now: example.com. From: company system.")
         shown("Now: 3 minutes. From: default.")
         // B46 (offline lock) and B61 (`auto_check_out_hours`) both read "12 hours" by default.
         assertEquals(2, compose.onAllNodesWithText("Now: 12 hours. From: default.", substring = true).fetchSemanticsNodes().size)

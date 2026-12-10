@@ -128,9 +128,9 @@ class SpreadTest {
         assertEquals(Why.SLOW_DOWN, HrRead.why(Reply.Answer(429)))
         assertEquals(SlowDown.SLOW_DOWN, Why.SLOW_DOWN.sentence)
         assertTrue(Recovery.retries(Reply.Answer(429)))
-        // A task step: refused for now in the same words (review S5); it is no new request.
+        // A task step: as a lost answer (review S3, S4): it keeps its request ID and is kept as a late save.
         val step = Saver(Tracer()) { _, _, _ -> Reply.Answer(429) }.save("req_0123456789abcdef", "Start", Tasks.ACT, emptyMap())
-        assertEquals(TaskResult.Refused(Refusal(RefusalCode.UNKNOWN, SlowDown.SLOW_DOWN)), Tasks.written(step, null, null) { "Saved." })
+        assertEquals(TaskResult.Lost(SlowDown.SLOW_DOWN), Tasks.written(step, null, null) { "Saved." })
         // A save answered "slow down" without a code is not a refusal for good: the outbox keeps it and stops the run.
         val saved = Saver(Tracer()) { _, _, _ -> Reply.Answer(429) }.save("req_0123456789abcdef", "Check-in", "m", emptyMap())
         assertTrue(saved.slowDown)

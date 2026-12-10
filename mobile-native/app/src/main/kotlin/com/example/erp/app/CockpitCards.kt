@@ -129,7 +129,7 @@ fun CockpitFigures(server: ServerCockpit, onQuiet: (Boolean) -> Unit = {}, open:
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SectionHeader("My figures")
         when (val read = list) {
-            null -> Status(StatusKind.WAIT, "Reading your figures from the server.")
+            null -> Status(StatusKind.WAIT, "Reading your figures.")
             is Part.Missing -> MissingRead(read.why, again)
             is Part.Shown -> {
                 val cards = read.value.cards

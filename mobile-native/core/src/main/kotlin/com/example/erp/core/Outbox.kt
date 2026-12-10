@@ -49,6 +49,14 @@ package com.example.erp.core
  * | OB8  | an own check-in or check-out made online | kept only `location_max_age_minutes` (else 10), settled by            |
  * |      | whose answer was lost (no phone time)    | `request_status`; past it removed, its selfie with it: "Check in      |
  * |      |                                          | again"                                                                |
+ * |      |                                          | `in_progress` past its minutes (surely, in one boot), or after a      |
+ * |      |                                          | known restart (`busyPast`): closed, "may already be saved", so the    |
+ * |      |                                          | day's next item goes; no boot count or unreadable: kept, asked again  |
+ * | OB12 | an own online check-in or check-out held| sent at the latest [LAST_CALL_MS] before its minutes end, whatever the|
+ * |      | (Retry-After) or parked (OB10)           | hold or the park says (b56 review B1), with its `request_status`; only|
+ * |      |                                          | while the app is open (no background send yet). Refused again (a 429):|
+ * |      |                                          | kept only until its minutes end, then OB8 ("Check in again"); never   |
+ * |      |                                          | made an offline check-in                                              |
  * | OB9  | an offline check-in, the phone's clock   | refused on the phone when the wall clock moved against the time since |
  * |      | since the last start answer              | boot by more than 2 minutes, or the phone restarted                   |
  * | L1   | a late save (cc5065183fe5): a task write | kept with `made_at` (the phone's clock, ISO with its zone) and        |
@@ -133,7 +141,7 @@ object Outbox {
     const val WAITING = "Waiting to send"
 
     /** I5, I6: said when an item is kept. */
-    const val KEPT = "Saved on this phone. It is sent by itself when there is signal, and done only once. It counts only when the server answers."
+    const val KEPT = "Saved on this phone. It is sent by itself when there is signal, and done only once. It counts only when the company system answers."
 
     /** The safe could not take it: locked, or the phone's storage is full. */
     const val NOT_KEPT = "This could not be saved on this phone, so nothing was kept or sent. Try again when you have signal."
@@ -160,7 +168,7 @@ object Outbox {
         Route("C12", FACE + "face_sync", null, SendClass.QUEUE, true, "team marks without signal (b38): one item per capture, the photo in its own sealed file (TeamMarks), its answer read per capture"),
         Route("C13", Approvals.REVIEW, null, SendClass.NEVER, false, "a decision (approve, reject)"),
         Route("C14", Approvals.VERIFY, null, SendClass.NEVER, false, "a decision (verify)"),
-        Route("C15", HR + "review_many", null, SendClass.NEVER, false, "decisions"),
+        Route("C15", SheetReview.METHOD, null, SendClass.NEVER, false, "decisions (a whole sheet, b72: only online, one request ID)"),
         Route("C16", Approvals.HR_CONFIRM, null, SendClass.NEVER, false, "a decision (HR's confirmation)"),
         Route("C17", HR + "attendance_exception_review", null, SendClass.NEVER, false, "a decision"),
         Route("C18", HR + "team_request_decide", null, SendClass.NEVER, false, "a decision"),
@@ -279,6 +287,40 @@ object Outbox {
         return at.boot < 0 || now.boot != at.boot || now.sinceBootMs < at.sinceBootMs || now.sinceBootMs - at.sinceBootMs >= limit
     }
 
+    /** OB12: how long before an online item's minutes end it is sent whatever a hold or a park says. */
+    const val LAST_CALL_MS = 60_000L
+
+    /**
+     * OB12: the time until an own online check-in or check-out must go (0: now), on the time since boot; null for any
+     * other item, or one already past its minutes (OB8 settles it).
+     */
+    fun lastCallInMs(item: Pending, now: ClockMark): Long? {
+        if (!item.online || (item.method != Attendance.CHECK_IN && item.method != Attendance.CHECK_OUT) || onlinePast(item, now)) return null
+        val left = item.limitMs!! - (now.sinceBootMs - item.mark!!.sinceBootMs)
+        return maxOf(0L, left - LAST_CALL_MS)
+    }
+
+    /**
+     * OB8 with `in_progress` (reviews of dc4cfe4d and dc50d42e): the server is still saving a lost online item. It is
+     * closed when its minutes have surely run out within the same boot, on the time since boot, or when the phone is
+     * known to have restarted since (both boot counts known and different), so it never holds that day's next item
+     * (I7) for the server's keep days. A missing boot count is not a restart: it keeps waiting, as do no mark and a
+     * time since boot that went back, so a late answer still counts.
+     */
+    fun busyPast(item: Pending, now: ClockMark): Boolean {
+        val at = item.mark ?: return false
+        val limit = item.limitMs ?: return false
+        if (at.boot >= 0 && now.boot >= 0 && now.boot != at.boot) return true
+        // Belt and braces: within one boot the time since boot never goes back; if it does, nothing is judged from it.
+        if (now.sinceBootMs < at.sinceBootMs) return false
+        return now.sinceBootMs - at.sinceBootMs >= limit
+    }
+
+    /** OB8 with `in_progress`, closed past its minutes: it may already be saved, so the person looks before doing it again. */
+    fun maybeSavedWords(item: Pending): String =
+        if (item.method == Attendance.CHECK_OUT) "This check-out may already be saved. Look at My days before you check out again."
+        else "This check-in may already be saved. Look at My days before you check in again."
+
     /**
      * OB9: an offline check-in is refused on the phone when its clock cannot be trusted since the last start answer
      * ([at]): the wall clock moved against the time since boot by more than 2 minutes, or the phone restarted (the time
@@ -315,15 +357,15 @@ object Outbox {
 
     /** L2: a late save's refusals (API.md "A late save"); null for any other code. */
     fun lateRefusal(code: String?): String? = when (code) {
-        "too_old_to_save" -> "It waited on this phone longer than the server takes late saves, so it was not done. Do it again."
-        "time_invalid" -> "The server could not read when it was made, so it was not done. Do it again."
+        "too_old_to_save" -> "It waited on this phone longer than the company system takes late saves, so it was not done. Do it again."
+        "time_invalid" -> "The company system could not read when it was made, so it was not done. Do it again."
         "time_future", "clock_invalid" -> "The phone's clock is wrong, so it was not done. Set the phone to automatic time and do it again."
         "online_only" -> "A decision is made only with a connection, so it was not done. Do it again with signal."
         else -> null
     }
 
     /** I4: what `request_status` said `done` means. */
-    fun doneWords(item: Pending): String = "Sent: ${item.what}. The server already had it."
+    fun doneWords(item: Pending): String = "Sent: ${item.what}. The company system already had it."
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
@@ -344,6 +386,9 @@ object Outbox {
 
     /** OB10: told once, the first time an item is kept for a refusal without a lasting code (it is not cleared). */
     fun notTakenYet(item: Pending): Told = Told(item.id, "Not sent yet: ${item.what}. $NOT_TAKEN_YET", ok = false)
+
+    /** OB12: said on the screen when an own online check-in or check-out is kept for a hold (it has only minutes). */
+    const val KEPT_ONLINE = "Saved on this phone. It is sent in the next few minutes while the app is open."
 
     /** OB10: why an item still waits after such a refusal; also said on the screen where it was tapped. */
     const val NOT_TAKEN_YET = "The company system did not take this yet. It is kept and tried again."

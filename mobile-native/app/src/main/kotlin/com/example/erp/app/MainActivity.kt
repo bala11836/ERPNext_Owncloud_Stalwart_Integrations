@@ -37,30 +37,26 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
 import com.example.erp.core.Spread
 import com.example.erp.core.Access
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
-import com.example.erp.core.Format
 import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockRules
 import com.example.erp.core.Maker
 import com.example.erp.core.OutdoorSwitch
 import com.example.erp.core.Palettes
-import com.example.erp.core.Point
-import com.example.erp.core.Reply
-import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.Slot
 import com.example.erp.core.Trace
 import com.example.erp.core.Tracer
-import com.example.erp.core.Transport
 import com.example.erp.core.Welcome
 import com.example.erp.core.signedOut
 import java.time.LocalDateTime
-import java.util.UUID
 import kotlin.concurrent.thread
+import kotlinx.coroutines.launch
 
 /** What the lock screen shows: read from the phone each time the app comes into sight and after every touch. */
 private class LockView(val key: KeyState, val loss: KeyLoss?, val misses: Int, val phone: PhoneCheck, val trouble: String? = null, val oldKey: Boolean = false)
@@ -75,7 +71,7 @@ class MainActivity : FragmentActivity() {
     private val keptReader by lazy { copies.around(account.reader) }
 
     /** Attendance through the signed-in connection; offered only while someone is signed in. */
-    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart) }
+    private val serverAttendance by lazy { ServerAttendance(keptReader, account.transport, account.tracer, withdrawFace = { com.example.erp.face.FaceKit.withdraw(applicationContext) }, kept = account::keptStart, picture = account::picture) }
 
     /** Inbox through the signed-in connection; offered only while someone is signed in. */
     private val serverInbox by lazy { ServerInbox(keptReader, account.transport, account.tracer) { (account.door as? Door.In)?.person?.user } }
@@ -91,18 +87,45 @@ class MainActivity : FragmentActivity() {
     private val serverNumberCheck by lazy { ServerNumberCheck(account.reader, account.transport, account.tracer, openSms = ::openSms) }
     /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
+    /**
+     * Chat (P1b): the library's client and its sign-in round, on the chat server built in. [chatVersion] moves when a
+     * chat sign-in's return was used, so the Chat place starts chat again.
+     */
+    private val chatLink by lazy {
+        ChatLink(
+            this, ChatAttempt.CONFIG, connect = { MatrixChat(it) },
+            // ponytail: nothing told at sign-out yet (no pusher before phase 4; the chat session ends with the wipe on this phone); cleanup 2.87.
+            tell = { _, _ -> },
+            round = { dir, key, roots -> MatrixSignIn(dir, key, BuildConfig.CHAT_SERVER, roots, ChatAttempt.CONFIG, "https://" + BuildConfig.APP_LINK_HOST) },
+        )
+    }
+    private var chatVersion by mutableIntStateOf(0)
+
+    /**
+     * The person's chat name (C5), one parameter: the server's once its start answer carries it (row 22; sir is asked).
+     * Until then a real build has none, so chat stays shut, and a test build a stand-in.
+     */
+    private fun chatName(): String? = if (BuildConfig.DEBUG) TEST_CHAT_NAME else null
+
     private val serverCockpit by lazy { ServerCockpit(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     /** Tasks through the signed-in connection; offered only while someone is signed in. */
     private val serverTasks by lazy { ServerTasks(keptReader, account.transport, account.tracer, outbox, lateDays = { SettingsInUse.now.lateSaveMaxDays }) }
+    /** Project files through the signed-in connection (Drive door A); offered only while someone is signed in. */
+    private val serverFiles by lazy {
+        ServerFiles(account.reader, account.transport, account.tracer, { method, args, part, size, progress, seen -> account.fetch(method, args, part, size, progress, seen = seen) }, DriveOpen.root(applicationContext))
+    }
+
+    /** b61: mail, its own sign-in and its kept recent mail (core `Jmap`). */
+    private val mail by lazy { MailLink.of(this) }
 
     /** The outbox (core `Outbox`): what waits on this phone is sent at unlock, at every return and when a network comes. */
     private val outbox by lazy { OutboxStore.of(this) }
 
     /** I6: sends what waits, by itself, under the sign-in open now; nothing while locked (a locked safe is unreadable). */
-    private fun sendWaiting() {
+    private fun sendWaiting(wait: Boolean = false) {
         if (!Session.isOpen) return
         val made = account.signInNumber
-        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer) }
+        work { outbox.flush(account.transportFor(made), account.readerFor(made), tracer, wait = wait) }
     }
 
     /**
@@ -119,6 +142,25 @@ class MainActivity : FragmentActivity() {
     }
     private val later = android.os.Handler(android.os.Looper.getMainLooper())
     private val sendLater = Runnable { sendWaiting() }
+
+    /** b56 review S1: the outbox's own later send (a hold's end, an own check-in's last call, OB12). */
+    private val sendHeld = Runnable {
+        heldAt = Long.MAX_VALUE
+        sendWaiting(wait = true)
+    }
+
+    /** When the posted [sendHeld] runs (uptime); the sooner of two asks wins. */
+    private var heldAt = Long.MAX_VALUE
+    private val sendInHook: (Long) -> Unit = { ms ->
+        later.post {
+            val at = android.os.SystemClock.uptimeMillis() + ms
+            if (at < heldAt) {
+                heldAt = at
+                later.removeCallbacks(sendHeld)
+                later.postAtTime(sendHeld, at)
+            }
+        }
+    }
     private val tracer by lazy { account.tracer }
 
     /** The P82 sign-up, the app's key and its own sign-in, while nobody is signed in. */
@@ -174,22 +216,6 @@ class MainActivity : FragmentActivity() {
     private var asking = false
     private var traces by mutableStateOf(emptyList<Trace>())
 
-    /**
-     * Every call of the app goes through this one saving layer and this one connection, with the sign-in token
-     * ([Account.transport]). Only the stand-in build, where nobody can sign in, calls without one.
-     */
-    private val saver by lazy {
-        val server = BuildConfig.SERVER
-        Saver(
-            tracer,
-            when {
-                account.config.ready -> account.transport
-                server.isEmpty() -> Transport { _, _, _ -> Reply.NoConnection("no server address is set in this build") }
-                else -> HttpTransport(server, BuildConfig.VERSION_NAME)
-            },
-        )
-    }
-
     /** b42: the connection watch, and what a recovery pass does outside the screens: a stuck start is asked again. */
     private val watch by lazy { ConnectionWatch(this) { Session.isOpen } }
     private val onPass: () -> Unit = { if ((account.door as? Door.Stuck)?.retry == true && Session.isOpen) starting { account.retry() } }
@@ -208,7 +234,12 @@ class MainActivity : FragmentActivity() {
             // Round 8: a new start answer sends the network rule's heartbeat; signed out, it stops (`PhoneBeat`).
             PhoneBeat.of(this).follow(door)
             // OB10 (b56): a new start answer sends what was refused without a lasting code again, once.
-            (door as? Door.In)?.takeIf { it !== startSeen }?.let { startSeen = it; outbox.unpark() }
+            // Review S1: sent at once, after any run on its way (the unlock's send may still run).
+            (door as? Door.In)?.takeIf { it !== startSeen }?.let {
+                startSeen = it
+                outbox.unpark()
+                sendWaiting(wait = true)
+            }
             traces = tracer.all()
             if (!asking) readLock()
             alerts = alerts.copy(registered = registered())
@@ -223,6 +254,10 @@ class MainActivity : FragmentActivity() {
         if (account.onChange === onAccount) account.onChange = {}
         getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network)
         later.removeCallbacks(sendLater)
+        later.removeCallbacks(sendHeld)
+        heldAt = Long.MAX_VALUE
+        // Only this activity's own hook: an older instance ending late must not clear a newer one's.
+        if (outbox.sendIn === sendInHook) outbox.sendIn = {}
         super.onDestroy()
     }
 
@@ -254,10 +289,11 @@ class MainActivity : FragmentActivity() {
 
     /** The phone is wiped at once; the server is told afterwards, when it can be reached. */
     private fun signOut() {
+        val tellMail = mail.beforeSignOut() // read before the wipe; runs after it
         val tellServer = account.signOut()
         traces = tracer.all()
         readLock()
-        work(tellServer)
+        work { tellServer(); tellMail() }
     }
 
     /**
@@ -275,14 +311,6 @@ class MainActivity : FragmentActivity() {
         false
     }
 
-    /** Test builds: one real call to the server's "are you there" function, so the path can be seen in Data trace. */
-    private fun tryConnection() {
-        // ponytail: one thread per tap is enough for a test button; real features get a shared worker with sign-in.
-        thread {
-            saver.save(UUID.randomUUID().toString(), "Connection test", "frappe.ping", emptyMap())
-            runOnUiThread { traces = tracer.all() }
-        }
-    }
     private var alerts by mutableStateOf(AlertsView())
     private var goTo by mutableStateOf<Place?>(null)
     private var goTool by mutableStateOf<Tool?>(null)
@@ -368,7 +396,9 @@ class MainActivity : FragmentActivity() {
             // A chat sign-in's return goes to chat only, never to the ERP sign-in (sir, C2).
             intent.dataString?.let { link ->
                 when {
-                    ChatAttempt.isChatReturn(link) -> ChatAttempt.returned(link, SystemClock.elapsedRealtime())
+                    ChatAttempt.isChatReturn(link) -> chatLink.returned(link, SystemClock.elapsedRealtime()) { chatVersion++ }
+                    // b61: the mail sign-in's return goes to mail only.
+                    mail.isReturn(link) -> work { mail.returned(link) }
                     !desk.link(link, keys) -> work { account.returned(link) }
                 }
             }
@@ -397,15 +427,6 @@ class MainActivity : FragmentActivity() {
         opened(intent)
     }
 
-    private val safe by lazy { Safe(this) }
-    private var safeNote by mutableStateOf<String?>(null)
-
-    /** Test builds: the note is stored as a time and shown the app's way of writing times. */
-    private fun readSafeNote() {
-        val saved = safe.get(TEST_NOTE)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
-        safeNote = saved?.let { "A note saved ${Format.dateTime(it, LocalDateTime.now())} was read back from the safe." }
-    }
-
     private fun readLock(trouble: String? = null) {
         lockView = LockView(lock.state(), lock.loss, lock.misses, checkPhone(this), trouble, lock.lostEnrolled)
         // RK24: a lock key the phone erased itself takes the re-key's cue and photos with it, before any tap.
@@ -422,10 +443,9 @@ class MainActivity : FragmentActivity() {
                 Session.open(result.dataKey)
                 Recover.arrived()
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
-                if (account.opened()) starting { account.start() }
-                sendWaiting()
+                // Review S1: with a sign-in to finish, what waits goes after its start answer (onAccount), not before it.
+                if (account.opened()) starting { account.start() } else sendWaiting()
             }
-            readSafeNote()
             readLock((result as? LockResult.Trouble)?.sentence)
         }
     }
@@ -448,11 +468,11 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         Session.back()
         Recover.listen(onPass)
+        outbox.sendIn = sendInHook
         watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone
         if (!asking) readLock()
-        readSafeNote()
         readAlerts()
     }
 
@@ -506,8 +526,12 @@ class MainActivity : FragmentActivity() {
         val sensors = getSystemService(Context.SENSOR_SERVICE) as SensorManager
         val lightSensor: Sensor? = sensors.getDefaultSensor(Sensor.TYPE_LIGHT)
         if (savedInstanceState == null) opened(intent)
+        // DF14, DF15: a project file opened from Drive goes whenever the app is locked, also while it is out of sight
+        // (the timer of B44), and at every start, which begins locked.
+        lifecycleScope.launch { DriveOpen.sweepAtLock(applicationContext) }
 
         setContent {
+            ResendLost(outbox, ::sendWaiting)
             var automatic by remember { mutableStateOf(settings.getBoolean("outdoor-automatic", true)) }
             var forced by remember { mutableStateOf(settings.getBoolean("outdoor-forced", false)) }
             var bright by remember { mutableStateOf(false) }
@@ -553,7 +577,6 @@ class MainActivity : FragmentActivity() {
                     FrameState(
                         palette, testBuild, traces, view.phone, "${Build.MANUFACTURER} ${Build.MODEL}", BuildConfig.VERSION_NAME,
                         hasLightSensor = lightSensor != null, automaticOutdoor = automatic, forcedOutdoor = forced, lux = lux,
-                        safeNote = safeNote,
                         alerts = alerts,
                         settings = SettingsInUse.now,
                         settingProblems = (now as? Door.In)?.problems.orEmpty(),
@@ -579,6 +602,7 @@ class MainActivity : FragmentActivity() {
                         // AD3: the admin, HR and a project manager (R18); the server decides who reviews each one.
                         exceptions = if (Access.exceptions((now as? Door.In)?.facts)) serverExceptions else null,
                         numberCheck = if (now is Door.In) serverNumberCheck else null,
+                        files = if (now is Door.In) serverFiles else null,
                         // AD5, AD6 (R17): the admin only; the server refuses anyone else and anything but the key phone.
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
@@ -586,6 +610,9 @@ class MainActivity : FragmentActivity() {
                         newerServer = (now as? Door.In)?.newerServer == true,
                         // The name the server gave at sign-in, for the letters on Cockpit's account button (never the user ID).
                         person = (now as? Door.In)?.person?.shownName,
+                        chat = if (now is Door.In) {
+                            ChatHere(chatLink, chatVersion, start = { chatLink.start(SettingsInUse.now.modules, chatName(), Session.isOpen, account.copiesHidden()) }, open = { openWeb(it) })
+                        } else null,
                     ),
                     sign = ::sign,
                     alertActions = AlertActions(
@@ -621,8 +648,6 @@ class MainActivity : FragmentActivity() {
                     onAddSample = { addSample(); traces = tracer.all() },
                     onAutomaticOutdoor = { automatic = it; settings.edit { putBoolean("outdoor-automatic", it) } },
                     onForcedOutdoor = { forced = it; settings.edit { putBoolean("outdoor-forced", it) } },
-                    onTryConnection = ::tryConnection,
-                    onSafeNote = { safe.put(TEST_NOTE, LocalDateTime.now().toString()); readSafeNote() },
                     onSettings = { SettingsInUse.now = it },
                     onSignOut = if (now is Door.In) ::signOut else null,
                     onOpenWeb = if (account.config.ready) ({ openWeb() }) else null,
@@ -651,6 +676,7 @@ class MainActivity : FragmentActivity() {
                 busy = desk.busy,
                 canSignIn = account.config.ready && desk.ready,
                 server = account.config.host,
+                appName = com.example.erp.core.AppName.shown(BuildConfig.APP_NAME),
                 keyFor = if (front == Welcome.MakeAppKey) desk.enrolName else desk.name,
                 problems = desk.problems,
                 erases = desk.erases,
@@ -697,11 +723,12 @@ class MainActivity : FragmentActivity() {
         desk.cue?.let { PairCamera(it.cue, onPair = desk::face, onBack = desk::closeCamera) }
     }
 
-    /** Test builds only: one failed and one complete trace, so the screen can be checked before real calls exist (Phase 1). */
+    /** Test builds only: one failed and one complete trace, so the screen can be checked without a server. */
     private fun addSample(): Trace? = TestParts.sampleTraces(tracer)
 }
 
-private const val TEST_NOTE = "test-note"
+/** Test builds' stand-in chat name, until the start answer carries the person's own (cleanup 2.87). */
+private const val TEST_CHAT_NAME = "test"
 private const val ASK_ALERTS = 7
 
 /**

@@ -263,10 +263,10 @@ class AttendanceDraft(private val newId: () -> String = { UUID.randomUUID().toSt
 internal const val NO_CONNECTION_NOW = "No connection: this cannot be recorded now. Nothing is kept on this phone to send later."
 
 /** Without signal, with the outbox: a check-in or check-out is kept on the phone (I6). */
-internal const val NO_CONNECTION_KEPT = "No connection. A check-in or check-out is saved on this phone and sent by itself when there is signal. It counts only when the server answers."
+internal const val NO_CONNECTION_KEPT = "No connection. A check-in or check-out is saved on this phone and sent by itself when there is signal. It counts only when the company system answers."
 
 /** Without signal, `check_in_offline_allowed` off: only a check-out is kept on the phone. */
-internal const val NO_CONNECTION_OUT_KEPT = "No connection: a check-in cannot be recorded now. A check-out is saved on this phone and sent by itself when there is signal. It counts only when the server answers."
+internal const val NO_CONNECTION_OUT_KEPT = "No connection: a check-in cannot be recorded now. A check-out is saved on this phone and sent by itself when there is signal. It counts only when the company system answers."
 
 /** The line without signal, from the same flags that decide the buttons offered. */
 internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
@@ -279,7 +279,7 @@ internal fun offlineWords(keepsIn: Boolean, keepsOut: Boolean): String = when {
 internal const val SERVER_TIME_CHANGED = "The time was checked again just now, so nothing was saved. Please check in or out again."
 
 /** No start answer ever gave the server's time, so an offline time could not be corrected (API.md "A time"). */
-internal const val NO_SERVER_TIME = "The phone does not know the server's time yet, so nothing can be saved to send later. Check in once where there is signal."
+internal const val NO_SERVER_TIME = "The phone has not checked the time with the company system yet, so nothing can be saved to send later. Check in once where there is signal."
 
 /**
  * I1, I2: the outbox's item for [request], made now on the phone's clock [now]; null when it is not an own check-in or
@@ -291,9 +291,9 @@ internal fun pendingOf(request: Unsent, user: String, now: LocalDateTime, tried:
     val made = now.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     return Pending(request.id, request.method, request.args, request.what, doc, request.key, user, made, limitMs, tried, request.header, offsetS = offsetS, online = online)
 }
-internal const val ASKING_STEP = "Asking the server for your check-in step."
-internal const val SENDING = "Sending. It counts only when the server answers."
-private const val NO_ANSWER = "No answer came from the server."
+internal const val ASKING_STEP = "Getting your check-in step."
+internal const val SENDING = "Sending. It counts only when the company system answers."
+private const val NO_ANSWER = "No answer came."
 
 internal fun attendanceKind(tone: Tone) = when (tone) {
     Tone.GOOD -> StatusKind.OK
@@ -329,6 +329,11 @@ internal fun sendOnce(
     stillGood: () -> Boolean = { true },
     /** OB8: how long a lost own check-in or check-out stays in the outbox (its place's age, `location_max_age_minutes`). */
     onlineLimitMs: Long = Outbox.onlineLimitMs(null),
+    /**
+     * b56 review S2: kept on this phone to be sent by itself (a slow-down, or a refusal without a lasting code): the
+     * screen says so ([Outbox.KEPT]) instead of "no answer". Null: shown as an unanswered request (the team's marks).
+     */
+    onKept: (() -> Unit)? = null,
 ) {
     onTrouble(null)
     val go = go@{
@@ -342,6 +347,21 @@ internal fun sendOnce(
             val lost = { tried: Boolean ->
                 draft.noAnswer(request)
                 actions.outbox?.let { box -> box.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true)?.let(box::keep) } }
+            }
+            // S2: kept and said so; the outbox looks again in a second, so the send is timed by itself (S1, OB12).
+            val keep = { tried: Boolean, why: String? ->
+                val box = actions.outbox
+                val item = box?.user()?.let { me -> pendingOf(request, me, actions.now(), tried = tried, limitMs = onlineLimitMs, online = true) }
+                if (onKept != null && box != null && item != null && box.keep(item)) {
+                    draft.answered(request.key, accepted = false)
+                    // I1: the outbox holds its ID now.
+                    draft.forget(request.key)
+                    box.sendIn(com.example.erp.core.Spread.MIN_MS)
+                    onKept()
+                } else {
+                    lost(tried)
+                    onTrouble(why)
+                }
             }
             // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits. A
             // new tap refused with a code the app does not know still shows the server's words (nothing waited yet).
@@ -364,27 +384,18 @@ internal fun sendOnce(
                 // a payload made anew (a fresh place, a fresh time) would be another request (`request_id_mismatch`).
                 Outcome.REFUSED -> when {
                     // b56 (review B1, S2): asked to slow down (a 429, or the phone's own hold): kept as waiting, sent later.
-                    answer.slowDown -> {
-                        lost(false)
-                        onTrouble(answer.sentence)
-                    }
+                    answer.slowDown -> keep(false, answer.sentence)
                     code == "in_progress" -> {
                         lost(true)
                         onTrouble(com.example.erp.core.Requests.sentence(code))
                     }
-                    waits -> {
-                        lost(true)
-                        onTrouble(Outbox.NOT_TAKEN_YET)
-                    }
+                    waits -> keep(true, Outbox.NOT_TAKEN_YET)
                     else -> {
                         actions.outbox?.remove(request.id)
                         refused(draft, request, answer, code, onRefused)
                     }
                 }
-                Outcome.NOT_ALLOWED -> if (waits) {
-                    lost(true)
-                    onTrouble(Outbox.NOT_TAKEN_YET)
-                } else {
+                Outcome.NOT_ALLOWED -> if (waits) keep(true, Outbox.NOT_TAKEN_YET) else {
                     actions.outbox?.remove(request.id)
                     refused(draft, request, answer, code, onRefused)
                 }
@@ -424,7 +435,7 @@ internal fun UnansweredView(request: Unsent, trouble: String?, sending: Boolean,
     Notice(
         StatusKind.WARN,
         "This was sent, but no answer came, so it may already have arrived. Try again sends exactly the same request and cannot record it twice. " +
-            "Discard forgets it on this phone only: it may still exist on the server, so check $checkWhere.",
+            "Discard forgets it on this phone only: it may still have arrived, so check $checkWhere.",
     )
     Panel { Text(request.what, style = MaterialTheme.typography.titleMedium) }
     if (trouble != null) RefusalNotice(trouble)
@@ -501,6 +512,12 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
             // A retry of an unanswered request ([at] null) is sent exactly as it was.
             stillGood = { at == null || !tooOld(at) },
             onlineLimitMs = Outbox.onlineLimitMs(settings.locationMaxAgeMinutes),
+            onKept = {
+                trouble = null
+                // Kept online: only its minutes, and only while the app is open (OB12); Outbox.KEPT stays for offline items.
+                result = Outbox.KEPT_ONLINE
+                resultKind = StatusKind.WAIT
+            },
             onRefused = { answer, code ->
                 val without = request.noLocation
                 refusal = Attendance.refusal(
@@ -748,7 +765,7 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                     draft.discard()
                     trouble = null
                     resultKind = StatusKind.WARN
-                    result = "Discarded on this phone. The first request may already be recorded on the server: check My days before you try again."
+                    result = "Discarded on this phone. The first request may already be recorded: check My days before you try again."
                     actions.refresh()
                 },
             )

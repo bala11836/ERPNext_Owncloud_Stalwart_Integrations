@@ -1,6 +1,6 @@
 # DMS: P items
 
-> **Generated file: do not edit by hand.** Published from the maintainers' private list on 30 November 2026
+> **Generated file: do not edit by hand.** Published from the maintainers' private list on 2 December 2026
 > with every line kept; only identifying names, addresses, paths and links to private records are
 > replaced by placeholders (see the [P list index](../p-list.md) for the rules).
 
@@ -13,6 +13,10 @@ Part of the P list: back to the [index and priority order](../p-list.md). Items 
 ### P20 — Paperless document links on ERP transactions
 
 **App:** dms · **Also touches:** erp · **State:** open
+
+**Owner, 4 December 2026 (first release, step 4, after mail):** files attached to ERP transactions follow the one-home
+rule of P181: kept in Drive, processed by Paperless where they are documents, linked from the transaction; a file
+sent out goes as a link (P182) unless legally required in full (P17).
 
 **Status:** revised integration work pending; replaces the former direct object-storage/S3 task. Paperless and the Drive processing worker are already deployed, but the read-only ERP schema audit found no DMS/Paperless transaction-link fields.
 

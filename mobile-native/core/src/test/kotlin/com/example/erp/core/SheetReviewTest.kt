@@ -1,0 +1,185 @@
+package com.example.erp.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One test per row of the path table in [SheetReview] (b72), with made-up data. */
+class SheetReviewTest {
+    /** Every warning field present and plain: the row's warnings are known and none shows. */
+    private val plain = SheetReview.WARNING_FIELDS.associateWith { null as Any? }
+
+    private fun row(name: String, mine: Any? = true, revision: Any? = 2, extra: Map<String, Any?> = emptyMap(), warnings: Map<String, Any?> = plain) = mapOf(
+        "name" to name, "employee_name" to "Worker $name", "site" to "SITE-A", "attendance_date" to "2026-12-01", "shift" to "SHIFT-DAY",
+        "attendance_status" to "Present", "state" to "Submitted", "revision" to revision, "can_review" to mine,
+    ) + warnings + extra
+
+    private val rows = SheetReview.rows(listOf(row("A"), row("B", revision = "5"), row("C", mine = false), row("D", revision = null)))!!
+    private fun trace() = Trace("", "", 0, emptyList())
+
+    @Test
+    fun s1_rowsAreReadAsTheEntryPageAndADamagedRowMakesTheSheetUnreadable() {
+        assertEquals(listOf("A", "B", "C", "D"), rows.map { it.name })
+        assertEquals(5, rows[1].revision)
+        assertEquals("Worker A", rows[0].page.employeeName)
+        assertNull(SheetReview.rows(listOf(row("A"), mapOf("name" to "B"))))
+        assertNull(SheetReview.rows(listOf("not a row")))
+        assertNull(SheetReview.rows(null))
+        assertEquals(emptyList<SheetReview.Row>(), SheetReview.rows(emptyList<Any>()))
+    }
+
+    @Test
+    fun s2_rowsIMayNotDecideOrWithoutARevisionAreNeverCountedOrSent() {
+        assertEquals(listOf("A", "B"), SheetReview.mine(rows).map { it.name })
+        assertEquals(listOf("A", "B"), SheetReview.mine(rows + rows.first()).map { it.name })
+        assertEquals(SheetReview.MOST, SheetReview.mine(List(250) { rows[0].copy(page = rows[0].page.copy(name = "N$it")) }).size)
+        assertEquals("Approve 2 attendance entries: Site A", SheetReview.question(2, "Site A"))
+        assertEquals("Approve 1 attendance entry: Site A", SheetReview.question(1, "Site A"))
+    }
+
+    @Test
+    fun s3_theCallNamesEachEntryWithItsRevision() {
+        val args = SheetReview.args(SheetReview.mine(rows), "req-0000000000000001")
+        assertEquals("""[{"name":"A","revision":2},{"name":"B","revision":5}]""", args["names"])
+        assertEquals("Approve", args["decision"])
+        assertEquals("req-0000000000000001", args["request_id"])
+        assertFalse("remarks" in args)
+    }
+
+    @Test
+    fun s4_theSameSheetHasTheSameKeyAndAnyChangeAnother() {
+        val mine = SheetReview.mine(rows)
+        assertEquals(SheetReview.idKey("SITE-A", mine), SheetReview.idKey("SITE-A", mine.reversed()))
+        assertNotEquals(SheetReview.idKey("SITE-A", mine), SheetReview.idKey("SITE-A", listOf(mine[0], mine[1].copy(page = mine[1].page.copy(revision = 6)))))
+        assertNotEquals(SheetReview.idKey("SITE-A", mine), SheetReview.idKey("SITE-A", mine.take(1)))
+        assertNotEquals(SheetReview.idKey("SITE-A", mine), SheetReview.idKey("SITE-B", mine))
+    }
+
+    @Test
+    fun s5_allDone() {
+        val got = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "B", "ok" to true, "code" to "done")), listOf("A", "B"))
+        assertTrue(SheetReview.allDone(got))
+        assertEquals("2 approved.", SheetReview.summary(got))
+    }
+
+    @Test
+    fun s6_partial() {
+        val got = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "B", "ok" to false, "code" to "refused", "rule" to "not_ready")), listOf("A", "B"))
+        assertEquals(listOf(true, false), got.map { it.done })
+        assertFalse(SheetReview.allDone(got))
+        assertEquals("1 approved. 1 not approved: see why below.", SheetReview.summary(got))
+        assertEquals("This is not ready for a decision yet. Nothing was decided.", got[1].sentence)
+    }
+
+    @Test
+    fun s7_everyRefusalCodeAndRuleHasItsOwnWordsAndTheSentenceDecidesNothing() {
+        val words = mapOf(
+            ("changed" to "changed") to "This changed after you opened it. Nothing was decided. Look at it again.",
+            ("changed" to null) to "This changed after you opened it. Nothing was decided. Look at it again.",
+            ("not_allowed" to null) to "You may not decide this one. Nothing was decided.",
+            ("not_allowed" to "not_approver") to "You are not an approver of this site. Nothing was decided.",
+            ("not_allowed" to "own_record") to "You cannot decide your own attendance, or an entry you recorded or verified. Nothing was decided.",
+            ("refused" to "own_record") to "You cannot decide your own attendance, or an entry you recorded or verified. Nothing was decided.",
+            ("refused" to "not_ready") to "This is not ready for a decision yet. Nothing was decided.",
+            ("refused" to "attendance_exists") to "HR attendance for this worker, day and shift already exists. Nothing was decided or overwritten. Ask HR.",
+            ("refused" to "not_found") to "This could not be found. It may be gone. Nothing was decided.",
+            ("refused" to "employee_inactive") to "This worker is no longer active. Nothing was decided.",
+            ("refused" to "remarks_too_long") to "The remark is too long: at most 2,000 characters.",
+            ("refused" to "return_off") to "The company system does not take this decision. Nothing was decided. Update the app.",
+            ("refused" to "decision_unknown") to "The company system does not take this decision. Nothing was decided. Update the app.",
+            ("refused" to "something_new") to "The server's own sentence.",
+            ("refused" to "refused") to "The server's own sentence.",
+            ("refused" to null) to "The server's own sentence.",
+        )
+        for ((codes, sentence) in words) assertEquals("$codes", sentence, SheetReview.entrySentence(codes.first, codes.second, "The server's own sentence."))
+        assertEquals("The company system did not accept this one, and gave no reason.", SheetReview.entrySentence("refused", null, null))
+        // `ok` and `code` decide; the sentence never does.
+        val odd = SheetReview.results(listOf(mapOf("name" to "A", "ok" to false, "code" to "done", "error" to "Approved."), mapOf("name" to "B", "ok" to true, "code" to "refused", "error" to "Approved.")), listOf("A", "B"))
+        assertEquals(listOf(false, false), odd.map { it.done })
+        assertEquals(listOf(true, true), odd.map { it.told })
+    }
+
+    @Test
+    fun s8_noConnectionALostAnswerAndARefusalAtTheTopClaimNothing() {
+        val none = SheetReview.whole(SaveResult(Outcome.NO_CONNECTION, "No connection. Nothing was sent. Try again when you have signal.", trace()), null)
+        assertFalse(none.done)
+        assertEquals("No connection. Nothing was sent. Try again when you have signal.", none.sentence)
+        val lost = SheetReview.whole(SaveResult(Outcome.SERVER_FAILED, NO_ANSWER, trace()), null)
+        assertTrue(lost.keepId)
+        assertTrue(SheetReview.whole(SaveResult(Outcome.REFUSED, "x", trace()), "in_progress").keepId)
+        val top = SheetReview.whole(SaveResult(Outcome.REFUSED, "Select between 1 and 200 records.", trace()), "selection_size")
+        assertFalse(top.done || top.keepId)
+        assertEquals(OtherApprovals.CHECK_IN_FIRST, SheetReview.whole(SaveResult(Outcome.REFUSED, "x", trace()), "no_check_in").sentence)
+    }
+
+    @Test
+    fun s9_everySentEntryWithoutAResultCannotBeToldAndAnEmptyListIsNeverOk() {
+        for (answer in listOf(null, "[]", emptyList<Any>(), listOf("x"), listOf(mapOf("name" to "A")))) {
+            val got = SheetReview.results(answer, listOf("A", "B"))
+            assertEquals("$answer", listOf(false, false), got.map { it.told })
+            assertTrue(got.all { !it.done && it.sentence == SheetReview.NOT_TOLD })
+            assertFalse(SheetReview.allDone(got))
+            assertEquals("For 2 the app cannot tell: read the sheet again.", SheetReview.summary(got))
+        }
+        val some = SheetReview.results(listOf(mapOf("name" to "A", "ok" to true, "code" to "done"), mapOf("name" to "Z", "ok" to true, "code" to "done")), listOf("A", "B"))
+        assertEquals(listOf("A", "B"), some.map { it.name })
+        assertEquals("1 approved. For 1 the app cannot tell: read the sheet again.", SheetReview.summary(some))
+        assertFalse(SheetReview.allDone(emptyList()))
+        assertEquals("Nothing was approved.", SheetReview.summary(emptyList()))
+    }
+
+    @Test
+    fun s10_theWarningsAreTheEntryPagesOwnAndAMissingFieldIsNotKnown() {
+        val odd = mapOf<String, Any?>("verification_flagged" to 1, "verification_remarks" to "Wrong helmet", "location_missing" to true,
+            "face_chosen_by" to "by_hand", "hand_photo_check" to "Does not match", "other_team_mark" to "1", "outside_fence" to 1)
+        val warned = SheetReview.rows(listOf(row("E", extra = odd)))!!.single()
+        assertTrue(warned.warningsKnown)
+        assertEquals(Approvals.cautions(Attendance.entryPage(row("E", extra = odd))!!), SheetReview.warnings(warned, emptyList()))
+        assertTrue("Flagged by the engineer: Wrong helmet" in SheetReview.warnings(warned, emptyList()))
+        assertTrue("No location was recorded." in SheetReview.warnings(warned, emptyList()))
+        assertTrue("The photo does not match the registered face." in SheetReview.warnings(warned, emptyList()))
+        assertTrue("Checked in outside the site." in SheetReview.warnings(warned, emptyList()))
+        assertEquals(emptyList<String>(), SheetReview.warnings(rows[0], emptyList()))
+        // What this repo's `approvals` sends today: several of the fields are missing, so the warnings are not known.
+        val today = SheetReview.rows(listOf(row("F", warnings = mapOf("location_missing" to 0, "face_chosen_by" to null))))!!.single()
+        assertFalse(today.warningsKnown)
+        assertEquals(listOf(SheetReview.WARNINGS_NOT_KNOWN), SheetReview.warnings(today, emptyList()))
+    }
+
+    @Test
+    fun s11_eachReasonTheSheetWasNotReadHasItsOwnWords() {
+        assertEquals(listOf("A"), SheetReview.read(Reply.Answer(200), listOf(row("A"))).rows?.map { it.name })
+        assertEquals(SheetReview.Read(null, SheetReview.NO_CONNECTION, again = true), SheetReview.read(Reply.NoConnection("x"), null))
+        assertEquals(SheetReview.Read(null, SheetReview.NO_CONNECTION, again = true), SheetReview.read(Reply.Answer(502), null))
+        assertEquals(SheetReview.Read(null, SheetReview.NOT_ALLOWED), SheetReview.read(Reply.Answer(403), null))
+        assertEquals(SheetReview.Read(null, SheetReview.NOT_GIVEN), SheetReview.read(Reply.Answer(417), null))
+        assertEquals(SheetReview.Read(null, SheetReview.DAMAGED), SheetReview.read(Reply.Answer(200), listOf(mapOf("name" to "B"))))
+        assertEquals(SheetReview.Read(null, SheetReview.DAMAGED), SheetReview.read(Reply.Answer(200), "not a list"))
+        assertEquals(SheetReview.Read(null, UNSAFE), SheetReview.read(Reply.Unsafe("tls"), null))
+    }
+
+    @Test
+    fun s12_warnedEntriesAreNeverInApproveAllAndAreDecidedOneByOne() {
+        val forty = SheetReview.rows(List(40) { i ->
+            when (i) {
+                3 -> row("W$i", extra = mapOf("verification_flagged" to 1))
+                17 -> row("W$i", extra = mapOf("location_missing" to 1))
+                29 -> row("W$i", warnings = mapOf("location_missing" to 0)) // warnings not known
+                else -> row("W$i")
+            }
+        })!!
+        val clean = SheetReview.clean(forty, emptyList())
+        assertEquals(37, clean.size)
+        assertEquals(listOf("W3", "W17", "W29"), SheetReview.oneByOne(forty, emptyList()).map { it.name })
+        assertTrue(clean.none { it.name in setOf("W3", "W17", "W29") })
+        assertEquals(37, SheetReview.args(clean, "req-0000000000000001")["names"]!!.count { it == '{' })
+        // Not mine: neither in the step nor one by one.
+        assertEquals(emptyList<SheetReview.Row>(), SheetReview.oneByOne(rows.filter { it.name == "C" }, emptyList()))
+        val allWarned = SheetReview.rows(listOf(row("X", warnings = emptyMap()), row("Y", extra = mapOf("other_team_mark" to 1))))!!
+        assertEquals(emptyList<SheetReview.Row>(), SheetReview.clean(allWarned, emptyList()))
+        assertEquals(2, SheetReview.oneByOne(allWarned, emptyList()).size)
+    }
+}

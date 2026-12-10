@@ -102,14 +102,14 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
                 return SaveResult(Outcome.REFUSED, SlowDown.SLOW_DOWN, tracer.find(started.id) ?: started, slowDown = true)
             }
             reply.status in 400..499 -> {
-                tracer.mark(id, Point.SERVER, false, "refused by a server rule (${reply.status})", detail = reply.message)
+                tracer.mark(id, Point.SERVER, false, "refused by a rule of the company system (${reply.status})", detail = reply.message)
                 // A refusal about the request ID itself (P157) has the app's own plain words, never the server's.
                 // b56: a 429 with a code (a limit the server names) keeps its sentence, and is still "slow down" for the outbox.
-                return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The server did not accept this, and gave no reason.")
+                return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The company system did not accept this, and gave no reason.")
                     .copy(slowDown = reply.status == 429)
             }
             else -> {
-                tracer.mark(id, Point.SERVER, false, "the server failed (${reply.status})", detail = reply.message)
+                tracer.mark(id, Point.SERVER, false, "the company system failed (${reply.status})", detail = reply.message)
                 // A failure on the server may come after the work was done: the app cannot tell, and says so.
                 return done(started, Outcome.SERVER_FAILED, NO_ANSWER)
             }
@@ -134,7 +134,7 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
             detail = differences.joinToString("; ") { "${it.field}: sent ${it.sent}, stored ${it.stored}" }.ifEmpty { null },
         )
         return if (differences.isEmpty()) done(started, Outcome.SAVED, "Saved.", again.fields)
-        else done(started, Outcome.STORED_DIFFERENTLY, "Saved, but the server stored something different from what you entered. Please check it.", again.fields)
+        else done(started, Outcome.STORED_DIFFERENTLY, "Saved, but the company system stored something different from what you entered. Please check it.", again.fields)
     }
 
     private fun done(started: Trace, outcome: Outcome, sentence: String, fields: Map<String, String?> = emptyMap()): SaveResult {
@@ -145,7 +145,7 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
 }
 
 /** What a person reads when the server answered a repeat with its first answer (P157). */
-const val SAVED_BEFORE = "Saved. The server already had this request, so it was done only once."
+const val SAVED_BEFORE = "Saved. The company system already had this request, so it was done only once."
 
 /** What a person reads when the app refused a connection as not safe ([Reply.Unsafe]); nothing was sent. */
 const val UNSAFE = "This app cannot connect safely. Update the app."

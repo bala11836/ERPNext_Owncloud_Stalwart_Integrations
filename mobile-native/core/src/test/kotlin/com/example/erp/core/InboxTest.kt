@@ -326,11 +326,11 @@ class ApprovalsTest {
         assertEquals("Write what is wrong. A flag needs a remark.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "reason_needed").sentence)
         // A6 (N26): a server that asks a reason for a rejection: it is typed in the app, never the web.
         for (v in listOf(Verdict.REJECT, Verdict.HR_REJECT))
-            assertEquals(Said("The server asks for a reason. Write it below, then reject again.", done = false, reason = true), Approvals.said(v, result(Outcome.REFUSED), "reason_needed"))
+            assertEquals(Said("The company system asks for a reason. Write it below, then reject again.", done = false, reason = true), Approvals.said(v, result(Outcome.REFUSED), "reason_needed"))
         assertEquals("The remark is too long: at most 2,000 characters.", Approvals.said(Verdict.FLAG, result(Outcome.REFUSED), "remarks_too_long").sentence)
-        for (code in listOf("return_off", "decision_unknown")) assertEquals("The server does not take this decision. Nothing was decided. Update the app.", Approvals.said(Verdict.VERIFY, result(Outcome.REFUSED), code).sentence)
+        for (code in listOf("return_off", "decision_unknown")) assertEquals("The company system does not take this decision. Nothing was decided. Update the app.", Approvals.said(Verdict.VERIFY, result(Outcome.REFUSED), code).sentence)
         val used = Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED), "request_id_used")
-        assertEquals("The server could not take this request. Open it again and decide again.", used.sentence)
+        assertEquals("The company system could not take this request. Open it again and decide again.", used.sentence)
         assertFalse(used.keepId)
         // Any other rule: the server's own readable sentence, and the ID is spent.
         assertEquals(Said("Already approved.", done = false), Approvals.said(Verdict.APPROVE, result(Outcome.REFUSED, "Already approved."), "refused"))
@@ -462,8 +462,8 @@ class ApprovalsTest {
             "attendance_exists" to Said("HR attendance for this worker, day and shift already exists. Nothing was decided or overwritten. Ask HR.", false),
             "not_found" to Said("This could not be found. It may be gone. Nothing was decided.", false, reread = true),
             "employee_inactive" to Said("This worker is no longer active. Nothing was decided.", false, reread = true),
-            "return_off" to Said("The server does not take this decision. Nothing was decided. Update the app.", false),
-            "decision_unknown" to Said("The server does not take this decision. Nothing was decided. Update the app.", false),
+            "return_off" to Said("The company system does not take this decision. Nothing was decided. Update the app.", false),
+            "decision_unknown" to Said("The company system does not take this decision. Nothing was decided. Update the app.", false),
         )
         for ((code, said) in expected) for (v in listOf(Verdict.HR_APPROVE, Verdict.HR_REJECT)) {
             assertEquals("$code $v", said, Approvals.said(v, result(Outcome.REFUSED, "server text"), code))

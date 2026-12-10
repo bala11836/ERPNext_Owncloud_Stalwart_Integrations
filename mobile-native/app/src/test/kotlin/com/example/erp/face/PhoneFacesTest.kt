@@ -232,6 +232,25 @@ class PhoneFacesTest {
         assertEquals(listOf(false), key.madeRsa)
     }
 
+    /** Cleanup 2.65 c, h: the held faces are sealed as plain numbers (core HeldFaces), never as a JSON text. */
+    @Test
+    fun theHeldFacesAreSealedAsPlainNumbersAndAnEarlierJsonFileIsStillRead() {
+        registeredWithFaces()
+        val key = ByteArray(32) { 7 }
+        val opened = com.example.erp.core.Seal.open(key, "faces.sealed", heldFile.readBytes())!!
+        assertEquals(setOf("E1", "E2"), com.example.erp.core.HeldFaces.decode(opened)!!.workers.keys)
+        // An earlier build's file (JSON text), sealed the same way: still read until the next download.
+        val zero = b64.encodeToString(ByteArray(2048))
+        val old = """{"version":1,"since":null,"full":true,"model_id":"m","deletions":[],"workers":[{"employee":"E9","employee_name":null,""" +
+            """"registration":["$zero"],"adaptive":[]}],"standing":[],"after":null,"next":null}"""
+        heldFile.writeBytes(com.example.erp.core.Seal.seal(key, "faces.sealed", old.toByteArray()))
+        assertEquals(setOf("E9"), PhoneFaces.faces(app)!!.workers.keys)
+        // Damaged bytes: not read, and deleted (as before).
+        heldFile.writeBytes(com.example.erp.core.Seal.seal(key, "faces.sealed", byteArrayOf(0, 1, 2)))
+        assertNull(PhoneFaces.faces(app))
+        assertFalse(heldFile.exists())
+    }
+
     @Test
     fun aWipeInThePageWipesEvenTheShortAnswer() {
         registeredWithFaces()

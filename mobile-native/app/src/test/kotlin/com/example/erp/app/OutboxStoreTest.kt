@@ -2,7 +2,7 @@ package com.example.erp.app
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.example.erp.core.Approvals
 import com.example.erp.core.Attendance
@@ -171,7 +171,7 @@ class OutboxStoreTest {
             flush(store(), server)
             assertTrue("sent once the wait is over", store().waiting.isEmpty())
         } finally {
-            store().slowDown = com.example.erp.core.SlowDown.SHARED
+            store().slowDown = APP_HOLDS
         }
     }
 
@@ -199,6 +199,96 @@ class OutboxStoreTest {
         }
     }
 
+    /**
+     * OB12 (b56 review B1): an own online check-in held for 30 minutes goes at the latest a minute before its 10 minutes
+     * end, by itself (S1), and is never dropped as too old because of the hold.
+     */
+    @Test
+    fun ob12_aHeldOnlineCheckInGoesBeforeItsMinutesEnd() {
+        var boot = 50_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, boot, 3) }
+        val online = checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null, tried = true)
+        assertTrue(store().keep(online))
+        var now = 0L
+        val asked = mutableListOf<Long>()
+        // Both the check-in and its `request_status` held for 30 minutes, through a transport that honours the hold.
+        val hold = com.example.erp.core.SlowDown { now }.also { it.note(Attendance.CHECK_IN, 503, "1800", T0); it.note(Requests.STATUS, 429, "1800", T0) }
+        store().slowDown = hold
+        store().sendIn = { asked += it }
+        try {
+            val server = Server(
+                Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
+                Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")),
+            )
+            val honouring = holding(server, hold)
+            store().flush(honouring, honouring, Tracer(), now = { wall }, pause = {})
+            assertTrue("held: nothing went", server.calls.isEmpty())
+            assertEquals("one send by itself at the last call, not at the hold's end", listOf(9 * 60_000L), asked)
+            // The phone's own later send, a minute before the minutes end.
+            boot += 9 * 60_000L
+            now += 9 * 60_000L
+            store().flush(honouring, honouring, Tracer(), now = { wall }, pause = {})
+            assertEquals(listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+            assertTrue(store().waiting.isEmpty())
+            boot += 2 * 60_000L
+            flush(store(), server)
+            assertEquals("sent, never too old", listOf("Sent: ${online.what}."), store().told.map { it.sentence })
+            assertFalse(store().told.any { it.sentence == Outbox.tooOldWords(online) })
+        } finally {
+            store().slowDown = APP_HOLDS
+            store().sendIn = {}
+        }
+    }
+
+    /** OB12: a parked item (OB10) at its last call goes too, before the next start answer. */
+    @Test
+    fun ob12_aParkedOnlineCheckInGoesAtItsLastCall() {
+        var boot = 50_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, boot, 3) }
+        assertTrue(store().keep(checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null)))
+        val asked = mutableListOf<Long>()
+        store().sendIn = { asked += it }
+        try {
+            val server = Server(
+                Attendance.CHECK_IN to Reply.Answer(404),
+                Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")),
+                Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "false", "state" to "not_received", "keep_days" to "90")),
+            )
+            flush(store(), server)
+            assertEquals("parked after a codeless 404", ID, store().waiting.single().id)
+            flush(store(), server)
+            assertEquals("parked: not sent at a resume", 1, server.count(Attendance.CHECK_IN))
+            assertEquals("its last call asked for", 9 * 60_000L, asked.last())
+            boot += 9 * 60_000L
+            flush(store(), server)
+            assertEquals(2, server.count(Attendance.CHECK_IN))
+            assertTrue(store().waiting.isEmpty())
+        } finally {
+            store().sendIn = {}
+        }
+    }
+
+    /** A transport that answers a held call as `HttpTransport` does: 429 at once, nothing sent. */
+    private fun holding(server: Server, hold: com.example.erp.core.SlowDown) = Transport { method, args, id -> if (hold.held(method)) Reply.Answer(429) else server.call(method, args, id) }
+
+    /** OB12: still refused at the last call: kept (the hold does not drop it) until its minutes end, and the run stops. */
+    @Test
+    fun ob12_stillRefusedAtTheLastCallStaysKept() {
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000L + 9 * 60_000L, 3) }
+        val online = checkIn().copy(online = true, limitMs = Outbox.onlineLimitMs(10), header = null, mark = com.example.erp.core.ClockMark(T0, 50_000L, 3))
+        assertTrue(store().keep(online))
+        store().slowDown = com.example.erp.core.SlowDown { 0L }.also { it.note(Attendance.CHECK_IN, 429, "1800", T0) }
+        try {
+            val server = Server(Attendance.CHECK_IN to Reply.Answer(429))
+            flush(store(), server)
+            assertEquals("sent whatever the hold said", 1, server.count(Attendance.CHECK_IN))
+            assertEquals(ID, store().waiting.single().id)
+            assertTrue(store().told.isEmpty())
+        } finally {
+            store().slowDown = APP_HOLDS
+        }
+    }
+
     /** Review S4: a held call holds only its own document; another call's items still go (I7). */
     @Test
     fun b56_aHeldCallHoldsOnlyItsOwnDocument() {
@@ -213,7 +303,7 @@ class OutboxStoreTest {
             assertEquals(listOf(Tasks.ACT), server.calls.map { it.first })
             assertEquals(ID, store().waiting.single().id)
         } finally {
-            store().slowDown = com.example.erp.core.SlowDown.SHARED
+            store().slowDown = APP_HOLDS
         }
     }
 
@@ -231,7 +321,7 @@ class OutboxStoreTest {
             flush(store(), server)
             assertEquals("sent once, nothing asked first", listOf(Attendance.CHECK_IN), server.calls.map { it.first })
         } finally {
-            store().slowDown = com.example.erp.core.SlowDown.SHARED
+            store().slowDown = APP_HOLDS
         }
     }
 
@@ -394,6 +484,17 @@ class OutboxStoreTest {
         assertTrue(store().waiting.isEmpty())
     }
 
+    /** b56 review S3, S4: a task step asked to slow down keeps its request ID and is kept as a late save, sent by itself. */
+    @Test
+    fun b56_aTaskStepAskedToSlowDownIsKeptAsALateSave() {
+        store().keepClock(0)
+        val slow = ServerTasks(Server(Tasks.ACT to Reply.Answer(429)), Server(), Tracer(), store(), lateDays = { 7 }, clock = { T0 })
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), slow.act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate"))
+        val kept = store().waiting.single()
+        assertEquals("Start: Fix the gate", kept.what)
+        assertEquals("the same request ID", kept.id, kept.args["request_id"])
+    }
+
     @Test
     fun l1_aDecisionOnATaskIsNeverKept() {
         store().keepClock(0)
@@ -406,6 +507,140 @@ class OutboxStoreTest {
         assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks().act("TT-1", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Fix the gate"))
         assertEquals("Start: Fix the gate", store().waiting.single().what)
         assertEquals(Outbox.taskDoc("TT-1"), store().waiting.single().doc)
+    }
+
+    // ---- ProofPhotos, PP1-PP5 (second review of a2b1354a): each kept proof photo in its own sealed file.
+
+    /** A made-up "photo" of about [kb] KB (not a picture): the outbox never looks inside. */
+    private fun photo(kb: Int = 300, mark: String = "bWFkZS11cA==") = "data:image/jpeg;base64," + mark.repeat(kb * 1024 / mark.length)
+
+    private fun done(name: String, photo: String) = tasks().act(name, 2, TaskAction.DONE, TaskInput(hasFile = true, photo = photo), emptyMap(), title = "Photograph $name")
+
+    private val photoDir get() = java.io.File(app.noBackupFilesDir, "proof-photos")
+    private fun photoFiles() = photoDir.listFiles().orEmpty().filter { it.name.endsWith(".sealed") }
+
+    @Test
+    fun pp1_aKeptPhotoIsItsOwnSealedFileAndTheOutboxStaysSmall() {
+        store().keepClock(0)
+        val taken = photo()
+        for (n in 1..3) assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-$n", photo(mark = "UGhvdG8$n")))
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-9", taken))
+        assertEquals(4, photoFiles().size)
+        val raw = app.getSharedPreferences(Safe.FILE, Context.MODE_PRIVATE).getString(OutboxStore.NAME, null)!!
+        assertTrue("the outbox holds names, not photos: ${raw.length} characters", raw.length < 20_000)
+        val kept = store().waiting.last()
+        assertNull(kept.args["photo"])
+        assertEquals(Tasks.fingerprint(taken), kept.args[ProofPhotos.SHA])
+        assertTrue("the name is not from the content", kept.args[ProofPhotos.FILE]!!.length == 36)
+        assertFalse("sealed, never plain", photoFiles().any { "bWFkZS11cA==" in it.readText(Charsets.ISO_8859_1) })
+        // Tapped again with the same photo: the same request, kept already; no second file.
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-9", taken))
+        assertEquals(4, photoFiles().size)
+    }
+
+    @Test
+    fun pp2_aResendReadsTheSameBytesUnderTheSameRequestId() {
+        store().keepClock(0)
+        val taken = photo()
+        done("TT-1", taken)
+        val id = store().waiting.single().id
+        // No answer the first time: kept; the next run sends the very same photo under the same ID.
+        val first = Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.NoConnection("SocketTimeoutException", sent = true))
+        flush(store(), first)
+        assertEquals(1, store().waiting.size)
+        val back = Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(store(), back)
+        val sent = (first.calls + back.calls).filter { it.first == Tasks.ACT }.map { it.second }
+        assertTrue(sent.size >= 2)
+        for (args in sent) {
+            assertEquals(taken, args["photo"])
+            assertEquals(Tasks.fingerprint(taken), Tasks.fingerprint(args["photo"]!!))
+            assertEquals(id, args["request_id"])
+            assertNull("its own fields are never sent", args[ProofPhotos.FILE])
+        }
+        assertTrue(store().waiting.isEmpty())
+        assertTrue("answered: its file goes", photoFiles().isEmpty())
+    }
+
+    @Test
+    fun pp3_aDamagedOrMissingPhotoIsNeverSentAndSaysSo() {
+        store().keepClock(0)
+        done("TT-1", photo())
+        done("TT-2", photo(mark = "T3RoZXI="))
+        val (one, two) = store().waiting
+        java.io.File(photoDir, one.args[ProofPhotos.FILE] + ".sealed").writeBytes(ByteArray(64) { 1 })
+        java.io.File(photoDir, two.args[ProofPhotos.FILE] + ".sealed").delete()
+        val back = Server(Requests.STATUS to notReceived, Tasks.ACT to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(store(), back)
+        assertEquals("nothing sent without its photo", 0, back.count(Tasks.ACT))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(listOf(OutboxStore.photoLost(one), OutboxStore.photoLost(two)), store().told.map { it.sentence })
+        assertTrue(store().told.none { it.ok })
+        assertTrue(photoFiles().isEmpty())
+    }
+
+    @Test
+    fun pp4_pastTheStorageLimitAPhotoIsNotKeptAndSaysSo() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) assertEquals("photo $n", TaskResult.Lost(Outbox.KEPT, kept = true), done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n")))
+        assertEquals(TaskResult.Lost(OutboxStore.PHOTOS_FULL), done("TT-X", photo(kb = 1)))
+        assertEquals(ProofPhotos.MAX_PHOTOS, store().waiting.size)
+        assertEquals(ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        // The store refuses it too, whoever asks.
+        assertFalse(store().keep(store().waiting.first().copy(id = "req-0000000000000077", key = "other", args = mapOf("action" to "done", "photo" to photo(kb = 1)))))
+        // A step without a photo is still kept.
+        assertEquals(TaskResult.Lost(Outbox.KEPT, kept = true), tasks().act("TT-S", 2, TaskAction.START, TaskInput(), emptyMap(), title = "Start it"))
+    }
+
+    /** Re-check of b4cf45cb: an own check-in's selfie stays inside the sealed outbox value, and a full photo store never blocks it. */
+    @Test
+    fun pp6_aCheckInsSelfieStaysAsBeforeAndIsNeverBlockedByTaskPhotos() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n"))
+        assertEquals(ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val selfie = photo(kb = 2, mark = "U2VsZmll")
+        val checkIn = checkIn().copy(args = checkIn().args + ("photo" to selfie))
+        assertTrue("kept although 40 task photos wait", store().keep(checkIn))
+        assertEquals("no file of its own", ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val kept = store().waiting.single { it.id == ID }
+        assertEquals(selfie, kept.args["photo"])
+        assertNull(kept.args[ProofPhotos.FILE])
+    }
+
+    /** PP6 in the check-in's real shape: the selfie inside `payload`, as `Attendance.payload` builds it (made-up place and photo). */
+    @Test
+    fun pp6_aRealShapedCheckInWithItsSelfieInThePayloadIsKeptAgainstAFullPhotoStore() {
+        store().keepClock(0)
+        for (n in 1..ProofPhotos.MAX_PHOTOS) done("TT-$n", photo(kb = 1, mark = "UGhvdG8$n"))
+        val selfie = photo(kb = 2, mark = "U2VsZmll")
+        val fields = Attendance.checkInFields("SITE-A", com.example.erp.core.PlaceRead.Fix(12.9, 77.6, 8.0, java.time.LocalDateTime.of(2026, 12, 6, 9, 0)), selfie, ID, 0) + mapOf("offline" to true)
+        val checkIn = checkIn().copy(args = Attendance.payload(fields))
+        assertTrue(store().keep(checkIn))
+        assertEquals("no file of its own", ProofPhotos.MAX_PHOTOS, photoFiles().size)
+        val kept = store().waiting.single { it.id == ID }
+        assertNull(kept.args[ProofPhotos.FILE])
+        assertTrue("the selfie stays in its payload", selfie in kept.args["payload"]!!)
+    }
+
+    @Test
+    fun pp5_everyWipeDeletesThePhotoFiles() {
+        store().keepClock(0)
+        done("TT-1", photo())
+        assertEquals(1, photoFiles().size)
+        assertEquals(1, store().forget())
+        assertTrue("the outbox's wipe", photoFiles().isEmpty())
+        store().keepClock(0)
+        done("TT-2", photo())
+        assertEquals(1, photoFiles().size)
+        Safe.wipe(app)
+        assertTrue("the safe's wipe (sign-out, a key erase, a new key)", photoFiles().isEmpty())
+        // A file no item names (a stop between the two) goes at the next run.
+        store().forget()
+        store().keepClock(0)
+        done("TT-3", photo())
+        java.io.File(photoDir, "left-over.sealed").writeBytes(ByteArray(8))
+        flush(store(), Server())
+        assertEquals(1, photoFiles().size)
     }
 
     @Test
@@ -518,6 +753,141 @@ class OutboxStoreTest {
         assertEquals("asked first, never sent again", listOf(Requests.STATUS), server.calls.map { it.first })
         assertTrue(store().waiting.isEmpty())
         assertEquals("Check in at Site A, without signal: no answer came in time, so it was not sent again. Check in again.", store().told.single().sentence)
+    }
+
+    /** OUT-2: a lost own check-in, within its minutes, that never arrived is sent again by itself: the same ID, unchanged. */
+    @Test
+    fun out2_aLostOwnCheckInThatNeverArrivedIsSentAgainUnchanged() {
+        val lost = checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true)
+        store().keep(lost)
+        wall = T0 + 60_000L
+        store().phoneClock = { com.example.erp.core.ClockMark(wall, 50_000 + 60_000, 3) }
+        val server = Server(Requests.STATUS to notReceived, Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("asked first, then sent", listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+        assertEquals(mapOf("request_id" to ID), server.calls[0].second)
+        assertEquals("exactly what was kept", lost.args, server.calls[1].second)
+        assertTrue(store().waiting.isEmpty())
+        assertTrue(store().told.single().ok)
+    }
+
+    /** OUT-2: the app's recovery pass runs the outbox while a lost own check-in waits; nothing else starts it. */
+    @Test
+    fun out2_aPassSendsALostOwnCheckInByItself() {
+        Recover.reset()
+        Recover.known(true)
+        try {
+            val server = Server(Requests.STATUS to notReceived, Attendance.CHECK_IN to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+            var runs = 0
+            compose.setContent { ResendLost(store()) { runs++; flush(store(), server) } }
+            store().keep(checkIn()) // an offline check-in waits for a network, not for a pass
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals("nothing lost: a pass runs nothing", 0, runs)
+            store().forget()
+            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals("the pass sent the lost one", 1, runs)
+            assertEquals(listOf(Requests.STATUS, Attendance.CHECK_IN), server.calls.map { it.first })
+            assertTrue(store().waiting.isEmpty())
+            passNow()
+            compose.waitForIdle()
+            assertEquals("nothing lost waits: no more runs", 1, runs)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
+    }
+
+    private val busy = Reply.Answer(200, fields = mapOf("received" to "true", "state" to "in_progress"))
+
+    /** Re-check of dc4cfe4d, S1: past its minutes and still being saved, it is closed with "look first" words. */
+    @Test
+    fun ob8_pastItsMinutesAndStillBeingSavedItIsClosedAndThePersonLooksFirst() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_IN to Reply.Answer(200))
+        flush(store(), server)
+        assertEquals("asked, never sent again", 0, server.count(Attendance.CHECK_IN))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals("This check-in may already be saved. Look at My days before you check in again.", store().told.single().sentence)
+    }
+
+    /** S2: within its minutes and still being saved, it waits and is asked again soon. */
+    @Test
+    fun ob8_withinItsMinutesAndStillBeingSavedItWaits() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 60_000, 3) }
+        val server = Server(Requests.STATUS to busy)
+        flush(store(), server)
+        assertEquals("asked again in the same run (again == true)", 3, server.count(Requests.STATUS))
+        assertEquals(1, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+    }
+
+    /** S1, S2: past its minutes with an answer that cannot be read, it is kept and asked again (a late "done" still says sent). */
+    @Test
+    fun ob8_pastItsMinutesWithAnUnreadableAnswerItIsKept() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        flush(store(), Server(Requests.STATUS to Reply.Answer(503)))
+        assertEquals(1, store().waiting.size)
+        assertTrue(store().told.isEmpty())
+        flush(store(), Server(Requests.STATUS to Reply.Answer(200, fields = mapOf("received" to "true", "state" to "done"))))
+        assertTrue(store().waiting.isEmpty())
+        assertTrue("a late done says sent", store().told.single().ok)
+    }
+
+    /** Re-check of dc50d42e: after a known restart a check-in still being saved is closed, and the day's check-out behind it goes. */
+    @Test
+    fun ob8_aKnownRestartClosesAStillSavingCheckInAndTheCheckOutBehindItGoes() {
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        val out = checkIn(id = "req-0000000000000002").copy(method = Attendance.CHECK_OUT, what = "Check out at Site A, without signal", key = "out|SITE-A|2026-12-06", header = null)
+        store().keep(out)
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 1_000, 4) } // restarted: another boot count
+        val server = Server(Requests.STATUS to busy, Attendance.CHECK_OUT to Reply.Answer(200, fields = mapOf("name" to "FAE-1")))
+        flush(store(), server)
+        assertEquals("the check-in is never sent again", 0, server.count(Attendance.CHECK_IN))
+        assertEquals("the check-out behind it goes", 1, server.count(Attendance.CHECK_OUT))
+        assertTrue(store().waiting.isEmpty())
+        assertEquals(
+            listOf("This check-in may already be saved. Look at My days before you check in again.", "Sent: Check out at Site A, without signal."),
+            store().told.map { it.sentence },
+        )
+    }
+
+    /** S1: without a boot count, a first in_progress is never closed for that alone. */
+    @Test
+    fun ob8_noBootCountNeverClosesAFirstInProgress() {
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000, -1) }
+        store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 60_000, -1) }
+        flush(store(), Server(Requests.STATUS to busy))
+        assertEquals(1, store().waiting.size)
+    }
+
+    /** Review of e31c8bc9: past its minutes a lost own check-in no longer starts passes. */
+    @Test
+    fun out2_pastItsMinutesALostCheckInStartsNoPass() {
+        Recover.reset()
+        Recover.known(true)
+        try {
+            var runs = 0
+            compose.setContent { ResendLost(store()) { runs++ } }
+            store().keep(checkIn(tried = true).copy(limitMs = Outbox.onlineLimitMs(5), online = true))
+            store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+            store().keepClock(0) // a change, so the page reads the outbox again
+            compose.waitForIdle()
+            passNow()
+            compose.waitForIdle()
+            assertEquals(0, runs)
+        } finally {
+            Recover.reset()
+            Recover.clock = android.os.SystemClock::elapsedRealtime
+        }
     }
 
     /** Re-review 6: a lost online check-in's minutes run on the time since boot; a wall clock set back keeps it no longer. */

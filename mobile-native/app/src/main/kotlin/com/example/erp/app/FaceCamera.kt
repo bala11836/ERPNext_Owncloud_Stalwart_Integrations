@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -85,9 +86,9 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.hypot
 
 /**
- * The in-app camera (face plan of 30 November 2026, piece F-1): the photo can be taken only when the rule of `core`
- * `PhotoCheck` says the frame is good (one face, its size, the middle, the light, sharp, three frames in a row). The
- * check is made on the frames just before the shot, so a scene that changes in that moment can still slip through;
+ * The in-app camera (face plan of 30 November 2026, piece F-1): the photo is taken by itself, with no button (MD,
+ * cleanup 2.47), once the rule of `core` `PhotoCheck` says the frame is good (one face, its size, the middle, the
+ * light, sharp, three frames in a row). The check is made on the frames just before the shot, so a scene that changes in that moment can still slip through;
  * the server checks again. In the dark the screen lights the face (selfie) or the torch goes on (worker).
  * The photo is taken in memory only (never a file, never the gallery), made at most [PHOTO_SIDE] px and handed on as
  * a data URL. [selfie]: the front camera. [onDone] gets the photo, or null when the person gave up.
@@ -99,13 +100,18 @@ import kotlin.math.hypot
  * big as in the last judged frame (SF1); otherwise "The step was not seen" and nothing is handed on. (With the face
  * files `FaceCheck` and the trial's session run instead: there the photo comes from the reading before the step, and
  * the last straight-on reading after it must be the same face.)
- * [pair] (the re-key, P172; default off, so the check-in is as before): two photos for [cue]. The first by the tap,
+ * [pair] (the re-key, P172; default off, so the check-in is as before): two photos for [cue]. The first by itself,
  * only while one face looks straight on (`PairShot.straight`, read again on the photo itself); then the cue is said, a
  * fresh `CueJudge` judges the turn, and the second photo is taken by itself once for each pass, with every check of
  * [cue] above (SF1, SF2). [onPair] gets both, unmirrored as the camera took them; [onDone] gets null on Back only.
  */
 @Composable
-fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair: (String, String) -> Unit = { _, _ -> }, onDone: (String?) -> Unit) {
+fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair: (String, String) -> Unit = { _, _ -> }, onDone: (String?) -> Unit) =
+    CameraAllowed({ onDone(null) }) { Viewfinder(selfie, cue, pair, onPair, onDone) }
+
+/** [content] once the camera is allowed for the app: asked for first; refused, the way to the app's settings and [onBack]. */
+@Composable
+internal fun CameraAllowed(onBack: () -> Unit, content: @Composable () -> Unit) {
     val context = LocalContext.current
     var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) }
     var refused by remember { mutableStateOf(false) }
@@ -120,13 +126,13 @@ fun FaceCamera(selfie: Boolean, cue: Cue? = null, pair: Boolean = false, onPair:
     }
     Box(Modifier.fillMaxSize().background(Look.Ground).systemBarsPadding()) {
         when {
-            allowed -> Viewfinder(selfie, cue, pair, onPair, onDone)
+            allowed -> content()
             refused -> Column(Modifier.padding(Look.Gap).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Notice(StatusKind.WARN, "The camera is not allowed for this app, so no photo can be taken. Allow the camera in the app's settings.")
                 MainButton("Open the app's settings", {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 })
-                OutlineButton("Back", { onDone(null) })
+                OutlineButton("Back", onBack)
             }
             else -> Status(StatusKind.WAIT, "Asking for the camera.", Modifier.padding(Look.Gap))
         }
@@ -145,6 +151,9 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
     var taking by remember { mutableStateOf(false) }
     // O30: the photo was refused for the step; said until the step is seen again (not overwritten by the next frame).
     var missed by remember { mutableStateOf(false) }
+    // A photo that failed (could not be taken or used, or not straight on): said above the frame's words until the
+    // next photo is taken, as [missed] is.
+    var failure by remember { mutableStateOf<String?>(null) }
     // False once the screen is left: every late frame and photo then changes nothing and answers nothing.
     val alive = remember { AtomicBoolean(true) }
     // The rear camera's torch, where the phone has one; the screen is always there for a selfie.
@@ -164,10 +173,11 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
         else -> PairShot.notSeen(cue!!.say, missed, started)
     }
 
-    // The re-key's straight photo (memory only), and one automatic shot per pass.
+    // The re-key's straight photo (memory only), and the automatic shots: one per pass of a step, else one each time
+    // the frame turns good (cleanup 2.47: no button anywhere).
     var first by remember { mutableStateOf<String?>(null) }
     val shots = remember { PairShot() }
-    var autoShot by remember { mutableStateOf<Long?>(null) }
+    var autoShot by remember { mutableIntStateOf(0) }
     val view = remember { PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER } }
     val shot = remember {
         ImageCapture.Builder()
@@ -231,21 +241,22 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                     if (pair && !straightPhase && judge == null) return@post
                     ready = now.ready && stepSeen && (!straightPhase || straightNow)
                     if (stepSeen) missed = false
-                    line = when {
+                    val words = when {
                         !stepSeen -> notSeen(missed, started)
                         problem != null -> problem
                         straightPhase && !straightNow -> LOOK_STRAIGHT
                         now.ready -> when {
-                            straightPhase -> "Good. Take the first photo."
-                            pair -> "Turn seen. Hold still."
-                            cue != null -> "Step seen. Take the photo."
-                            else -> "Good. Take the photo."
+                            pair && !straightPhase -> "Turn seen. Hold still."
+                            cue != null && !straightPhase -> "Step seen. Hold still."
+                            else -> "Good. Hold still."
                         }
                         else -> "Hold still."
                     }
+                    line = failure?.let { it + "\n" + words } ?: words
                     if (now.lit && !lit) lit = true
-                    // The turned photo is taken by itself, once per pass (RK6, RK7).
-                    if (pair && !straightPhase && ready && shots.shoot(judge?.passedAt)) autoShot = judge?.passedAt
+                    // Taken by itself (core PairShot.auto, RK25): with a step once per pass; without one when the frame
+                    // turns good, and not within the pause after a failed photo.
+                    if (shots.auto(ready, taking, judge != null, judge?.passedAt, SystemClock.elapsedRealtime())) autoShot++
                 }
             }
             try {
@@ -273,6 +284,13 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
     }
     LaunchedEffect(lit, control) { light() }
 
+    /** A failed photo: its words stay, and the next is taken by itself only after the pause (RK25). */
+    fun failed(words: String) {
+        failure = words
+        line = words
+        shots.failed(SystemClock.elapsedRealtime())
+    }
+
     fun take() {
         if (!ready || taking) return
         val judge = judges.get()
@@ -285,6 +303,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
             return
         }
         taking = true
+        failure = null
         line = "Taking the photo."
         shot.takePicture(worker, object : ImageCapture.OnImageCapturedCallback() {
             override fun onCaptureSuccess(image: ImageProxy) {
@@ -311,8 +330,8 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                             missed = true
                             line = notSeen(true, judge.started)
                         }
-                        photo == null -> line = "The photo could not be used. Take it again."
-                        straightShot && !straightSeen -> line = NOT_STRAIGHT
+                        photo == null -> failed("The photo could not be used. Look at the camera again.")
+                        straightShot && !straightSeen -> failed(NOT_STRAIGHT)
                         // Not turned on the photo itself: the step starts again and waits for a new pass.
                         !turnedSeen -> {
                             missed = true
@@ -335,7 +354,7 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
                 main.post {
                     if (!alive.get()) return@post
                     taking = false
-                    line = "The photo could not be taken. Try again."
+                    failed("The photo could not be taken. Look at the camera again.")
                 }
             }
         })
@@ -351,11 +370,10 @@ private fun Viewfinder(selfie: Boolean, cue: Cue?, pair: Boolean, onPair: (Strin
             }
         }
         Status(if (ready) StatusKind.OK else StatusKind.WAIT, line)
-        // Pair mode: the turned photo is never tapped; it is taken when the turn is seen.
-        if (!pair || first == null) MainButton("Take the photo", ::take, enabled = ready && !taking)
+        // No "Take the photo" button (MD, cleanup 2.47): the photo is taken by itself when the frame is good.
         OutlineButton("Back", { onDone(null) })
     }
-    LaunchedEffect(autoShot) { if (autoShot != null) take() }
+    LaunchedEffect(autoShot) { if (autoShot > 0) take() }
 }
 
 /**
@@ -377,20 +395,20 @@ fun PairCamera(cue: Cue, onPair: (String, String) -> Unit, onBack: () -> Unit) {
 
 private const val LOOK_STRAIGHT = "Look straight at the camera."
 
-private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera and take it again."
+private const val NOT_STRAIGHT = "The first photo was not straight on. Look straight at the camera."
 
 /** A copy of [picture] at the analysis frames' width, to read the photo itself again; null when it cannot be made. */
 private fun stillCopy(picture: Bitmap): Bitmap? =
     runCatching { picture.scale(STILL_SIDE, maxOf(1, STILL_SIDE * picture.height / picture.width)).let { if (it === picture) picture.copy(Bitmap.Config.ARGB_8888, false) else it } }.getOrNull()
 
 /** The longest side of a photo that is sent: the setting `photo_max_side_px` (S2; 1280 by default, 640 to 1920). */
-private val PHOTO_SIDE: Int get() = SettingsInUse.now.photoMaxSidePx
+internal val PHOTO_SIDE: Int get() = SettingsInUse.now.photoMaxSidePx
 
 /** The width the photo is judged at for the step (SF1): the analysis frames' 640. */
 private const val STILL_SIDE = 640
 
 /** A camera picture turned upright. */
-private fun upright(image: ImageProxy): Bitmap {
+internal fun upright(image: ImageProxy): Bitmap {
     val raw = image.toBitmap()
     val turn = image.imageInfo.rotationDegrees
     if (turn == 0) return raw

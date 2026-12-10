@@ -75,10 +75,7 @@ class Account(
     private val renewWaitMs: Long = RENEW_WAIT_MS,
 ) {
     private val app = context.applicationContext
-    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE).also { kept ->
-        // b5014ac8 kept a clock offset; nothing reads it since bf3fcd47 (second review): it goes on the first start.
-        if (kept.contains(OLD_CLOCK_OFFSET)) kept.edit(commit = true) { remove(OLD_CLOCK_OFFSET) }
-    }
+    private val prefs = app.getSharedPreferences(FILE, Context.MODE_PRIVATE)
     private val safe = Safe(app)
     /** The app's own API client: it alone sends `X-App-Version` (P158, P157), never a page the app shows. */
     private val http: HttpTransport? = if (config.ready) transport(config.server, appVersion) else null
@@ -214,6 +211,14 @@ class Account(
     /** A finished sign-in waits in memory for the key to be made. */
     val waiting: Boolean get() = fresh != null
 
+    /**
+     * B70 for a renewal (MD, 9 Dec, A): the server's last word, kept in plain prefs (yes or no, not secret), so a renewal
+     * after a restart, before any start answer, follows it. Gone with every wipe (sign-out, another person, through
+     * [wipe]), with `account_disabled`, and at the next sign-in (a key erase signs the person in again; the exchange
+     * itself always takes the default). `no_access` keeps it, as it keeps the tokens.
+     */
+    private fun unauthorizedClientEnds(): Boolean = SettingsInUse.now.signoutOnUnauthorizedClient || prefs.getBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, false)
+
     /** The settings at the door, before anyone opened the app: nobody's, with the kept lock numbers where stricter. */
     fun doorSettings(): AppSettings = AppSettings.parse(base + LockNumbers.of(AppSettings.parse(base).settings).stricter(keptLock).asSettings()).settings
 
@@ -298,7 +303,9 @@ class Account(
             return
         }
         show(Door.Busy)
-        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall())
+        // B70 (MD, 9 Dec, A): a new sign-in starts from the default; the kept switch is the last sign-in's.
+        prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
+        val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.exchangeForm(config, checked.code, made.verifier)), id()), wall(), unauthorizedClientEnds = false)
         if (answer !is TokenAnswer.Got) {
             show(Door.Out(SignIn.failure(answer)?.sentence)) // S6, S28
             return
@@ -364,26 +371,39 @@ class Account(
      * One face file into [part] (P135; [HttpTransport.fetch]), signed like every call: a refused token is renewed
      * once, and a file of a sign-in that changed meanwhile is never asked under the next one's pair.
      */
-    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null): Fetched =
+    fun fetch(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int? = null, seen: ((String?, Long) -> Unit)? = null): Fetched =
         // b58 (core `Lanes` L6, L7): a big transfer (lane 4): one at a time, paused while waiting attendance is being sent
         // or the server asked to wait. Not for marks that merely wait (no signal, or refused for now): those may wait for
         // hours, and a run starts at every unlock, return and new network anyway.
-        com.example.erp.core.Lanes.SHARED.big({ outbox.sending }) { fetchNow(method, args, part, size, progress, expect) }
+        com.example.erp.core.Lanes.SHARED.big({ outbox.sending }) { fetchNow(method, args, part, size, progress, expect, seen) }
 
-    private fun fetchNow(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int?): Fetched {
+    private fun fetchNow(method: String, args: Map<String, String?>, part: java.io.File, size: Long, progress: (Long) -> Unit, expect: Int?, seen: ((String?, Long) -> Unit)?): Fetched {
         val http = http ?: return Fetched.Lost("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Fetched.Refused(401, null)
         val first = usable(mine) ?: return Fetched.Refused(401, null)
-        val got = http.fetch(first.access, method, args, part, size, id(), progress)
+        val got = http.fetch(first.access, method, args, part, size, id(), progress, seen)
         if (got !is Fetched.Refused || got.status != 401) return got
         if (got.code == ACCOUNT_DISABLED) return got.also { disabled(mine) } // DA-1, as in [signedCall] (a GET: its code comes)
         var unsafe: Reply.Unsafe? = null
         val second = renew(first, mine) { unsafe = it } ?: return if (generation != mine || tokens() == null) got else unsafe?.let { Fetched.Unsafe(it.clock) } ?: Fetched.Lost("the renewal got no answer")
         if (generation != mine) return got
-        val again = http.fetch(second.access, method, args, part, size, id(), progress)
+        val again = http.fetch(second.access, method, args, part, size, id(), progress, seen)
         if (again is Fetched.Refused && again.status == 401) if (again.code == ACCOUNT_DISABLED) disabled(mine) else ended(mine)
         return again
+    }
+
+    /**
+     * One picture of the signed-in person's server (cleanup 2.40: `entry_photo`), in memory only; null when there is
+     * none. The token is renewed ahead of time by the clock, like every call ([usable]), but never on a 401: a refusal
+     * is no picture, and nothing is renewed or ended for it (the screens' own calls do that). A picture of a sign-in
+     * that changed meanwhile is never handed on.
+     */
+    fun picture(method: String, args: Map<String, String?>): ByteArray? {
+        val http = http ?: return null
+        val mine = generation
+        val first = usable(mine) ?: return null
+        return http.picture(first.access, method, args, id())?.takeIf { generation == mine }
     }
 
     /**
@@ -455,7 +475,7 @@ class Account(
 
     /** The renewal's own call and what follows from its answer; [renewal] is this one, kept until it returns. */
     private fun renewOn(http: HttpTransport, now: Tokens, refresh: String, mine: Int, run: Renewal, unsafe: (Reply.Unsafe) -> Unit): Tokens? =
-        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now)) {
+        when (val answer = SignIn.tokens(http.form(SignIn.TOKEN, SignIn.form(SignIn.renewForm(config, refresh)), id()), wall(), before = now, unauthorizedClientEnds = unauthorizedClientEnds())) {
             is TokenAnswer.Got -> {
                 val kept = synchronized(this) {
                     // Signed out, ended or someone else signed in while it was on its way: the pair is nobody's now.
@@ -498,6 +518,7 @@ class Account(
         if (of != generation) return
         val erased = eraseOutbox()
         grantedBy++
+        prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
         ended(of, SignInFailure.NOT_ALLOWED, faces = true)
         if (erased > 0) show(Door.Out(SignInFailure.NOT_ALLOWED.sentence + " " + Outbox.erasedWords(erased)))
     }
@@ -524,6 +545,9 @@ class Account(
         safe.remove(START)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
+        forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too
+        // b61: mail goes with any ending of the ERP sign-in (its pair, its session, the recent mail kept).
+        MailLink.wipe(app)
         // Only the account's switch-off ends face work on this phone (P135, DA-1). Never a bare 401 or the phone's own
         // clock (too long unused): the downloaded faces have their own proven limit and their own lock (PhoneFaces),
         // and the next sign-in of another person wipes everything.
@@ -640,6 +664,7 @@ class Account(
                     // and the person is told how much. After the check above, so a late refusal of an earlier sign-in
                     // never erases the next person's outbox.
                     val erased = eraseOutbox()
+                    // B70's kept word stays: `no_access` keeps the tokens, so a restart still follows the server's last word.
                     generation++
                     granted = emptyList()
                     grantedBy++
@@ -648,7 +673,10 @@ class Account(
                     show(Door.Stuck(SignInFailure.NOT_ALLOWED.sentence + (if (erased > 0) " " + Outbox.erasedWords(erased) else ""), retry = false))
                 }
                 KeptCopies.wipe(app)
+                forgetServerFiles(app) // DF14
+                MailLink.wipe(app) // b61: mail goes with the account's refusal too
                 com.example.erp.face.FaceKit.withdraw(app)
+                ChatStore.forget(app) // a deactivation ends chat on this phone too (C19; review of b60, L1)
             }
             // No answer, or one that is not a start: what the last start said stays (S27); without one, try again (S26).
             // S34: after a restart of the phone without the server's time, the phone's clock decides (offline).
@@ -801,6 +829,7 @@ class Account(
                     putInt(MISSES, start.lock.misses)
                     putInt(OFFLINE, start.lock.offlineHours)
                     putInt(UNUSED_DAYS, start.settings.settings.keyUnusedDays)
+                    putBoolean(SIGNOUT_ON_UNAUTHORIZED_CLIENT, start.settings.settings.signoutOnUnauthorizedClient)
                 }
                 // S34: every start answer is a use, judged with the server's own time (`server_now_utc`): after a restart
                 // of the phone the decision is made here (second review of b5014ac8, SF2, SF3).
@@ -940,6 +969,7 @@ class Account(
      * 8. the unsent leave form, the unsent new task and the unsent attendance (own and team) with their request IDs
      *    (photos are never written to the phone: the in-app camera keeps them in memory);
      *    and the request IDs of Inbox decisions not yet answered for good (Inbox keeps no list on the phone);
+     *    and every project file opened from Drive (`drive-open/`) with the request IDs of links (Files keeps no list);
      * 9. the settings in use, back to those of nobody, and a crash report not sent yet (`Crashes.forget`);
  * 10. everything face: the people, requests, marks, failed checks, attempts and the names' made-up sounds
  *     (`FaceKit.forget`, plan of 1 Dec); the faces downloaded for the person's sites, the phone's face key and its
@@ -947,6 +977,8 @@ class Account(
      * 11. the screens' kept copies for reading offline (b34, `KeptCopies`; `Safe.wipe` empties them too);
  * 12. everything chat: the client closed, the store folder (`noBackupFilesDir/chat`) deleted, the chat session and the
  *     store's key out of the safe (`ChatStore.forget`; chat plan of 6 Dec, C19).
+ * 13. everything mail: its pair, session and kept recent mail, in their own sealed file (`Safe.MAIL`, emptied by
+ *     `Safe.wipe` through `lock.forget`; b61, `MailLink`).
      * Not wiped: the two Outdoor switches of Display, which are the phone's and say nothing about a person.
      * Whichever piece adds another kept list adds it here.
      */
@@ -974,6 +1006,7 @@ class Account(
         forgetAttendanceDrafts()
         InboxIds.clear()
         forgetServerTasks()
+        forgetServerFiles(app) // the files opened from Drive and the request IDs of links (DF14)
         Crashes.forget(app)
         KeptCopies.wipe(app)
         SettingsInUse.now = AppSettings.parse(base).settings
@@ -1014,6 +1047,8 @@ class Account(
 
         /** S34: the server's `key_unused_days`, and when the app was last opened (the phone's clock). Not secrets. */
         internal const val UNUSED_DAYS = "key-unused-days"
+        /** B70's last value from the server (plain: yes or no). */
+        internal const val SIGNOUT_ON_UNAUTHORIZED_CLIENT = "signout-on-unauthorized-client"
         internal const val LAST_USED = "last-used"
         internal const val LAST_USED_WALL = "last-used-phone-clock"
         internal const val LAST_USED_SINCE_BOOT = "last-used-since-boot"
@@ -1023,9 +1058,6 @@ class Account(
         internal const val ANSWER_SINCE_BOOT = "last-answer-since-boot"
         internal const val ANSWER_BOOT = "last-answer-boot"
         private val USE_KEYS = listOf(LAST_USED, LAST_USED_WALL, LAST_USED_SINCE_BOOT, LAST_USED_BOOT, ANSWER_SERVER, ANSWER_SINCE_BOOT, ANSWER_BOOT)
-
-        /** The key of b5014ac8's stored clock offset, removed on upgrade. */
-        internal const val OLD_CLOCK_OFFSET = "clock-offset"
 
         /** The safe's names. The safe binds each value to its name, so one can never be read back as the other. */
         const val TOKENS = "erp-tokens"

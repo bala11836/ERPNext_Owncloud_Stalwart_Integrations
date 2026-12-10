@@ -12,7 +12,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -108,6 +108,12 @@ class CockpitCardsTest {
         waitFor(text)
         reach(compose.onNodeWithText(text, substring = true)).assertIsDisplayed()
     }
+    /** b62: a card's words come with the list, its figure after its own reading: wait for the figure's description. */
+    private fun figure(description: String) {
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().isNotEmpty() }
+        // b76 (b62 review): exactly one row says it, never two.
+        assertEquals(description, 1, compose.onAllNodes(hasContentDescription(description)).fetchSemanticsNodes().size)
+    }
     private fun absent(text: String) = assertEquals(text, 0, compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().size)
 
     private fun healthy() {
@@ -166,6 +172,7 @@ class CockpitCardsTest {
         shown("Leave applications waiting. $WEB_FOR_NOW")
         assertEquals(1, compose.onAllNodesWithText("Opens the full list", substring = true).fetchSemanticsNodes().size)
         browser = false
+        waitFor("₹12,34,567.89") // b62: the card's words come with the list, its figure after its own reading
         reach(compose.onNode(hasText("₹12,34,567.89") and hasClickAction())).performClick()
         assertEquals(listOf("/desk/payment-entry"), opened.toList())
         shown(NO_BROWSER)
@@ -182,7 +189,7 @@ class CockpitCardsTest {
         // The delta of 5 Dec: the chevron shows the row leads somewhere; "Opens Inbox" is for the screen reader; a zero is one quiet line.
         shown("Attendance waiting for approval.")
         absent("Attendance waiting for approval. Opens Inbox.")
-        compose.onNode(hasContentDescription("2. Attendance waiting for approval. Opens Inbox.")).assertExists()
+        figure("2. Attendance waiting for approval. Opens Inbox.")
         // B1: a zero is its own quiet row in the admin's words, and still leads where its card leads.
         shown("Attendance waiting for the engineer: 0")
         compose.onNode(hasText("Attendance waiting for the engineer: 0") and hasClickAction()).performClick()
@@ -222,7 +229,7 @@ class CockpitCardsTest {
         figures["Attendance waiting for the engineer"] = Reply.Answer(200, fields = mapOf("value" to "3"))
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.INBOX)) } }
         shown("Attendance waiting for the engineer.")
-        compose.onNode(hasContentDescription("3. Attendance waiting for the engineer. Opens Inbox.")).assertExists()
+        figure("3. Attendance waiting for the engineer. Opens Inbox.")
         absent(": 3")
     }
 
@@ -234,7 +241,7 @@ class CockpitCardsTest {
         val led = CopyOnWriteArrayList<Lead>()
         compose.setContent { ErpTheme(Palettes.LIGHT) { CockpitFigures(server, open = setOf(Lead.PRESENCE), onLead = { led += it }) } }
         shown("Incidents open.")
-        compose.onNode(hasContentDescription("3. Incidents open. Opens Away-day incidents.")).assertExists()
+        figure("3. Incidents open. Opens Away-day incidents.")
         absent(WEB_FOR_NOW)
         compose.onNode(hasText("3") and hasClickAction()).performClick()
         assertEquals(listOf(Lead.PRESENCE), led.toList())
@@ -296,10 +303,11 @@ class CockpitCardsTest {
     fun nothingIsWaitingIsNeverSaidWhileTheFiguresLoad() {
         held = java.util.concurrent.CountDownLatch(1)
         cockpitPage()
-        shown("Reading your figures from the server.")
+        shown("Reading your figures.")
         absent("Nothing is waiting")
-        held!!.countDown()
+        // b62: the figures are set before the list is let go; the list's reading asks for them at once, on its own thread.
         healthy()
+        held!!.countDown()
         shown("₹12,34,567.89")
     }
 

@@ -52,16 +52,16 @@ import java.time.YearMonth
 
 /** Why a part of a page cannot be shown. Each has its one sentence; a missing part is never shown as empty or zero. */
 enum class Why(val sentence: String) {
-    NO_CONNECTION("No connection. This is read live from the server and is not kept on this phone."),
+    NO_CONNECTION("No connection. This is read live from the company system and is not kept on this phone."),
     SIGNED_OUT("You are signed out. Sign in again."),
     NOT_ALLOWED("Not available for your account. Ask your admin."),
-    SWITCHED_OFF("This is switched off on the server. Ask your admin."),
-    NOT_THERE("The server does not offer this yet. Ask your admin."),
-    SERVER_FAILED("The server could not answer just now. Try again later."),
+    SWITCHED_OFF("This is switched off in the company system. Ask your admin."),
+    NOT_THERE("The company system does not offer this yet. Ask your admin."),
+    SERVER_FAILED("The company system could not answer just now. Try again later."),
 
     /** b56: asked to slow down (a 429): the same words as a save that got it. */
     SLOW_DOWN(SlowDown.SLOW_DOWN),
-    UNREADABLE("The server's answer could not be read, so nothing is shown. Ask your admin."),
+    UNREADABLE("The answer could not be read, so nothing is shown. Ask your admin."),
     UNSAFE(com.example.erp.core.UNSAFE),
     CLOCK_WRONG(com.example.erp.core.CLOCK_WRONG),
 }

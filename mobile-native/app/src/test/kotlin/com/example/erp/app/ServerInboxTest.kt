@@ -10,7 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -164,6 +164,10 @@ class ServerInboxTest {
                 else -> Reply.Answer(404)
             }
             ServerAttendance.BOOTSTRAP -> Reply.Answer(200, fields = mapOf("user" to "pm@example.com", "sites" to sites))
+            // b72: the site's sheet as this repo's `approvals` sends it: some warning fields are missing.
+            com.example.erp.core.SheetReview.APPROVALS -> Reply.Answer(200, fields = mapOf("value" to """[{"name": "FAE-2", "employee_name": "Worker Two", "site": "SITE-A",
+                "state": "Submitted", "attendance_date": "2026-12-01", "shift": "SHIFT-DAY", "attendance_status": "Present", "revision": 3, "can_review": true,
+                "location_missing": 0, "face_chosen_by": null}]"""))
             com.example.erp.core.Exceptions.LIST -> Reply.Answer(200, fields = mapOf("value" to "[]"))
             com.example.erp.core.Exceptions.DETAIL -> Reply.Answer(200, fields = mapOf(
                 "name" to "FAX-7", "kind" to "Rejection", "opened_at" to "2026-12-02 09:00:00", "site" to "Site A", "entry" to "FAE-7", "employee_name" to "Worker Seven",
@@ -325,6 +329,23 @@ class ServerInboxTest {
         tap("Read it again")
         waitFor("could not be read again")
         absent("No other requests")
+    }
+
+    /** b72, MD option A: an entry whose warnings are not known is decided one by one, on the existing single page. */
+    @Test
+    fun b72_aWarnedEntryOfTheSheetOpensTheSingleReviewPage() {
+        show()
+        goTo = Place.INBOX
+        compose.waitForIdle()
+        waitFor("Approve a whole sheet")
+        tap("Approve a whole sheet")
+        waitFor("Decide these one by one")
+        absent("Approve all")
+        tap("Open Worker Two")
+        waitFor("I have looked at everything above")
+        shown("Worker Two")
+        assertTrue(read.any { it.method == Approvals.ENTRY && it.args["name"] == "FAE-2" })
+        assertEquals(0, sent.size)
     }
 
     /** The server cuts the list at 50: a list that long may not be all of it, so the foot does not say that nothing else waits. */
@@ -870,7 +891,7 @@ class ServerInboxTest {
         // HR's part is not known: the foot does not say that nothing else waits. A row that did not come back has no "Needs fix".
         absent("No other requests")
         absent("Needs fix")
-        absent("No connection, or the server did not answer")
+        absent("No connection, or no answer came")
         // Part of the list unread: the bar says no number rather than a short one (review of e1bcfd5), once both the
         // frame's reading and the screen's were made.
         compose.waitUntil(WAIT_MS) { read.count { it.method == Approvals.HR_CONFIRMATIONS } >= 2 }
@@ -1180,7 +1201,7 @@ class ServerInboxTest {
         absent("could not be read again")
         listReply = Reply.NoConnection("no signal")
         tap("Read it again")
-        waitFor("The list could not be read again: no connection, or the server did not answer. This is the list as it was last read.")
+        waitFor("The list could not be read again: no connection, or no answer came. This is the list as it was last read.")
         shown("Attendance to verify")
         // An alert tapped now is not looked up in the older list: its item opens only from a list read after the tap.
         val reads = waitingReads()

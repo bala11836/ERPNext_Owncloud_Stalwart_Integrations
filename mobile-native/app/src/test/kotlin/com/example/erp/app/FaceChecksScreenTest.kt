@@ -9,7 +9,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.example.erp.core.Access
+import com.example.erp.core.AppSettings
 import com.example.erp.core.FaceQueue
 import com.example.erp.core.FaceRegistration
 import com.example.erp.core.Palette
@@ -29,7 +30,6 @@ import com.example.erp.core.Why
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -111,8 +111,8 @@ class FaceChecksScreenTest {
     @Before
     fun forget() = FaceCheckIds.clear()
 
-    private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
-        ErpTheme(palette) { FaceChecksScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}) }
+    private fun show(palette: Palette = Palettes.LIGHT, approveOnPhone: Boolean = false) = compose.setContent {
+        ErpTheme(palette) { FaceChecksScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}, approveOnPhone = approveOnPhone) }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -209,7 +209,7 @@ class FaceChecksScreenTest {
 
     @Test
     fun aPhotoWithAFaceMatch_isNotApprovedHereUntilThePhotoCanBeShown_andThePhotoIsOnlyNamed() {
-        assertFalse("NP-9: approve stays off on the phone", FaceQueue.APPROVE_ON_PHONE)
+        // B69 off (the default): approving stays off on the phone.
         show()
         tap("Taken by Sam Supervisor")
         shown("Taken without signal.")
@@ -226,6 +226,30 @@ class FaceChecksScreenTest {
         assertEquals(FaceQueue.REJECT, sent.single().method)
         // Nothing but the lists was read: never the photo.
         assertTrue(reads.none { it.second.values.any { v -> v?.contains("/private/") == true } })
+    }
+
+    @Test
+    fun withTheAdminsSwitchOn_theFaceMatchIsApprovedOnThePhone_underThePhotoNote() {
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.CHECK_PHOTO_FIRST)
+        absent(FaceQueue.APPROVE_LATER)
+        tap("Yes, it is Worker Two")
+        shown("Saved. Worker Two is marked present for this shift.")
+        val one = sent.single()
+        assertEquals(FaceQueue.RESOLVE, one.method)
+        assertEquals(mapOf("name" to "FFC-1", "employee" to "EMP-2", "request_id" to one.id), one.args)
+    }
+
+    @Test
+    fun withTheSwitchOn_aMatchThisPersonMayNotApprove_saysAnotherApproverDecides() {
+        queue = queue.replaceFirst("\"can_approve\": true}", "\"can_approve\": false}")
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.ANOTHER_DECIDES)
+        absent("Yes, it is")
+        absent(FaceQueue.APPROVE_LATER)
+        shown("Reject")
     }
 
     @Test
@@ -403,5 +427,37 @@ class FaceChecksScreenTest {
         tap(Tool.FACE_CHECKS.title)
         shown("Registrations to confirm")
         compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    /** B69 through the frame: AppFrame hands the server's `face_approve_on_phone` to Faces to check. */
+    private fun throughTheFrame(settings: AppSettings) {
+        val pm = Access.facts(mapOf("user" to "a@example.com", "employee" to "E1", "sites" to listOf(mapOf("name" to "S1", "approver" to true))))
+        compose.setContent {
+            ErpTheme(Palettes.LIGHT) {
+                val state = FrameState(
+                    Palettes.LIGHT, testBuild = false, emptyList(), phone, "Test Phone", "0.1.0", true, true, false, lux = 24f,
+                    settings = settings, faceChecks = if (Access.faceChecks(pm)) server else null,
+                )
+                AppFrame(state, { _, done -> done(true, null) }, AlertActions({}, {}, {}, {}, {}, {}), {}, {}, {})
+            }
+        }
+        compose.onNode(hasText("More") and isSelectable()).performClick()
+        compose.waitForIdle()
+        tap(Tool.FACE_CHECKS.title)
+        tap("Taken by Sam Supervisor")
+    }
+
+    @Test
+    fun theFramePassesTheAdminsApproveSwitch_off() {
+        throughTheFrame(AppSettings.DEFAULTS)
+        shown(FaceQueue.APPROVE_LATER)
+        absent("Yes, it is")
+    }
+
+    @Test
+    fun theFramePassesTheAdminsApproveSwitch_on() {
+        throughTheFrame(AppSettings.DEFAULTS.with(AppSettings.FACE_APPROVE_ON_PHONE, true)!!)
+        shown(FaceQueue.CHECK_PHOTO_FIRST)
+        shown("Yes, it is Worker Two")
     }
 }

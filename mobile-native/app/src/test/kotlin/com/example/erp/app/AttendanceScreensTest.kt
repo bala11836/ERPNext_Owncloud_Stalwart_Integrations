@@ -12,7 +12,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChildren
@@ -478,7 +478,7 @@ class AttendanceScreensTest {
         showOwn(script)
         shown("Inside the site.")
         tap("Check in")
-        shown("Sending. It counts only when the server answers.")
+        shown("Sending. It counts only when the company system answers.")
         absent("Checked in")
         cannotBeTapped("heck in")
         compose.runOnIdle { script.held!!() }
@@ -767,7 +767,7 @@ class AttendanceScreensTest {
         place("inside")
         place("outside")
         place("no location")
-        shown("Your phone says this location is made up. It is sent with that mark, and the server refuses it.")
+        shown("Your phone says this location is made up. It is sent with that mark, and the company system refuses it.")
         tap("Check in")
         shown("Your phone says the location is made up. Switch off any app that changes the location")
         absent("Checked in")
@@ -955,7 +955,7 @@ class AttendanceScreensTest {
         tap("Back to my attendance")
         tap("Check in")
         tap("Discard")
-        shown("Discarded on this phone. The first request may already be recorded on the server: check My days before you try again.")
+        shown("Discarded on this phone. The first request may already be recorded: check My days before you try again.")
         tap("Back to my attendance")
         tap("Check in")
         shown("Checked in at 08:57.")
@@ -985,7 +985,7 @@ class AttendanceScreensTest {
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Archived")))
         compose.waitForIdle()
-        shown("The server gave a state this app does not know.")
+        shown("The answer has a state this app does not know.")
         for (button in listOf("heck in", "heck out", "Correct")) cannotBeTapped(button)
         ownFacts = ownFacts.copy(days = listOf(entry("Approved", now.plusHours(9))))
         compose.waitForIdle()
@@ -1816,7 +1816,7 @@ class AttendanceScreensTest {
     @Test
     fun t14_anUnknownState_allowsNothing() {
         showTeam(Script(), others())
-        shown("The server gave a state this app does not know.")
+        shown("The answer has a state this app does not know.")
         cannotBeTapped("Worker Six")
     }
 
@@ -2235,38 +2235,47 @@ class AttendanceScreensTest {
         }
     }
 
-    /** b56 review B1: "Try again" on a waiting check-in that gets "slow down" (429) or a codeless 404 never deletes it. */
+    /**
+     * b56 review B1, S2: "Try again" on a waiting check-in that gets "slow down" (429), a codeless 404 or a code the app
+     * does not know never deletes it: it stays kept on the phone, said in the kept words, with no Discard.
+     */
     @Test
-    fun b56_aWaitingCheckInStaysAfterSlowDownOrACodelessRefusal() {
-        Session.open(ByteArray(32) { 5 })
-        val box = outbox()
-        try {
-            val draft = AttendanceDraft()
-            val script = Script(Reply.NoConnection("lost", sent = true), Reply.Answer(429), Reply.Answer(404), Reply.Answer(417, "x", mapOf("code" to "something_new")), signing = true, outbox = box)
-            showOwn(script, me, settings = fingerprintOn, draft = draft)
-            tap("Take a selfie and check in, with your fingerprint")
-            shown("No answer yet")
-            val id = box.waiting.single().id
-            tap("Try again")
-            shown(com.example.erp.core.SlowDown.SLOW_DOWN)
-            assertEquals("kept after a 429", id, box.waiting.single().id)
-            assertTrue(box.waiting.single().tried)
-            assertTrue(draft.unanswered != null)
-            tap("Try again")
-            shown(Outbox.NOT_TAKEN_YET)
-            assertEquals("kept after a codeless 404", id, box.waiting.single().id)
-            assertTrue(draft.unanswered != null)
-            tap("Try again")
-            shown(Outbox.NOT_TAKEN_YET)
-            assertEquals("a waiting one is kept after a code the app does not know", id, box.waiting.single().id)
-            assertEquals("the same request each time", setOf(id), script.sent.map { it.id }.toSet())
-        } finally {
-            box.forget()
-            Session.lock()
+    fun b56_aWaitingCheckInStaysAfterSlowDown() = waitingCheckInStaysAfter(Reply.Answer(429))
+
+    @Test
+    fun b56_aWaitingCheckInStaysAfterACodelessRefusal() = waitingCheckInStaysAfter(Reply.Answer(404))
+
+    @Test
+    fun b56_aWaitingCheckInStaysAfterACodeTheAppDoesNotKnow() = waitingCheckInStaysAfter(Reply.Answer(417, "x", mapOf("code" to "something_new")))
+
+    private fun waitingCheckInStaysAfter(second: Reply) {
+        run {
+            Session.open(ByteArray(32) { 5 })
+            val box = outbox()
+            try {
+                val draft = AttendanceDraft()
+                val script = Script(Reply.NoConnection("lost", sent = true), second, signing = true, outbox = box)
+                showOwn(script, me, settings = fingerprintOn, draft = draft)
+                tap("Take a selfie and check in, with your fingerprint")
+                shown("No answer yet")
+                val id = box.waiting.single().id
+                tap("Try again")
+                shown(Outbox.KEPT_ONLINE)
+                absent("when there is signal")
+                assertEquals("kept after $second", id, box.waiting.single().id)
+                assertTrue(box.waiting.single().tried)
+                assertNull("no unanswered page: it is sent by itself", draft.unanswered)
+                absent("Discard")
+                absent("no answer came")
+                assertEquals("the same request each time", setOf(id), script.sent.map { it.id }.toSet())
+            } finally {
+                box.forget()
+                Session.lock()
+            }
         }
     }
 
-    /** b56 review S2: a new check-in tapped while the call is held is kept as waiting (nothing reached the server). */
+    /** b56 review S2: a new check-in tapped while the call is held is kept on the phone (nothing reached the server). */
     @Test
     fun b56_aNewCheckInDuringSlowDownWaitsOnThePhone() {
         Session.open(ByteArray(32) { 5 })
@@ -2275,10 +2284,12 @@ class AttendanceScreensTest {
             val draft = AttendanceDraft()
             showOwn(Script(Reply.Answer(429), signing = true, outbox = box), me, settings = fingerprintOn, draft = draft)
             tap("Take a selfie and check in, with your fingerprint")
-            shown(com.example.erp.core.SlowDown.SLOW_DOWN)
+            shown(Outbox.KEPT_ONLINE)
             val kept = box.waiting.single()
             assertFalse("nothing reached the server: its first send asks nothing first", kept.tried)
-            assertTrue(draft.unanswered != null)
+            assertTrue("kept for its minutes", kept.online)
+            assertNull(draft.unanswered)
+            absent("Please try again later.")
         } finally {
             box.forget()
             Session.lock()
@@ -2433,7 +2444,7 @@ class AttendanceScreensTest {
         tap("Take a selfie and check in, with your fingerprint")
         shown("No answer yet")
         tap("Try again")
-        shown("The server did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.")
+        shown("The company system did not accept this phone's signature. Nothing was recorded. Check in again; if it happens again, tell your admin.")
         absent("No answer yet")
         tap("Take a selfie and check in, with your fingerprint")
         shown("Checked in at 08:57. Waiting for approval.")
@@ -2450,7 +2461,7 @@ class AttendanceScreensTest {
         shown("The step took too long. Nothing was recorded. Check in again: you get a new step.")
         script.answers.addFirst(Reply.Answer(417, "Mismatch.", mapOf("code" to "signature_mismatch")))
         tap("Take a selfie and check in, with your fingerprint")
-        shown("What was signed is not what reached the server. Nothing was recorded. Check in again.")
+        shown("What was signed is not what arrived. Nothing was recorded. Check in again.")
         assertEquals("each tap a new step", 2, script.cuesAsked)
     }
 }

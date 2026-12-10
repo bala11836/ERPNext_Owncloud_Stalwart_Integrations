@@ -157,6 +157,25 @@ class SignInTest {
     }
 
     @Test
+    fun s35UnauthorizedClientEndsTheSignInOnlyWithTheAdminsSwitch() {
+        for (status in listOf(400, 401)) {
+            val reply = tokenReply(status, "error" to "unauthorized_client")
+            assertEquals("$status off (the default): kept, as no answer", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(reply, 0, before = Tokens("a", "r", 1)))
+            assertEquals("$status on: signed out", TokenAnswer.Refused, SignIn.tokens(reply, 0, before = Tokens("a", "r", 1), unauthorizedClientEnds = true))
+        }
+        // The switch changes nothing else: another error is decided as before (S13, S14), a 403 with this word is no
+        // clear "no" either way, and a codeless or another refusal stays no answer with the switch on.
+        assertEquals(TokenAnswer.Refused, SignIn.tokens(tokenReply(400, "error" to "invalid_grant"), 0))
+        for (on in listOf(false, true)) {
+            assertEquals("403, switch $on", TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(403, "error" to "unauthorized_client"), 0, unauthorizedClientEnds = on))
+        }
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(400), 0, unauthorizedClientEnds = true))
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(400, "error" to "invalid_request"), 0, unauthorizedClientEnds = true))
+        assertEquals(TokenAnswer.NoAnswer(failed = true), SignIn.tokens(tokenReply(503, "error" to "unauthorized_client"), 0, unauthorizedClientEnds = true))
+        assertFalse(AppSettings.DEFAULTS.signoutOnUnauthorizedClient)
+    }
+
+    @Test
     fun s14NoAnswerKeepsWhatThePhoneHas() {
         assertEquals(TokenAnswer.NoAnswer(failed = false), SignIn.tokens(Reply.NoConnection("timeout"), 0))
         // A server failure, the page of a hotspot (read as 502 by the connection), a redirect.

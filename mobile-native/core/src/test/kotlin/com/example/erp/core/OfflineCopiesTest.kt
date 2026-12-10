@@ -153,4 +153,13 @@ class OfflineCopiesTest {
         // So a start answer from a copy gives no clock offset.
         assertNull(Attendance.clockOffset(fields, LocalDateTime.of(2026, 12, 6, 12, 0)))
     }
+
+    @Test
+    fun oc12_aReadPastItsTimeSaysNoAnswerInTimeNotNoConnection() {
+        val at = LocalDateTime.of(2026, 12, 6, 10, 42)
+        assertEquals("No answer in time.", OfflineCopies.LATE)
+        val line = OfflineCopies.line(at, at.plusMinutes(5), OfflineCopies.Why.LATE)
+        assertTrue(line, line.startsWith("No answer in time. Shown as of "))
+        assertFalse(line, "No connection" in line)
+    }
 }

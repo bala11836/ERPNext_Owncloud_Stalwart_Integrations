@@ -403,6 +403,7 @@ fun ServerCockpitScreen(
     var figuresAsOf by remember { mutableStateOf<Long?>(null) }
     // b58 (core `Lanes` L2): this reading was asked by the person's "Try again".
     var tapped by remember { mutableStateOf(false) }
+    var late by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         val byTap = tapped.also { tapped = false }
         // b58: Cockpit's readings are background reads (lane 3, core `Lanes`); after "Try again", the person's (lane 2).
@@ -416,6 +417,7 @@ fun ServerCockpitScreen(
             }
         } }
         asOf = kept.asOf
+        late = kept.late
         read = kept.value.let { (own, team) -> if (kept.asOf != null) own.copy(online = false) to team.copy(online = false) else own to team }
     }
     // The clock moves on while the page is open: the date turns at midnight, and what is due today becomes urgent, without a new reading.
@@ -434,7 +436,7 @@ fun ServerCockpitScreen(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 Column(Modifier.fillMaxSize().padding(cockpitMargin(maxWidth)), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CockpitHeader(null, now, person, onAccount, onComputer, computerNote)
-                    Status(StatusKind.WAIT, "Reading your day from the server.")
+                    Status(StatusKind.WAIT, "Reading your day.")
                 }
             }
         }
@@ -455,7 +457,7 @@ fun ServerCockpitScreen(
     AutoRecover(!facts.online || facts.failed.isNotEmpty()) { read = null; quiet = figures == null; version++; onReload() }
     // b58 (L2, L5): the person's tap: read at once, nothing just read handed out again.
     val again = { Lanes.SHARED.tap(); tapped = true; read = null; quiet = figures == null; version++; onReload() }
-    KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true) {
+    KeptCopy(listOfNotNull(asOf, figuresAsOf).minOrNull(), again, fill = true, late = late) {
         TodayScreen(
             who, facts, now, onOpen, onRefresh = again, open = open, auto = true,
             figures = figures?.let { cockpit -> { CockpitFigures(cockpit, onQuiet = { quiet = it }, open = open, onLead = onOpen, onAsOf = { figuresAsOf = it }) } }, figuresQuiet = quiet,

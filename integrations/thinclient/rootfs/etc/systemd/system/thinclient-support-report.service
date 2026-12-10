@@ -9,4 +9,5 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/local/sbin/thinclient-support-report send
 Nice=10
-TimeoutStartSec=120
+# Up to 10 minutes waiting for the node to join or for a failed send (P205), then the timer tries again.
+TimeoutStartSec=900

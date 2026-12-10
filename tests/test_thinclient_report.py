@@ -46,6 +46,12 @@ class Report(unittest.TestCase):
         self.mod = load(THINCLIENT_DATA=str(self.data), THINCLIENT_TAILNET_CONF=str(self.tailnet),
                         THINCLIENT_SETTINGS_SOURCE=str(self.source), THINCLIENT_SUPPORT_CONF=str(self.support))
         self.mod.run = lambda command: 'journal line\n' if command[0] == 'journalctl' else ''
+        self.clock = [0.0]
+        self.slept = []
+        fake_time = mock.Mock(wraps=self.mod.time)
+        fake_time.monotonic = lambda: self.clock[0]
+        fake_time.sleep = lambda s: (self.slept.append(s), self.clock.__setitem__(0, self.clock[0] + s))
+        self.mod.time = fake_time
 
     def test_the_report_carries_the_wifi_note_and_our_services_only(self):
         text = self.mod.report('thinclient-66d704').decode('utf-8')
@@ -83,6 +89,9 @@ class Report(unittest.TestCase):
         with mock.patch.object(self.mod, 'GateConnection', side_effect=lambda *a: calls.append(a)):
             with mock.patch.object(self.mod, 'node_name', return_value=''):
                 self.assertEqual(self.mod.send(), 0)
+            # a node that never joins: waited for, then given up for this run (no error: the timer comes back)
+            self.assertEqual(sum(self.slept), self.mod.WAIT_SECONDS - self.mod.WAIT_SECONDS % self.mod.RETRY_SECONDS)
+            self.slept.clear()
             with mock.patch.object(self.mod, 'node_name', return_value='thinclient-1'):
                 self.tailnet.write_text(json.dumps({}), encoding='utf-8')
                 self.assertEqual(self.mod.send(), 0)
@@ -90,6 +99,104 @@ class Report(unittest.TestCase):
                 self.support.write_text(json.dumps({'report_minutes': 0}), encoding='utf-8')
                 self.assertEqual(self.mod.send(), 0)
         self.assertEqual(calls, [])
+
+    def test_a_node_that_joins_a_little_later_still_sends_in_the_same_run(self):
+        # P205: the laptop's first report was due seconds before its node joined; it waited an hour for the next try
+        names = iter(['', '', 'thinclient-c00481'])
+        sent = []
+
+        class Fake:
+            def __init__(self, host, gate):
+                pass
+
+            def request(self, method, path, body, headers):
+                sent.append(path)
+
+            def getresponse(self):
+                return mock.Mock(status=201, read=lambda: b'')
+
+            def close(self):
+                pass
+        with mock.patch.object(self.mod, 'GateConnection', Fake), \
+                mock.patch.object(self.mod, 'node_name', side_effect=lambda: next(names)):
+            self.assertEqual(self.mod.send(), 0)
+        self.assertEqual(sent, ['/thinclient/reports/thinclient-c00481/report.txt'])
+        self.assertEqual(self.slept, [self.mod.RETRY_SECONDS] * 2)
+
+    def test_a_failed_send_is_tried_again_then_reported_as_a_failure(self):
+        tries = []
+
+        class Down:
+            def __init__(self, host, gate):
+                pass
+
+            def request(self, *a, **k):
+                tries.append(1)
+                raise ConnectionRefusedError()
+
+            def close(self):
+                pass
+        with mock.patch.object(self.mod, 'GateConnection', Down), \
+                mock.patch.object(self.mod, 'node_name', return_value='thinclient-1'):
+            self.assertEqual(self.mod.send(), 1)
+        self.assertEqual(len(tries), self.mod.WAIT_SECONDS // self.mod.RETRY_SECONDS + 1)   # at 0, 30 ... 600 s
+        self.assertLessEqual(sum(self.slept), self.mod.WAIT_SECONDS)
+
+    def test_the_service_gives_the_retries_their_time(self):
+        unit = (MODULE / 'rootfs/etc/systemd/system/thinclient-support-report.service').read_text(encoding='utf-8')
+        timeout = int(next(l for l in unit.splitlines() if l.startswith('TimeoutStartSec=')).split('=')[1])
+        self.assertGreater(timeout, self.mod.WAIT_SECONDS + 60)
+
+    def test_the_bluetooth_section_says_what_a_support_person_needs_and_masks_addresses(self):
+        sys_dir = self.root / 'sys'
+        dmi = sys_dir / 'class/dmi/id'
+        dmi.mkdir(parents=True)
+        for f, v in (('sys_vendor', 'LENOVO'), ('product_name', '82XX'), ('product_version', 'IdeaPad 5'),
+                     ('product_serial', 'SERIAL-NOT-SENT')):
+            (dmi / f).write_text(v + '\n', encoding='utf-8')
+        rf = sys_dir / 'class/rfkill/rfkill1'
+        rf.mkdir(parents=True)
+        for f, v in (('type', 'bluetooth'), ('name', 'hci0'), ('soft', '1'), ('hard', '0')):
+            (rf / f).write_text(v + '\n', encoding='utf-8')
+        driver = sys_dir / 'bus/usb/drivers/btusb'
+        driver.mkdir(parents=True)
+        usb = sys_dir / 'bus/usb/devices'
+        (usb / '1-10').mkdir(parents=True)
+        for f, v in (('idVendor', '8087'), ('idProduct', '0033'), ('product', '')):
+            (usb / '1-10' / f).write_text(v + '\n', encoding='utf-8')
+        usb_names = os.name != 'nt'   # sysfs names a USB interface '1-10:1.0'; Windows refuses ':' in a folder name
+        if usb_names:
+            (usb / '1-10:1.0').mkdir()
+            (usb / '1-10:1.0/bInterfaceClass').write_text('e0\n', encoding='utf-8')
+        hci = sys_dir / 'class/bluetooth/hci0/device'
+        hci.mkdir(parents=True)
+        self.mod.SYS = str(sys_dir)
+        answers = {'bluetoothctl': 'Controller AA:BB:CC:DD:EE:FF (public)\n\tName: thinclient\n\tPowered: no\n'
+                                   '\tPowerState: off-blocked\n',
+                   'journalctl': 'kernel: Bluetooth: hci0: Failed to load Intel firmware file intel/ibt-0040-0041.sfi\n'
+                                 'bluetoothd: device 11:22:33:44:55:66 seen\n'}
+        self.mod.run = lambda command: answers.get(command[0], '')
+        text = self.mod.bluetooth()
+        self.assertIn('model: LENOVO 82XX IdeaPad 5', text)
+        self.assertNotIn('SERIAL-NOT-SENT', text)
+        self.assertIn('adapter: hci0', text)
+        self.assertIn('radio switch: bluetooth (hci0): soft on, hard off (on = blocked)', text)
+        if usb_names:
+            self.assertIn('wireless USB device: 8087:0033', text)
+        self.assertIn('Powered: no', text)
+        self.assertIn('PowerState: off-blocked', text)
+        self.assertNotIn('Name: thinclient', text)   # only the lines a support person needs from BlueZ
+        self.assertIn('Failed to load Intel firmware', text)
+        self.assertNotIn('AA:BB:CC:DD:EE:FF', text)
+        self.assertNotIn('11:22:33:44:55:66', text)
+        self.assertIn('xx:xx:xx:xx:xx:xx', text)
+        self.assertIn('== Bluetooth (for phone sign-in) ==', self.mod.report('thinclient-1').decode('utf-8'))
+
+    def test_without_bluetooth_the_section_says_so(self):
+        self.mod.SYS = str(self.root / 'empty-sys')
+        text = self.mod.bluetooth()
+        self.assertIn('adapter: none', text)
+        self.assertIn('model: (not known)', text)
 
     def test_the_connection_checks_the_certificate_for_the_host_name(self):
         conn = self.mod.GateConnection('vpn.example.com', '100.100.0.6')

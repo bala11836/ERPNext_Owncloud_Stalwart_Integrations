@@ -29,6 +29,7 @@ import com.example.erp.core.Transport
 import com.example.erp.core.Why
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -111,8 +112,13 @@ class FaceChecksScreenTest {
     @Before
     fun forget() = FaceCheckIds.clear()
 
+    private val stale = AtomicInteger()
+
     private fun show(palette: Palette = Palettes.LIGHT, approveOnPhone: Boolean = false) = compose.setContent {
-        ErpTheme(palette) { FaceChecksScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}, approveOnPhone = approveOnPhone) }
+        ErpTheme(palette) {
+            FaceChecksScreen(server, { what, done -> signed += what; done(fingerprint, if (fingerprint) null else "Not recognised.") }, onLeave = {}, approveOnPhone = approveOnPhone,
+                onSwitchedOff = { stale.incrementAndGet() })
+        }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -217,7 +223,7 @@ class FaceChecksScreenTest {
         shown("Note: Two faces in the photo.")
         shown(FaceQueue.OPEN_ON_WEB)
         shown("Face match: Worker Two.")
-        shown(FaceQueue.APPROVE_LATER)
+        shown(FaceQueue.APPROVE_OFF)
         absent("Yes, it is")
         // Reject stays on the phone.
         reason("Not our worker.")
@@ -233,12 +239,41 @@ class FaceChecksScreenTest {
         show(approveOnPhone = true)
         tap("Taken by Sam Supervisor")
         shown(FaceQueue.CHECK_PHOTO_FIRST)
-        absent(FaceQueue.APPROVE_LATER)
+        absent(FaceQueue.APPROVE_OFF)
         tap("Yes, it is Worker Two")
         shown("Saved. Worker Two is marked present for this shift.")
         val one = sent.single()
         assertEquals(FaceQueue.RESOLVE, one.method)
         assertEquals(mapOf("name" to "FFC-1", "employee" to "EMP-2", "request_id" to one.id), one.args)
+    }
+
+    @Test
+    fun theSettingOff_noRefusal_saysApprovingIsSwitchedOff() {
+        show(approveOnPhone = false)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.APPROVE_OFF)
+        absent("Yes, it is")
+        absent(FaceQueue.CHECK_PHOTO_FIRST)
+        shown("Reject")
+        assertEquals(0, sent.size)
+    }
+
+    @Test
+    fun theServerSaysApprovingIsSwitchedOff_plainWords_neverSentAgain_settingsReadAgain_approveHidden() {
+        answers += Reply.Answer(403, fields = mapOf("code" to FaceQueue.APPROVE_OFF_CODE))
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        tap("Yes, it is Worker Two")
+        shown(FaceQueue.APPROVE_OFF)
+        assertEquals("sent once, never again", 1, sent.size)
+        assertEquals("the settings are read again", 1, stale.get())
+        absent("Try again")
+        // Back on the list: the photo opened again says why and offers Reject only, until the settings say on again.
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.APPROVE_OFF)
+        absent("Yes, it is")
+        shown("Reject")
+        assertEquals(1, sent.size)
     }
 
     @Test
@@ -248,7 +283,7 @@ class FaceChecksScreenTest {
         tap("Taken by Sam Supervisor")
         shown(FaceQueue.ANOTHER_DECIDES)
         absent("Yes, it is")
-        absent(FaceQueue.APPROVE_LATER)
+        absent(FaceQueue.APPROVE_OFF)
         shown("Reject")
     }
 
@@ -450,7 +485,7 @@ class FaceChecksScreenTest {
     @Test
     fun theFramePassesTheAdminsApproveSwitch_off() {
         throughTheFrame(AppSettings.DEFAULTS)
-        shown(FaceQueue.APPROVE_LATER)
+        shown(FaceQueue.APPROVE_OFF)
         absent("Yes, it is")
     }
 

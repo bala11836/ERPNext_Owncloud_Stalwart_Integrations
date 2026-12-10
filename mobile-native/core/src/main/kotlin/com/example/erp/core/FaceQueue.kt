@@ -32,11 +32,13 @@ import java.time.LocalDateTime
  * |     |                                                     | place's accuracy in words, the face match or "No face match"|
  * | Q6  | refusals                                            | every code of the calls its sentence; the key phone's guard |
  * |     |                                                     | as Presence; an unknown code: the server's readable words   |
- * | Q8  | the admin's `face_approve_on_phone` (B69)           | no (default): no approve button, [APPROVE_LATER], Reject;   |
+ * | Q8  | the admin's `face_approve_on_phone` (B69)           | no (default): no approve button, [APPROVE_OFF], Reject;     |
  * |     |                                                     | yes: the button where Q3 allows it, under "The photo is not |
  * |     |                                                     | shown in the app. Check it on a computer before you approve"|
  * |     |                                                     | yes, a face match but `can_approve` false: "Another approver|
  * |     |                                                     | decides this one." and Reject                               |
+ * |     |                                                     | the server's `approve_off` (403, the switch went off): its  |
+ * |     |                                                     | sentence, never sent again, the settings read again         |
  * | Q7  | the photo                                           | never fetched, never on the phone: "Open the photo on the   |
  * |     |                                                     | web" where the row has one                                  |
  */
@@ -83,7 +85,7 @@ object FaceQueue {
 
     /**
      * Q8: "Yes, it is <name>" on the phone only with the admin's `face_approve_on_phone` (B69, default no; the MD, 9 Dec).
-     * Off: [APPROVE_LATER] and Reject only. On: the button, only where the server allows it ([resolveArgs]); while the
+     * Off: [APPROVE_OFF] and Reject only. On: the button, only where the server allows it ([resolveArgs]); while the
      * photo cannot be shown here (NP-9) [CHECK_PHOTO_FIRST] stands above it.
      */
     fun approveShown(capture: QueuedCapture, me: String?, onPhone: Boolean): Boolean = onPhone && resolveArgs(capture, me, "") != null
@@ -95,7 +97,10 @@ object FaceQueue {
 
     /** Q8: [ANOTHER_DECIDES] is said for this photo. */
     fun anotherDecides(capture: QueuedCapture, onPhone: Boolean): Boolean = onPhone && capture.suggested != null && !capture.canApprove
-    const val APPROVE_LATER = "Approving here comes later, when the app can show the photo. Look at the photo on a computer. If it is not this worker, reject it here."
+    /** Q8: the server refused an approval because the switch is off (`approve_off`, 403). */
+    const val APPROVE_OFF_CODE = "approve_off"
+    const val APPROVE_OFF = "Approving faces on the phone is switched off. You can still reject, or approve on the computer if allowed."
+
 
     const val OPEN_ON_WEB = "Open the photo on the web"
     const val NO_MATCH = "No face match. You can only reject this photo."
@@ -184,6 +189,7 @@ object FaceQueue {
 
     /** Q6: the sentence of a refused decision. */
     fun refusal(code: String?, server: String?): String = when (code) {
+        APPROVE_OFF_CODE -> APPROVE_OFF
         "no_suggestion" -> "No face match was found. Reject it, and the supervisor marks the worker again."
         "not_suggested" -> "Only the worker of the face match can be approved. Reject the photo instead."
         "not_allowed" -> "Only the project manager of this site decides this, and never for a photo they took."

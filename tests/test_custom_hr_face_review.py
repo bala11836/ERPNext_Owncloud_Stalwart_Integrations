@@ -208,7 +208,12 @@ class RegistrationDecision(Base):
                                      for kind in ('second', 'first', None)]
         self.assertEqual(fs.registrations_to_confirm()['registrations'], [], 'an HR manager sees none')
         self.patch(fs, 'require_user', lambda: 'pm@x')
-        self.assertEqual(len(fs.registrations_to_confirm()['registrations']), 3, 'the project manager sees them all')
+        found = fs.registrations_to_confirm()['registrations']
+        self.assertEqual(len(found), 3, 'the project manager sees them all')
+        # NP-8, NM-1: who registered (and who asked, none here) by name and role word beside the user ID.
+        self.assertEqual({(r['registered_by_role_word'], r['requested_by_name'], r['requested_by_role_word'])
+                          for r in found}, {(None, None, None)})
+        self.assertIn('registered_by_name', found[0])
         self.assertEqual(doc['awaiting_confirmation'], 1)
 
     def test_a_registration_that_changed_since_it_was_opened_is_not_decided(self):

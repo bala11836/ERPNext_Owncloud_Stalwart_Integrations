@@ -4,6 +4,32 @@ What we decided and why, for anyone building a similar setup from scratch.
 Newest first. Each entry: **decision**, **why**, and where it lives. The
 discussion that led to a decision is not repeated here.
 
+### Names and role words beside every other person on the phone's rows; the HR Head sees the face phones (NP-8, NP-11, NM-1, NP-14, 10 December 2026)
+
+- **Decision (the developer's items on #225, 10 December 2026; for the owner's review):** the
+  app never shows a user ID, so every person a phone row names comes with a full name (`<field>_name`, `service.person_name`
+  as 3.5) and the organisation's role word (`<field>_role_word`, new `service.role_word`): the first of `Admin`,
+  `HR Head`, and at the row's site `HR Exec`, `Project Manager`, `Engineer`, `Supervisor` from the site's own member
+  list, in bootstrap's `role_word` order, else null. Added to `face_registrations_pending` (`registered_by`,
+  `requested_by`; NP-8), to the attendance exceptions (`captured_by`, `rejected_by`, `supervisor`, `reviewed_by`; NP-11),
+  to `approvals` (`verified_by`, `responsible_supervisor`), `admin_face_phones` (`user`, `revoked_by`, `lifted_by`) and
+  `team_requests` (`current_supervisor`, `new_supervisor`, `requested_by`, `decided_by`), and, through
+  `service.with_names`, to every row that already had `captured_by_name` (NM-1: "every row that shows another
+  person"). `admin_face_phones` answers the HR Head (HR Manager) too, who
+  already removes and lifts a face phone (NP-14); still from the key phone only; the blocked-tablets list stays the
+  admin's.
+- **Why:** the app shows "Name (Role)" for the signed-in person only; PM face screens and exceptions named nobody.
+  Only on rows the caller may already read; the site words come from the row's site, whose member list the caller
+  already reaches. `Admin` and `HR Head` are included as the organisation's titles (the developer's call, open for
+  the owner to overrule).
+- **Where:** no manual step: the server adds the fields by itself. `custom_hr/service.py` (`role_word`, `with_names`),
+  `face_service.py` (`registrations_to_confirm`), `attendance_exception.py` (`with_people`), `admin_tools.py`
+  (`face_phone_list`), `teams.py` (`requests`), `api.py` (`entry`, `approvals`, `verifications`), `contract.py` (fingerprint), `custom_hr/API.md`, the module
+  README, `docs/guides/device-and-presence.md`; tests `tests/test_custom_hr_no_location.py` (`RoleWords`),
+  `test_custom_hr_face_review.py`, `test_admin_phone_tools.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); the cost of the role look-ups on a 200-row list (cached per person
+  and site).
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

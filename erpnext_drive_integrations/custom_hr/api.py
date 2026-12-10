@@ -165,6 +165,7 @@ def entry(name):
     fields+=['other_team_mark']  # P159: another team's worker, marked by a supervisor of their department
     result={f:doc.get(f) for f in fields}
     result['captured_by_name']=service.person_name(doc.captured_by)  # 3.5 (#225): who marked it, by name
+    result['captured_by_role_word']=service.role_word(doc.captured_by,doc.site)  # NM-1: and what they are there
     result['can_review'] = service.ready_for_approval(doc) and can_review(doc, frappe.session.user)
     result['can_verify'] = doc.state == 'Pending Verification' and can_verify(doc, frappe.session.user)
     # Reject is always offered to a reviewer. There is no Return (owner, 1 December 2026): `can_return` stays in
@@ -223,6 +224,8 @@ def approvals(site,shift=None):
         query = query.where(entry_table[field] == value)
     docs = query.orderby(entry_table.submitted_at).limit(200).run(as_dict=True)
     service.with_names(docs)  # 3.5 (#225): `captured_by_name` beside `captured_by`
+    service.with_names(docs, 'verified_by')  # NM-1: every person a row shows, by name and role word
+    service.with_names(docs, 'responsible_supervisor')
     for doc in docs:
         doc.can_review = can_review(doc, user)
     return docs
@@ -239,7 +242,7 @@ def verifications(site):
         'site': site, 'state': 'Pending Verification', 'responsible_supervisor': ['in', supervisors],
     }, fields=['name', 'employee_name', 'attendance_date', 'shift', 'attendance_status', 'captured_by', 'revision'],
         order_by='submitted_at asc', limit=200)
-    return service.with_names(records)  # 3.5 (#225)
+    return service.with_names(records, site=site)  # 3.5 (#225); NM-1: the role word at this site
 
 
 # Request IDs (P103): every save answers with the ID the app sent. The calls that make an entry keep it on the entry;

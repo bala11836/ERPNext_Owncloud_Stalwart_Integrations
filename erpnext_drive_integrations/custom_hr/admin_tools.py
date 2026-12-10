@@ -57,8 +57,13 @@ def full_name(user):
 
 
 def face_phone_list():
-    """Every Field Face Phone record, newest contact first (capped), for the admin's revoke and lift screens."""
-    require_admin()
+    """Every Field Face Phone record, newest contact first (capped), for the revoke and lift screens of the admin
+    and of the HR Head (NP-14 on #225, 10 December 2026: HR Manager already removes and lifts, face_phone.revoke)."""
+    from erpnext_drive_integrations.custom_hr import access
+    require_phone()
+    user = frappe.session.user
+    if not (access.is_manager(user) or 'HR Manager' in frappe.get_roles(user)):
+        presence.refuse(_('Only HR or the admin can see the face phones.'), 'not_allowed', frappe.PermissionError)
     rows = frappe.get_all(PHONE, fields=[
         'name', 'user', 'state', 'face_granted', 'attested_at', 'last_contact', 'revoked_at', 'revoked_by',
         'revoked_reason', 'revoked_kind', 'revocation_lifted', 'lifted_by', 'lifted_at', 'lift_reason'],
@@ -73,6 +78,9 @@ def face_phone_list():
             'revoked_reason': row.get('revoked_reason'), 'revoked_kind': row.get('revoked_kind'),
             'lifted': bool(row.get('revocation_lifted')), 'lifted_by': row.get('lifted_by'),
             'lifted_at': text(row.get('lifted_at')), 'lift_reason': row.get('lift_reason')})
+    from erpnext_drive_integrations.custom_hr import service
+    for field in ('user', 'revoked_by', 'lifted_by'):  # NM-1: `<field>_name` and `<field>_role_word` beside each
+        service.with_names(items, field)
     return {'items': items, 'count': len(items)}
 
 

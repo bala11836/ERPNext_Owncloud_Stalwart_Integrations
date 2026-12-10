@@ -127,13 +127,36 @@ def person_name(user):
     return name if name and '@' not in name and name!=user else None
 
 
-def with_names(rows,field='captured_by'):
-    """Each row gets `<field>_name` (person_name), looked up once per person."""
-    seen={}
+def role_word(user,site=None):
+    """What the person is, in the organisation's words, for "Name (Role)" beside another person on a row the caller
+    may already see (NM-1 on #225, 10 December 2026): the first of Admin (System Manager), HR Head (HR Manager), and at
+    the row's site HR Exec, Project Manager, Engineer, Supervisor from the site's own member list (app_start.role_words,
+    in bootstrap's `role_word` order). None when none applies (the app shows the name alone)."""
+    if not user or user in ('Guest','Administrator'):
+        return None
+    from erpnext_drive_integrations.custom_hr import app_start, teams
+    from erpnext_drive_integrations.custom_hr.access import SUPERVISOR, engineer_at
+    roles=set(frappe.get_roles(user))&{'System Manager','HR Manager'}
+    if site and teams.is_hr_exec(site,user):
+        roles.add('HR User')  # HR Exec only where the site's member list names them so
+    words=app_start.role_words(roles,
+                               approver=bool(site) and teams.is_project_manager(site,user),
+                               engineer=bool(site) and engineer_at(site,user),
+                               supervisor=bool(site) and has_membership(site,user,'Supervisor',SUPERVISOR))
+    return words[0] if words else None
+
+
+def with_names(rows,field='captured_by',site=None):
+    """Each row gets `<field>_name` (person_name), looked up once per person, and `<field>_role_word` (role_word at
+    the row's site, else `site`), looked up once per person and site."""
+    seen,roles={},{}
     for row in rows:
         user=row.get(field)
         if user not in seen:seen[user]=person_name(user)
         row[field+'_name']=seen[user]
+        key=(user,row.get('site') or site)
+        if key not in roles:roles[key]=role_word(*key)
+        row[field+'_role_word']=roles[key]
     return rows
 
 

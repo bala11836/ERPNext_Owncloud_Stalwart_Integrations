@@ -748,7 +748,10 @@ Since 1 December 2026 also `outside_fence`, `hr_confirmation_required`, `hr_conf
 of their department: a normal face mark, flagged for the project manager; `responsible_supervisor` is the worker's
 own supervisor, `captured_by` who marked). Since 2 December 2026 (3.5 on #225) also `captured_by_name`: the full
 name of `captured_by` (the User's full name, else their Employee name), or null; never a user ID or a mail address,
-so the app can name a supervisor who has since left the site.
+so the app can name a supervisor who has since left the site. Since 10 December 2026 (NM-1) also
+`captured_by_role_word`: what that person is, for "Name (Role)": `Admin` (System Manager), `HR Head` (HR Manager),
+or at the entry's site `HR Exec`, `Project Manager`, `Engineer` or `Supervisor` from the site's member list (the
+first that applies, in the order of bootstrap's `role_word`), or null. Every row that carries a `<field>_name` beside a person's user ID carries `<field>_role_word` too.
 
 ### `entry_photo` (GET)
 
@@ -793,7 +796,8 @@ Answers the entries ready for approval, oldest first, at most 200: `name`, `site
 `entry_type` (`Self` for a self check-in), `captured_offline`, `check_in_time`, `accuracy_m`,
 `verification_required`, `verified_by`, `verification_method`, `revision`, `face_chosen_by`, `face_score`,
 `face_registration_unconfirmed`, `verification_flagged`, since P159 `other_team_mark`, `responsible_supervisor` and
-`captured_by_removed` (to flag them as a hand mark is), and `can_review` (false for the
+`captured_by_removed` (since 10 December 2026, NM-1, also `verified_by_name`, `verified_by_role_word`,
+`responsible_supervisor_name`, `responsible_supervisor_role_word`) (to flag them as a hand mark is), and `can_review` (false for the
 person's own submission, own attendance, or an entry they verified). A project manager's check-in that needs HR's
 confirmation is not listed here (see `hr_confirm`). Each row also carries `captured_by_name` (3.5; as `entry`).
 
@@ -908,7 +912,8 @@ first, those the person may see (the admin and the HR Head all; a project manage
 their own): `name`, `site`, `employee`, `employee_name`, `department`, `kind` (`Setup` or `Change`),
 `new_department`, `current_supervisor`, `new_supervisor`, `machine_required`, `state`, `remarks`, `requested_by`, `requested_at`,
 `decided_by`, `decided_at`, `decision_remarks`, `revision`, `version` (the same number: send it back with the
-decision) and `can_decide`.
+decision) and `can_decide`. Since 10 December 2026 (NM-1) also `<field>_name` and `<field>_role_word` for
+`current_supervisor`, `new_supervisor`, `requested_by` and `decided_by` (as `entry`'s `captured_by_role_word`).
 
 ### `team_request_decide` (POST)
 
@@ -1056,7 +1061,10 @@ closed) and `days_open` (whole days since it was opened).
 Takes optionally `site` (one site), `state` (`Open`, `Under review` or `Closed`; any other value is refused with
 417, code `state_unknown`) and `kind` (`Rejection`, `Supervisor review` or `No-location review`; otherwise `kind_unknown`). Without
 `state`: those not closed (`Open` and `Under review`). Answers a list of exceptions as above, oldest first, at most
-200.
+200. Since 10 December 2026 (NP-11, NM-1) each exception here and in `attendance_exception_detail` also carries
+`captured_by_name`, `rejected_by_name`, `supervisor_name`, `reviewed_by_name` (as `entry`'s `captured_by_name`) and
+`captured_by_role_word`, `rejected_by_role_word`, `supervisor_role_word`, `reviewed_by_role_word` (the role word at
+the exception's site, as `entry`'s `captured_by_role_word`).
 
 ### `attendance_exception_detail` (GET)
 
@@ -1238,8 +1246,10 @@ person's own registration), and since P135 `kind` (`first` since 1 December 2026
 `reregistration`, `after_deletion`, and since P159 `model_change`: registered again after the face model changed,
 when the server could not confirm it is the same person as the confirmed old face),
 `requested_by` and `request_reason` (a re-registration's request), `failed_photos_score` (the new face against the
-failed photos), and `version` (the waiting registration's time, to send back with the decision). No templates, no
-photographs.
+failed photos), and `version` (the waiting registration's time, to send back with the decision). Since 10 December
+2026 (NP-8, NM-1) also `registered_by_name`, `requested_by_name` (full names, as `entry`'s `captured_by_name`) and
+`registered_by_role_word`, `requested_by_role_word` (the role word at the registration's site, as `entry`'s
+`captured_by_role_word`). No templates, no photographs.
 
 ### `face_registration_decide` (POST)
 
@@ -2384,7 +2394,11 @@ sign-in service's lift, `tablet_allow`. Refusals: `not_allowed`, `own_request`, 
 
 Answers `items` and `count`. Each item: `name` (what `face_phone_revoke` and `face_phone_lift` take), `user`,
 `full_name`, `state`, `face_granted`, `attested_at`, `last_contact`, `revoked_at`, `revoked_by`, `revoked_reason`,
-`revoked_kind`, `lifted`, `lifted_by`, `lifted_at`, `lift_reason`. Refusals: `not_allowed`, `phone_only`.
+`revoked_kind`, `lifted`, `lifted_by`, `lifted_at`, `lift_reason`. For the admin and, since 10 December 2026
+(NP-14), the HR Head (HR Manager), who may already remove and lift a face phone. Since then (NM-1) each item also
+carries `user_role_word`, `revoked_by_name`, `revoked_by_role_word`, `lifted_by_name`, `lifted_by_role_word` (and
+`user_name`, the same as `full_name` from the User first). Refusals: `not_allowed`,
+`phone_only`.
 
 #### `admin_blocked_tablets` (GET)
 

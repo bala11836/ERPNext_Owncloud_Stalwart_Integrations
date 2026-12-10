@@ -23,6 +23,19 @@ sys.modules['erpnext_drive_integrations.custom_hr.face_phone'] = face_phone
 import erpnext_drive_integrations.custom_hr as custom_hr  # noqa: E402
 
 custom_hr.face_phone = face_phone
+# The real service needs the whole Frappe too: its with_names (tested in test_custom_hr_no_location) is stood in for.
+WORDS = {'hr@x': 'Admin', 'pm@x': None}
+service = types.ModuleType('erpnext_drive_integrations.custom_hr.service')
+
+
+def _with_names(rows, field='captured_by', site=None):
+    for row in rows:
+        row[field + '_name'] = {'hr@x': 'Hari Admin', 'pm@x': 'Priya Person'}.get(row.get(field))
+        row[field + '_role_word'] = WORDS.get(row.get(field))
+    return rows
+
+
+service.with_names = _with_names
 from erpnext_drive_integrations.custom_hr import access, admin_tools, app_settings, signin_service  # noqa: E402
 
 fake = gates.fake
@@ -40,6 +53,7 @@ class AdminTools(gates.Site):
         super().setUp()
         self.records, self.alerts, self.admins = [], [], {ADMIN, ADMIN2}
         self.revoked, self.enrolled = [], {ADMIN, ADMIN2}
+        self.roles = {}  # user -> ERPNext roles besides the admin's (access.is_manager is patched)
         self.phones = {k: dict(v) for k, v in PHONES.items()}
         self.suspend_error = self.end_error = self.revoke_error = self.tablets_error = None
         self.tablets = [{'user': PERSON, 'since': '2026-12-05T06:10:00Z', 'reason': 'kill-switch'}]
@@ -53,6 +67,9 @@ class AdminTools(gates.Site):
             mock.patch.object(fake.db, 'get_value', side_effect=self.get_value),
             mock.patch.object(fake, 'get_all', side_effect=self.get_all, create=True),
             mock.patch.object(fake, 'log_error', create=True),
+            mock.patch.dict(sys.modules, {'erpnext_drive_integrations.custom_hr.service': service}),
+            mock.patch.object(custom_hr, 'service', service, create=True),
+            mock.patch.object(fake, 'get_roles', side_effect=lambda user=None: self.roles.get(user, []), create=True),
             mock.patch.object(face_phone, 'revoke', side_effect=self.revoke),
             mock.patch.object(signin_service, 'suspend_key', side_effect=self.suspend),
             mock.patch.object(signin_service, 'end_other_sessions', side_effect=self.end_other),
@@ -219,6 +236,21 @@ class AdminTools(gates.Site):
             self.assertEqual(self.code(call), 'not_allowed')
             self.admins.add(ADMIN)
 
+    def test_the_hr_head_gets_the_face_phone_list_too(self):
+        # NP-14 (on #225, 10 December 2026): HR Manager already removes and lifts (face_phone.revoke, lift); HR User does not.
+        self.admins.discard(ADMIN)
+        self.roles[ADMIN] = ['HR User']
+        self.as_admin()
+        self.assertEqual(self.code(admin_tools.face_phone_list), 'not_allowed')
+        self.roles[ADMIN] = ['HR User', 'HR Manager']
+        self.as_admin()
+        self.assertEqual(admin_tools.face_phone_list()['count'], 2)
+        self.as_admin('tablet')
+        self.assertEqual(self.code(admin_tools.face_phone_list), 'phone_only', 'the HR Head too: the key phone only')
+        self.assertEqual(self.code(admin_tools.blocked_tablets), 'phone_only')
+        self.as_admin()
+        self.assertEqual(self.code(admin_tools.blocked_tablets), 'not_allowed', 'the tablets list stays the admin\'s')
+
     def test_the_face_phone_list_has_what_revoke_and_lift_need(self):
         self.as_admin()
         answer = admin_tools.face_phone_list()
@@ -233,6 +265,9 @@ class AdminTools(gates.Site):
         for key in ('lifted_by', 'lifted_at', 'lift_reason', 'revoked_at'):
             self.assertIn(key, second)
         self.assertNotIn('device_id', first)
+        # NM-1: every person a row shows, by name and role word.
+        self.assertEqual((second['revoked_by_name'], second['revoked_by_role_word'], second['lifted_by_name'],
+                          first['user_role_word']), ('Hari Admin', 'Admin', None, None))
 
     def test_the_blocked_tablets_list(self):
         self.as_admin()

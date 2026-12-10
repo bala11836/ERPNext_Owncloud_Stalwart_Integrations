@@ -37,6 +37,7 @@ RESTART = {                # what each group of changed files needs
     'tailnet': [['systemctl', 'restart', 'thinclient-tailnet.service'],
                 ['systemctl', 'try-restart', 'thinclient-vnc.service']],
     'support': [['systemctl', 'try-restart', 'thinclient-vnc.service']],
+    'report': [['systemctl', 'daemon-reload'], ['systemctl', 'try-restart', 'thinclient-support-report.timer']],
     'update': [],
 }
 
@@ -182,7 +183,7 @@ def install_logo(source, folder, s, may_fetch=True):
             os.chmod(tmp, 0o644)
             os.replace(tmp, target)
             changed = True
-    script = tcsettings.logo_script(name or 'default-logo.svg')
+    script = tcsettings.logo_script(name or tcsettings.builtin_logo(pages))
     path = os.path.join(pages, 'logo.js')
     try:
         with open(path, encoding='utf-8') as handle:

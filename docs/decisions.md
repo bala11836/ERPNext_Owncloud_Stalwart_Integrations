@@ -7605,3 +7605,24 @@ check themselves in keep their existing workflows.
 - **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
   `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
   Code.
+
+### Thin client: a support report through the sign-in gate, and the deployment's logo built in (P194, 10 December 2026)
+
+- **Why (owner):** the HP's Wi-Fi was not used at its second start, and the note that would say why (`wifi-start.log`)
+  was on its stick, out of reach. And: "replace the initial unformat splash image" with the client's logo.
+- **Decision (owner: "go"):**
+  - each thin client sends a short text report (node, slot and version, uptime, the Wi-Fi note, its own services' log
+    since the start; never iwd's log or a password) to the settings server through the sign-in gate, four minutes after
+    the start and every `support.report_minutes` (60, 0 to 1440, 0 = never; left out of the signed file at the default
+    so older images still take it);
+  - the server takes it by PUT only, at most 256 KB, one file per node, never serves it back, and the proxy admits the
+    path only from the gate's address (`reports_from`), so only an approved thin client can send one;
+  - the profile's `start_screen.logo_file` is also built into the image (`builtin-logo.svg` or `.png`), so a new or
+    rewritten stick shows the deployment's logo from the first second; ours stays the default without one, and the
+    client's logo stays in the private profile.
+- **Trade-off:** a report holds our own service logs on our own server; a thin client could fill its own file only.
+- **Where:** `rootfs/usr/local/sbin/thinclient-support-report` (+ service, timer), `tcsettings.py`, `thinclient.py`,
+  `thinclient-settings`, `customize.sh`; `integrations/headscale/settings-nginx.conf`, `settings.compose.yml`,
+  `render.py`, `deployment/config/proxy/cloud-headscale.yaml`; tests `test_thinclient_report.py`,
+  `test_thinclient_start_screen.py`, `test_headscale_module.py`; guide `docs/guides/thin-clients.md` sections 4 and 5;
+  SOP `docs/sop/thin-client-image.md` ("The support report", the built-in logo step). AI-assisted by Claude Code.

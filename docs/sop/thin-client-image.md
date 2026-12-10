@@ -90,6 +90,10 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 4. The other sticks fetch it about 10 minutes after a start and every 6 hours after that, and run it from their next
    restart (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.
+6. **The built-in logo** (owner, 10 December 2026): the production profile's `start_screen.logo_file` (the client's
+   logo, in the private repository) is built into the image as well as published with the settings, so a new or
+   rewritten stick shows it from the first second. Check on the virtual PC's first screen that the logo is the
+   deployment's, not ours.
 
 ### A USB stick that joins the private network (P194)
 
@@ -346,6 +350,26 @@ the thin clients use (the Desk, hosts, printers, control server, consent rules, 
    desktop's `TC_DATA` partition). The log is not sent anywhere yet: when a support
    session matters (a complaint, an incident), the administrator copies the PC's log line into the incident record.
 5. **Nobody at the screen** (overnight, a stuck screen): support cannot look. Restart the PC (it reloads the image).
+
+### The support report (owner, 10 December 2026)
+
+Each thin client sends a short text report four minutes after it starts and every `support.report_minutes` (60) after
+that: its node name, the system's slot and version, the uptime, the Wi-Fi start note and this start's log lines of the
+thin client's own services. It goes through the sign-in gate to the settings server and replaces that node's last one.
+It holds no password and no Wi-Fi network name.
+
+**Set up on the server** (operator, once, at the release that brings it):
+1. Make the folder next to `thinclient-settings/`: `thinclient-reports/` with a `.incoming/` folder inside, both owned
+   by nginx's user in the container (uid and gid 101), mode 700. Nobody else on the host needs to read it.
+2. Recreate the settings server with `REPORTS_FOLDER` pointing there (`settings.compose.yml`; save its logs first).
+3. Render the proxy route with the Headscale profile's `reports_from` set to the sign-in gate's internal address
+   (`GATE_ADDRESS` of `signin-gate.compose.yml`) and install it. Check: a `PUT` to `/thinclient/reports/x/report.txt`
+   from the internet is refused (403), and a `GET` of any report is refused.
+
+**Read a report** (administrator, on the host, as root): `thinclient-reports/<node name>/report.txt`. The node name is
+the one `headscale nodes list` shows. A thin client that has not joined, or has no gate in its settings, sends none.
+
+**Turn it off:** set `support.report_minutes` to 0 in the profile and sign the settings again.
 
 ### Roll back
 

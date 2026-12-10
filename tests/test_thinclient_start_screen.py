@@ -171,5 +171,57 @@ class Image(unittest.TestCase):
         self.assertIn(r'(settings\.json|settings\.json\.sig|logo\.svg|logo\.png)$', conf)
 
 
+class BuiltInLogo(unittest.TestCase):
+    """Owner, 10 December 2026: "replace the initial unformat splash image" with the deployment's own. The image built
+    from a profile with start_screen.logo_file carries that logo, so a new or rewritten stick shows it from the first
+    second. The logo itself stays with the private profile: none is in this repository but ours."""
+
+    def test_the_container_build_mounts_the_logo_next_to_the_profile(self):
+        # The first test build stopped at "No such file or directory: '/company-logo.svg'": the container saw only the
+        # profile. Only the logo file is added, at the same place next to the container's profile; nothing outside.
+        script = (Path(__file__).resolve().parents[1] / 'integrations' / 'thinclient' /
+                  'build_in_container.sh').read_text(encoding='utf-8')
+        self.assertIn('-v "$profile:/p/profile.json:ro" "${logo_mount[@]}"', script)
+        self.assertIn('logo_dst=$(realpath -m "/p/$logo")', script)
+        self.assertIn("must stay in or below the profile's folder", script)
+        self.assertIn('/module/build.sh --profile /p/profile.json', script)
+
+    def test_the_profile_logo_is_built_in_and_shown_until_a_signed_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'brand.svg').write_bytes(b'<svg xmlns="http://www.w3.org/2000/svg"></svg>')
+            profile = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
+            profile['start_screen'] = {'logo_file': 'brand.svg'}
+            Path(d, 'p.json').write_text(json.dumps(profile), encoding='utf-8')
+            out = Path(d, 'out')
+            self.assertEqual(tc.main(['render', '--profile', str(Path(d, 'p.json')), '--out', str(out)]), 0)
+            pages = out / 'rootfs/usr/share/thinclient/pages'
+            self.assertEqual((pages / 'builtin-logo.svg').read_bytes(), Path(d, 'brand.svg').read_bytes())
+            self.assertEqual((pages / 'logo.js').read_text(encoding='utf-8'), 'window.TC_LOGO = "builtin-logo.svg";\n')
+            self.assertTrue((pages / 'default-logo.svg').exists(), 'ours stays in the image, unused')
+            self.assertEqual(tcsettings.builtin_logo(str(pages)), 'builtin-logo.svg')
+
+    def test_without_a_profile_logo_ours_is_the_built_in_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d, 'out')
+            self.assertEqual(tc.main(['render', '--profile', str(MODULE / 'profile.example.json'), '--out', str(out)]), 0)
+            pages = out / 'rootfs/usr/share/thinclient/pages'
+            self.assertFalse([p for p in pages.iterdir() if p.name.startswith('builtin-logo')])
+            self.assertEqual((pages / 'logo.js').read_text(encoding='utf-8'), 'window.TC_LOGO = "default-logo.svg";\n')
+            self.assertEqual(tcsettings.builtin_logo(str(pages)), 'default-logo.svg')
+
+    def test_a_wrong_built_in_logo_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, 'brand.png').write_bytes(b'<html>')
+            profile = json.loads((MODULE / 'profile.example.json').read_text(encoding='utf-8'))
+            profile['start_screen'] = {'logo_file': 'brand.png'}
+            Path(d, 'p.json').write_text(json.dumps(profile), encoding='utf-8')
+            self.assertEqual(tc.main(['render', '--profile', str(Path(d, 'p.json')), '--out', str(Path(d, 'o'))]), 2)
+
+    def test_the_settings_helper_falls_back_to_the_built_in_logo(self):
+        text = (MODULE / 'rootfs/usr/local/sbin/thinclient-settings').read_text(encoding='utf-8')
+        self.assertIn("tcsettings.logo_script(name or tcsettings.builtin_logo(pages))", text)
+        self.assertNotIn("logo_script(name or 'default-logo.svg')", text)
+
+
 if __name__ == '__main__':
     unittest.main()

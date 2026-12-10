@@ -139,6 +139,14 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   "We're having trouble connecting to the login service"). With the sign-in gate (P193) the sign-in host has a
   private-network address on a thin client, and Chromium blocks a public page's call to a private address unless a
   policy allows that page. The browser policy allows exactly the allowed hosts; no other site.
+- **A support report reaches the server, through the gate only** (owner, 10 December 2026: "the Wi-Fi start log sent to
+  the settings server", because the HP's note was on its stick, out of reach). It holds the thin client's own state
+  and log lines, never a password or a Wi-Fi network name; the server takes it only from the gate's address and never
+  serves it back. Interval: `support.report_minutes` (60, 0 to 1440, 0 = never).
+- **The deployment's own logo is built into the image** (owner, 10 December 2026: "replace the initial unformat splash
+  image"). The logo published with the signed settings is also built in, so a new or rewritten stick shows it from the
+  first second instead of ours until its settings arrive. The logo stays with the private profile; ours is the default
+  for an image built without one.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
@@ -165,6 +173,8 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
 | `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good` timers) | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good |
+| `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
+| `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 
 Settings (all in the private profile; defaults and ranges in the module README): `desk_url`, `allowed_hosts`,
 `language`, `timezone`, `keyboard_layout`, `ntp_servers`, `display_scale`, `silent_printing`, `bluetooth`,
@@ -175,7 +185,8 @@ changes them through the private profile and a new image; the owner decides on p
 **With `settings.url` (P194)** the operational ones (`desk_url`, `allowed_hosts`, `language`, `keyboard_layout`,
 `display_scale`, `silent_printing`, `printers`, `default_printer`, `printer_retry_seconds`, `update_url`,
 `update_max_kbps`, `tailnet.*`, and the new `support.consent_timeout_seconds` (30, 10 to 120),
-`support.max_session_minutes` (60, 5 to 480) and `settings_interval_minutes` (5, 1 to 60)) go into the signed file
+`support.max_session_minutes` (60, 5 to 480), `support.report_minutes` (60, 0 to 1440; 0 = no report) and
+`settings_interval_minutes` (5, 1 to 60)) go into the signed file
 instead (`sign_settings.py`); a change needs a new signed file, not a new image (SOP, "The signed settings file").
 Refusals logged by the thin client: a bad signature, a value out of range, an older serial; the last good copy stays.
 
@@ -185,7 +196,8 @@ an admin screen for it comes with P196).
 
 Tests: `tests/test_thinclient.py`, `tests/test_thinclient_tailnet.py`, `tests/test_headscale_expiry.py`,
 `tests/test_thinclient_consent.py`, `tests/test_thinclient_settings.py` (P194), `tests/test_thinclient_stick.py` (updates,
-sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers).
+sticks and desktops), `tests/test_thinclient_desktop.py` (the desktop menu and installers), `tests/test_thinclient_report.py`
+(the support report), `tests/test_thinclient_start_screen.py` (the built-in logo).
 
 **Refusals the Windows installer gives** (each changes nothing): "A setup on this PC stopped part-way" (run the
 uninstall, then the install); "The record does not say where TC_DATA is" (a record from before partition offsets: same);

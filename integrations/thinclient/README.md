@@ -75,6 +75,15 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
   username and password box (our sign-in uses tokens).
 - **Logs:** the journal is in memory (32 MB at most). `thinclient-report` writes one line about memory and the
   browser two minutes after start and every ten minutes (for the trial's memory measurements).
+- **Support report** (owner, 10 December 2026: the HP's Wi-Fi start note was on its stick, out of reach):
+  `thinclient-support-report send` (timer: four minutes after the start, then every `support.report_minutes`) sends
+  one text file to the settings server, `PUT /thinclient/reports/<node name>/report.txt`, **through the sign-in gate
+  only** (it connects to `tailnet.signin_address` and checks the certificate for the settings host's name). It holds
+  the node's name, the system's slot and version, the uptime, `wifi-start.log` and this start's log lines of the
+  thin client's own services; never iwd's log (it names the networks a PC sees) and never a password. The server takes
+  a report only from the gate's address (the proxy route's `reports_from`), at most 256 KB, and never serves it back:
+  the administrator reads it on the server (the SOP). Nothing is sent without the gate, before the node has joined,
+  or with `support.report_minutes` 0.
 
 ## Contents
 
@@ -157,7 +166,8 @@ default (in `thinclient.py`, `DEFAULTS`) and a range checked before anything is 
 | `settings_interval_minutes` | `5` | 1 to 60: how often a running thin client fetches the settings file again (in the file). |
 | `support.consent_timeout_seconds` | `30` | 10 to 120: a support request the person has not answered by then is refused (in the file). |
 | `support.max_session_minutes` | `60` | 5 to 480: a support session ends by itself after this (in the file). |
-| `start_screen.logo_file` | `""` = the built-in logo | The first screen at every start shows a logo coming together from thin vertical lines that flip in from left to right, then the Desk (owner, 7 and 8 December 2026). The logo is **not in the image**: this is a path on the signing computer (relative to the profile) to an `.svg` or `.png` of at most 2 MB. `sign_settings.py` publishes it next to `settings.json` as `logo.svg` or `logo.png` and signs its SHA-256 into the file, so a new logo needs no new image. A logo that does not match is refused and the last good one (or the built-in Unformat logo) shows. Keep a client's logo in the private profile, never here. |
+| `support.report_minutes` | `60` | 0 to 1440: how often the support report is sent (see "Support report"); 0 = never. Left out of the signed file while it is the default, so images built before 10 December 2026 still take the file. |
+| `start_screen.logo_file` | `""` = the built-in logo | The first screen at every start shows a logo coming together from thin vertical lines that flip in from left to right, then the Desk (owner, 7 and 8 December 2026). The logo is **not in the image**: this is a path on the signing computer (relative to the profile) to an `.svg` or `.png` of at most 2 MB. `sign_settings.py` publishes it next to `settings.json` as `logo.svg` or `logo.png` and signs its SHA-256 into the file, so a new logo needs no new image. A logo that does not match is refused and the last good one (or the built-in logo) shows. **The same file is built into the image** (owner, 10 December 2026: "replace the initial unformat splash image"): `thinclient.py render` copies it into the start page's folder as `builtin-logo.svg` or `builtin-logo.png`, so a new or rewritten stick shows the deployment's logo from the first second, before its first settings arrive. Without it, ours (`default-logo.svg`, Unformat) is the built-in one. Keep a client's logo in the private profile, never here. |
 | `start_screen.style` | `flip` | `flip`: vertical lines flip in from left to right (owner, 8 December 2026: "60 lines, flip left to right"); `tiles`: square tiles in random order (in the file). |
 | `start_screen.grid` | `60` | `flip`: how many lines, 4 to 120; `tiles`: tiles per side, 4 to 24 (in the file). |
 | `start_screen.seconds` | `4` | 1 to 10: how long the logo takes to come together (in the file). |

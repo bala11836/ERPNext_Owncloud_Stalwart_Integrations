@@ -50,6 +50,10 @@ DEFAULTS = {
     'support': {
         'consent_timeout_seconds': 30,   # an unanswered support request is refused after this
         'max_session_minutes': 60,       # a support session ends by itself after this
+        # How often the thin client sends its support report (the Wi-Fi start note and its own services' log since
+        # this start) to the settings server, through the sign-in gate (owner, 10 December 2026: the HP's Wi-Fi log was
+        # out of reach). 0 = never. Sent only when the gate is set (tailnet.signin_address).
+        'report_minutes': 60,
     },
     'settings_interval_minutes': 5,  # how often the thin client fetches this file again
     # The first screen at every start (owner, 7 December 2026): the logo comes together from small square tiles, then
@@ -67,7 +71,7 @@ DEFAULTS = {
 LIMITS = {
     'allowed_hosts': (0, 40), 'printers': (0, 10), 'display_scale': (0.5, 3.0), 'printer_retry_seconds': (15, 3600),
     'update_max_kbps': (0, 1000000), 'vnc_port': (1024, 65535), 'consent_timeout_seconds': (10, 120),
-    'max_session_minutes': (5, 480), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
+    'max_session_minutes': (5, 480), 'report_minutes': (0, 1440), 'settings_interval_minutes': (1, 60), 'serial': (0, 2 ** 53),
     'grid': (4, 120), 'seconds': (1, 10), 'signin_hosts': (0, 10),
 }
 GROUPS = ('tailnet', 'support', 'start_screen')
@@ -251,6 +255,7 @@ def check(raw):
     errors.extend(signin_errors(tn))
     _int(errors, 'support.consent_timeout_seconds', s['support']['consent_timeout_seconds'], 'consent_timeout_seconds')
     _int(errors, 'support.max_session_minutes', s['support']['max_session_minutes'], 'max_session_minutes')
+    _int(errors, 'support.report_minutes', s['support']['report_minutes'], 'report_minutes')
     _int(errors, 'settings_interval_minutes', s['settings_interval_minutes'])
     ss = s['start_screen']
     if ss['logo'] not in ('',) + LOGO_NAMES:
@@ -375,6 +380,8 @@ def files(s, build=None):
             {k: s['tailnet'][k] for k in ('login_server', 'hostname_prefix', 'vnc_port', 'signin_address',
                                           'signin_hosts')}, indent=2) + '\n', 'tailnet'),
         'etc/thinclient/support.json': (json.dumps(s['support'], indent=2) + '\n', 'support'),
+        'etc/systemd/system/thinclient-support-report.timer.d/interval.conf':
+            (f"[Timer]\nOnUnitActiveSec=\nOnUnitActiveSec={max(s['support']['report_minutes'], 1)}min\n", 'report'),
         # The start page's settings (a script: a page opened from a file cannot read a JSON file).
         PAGES_DIR.lstrip('/') + '/config.js': ('window.TC = ' + json.dumps(
             {'desk': s['desk_url'], 'style': s['start_screen']['style'], 'grid': s['start_screen']['grid'],
@@ -462,6 +469,18 @@ def logo_ok(blob, s):
     ss = s['start_screen']
     return bool(ss['logo']) and blob is not None and len(blob) <= LOGO_MAX_BYTES and \
         hashlib.sha256(blob).hexdigest() == ss['logo_sha256']
+
+
+BUILTIN_LOGOS = ('builtin-logo.svg', 'builtin-logo.png')   # the deployment's own logo, built in (owner, 10 December 2026)
+
+
+def builtin_logo(pages=PAGES_DIR):
+    """The logo the start page shows before (or without) a signed logo: the deployment's own, when the image was built
+    with one (start_screen.logo_file in the build profile), else ours (default-logo.svg)."""
+    for name in BUILTIN_LOGOS:
+        if os.path.isfile(os.path.join(pages, name)):
+            return name
+    return 'default-logo.svg'
 
 
 def logo_script(name):

@@ -301,6 +301,9 @@ def check_receiver(doc):
                                        len(others) if doc.enabled else -1, limit)
     if problems:
         refuse(problems[0][0], problems[0][1], frappe.ValidationError)
+    if any(rules.same_number(r['number'], doc.number) for r in frappe.get_all(RECEIVER, fields=['name', 'number'])
+           if r['name'] != doc.name):   # on or off; 9000033333 and +919000033333 are one number
+        refuse('Another receiver has this number.', 'receiver_number_taken', frappe.ValidationError)
     if (not before or before.user != doc.user or not rules.same_number(before.number, doc.number)
             or not doc.test_digest or getattr(doc.flags, 'receiver_retest', False)):
         _new_test(doc)
@@ -388,14 +391,20 @@ def receiver_add(user, number, reason):
     actor, why = _admin_change(reason)
     user = str(user or '').strip()
     name = user and frappe.db.get_value(RECEIVER, {'user': user}, 'name')
-    if name:
-        doc = frappe.get_doc(RECEIVER, name, for_update=True)
-        doc.number, doc.enabled = number, 1
-        doc.flags.receiver_retest = True
-        doc.save(ignore_permissions=True)
-    else:
-        doc = frappe.get_doc({'doctype': RECEIVER, 'user': user, 'number': number, 'enabled': 1})
-        doc.insert(ignore_permissions=True)
+    try:
+        if name:
+            doc = frappe.get_doc(RECEIVER, name, for_update=True)
+            doc.number, doc.enabled = number, 1
+            doc.flags.receiver_retest = True
+            doc.save(ignore_permissions=True)
+        else:
+            doc = frappe.get_doc({'doctype': RECEIVER, 'user': user, 'number': number, 'enabled': 1})
+            doc.insert(ignore_permissions=True)
+    except (frappe.UniqueValidationError, frappe.DuplicateEntryError):
+        # Another change saved this person or this number between the check and the write (the unique indexes).
+        # The database's own text, with the number in it, is never shown.
+        refuse('Another change to the receivers was saved just now. Open the list again.', 'receiver_changed_meanwhile',
+               frappe.ValidationError)
     _record(actor, f'{doc.name} on for {user}', why)
     return _answer('done', doc)
 
@@ -475,7 +484,7 @@ def heard(row, battery_pct=None, charging=None):
         values['charging'] = 1 if plugged else 0
     if row.get('alerted'):
         values['alerted'] = ''
-        _alert(_one(row), 'warning', True, ONE_TITLE, f'The receiver phone {shown(row["number"])} is checking in again.')
+        _alert(_one(row), 'warning', True, ONE_TITLE, f'The receiver phone {rules.mask(row["number"])} is checking in again.')
     frappe.db.set_value(RECEIVER, row['name'], values, update_modified=False)
     if row.get('state') == rules.CONFIRMED and frappe.db.get_global(ALERT_KEY):
         frappe.db.set_global(ALERT_KEY, '')
@@ -531,6 +540,20 @@ def wake(users=None):
     return sender.deliver(users, rules.WAKE)
 
 
+WAKES_UNHEARD = 3
+WAKES_KEY = 'number_check_receiver_wakes:'
+
+
+def _woken(row, now, minutes):
+    if _heard_at(row):
+        return (now - _heard_at(row)).total_seconds() >= minutes * 60 * 1.5
+    count = int(frappe.db.get_global(WAKES_KEY + row['name']) or 0)
+    if count >= WAKES_UNHEARD:
+        return False
+    frappe.db.set_global(WAKES_KEY + row['name'], str(count + 1))
+    return True
+
+
 def watch():
     """Every five minutes: a receiver that missed three check-ins (or never checked in) is told to the admin once,
     with what its battery last said; when no confirmed receiver is checking in the admin is alerted as critical,
@@ -542,9 +565,9 @@ def watch():
         return None
     minutes = signup.settings()['number_check_receiver_beat_minutes']
     now, found, live = now_datetime(), {}, False
-    # RV-S3: a receiver that missed a check-in is woken; the check-in it answers with counts as one (`heard`).
-    quiet = sorted({row['user'] for row in rows
-                    if not _heard_at(row) or (now - _heard_at(row)).total_seconds() >= minutes * 60})
+    # RV-S3: a receiver late by half a check-in is woken; the check-in it answers with counts as one (`heard`). One
+    # never heard from is woken at most WAKES_UNHEARD times; its first check-in ends that for good.
+    quiet = sorted({row['user'] for row in rows if _woken(row, now, minutes)})
     if quiet:
         frappe.enqueue(WAKE_JOB, queue='short', enqueue_after_commit=False, users=quiet)
     for row in rows:
@@ -556,7 +579,7 @@ def watch():
         if not row.get('alerted'):
             frappe.db.set_value(RECEIVER, row['name'], 'alerted', problem, update_modified=False)
             _alert(_one(row), 'warning', False, ONE_TITLE, rules.RECEIVER_PROBLEMS[problem].format(
-                number=shown(row['number']), minutes=rules.silent_after(minutes),
+                number=rules.mask(row['number']), minutes=rules.silent_after(minutes),
                 battery=rules.battery_text(rules.battery(row.get('battery_pct')), row.get('charging'))))
     if not live:
         found[ALERT] = rules.NONE_ALIVE

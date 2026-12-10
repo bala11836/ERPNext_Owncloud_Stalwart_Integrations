@@ -13,7 +13,10 @@ discussion that led to a decision is not repeated here.
   `number-check-receiver`); "remove" switches it off (its checks keep their link, the role goes), and a receiver added
   again waits for its test message again. The receiver's two calls take the send-only token (RV-S1); only a text that
   begins with `VERIFY`, one space and the 8-character code, at most 500 characters, is read, and only that code is
-  looked up (RV-S2); the five-minute watch wakes a receiver that missed a check-in and its answer counts as one (RV-S3);
+  looked up (RV-S2); the five-minute watch wakes a receiver late by 1.5 check-ins (one never heard from at most three times) and its
+  answer counts as one (RV-S3); a number another receiver has, written either way, is refused `receiver_number_taken`,
+  and a save that loses a race on the unique indexes `receiver_changed_meanwhile`; the admin inbox names a receiver by
+  its last four digits;
   the wake-up stays a high-priority data message with nothing in it (RV-S4); `received_at` is read as
   `2026-12-05T06:10:00Z`, put on the site's time zone (RV-S5; it used to fail on a time with a zone); an SMS of ours on
   the other SIM of a dual-SIM receiver counts as on that receiver (RV-S6).
@@ -21,8 +24,12 @@ discussion that led to a decision is not repeated here.
   a locked receiver phone could neither hand messages over nor check in, and Android holds a sleeping phone's own
   timer back, so receivers looked silent; a word anywhere in a text let the phone hand over the person's other
   messages, and the server read codes from anywhere in them.
+- **Weakened, open for the MD (Opus review, 10 December 2026):** `number_check_receive` marks a number check Matched,
+  so it is a verify, and the send-only token now reaches it. Whoever holds a leaked send-only token of a receiver phone
+  can hand over a made-up message: with a check's code and the number being checked, which the person being checked
+  knows, that check is marked Matched without any SMS from that number. The code is unchanged until the MD decides.
 - **Not weakened:** the token reaches only these two calls, which still need the admin's designation and the key
-  phone, and verify nothing; the sender's number on record stays the proof; add and remove follow the admin's other
+  phone; add and remove follow the admin's other
   phone changes (`person_block`, `tablet_allow`: the key-phone approval rule, the admin role, a reason).
 - **Where:** `docs/sop/number-check-receiver-phone.md` (adding from the phone), `docs/guides/device-and-presence.md`
   (the admin's phone, the send-only token). Code: `phone_app/number_check.py` (`receiver_listing`, `receiver_add`,

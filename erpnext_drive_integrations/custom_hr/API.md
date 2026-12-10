@@ -2066,7 +2066,10 @@ person's own **Android** key phone. **The app shows its receiver module when `bo
 `{module: number_receiver}`** (see "What the admin gave this app") and hides it when that is gone. Both calls are
 refused `not_allowed` for anyone the admin did not designate, and for a designated person on anything but their
 key phone. Both are also accepted with the send-only token (RV-S1, 10 December 2026; see "Sending while the phone is
-locked"), so a locked receiver phone keeps handing messages over and checking in.
+locked"), so a locked receiver phone keeps handing messages over and checking in. **Risk (open, the MD decides):**
+`number_check_receive` marks a number check Matched, which is a verify; whoever holds a leaked send-only token of a
+receiver phone can hand over a made-up message and, with a check's code and the number being checked (both known to
+the person being checked), mark that check Matched without any SMS from that number.
 
 `number_check_receiver_beat` takes `battery_pct` (0 to 100) and `charging` (true or false), both optional, and
 answers:
@@ -2096,9 +2099,11 @@ matched or not: the server decides, the app never looks for a code and keeps non
 - **A silent wake-up:** when anyone starts a check, every receiver gets a data message of kind `receiver_wake`
   with nothing else in it, at high priority (RV-S4). It shows nothing; on it the app makes sure its receiver is
   running and checks in. An app without the receiver module ignores it.
-- **Woken for a missed check-in (RV-S3, 10 December 2026):** a receiver that has not checked in for `every_s`
-  gets the same `receiver_wake` from the five-minute watch; the check-in it answers with counts as one, so a phone
-  that Android holds asleep is not reported silent while it answers. The admin is still told after `silent_after_s`.
+- **Woken for a missed check-in (RV-S3, 10 December 2026):** a receiver that has not checked in for 1.5 times
+  `every_s` gets the same `receiver_wake` from the five-minute watch; the check-in it answers with counts as one, so a phone
+  that Android holds asleep is not reported silent while it answers. A receiver that never checked in is woken at most
+  three times, then left alone until its first check-in. The admin is still told after `silent_after_s`; the admin
+  inbox names a receiver by the last four digits of its number (NP-16).
 
 ### `number_check_receiver_test` (GET): the admin
 
@@ -2269,7 +2274,7 @@ is unchanged: it was signed when it was made). It is accepted only by:
 | `phone_heartbeat` | as with the session (it counts as the key phone's) |
 | `request_status` | only for the person's own request IDs of the calls above; another call's ID is refused `send_only` |
 | `send_token_revoke` | ends this token |
-| `number_check_receive`, `number_check_receiver_beat` | a number-check receiver's phone (RV-S1, 10 December 2026): as with the session; still only for a person the admin designated, on their key phone |
+| `number_check_receive`, `number_check_receiver_beat` | a number-check receiver's phone (RV-S1, 10 December 2026): as with the session; still only for a person the admin designated, on their key phone. The one verify under the token: a leaked token of a receiver phone can mark a number check Matched with a made-up message (risk open, the MD decides) |
 
 Every other call (also `bootstrap`, every list and detail, every decision, `send_token_issue`), Frappe's own routes
 (`/api/resource`, `/api/v2/document`, `frappe.client`, `run_doc_method`) and every page are refused `send_only`, as is
@@ -2416,8 +2421,11 @@ written in the Activity Log (subject `number-check-receiver`).
 
 - `number_check_receiver_add` takes `user` and `number` (the SIM in that person's own Android phone). The record's own
   checks apply (`receiver_user_invalid`, `receiver_number_invalid`, `receiver_no_phone`, `receiver_not_android`,
-  `receiver_limit`). A person who has a receiver already gets it back on with this number. Either way it waits for its
-  test message (`number_check_receiver_test`).
+  `receiver_limit`), and `receiver_number_taken` when another receiver, on or off, has this number (`9000033333` and
+  `+919000033333` are one number; also from the Desk). `receiver_changed_meanwhile` when another change saved this
+  person or this number between the check and the write; the database's own text is never shown. A person who has a
+  receiver already gets it back on with this number. Either way it waits for its test message
+  (`number_check_receiver_test`).
 - `number_check_receiver_remove` takes `receiver` (the list's `name`) and switches it off; its role goes with it and
   its checks keep their link. One already off answers `nothing_to_do`.
 

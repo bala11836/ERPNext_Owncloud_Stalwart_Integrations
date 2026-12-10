@@ -335,9 +335,9 @@ fallback is the SOP [number check in person](../../docs/sop/number-check-in-pers
   SIM of a dual-SIM receiver counts as on that receiver: harmless, the sender's number is the proof (RV-S6).
 - **The check-in and the alerts:** the phone calls `number_check_receiver_beat` (optionally `battery_pct`,
   `charging`) every `number_check_receiver_beat_minutes`; a handed-over message counts too. `number_check.watch`
-  (every five minutes) first wakes every receiver that missed a check-in (`receiver_wake`; the check-in it answers
-  with counts, RV-S3), then tells the admin inbox (source `phone-app`) once per receiver that missed three check-ins or
-  never checked in (a warning, key `number-check-receiver-<its name>`, with the number and its last battery), and
+  (every five minutes) first wakes every receiver late by 1.5 check-ins (`receiver_wake`; the check-in it answers
+  with counts, RV-S3; one never heard from at most three times), then tells the admin inbox (source `phone-app`) once per receiver that missed three check-ins or
+  never checked in (a warning, key `number-check-receiver-<its name>`, with the number's last four digits and its last battery), and
   once, as critical, when no confirmed receiver is checking in (key `number-check-receiver`). The next check-in
   resolves them. SOP: [the receiver phones](../../docs/sop/number-check-receiver-phone.md).
 - **The record** Phone Number Check keeps the person, the number on record, the state, the times, the sender seen

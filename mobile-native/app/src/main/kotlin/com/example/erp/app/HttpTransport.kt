@@ -173,13 +173,16 @@ open class HttpTransport(
     /**
      * The sign-in's own calls (a code for tokens, a renewal, a revoke): a form, as the OAuth standard asks, and an
      * answer whose fields are the JSON itself, not under "message". [fields] is `name=value&...`, already encoded.
-     * [bearer] only where the gateway lets nothing through without it (the revoke).
+     * [bearer] only where the gateway lets nothing through without it (the revoke). [streamed]: only the code exchange
+     * (b87 review): a streamed POST is never sent twice by the phone's HTTP code, so the one-time code cannot go out
+     * twice; it needs no body on a 401 (`sign_in_expired` is refused at the authorization, in the browser). The renewal
+     * and the revoke are buffered, so a 401 keeps its body and its code (P216); a renewal sent twice gets the grace.
      */
-    open fun form(method: String, fields: String, trackingId: String, bearer: String? = null): Reply =
-        send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false)
+    open fun form(method: String, fields: String, trackingId: String, bearer: String? = null, streamed: Boolean = false): Reply =
+        send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false, streamed = streamed)
 
     /** A POST of [body] (of [type]), or a GET when there is no body; [query] is already encoded. */
-    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean): Reply {
+    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean = wrapped): Reply {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         // b56 S10: the server asked to slow this call down: nothing leaves the phone until then, by itself or at a tap,
@@ -195,11 +198,11 @@ open class HttpTransport(
         }
         // Past the limit: "no answer"; [sent] when the body had begun to go out, since all of it may have arrived.
         return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate ->
-            sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, ::took)
+            sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, streamed, ::took)
         }
     }
 
-    private fun sendOn(connection: HttpURLConnection, gate: Gate, method: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, took: () -> Long): Reply {
+    private fun sendOn(connection: HttpURLConnection, gate: Gate, method: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean, took: () -> Long): Reply {
         // Set once the whole request has gone out: an answer lost after that may mean it was done (review, 1 Dec).
         var sent = false
         try {
@@ -219,8 +222,10 @@ open class HttpTransport(
             if (body != null) {
                 val bytes = body.toByteArray()
                 connection.doOutput = true
-                // Streamed with its length, so the body really leaves while it is written, not at the answer.
-                connection.setFixedLengthStreamingMode(bytes.size)
+                // Streamed with its length, so the body really leaves while it is written, not at the answer. Not the
+                // renewal or the revoke (b87, P216): a 401 to a streamed POST loses its body, and the token endpoint's 401
+                // carries its code there only (`refresh_reused`, `refresh_raced`, `sign_in_ended`); see [form].
+                if (streamed) connection.setFixedLengthStreamingMode(bytes.size)
                 // Name lookup, connection and handshake first: past the limit there, nothing of the request has gone out.
                 connection.connect()
                 gate.pass(body = true)

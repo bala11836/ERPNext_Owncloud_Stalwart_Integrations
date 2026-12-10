@@ -121,6 +121,10 @@ enum class SignInFailure(val sentence: String) {
     NOT_ALLOWED("You are signed in, but this account may not use the app. Ask your admin."),
     TRY_LATER("This did not work just now. Please try again later."),
     WHO_UNKNOWN("You signed in, but the company system could not be asked who you are, so nothing was kept on this phone."),
+    /** P216 (S9): `refresh_reused`, the server ended the sign-in because its renewal token was sent again. Blames nobody. */
+    REUSED("For safety, this sign-in on the phone has ended. Sign in again."),
+    /** `sign_in_expired`: the sign-in passed the server's maximum age (30 days by default). */
+    TOO_OLD("Your sign-in on this phone is too old, so it has ended for safety. Sign in again."),
     UNUSED("This app was not opened for too long, so you are signed out on this phone. Sign in again."),
     OFFLINE_TOO_LONG("The app was without a connection for too long, so it shows nothing until the company system is reached. Connect, then try again."),
 }
@@ -158,11 +162,16 @@ sealed interface TokenAnswer {
     /** The server said no: the code or the renewal is worthless. */
     data object Refused : TokenAnswer
 
+    /** P216 (S9): the server ended this sign-in with its own code ([SignIn.ENDING_CODES]); [why] is what the person reads. */
+    data class Ended(val why: SignInFailure) : TokenAnswer
+
     /**
      * Nothing usable came back; the server did not say no. [failed] when it answered with a failure of its own.
      * [unsafe]: the connection was refused as not safe ([Reply.Unsafe]), never "no connection"; the sign-in is kept.
+     * [raced] (P216, `refresh_raced`): another renewal of the same token won; the pair it stored is read again.
+     * [paused] (P216, `client_revoked`): the server does not take this app for now; nothing was ended, tried again later.
      */
-    data class NoAnswer(val failed: Boolean, val unsafe: Reply.Unsafe? = null) : TokenAnswer
+    data class NoAnswer(val failed: Boolean, val unsafe: Reply.Unsafe? = null, val raced: Boolean = false, val paused: Boolean = false) : TokenAnswer
 }
 
 /** The three lock numbers the door needs before the fingerprint (B44 to B46). */
@@ -318,6 +327,9 @@ object SignIn {
         // 11 Dec 2026, b86 review (additive): 5e492f859333, S8 as PR #319 after a9b7a3ca (one open invitation per
         // person and site, `token_already_open`; `department` on people rows). dc161e3d7a9a stays known as the earlier one.
         "5e492f859333",
+        // 11 Dec 2026, b87 (additive): d9d9d8da3701, S9 (P216, the renewal grace, `refresh_reused`, `refresh_raced`,
+        // `sign_in_ended`, `client_revoked`; the admin's request trace `admin_request_trace`).
+        "d9d9d8da3701",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()
@@ -404,6 +416,13 @@ object SignIn {
     fun tokens(reply: Reply, now: Long, before: Tokens? = null, unauthorizedClientEnds: Boolean = false): TokenAnswer {
         if (reply is Reply.Unsafe) return TokenAnswer.NoAnswer(failed = false, unsafe = reply)
         if (reply !is Reply.Answer) return TokenAnswer.NoAnswer(failed = false)
+        // P216 (S9): the server's own codes on a 401. `client_revoked` does not end the sign-in: nothing was ended on the
+        // server for a setting left out, so it is kept and tried again later, with its own sentence ([PAUSED]).
+        if (reply.status == 401) {
+            ENDING_CODES[reply.fields["code"]]?.let { return TokenAnswer.Ended(it) }
+            if (reply.fields["code"] == RACED) return TokenAnswer.NoAnswer(failed = true, raced = true)
+            if (reply.fields["code"] == CLIENT_REVOKED) return TokenAnswer.NoAnswer(failed = true, paused = true)
+        }
         // S13, S35: only a clear "no" ends a sign-in; `unauthorized_client` only with the admin's switch (B70).
         if ((reply.status == 400 || reply.status == 401) && (reply.fields["error"] in CLEAR_NO || (unauthorizedClientEnds && reply.fields["error"] == UNAUTHORIZED_CLIENT))) return TokenAnswer.Refused
         if (reply.status !in 200..299) return TokenAnswer.NoAnswer(failed = true)
@@ -417,6 +436,21 @@ object SignIn {
     private val CLEAR_NO = setOf("invalid_grant", "invalid_client")
     private const val UNAUTHORIZED_CLIENT = "unauthorized_client"
 
+    /** P216 (S9), `portal/mobile.py`: the renewal codes that end the sign-in on the server, each with its sentence. */
+    val ENDING_CODES = mapOf(
+        "refresh_reused" to SignInFailure.REUSED,
+        "sign_in_ended" to SignInFailure.ENDED,
+        "sign_in_expired" to SignInFailure.TOO_OLD,
+    )
+    private const val RACED = "refresh_raced"
+    const val CLIENT_REVOKED = "client_revoked"
+
+    /** `client_revoked` (P216): what a call says instead of "no connection" while the server does not take this app. */
+    const val PAUSED = "The company has paused this app for now. It will try again by itself."
+
+    /** The sentence for a 401's code: an ending code's own, else the plain [SignInFailure.ENDED]. */
+    fun endedBy(code: String?): SignInFailure = ENDING_CODES[code] ?: SignInFailure.ENDED
+
     /** True when the clock says the token is about to run out and there is something to renew it with (S11). */
     fun renewDue(tokens: Tokens, now: Long): Boolean = tokens.refresh != null && tokens.expiresAt != 0L && now >= tokens.expiresAt - RENEW_BEFORE_MS
 
@@ -424,6 +458,7 @@ object SignIn {
     fun failure(answer: TokenAnswer): SignInFailure? = when (answer) {
         is TokenAnswer.Got -> null
         TokenAnswer.Refused -> SignInFailure.REFUSED
+        is TokenAnswer.Ended -> answer.why
         is TokenAnswer.NoAnswer -> when {
             answer.unsafe != null -> if (answer.unsafe.clock) SignInFailure.CLOCK_WRONG else SignInFailure.UNSAFE
             answer.failed -> SignInFailure.SERVER_FAILED

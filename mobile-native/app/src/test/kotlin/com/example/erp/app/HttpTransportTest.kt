@@ -114,6 +114,16 @@ class HttpTransportTest {
         }
     }
 
+    /** b87 (P216): a sign-in form's 401 keeps its body, so the token endpoint's own code reaches the app. */
+    @Test
+    fun aSignInFormsRefusalKeepsItsCode() {
+        Pretend(401, """{"exc_type": "AuthenticationError", "code": "refresh_reused"}""").use { server ->
+            val reply = HttpTransport(server.base).form("frappe.integrations.oauth2.get_token", "grant_type=refresh_token&refresh_token=r", id) as Reply.Answer
+            assertEquals(401, reply.status)
+            assertEquals("refresh_reused", reply.fields["code"])
+        }
+    }
+
     /** Opus S-3, S-4: a 401 with `X-Error-Code: account_disabled` and a page for a body; only a 401 reads the header. */
     @Test
     fun a401sCodeComesFromItsHeaderEvenWithAPageForABody() {

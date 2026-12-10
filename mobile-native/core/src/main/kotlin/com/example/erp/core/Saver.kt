@@ -108,6 +108,11 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
                 return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The company system did not accept this, and gave no reason.")
                     .copy(slowDown = reply.status == 429)
             }
+            // P216 (S9): the server does not take this app for now (`client_revoked` at the renewal): kept, tried again later.
+            reply.fields["code"] == SignIn.CLIENT_REVOKED -> {
+                tracer.mark(id, Point.SERVER, false, "this app is paused by the company system")
+                return done(started, Outcome.SERVER_FAILED, SignIn.PAUSED)
+            }
             else -> {
                 tracer.mark(id, Point.SERVER, false, "the company system failed (${reply.status})", detail = reply.message)
                 // A failure on the server may come after the work was done: the app cannot tell, and says so.

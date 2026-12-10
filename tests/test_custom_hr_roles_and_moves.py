@@ -211,6 +211,15 @@ class Queue(More):
         self.frappe.db.get_value = lambda doctype, name, field=None, **k: 'PROJ-1' if field == 'project' else None
         self.assertEqual(q.reject('CAP-1', 'Not the worker')['state'], 'Rejected')
 
+    def test_a_qr_sign_in_is_not_the_app_and_the_verify_rule_refuses_it(self):
+        # A computer signed in by QR is a second device: this setting does not apply to it, and the verify rule
+        # (presence.require_phone) already refuses it for every approval, setting on or off.
+        from erpnext_drive_integrations.custom_hr import presence_rules
+        q, decided = self.app_approval('qr', 'no')
+        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved', 'not approve_off: the guard is faked here')
+        self.assertTrue(presence_rules.phone_only_refused('verify', 'qr'))
+        self.assertFalse(presence_rules.phone_only_refused('verify', 'phone'))
+
     def test_other_routes_are_not_touched_by_the_setting(self):
         for device in (None, 'apple'):
             q, _ = self.app_approval(device, 'no')

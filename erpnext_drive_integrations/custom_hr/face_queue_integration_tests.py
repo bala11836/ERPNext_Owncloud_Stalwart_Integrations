@@ -184,20 +184,21 @@ def run():
         frappe.set_user(boss)
         denied('another worker than the suggested one is refused',
                lambda: face_queue.resolve(waiting.name, plain.name, work_mode='Standby'))
-        # MDD-3b: from the app, with the admin setting at its default (no), the approval is refused and nothing kept.
-        from erpnext_drive_integrations.custom_hr import app_settings, presence
-        # The verify rule (key phone, check-in) is left out here: it has its own live checks.
-        kept = presence.guard, presence.applies, presence.request_device
+        # MDD-3b: from the app, with the admin setting off, the approval is refused and nothing kept. The setting is
+        # held at "no" for this check whatever the test site holds, so the check always runs (never skipped). The
+        # verify rule (key phone, check-in) is left out here: it has its own live checks.
+        from erpnext_drive_integrations.custom_hr import presence
+        kept = presence.guard, presence.applies, presence.request_device, presence.setting
         presence.guard, presence.applies, presence.request_device = (lambda action: None), (lambda: True), (lambda: 'phone')
+        presence.setting = lambda key: 'no' if key == 'face_approve_on_phone' else kept[3](key)
         try:
-            if app_settings.value('face_approve_on_phone') != 'yes':
-                frappe.local.response.pop('code', None)
-                denied('an approval from the app is refused while the setting is off',
-                       lambda: face_queue.resolve(waiting.name, operator.name, work_mode='Standby'))
-                check('the refusal says approve_off and the capture still waits',
-                      frappe.local.response.get('code') == 'approve_off' and item(waiting.name).state == 'Needs review')
+            frappe.local.response.pop('code', None)
+            denied('an approval from the app is refused while the setting is off',
+                   lambda: face_queue.resolve(waiting.name, operator.name, work_mode='Standby'))
+            check('the refusal says approve_off and the capture still waits',
+                  frappe.local.response.get('code') == 'approve_off' and item(waiting.name).state == 'Needs review')
         finally:
-            presence.guard, presence.applies, presence.request_device = kept
+            presence.guard, presence.applies, presence.request_device, presence.setting = kept
         completed = face_queue.resolve(waiting.name, operator.name, work_mode='Standby')
         check('the project manager completes it with the allocation', completed['state'] == 'Resolved'
               and frappe.db.get_value('Field Attendance Entry', completed['entry'], 'work_mode') == 'Standby')

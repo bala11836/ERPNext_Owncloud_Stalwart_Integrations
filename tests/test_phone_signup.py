@@ -111,6 +111,10 @@ def _match(row, filters):
                 return False
             if op == '>=' and (have is None or have < value):
                 return False
+            if op == '>' and (have is None or have <= value):
+                return False
+            if op == '<' and (have is None or have >= value):
+                return False
         elif have != want:
             return False
     return True
@@ -1630,6 +1634,206 @@ class Rekey(unittest.TestCase):
                                                                    'erp_signup_request': 'PSU-1'})
         self.assertTrue(rules.fixed_data('a@x', 'a@x', 'PSU-1', rekey=True)['rekey'])
         self.assertEqual(set(rules.CUES), {'turn_left', 'turn_right'})
+
+
+class AutoAccept(Rekey):
+    """P217 (S10, Q26): a new phone started from its own fresh passkey sign-in is accepted at once after the server's
+    face check, and its confirmers may undo it. These fail if it is accepted without a fresh sign-in, for a suspended
+    person, an admin or someone who never had a key; below the automatic line or with a passkey that does not count
+    (O5); without someone to undo it; if the photo outlives the Undo window (O9); or if Undo leaves the new key, the
+    sessions or the send-only token (O7), or works for someone else, late or without a reason."""
+
+    def setUp(self):
+        super().setUp()
+        from unittest import mock
+        from erpnext_drive_integrations.custom_hr import presence
+        self.signin = [int(time.time()) - 60, ['hybrid']]
+        self.ended = []
+        for patch in (mock.patch.object(signup, '_sign_in', side_effect=lambda: tuple(self.signin)),
+                      mock.patch.object(presence, 'end_all_sessions', side_effect=self.ended.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.mock = mock
+
+    def start(self, install=INSTALL, reason='new_phone', request_id=None):
+        as_user('ravi@example.com')
+        return mobile_signup.rekey_start(reason=reason, install_id=install,
+                                         request_id=request_id or ('rs-' + str(time.time_ns()) + 'x' * 8))
+
+    def started(self, **kw):
+        answer = self.start(**kw)
+        row = next(r for r in self.rekeys() if r['signup_hash'] == rules.signup_hash(answer['signup_id']))
+        return answer, row['name']
+
+    def undo(self, name, user='pm@example.com', reason='not this person at all'):
+        as_user(user)
+        return mobile_signup.rekey_undo(name=name, reason=reason, request_id='ru-' + str(time.time_ns()) + 'x' * 8)
+
+    def test_a_fresh_sign_in_and_a_match_at_the_line_accept_at_once(self):
+        answer, name = self.started()
+        self.assertEqual(answer['state'], 'face_needed')
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertEqual((row['rekey_signed_in'], json.loads(row['signin_amr'])), (1, ['hybrid']))
+        self.assertEqual(self.face(answer)['state'], 'approved')
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertEqual((row['state'], row['rekey_confirmer_role'], row['rekey_confirmed_by']),
+                         (rules.APPROVED, 'auto', None))
+        self.assertEqual(row['rekey_undo_until'], NOW[0] + timedelta(hours=72))
+        moved = [r for r in TABLES['Notification Log'].values() if r.get('subject') == 'Ravi moved to a new phone']
+        self.assertEqual([r['for_user'] for r in moved], ['pm@example.com'])
+        self.assertTrue([f for f in TABLES['File'].values() if f.get('attached_to_name') == name],
+                        'the straight photo is kept for the Undo window')
+        fake.session.user = 'Guest'
+        self.assertIn('invitation_url', mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL))
+        as_user('pm@example.com')
+        item = signup.detail(name)
+        self.assertEqual(item['actions'], ['undo'])
+        self.assertTrue(item['photo'].startswith('data:image/jpeg;base64,'))
+        self.assertIn(name, [i['name'] for i in signup.pending()['items']])
+
+    def test_a_stale_sign_in_and_the_wrong_people_are_refused_before_anything_is_made(self):
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'requests_per_install_day': 20}}
+        self.signin[0] = int(time.time()) - 11 * 60
+        self.assertEqual(code_of(self.start)[0], 'signin_too_old')
+        self.signin[0] = int(time.time()) - 60
+        from erpnext_drive_integrations.custom_hr import presence
+        with self.mock.patch.object(presence, 'suspended', return_value=True):
+            self.assertEqual(code_of(self.start)[0], 'key_suspended')
+        ROLES['ravi@example.com'] = ['System Manager']
+        self.assertEqual(code_of(self.start)[0], 'signin_admin_account')
+        ROLES['ravi@example.com'] = []
+        TABLES['Employee']['EMP-1']['status'] = 'Left'
+        self.assertEqual(code_of(self.start)[0], 'person_inactive')
+        TABLES['Employee']['EMP-1']['status'] = 'Active'
+        TABLES['Phone Sign-up Request'].pop('PSU-FIRST')
+        self.assertEqual(code_of(self.start)[0], 'not_allowed', 'never had a key')
+        self.assertEqual(self.rekeys(), [])
+        with self.mock.patch.object(signup, '_sign_in', return_value=None):
+            self.assertEqual(code_of(self.start)[0], 'signin_too_old')
+        as_user('Guest')
+        self.assertEqual(code_of(lambda: mobile_signup.rekey_start(reason='new_phone', install_id=INSTALL,
+                                                                   request_id='rs-' + 'g' * 20))[0], 'not_signed_in')
+
+    def test_switched_off_it_is_refused_and_the_open_re_key_stays(self):
+        SINGLES['rekey_auto'] = 0
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'rekey_auto': 0}}
+        self.assertEqual(code_of(self.start)[0], 'rekey_auto_off')
+
+    def test_below_the_automatic_line_it_waits_for_the_project_manager(self):
+        # 0.58: above the re-key line (0.55), below the automatic line (0.60).
+        self.faces.templates['EMP-1']['registration'] = [[0.58, (1 - 0.58 ** 2) ** 0.5, 0.0]]
+        answer, name = self.started()
+        self.assertEqual(self.face(answer)['state'], 'face_mismatch_review')
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertEqual(row['state'], rules.FACE_MATCHED)
+        self.assertIn((['pm@example.com'], name, rules.FACE_MATCHED), TOLD)
+        self.assertEqual(self.confirm(name)['confirmer_role'], 'project_manager')
+
+    def test_only_a_qr_sign_in_counts_until_the_owner_decides_O5(self):
+        self.signin[1] = ['pwd', 'mfa']  # a synced passkey: no cross-device mark
+        answer, name = self.started()
+        self.assertEqual(self.face(answer)['state'], 'face_matched')
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.FACE_MATCHED)
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'rekey_auto_passkey': 2}}
+        answer, name = self.started(install=OTHER_INSTALL)
+        self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'approved')
+
+    def test_nobody_to_undo_it_no_accept_at_once(self):
+        TABLES['Field Site Member'].pop('m1')
+        for user in ('hrhead@example.com',):
+            ROLES[user] = []
+        TABLES['Has Role'] = {}
+        answer, name = self.started()
+        self.assertEqual(self.face(answer)['state'], 'face_matched')
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.FACE_MATCHED)
+
+    def test_a_sign_in_service_that_refuses_leaves_it_to_the_project_manager(self):
+        SERVICE[0].fail = 'core/users'
+        answer, name = self.started()
+        self.assertEqual(self.face(answer)['state'], 'face_matched')
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.FACE_MATCHED)
+        self.assertNotIn('code', fake.local.response)
+
+    def test_undo_removes_the_new_key_ends_the_sessions_and_tells_hr_O7(self):
+        answer, name = self.started()
+        self.face(answer)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        SERVICE[0].key('new-key', 7)
+        NOW[0] += timedelta(minutes=1)
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.ENROLLED)
+        self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['new-key'], 'the old key went at enrolment (O8)')
+        self.assertEqual(self.undo(name)['state'], rules.UNDONE)
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertEqual((row['undone_by'], row['undo_reason']), ('pm@example.com', 'not this person at all'))
+        self.assertEqual(SERVICE[0].keys, [], 'the new key is deleted; the old one does not come back')
+        self.assertEqual(self.ended, ['ravi@example.com'])
+        self.assertTrue([r for r in TABLES['Notification Log'].values() if r.get('for_user') == 'hrhead@example.com'
+                         and 'undone' in r.get('subject', '')])
+        self.assertEqual([f for f in TABLES['File'].values() if f.get('attached_to_name') == name], [])
+        self.assertEqual(code_of(lambda: self.undo(name))[0], 'decided')
+
+    def test_undo_before_enrolment_removes_the_invitation(self):
+        answer, name = self.started()
+        self.face(answer)
+        fake.session.user = 'Guest'
+        mobile_signup.status(signup_id=answer['signup_id'], install_id=INSTALL)
+        self.assertTrue(SERVICE[0].invitations)
+        self.undo(name)
+        self.assertEqual(SERVICE[0].invitations, {})
+
+    def test_undo_only_by_a_recorded_confirmer_in_time_with_a_reason(self):
+        answer, name = self.started()
+        self.face(answer)
+        self.assertEqual(code_of(lambda: self.undo(name, user='sup@example.com'))[0], 'not_allowed')
+        self.assertEqual(code_of(lambda: self.undo(name, user='ravi@example.com'))[0], 'own_request')
+        self.assertEqual(code_of(lambda: self.undo(name, reason='   no '))[0], 'reason_needed')
+        NOW[0] += timedelta(hours=72, seconds=1)
+        self.assertEqual(code_of(lambda: self.undo(name))[0], 'undo_window_over')
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.APPROVED)
+
+    def test_a_confirmed_re_key_cannot_be_undone(self):
+        _, name = self.passed()
+        self.confirm(name)
+        self.assertEqual(code_of(lambda: self.undo(name))[0], 'not_allowed')
+
+    def test_the_photo_goes_at_the_end_of_the_undo_window_O9(self):
+        answer, name = self.started()
+        self.face(answer)
+        NOW[0] += timedelta(hours=71)
+        signup.drop_undo_photos()
+        self.assertTrue([f for f in TABLES['File'].values() if f.get('attached_to_name') == name])
+        NOW[0] += timedelta(hours=2)
+        signup.sweep()
+        self.assertEqual([f for f in TABLES['File'].values() if f.get('attached_to_name') == name], [])
+
+    def test_the_rules(self):
+        self.assertEqual(rules.settings_from({})['rekey_auto_match_percent'], 60)
+        self.assertEqual(rules.settings_from({'rekey_match_percent': 70})['rekey_auto_match_percent'], 75)
+        self.assertEqual(rules.settings_from({'rekey_match_percent': 95})['rekey_auto_match_percent'], 100)
+        self.assertEqual(rules.settings_from({'rekey_match_percent': 70, 'rekey_auto_match_percent': 60})
+                         ['rekey_auto_match_percent'], 70, 'never below the re-key line, at use')
+        with self.assertRaises(ValueError):
+            rules.rekey_auto_allowed(60, 70)
+        rules.rekey_auto_allowed(None, 70)
+        for key, spec in (('rekey_undo_hours', (72, 1, 168)), ('rekey_auto', (1, 0, 1)),
+                          ('rekey_signin_minutes', (10, 1, 30)), ('rekey_auto_passkey', (1, 1, 2)),
+                          ('rekey_auto_match_percent', (60, 50, 100))):
+            found = rules.SETTING[key]
+            self.assertEqual((found['default'], found['low'], found['high'], found.get('owner_only')), spec + (True,))
+        self.assertTrue(rules.passkey_counts(1, ['hybrid']))
+        self.assertFalse(rules.passkey_counts(1, ['pwd']))
+        self.assertFalse(rules.passkey_counts(1, None))
+        self.assertTrue(rules.passkey_counts(2, []))
+        self.assertEqual(rules.auto_problem(False, 1, 0.6, True), 'auto_off')
+        self.assertEqual(rules.auto_problem(True, 1, 0.6, False), 'passkey')
+        self.assertEqual(rules.auto_problem(True, 0.59, 0.6, True), 'face')
+        self.assertIsNone(rules.auto_problem(True, 0.6, 0.6, True))
+        self.assertTrue(rules.signin_fresh(940, 1000, 1))
+        self.assertFalse(rules.signin_fresh(939, 1000, 1))
+        self.assertFalse(rules.signin_fresh(1100, 1000, 1), 'a sign-in from the future is no sign-in')
+        self.assertIn(rules.UNDONE, rules.CLOSED)
 
 
 class Settings(unittest.TestCase):

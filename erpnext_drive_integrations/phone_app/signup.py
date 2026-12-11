@@ -198,6 +198,10 @@ PERSON_MAIL = {
                      'The face check for a new ERP Mobile key on your account failed more often today than allowed. '
                      'Your project manager and HR register your face again in person. If this was not you, tell HR at '
                      'once.'),
+    'rekey_undone': ('The new phone on your account was undone',
+                     'The new ERP Mobile phone on your account was undone by your project manager, and your sessions '
+                     'were ended. HR will contact you. If you moved to a new phone yourself, ask your project manager '
+                     'to confirm it in person.'),
     'rekey_confirmed': ('A new phone key was confirmed for your account',
                         'A new ERP Mobile key was confirmed on your account after a live check of your face. If this '
                         'was not you, tell HR and the admin at once.'),
@@ -873,6 +877,12 @@ def sweep():
         except Exception:  # noqa: BLE001 - one request never stops the others
             frappe.db.rollback()
             log('Phone sign-up: a request could not be brought up to date')
+    try:
+        drop_undo_photos()
+        frappe.db.commit()
+    except Exception:  # noqa: BLE001 - tried again at the next sweep
+        frappe.db.rollback()
+        log('Phone sign-up: a photo past its Undo window could not be deleted')
     return len(names) + len(left)
 
 
@@ -924,6 +934,8 @@ def actions(doc, user):
             out = ['confirm_rekey', 'refuse']
         elif admin and doc.state in (rules.FACE_NEEDED, rules.FACE_MATCHED, rules.APPROVED):
             out = ['refuse']
+        if undo_open(doc) and user in recorded_confirmers(doc):
+            out.append('undo')  # P217 (S10): a new phone accepted at once, within its Undo window
         return out
     if doc.state == rules.PENDING:
         if user in doc_checkers(doc)[0]:
@@ -946,6 +958,9 @@ def view(doc, user, with_photo=False):
         out['photo'] = photo_url(doc)
     if with_photo and doc.state == rules.FACE_MATCHED and 'confirm_rekey' in out['actions']:
         out['photo'] = photo_url(doc)  # the re-key's straight photo, for the one who confirms it
+    if with_photo and 'undo' in out['actions']:
+        out['photo'] = photo_url(doc)  # P217, O9: kept privately for the Undo window, for its confirmers only
+    out['undo_until'] = str(doc.rekey_undo_until) if doc.get('rekey_undo_until') else None
     return out
 
 
@@ -974,11 +989,18 @@ def pending():
     else:
         filters = {'state': ['in', [rules.PENDING, rules.FACE_MATCHED]], 'identity_checkers': ['like', f'%{user}%']}
     rows = frappe.get_all(DOCTYPE, filters=filters, pluck='name', order_by='requested_at asc', limit=500)
+    # P217 (S10): new phones accepted at once, while they may be undone.
+    rows += [n for n in frappe.get_all(DOCTYPE, filters={'kind': rules.REKEY, 'rekey_confirmer_role': rules.AUTO,
+                                                         'state': ['in', [rules.APPROVED, rules.ENROLLED]],
+                                                         'rekey_undo_until': ['>', now_datetime()]},
+                                       pluck='name', order_by='requested_at asc', limit=500) if n not in rows]
     items = []
     for name in rows:
         doc = frappe.get_doc(DOCTYPE, name)
         if doc.state in (rules.PENDING, rules.FACE_MATCHED) and not holds_role(user, ADMIN_ROLE) and user not in (
                 doc.identity_checkers or '').split('\n'):
+            continue
+        if doc.state == rules.ENROLLED and not undo_open(doc):
             continue
         item = view(doc, user)
         if item['actions']:
@@ -1465,7 +1487,7 @@ def rekey_request(email=None, mobile=None, install_id=None, reason=None, confirm
     return answer
 
 
-def make_rekey(person, signup_id, install_digest, mail, number, why, version, hours, app_version):
+def make_rekey(person, signup_id, install_digest, mail, number, why, version, hours, app_version, extra=None):
     """The re-key request of a person found. A failure is logged and the app is answered as for anyone else."""
     frappe.db.savepoint('phone_rekey_make')
     try:
@@ -1478,7 +1500,7 @@ def make_rekey(person, signup_id, install_digest, mail, number, why, version, ho
             'email': mail, 'mobile': number, 'requested_at': now, 'expires_at': add_to_date(now, hours=hours),
             'signup_hash': rules.signup_hash(signup_id), 'install_hash': install_digest,
             'confirmation_version': version, 'app_version': app_version, 'code_misses': 0,
-            'rekey_reason': rules.REKEY_REASONS[why]})
+            'rekey_reason': rules.REKEY_REASONS[why], **(extra or {})})
         doc.flags.signup_service = True
         doc.insert(ignore_permissions=True)
         tell_person(doc, 'rekey_asked')
@@ -1656,17 +1678,38 @@ def rekey_face(signup_id=None, install_id=None, nonce=None, photo=None, cue_phot
     found = rekey_confirmers(doc)
     doc.identity_checkers = '\n'.join(u for u, _ in rekey_confirmers(doc, fallback=True))
     doc.checker_role = found[0][1] if found else None
+    # P217 (S10, Q26): a re-key started from a fresh passkey sign-in on the new phone is accepted at once when its face
+    # matched at the automatic line and its sign-in counts (O5), and there is someone to undo it; otherwise it waits
+    # for the project manager, as before.
+    review, accepted = None, False
+    if doc.get('rekey_signed_in'):
+        try:
+            amr = json.loads(doc.get('signin_amr') or '[]')
+        except ValueError:
+            amr = []
+        auto_line = max(values['rekey_auto_match_percent'] / 100, line)
+        review = rules.auto_problem(bool(values['rekey_auto']), score, auto_line,
+                                    rules.passkey_counts(values['rekey_auto_passkey'], amr))
+        accepted = review is None and bool(found) and _accept_at_once(doc, values)
     save(doc)
     settle(doc)
-    keep_photo(doc, front, photo_file_name())  # for the confirmer's eyes only, deleted at the decision or expiry
-    if found:
+    # The straight photo, private: for the confirmer's eyes only, deleted at the decision or expiry; after an accept
+    # at once, at the end of its Undo window (O9).
+    keep_photo(doc, front, photo_file_name())
+    if accepted:
+        supersede(doc)
+        tell_person(doc, 'rekey_confirmed')
+        tell_moved(_first_confirmers(found), doc)
+    elif found:
         tell(_first_confirmers(found), doc)
     else:
         alert(doc.name, 'A phone re-key has nobody to confirm it',
               f'Re-key {doc.name} passed the face check, but there is no project manager, line manager or HR Head '
               'who is not the person. Name one, or refuse it.')
     count_rekeys(doc, values)
-    answer = {'signup_id': signup_id, 'state': rules.APP_STATE[rules.FACE_MATCHED]}
+    state = (rules.APP_STATE[rules.APPROVED] if accepted else rules.FACE_MISMATCH_REVIEW if review == 'face'
+             else rules.APP_STATE[rules.FACE_MATCHED])
+    answer = {'signup_id': signup_id, 'state': state}
     frappe.cache.set_value(key, json.dumps(answer), expires_in_sec=values['request_expiry_hours'] * 3600)
     quiet()
     return answer
@@ -1714,13 +1757,29 @@ def confirm_rekey(name, version):
     _not_own(doc, user)
     if not doc.get('face_passed_at'):
         _too_late('decided', doc)
-    if not had_key(doc.get('account')):
-        refuse('This person never had a phone key: the first key goes through the full sign-up.', 'not_allowed',
-               frappe.PermissionError)
     role = dict(rekey_confirmers(doc)).get(user)
     if not role:
         refuse('Only the person\'s project manager (or their line manager or the HR Head) confirms a re-key.',
                'not_allowed', frappe.PermissionError)
+    _approve_rekey(doc, user, role)
+    drop_photo(doc)
+    save(doc)
+    settle(doc)
+    supersede(doc)
+    tell_person(doc, 'rekey_confirmed')
+    return {'code': 'done', 'name': doc.name, 'state': doc.state, 'kind': doc.kind, 'account': doc.account,
+            'confirmer_role': role, 'version': rules.stamp(doc.modified),
+            'invitation_expires_at': str(doc.invitation_expires_at)}
+
+
+def _approve_rekey(doc, user, role):
+    """The checks and the approval of a re-key whose face matched, for the confirmer's `confirm_rekey` and for the
+    server's own accept of a new phone (P217, S10: `user` None, `role` auto). Nothing on the request changes until
+    every check has passed: the sign-in service is checked and the person's keys are noted; the invitation is made at
+    the app's next `status`, marked as a re-key."""
+    if not had_key(doc.get('account')):
+        refuse('This person never had a phone key: the first key goes through the full sign-up.', 'not_allowed',
+               frappe.PermissionError)
     if now_datetime() > get_datetime(doc.expires_at):
         refuse('This re-key has expired. The person asks again.', 'expired')
     if not person_active(doc):
@@ -1748,15 +1807,215 @@ def confirm_rekey(name, version):
         refuse_error(error)
     doc.keys_before = json.dumps(before)
     doc.state = rules.APPROVED
-    drop_photo(doc)
     doc.rekey_confirmed_by, doc.rekey_confirmer_role, doc.rekey_confirmed_at = user, role, now_datetime()
     doc.invitation_expires_at = add_to_date(now_datetime(), hours=hours)
     doc.invitation_expires_utc = _epoch_text(time.time() + hours * 3600)
     doc.link_handed_at = doc.last_checked_at = doc.link_refetched_at = None
+
+
+# ---------- 5. a new phone accepted at once (P217, S10; Q26) ----------
+# The person signs in on the new phone with a passkey and starts the re-key from that signed-in session
+# (`rekey_start`, the session's own person: no lookup by mail or mobile). The face check is the same (`rekey_cue`,
+# `rekey_face`); a match at the automatic line approves it at once, recorded as confirmed by `auto`, and the
+# confirmers are told "<person> moved to a new phone" with Undo for `rekey_undo_hours`. Anything less waits for the
+# project manager, as before.
+
+def undo_open(doc):
+    """Whether this new phone was accepted at once and may still be undone."""
+    until = doc.get('rekey_undo_until')
+    return (doc.get('kind') == rules.REKEY and doc.get('rekey_confirmer_role') == rules.AUTO and bool(until)
+            and doc.get('state') in (rules.APPROVED, rules.ENROLLED) and now_datetime() <= get_datetime(until))
+
+
+def recorded_confirmers(doc):
+    """Who may undo it: the confirmers recorded at its face check (everyone who may ever confirm it)."""
+    return {u for u in str(doc.get('identity_checkers') or '').split('\n') if u}
+
+
+def _sign_in():
+    """(auth_time, amr) of this request's passkey sign-in: for the app's token, the browser sign-in it came from
+    (portal.mobile); for a browser, its own session. None when there is no verified sign-in."""
+    from erpnext_drive_integrations.portal import mobile, sso
+    user = frappe.session.user
+    try:
+        binding = mobile.token_binding_now()
+        if binding is not None:
+            with sso.registry() as db:
+                row = db.execute('SELECT * FROM sessions WHERE site=? AND browser=? AND oidc_sid=? ORDER BY created '
+                                 'DESC LIMIT 1', (frappe.local.site, binding['browser'],
+                                                  binding['oidc_sid'])).fetchone()
+            fallback = int(mobile.signed_in_at(binding))
+        else:
+            row = sso.current_record()
+            if row is None or sso.revoked(row):
+                return None
+            fallback = int(row['created'])
+    except Exception:  # noqa: BLE001 - no registry: no proof of a sign-in
+        quiet()
+        return None
+    if row is not None and row['user'] != user:
+        return None
+    keys = row.keys() if row is not None else ()
+    at = int(row['auth_time']) if 'auth_time' in keys and row['auth_time'] else fallback
+    try:
+        amr = json.loads(row['amr']) if 'amr' in keys and row['amr'] else []
+    except ValueError:
+        amr = []
+    return at, amr if isinstance(amr, list) else []
+
+
+def rekey_start(reason=None, install_id=None, request_id=None):
+    """The new phone's re-key, started from its own fresh passkey sign-in. Answers {signup_id, state: face_needed,
+    expires_at}; then `rekey_cue` and `rekey_face` as for `rekey_request`. Refused for a sign-in older than
+    `rekey_signin_minutes`, a suspended key, an admin account, a person who never had a key or has no registered
+    face, or an inactive person."""
+    crash.require_feature()
+    user = require_user()
+    from erpnext_drive_integrations.custom_hr import handshake, presence, request_log
+    values = settings()
+    try:
+        install = rules.install_id(install_id)
+        why = rules.rekey_reason(reason)
+    except SignupError as error:
+        refuse_error(error)
+    request_id = request_log.clean(request_log.given(request_id))
+    if not request_id:
+        refuse(request_log.NEEDED, 'request_id_needed')
+    if not values['rekey_auto']:
+        refuse('A new phone is confirmed by your project manager here. Ask for a new key from the start screen.',
+               'rekey_auto_off')
+    install_digest = rules.install_hash(install)
+
+    def start():
+        limited('install', install_digest, 86400, values['requests_per_install_day'])
+        signed_in = _sign_in()
+        if signed_in is None or not rules.signin_fresh(signed_in[0], int(time.time()), values['rekey_signin_minutes']):
+            refuse('Sign in again with your passkey on this phone, then start at once.', 'signin_too_old',
+                   frappe.AuthenticationError)
+        if presence.suspended(user):
+            refuse('Your sign-in key is suspended. HR or the admin will contact you.', 'key_suspended',
+                   frappe.PermissionError)
+        if holds_role(user, ADMIN_ROLE):
+            refuse("An administrator's new phone is confirmed in person.", 'signin_admin_account',
+                   frappe.PermissionError)
+        employee = _user_employee(user)
+        if not _enabled_user(user) or not employee:
+            refuse('This account is no longer active.', 'person_inactive')
+        if not had_key(user) or not _registered(employee):
+            refuse('A first phone key goes through the full sign-up.', 'not_allowed', frappe.PermissionError)
+        if not count('person', rules.person_key(user, employee), 86400, values['requests_per_person_day']):
+            refuse('Too many requests. Try again later.', 'rate_limited', _rate_error())
+        hours = values['request_expiry_hours']
+        expires_epoch = int(time.time()) + hours * 3600
+        signup_id = rules.make_signup_id(secret(), install_digest, expires_epoch, rekey=True)
+        row = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
+        doc = make_rekey({'user': user, 'employee': employee}, signup_id, install_digest, row.get('email') or user,
+                         row.get('mobile_no'), why, None, hours, handshake.app_version(),
+                         extra={'rekey_signed_in': 1, 'signin_amr': json.dumps(signed_in[1])[:140]})
+        if doc is None:
+            refuse('A new key cannot be asked for right now. Try again later.', 'rekey_not_available')
+        return {'signup_id': signup_id, 'state': rules.APP_STATE[rules.FACE_NEEDED],
+                'expires_at': _epoch_text(expires_epoch)}
+    return request_log.once('signup_rekey_start', request_id, start, content={'reason': reason, 'install': install_digest})
+
+
+def _accept_at_once(doc, values):
+    """The server's own accept of a new phone whose face matched at the automatic line; False (and nothing changed)
+    when a check refuses it, so it waits for the project manager instead."""
+    from erpnext_drive_integrations.custom_hr import presence
+    person = erp_user(doc)
+    if person and presence.suspended(person):
+        return False
+    try:
+        _approve_rekey(doc, None, rules.AUTO)
+    except (frappe.ValidationError, frappe.PermissionError):
+        frappe.clear_messages()
+        response = getattr(frappe.local, 'response', None)
+        if isinstance(response, dict):
+            response.pop('code', None)
+        log('Phone re-key: a new phone could not be accepted at once')
+        return False
+    doc.rekey_undo_until = add_to_date(now_datetime(), hours=values['rekey_undo_hours'])
+    return True
+
+
+def tell_moved(users, doc):
+    """The confirmers hear "<person> moved to a new phone", with Undo in the app (a bell notice, which their phone
+    gets as a push). No other data in the text."""
+    for user in users:
+        try:
+            frappe.get_doc(dict(doctype='Notification Log', for_user=user, type='Alert',
+                                subject=f'{doc.person_name} moved to a new phone', document_type=DOCTYPE,
+                                document_name=doc.name)).insert(ignore_permissions=True)
+        except Exception:  # noqa: BLE001 - telling never fails the accept
+            quiet()
+            log('Phone re-key: a confirmer could not be told of a new phone')
+
+
+def rekey_undo(name, reason):
+    """A confirmer undoes a new phone accepted at once, within `rekey_undo_hours` (O7, owner's agent, 10 December
+    2026): the new key is deleted at the sign-in service (or its invitation removed), every session and the send-only
+    token of the person end, the request is marked Undone and HR is alerted. Suspending the person stays HR's own
+    choice. The old phone's key is not brought back (O8). A signed decision (presence.guard)."""
+    from erpnext_drive_integrations.custom_hr import presence
+    from erpnext_drive_integrations.custom_hr import presence_rules
+    presence.guard('approve')
+    user = require_user()
+    doc = lock(name)
+    if doc.kind != rules.REKEY or doc.get('rekey_confirmer_role') != rules.AUTO:
+        refuse('Only a new phone accepted at once can be undone.', 'not_allowed', frappe.PermissionError)
+    _not_own(doc, user)
+    if user not in recorded_confirmers(doc):
+        refuse('Only the person\'s project manager (or their line manager or the HR Head) undoes a new phone.',
+               'not_allowed', frappe.PermissionError)
+    if doc.state not in (rules.APPROVED, rules.ENROLLED):
+        _too_late('decided', doc)
+    if not undo_open(doc):
+        refuse('The time to undo this new phone is over. HR can suspend the key instead.', 'undo_window_over')
+    if presence_rules.reason_problem(reason):
+        refuse('Say why (at least 5 characters).', 'reason_needed')
+    if doc.state == rules.ENROLLED and doc.get('new_key'):
+        try:
+            client(config()).delete_key(doc.new_key)
+        except authentik.SigninServiceError as error:
+            refuse(f'The sign-in service could not be used: {error}', 'signin_service_error')
+    elif not remove_invitation(doc):
+        refuse('The new phone\'s invitation could not be removed yet. Try again in a moment.', 'signin_service_error')
+    person = erp_user(doc)
+    presence.end_all_sessions(person)  # also the send-only token
+    doc.state, doc.undone_by, doc.undone_at = rules.UNDONE, user, now_datetime()
+    doc.undo_reason = str(reason).strip()
+    drop_photo(doc)
     save(doc)
     settle(doc)
-    supersede(doc)
-    tell_person(doc, 'rekey_confirmed')
-    return {'code': 'done', 'name': doc.name, 'state': doc.state, 'kind': doc.kind, 'account': doc.account,
-            'confirmer_role': role, 'version': rules.stamp(doc.modified),
-            'invitation_expires_at': str(doc.invitation_expires_at)}
+    try:
+        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'rekey-undo: {doc.name}', 'content':
+                        f'A new phone accepted at once was undone by {user}: {doc.undo_reason}', 'status': 'Success',
+                        'user': user, 'reference_doctype': DOCTYPE, 'reference_name': doc.name}).insert(
+            ignore_permissions=True)
+    except Exception:  # noqa: BLE001 - the record never stops the undo; the error log keeps that it failed
+        log('Phone re-key: an undo could not be recorded')
+    title = 'A new phone was undone: please review it with the person'
+    for hr in _hr_heads():
+        try:
+            frappe.get_doc(dict(doctype='Notification Log', subject=title, for_user=hr, type='Alert',
+                                document_type=DOCTYPE, document_name=doc.name)).insert(ignore_permissions=True)
+        except Exception:  # noqa: BLE001
+            quiet()
+            log('Phone re-key: HR could not be told of an undo')
+    alert(doc.name + '-undone', 'A new phone accepted at once was undone',
+          f'Re-key {doc.name} was undone by a confirmer. The new key was removed and the person\'s sessions ended. HR '
+          'reviews it with the person and decides whether to suspend the key.')
+    tell_person(doc, 'rekey_undone')
+    return {'code': 'done', 'name': doc.name, 'state': doc.state}
+
+
+def drop_undo_photos():
+    """The front photo of a new phone accepted at once is kept privately for its Undo window only (O9), then deleted."""
+    names = frappe.get_all(DOCTYPE, filters={'rekey_undo_until': ['<', now_datetime()], 'photo': ['is', 'set']},
+                           pluck='name')
+    for name in names:
+        doc = lock(name)
+        drop_photo(doc)
+        save(doc)
+    return len(names)

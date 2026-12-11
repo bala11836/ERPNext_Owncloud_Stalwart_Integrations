@@ -47,6 +47,7 @@ MODULE_RULES = 'module_rules'  # the child table: which modules a role sees
 
 MODULES = ('cockpit', 'tasks', 'inbox', 'chat', 'mail', 'hr', 'drive')
 TASK_COUNTS = ('overdue', 'today', 'to_confirm')
+LATE_SIGNATURE_KINDS = ('correction', 'check_out', 'tasks')  # P217 (S10): send_token.late_kind
 DATE_FORMATS = ('d MMM yyyy', 'dd-MM-yyyy', 'dd/MM/yyyy', 'yyyy-MM-dd')  # 26 Nov 2026, 26-11-2026, ...
 VERSION_TEXT = re.compile(r'[0-9A-Za-z][0-9A-Za-z.+-]{0,39}')
 SHA256 = re.compile(r'[0-9a-f]{64}')
@@ -183,6 +184,10 @@ SETTINGS = (
     Setting('decision_web_view_unsigned', 'no', 'yes_no', 'Approvals from a web page on the phone without a '
             'signature (O3)', "a web page cannot sign; no (the stricter choice, until the owner decides): only the "
             "app's own screens verify, approve and pay", owner_only=True, phone=False),
+    Setting('late_signature_kinds', list(LATE_SIGNATURE_KINDS), 'choices', 'Saves kept on the phone that may go out '
+            'on their late signature alone', 'correction, check_out, tasks: each is sent while the phone is locked, or '
+            'as a correction without a second fingerprint, on the signature the phone key made when it was saved; '
+            'one left out waits for the open app', choices=LATE_SIGNATURE_KINDS, owner_only=True),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}

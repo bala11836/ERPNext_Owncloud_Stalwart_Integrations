@@ -17,6 +17,9 @@ For signed-in people (the project manager, the admin):
   project manager who checks the identity.
 - `confirm_identity`, `approve`, `confirm_rekey`, `refuse` (POST): decisions, on the version the person saw, once per
   request ID.
+- `rekey_start` (POST, P217): the new phone's re-key from its own fresh passkey sign-in; accepted at once after the
+  face check when the face matched at the automatic line.
+- `rekey_undo` (POST, P217): a confirmer undoes a new phone accepted at once, within its Undo window.
 
 Every refusal carries a `code`; see `custom_hr/API.md`, "Phone sign-up".
 """
@@ -133,3 +136,25 @@ def confirm_rekey(name=None, version=None, request_id=None):
     signup.crash.require_feature()
     return _decided_once('signup_confirm_rekey', request_id, lambda: signup.confirm_rekey(name, version), name,
                          {'name': name, 'version': version})
+
+
+@frappe.whitelist(methods=['POST'])
+def rekey_start(reason=None, install_id=None, request_id=None):
+    """P217 (S10, Q26): the new phone's re-key, from its own fresh passkey sign-in (the session's person). Answers
+    {signup_id, state: face_needed, expires_at}; then `rekey_cue` and `rekey_face`, whose answer is `approved` when
+    the new phone was accepted at once, or `face_mismatch_review` when its face matched below the automatic line and
+    it waits for the project manager (not a refusal). Refusals: not_available, not_signed_in, install_id_invalid,
+    rekey_reason_needed, request_id_needed, request_id_invalid, request_id_mismatch, rekey_auto_off, rate_limited,
+    signin_too_old, key_suspended, signin_admin_account, person_inactive, not_allowed, rekey_not_available."""
+    return signup.rekey_start(reason=reason, install_id=install_id, request_id=request_id)
+
+
+@frappe.whitelist(methods=['POST'])
+def rekey_undo(name=None, reason=None, request_id=None):
+    """P217 (S10): a confirmer undoes a new phone accepted at once, within `rekey_undo_hours`; a signed decision.
+    Refusals: the decision's (phone_only, signature_*), not_found, not_allowed, own_request, decided,
+    undo_window_over, reason_needed, signin_service_not_configured, signin_service_error, request_id_needed,
+    request_id_mismatch, busy."""
+    signup.crash.require_feature()
+    return _decided_once('signup_rekey_undo', request_id, lambda: signup.rekey_undo(name, reason), name,
+                         {'name': name, 'reason': reason})

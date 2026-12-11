@@ -23,7 +23,8 @@ saved: every field the call sends, the photo as `photo_sha256`, the `user`, the 
 `unformat-<kind>-v1` and a newline, then those bytes; one kind per call, presence_rules.LATE_KINDS, so neither a
 check-in's signature nor another call's can be replayed). The same key (the sign-in service's enrolled phone key) and
 the same checks as the offline check-in's (`presence_rules.signed_document`, `verify_signature`). Refusals: `signature_needed`, `signature_invalid`, `signature_mismatch`,
-`key_check_unavailable`. The signature fields are never part of the request's content, so a request ID is the same
+`key_check_unavailable`, and `late_signature_off` for a kind the owner left out of `late_signature_kinds` (P217, S10;
+`correction`, `check_out`, `tasks`, all on by default). The signature fields are never part of the request's content, so a request ID is the same
 request whichever credential sends it (BG-S5).
 
 Every other call, a REST document route, a page, a request that also carries a cookie session, a bearer token or an
@@ -208,14 +209,23 @@ def signed_content(user, content):
     return sent
 
 
+def late_kind(call):
+    """The owner's switch a late save's call falls under (`late_signature_kinds`; P217, S10)."""
+    return {'self_correct': 'correction', 'self_check_out': 'check_out'}.get(call, 'tasks')
+
+
 def _late_check(user, call, content, late_signed, late_signature):
     """(problem, document): why this write's late signature is refused, as (code, sentence), or None with the document
     the phone signed. The write must carry `late_signed` (base64url of the UTF-8 JSON document the phone signed when
     the entry was saved) and `late_signature` (the phone key's ECDSA P-256 SHA-256 signature, base64url, over
     `unformat-<kind>-v1\n` and those exact bytes; the kind is the call's own, presence_rules.LATE_KINDS). The document
     must name the request ID and the time the entry was saved, and say exactly what was sent (signed_content)."""
+    from erpnext_drive_integrations.custom_hr import app_settings
     from erpnext_drive_integrations.custom_hr import presence_rules as rules
     from erpnext_drive_integrations.custom_hr import signin_service
+    if late_kind(call) not in app_settings.value('late_signature_kinds'):
+        return ('late_signature_off', _('This is not sent on its signature from when it was saved here. Open the app '
+                                        'and send it there.')), None
     if not late_signed or not late_signature:
         return ('signature_needed', _('Sent while the phone is locked, this needs the phone key\'s signature from when '
                                       'it was saved. Open the app and send it there.')), None

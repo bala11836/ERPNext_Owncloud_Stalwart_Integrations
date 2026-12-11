@@ -409,6 +409,61 @@ class SendOnlyToken(SiteBase):
             self.assertEqual(self.refused(api.self_correct, other), 'signature_mismatch')
         self.assertEqual(self.corrected, [])
 
+    def kinds(self, *on):
+        """The owner's `late_signature_kinds` (P217, S10), every other setting as it is."""
+        real = app_settings.value
+        patch = mock.patch.object(app_settings, 'value',
+                                  side_effect=lambda key: list(on) if key == 'late_signature_kinds' else real(key))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_every_kind_is_on_by_default(self):
+        self.assertEqual(app_settings.DEFAULTS['late_signature_kinds'], ['correction', 'check_out', 'tasks'])
+        self.assertIn('late_signature_kinds', app_settings.OWNER_ONLY)
+        self.assertEqual([self.send_token.late_kind(c) for c in ('self_correct', 'self_check_out', 'team_tasks.add',
+                                                                  'team_tasks.act')],
+                         ['correction', 'check_out', 'tasks', 'tasks'])
+        with self.assertRaises(app_settings.SettingError):
+            app_settings.check(app_settings.BY_KEY['late_signature_kinds'], 'correction\ncheck_in')
+
+    def test_a_kind_the_owner_left_out_is_refused_with_the_token(self):
+        self.kinds('correction', 'tasks')
+        self.assertEqual(self.refused(api.self_check_out, self.signed_check_out(self.check_out())),
+                         'late_signature_off')
+        self.assertEqual(self.checked_out, [])
+        api.self_correct(self.signed_correction(self.correction()))  # another kind still goes
+        self.assertEqual(len(self.corrected), 1)
+
+    def test_a_late_only_correction_left_out_is_refused_with_either_credential(self):
+        self.kinds('check_out', 'tasks')
+        for token in (self.token, None):
+            self.token = token
+            self.assertEqual(self.refused(api.self_correct, self.late_only()), 'late_signature_off')
+        self.assertEqual(self.corrected, [])
+
+    def test_the_open_apps_session_ignores_late_fields_even_for_a_kind_left_out_BG_S12(self):
+        self.kinds('tasks')
+        self.token = None
+        payload = dict(self.check_out(offline=False), late_signed='left-by-the-app', late_signature='x')
+        api.self_check_out(payload)
+        (sent,) = self.checked_out
+        self.assertNotIn('late_signed', sent)
+        api.self_correct(dict(self.correction(), late_signed='left-by-the-app', late_signature='x'))
+        self.assertEqual(len(self.corrected), 1)
+
+    def test_a_replayed_late_signature_does_nothing_twice(self):
+        signed = self.signed_check_out(self.check_out())
+        api.self_check_out(dict(signed))
+        again = api.self_check_out(dict(signed))
+        self.assertTrue(again.get('repeated'))
+        self.assertEqual(len(self.checked_out), 1)
+        moved = dict(signed, request_id='late-checkout-00009')  # the same signature under another request ID
+        self.assertEqual(self.refused(api.self_check_out, moved), 'signature_mismatch')
+        late = self.late_only()
+        api.self_correct(dict(late))
+        self.assertTrue(api.self_correct(dict(late)).get('repeated'))
+        self.assertEqual(len(self.corrected), 1)
+
     def test_with_its_own_signature_the_late_fields_are_ignored_without_the_token_BG_S12(self):
         self.token = None
         payload = dict(self.correction(), late_signed='not-even-base64!', late_signature='x')

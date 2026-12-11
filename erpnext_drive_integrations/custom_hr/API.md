@@ -74,7 +74,7 @@ location answers `mock_location` too (P136):
 | `offline_too_old`, `time_future`, `time_needed`, `clock_invalid` | an offline time that cannot be accepted |
 | `too_old_to_save`, `time_invalid` (also `time_future`, `clock_invalid`) | a late save (see "A late save"): made longer ago than `late_save_max_days`; a `made_at` that cannot be read (owner, 6 December 2026) |
 | `online_only` | a decision sent as a late save (with `made_at`): decisions are made online only (owner, 6 December 2026; the team tasks' `confirm` and `reopen`) |
-| `send_only`, `send_token_invalid` | a request with the send-only token (header `X-Unformat-Send-Token`): a call or a use it does not cover (an online check-in or check-out, a decision, a task action other than the person's own `start`, `wait` or `done`, a task for someone else); a token that is unknown, ended or expired (owner, 6 December 2026; see "Sending while the phone is locked"); a late save sent with it also needs its signature (`signature_needed`, `signature_invalid`, `signature_mismatch`) |
+| `send_only`, `send_token_invalid` | a request with the send-only token (header `X-Unformat-Send-Token`): a call or a use it does not cover (an online check-in or check-out, a decision, a task action other than the person's own `start`, `wait` or `done`, a task for someone else); a token that is unknown, ended or expired (owner, 6 December 2026; see "Sending while the phone is locked"); a late save sent with it also needs its signature (`signature_needed`, `signature_invalid`, `signature_mismatch`), or is refused `late_signature_off` when the owner left its kind out of `late_signature_kinds`) |
 | `checkout_before_check_in`, `closed_automatically`, `no_open_check_in` | check-out |
 | `not_yours`, `not_returned`, `reason_needed` | a correction |
 | `no_employee`, `supervisor_records`, `not_your_site`, `company_mismatch` | who may check in where |
@@ -339,6 +339,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `payslips` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
 | `tasks_small_step_fingerprint` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `tasks_count` | list of texts | each one of `"overdue"`, `"today"`, `"to_confirm"`; never empty | `["overdue", "today", "to_confirm"]` |
+| `late_signature_kinds` | list of texts | each one of `"correction"`, `"check_out"`, `"tasks"`; never empty (P217, S10: the saves the app may send on their late signature alone; one left out waits for the open app) | `["correction", "check_out", "tasks"]` |
 | `chat_one_to_one` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `chat_announcement_posters` | list of texts | role names that exist on the site; may be empty | `["HR User"]` |
 | `chat_pin_announcements` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
@@ -509,6 +510,14 @@ correction is refused `too_old_to_save` when made longer ago than `late_save_max
 same clock correction and must lie within `location_max_age_minutes` of the time it was made (not of its arrival;
 `location_old`). `device_captured_at` is not used for a late correction. **Sent with the send-only token** (BG-S6), it
 also carries `late_signed` and `late_signature` (see "Sending while the phone is locked").
+
+**Proven by its late signature alone** (P217, S10, BG-S11 and BG-S12; owner, 11 December 2026): a late correction
+(`offline: true` with `made_at`) that has no check-in signature (`signed`) is taken when its `late_signed` and
+`late_signature` are valid, with the send-only token or without it: the late document is then the proof the
+check-in's signature would give (the same key, the same fields). Refused as a late save with the token
+(`signature_needed`, `signature_invalid`, `signature_mismatch`); and `late_signature_off` when the owner left the kind out of
+`late_signature_kinds`: `correction`, `check_out` or `tasks`, all three by default). With the open app's session and
+the correction's own signature, the late fields are ignored, never refused (BG-S12).
 
 Answers `name`, `state` (`Submitted`), `revision`, `location_missing`. The check-in time stays the first one; the
 entry goes to the site's approvers again and is never approved without one.
@@ -1982,6 +1991,41 @@ runs on the phone alone, and the invitation is made only after the face check an
 `rekeys_before_hr_alert` (2), the HR Head is told (bell) and the admin inbox has an alert: HR reviews it with the
 person (the SOP: sharing a phone or a fingerprint is a disciplinary matter).
 
+### A new phone accepted at once (P217, S10; owner, 11 December 2026)
+
+For a person who had a key and signs in on the new phone with their passkey (a fresh sign-in, for example by QR from
+the old phone or a computer). The face match is the **server's own**, as in `rekey_face`; the phone's scores are never
+used.
+
+1. `rekey_start` (POST, signed in on the new phone): `reason`, `install_id`, `request_id`. Makes a re-key for the
+   session's own person (never for an account named in the call). **Answer:** `{signup_id, state: "face_needed",
+   expires_at}`; then `rekey_cue` and `rekey_face` as above. Needs a sign-in at most `rekey_signin_minutes` old
+   (10, owner only, 1-30), read from the sign-in service's own session record (`auth_time`), and the sign-in's
+   methods (`amr`) are kept on the request. **Refusals:** `not_available`, `not_signed_in`, `install_id_invalid`,
+   `rekey_reason_needed`, `request_id_needed`, `request_id_invalid`, `request_id_mismatch`, `rekey_auto_off` (the
+   owner switched `rekey_auto` off: the person uses `rekey_request`), `rate_limited`, `signin_too_old` (sign in again,
+   then start at once), `key_suspended`, `signin_admin_account` (an administrator's new phone is confirmed in person),
+   `person_inactive`, `not_allowed` (the account never had a key: a first key goes through the full sign-up),
+   `rekey_not_available`.
+2. `rekey_face` then accepts the new phone **at once** (no approver step) when all hold: `rekey_auto` is on, the front
+   photo matched the registered face at `rekey_auto_match_percent` (owner only, 50-100; empty means
+   `rekey_match_percent` + 5, never below `rekey_match_percent`), and the sign-in counts under `rekey_auto_passkey`
+   (O5, owner only; **1, the stricter, by default**: only a sign-in whose `amr` names the cross-device passkey
+   (`hybrid`) counts; 2: any passkey sign-in). Its answer is then `{signup_id, state: "approved"}`, the person is told
+   by mail, and the project managers who would have confirmed it are told in their bell ("moved to a new phone"). When
+   a check does not hold, the answer is `{signup_id, state: "face_mismatch_review"}` (not a refusal) and the request
+   waits for `confirm_rekey` as above. The front photo is kept privately for the Undo window (O9), then deleted.
+3. `rekey_undo` (POST, a **signed decision**, see "a signed decision" in the refusals of every verify, approve and pay): `name`, `reason`, `request_id`. Who: the ones
+   who were told (the project managers of the person's sites, or the fallback confirmers), never the person; within
+   `rekey_undo_hours` (72, owner only, 1-168) of the acceptance. It removes the new key (or the invitation, if not yet
+   enrolled), ends the person's sessions and their send-only token, sets the request `Undone` (app state `undone`)
+   with `undone_by`, `undone_at` and `undo_reason`, deletes the kept photo, writes the Activity Log, and tells HR (bell
+   and admin alert) and the person (mail). Suspending the key stays HR's own choice (O7). The request's `detail`
+   shows the kept photo and `undo_until` to those who may undo. **Answer:** `{code: "done", name, state: "Undone",
+   ...}`. **Refusals:** the signed decision's (`phone_only`, `signature_*`), `not_found`, `not_allowed`,
+   `own_request`, `decided`, `undo_window_over`, `reason_needed`, `signin_service_not_configured`,
+   `signin_service_error`, `request_id_needed`, `request_id_mismatch`, `busy`.
+
 ### How the ERP learns that the phone enrolled
 
 By asking the sign-in service, not by being told: on the app's `status` (at most every 30 seconds once the link was
@@ -2209,6 +2253,7 @@ decision and payment through the Desk or REST), and of every submit:
 | `no_check_in` | no check-in today, after `check_in_grace_minutes` (default 60) from the person's shift start; a check-in waiting to sync on the key phone counts when the phone sends it in the header `X-Unformat-Pending-Check-In` (`<signed>.<signature>`, the same as the check-in's own) |
 | `away_today` | the person is absent or on leave today (without approved work from home): their sessions end, the day is flagged and HR is told; the key is suspended only when HR confirms |
 | `key_suspended` | HR confirmed an incident: the key is suspended, every request is refused and signed out until HR or the admin lifts it |
+| `signature_needed`, `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used` | **a signed decision** (P217, S10; owner, 11 December 2026): from the key phone's app, every verify, approve or pay also carries the header `X-Signed-Decision: <signed>.<signature>`, signed by the phone's key (kind `decision`, the check-in's scheme) over `{user, method, request_id, body_sha256, signed_at}`: `method` the called method (or the request path), `body_sha256` the SHA-256 hex of the raw request body as sent, `signed_at` the phone's clock (ISO 8601). Refused when missing or not checkable (`signature_needed`, `signature_invalid`), when a signed field differs from the request (`signature_mismatch`), when `signed_at` lies more than `decision_signature_seconds` (120, owner only, 30-600) from the server's clock (`signature_expired`), or when the same signature was used before for a request that was not carried out (`signature_used`; a resend of a carried-out request gets its first answer). Owner-only switches: `decision_signature` (`yes`; `no` is refused outside a test site, `test_site_only`), `decision_apple_unsigned` (O2: `no`, the stricter, by default: an Apple sign-in cannot sign, so its decisions are refused `signature_needed`; `yes` lets them through unsigned as before) and `decision_web_view_unsigned` (O3: `no`, the stricter, by default: a decision from the phone's own browser session, without the app's token, is refused `signature_needed`; `yes` lets it through unsigned) |
 
 **A second device's session** (`tablet`, `qr`) is refused and ended on any request with `session_idle` (no use for
 `second_device_idle_minutes`), `session_expired` (`second_device_max_hours` from its sign-in) or `network_mismatch`

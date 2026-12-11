@@ -65,7 +65,8 @@
   "decision_signature",
   "decision_signature_seconds",
   "decision_apple_unsigned",
-  "decision_web_view_unsigned"
+  "decision_web_view_unsigned",
+  "late_signature_kinds"
  ],
  "fields": [
   {
@@ -495,6 +496,14 @@
    "options": "yes\nno",
    "default": "no",
    "description": "Default no; allowed yes or no. A web page cannot sign. No, the stricter choice until the owner decides: only the app's own screens verify, approve and pay. Yes: a web page on the key phone still may, unsigned. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "late_signature_kinds",
+   "label": "Saves kept on the phone that may go out on their late signature alone",
+   "fieldtype": "Small Text",
+   "default": "correction\ncheck_out\ntasks",
+   "description": "Default correction, check_out, tasks; allowed correction, check_out, tasks. Each is sent while the phone is locked, or as a correction without a second fingerprint, on the signature the phone key made when it was saved; one left out waits for the open app. Empty means the default. Security setting (owner only).",
    "permlevel": 1
   }
  ],

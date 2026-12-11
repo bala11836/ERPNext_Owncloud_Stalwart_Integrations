@@ -42,13 +42,17 @@ APPROVED = 'Approved'
 ENROLLED = 'Enrolled'
 REFUSED = 'Refused'
 EXPIRED = 'Expired'
-STATES = (PENDING, CONFIRMED, FACE_NEEDED, FACE_MATCHED, APPROVED, ENROLLED, REFUSED, EXPIRED)
+UNDONE = 'Undone'                    # a new phone accepted at once, then undone by its confirmer (P217, S10)
+STATES = (PENDING, CONFIRMED, FACE_NEEDED, FACE_MATCHED, APPROVED, ENROLLED, REFUSED, EXPIRED, UNDONE)
 OPEN = (PENDING, CONFIRMED, FACE_NEEDED, FACE_MATCHED)   # waiting for a person or a face
-CLOSED = (ENROLLED, REFUSED, EXPIRED)
+CLOSED = (ENROLLED, REFUSED, EXPIRED, UNDONE)
 # What the app is told, in its own words (`status`).
 APP_STATE = {PENDING: 'pending_identity', CONFIRMED: 'identity_confirmed', FACE_NEEDED: 'face_needed',
              FACE_MATCHED: 'face_matched', APPROVED: 'approved', ENROLLED: 'enrolled', REFUSED: 'refused',
-             EXPIRED: 'expired'}
+             EXPIRED: 'expired', UNDONE: 'undone'}
+# P217 (S10): what `rekey_face` answers when a new phone started from a signed-in sign-in was not accepted at once
+# because its face matched below the automatic line: it waits for the project manager (not a refusal).
+FACE_MISMATCH_REVIEW = 'face_mismatch_review'
 
 FIRST, REPLACEMENT, REKEY = 'First phone', 'Replacement', 'Re-key'
 
@@ -61,6 +65,15 @@ REKEY_REASONS = {'fingerprint_added': 'A fingerprint was added', 'new_phone': 'A
 CUES = ('turn_left', 'turn_right')
 # Who confirms a re-key, recorded with it: the project manager; when not available, the line manager or the HR Head.
 CONFIRMER_ROLES = ('project_manager', 'line_manager', 'hr_head')
+# P217 (S10, Q26): a new phone accepted at once by the server (a fresh passkey sign-in and a face match at the
+# automatic line) is recorded as confirmed by `auto`; its confirmers may undo it within `rekey_undo_hours`.
+AUTO = 'auto'
+# O5 (with the owner): which passkey sign-in counts for the automatic accept. `rekey_auto_passkey` 1 (the stricter
+# choice, until the owner decides): only a sign-in through the old phone's QR code, which the sign-in service marks in
+# the ID token's `amr` claim with this value (WebAuthn's name for a cross-device sign-in); a sign-in without it goes to
+# the project manager, as before. 2: any passkey, a synced one too.
+QR_SIGN_IN_AMR = 'hybrid'
+PASSKEY_QR_ONLY, PASSKEY_ANY = 1, 2
 # The re-key's live line, fixed in code: the face engine's `live_ok` (site config) may be stricter, never lower. A
 # security floor, so a site config cannot turn the live check off for a new key.
 REKEY_LIVE_FLOOR = 0.80
@@ -127,6 +140,22 @@ SETTINGS = (
     #   Head may (the SOP's "project manager not available"); a working day.
     {'key': 'rekey_fallback_hours', 'label': 'Re-key: hours the project manager has before the line manager or HR',
      'default': 24, 'low': 1, 'high': 72, 'owner_only': True},
+    # P217 (S10, Q26; owner's agent on O6, 10 December 2026): a new phone accepted at once. rekey_auto: 1 yes, 0 no
+    #   (then every re-key waits for the project manager). rekey_auto_match_percent: the face line for the automatic
+    #   accept; empty means rekey_match_percent + 5, never below rekey_match_percent, at most 100. rekey_undo_hours:
+    #   how long the confirmers may undo it (three days covers a weekend). rekey_signin_minutes: how fresh the passkey
+    #   sign-in on the new phone must be when the re-key starts. rekey_auto_passkey (O5, with the owner): 1 only a QR
+    #   sign-in through the old phone (the stricter choice until the owner decides), 2 any passkey.
+    {'key': 'rekey_auto', 'label': 'Re-key: accept a new phone at once after a fresh passkey sign-in and a face match '
+     '(1 yes, 0 no)', 'default': 1, 'low': 0, 'high': 1, 'owner_only': True},
+    {'key': 'rekey_auto_match_percent', 'label': 'Re-key: face line for the automatic accept (hundredths)',
+     'default': 60, 'low': 50, 'high': 100, 'owner_only': True},
+    {'key': 'rekey_undo_hours', 'label': 'Re-key: hours in which an automatic accept may be undone', 'default': 72,
+     'low': 1, 'high': 168, 'owner_only': True},
+    {'key': 'rekey_signin_minutes', 'label': 'Re-key: minutes a passkey sign-in on the new phone stays fresh',
+     'default': 10, 'low': 1, 'high': 30, 'owner_only': True},
+    {'key': 'rekey_auto_passkey', 'label': 'Re-key: passkey that counts for the automatic accept (1 only a QR sign-in '
+     'through the old phone, 2 any passkey) (O5)', 'default': 1, 'low': 1, 'high': 2, 'owner_only': True},
     # link_refetch_minutes (owner, 2 December 2026, P1): the same install may fetch a lost answer's link once more
     #   within this many minutes of the first; the owner's 10. A security number: how long a link may be shown again.
     {'key': 'link_refetch_minutes', 'label': 'Minutes in which the same app install may fetch a lost link once more',
@@ -214,14 +243,25 @@ def owner_only_changed(stored, previous):
 
 def settings_from(values):
     """Every setting from a stored record (a dict or None), each within its range; a stored value out of range (written
-    around the form) falls back to the default instead of breaking sign-up."""
+    around the form) falls back to the default instead of breaking sign-up. The automatic accept's line is never
+    below the re-key line (an empty one is that line + 5, at most 100)."""
     out = {}
     for key, spec in SETTING.items():
         try:
             out[key] = checked_setting(key, (values or {}).get(key))
         except ValueError:
             out[key] = spec['default']
+    raw = (values or {}).get('rekey_auto_match_percent')
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        out['rekey_auto_match_percent'] = min(100, out['rekey_match_percent'] + 5)
+    out['rekey_auto_match_percent'] = max(out['rekey_auto_match_percent'], out['rekey_match_percent'])
     return out
+
+
+def rekey_auto_allowed(auto_percent, match_percent):
+    """For the settings' save: the automatic accept's line is never below the re-key line."""
+    if auto_percent is not None and int(auto_percent) < int(match_percent):
+        raise ValueError(f'The face line for the automatic accept must be at least the re-key line ({match_percent}).')
 
 
 # ---------- what the app sends ----------
@@ -694,6 +734,31 @@ def rekey_confirmers(project_managers, line_managers, hr_heads, person_users, pe
             seen.add(user)
             out.append((user, role))
     return out
+
+
+def passkey_counts(rule, amr):
+    """O5: whether the new phone's passkey sign-in counts for the automatic accept: any passkey (2), or only a sign-in
+    through the old phone's QR code, as the ID token's `amr` claim says (1)."""
+    if rule == PASSKEY_ANY:
+        return True
+    return isinstance(amr, (list, tuple)) and QR_SIGN_IN_AMR in amr
+
+
+def auto_problem(auto_on, score, auto_line, passkey_ok):
+    """Why a re-key started from a fresh sign-in is not accepted at once, or None: `auto_off`, `passkey` (O5) or
+    `face` (its match below the automatic line; it then waits for the project manager)."""
+    if not auto_on:
+        return 'auto_off'
+    if not passkey_ok:
+        return 'passkey'
+    if score < auto_line:
+        return 'face'
+    return None
+
+
+def signin_fresh(auth_time, now_epoch, minutes):
+    """Whether the passkey sign-in (epoch seconds) is at most `minutes` old."""
+    return auth_time is not None and 0 <= now_epoch - int(auth_time) <= int(minutes) * 60
 
 
 def rekeys_alert(count_in_window, threshold):

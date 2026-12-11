@@ -30,6 +30,11 @@
   "rekeys_before_hr_alert",
   "rekey_window_days",
   "rekey_fallback_hours",
+  "rekey_auto",
+  "rekey_auto_match_percent",
+  "rekey_undo_hours",
+  "rekey_signin_minutes",
+  "rekey_auto_passkey",
   "link_refetch_minutes",
   "number_check_section",
   "number_check_code_minutes",
@@ -254,6 +259,45 @@
    "default": "60",
    "reqd": 1,
    "description": "10 to 1440; default 60."
+  },
+  {
+   "fieldname": "rekey_auto",
+   "fieldtype": "Int",
+   "label": "Re-key: accept a new phone at once after a fresh passkey sign-in and a face match (1 yes, 0 no)",
+   "default": "1",
+   "reqd": 1,
+   "description": "0 to 1; default 1. Owner only. With 0 every re-key waits for the project manager."
+  },
+  {
+   "fieldname": "rekey_auto_match_percent",
+   "fieldtype": "Int",
+   "label": "Re-key: face line for the automatic accept (hundredths)",
+   "default": "60",
+   "description": "50 to 100; empty: the re-key line + 5 (60 at the default). Never below the re-key line. Owner only. Below it, the re-key waits for the project manager."
+  },
+  {
+   "fieldname": "rekey_undo_hours",
+   "fieldtype": "Int",
+   "label": "Re-key: hours in which an automatic accept may be undone",
+   "default": "72",
+   "reqd": 1,
+   "description": "1 to 168; default 72. Owner only."
+  },
+  {
+   "fieldname": "rekey_signin_minutes",
+   "fieldtype": "Int",
+   "label": "Re-key: minutes a passkey sign-in on the new phone stays fresh",
+   "default": "10",
+   "reqd": 1,
+   "description": "1 to 30; default 10. Owner only."
+  },
+  {
+   "fieldname": "rekey_auto_passkey",
+   "fieldtype": "Int",
+   "label": "Re-key: passkey that counts for the automatic accept (O5)",
+   "default": "1",
+   "reqd": 1,
+   "description": "1 or 2; default 1. 1: only a sign-in through the old phone's QR code (the stricter choice, until the owner decides; the sign-in service marks it in the ID token's amr claim as \"hybrid\"); 2: any passkey, a synced one too. Owner only."
   }
  ],
  "permissions": [

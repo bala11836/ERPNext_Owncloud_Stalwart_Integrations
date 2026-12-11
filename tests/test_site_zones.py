@@ -700,6 +700,17 @@ class Walk(Faked):
         self.frappe.local.response = {}
         self.refused(self.walk.start('S1', token=raw, zone='Gate'), 'token_used')
 
+    def test_a_refused_zone_walk_keeps_its_invitation_open(self):
+        raw = self.walk.issue_token('S1', ENG)['token']
+        self.as_user(ENG)
+        started = self.walk.start('S1', token=raw, zone='Far')
+        self.assertTrue(started['ok'], started)
+        self.walk.add_points(started['session'], square(17.90, 78.40))
+        self.refused(self.close(started['session']), 'zone_too_far')
+        self.assertEqual((World.tokens[0].status, World.tokens[0].used_session), ('Issued', None),
+                         'only an accepted zone uses the invitation up')
+        self.assertEqual(World.closed, [], 'its Inbox item stays')
+
     def test_the_name_and_count_checks_are_locking_reads(self):
         self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
         session = self.walked('Portal')

@@ -106,7 +106,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 | `build_stick.sh`, `stick_in_container.sh` | The stick image, the one download (P218): the system, its slots and data partitions, and the install bundle on its TC_INSTALL drive. Also writes `install.tar` (the bundle without its system files) for the update address. |
 | `build_desktop.sh` | The install bundle, run by `build_stick.sh` (P218; before, a separate download). |
 | `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`. |
-| `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen. |
+| `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
 Build output (`--out DIR`, mode 700, because the image holds the profile's private values):
@@ -232,13 +232,21 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   stick) and what it would do, asks for the disk and the word INSTALL (or REMOVE), and then:
   - a **blank disk** (no table, no partitions, no signature): a GPT, an EFI partition (512 MB) and then the bundle's
     `linux/install-thinclient.sh --from-stick`;
-  - a **GPT disk with an EFI partition and 2 GB unallocated**: the same script, which adds TC_DATA there and uses the
-    EFI partition;
+  - a **GPT disk with an EFI partition and 4 GB unallocated** (2 GB at least, then a 2 GB TC_DATA with a note): the
+    same script, which adds TC_DATA there and uses the EFI partition;
+  - a **disk where the thin client already is** (set up from a stick, inside Linux or inside Windows; found by the copy
+    of the record every installer keeps on the EFI partition since 11 December 2026, else by our boot files and the
+    TC_DATA ID in our menu, with Windows' own record read read-only for one made in Windows): "Installed: X · This
+    stick: Y" and 1 Upgrade (`linux/install-thinclient.sh --from-stick --upgrade --record`), 2 Remove (REMOVE typed,
+    `linux/uninstall-thinclient.sh --record`), 3 Cancel; nothing from the stick on a PC with BitLocker;
   - **no room, or BitLocker on any disk**: nothing; it says to run the installer from the TC_INSTALL drive inside the
     PC's own system (Windows: `install.cmd`, which takes the room from C: and suspends BitLocker for one restart).
   It never shrinks, resizes or moves a partition. The script keeps its record in memory and on the PC's EFI partition
-  (`\EFI\thinclient-record\install.json`); "Remove from this PC" finds that record and runs
-  `linux/uninstall-thinclient.sh --record`. A setup made from inside Windows or Linux is removed there. Every remove
+  (`\EFI\thinclient-record\install.json`). The Windows and Linux installers show the same choice when the thin client
+  is already on the PC. A Windows setup removed from the stick leaves its space unallocated and Fast startup as it is;
+  `uninstall-thinclient.ps1` in Windows finishes (C: grown back, Fast startup, the task). New desktop setups get a
+  4096 MB TC_DATA (P222); an upgrade grows a smaller one where it can (Windows: through C:, in recorded stages; Linux
+  and the stick: an ext4 one into unallocated space right after it). Every remove
   (the stick's, the Linux and the Windows uninstaller) wipes TC_DATA before deleting it, so nothing of the thin client
   (its vault file, Wi-Fi name, logs) stays in the freed space, and says how much it wiped. Linux: zeros over the whole
   partition up to 8 GB (2 GB by default), else each file overwritten and deleted and its first and last 64 MB zeroed.

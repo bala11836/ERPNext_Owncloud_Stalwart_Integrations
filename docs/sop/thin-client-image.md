@@ -66,9 +66,11 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 1. **The sticks:** write `latest.json` and its signature for the version with
    `integrations/thinclient/stick_manifest.py --out <folder>/out --version <version> --gpg-key <key id>` (the private
    key stays with the operator; the public keyring is the profile's `update_keyring_b64`), and publish `latest.json`,
-   `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. The folder holds the three system files
-   and `install.tar` (written by `stick_in_container.sh`; P218): the list names it under "install", and a stick that
-   has started the new version well refreshes its TC_INSTALL drive with it (images before P218 ignore it). A stick fetches the list, checks the
+   `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. The folder holds the three system files,
+   `install.tar` (written by `stick_in_container.sh`; P218) and `boot.tar` (the boot files; P222): the list names them
+   under "install" and "boot". A stick that has started the new version well refreshes its TC_INSTALL drive, then tries
+   the new menu and takes the new shim and grub if its PC would start them (images before P218 and P222 ignore the
+   entries they do not know). A stick fetches the list, checks the
    signature and the checksums, writes the idle slot, sets a trial of two tries and falls back to the good slot if the
    new system does not start.
    **Production** (owner, 9 December 2026: updates are on in every production image):
@@ -79,8 +81,8 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    - **The address** is `https://<vpn host>/thinclient/updates` (the profile's `update_url`). The settings server
      (`integrations/headscale/settings.compose.yml`) serves it from the host folder `thinclient-updates/` next to
      `thinclient-settings/`: `latest.json`, its signature, and per version only `vmlinuz`, `initrd.img`,
-     `filesystem.squashfs` and `install.tar` (P218); anything else is 404.
-   - **Publish:** copy the version folder (`<folder>/out/<version>/` with those four files) to the host's
+     `filesystem.squashfs`, `install.tar` (P218) and `boot.tar` (P222); anything else is 404.
+   - **Publish:** copy the version folder (`<folder>/out/<version>/` with those five files) to the host's
      `thinclient-updates/<version>/`, then on the host, as root,
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
@@ -92,7 +94,12 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    up before that runs `install.cmd` from a current stick's TC_INSTALL drive once ("Upgrade a desktop set up before",
    below); from then on it takes the updates by itself.
 3. Restart one PC and check: the Desk opens, sign-in with a passkey on a phone (QR code) works, a test page prints on
-   each printer.
+   each printer. **Boot files (P222):** when the version changes the boot files, restart that PC twice more after
+   about 10 minutes: the first restart tries the new menu, the second starts from it as the current one. Its journal
+   (`journalctl -u thinclient-stick-boot -u thinclient-stick-good`) says "boot files <version> are now the current
+   set", or why shim and grub were kept ("this PC's firmware would not start the new shim", "revoked on this PC"). A
+   PC whose new menu did not start shows "did not start on this PC" and keeps its boot files: record it and tell the
+   developers; nothing needs doing on the PC.
 4. The other sticks fetch it about 10 minutes after a start and every 6 hours after that, and run it from their next
    restart (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.

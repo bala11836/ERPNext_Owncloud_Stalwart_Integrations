@@ -105,7 +105,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> cage -> Chromium --kiosk on
 | `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `build_stick.sh`, `stick_in_container.sh` | The stick image, the one download (P218): the system, its slots and data partitions, and the install bundle on its TC_INSTALL drive. Also writes `install.tar` (the bundle without its system files) for the update address. |
 | `build_desktop.sh` | The install bundle, run by `build_stick.sh` (P218; before, a separate download). |
-| `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`. |
+| `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`; from P222, `boot.tar`. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
@@ -224,6 +224,17 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   partition is touched); a stick with no room says so in its log and keeps working without it (write it once from a
   new image). Images before P218 ignore `install.tar`. A trial that fails never reaches TC_INSTALL; a desktop has no
   TC_INSTALL and does not fetch it.
+- **Boot files by update (P222, owner, 11 December 2026):** the signed list also names `boot.tar`: Debian's signed
+  shim, grub and MokManager, the stick's and the desktop's menus and the small first menu file (the loader). A stick or
+  a desktop keeps it in the slot it writes; once that version has started well (`thinclient-stick-boot.timer`, seven
+  minutes after a start, only from the good slot with no trial) `thinclient-stick boot` writes the new menu into
+  `EFI/thinclient/boot/next/` and the loader tries it for two starts; a start that worked (`tc_boot=next`) makes it
+  `current/` and keeps the set before in `prev/`, two failed starts fall back by themselves. A new shim, grub or
+  MokManager goes in only if this PC would start it (with Secure Boot on: signed by a key in the PC's `db`, not in its
+  `dbx`, grub signed by the new shim's Debian key; never older than the PC's SBAT level, checked with `sbverify`),
+  each written beside the old file and renamed over it, shim last, the old ones kept in `prev/`; else only the menu
+  moves on. A stick or desktop from before P222 has its first run move its menu into `current/` and put the loader in
+  its place. New sticks have 2.5 GiB slots (`--slot-mb`, 1024 to 3072; the image must stay within 7300 MiB).
 - **Install mode:** the stick's menu is hidden; holding Shift (or pressing Esc) while the stick starts shows it, with
   "Install on this PC" and "Remove from this PC" after the thin client (never the default). Both start the good slot's
   signed system with `tc_mode=install` or `tc_mode=remove` and `systemd.unit=thinclient-install.target`: only the basic

@@ -3068,6 +3068,29 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   honouring attribute 60 (the drive becomes writable; the checksums still protect the installers).
 - **Tests:** `tests/test_thinclient_install.py`.
 
+### THINCLIENT-12 Debian's signed grub tries a new menu, and our checks of shim and grub follow the firmware's rules
+
+- **What and why (P222, owner, 11 December 2026: "do you think this could be our last build"):** updates bring the
+  stick's and the desktop's boot files. It relies on Debian's signed grub having built in `regexp --set` on `$cmdpath`,
+  `load_env -f` and `save_env -f` on FAT32 (as THINCLIENT-6), `source` of a menu file from our own folder, and `-f`
+  tests, so the small first menu file (`templates/stick-loader.cfg`, `templates/desktop-loader.cfg`) can try a new
+  menu for two starts and fall back. Before new binaries go in it relies on the firmware's rules as UEFI and shim
+  define them: the `db`, `dbx` and `SbatLevelRT` variables in `/sys/firmware/efi/efivars` (EFI signature lists; shim's
+  SBAT CSV), the PE `.sbat` and `.vendor_cert` sections of shim and grub, the Authenticode hash, and `sbverify`
+  (sbsigntool) to check a signature against a certificate. On a stick it relies on firmware starting only
+  `\EFI\BOOT\BOOTX64.EFI` from removable media, so the swap of shim is the one step without a way back.
+- **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`boot`, and the move to current in
+  `good`), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg`, the `tc_boot=` word in both menus,
+  `build_stick.sh` (`boot.tar`, the layout under `EFI/thinclient/boot/`), `stick_manifest.py` (the "boot" entry), the
+  `thinclient-stick-boot` units; `sbsigntool` in the image.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (shim-signed, grub-efi-amd64-signed and sbsigntool come
+  from it) on the stick's virtual PC with Secure Boot on: an update that changes grub and the menu is tried, becomes
+  current and starts again; a broken menu falls back by itself; a changed grub is refused. **Re-check** when Debian
+  moves shim to Microsoft's 2023 CA: the check must keep the old shim on a PC whose `db` has only the 2011 CA. **Loud**
+  if a check cannot run (the binaries are kept and the journal says why); **silent** if grub's `source` or `regexp`
+  change behaviour (the menu falls back to `current/` or `prev/`): the virtual test shows it.
+- **Tests:** `tests/test_thinclient_boot_files.py`; the virtual-PC run is in the pull request.
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

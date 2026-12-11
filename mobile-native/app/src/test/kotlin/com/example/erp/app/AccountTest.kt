@@ -795,8 +795,10 @@ class AccountTest {
         until("the start answer is used") { account.door is Door.In }
         val held = java.io.File(app.noBackupFilesDir, "face-phone").apply { mkdirs() }
         val faces = java.io.File(held, "faces.sealed").apply { writeText("x") }
+        com.example.erp.face.TeamMarks.wipe(app)
         try {
             assertTrue(OutboxStore.of(app).keep(waitingCheckIn()))
+            assertTrue(keepTeamMark())
             server.valid.clear()
             server.acceptsWhatItIssues = false
             server.tokenCode = "refresh_reused"
@@ -804,8 +806,11 @@ class AccountTest {
             assertEquals(Door.Out(SignInFailure.REUSED.sentence), account.door)
             assertFalse("the downloaded faces go", faces.exists())
             assertNotNull("the unsent work stays", Safe(app).sealed(OutboxStore.NAME))
+            // The withdrawal, never the sign-out's FaceKit.forget: the team's unsent marks survive a safety sign-out.
+            assertTrue("the team's unsent marks stay", com.example.erp.face.TeamMarks.anyWaiting(app))
         } finally {
             held.deleteRecursively()
+            com.example.erp.face.TeamMarks.wipe(app)
         }
     }
 

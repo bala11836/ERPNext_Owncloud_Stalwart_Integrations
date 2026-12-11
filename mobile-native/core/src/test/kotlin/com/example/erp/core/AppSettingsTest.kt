@@ -405,6 +405,10 @@ class AppSettingsTest {
     @Test
     fun b71PrivateNetwork() = yesNo(AppSettings.PRIVATE_NETWORK)
 
+    /** S10: the resend window of a signed decision, from the start answer (never hard-coded once the server sends it). */
+    @Test
+    fun b72DecisionResendHours() = whole(AppSettings.DECISION_RESEND_HOURS, 12)
+
     @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 

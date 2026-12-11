@@ -175,6 +175,9 @@ class AppKey internal constructor(
         LATE_SELF_CHECK_OUT("unformat-late-self-check-out-v1\n"),
         LATE_TASK_ADD("unformat-late-task-add-v1\n"),
         LATE_TASK_ACT("unformat-late-task-act-v1\n"),
+
+        /** S10 (core `SignedDecision`): a verify, approve or pay, signed through [arm]. */
+        DECISION("unformat-decision-v1\n"),
         ;
 
         companion object {

@@ -374,7 +374,8 @@ internal const val INBOX_BURST_MS = 500L
  * The frame around every screen: a bottom bar on a phone, a side rail on a tablet or a phone turned sideways,
  * chosen by the window's width.
  *
- * @param sign asks for the fingerprint to sign one decision. Required: no screen may decide anything without it.
+ * @param sign asks for the fingerprint to confirm one step. [decide]: the same for a verify, approve or pay (S10),
+ *   which also unlocks its signature; required for the decision screens.
  * @param goTo the place an alert asked for; [onWent] is called once it was looked at. [goTool] the screen behind More
  *   it asked for (mail lives under More).
  * @param goItem the one thing (an approval, a chat, a mail) an alert asked for, with [goTo].
@@ -413,6 +414,8 @@ fun AppFrame(
     onOpenItem: ((com.example.erp.core.WaitingItem) -> Boolean)? = null,
     /** The phone's day, asked when a screen opens (b57: never on a timer): when it changed, the tasks are read again so "due today" turns to "overdue". */
     today: () -> LocalDate = LocalDate::now,
+    /** S10 (SD4): the decision screens' question: it also unlocks the decision's one signature. Others use [sign]. */
+    decide: (what: String, done: (Boolean, String?) -> Unit) -> Unit = sign,
 ) {
     // The server's settings; in a test build the Settings preview may change them on this phone.
     var settings by remember(state.settings) { mutableStateOf(state.settings) }
@@ -636,7 +639,7 @@ fun AppFrame(
                         else MadeUp(madeUp) { TestParts.Mail(open = jump?.id, onOpened = { jump = null }, onCount = { counts[Place.MORE] = it }, onLeave = leave, settings = settings) }
                     },
                     settings = settings, onSettings = changeSettings, onSignOut = onSignOut, onSettingsStale = onSettingsStale,
-                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident,
+                    teamRecords = teamRecords, facesFrom = facesFrom, openFaces = { open(Tool.FACES, from = Tool.TEAM) }, madeUp = madeUp, incident = incident, decide = decide,
                 )
             }
             val onLead = { lead: Lead ->
@@ -681,7 +684,7 @@ fun AppFrame(
                 }
                 Place.INBOX -> {
                     val server = state.inbox
-                    if (server != null) ServerInboxScreen(server, sign, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
+                    if (server != null) ServerInboxScreen(server, decide, jump = jump, onJumped = { jump = null }, onOpenItem = onOpenItem, count = inboxOrder, alertMarks = alertActions.waitingMarks, noLongerWaiting = alertActions.noLongerWaiting, refresh = inboxChanged,
                         onCheckIn = if (Tool.ATTENDANCE in tools) ({ go(Place.MORE); open(Tool.ATTENDANCE) }) else null, onSignOut = onSignOut,
                         onPresence = if (Tool.PRESENCE in tools) ({ name -> fromCockpit = false; go(Place.MORE); open(Tool.PRESENCE, about = name) }) else null,
                         onNumber = if (Tool.NUMBER in tools) ({ fromCockpit = false; go(Place.MORE); open(Tool.NUMBER) }) else null,
@@ -811,6 +814,7 @@ private fun MoreScreen(
     /** Someone is signed in: the stand-in screens say they are made up (walk R3). */
     madeUp: Boolean = false,
     incident: String? = null,
+    decide: (what: String, done: (Boolean, String?) -> Unit) -> Unit = sign,
 ) {
     // AD0: how many requests wait, in words, read from the server's own list each time More is shown; unreadable: no count.
     val accessCount = if (tool == null && Tool.ACCESS in shown) state.accessRequests?.let { server ->
@@ -855,23 +859,23 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.PRESENCE) {
-        state.presence?.let { PresenceScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
+        state.presence?.let { PresenceScreen(it, decide, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.FACE_CHECKS) {
-        state.faceChecks?.let { FaceChecksScreen(it, sign, onLeave = { onTool(null) }, approveOnPhone = settings.faceApproveOnPhone, onSwitchedOff = onSettingsStale) }
+        state.faceChecks?.let { FaceChecksScreen(it, decide, onLeave = { onTool(null) }, approveOnPhone = settings.faceApproveOnPhone, onSwitchedOff = onSettingsStale) }
         return
     }
     if (tool == Tool.SESSIONS) {
-        state.sessions?.let { SessionsScreen(it, sign, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
+        state.sessions?.let { SessionsScreen(it, decide, admin = state.sessionsAdmin, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.ACCESS) {
-        state.accessRequests?.let { AccessRequestsScreen(it, sign, onLeave = { onTool(null) }) }
+        state.accessRequests?.let { AccessRequestsScreen(it, decide, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.PHONES) {
-        state.adminLists?.let { PhonesScreen(it, sign, onLeave = { onTool(null) }) }
+        state.adminLists?.let { PhonesScreen(it, decide, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.RECEIVERS) {
@@ -879,7 +883,7 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.ZONES) {
-        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, sign, onLeave = { onTool(null) }, walk = state.walk) }
+        state.zones?.let { ZonesScreen(it, rememberPhoneSenses().place, decide, onLeave = { onTool(null) }, walk = state.walk) }
         return
     }
     if (tool == Tool.WALK) {
@@ -887,11 +891,11 @@ private fun MoreScreen(
         return
     }
     if (tool == Tool.EXCEPTIONS) {
-        state.exceptions?.let { ExceptionsScreen(it, sign, onLeave = { onTool(null) }, open = incident) }
+        state.exceptions?.let { ExceptionsScreen(it, decide, onLeave = { onTool(null) }, open = incident) }
         return
     }
     if (tool == Tool.NUMBER) {
-        state.numberCheck?.let { NumberCheckScreen(it, sign, onLeave = { onTool(null) }) }
+        state.numberCheck?.let { NumberCheckScreen(it, decide, onLeave = { onTool(null) }) }
         return
     }
     if (tool == Tool.RECEIVER) {

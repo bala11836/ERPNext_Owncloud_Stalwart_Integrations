@@ -98,6 +98,7 @@ class PresenceTest {
             mapOf("name" to "PI-1", "decision" to "Suspend", "reason" to "Signed in while absent.", "version" to "2026-12-02 10:00:00.123456", "request_id" to id),
             Presence.args(one(), IncidentDecision.SUSPEND, "  Signed in while absent. ", "hr@example.com", id),
         )
+        assertTrue("SD11: the revision shown is in the signed body", "\"version\":\"2026-12-02 10:00:00.123456\"" in SignedDecision.body(Presence.args(one(), IncidentDecision.SUSPEND, "Signed in while absent.", "hr@example.com", id)!!))
         assertNull(Presence.args(one(), IncidentDecision.LIFT, "Signed in while absent.", "hr@example.com", id))
         assertNull(Presence.args(one(), IncidentDecision.CLEAR, "ok", "hr@example.com", id))
         assertEquals(Presence.idKey(one(), IncidentDecision.CLEAR, "Agreed. "), Presence.idKey(one(), IncidentDecision.CLEAR, "Agreed."))

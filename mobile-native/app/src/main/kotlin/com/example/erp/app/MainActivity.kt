@@ -543,15 +543,22 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** One decision, signed: the fingerprint question shows what is signed. Nothing is signed while another question is open. */
-    private fun sign(what: String, done: (Boolean, String?) -> Unit) {
+    /** One confirmation with the fingerprint (the lock's question): the question shows what is confirmed. Signs no decision. */
+    private fun sign(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = false, done)
+
+    /** S10 (SD4): one verify, approve or pay, from a decision screen only: its one question also unlocks its signature. */
+    private fun decide(what: String, done: (Boolean, String?) -> Unit) = ask(what, decision = true, done)
+
+    /** One question at a time: nothing is confirmed while another question is open. */
+    private fun ask(what: String, decision: Boolean, done: (Boolean, String?) -> Unit) {
         // Another question is open: this one is answered at once, so no screen waits for ever with its button switched off.
         if (asking) { done(false, "Another fingerprint question is open. Try again."); return }
         asking = true
+        DECISIONS.disarm() // S10: a signature unlocked for an earlier question never signs this one
         // b77 (askOnce): one answer per question; one that fails to open frees the app and tells the page, and one the
         // page left is closed by it (FingerprintQuestion). A throw while the lock erases its key is passed on as before.
         val close = askOnce<LockResult>(
-            open = { answer -> lock.confirm(this, what, answer) },
+            open = { answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) },
             notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing },
         ) { result ->
             asking = false
@@ -563,6 +570,13 @@ class MainActivity : FragmentActivity() {
         }
         if (asking) FingerprintQuestion.close = close
     }
+
+    /** S10 (SD4, [askDecision]): the decision's one question is the app key's; without an app key, the lock's. */
+    private fun decisionQuestion(what: String, answer: (LockResult) -> Unit): () -> Unit = askDecision(
+        what, { ask, done -> appKey.arm(ask, PhoneLock.CONFIRM, done) },
+        { title, signature, done, onMatch -> lock.sign(this, title, signature, done, onMatch, what = what) },
+        { done -> lock.confirm(this, what, done) }, DECISIONS, answer,
+    )
 
     override fun onStart() {
         super.onStart()
@@ -730,6 +744,7 @@ class MainActivity : FragmentActivity() {
                         } else null,
                     ),
                     sign = ::sign,
+                    decide = ::decide,
                     alertActions = AlertActions(
                         fix = ::fixAlerts,
                         openKind = { kind ->

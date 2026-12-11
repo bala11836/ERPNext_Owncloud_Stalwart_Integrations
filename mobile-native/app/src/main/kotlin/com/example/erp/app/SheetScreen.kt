@@ -140,8 +140,8 @@ internal fun SheetPage(
                 got != null -> {
                     val said = got.said
                     if (said != null) {
-                        RefusalNotice(said.sentence)
-                        if (said.keepId && chosen != null) MainButton("Try again", { answer = null; read?.rows?.let { approve(chosen, SheetReview.clean(it, list.orEmpty())) } })
+                        if (said.kept) Notice(StatusKind.WAIT, said.sentence) else RefusalNotice(said.sentence)
+                        if (said.keepId && !said.kept && chosen != null) MainButton("Try again", { answer = null; read?.rows?.let { approve(chosen, SheetReview.clean(it, list.orEmpty())) } })
                     } else {
                         val results = got.results.orEmpty()
                         Notice(if (SheetReview.allDone(results)) StatusKind.OK else StatusKind.WARN, SheetReview.summary(results))

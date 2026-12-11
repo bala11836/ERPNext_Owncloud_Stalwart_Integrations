@@ -288,6 +288,11 @@ private fun DecisionPage(
                             done = true
                             answer = StatusKind.OK to if (Requests.repeated(result.fields)) SAVED_BEFORE else what.done
                         }
+                        // SD6 (S10): kept on the phone with its signature; it sends by itself, so no Try again.
+                        result.kept -> {
+                            kept = null
+                            answer = StatusKind.WAIT to result.sentence
+                        }
                         // No final answer: "Try again" sends exactly this again, under the same request ID.
                         result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED || code == "in_progress" -> {
                             kept = what

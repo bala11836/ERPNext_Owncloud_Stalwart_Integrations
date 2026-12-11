@@ -140,6 +140,8 @@ object BackgroundSend {
     fun may(item: Pending, user: String): Boolean {
         // A kept proof photo is only its file's name here (app `ProofPhotos`, sealed with the fingerprint): never sendable.
         if (item.user != user || item.online || "photo_file" in item.args) return false
+        // SD10 (b95): a signed decision goes only with the person's own session, never with the send-only token.
+        if (!SignedDecision.sendOnlyMay(item)) return false
         val payload = item.args["payload"].orEmpty()
         val offline = "\"offline\":true" in payload
         val lateInPayload = "\"$LATE_SIGNED\":\"" in payload && "\"$LATE_SIGNATURE\":\"" in payload

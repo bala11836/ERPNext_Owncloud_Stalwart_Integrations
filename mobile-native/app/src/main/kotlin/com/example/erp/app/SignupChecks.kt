@@ -105,6 +105,8 @@ class ServerSignups(private val reader: Transport, writer: Transport, tracer: Tr
     fun decide(decision: SignupDecision, id: String, args: Map<String, String?>): SignupSaid {
         val result = saver.save(id, "${decision.word} (phone sign-up)", decision.method, args)
         val saved = result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY
+        // SD6: kept on the phone with its signature; it sends by itself.
+        if (result.kept) return SignupSaid(result.sentence, keepId = true, kept = true)
         return SignupChecks.said(decision, result.outcome, if (saved) result.fields["code"] else codes.take(id), result.sentence, result.fields["confirmer_role"]?.takeIf { saved })
     }
 }
@@ -224,8 +226,8 @@ fun SignupRequestPage(
             when {
                 answer != null -> {
                     val (decision, words) = answer
-                    if (words.done) Notice(StatusKind.OK, words.sentence) else RefusalNotice(words.sentence)
-                    if (words.keepId) MainButton("Try again", { said = null; decide(decision) })
+                    if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
+                    if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision) })
                     if (words.reread && !words.done) MainButton("Read it again", { said = null; readAgain++ })
                     if (words.done) MainButton("Back to the list", back) else OutlineButton("Back to the list", back)
                 }

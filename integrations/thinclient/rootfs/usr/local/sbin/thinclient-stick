@@ -685,11 +685,16 @@ def pe_sections(blob):
     if blob[pe:pe + 4] != b'PE\0\0':
         raise ValueError('not an EFI program')
     count, optional = struct.unpack_from('<H', blob, pe + 6)[0], struct.unpack_from('<H', blob, pe + 20)[0]
+    symbols, symbol_count = struct.unpack_from('<II', blob, pe + 12)
+    strings = symbols + 18 * symbol_count   # names longer than 8 bytes ("/4") point into the COFF string table
     table = pe + 24 + optional
     out = {}
     for i in range(count):
         entry = table + 40 * i
         name = blob[entry:entry + 8].rstrip(b'\0').decode('ascii', 'replace')
+        if name.startswith('/') and name[1:].isdigit() and symbols:
+            start = strings + int(name[1:])
+            name = blob[start:blob.index(b'\0', start)].decode('ascii', 'replace')
         size, offset = struct.unpack_from('<II', blob, entry + 16)
         virtual = struct.unpack_from('<I', blob, entry + 8)[0]
         out[name] = blob[offset:offset + min(size, virtual or size)]

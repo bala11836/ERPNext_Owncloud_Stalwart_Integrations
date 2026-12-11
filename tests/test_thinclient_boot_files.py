@@ -264,6 +264,21 @@ class StickBootFiles(unittest.TestCase):
         self.assertFalse(self.mod.boot_entry_ok(info['boot']))
 
 
+class EfiPrograms(unittest.TestCase):
+    def test_long_section_names_are_read_from_the_string_table(self):
+        # Debian's shim names its .vendor_cert section through the COFF string table ("/4"): seen in the virtual PC,
+        # 11 December 2026, where the first version read no Debian key and kept every new grub.
+        mod = load(str(Path(tempfile.mkdtemp()) / 'none'))
+        blob = bytearray(pe(b'sbat,1,x\n'))
+        names = b'\0\0\0\0.vendor_cert\0'
+        strings = len(blob)
+        blob += struct.pack('<I', 4 + len(names)) + names[4:]
+        struct.pack_into('<II', blob, 0x80 + 12, strings, 0)   # the string table right after the data, no symbols
+        table = 0x98 + 240
+        blob[table:table + 8] = b'/4'.ljust(8, b'\0')
+        self.assertIn('.vendor_cert', mod.pe_sections(bytes(blob)))
+
+
 class DesktopBootFiles(unittest.TestCase):
     UUID = '0123abcd-0000-4000-8000-00000000abcd'
 

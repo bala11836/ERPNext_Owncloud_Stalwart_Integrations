@@ -154,14 +154,30 @@ CLOCK_TOLERANCE = timedelta(minutes=2)
 AUTO_CHECKOUT = timedelta(hours=12)
 
 
-def corrected_time(now, offline=False, device_time=None, clock_offset_s=0):
+def kept_online_time(now, device_time=None, clock_offset_s=0, window_s=None):
+    """OUT-2 (10 December 2026): an online own check-in sent again after its first send never arrived keeps the time
+    the phone took it (`device_captured_at`, signed with the check-in, plus `clock_offset_s`), but only within the
+    window its server cue already proves (`window_s`: the cue was given at most that long before this arrival, and
+    the photo was taken after it): never earlier than now minus the window, never later than now. Without a window or
+    a time it is now, as before."""
+    if not window_s or not isinstance(device_time, datetime):
+        return now
+    offset = clock_offset_s if isinstance(clock_offset_s, (int, float)) and not isinstance(clock_offset_s, bool) \
+        and math.isfinite(clock_offset_s) else 0
+    kept = device_time + timedelta(seconds=max(min(offset, OFFLINE_LIMIT.total_seconds()),
+                                               -OFFLINE_LIMIT.total_seconds()))
+    return min(max(kept, now - timedelta(seconds=int(window_s))), now)
+
+
+def corrected_time(now, offline=False, device_time=None, clock_offset_s=0, window_s=None):
     """When a capture happened, on the server's clock.
 
-    Online, it happened now and the phone's clock is not used. Offline, the phone sends its own clock reading and
+    Online, it happened now and the phone's clock is not used (but see `kept_online_time`: with `window_s`, the time
+    it was taken within the cue's window). Offline, the phone sends its own clock reading and
     the difference to the server clock it measured at its last connection (server minus phone, in seconds); the
     corrected time must lie within the last day and not in the future."""
     if not offline:
-        return now
+        return kept_online_time(now, device_time, clock_offset_s, window_s)
     if isinstance(clock_offset_s, bool) or not isinstance(clock_offset_s, (int, float)) or \
             not math.isfinite(clock_offset_s) or abs(clock_offset_s) > OFFLINE_LIMIT.total_seconds():
         raise RuleError('The phone clock difference is invalid. Connect once and try again.', 'clock_invalid')
@@ -175,11 +191,11 @@ def corrected_time(now, offline=False, device_time=None, clock_offset_s=0):
     return captured_at
 
 
-def capture_time(now, gps_time, offline=False, device_time=None, clock_offset_s=0, freshness=None):
+def capture_time(now, gps_time, offline=False, device_time=None, clock_offset_s=0, freshness=None, window_s=None):
     """(captured_at, gps_time) on the server's clock; the location must have been fetched within `freshness` (five
     minutes unless the setting in force says otherwise, P141) of the capture (the phone's GPS time gets the same clock
     correction as its capture time). `freshness` may be a callable of the capture time."""
-    captured_at = corrected_time(now, offline, device_time, clock_offset_s)
+    captured_at = corrected_time(now, offline, device_time, clock_offset_s, window_s)
     if callable(freshness):
         freshness = freshness(captured_at)
     freshness = freshness or GPS_FRESHNESS

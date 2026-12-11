@@ -325,11 +325,12 @@ def decode_photo(data):
     except (ValueError,binascii.Error,OSError):frappe.throw('The camera photograph is invalid. Please capture it again.')
 
 
-def moment(data,with_gps=False,made=None):
+def moment(data,with_gps=False,made=None,window_s=None):
     """Server-clock capture time (and GPS time) for a payload; offline payloads carry `offline`,
     `device_captured_at` (the phone's clock) and `clock_offset_s` (server minus phone, measured when last online).
     `made`: a late save's own time (late_save.when, already checked against `late_save_max_days`): the location is
-    judged against it instead (owner, 6 December 2026, OUT-1 item 3)."""
+    judged against it instead (owner, 6 December 2026, OUT-1 item 3). `window_s` (OUT-2): an online own check-in's
+    cue window; its `device_captured_at` is kept within it (domain.kept_online_time)."""
     if made is not None and with_gps:
         from erpnext_drive_integrations.custom_hr import late_save
         gps=get_datetime(data.get('gps_captured_at')) if data.get('gps_captured_at') else None
@@ -337,10 +338,40 @@ def moment(data,with_gps=False,made=None):
     offline=bool(data.get('offline'))
     device=get_datetime(data.get('device_captured_at')) if offline and data.get('device_captured_at') else None
     offset=data.get('clock_offset_s',0) if offline else 0
-    if not with_gps:return fail_rule(domain.corrected_time,now_datetime(),offline,device,offset)
+    if not offline and window_s:device,offset=_online_device_time(data)
+    if not with_gps:return fail_rule(domain.corrected_time,now_datetime(),offline,device,offset,window_s)
     gps=get_datetime(data.get('gps_captured_at')) if data.get('gps_captured_at') else None
     # P141: the location's age is judged by the setting in force when the capture was taken.
-    return fail_rule(domain.capture_time,now_datetime(),gps,offline,device,offset,app_settings.location_max_age)
+    return fail_rule(domain.capture_time,now_datetime(),gps,offline,device,offset,app_settings.location_max_age,window_s)
+
+
+def _online_device_time(data):
+    """OUT-2: an online check-in's own `device_captured_at` (with or without a zone) and `clock_offset_s`; an
+    unreadable time is none (the arrival time is used, as before)."""
+    from erpnext_drive_integrations.custom_hr import late_save
+    from erpnext_drive_integrations.custom_hr.domain import RuleError
+    try:
+        device=late_save.parse(data.get('device_captured_at'),late_save._zone()) if data.get('device_captured_at') else None
+    except RuleError:
+        device=None
+    try:
+        offset=float(data.get('clock_offset_s') or 0)
+    except (TypeError,ValueError):
+        offset=0
+    return device,(offset if math.isfinite(offset) else 0)
+
+
+def _cue_window(data):
+    """OUT-2: how far back the server cue of an online own check-in proves it was taken: since the cue was given, and
+    at most `check_in_cue_seconds`, so the kept time is never before the cue. None: offline, where the key-phone rules
+    do not apply, or no cue of the person's (no phone time is kept; `check_in_proof` refuses a missing cue)."""
+    import time
+    from erpnext_drive_integrations.custom_hr import presence
+    if data.get('offline') or not presence.applies():
+        return None
+    at=presence.cue_issued_at(data.get('cue_id'))
+    if at is None:return None
+    return max(0,min(int(presence.setting('check_in_cue_seconds')),int(time.time())-at))
 
 
 def mark_offline(doc,data):
@@ -741,7 +772,8 @@ def self_capture(data):
     if worker.company!=site.company:stop('Your company does not match this site.','company_mismatch')
     request_id=str(data.get('request_id') or '')
     if not re.fullmatch(r'[A-Za-z0-9_-]{16,80}',request_id):stop('Missing request identifier. Reopen the check-in screen.','request_id_needed')
-    at=moment(data)
+    window=_cue_window(data)  # OUT-2: an online resend keeps the time it was taken, within its cue's window
+    at=moment(data,window_s=window)
     details=shift_details(site,data.get('shift') or shift_now(site,at),at);day=details['attendance_date']
     existing=frappe.db.get_value('Field Attendance Entry',{'attendance_key':key(employee,day,details['name'])},['name','state','request_id'],as_dict=True)
     if existing:
@@ -761,7 +793,7 @@ def self_capture(data):
         # P172 with P174: work from home skips only the fence; the photo from the key phone, signed by its key, with
         # the cue (online the server's, offline the app's own), and the face match are the same as at the site.
         photo,proof,own_score=own_photo_proof(data,employee)
-        return wfh_check_in(data,user,employee,worker,site,details,request_id,at,wfh_leave,photo,proof,own_score)
+        return wfh_check_in(data,user,employee,worker,site,details,request_id,at,wfh_leave,photo,proof,own_score,window)
     # Owner, 2 December 2026 (1.10, 1.11): no location only at a "Poor GPS site", and there always with the selfie
     # checked against the person's own registered face with the live check. Checked before anything is kept.
     no_location=fail_rule(domain.no_location_rule,domain.flag(data.get('no_location')),bool(site.get('poor_gps_site')))
@@ -783,7 +815,7 @@ def self_capture(data):
             data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
             **fence_args(site.name))
     hr_needed=bool(own_site_approver and (missing or outside))
-    captured_at,gps_time=(at,None) if missing else moment(data,with_gps=True)
+    captured_at,gps_time=(at,None) if missing else moment(data,with_gps=True,window_s=window)
     remarks=str(data.get('remarks') or '').strip()
     if len(remarks)>2000:stop('Keep remarks under 2,000 characters.','remarks_too_long')
     doc=frappe.get_doc(dict(doctype='Field Attendance Entry',entry_type='Self',attendance_key=key(employee,day,details['name']),
@@ -829,7 +861,7 @@ def own_photo_proof(data,employee):
     return photo,proof,own_score
 
 
-def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave,photo,proof,own_score):
+def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave,photo,proof,own_score,window=None):
     """An own check-in on an approved work-from-home day (P174): a real location, accurate enough, recorded and never
     refused by the fence; the selfie always, checked against the person's own registered face with the live check;
     marked `work_from_home` with its leave application. It goes to the site's approvers as any own check-in (approved
@@ -839,7 +871,8 @@ def wfh_check_in(data,user,employee,worker,site,details,request_id,at,leave,phot
     lat,lon,accuracy,outside=fail_rule(wfh_rules.check_in_location,domain.flag(data.get('no_location')),data.get('latitude'),
         data.get('longitude'),data.get('accuracy_m'),float(site.maximum_accuracy_m or 200),site.latitude,site.longitude,
         float(site.radius_m or 0))
-    captured_at,gps_time=moment(data,with_gps=True)
+    # OUT-2, as at the site: the window self_capture read before check_in_proof used the cue up (S7 review).
+    captured_at,gps_time=moment(data,with_gps=True,window_s=window)
     remarks=str(data.get('remarks') or '').strip()
     if len(remarks)>2000:stop('Keep remarks under 2,000 characters.','remarks_too_long')
     day=details['attendance_date']

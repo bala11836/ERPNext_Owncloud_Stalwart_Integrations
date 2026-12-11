@@ -2,7 +2,7 @@
 # Make the USB stick image (P166, decided 6 December 2026): a built thin-client system (build.sh's VERSION folder)
 # on a stick that boots any PC, with Secure Boot left on.
 #
-#   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 1536] [--wifi-name NAME] [--authkey-file FILE]
+#   sudo ./build_stick.sh --out DIR --version VERSION [--slot-mb 2560] [--wifi-name NAME] [--authkey-file FILE]
 #                         [--menu-seconds 5] [--install-mb N] [--signed-list DIR] [--pmbr-active]
 #
 # --authkey-file (P194): a single-use key for the private network, put on the data partition (root-only). The PC
@@ -24,9 +24,14 @@
 # --menu-seconds: the installed PCs' menu wait when the signed settings do not say (1 to 30, default 5).
 # --install-mb: TC_INSTALL's size; default the bundle's size plus a quarter and 64 MB, so a somewhat larger version
 # still fits when an update refreshes it (256 to 4096).
+# --slot-mb (P222, owner 11 December 2026): each slot's size, 2560 by default (1536 before: a slot holds the system and
+# the install bundle, about 1.4 GB in December 2026, and Chromium grows). The whole image must fit an 8 GB stick.
+# boot.tar (P222): the stick's boot files as a set (shim, grub, the menus, the first menu file), published with the
+# update and kept in the slot, so sticks in use take new boot files once the new version has started well.
 #
 # Layout (GPT; the Wi-Fi password is never stored; the node's state is only in the vault, partition 5):
-#   1 TC_EFI   FAT32  Debian's Microsoft-signed shim and signed grub, grub.cfg and its small state file (grubenv)
+#   1 TC_EFI   FAT32  Debian's Microsoft-signed shim and signed grub, the first menu file (grub.cfg, P222), the menu
+#                     in EFI/thinclient/boot/current/ and the small state file (grubenv)
 #   2 TC_A     ext4   slot A: vmlinuz, initrd.img and filesystem.squashfs
 #   3 TC_B     ext4   slot B: empty until the first update; the idle slot an update writes into
 #   4 TC_DATA  ext4   small: the Wi-Fi name (not secret), the update log, the private-network node's state and,
@@ -50,7 +55,7 @@
 # and grub falls back to the good slot when the trial slot did not report success within two starts.
 set -euo pipefail
 die() { echo "build_stick.sh: $*" >&2; exit 1; }
-out='' version='' slot_mb=1536 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active=''
+out='' version='' slot_mb=2560 wifi='' authkey='' seconds=5 install_mb='' signed_list='' pmbr_active=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) out=$2; shift 2 ;;
@@ -102,7 +107,11 @@ case "$install_mb" in ''|*[!0-9]*) die "--install-mb: a whole number from 256 to
 [ "$install_mb" -ge $((bundle_mb + 16)) ] || die "--install-mb: the bundle needs $((bundle_mb + 16)) MB"
 efi_mb=200 data_mb=64 vault_mb=64
 img="$src/stick.img"
+case "$slot_mb" in ''|*[!0-9]*) die "--slot-mb: a whole number from 1024 to 3072" ;; esac
+[ "$slot_mb" -ge 1024 ] && [ "$slot_mb" -le 3072 ] || die "--slot-mb: 1024 to 3072"
 total=$((1 + efi_mb + 2 * slot_mb + data_mb + vault_mb + install_mb + 2))
+# An 8 GB stick holds about 7450 MiB; keep room for a stick that is a little smaller (P222).
+[ "$total" -le 7300 ] || die "the image needs $total MiB: more than an 8 GB stick holds (lower --slot-mb or --install-mb)"
 rm -f "$img"; truncate -s "${total}M" "$img"
 sgdisk -o -n "1:1M:+${efi_mb}M" -t 1:ef00 -c 1:TC_EFI \
        -n "2:0:+${slot_mb}M" -t 2:8300 -c 2:TC_A \
@@ -116,27 +125,9 @@ start() { sgdisk -i "$1" "$img" | awk '/First sector/ {print $3}'; }
 size() { sgdisk -i "$1" "$img" | awk '/Partition size/ {print $3}'; }
 put() { dd if="$work/p$1.img" of="$img" bs=512 seek="$(start "$1")" conv=notrunc status=none; }
 
-# 1: EFI system partition. Debian's signed grub reads grub.cfg from EFI/debian; shim looks for grubx64.efi beside itself.
-truncate -s "$(( $(size 1) * 512 ))" "$work/p1.img"
-mkfs.vfat -F 32 -n TC_EFI "$work/p1.img" >/dev/null
-mmd -i "$work/p1.img" ::EFI ::EFI/BOOT ::EFI/debian
-mcopy -i "$work/p1.img" "$shim" ::EFI/BOOT/BOOTX64.EFI
-mcopy -i "$work/p1.img" "$mm" ::EFI/BOOT/mmx64.efi
-mcopy -i "$work/p1.img" "$grub" ::EFI/BOOT/grubx64.efi
-sed -e "s|@CMDLINE@|$cmdline|" -e "s|@NAME@|$boot_name|" "$here/templates/stick-grub.cfg" > "$work/grub.cfg"
-mcopy -i "$work/p1.img" "$work/grub.cfg" ::EFI/debian/grub.cfg
-mcopy -i "$work/p1.img" "$work/grub.cfg" ::EFI/BOOT/grub.cfg
-rm -f "$work/grubenv"; grub-editenv "$work/grubenv" create
-grub-editenv "$work/grubenv" set slot=A trial= tries=0 version_a="$version" version_b=
-mcopy -i "$work/p1.img" "$work/grubenv" ::EFI/debian/grubenv
-# P221: GRUB's BIOS modules, for what the BIOS loader does not carry itself (it loads them from its prefix).
-mmd -i "$work/p1.img" ::EFI/debian/i386-pc
-mcopy -i "$work/p1.img" "$pcgrub"/*.mod "$pcgrub"/*.lst ::EFI/debian/i386-pc/
-put 1
-
-# 7 (P221): the BIOS loader. core.img finds TC_EFI by its label and reads the same grub.cfg as the UEFI way. It is
-# written into the gap and the start code into the protective MBR by hand (what grub-bios-setup does, which needs a
-# real disk): the MBR's start code gets core.img's first sector (offset 0x5c) and "use the drive the BIOS started"
+# 7 (P221): the BIOS loader, made before the boot set so updates carry it (P222's boot.tar, i386-pc/). core.img finds
+# TC_EFI by its label and reads the same grub.cfg as the UEFI way. It is written into the gap (below) and the start
+# code into the protective MBR by hand (what grub-bios-setup does, which needs a real disk): the MBR's start code gets core.img's first sector (offset 0x5c) and "use the drive the BIOS started"
 # (0x64 = 0xff, and the floppy check at 0x66 turned off); the first sector of core.img (diskboot) gets the list of its
 # other sectors (one run, loaded at segment 0x820).
 cat > "$work/early.cfg" <<'EARLY'
@@ -159,6 +150,46 @@ le $((core_start + 1)) 8 | at "$work/core.img" $((512 - 12))           # blockli
 le $((core_sectors - 1)) 2 | at "$work/core.img" $((512 - 4))          # blocklist: number of sectors
 le $((0x820)) 2 | at "$work/core.img" $((512 - 2))                     # blocklist: load segment
 le 0 12 | at "$work/core.img" $((512 - 24))                            # end of the list
+
+# The boot files as one set (P222): what this stick starts with, and what an update carries (boot.tar), so a stick in
+# use takes newer boot files (a new shim, grub or menu) without being written again. The same bytes at every build.
+mkdir -p "$work/boot"
+cp "$shim" "$work/boot/shimx64.efi"; cp "$mm" "$work/boot/mmx64.efi"; cp "$grub" "$work/boot/grubx64.efi"
+sed -e "s|@CMDLINE@|$cmdline|" -e "s|@NAME@|$boot_name|" "$here/templates/stick-grub.cfg" > "$work/boot/menu.cfg"
+cp "$here/templates/stick-loader.cfg" "$work/boot/loader.cfg"
+cp "$here/templates/desktop-loader.cfg" "$work/boot/desktop-loader.cfg"
+cp "$work/install/efi/grub.cfg" "$work/boot/desktop-menu.cfg"   # rendered by build_desktop.sh; the PC puts in its own ID
+printf '%s\n' "$version" > "$work/boot/version"
+# P221: the BIOS loader (already carrying its sector list) and its modules ride in the set too, so an update that
+# brings a newer GRUB refreshes the BIOS way as well (thinclient-stick's bios_loader).
+mkdir -p "$work/boot/i386-pc"
+cp "$work/core.img" "$work/boot/i386-pc/core.img"
+cp "$pcgrub"/*.mod "$pcgrub"/*.lst "$work/boot/i386-pc/"
+boot_files="shimx64.efi mmx64.efi grubx64.efi menu.cfg loader.cfg desktop-loader.cfg desktop-menu.cfg version $(cd "$work/boot" && LC_ALL=C ls -1 i386-pc/* | tr '\n' ' ')"
+# shellcheck disable=SC2086
+( cd "$work/boot" && LC_ALL=C sha256sum $boot_files > SHA256SUMS &&
+  tar --format=ustar --owner=0 --group=0 --numeric-owner --mtime=@315532800 -cf "$src/boot.tar" SHA256SUMS $boot_files )
+
+# 1: EFI system partition. Debian's signed grub reads grub.cfg from EFI/debian; shim looks for grubx64.efi beside itself.
+# grub.cfg is the first menu file (P222); the menu is the boot set's, in EFI/thinclient/boot/current/.
+truncate -s "$(( $(size 1) * 512 ))" "$work/p1.img"
+mkfs.vfat -F 32 -n TC_EFI "$work/p1.img" >/dev/null
+mmd -i "$work/p1.img" ::EFI ::EFI/BOOT ::EFI/debian ::EFI/thinclient ::EFI/thinclient/boot ::EFI/thinclient/boot/current
+mcopy -i "$work/p1.img" "$work/boot/shimx64.efi" ::EFI/BOOT/BOOTX64.EFI
+mcopy -i "$work/p1.img" "$work/boot/mmx64.efi" ::EFI/BOOT/mmx64.efi
+mcopy -i "$work/p1.img" "$work/boot/grubx64.efi" ::EFI/BOOT/grubx64.efi
+mcopy -i "$work/p1.img" "$work/boot/loader.cfg" ::EFI/debian/grub.cfg
+mcopy -i "$work/p1.img" "$work/boot/loader.cfg" ::EFI/BOOT/grub.cfg
+for f in menu.cfg version SHA256SUMS; do mcopy -i "$work/p1.img" "$work/boot/$f" "::EFI/thinclient/boot/current/$f"; done
+rm -f "$work/grubenv"; grub-editenv "$work/grubenv" create
+grub-editenv "$work/grubenv" set slot=A trial= tries=0 version_a="$version" version_b= boot_trial= boot_tries=0
+mcopy -i "$work/p1.img" "$work/grubenv" ::EFI/debian/grubenv
+# P221: GRUB's BIOS modules, for what the BIOS loader does not carry itself (it loads them from its prefix).
+mmd -i "$work/p1.img" ::EFI/debian/i386-pc
+mcopy -i "$work/p1.img" "$pcgrub"/*.mod "$pcgrub"/*.lst ::EFI/debian/i386-pc/
+put 1
+
+# 7 (P221): core.img into the gap and the start code into the protective MBR.
 dd if="$work/core.img" of="$img" bs=512 seek="$core_start" conv=notrunc status=none
 cp "$pcgrub/boot.img" "$work/boot.img"
 le "$core_start" 8 | at "$work/boot.img" $((0x5c))
@@ -179,6 +210,7 @@ cp "$src/vmlinuz" "$src/initrd.img" "$work/a/"
 cp "$src/filesystem.squashfs" "$work/a/live/"
 printf '%s\n' "$version" > "$work/a/version"
 cp "$src/install.tar" "$work/a/install.tar"   # the slot's own install files: TC_INSTALL is refreshed from the good slot
+cp "$src/boot.tar" "$work/a/boot.tar"         # the slot's own boot files (P222), as an update brings them
 if [ -n "$signed_list" ]; then cp "$signed_list/latest.json" "$signed_list/latest.json.sig" "$work/a/"; fi   # P221
 mkslot 2 TC_A "$work/a"
 mkslot 3 TC_B ""

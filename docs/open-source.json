@@ -1383,6 +1383,17 @@
       "note": "thin clients (P218): in the image to format a blank disk's EFI partition and a stick's new TC_INSTALL partition (FAT32); the Debian 13 package from the image's snapshot (the stick build already used it)"
     },
     {
+      "name": "sbsigntool",
+      "repo": "https://git.kernel.org/pub/scm/linux/kernel/git/jejb/sbsigntools.git",
+      "licence": "GPL-3.0-or-later with an OpenSSL exception (to verify from the Debian copyright file in the built image)",
+      "used_in": [
+        "thinclient",
+        "P222"
+      ],
+      "status": "evaluating",
+      "note": "thin clients (P222): in the image so the thin client checks, with sbverify, that new boot files from an update are signed by a key this PC's firmware trusts before it puts them in; the Debian 13 package from the image's snapshot"
+    },
+    {
       "name": "squashfs-tools",
       "repo": "https://github.com/plougher/squashfs-tools",
       "licence": "GPL-2.0-or-later (to verify)",

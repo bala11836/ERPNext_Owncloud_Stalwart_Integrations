@@ -1101,6 +1101,13 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
 
 - `core/`: the rules module and its tests.
 - `app/`: the Android app.
+- `pn/`: the private network's node (b94, stage 1, not in the app yet): a small Go package on `tailscale.com/tsnet`
+  v1.106.4 (userspace, no VPN; Go 1.27.4; the build tags of `pn/tags.txt`, so no log upload), with a proxy on
+  127.0.0.1 that lets the app's own HTTPS reach exactly the server's name, carried to its private address. Its test
+  runs only against a test control server (`PN_CONTROL`, two one-time keys) and is skipped otherwise. **Not live:**
+  the app has no node library yet (`PrivateLink.library` is null), so the setting `private_network` (B71, no by
+  default) on gives one quiet line and changes nothing; the build of the Android library and the owner's control
+  server are stage 2. Off, every connection is opened exactly as before.
 - `build.gradle.kts`: pinned versions and the one check command.
 - `gradle/verification-metadata.xml`: the SHA-256 checksum of every library and build tool; a changed or
   unexpected file stops the build.
@@ -1245,7 +1252,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1197), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1695, one of them skipped) and a
+runs the rules module's unit tests (1210), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1709, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -312,6 +312,7 @@ class MainActivity : FragmentActivity() {
                 startSeen = it
                 outbox.unpark()
                 sendWaiting(wait = true)
+                followPrivateNetwork() // b94: the start answer carries the setting
             }
             traces = tracer.all()
             if (!asking) readLock()
@@ -337,6 +338,22 @@ class MainActivity : FragmentActivity() {
     }
 
     /** Sign-in work talks to the server, so it runs off the main thread; the screen follows through [Account.onChange]. */
+    /**
+     * b94: the private network follows the setting and the open app ([PrivateLink]). Off (the default, B71) and never
+     * on in this process: nothing at all happens, not even a thread.
+     */
+    private fun followPrivateNetwork() {
+        val on = SettingsInUse.now.privateNetwork
+        if (!on && PrivateLink.line == null) return
+        val host = java.net.URI(account.config.server).host ?: return
+        val made = account.signInNumber
+        work {
+            PrivateLink.follow(applicationContext, on, account.signedIn, host) {
+                account.transportFor(made).call(com.example.erp.core.PrivateNetwork.JOIN_CALL, emptyMap(), java.util.UUID.randomUUID().toString())
+            }
+        }
+    }
+
     private fun work(block: () -> Unit) {
         thread { block() }
     }
@@ -517,6 +534,7 @@ class MainActivity : FragmentActivity() {
             if (result is LockResult.Opened) {
                 Session.open(result.dataKey)
                 Recover.arrived()
+                followPrivateNetwork() // b94: the node's sealed state can be read again
                 // What a sign-in left in memory goes into the safe now; then the server is asked again who this is.
                 // Review S1: with a sign-in to finish, what waits goes after its start answer (onAccount), not before it.
                 if (account.opened()) starting { account.start() } else sendWaiting()
@@ -596,6 +614,7 @@ class MainActivity : FragmentActivity() {
         if (Session.isOpen) inboxChanged++
         Recover.arrived()
         if (Session.isOpen) sendWaiting()
+        followPrivateNetwork()
         PhoneBeat.of(this).run()
         // RK5: a re-key's cue that ended while the phone slept closes now.
         desk.checkCue()

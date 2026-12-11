@@ -19,7 +19,8 @@ def token_hash(token):
 NEVER = ('doctype', 'docname', 'site', 'site_label')
 # The only extra fields a message may carry (the notification service's), each short (P123 review, 30 November
 # 2026): a new field is added here on purpose, never passed through by accident.
-EXTRA = ('needs', 'sound', 'count', 'oldest_hours')
+# `what` (ML-A1, 10 December 2026): on a `read`, which kind of alert was read elsewhere (`mail`).
+EXTRA = ('needs', 'sound', 'count', 'oldest_hours', 'what')
 EXTRA_LENGTH = 32
 # Kinds the phone shows nothing for (P158; owner, 1 December 2026): `remove` takes an alert away or quietly lowers its
 # count. They go at normal priority. Android lets an app wake the phone with high priority only for messages that

@@ -405,7 +405,7 @@ def my_attendance():
     employee=frappe.db.get_value('Employee',{'user_id':user,'status':'Active'},'name')
     if not employee:return []
     return frappe.get_all('Field Attendance Entry',filters={'employee':employee,'entry_type':'Self'},
-        fields=['name','site','shift','attendance_date','state','check_in_time','check_out_time','checkout_method','captured_offline','location_missing','revision',
+        fields=['name','site','shift','attendance_date','state','check_in_time','auto_checkout_at','check_out_time','checkout_method','captured_offline','location_missing','revision',
                 'review_remarks','attendance'],order_by='attendance_date desc, check_in_time desc',limit=100)
 
 

@@ -904,6 +904,9 @@ private site config `cloud_mail_logins`, else their own address) and every group
 the mail alerts' account-listing login (`cloud_mail_alerts`, P149) and kept for ten minutes. Without it, nobody is
 shown a mailbox. Nothing is set by hand in the ERP: access is given on the mail server only.
 
+**The person's chat name** (CH-T2, 10 December 2026): `bootstrap`'s `chat_name` is the User's `custom_chat_name` (made
+by the chat module), or null when they have none or the site has no chat; the app opens Chat only with one.
+
 **The download page** (P143): `/app-download` and `/app-download/app.apk` open without signing in (`app_release.py`);
 the release is the file `app-<latest_app_version>.apk` in the site's private folder `app-release/`, offered only
 while it matches `latest_app_sha256`. Publishing a release: `docs/sop/app-release.md`.

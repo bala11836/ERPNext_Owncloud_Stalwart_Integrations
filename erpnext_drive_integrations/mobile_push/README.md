@@ -39,7 +39,8 @@ details only after the app lock, from ERPNext, as the signed-in person.
   missed alert still shows in the app.
 - `api.py`: a removed phone is deleted for good (no copy of its address in Deleted Document), and each person may
   call each of the two calls 30 times an hour; with `cloud_features.mobile_push: false` the calls are refused too.
-- A message carries only the notification service's own extra fields (`needs`, `sound`, `count`, `oldest_hours`),
+- A message carries only the notification service's own extra fields (`needs`, `sound`, `count`, `oldest_hours`,
+  and `what` on a mail `read`, ML-A1),
   each at most 32 characters; anything else is dropped. Beside a mark it also carries `seq` (S5, 2 December 2026:
   the order of the messages for that mark, digits; `send` and `deliver` take each person's in `seqs`), so the phone
   can ignore a removal older than the alert it shows.

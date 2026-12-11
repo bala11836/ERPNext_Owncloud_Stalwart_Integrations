@@ -205,7 +205,14 @@ stores a JPEG of at most 1280 pixels.
 **A time.** Every capture sends `gps_captured_at`, the time the location was fetched. It must lie within
 `location_max_age_minutes` (a setting, 5 by default; refused with `location_old`) of the capture time.
 
-- Online, the capture time is the server's clock at arrival; the phone's clock is not used.
+- Online, the capture time is the server's clock at arrival; the phone's clock is not used. **An online own check-in
+  that carries `device_captured_at`** (OUT-2, 10 December 2026: any of them, a resend after its first send never
+  arrived or a first send) keeps that time: an online `self_check_in` may carry `device_captured_at` and
+  `clock_offset_s` (not signed), and the server takes it, but only inside the window the server's cue proves: never
+  before the cue was given (`issue_cue`), never earlier than the arrival minus `check_in_cue_seconds`, never later
+  than the arrival. Within that window the phone chooses the time. An unreadable
+  time, or none, is the arrival time, as before. The cue itself is still judged at arrival: a resend after the cue's
+  window is still refused `cue_expired`.
 - Offline, the capture also sends `offline: true`, `device_captured_at` (the phone's clock when it was taken) and
   `clock_offset_s` (server minus phone, in seconds, measured at the last connection, for example from `bootstrap`'s
   `server_now`). The server adds the difference to both times. The corrected time must lie within the last day and
@@ -1421,7 +1428,15 @@ also has `attestation_code`, the reason from the attestation check, for example 
 `phone_key_unsupported` (the key cannot receive face data), `challenge_expired`, or `attestation_not_configured`
 (the site lacks the app's package and signing digest), `attestation_list_stale` (Google's revocation list is missing
 or older than `attestation_list_max_days`; the admin is alerted), or `phone_revoked` (HR removed this person's phone,
-or a phone with this key, and has not lifted it). A refused phone is recorded and gets no face data. Register again
+or a phone with this key, and has not lifted it). A refused phone is recorded and gets no face data.
+**`marks_final: true`** beside the code (TM-W1, 10 December 2026; also on `face_sync`, `face_phone_challenge` and
+`face_download`'s refusals of the phone): the team marks this phone keeps will never be accepted from it, so the app
+tells the supervisor at once to mark another way. Only `phone_not_attested` with an `attestation_code` no phone can
+turn around carries it: `device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`. Without it they may still go later: `phone_revoked` (HR can lift
+it), `face_part_not_granted` (the role can come back), `phone_not_registered`, `phone_key_unsupported`,
+`attestation_list_stale`, a busy server, and `phone_not_attested` for `not_yet_valid`, `expired`, `patch_level`,
+`untrusted_root`, `package_mismatch`, `signature_mismatch`, `challenge_mismatch` (a clock, an update or the site's
+settings mend them). Register again
 with a new challenge at any time (a new key replaces the old one).
 
 **Test site only (P144 load test):** while the site's stand-in is on (until a set time, at most 8 hours ahead), a
@@ -1668,7 +1683,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `not_allowed`, `not_your_worker` | the person may not do this, or not for this worker |
 | `not_active_employee`, `not_registered` | the worker is not active, or has no registered face |
 | `limit_reached` | the hourly limit (429), or the sync's captures in the last hour |
-| `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported` | the phone |
+| `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported` | the phone; with `marks_final: true` (only `phone_not_attested` for `device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`) the phone's kept team marks will never be accepted (TM-W1) |
 | `face_part_not_granted` | the person's role does not use face attendance (now) |
 | `attestation_not_configured`, `challenge_expired` | the attestation check cannot run, or the challenge expired |
 | `reregistration_not_open`, `reregistration_reason` | the re-registration rule, or its reason |
@@ -2335,6 +2350,16 @@ Every other call (also `bootstrap`, every list and detail, every decision, `send
 (`/api/resource`, `/api/v2/document`, `frappe.client`, `run_doc_method`) and every page are refused `send_only`, as is
 the header sent together with an `Authorization` header or a cookie session. Inside an allowed call, a verify, approve
 or pay is refused `send_only`, except the receiver's signed hand-over above. The token is not an OAuth token and not a session anywhere: Frappe does not know it.
+
+#### A wake-up to send (BG-S9, 10 December 2026)
+
+A person with a live send-only token whose key phone has not been heard for `send_wake_after_minutes` (Phone App Settings, default 30, 15 to 240; no request, no heartbeat)
+gets one phone data message of kind `send_wake`, at high priority, kept by Google for a day (so a phone out of signal
+gets it when it is back), with nothing in it but `v` and `kind`: no name, amount, place or count. On it the app runs
+its sending now. One per silence: the next only after the phone was heard again and fell silent again; one that Google
+took for none of the person's phones is tried again at the next run (every 15 minutes). An app that does not know the
+kind ignores it. High priority for a message that shows nothing is an exception to the owner's P158 rule, for the
+owner to accept (Android may lower an app that does it often).
 
 #### A signature per late save (BG-S6; owner, 6 December 2026)
 

@@ -205,7 +205,7 @@ class CheckIn(WFH):
                                          radius_m=500, maximum_accuracy_m=200, self_photo_optional=1,
                                          poor_gps_site=0))
         self.patch(s, 'lock_employee', lambda e: Row(name=e, company='C', employee_name='Emp'))
-        self.patch(s, 'moment', lambda data, with_gps=False, made=None: (NOW, NOW) if with_gps else NOW)
+        self.patch(s, 'moment', lambda data, with_gps=False, made=None, window_s=None: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-08'})
         self.patch(s, 'shift_now', lambda site, at=None: 'Day Shift')
         self.patch(s, 'mark_offline', lambda doc, data: None)
@@ -225,6 +225,23 @@ class CheckIn(WFH):
         sys.modules['frappe.utils.file_manager'] = file_manager
         return s.self_capture(dict(site='SITE-1', request_id='r' * 20, photo=photo, latitude=latitude, longitude=79,
                                    accuracy_m=20, no_location=no_location, gps_captured_at=str(NOW)))
+
+    def test_out_2_from_home_the_capture_time_keeps_its_cue_window(self):
+        s = self.m.service
+        seen, patch = [], self.patch
+        windows = [17]  # the cue is used up by check_in_proof, so a second read would find nothing (S7 review)
+        self.patch(s, '_cue_window', lambda data: windows.pop(0) if windows else None)
+
+        def recorded(module, name, value):
+            patch(module, name, (lambda data, with_gps=False, made=None, window_s=None:
+                                 seen.append((with_gps, window_s)) or ((NOW, NOW) if with_gps else NOW))
+                  if name == 'moment' else value)
+        self.patch = recorded
+        try:
+            self.code(lambda: self.check_in())
+        finally:
+            self.patch = patch
+        self.assertIn((True, 17), seen, 'wfh_check_in passes the window')
 
     def test_from_home_it_needs_the_key_phone_its_signature_and_the_cue(self):
         # The join review (finding 4): run with a person's request, so P172's rules apply: from home only the fence is
@@ -311,7 +328,7 @@ class CheckIn(WFH):
         self.patch(s, 'lock_entry_for_submission', lambda name: entry)
         f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
                                         poor_gps_site=0)
-        self.patch(s, 'moment', lambda data, with_gps=False, made=None: (NOW, NOW) if with_gps else NOW)
+        self.patch(s, 'moment', lambda data, with_gps=False, made=None, window_s=None: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'has_membership', lambda *a: False)
         self.saved = []
         self.patch(s, 'save', lambda doc: self.saved.append(dict(doc)) or doc)
@@ -343,7 +360,7 @@ class Correction(WFH):
         self.patch(s, 'check_revision', lambda doc, revision: None)
         f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
                                         poor_gps_site=0)
-        self.patch(s, 'moment', lambda data, with_gps=False, made=None: (NOW, NOW) if with_gps else NOW)
+        self.patch(s, 'moment', lambda data, with_gps=False, made=None, window_s=None: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'decode_photo', lambda data: b'')
         self.saved, self.told, self.faces = [], [], []
         self.patch(s, 'save', lambda doc: self.saved.append(dict(doc)) or doc)

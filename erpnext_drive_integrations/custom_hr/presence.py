@@ -446,7 +446,8 @@ def require_signed_decision(action):
     this very request (`X-Signed-Decision`): the person, the call, the request ID and the SHA-256 of the exact body,
     signed within `decision_signature_seconds` (corrected by the phone's clock difference), and used once. Checked once
     per request, after the device rule. A resend of a request whose first answer is kept passes the one-use mark, so
-    `request_log.once` answers it with the first answer.
+    `request_log.once` answers it with the first answer. The app's own resend of a request that was not carried out (a
+    lost answer, no signal; MD, 11 December 2026) is accepted up to `decision_resend_hours` after the fingerprint.
 
     The two sign-ins that cannot sign, each behind an owner-only switch whose default is the stricter choice until the
     owner decides: an Apple sign-in (O2, `decision_apple_unsigned`) and a web page on the phone, which has a cookie
@@ -485,18 +486,22 @@ def require_signed_decision(action):
     sent = {'user': user, 'method': decision_target(), 'request_id': request_log.given(given),
             'body_sha256': rules.body_digest(body)}
     window = int(setting('decision_signature_seconds'))
-    problem = rules.decision_problem(document, sent, frappe.utils.now_datetime(), window, late_save._zone())
+    resend = int(setting('decision_resend_hours')) * 3600
+    problem = rules.decision_problem(document, sent, frappe.utils.now_datetime(), window, late_save._zone(), resend)
     if problem:
         code, field = problem
         refuse({'signature_mismatch': _('What was sent differs from what the phone signed ({0}). Do it again.'),
                 'signature_expired': _('The fingerprint for this was given too long ago. Do it again.'),
                 'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
                .format(field), code, frappe.ValidationError)
-    once_only(signature, user, sent['request_id'], window)
+    once_only(signature, user, sent['request_id'], window, resend)
     _set_local(SIGNED_DECISION_LOCAL, True)
 
 
-def once_only(signature, user, request_id, window):
+NO_RELEASE_LOCAL = 'p217_no_release'
+
+
+def once_only(signature, user, request_id, window, resend=0):
     """A signature counts for one request: a second request with it is refused `signature_used`, unless the first one's
     answer is kept under its request ID (a resend after a lost answer, which `request_log.once` answers)."""
     import hashlib
@@ -504,14 +509,19 @@ def once_only(signature, user, request_id, window):
     key = 'p217:decision:' + hashlib.sha256(str(signature).encode()).hexdigest()
     cache = frappe.cache
     # Kept until the signature can no longer pass the time check anywhere: signed_at lies at most `window` from the
-    # server's clock at its first use, so it is valid until at most 2 x window after that (M5).
-    first = cache.set(cache.make_key(key), request_id, ex=2 * int(window) + 60, nx=True)
+    # server's clock at its first use, so it is valid until at most 2 x window (M5), or the resend time, after that.
+    first = cache.set(cache.make_key(key), request_id, ex=2 * int(window) + int(resend or 0) + 60, nx=True)
     if first:
         # S10: a decision refused after its signature passed keeps nothing (the request is rolled back), so its mark is
         # released with it, and the app's automatic resend of the same request passes without a second fingerprint.
+        # Frappe's commit empties `after_rollback` (frappe/database/database.py, `commit`), so a decision that was
+        # carried out keeps its mark. A payment is released too (MD, 11 December 2026), as the provider's payout is
+        # keyed by the Payment Entry's own name (RazorpayX: `X-Payout-Idempotency`), so a resend of a payout that went
+        # out before the rollback gets the same payout back; except a Payment Entry made and paid online in this very
+        # request, whose name a rollback gives back (`keep_mark_for`).
         after_rollback = getattr(frappe.db, 'after_rollback', None)
         if after_rollback is not None and hasattr(after_rollback, 'add'):
-            after_rollback.add(lambda: cache.delete_value(key))
+            after_rollback.add(lambda: None if _local(NO_RELEASE_LOCAL) else cache.delete_value(key))
         return
     if frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
         return
@@ -620,10 +630,22 @@ def pay_amount(doc):
         return None
 
 
+def keep_mark_for(doc):
+    """Whether a pay must keep its signature's one-use mark after a rollback (MD, 11 December 2026): a Payment Entry
+    made in this very request and paid online (RazorpayX pays it on submit, keyed by the entry's name). A rollback
+    gives the name back to the naming series, so the app's resend could pay under a new name, and so a second time; it
+    keeps the mark, and the resend is refused `signature_used` (the person does it again and sees the first payout). An
+    entry saved before keeps its name, so the provider answers a resend with the first payout."""
+    return bool(doc.doctype == 'Payment Entry' and (getattr(doc, 'flags', None) or {}).get('in_insert')
+                and doc.get('make_bank_online_payment'))
+
+
 def on_submit(doc, method=None):
     """before_submit: a payment document pays; any other document is submitted; and its workflow move, if any."""
     if not applies():
         return
+    if keep_mark_for(doc):
+        _set_local(NO_RELEASE_LOCAL, True)
     amount = pay_amount(doc) if pays(doc) else None
     action = workflow_action(doc)
     if action:

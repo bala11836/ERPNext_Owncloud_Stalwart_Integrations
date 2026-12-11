@@ -117,7 +117,8 @@ class PhotoForTheProjectManager(unittest.TestCase):
         stubs['presence'].setting = lambda key: site.approve
         stubs['presence'].applies = lambda: True
         stubs['presence'].guard = lambda action: None
-        for patch in (mock.patch.object(face_queue, '_photo_file', lambda doc: site.file),
+        for patch in (mock.patch.object(face_queue, 'photo_content',
+                                        lambda doc: site.file.get_content() if doc.photo else None),
                       mock.patch.dict(app_settings.BY_KEY, {'face_approve_on_phone': object()})):
             patch.start()
             self.addCleanup(patch.stop)
@@ -162,8 +163,6 @@ class PhotoForTheProjectManager(unittest.TestCase):
             self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'not_allowed', state)
         self.site.capture.state = 'Needs review'
         self.site.capture.photo = None
-        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'no_photo')
-        self.site.capture.photo, self.site.file.is_private = '/files/f.jpg', 0
         self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'no_photo')
         self.assertEqual((self.site.jobs, self.site.cache), ([], {}), 'nothing marked for a refused view')
 
@@ -243,6 +242,71 @@ class PhotoForTheProjectManager(unittest.TestCase):
         photo = next(f for f in definition['fields'] if f['fieldname'] == 'photo')
         self.assertEqual(photo.get('permlevel'), 1)
         self.assertFalse([p for p in definition['permissions'] if p.get('permlevel', 0) >= 1])
+
+    def test_the_photograph_is_kept_outside_frappes_files_under_a_random_name_B2(self):
+        import os
+        import tempfile
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        fake.get_site_path = lambda *parts: os.path.join(folder.name, *parts)
+
+        class Callbacks(list):
+            add = list.append
+
+            def run(self):
+                while self:
+                    self.pop(0)()
+        fake.db.after_rollback, fake.db.after_commit = Callbacks(), Callbacks()
+        mock.patch.stopall()  # the real store, not the stand-in of setUp
+        mock.patch.dict(app_settings.BY_KEY, {'face_approve_on_phone': object()}).start()
+        self.addCleanup(mock.patch.stopall)
+        one, two = face_queue.store_photo(JPEG), face_queue.store_photo(b'\x89PNG\r\n\x1a\n' + b'p' * 8)
+        self.assertRegex(one, r'^fq-[0-9a-f]{32}\.jpg$')
+        self.assertRegex(two, r'^fq-[0-9a-f]{32}\.png$')
+        self.assertNotEqual(one[:-4], two[:-4])
+        path = face_queue.photo_path(one)
+        self.assertEqual(os.path.dirname(path), os.path.join(folder.name, 'private', 'face-queue'),
+                         'not under private/files, which Frappe serves')
+        self.assertNotIn(os.path.join('private', 'files'), path)
+        if os.name == 'posix':
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        for bad in ('../../site_config.json', '/private/files/face-FFC-1.jpg', 'fq-1234.jpg', None, 'fq-' + 'a' * 32):
+            self.assertIsNone(face_queue.photo_path(bad), bad)
+        self.assertEqual(face_queue.photo_content(Bag(photo=one)), JPEG)
+        self.assertIsNone(face_queue.photo_content(Bag(photo='/private/files/face-FFC-1.jpg')))
+        # A rolled-back transaction leaves no photograph behind.
+        fake.db.after_rollback.run()
+        self.assertFalse(os.path.exists(path))
+        # Dropped: the file goes once the removal is committed, and only when no capture still names it.
+        key = face_queue.store_photo(JPEG)
+        fake.get_all = lambda *a, **k: []
+        names = {'FFC-2': key}
+        fake.db.exists = lambda doctype, what: doctype == face_queue.QUEUE and what.get('photo') in names.values()
+        doc = Bag(name='FFC-2', photo=key)
+        face_queue._drop_photo(doc)
+        self.assertIsNone(doc.photo)
+        self.assertTrue(os.path.exists(face_queue.photo_path(key)), 'not before the commit')
+        fake.db.after_commit.run()
+        self.assertTrue(os.path.exists(face_queue.photo_path(key)), 'a capture still names it (a rolled-back drop)')
+        names.clear()
+        face_queue._drop_photo(Bag(name='FFC-2', photo=key))
+        fake.db.after_commit.run()
+        self.assertFalse(os.path.exists(face_queue.photo_path(key)))
+
+    def test_the_patch_moves_older_photographs_out_of_frappes_files(self):
+        source = (ROOT / 'erpnext_drive_integrations/custom_hr/patches/face_queue_photos_private.py').read_text(
+            encoding='utf-8')
+        for part in ('face_queue.store_photo(content)', "file.delete(ignore_permissions=True)",
+                     "frappe.db.delete('Comment', {'reference_doctype': QUEUE, 'comment_type': 'Attachment'})",
+                     'if face_queue.photo_path(photo):'):
+            self.assertIn(part, source)
+        patches = (ROOT / 'erpnext_drive_integrations/patches.txt').read_text(encoding='utf-8')
+        self.assertIn('erpnext_drive_integrations.custom_hr.patches.face_queue_photos_private', patches)
+        import json
+        definition = json.loads((ROOT / 'erpnext_drive_integrations/custom_hr/doctype/field_face_capture/'
+                                         'field_face_capture.json').read_text(encoding='utf-8'))
+        photo = next(f for f in definition['fields'] if f['fieldname'] == 'photo')
+        self.assertEqual(photo['fieldtype'], 'Data', 'an Attach field would make Frappe attach a File again')
 
     def test_the_queue_rows_carry_no_file_address(self):
         rows = [Bag(name='FFC-1', state='Needs review', photo='/private/f.jpg', candidates='[]',

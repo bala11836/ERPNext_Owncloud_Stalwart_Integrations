@@ -158,6 +158,11 @@ SETTINGS = (
      'through the old phone, 2 any passkey) (O5)', 'default': 1, 'low': 1, 'high': 2, 'owner_only': True},
     # rekey_auto_cooldown_days (P217, S10 review S8): after an Undo, the person's next new phone waits for the project
     #   manager for this many days, however well it matches.
+    # rekey_undo_watch_hours (P217, S10 review M2): an enrolment already under way at the Undo (its invitation used,
+    #   the passkey made later in the same sign-in flow) can still finish; the sweep keeps removing any new key of an
+    #   undone re-key until the invitation's end plus this many hours (the sign-in flow's session lifetime).
+    {'key': 'rekey_undo_watch_hours', 'label': 'Re-key: hours after the invitation\'s end in which an undone new phone '
+     'is still watched for a late key', 'default': 24, 'low': 1, 'high': 72, 'owner_only': True},
     {'key': 'rekey_auto_cooldown_days', 'label': 'Re-key: days after an Undo in which a new phone always waits for the '
      'project manager', 'default': 30, 'low': 1, 'high': 365, 'owner_only': True},
     # link_refetch_minutes (owner, 2 December 2026, P1): the same install may fetch a lost answer's link once more

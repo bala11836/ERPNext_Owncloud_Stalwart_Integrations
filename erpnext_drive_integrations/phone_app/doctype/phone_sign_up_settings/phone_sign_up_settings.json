@@ -36,6 +36,7 @@
   "rekey_signin_minutes",
   "rekey_auto_passkey",
   "rekey_auto_cooldown_days",
+  "rekey_undo_watch_hours",
   "link_refetch_minutes",
   "number_check_section",
   "number_check_code_minutes",
@@ -307,6 +308,14 @@
    "default": "30",
    "reqd": 1,
    "description": "1 to 365; default 30. Owner only."
+  },
+  {
+   "fieldname": "rekey_undo_watch_hours",
+   "fieldtype": "Int",
+   "label": "Re-key: hours after the invitation's end in which an undone new phone is still watched for a late key",
+   "default": "24",
+   "reqd": 1,
+   "description": "1 to 72; default 24. Owner only."
   }
  ],
  "permissions": [

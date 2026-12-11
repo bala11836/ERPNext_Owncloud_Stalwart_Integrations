@@ -91,6 +91,7 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
 | Second devices: one at a time; idle 15–60 minutes (default 30) and a hard cap of 4 hours, enforced by the business system (the sign-in service has no idle time). | Owner, 2 December 2026. |
 | A face is registered only under the agreement in force (version 5, 2026-12-5). | Owner, 7 December 2026 (agreement version 5 approved; version 4 of 2 December before it). |
 | Every verify, approve and pay from the key phone's app is signed by the phone key (`X-Signed-Decision`, kind `decision`, over the person, the call, the request ID, the body's digest and the time; once, within `decision_signature_seconds`). Switching it off (`decision_signature`) is refused outside a test site. Apple sign-ins (`decision_apple_unsigned`, O2) and the phone's web pages (`decision_web_view_unsigned`, O3) cannot sign: refused by default, the stricter choice, until the owner decides. | Owner, 11 December 2026 (P217, S10, MDD-2; O1 agreed: off only on a test site). |
+| A decision approved with the fingerprint that failed on the network is sent again by the app by itself, with no second fingerprint: the same request with the same signature counts up to `decision_resend_hours` (24) after the fingerprint, once; a carried-out one gets its first answer. A payment too; only a Payment Entry made and paid online in the same request is not resent (its name, the payout's key, may change), and the person does it again. | MD, 11 December 2026 (money decision). |
 | A save kept on the phone goes out on the signature the phone key made when it was saved: one fingerprint, not two (a correction needs no check-in signature of its own). The owner switches each kind off (`late_signature_kinds`: `correction`, `check_out`, `tasks`). | Owner, 11 December 2026 (P217, S10, BG-S11, BG-S12, O4). |
 | What the phone already made is sent while it is locked or the app is closed, with a send-only token from the key phone's app sign-in; nothing is shown, read or decided that way. | Owner, 6 December 2026 (the developer's BG-1b on #225), replacing "send only when the app is open and unlocked". See "Sending while the phone is locked". |
 
@@ -107,7 +108,7 @@ and the owner gets the day's list every morning (the admin alert inbox and mail)
   `presence_incidents`, `presence_incident_decide`);
 - signed decisions (P217, S10): `presence.require_signed_decision` and `once_only` (called by `guard` for verify,
   approve and pay), `presence_rules.decision_problem` and `body_digest`; settings `decision_signature`,
-  `decision_signature_seconds`, `decision_apple_unsigned`, `decision_web_view_unsigned` in `app_settings.py`; tests
+  `decision_signature_seconds`, `decision_resend_hours`, `decision_apple_unsigned`, `decision_web_view_unsigned` in `app_settings.py`; tests
   `tests/test_presence_gates.py` (`SignedDecisions`), `tests/test_custom_hr_app_settings.py`;
 - `notifications/entry_points.py`: the paying routes that may queue work (bulk submit, `run_doc_method`, REST
   document methods, Data Import).

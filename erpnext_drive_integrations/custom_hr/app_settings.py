@@ -178,6 +178,12 @@ SETTINGS = (
     Setting('decision_signature_seconds', 120, 'number', 'Seconds a decision\'s signature stays valid',
             'from the fingerprint to its arrival, after the phone\'s clock difference', 30, 600, owner_only=True,
             phone=False),
+    # MD, 11 December 2026: a decision approved with the fingerprint is sent again by the app after a lost answer or
+    # no signal, with no second fingerprint: its signature still counts this long after it was made, for that one
+    # request ID only (a carried-out one gets its first answer).
+    Setting('decision_resend_hours', 24, 'number', 'Hours the app may resend a signed decision',
+            'after a lost answer or no signal, the same request with the same signature, if it was not carried out',
+            1, 72, owner_only=True, phone=False),
     Setting('decision_apple_unsigned', 'no', 'yes_no', 'Apple sign-in approvals without a signature (O2)',
             'an Apple sign-in has no phone key; no (the stricter choice, until the owner decides): its verify, '
             'approve and pay are refused while approvals are signed', owner_only=True, phone=False),

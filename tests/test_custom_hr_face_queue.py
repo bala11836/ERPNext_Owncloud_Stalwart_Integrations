@@ -130,7 +130,12 @@ class Photographs(unittest.TestCase):
 
     def test_photograph_is_private_and_removed_once_recorded(self):
         self.assertIn('keep_photo(doc, photo)', function(QUEUE, 'add'))
-        self.assertIn('is_private=1', function(QUEUE, 'keep_photo'))
+        # P217 (S10, B2): kept outside Frappe's files, under a random name, never as a File anyone could open.
+        keep = function(QUEUE, 'keep_photo')
+        self.assertIn('store_photo(photo)', keep)
+        self.assertNotIn('save_file', QUEUE)
+        self.assertIn('secrets.token_hex(16)', function(QUEUE, 'store_photo'))
+        self.assertIn("PHOTO_FOLDER = ('private', 'face-queue')", QUEUE)
         for name in ('add', 'resolve', 'purge_rejected'):
             self.assertIn('_drop_photo(doc)', function(QUEUE, name), name)
         self.assertNotIn('_drop_photo', function(QUEUE, 'reject'), 'a rejected capture keeps its evidence for a while')

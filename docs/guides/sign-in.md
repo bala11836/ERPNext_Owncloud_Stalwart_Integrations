@@ -138,7 +138,9 @@ it takes two people besides the person.
    in their bell. Otherwise it waits for the project manager as in 6 (`face_mismatch_review`). For `rekey_undo_hours`
    (72) those told can **Undo** it with a reason: every new key goes (also one enrolled a moment before), the person's
    sessions end in the ERP and at the sign-in service, and their send-only token; HR is told (and decides on any
-   suspension). For `rekey_auto_cooldown_days` (30) after an Undo, the person's next new phone waits for the project
+   suspension). A key whose enrolment was already under way still gets removed: the ERP keeps looking until the
+   invitation's end and `rekey_undo_watch_hours` (24), and tells the admin if it finds one. For
+   `rekey_auto_cooldown_days` (30) after an Undo, the person's next new phone waits for the project
    manager. The `amr` mark `hybrid` is what the browser reported to the sign-in service, not something the passkey
    signs: it says how the sign-in was made, not that the old phone was there. The straight photo is kept privately for that window, then deleted.
    The old key is removed when the new one enrols.

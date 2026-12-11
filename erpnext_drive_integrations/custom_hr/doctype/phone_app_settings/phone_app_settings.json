@@ -64,6 +64,7 @@
   "section_11",
   "decision_signature",
   "decision_signature_seconds",
+  "decision_resend_hours",
   "decision_apple_unsigned",
   "decision_web_view_unsigned",
   "late_signature_kinds"
@@ -478,6 +479,14 @@
    "fieldtype": "Int",
    "default": "120",
    "description": "Default 120; allowed 30 to 600. From the fingerprint to the request's arrival, after the phone's clock difference. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_resend_hours",
+   "label": "Hours the app may resend a signed decision",
+   "fieldtype": "Int",
+   "default": "24",
+   "description": "Default 24; allowed 1 to 72. After a lost answer or no signal the app sends the same request again with the same signature, without a second fingerprint; accepted this long after the fingerprint, only for that request, and only if it was not carried out (a carried-out one gets its first answer). Security setting (owner only).",
    "permlevel": 1
   },
   {

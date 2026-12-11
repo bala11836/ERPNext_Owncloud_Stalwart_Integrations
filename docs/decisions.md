@@ -7727,10 +7727,29 @@ check themselves in keep their existing workflows.
   - `face_queue_photo` streams a waiting capture's photo to its project manager on the key phone (no file address, no
     signed link, `no-store`; O11), each view in the Access Log and on the capture, rate limited
     (`queue_photo_per_hour`, 120); `face_queue_resolve` refuses `photo_not_seen` before a view (O10), while
-    approving on the phone is on (M3); the file is refused to every user as a file and the record's `photo` field is
-    at a level no role reads (B2); the photo goes with its own type, JPEG, PNG or WebP only (S9);
-  - a signature's one-use mark lasts twice `decision_signature_seconds` and a minute (M5), and is released when the
-    decision is refused and rolled back, so the app's automatic resend needs no second fingerprint (S10).
+    approving on the phone is on (M3); after the recheck (B2) the photo is no Frappe File at all: it lies in the
+    site's private folder `face-queue/` under a random name (`fq-<32 hex>`), which `photo` keeps hidden at a level no
+    role reads; no route serves the folder, so neither a file's owner nor a reader of the capture opens it (Frappe's
+    `File.is_downloadable` lets both); the patch `face_queue_photos_private` moves earlier capture photos the same way
+    and deletes their File records and Attachment comments; the hook rule on File stays as an extra layer; the photo
+    goes with its own type, JPEG, PNG or WebP only (S9);
+  - a signature's one-use mark lasts twice `decision_signature_seconds`, the resend time and a minute (M5), and is
+    released when the decision is refused and rolled back (Frappe's commit empties `after_rollback`; checked on the
+    test ERPNext by `signed_decision_integration_tests`), so the app's automatic resend needs no second fingerprint
+    (S10);
+  - **MD's decision (11 December 2026, money):** a verify, approve or pay approved with the fingerprint that failed
+    on the network or the like is sent again by the app by itself, with no second fingerprint. The same request ID
+    with the same signed body is accepted up to `decision_resend_hours` (24, owner only, 1 to 72) after the
+    fingerprint, once: a carried-out request gets its first answer (`request_log`), another request ID is
+    `signature_mismatch` (the request ID is signed), and a second use is `signature_used`. A pay is released after a
+    rollback too: RazorpayX keys each payout by the Payment Entry's own name (`X-Payout-Idempotency`), so a resend of
+    a payout that went out before the rollback gets the same payout back; a Payment Entry made and paid online in the
+    same request keeps its mark (`keep_mark_for`), since a rollback gives its name back to the naming series and the
+    resend could pay under another name; that request is refused `signature_used` and the person does it again;
+  - after the recheck (M2): the sweep keeps checking an undone new phone until its invitation's end and
+    `rekey_undo_watch_hours` (24, owner only, 1 to 72), removes any key enrolled meanwhile and alerts the admin; the
+    Undo's alert says so instead of "removed" (Q2): when the sign-in service lists no session to end, the Undo answers
+    `signin_sessions_ended: false` and alerts the admin.
 - **Replaces:** decisions proven by the session alone; the check-in signature next to a late correction's; "every new
   phone waits for the project manager"; the photo address in `face_queue_pending`.
 - **Limits:** the `amr` mark `hybrid` is reported by the browser to the sign-in service and is not signed by the
@@ -7738,13 +7757,20 @@ check themselves in keep their existing workflows.
   sessions needs the ERP token's permission to view and delete authenticated sessions there; older apps send no
   `X-Signed-Decision`: the minimum app version is raised when this is released; until
   the sign-in service sends `amr`, every new phone goes to the project manager (O5's default); approving a capture
-  also needs S1's `face_approve_on_phone` (absent, it stays off).
+  also needs S1's `face_approve_on_phone` (absent, it stays off); the capture photos are not in `bench backup
+  --with-files` (they live for the queue only); the provider's idempotency key's lifetime is not documented by
+  RazorpayX; the vendor's own two-factor `auth_id` lasts 25 minutes, so a payout resent later is refused by the vendor
+  and done again by the person; a payout that went out before a rollback that is never resent leaves the Payment
+  Entry unpaid in the ERP until the provider's webhook or the person.
 - **Where:** `custom_hr/presence.py` (`require_signed_decision`, `once_only`, `check_in_proof`),
   `custom_hr/presence_rules.py` (`decision_problem`, `body_digest`), `custom_hr/app_settings.py`,
   `custom_hr/send_token.py` (`late_document`, `late_kind`), `custom_hr/api.py` (`self_correct`, `face_queue_photo`),
   `custom_hr/service.py`, `custom_hr/face_queue.py` (`photo`, `photo_seen`, `record_photo_view`),
-  `custom_hr/face_settings.py`, `phone_app/signup.py` (`rekey_start`, `rekey_undo`, `_accept_at_once`),
+  `custom_hr/face_settings.py`, `custom_hr/patches/face_queue_photos_private.py`, `custom_hr/face_sync.py`,
+  `custom_hr/signin_service.py` (`end_all_signin_sessions`), `presence.keep_mark_for`,
+  `phone_app/signup.py` (`rekey_start`, `rekey_undo`, `_accept_at_once`, `watch_undone`),
   `phone_app/signup_rules.py`, `phone_app/mobile_signup.py`, `portal/sso.py` (`claim_amr`), `custom_hr/contract.py`;
   tests `test_presence_gates.py`, `test_late_saves.py`, `test_team_tasks.py`, `test_phone_signup.py`,
-  `test_face_queue_photo.py`, `test_custom_hr_app_settings.py`; guides `docs/guides/device-and-presence.md`,
+  `test_face_queue_photo.py`, `test_custom_hr_app_settings.py`, `custom_hr/signed_decision_integration_tests.py`
+  (on a site); guides `docs/guides/device-and-presence.md`,
   `docs/guides/sign-in.md`, `docs/guides/field-attendance.md`; `custom_hr/API.md`. AI-assisted by Claude Code.

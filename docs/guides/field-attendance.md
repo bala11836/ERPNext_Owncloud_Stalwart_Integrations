@@ -131,7 +131,8 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **The face queue**: the project manager approves only the server's suggestion or rejects (owner, 1 December 2026).
   Since 11 December 2026 (P217, S10, O10 and O11) the photo is opened on the key phone only (`face_queue_photo`, a
   direct stream, never cached or given as a file address), each view written on the capture and in the Access Log, and
-  the approval is refused `photo_not_seen` until the project manager opened it. The web page no longer shows it.
+  the approval is refused `photo_not_seen` until the project manager opened it. The web page no longer shows it. The
+  photo is not a file in the ERP's file list: it is kept apart under a random name and deleted with the capture.
 - **A rejected day is not counted**; HR records a corrected day in HR's own screen while the exception is open
   (owner, 1 December 2026).
 - **The approval screen** (owner, 1 December 2026): team setup, team change, a project manager's away check-in, the

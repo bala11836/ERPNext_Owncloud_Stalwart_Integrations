@@ -1817,6 +1817,39 @@ class AutoAccept(Rekey):
         self.assertTrue(out['signin_sessions_ended'])
         self.assertEqual(SERVICE[0].sessions, [{'uuid': 'sess-asha-1', 'user': 8}], "never another person's")
 
+    def alerts(self):
+        raised = []
+        self.mock.patch.object(signup, 'alert', side_effect=lambda key, title, detail, resolved=False:
+                               raised.append((title, detail))).start()
+        self.addCleanup(self.mock.patch.stopall)
+        return raised
+
+    def test_an_enrolment_that_finishes_after_the_undo_keeps_no_key_M2(self):
+        raised = self.alerts()
+        _, name = self.handed()
+        self.undo(name)  # no key yet: the enrolment is still under way
+        undone = [d for t, d in raised if 'was undone' in t]
+        self.assertTrue(undone and 'keeps looking' in undone[0] and 'The new key was removed' not in undone[0],
+                        'the Undo alert does not claim the key is gone while one can still come')
+        SERVICE[0].key('late-key', 7)  # the passkey is made afterwards, in the flow already open
+        signup.sweep()
+        self.assertEqual([k['pk'] for k in SERVICE[0].keys], ['old-key'])
+        self.assertTrue([t for t, _ in raised if 'after a new phone was undone' in t])
+        expires = TABLES['Phone Sign-up Request'][name]['invitation_expires_at']
+        NOW[0] = expires + timedelta(hours=24, seconds=1)
+        SERVICE[0].key('much-later-key', 7)
+        signup.sweep()
+        self.assertIn('much-later-key', [k['pk'] for k in SERVICE[0].keys], 'only within the watch')
+        found = rules.SETTING['rekey_undo_watch_hours']
+        self.assertEqual((found['default'], found['low'], found['high'], found.get('owner_only')), (24, 1, 72, True))
+
+    def test_no_session_listed_is_not_taken_as_ended_Q2(self):
+        raised = self.alerts()
+        _, name = self.handed()
+        SERVICE[0].sessions = [{'uuid': 'sess-asha-1', 'user': 8}]  # nobody of this person
+        self.assertFalse(self.undo(name)['signin_sessions_ended'])
+        self.assertTrue([t for t, _ in raised if 'listed no session' in t])
+
     def test_undo_is_done_and_says_so_when_the_sign_in_service_sessions_cannot_end(self):
         _, name = self.handed()
         SERVICE[0].sessions = [{'uuid': 'sess-ravi-1', 'user': 7}]

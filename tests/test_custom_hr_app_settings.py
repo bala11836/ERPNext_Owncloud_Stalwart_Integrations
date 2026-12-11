@@ -98,6 +98,12 @@ class Ranges(unittest.TestCase):
         for bad in (29, 601):
             with self.assertRaises(a.SettingError):
                 a.check(a.BY_KEY['decision_signature_seconds'], bad)
+        # MD, 11 December 2026: the app's own resend of a signed decision, the owner's number.
+        self.assertIn('decision_resend_hours', a.OWNER_ONLY)
+        self.assertEqual(a.DEFAULTS['decision_resend_hours'], 24)
+        for bad in (0, 73):
+            with self.assertRaises(a.SettingError):
+                a.check(a.BY_KEY['decision_resend_hours'], bad)
 
     def test_a_bad_stored_value_falls_back_key_by_key(self):
         found, bad = a.resolve_leniently({'lock_misses': 99, 'remind_hours': 4, 'latest_app_version': '1.4.0'})

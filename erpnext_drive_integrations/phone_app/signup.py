@@ -878,6 +878,12 @@ def sweep():
             frappe.db.rollback()
             log('Phone sign-up: a request could not be brought up to date')
     try:
+        watch_undone()
+        frappe.db.commit()
+    except Exception:  # noqa: BLE001 - tried again at the next sweep
+        frappe.db.rollback()
+        log('Phone sign-up: an undone new phone could not be checked for a late key')
+    try:
         drop_undo_photos()
         frappe.db.commit()
     except Exception:  # noqa: BLE001 - tried again at the next sweep
@@ -2019,9 +2025,12 @@ def rekey_undo(name, reason):
         except Exception:  # noqa: BLE001
             quiet()
             log('Phone re-key: HR could not be told of an undo')
+    watch = watch_until(doc, settings())
     alert(doc.name + '-undone', 'A new phone accepted at once was undone',
-          f'Re-key {doc.name} was undone by a confirmer. The new key was removed and the person\'s sessions ended. HR '
-          'reviews it with the person and decides whether to suspend the key.')
+          f'Re-key {doc.name} was undone by a confirmer. Its invitation and the {removed} new key(s) found now were '
+          'removed and the person\'s sessions ended. An enrolment already under way could still add a key: the ERP '
+          f'keeps looking and removes it until {watch:%d %b %Y %H:%M}, and alerts you if it finds one. HR reviews it '
+          'with the person and decides whether to suspend the key.')
     tell_person(doc, 'rekey_undone')
     return {'code': 'done', 'name': doc.name, 'state': doc.state, 'keys_removed': removed,
             'signin_sessions_ended': signin_ended}
@@ -2044,17 +2053,53 @@ def remove_new_keys(doc):
 
 def end_signin_sessions(user):
     """The person's every session at the sign-in service ends (M4), so the new phone cannot sign in to the ERP again
-    from it. False, and the admin is alerted, when the sign-in service could not do it."""
+    from it. False, and the admin is alerted, when the sign-in service could not do it, or listed no session of the
+    person at all (Q2: then it is not known that the new phone's session was among them)."""
     from erpnext_drive_integrations.custom_hr import signin_service
     try:
-        signin_service.end_all_signin_sessions(user)
-        return True
+        if signin_service.end_all_signin_sessions(user):
+            return True
+        alert('rekey-undo-sessions-' + str(user), 'The sign-in service listed no session of an undone new phone',
+              'A new phone was undone and its key removed, but the sign-in service listed no session of the person, '
+              'so it is not known that the new phone\'s session ended. Check the person\'s Sessions tab there.')
+        return False
     except signin_service.Unavailable:
         quiet()
         alert('rekey-undo-sessions-' + str(user), 'The sign-in service sessions of an undone new phone did not end',
               'A new phone was undone and its key removed, but the sign-in service could not end the person\'s '
               'sessions. End them there (the person\'s Sessions tab).')
         return False
+
+
+def watch_until(doc, values):
+    """Until when an undone re-key is watched for a late key (M2): its invitation's end (or now, when it had none) plus
+    `rekey_undo_watch_hours`."""
+    end = get_datetime(doc.invitation_expires_at) if doc.get('invitation_expires_at') else now_datetime()
+    return add_to_date(end, hours=values['rekey_undo_watch_hours'])
+
+
+def watch_undone():
+    """Every sweep (M2): an undone re-key still inside its watch has every key of the app not there at its approval
+    removed, so an enrolment that was under way at the Undo keeps nothing; the admin is told of each one removed."""
+    values = settings()
+    since = add_to_date(now_datetime(), hours=-values['rekey_undo_watch_hours'])
+    names = frappe.get_all(DOCTYPE, filters={'kind': rules.REKEY, 'state': rules.UNDONE,
+                                             'invitation_expires_at': ['>=', since]}, pluck='name')
+    for name in names:
+        doc = frappe.get_doc(DOCTYPE, name)
+        if now_datetime() > watch_until(doc, values):
+            continue
+        try:
+            removed = remove_new_keys(doc)
+        except (authentik.SigninServiceError, SignupError, frappe.ValidationError):
+            quiet()
+            log('Phone sign-up: an undone new phone could not be checked for a late key')
+            continue
+        if removed:
+            alert(doc.name + '-late-key', 'A key enrolled after a new phone was undone was removed',
+                  f'Re-key {doc.name} was undone, but its enrolment finished afterwards: {removed} new key(s) of the '
+                  'app were removed from the person\'s account in the sign-in service. HR reviews it with the person.')
+    return len(names)
 
 
 def drop_undo_photos():

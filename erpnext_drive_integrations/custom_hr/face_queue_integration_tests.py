@@ -238,7 +238,9 @@ def run():
             frappe.conf['custom_hr_face'] = previous
         frappe.set_user(original)
         for url in files:
-            path = Path(frappe.get_site_path('private', 'files', str(url or '').rsplit('/', 1)[-1])) if url else None
+            # The queue's own copies are store names (P217), removed by the rollback; the entries' are Frappe files.
+            stored = face_queue.photo_path(url)
+            path = Path(stored if stored else frappe.get_site_path('private', 'files', str(url or '').rsplit('/', 1)[-1])) if url else None
             if path and path.exists():
                 path.unlink()
         for name in test_users:

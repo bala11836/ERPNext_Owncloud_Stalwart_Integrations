@@ -401,11 +401,13 @@ def body_digest(body):
     return hashlib.sha256(body or b'').hexdigest()
 
 
-def decision_problem(document, sent, now, window_seconds, zone=None):
+def decision_problem(document, sent, now, window_seconds, zone=None, resend_seconds=0):
     """Why a signed decision is refused, as (code, field), or None. `document`: what the phone signed; `sent`: the
     same four values as this request has them (DECISION_SIGNED); `now`: the server's clock. The time it was signed,
     corrected by the phone's measured clock difference (`signed_at + clock_offset_s`, as a late save), must lie within
-    `window_seconds` of now, before or after."""
+    `window_seconds` of now, before or after; or, for the app's resend of the same request after a lost answer or no
+    signal (MD, 11 December 2026), up to `resend_seconds` before now (`decision_resend_hours`). The request ID is
+    signed, so the longer time never covers another request."""
     for key in DECISION_SIGNED:
         value = document.get(key)
         if not isinstance(value, str) or not value or value != sent.get(key):
@@ -418,6 +420,7 @@ def decision_problem(document, sent, now, window_seconds, zone=None):
     except TimeError:
         return 'signature_invalid', 'signed_at'
     corrected = signed_at + datetime.timedelta(seconds=offset)
-    if abs((now - corrected).total_seconds()) > int(window_seconds):
+    age = (now - corrected).total_seconds()
+    if age < -int(window_seconds) or age > max(int(window_seconds), int(resend_seconds or 0)):
         return 'signature_expired', 'signed_at'
     return None

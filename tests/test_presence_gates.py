@@ -202,7 +202,7 @@ SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_i
             'apple_pay_limit': 25000,
             # P217: the device rules here are checked on cookie sessions (a web page on the phone, an Apple sign-in),
             # which cannot sign; the class SignedDecisions checks the signature with the stricter defaults.
-            'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_apple_unsigned': 'yes',
+            'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_resend_hours': 24, 'decision_apple_unsigned': 'yes',
             'decision_web_view_unsigned': 'yes'}
 
 
@@ -1180,7 +1180,7 @@ class SignedDecisions(Site):
                                                    get_data=lambda: body)
         fake.local.form_dict = {'request_id': request_id} if request_id else {}
         fake.local.headers = {} if header is None else {rules.DECISION_HEADER: header}
-        for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL):
+        for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL, presence.NO_RELEASE_LOCAL):
             if hasattr(fake.local, name):
                 delattr(fake.local, name)
 
@@ -1207,7 +1207,8 @@ class SignedDecisions(Site):
                                kept.append(ex) or real(key, value, ex=ex, nx=nx)):
             self.app_request(header=self.header())
             presence.guard('verify')
-        self.assertEqual(kept, [2 * 120 + 60], 'signed_at may lie a window ahead: twice the window, and a minute')
+        self.assertEqual(kept, [2 * 120 + 24 * 3600 + 60], 'signed_at may lie a window ahead: twice the window, the '
+                         'resend time and a minute')
 
     def test_a_decision_refused_after_its_signature_passed_may_be_sent_again_S10(self):
         class Callbacks(list):
@@ -1227,6 +1228,108 @@ class SignedDecisions(Site):
         fake.db.after_rollback.clear()  # this time it was carried out (committed): the mark stays
         self.app_request(header=value)
         self.refused('signature_used', presence.guard, 'verify')
+
+    def rollbacks(self):
+        class Callbacks(list):
+            add = list.append
+
+            def run(self):
+                while self:
+                    self.pop(0)()
+        fake.db.after_rollback = Callbacks()
+        self.addCleanup(delattr, fake.db, 'after_rollback')
+        return fake.db.after_rollback
+
+    def test_a_lost_approve_and_a_lost_pay_are_resent_by_the_app_and_go_through_once_MD(self):
+        # MD, 11 December 2026: approved with the fingerprint, then the network failed; the app resends by itself.
+        rollbacks = self.rollbacks()
+        for action in ('approve', 'pay'):
+            request_id = action[0] * 20
+            body = action.encode()
+            value = self.header(request_id=request_id, body=body)
+            self.app_request(header=value, request_id=request_id, body=body)
+            presence.guard(action)
+            rollbacks.run()  # the server failed mid-way: rolled back, nothing kept
+            NOW[0] = datetime.datetime(2026, 12, 3, 10, 0)  # no signal for a day: 23 hours after the fingerprint
+            self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+            self.app_request(header=value, request_id=request_id, body=body)
+            presence.guard(action)  # the resend, the same signature, past decision_signature_seconds
+            rollbacks.clear()  # carried out this time (committed)
+            self.app_request(header=value, request_id=request_id, body=body)
+            self.refused('signature_used', presence.guard, action)  # never twice (no kept answer here)
+            self.app_request(header=value, request_id='x' * 20, body=body)
+            self.refused('signature_mismatch', presence.guard, action)  # another request ID never rides on it
+            NOW[0] = datetime.datetime(2026, 12, 2, 11, 0)
+
+    def test_a_resend_after_decision_resend_hours_is_refused_MD(self):
+        NOW[0] = datetime.datetime(2026, 12, 3, 11, 0, 31)  # 24 hours and a minute after the fingerprint
+        self.addCleanup(NOW.__setitem__, 0, datetime.datetime(2026, 12, 2, 11, 0))
+        self.app_request(header=self.header())
+        self.refused('signature_expired', presence.guard, 'verify')
+        SETTINGS['decision_resend_hours'] = 72
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
+        self.app_request(header=self.header())
+        presence.guard('verify')
+
+    def test_the_one_use_mark_lasts_the_resend_time_too(self):
+        kept = []
+        real = fake.cache.set
+        with mock.patch.object(fake.cache, 'set', side_effect=lambda key, value, ex=None, nx=False:
+                               kept.append(ex) or real(key, value, ex=ex, nx=nx)):
+            self.app_request(header=self.header())
+            presence.guard('verify')
+        self.assertEqual(kept, [2 * 120 + 24 * 3600 + 60], 'a carried-out decision is never carried out again')
+
+    def test_a_payout_that_went_out_before_a_rollback_is_paid_once_on_the_resend_MD(self):
+        # RazorpayX pays on the Payment Entry's submit, keyed by the entry's name (`X-Payout-Idempotency`), before
+        # the request commits; the provider answers a repeat of the key with the first payout. A rollback gives a new
+        # entry's name back to its naming series.
+        rollbacks = self.rollbacks()
+        payouts = {}
+
+        def provider(entry):  # the provider's idempotency: one payout per key
+            payouts.setdefault(entry.name, len(payouts) + 1)
+
+        series = [0]
+
+        def request(doc_of, request_id):
+            body = request_id.encode()
+            value = self.header(request_id=request_id, body=body)
+            self.app_request(header=value, request_id=request_id, body=body)
+            doc = doc_of()
+            with mock.patch.object(presence, 'workflow_action', return_value=None):
+                presence.on_submit(doc)
+            provider(doc)  # the vendor's on_submit, after ours
+            return value, body
+
+        # 1. An entry saved before (its name is kept): released, resent, one payout.
+        saved = lambda: Bag(doctype='Payment Entry', name='PE-7', make_bank_online_payment=1, flags={})
+        value, body = request(saved, 'a' * 20)
+        rollbacks.run()  # e.g. the answer's own save failed after the payout
+        request(saved, 'a' * 20)
+        self.assertEqual(payouts, {'PE-7': 1})
+        rollbacks.clear()
+
+        # 2. An entry made and paid online in the same request: the mark is kept, so the resend cannot pay under the
+        # next free name (here it would be paid twice).
+        def new_entry():
+            series[0] += 1
+            return Bag(doctype='Payment Entry', name=f'PE-NEW-{series[0]}', make_bank_online_payment=1,
+                       flags={'in_insert': True})
+        value, body = request(new_entry, 'b' * 20)
+        rollbacks.run()  # the number goes back to the series; another entry may take it, so the resend gets a new name
+        self.app_request(header=value, request_id='b' * 20, body=body)
+        with mock.patch.object(presence, 'workflow_action', return_value=None):
+            self.refused('signature_used', presence.on_submit, new_entry())
+        self.assertEqual(sorted(payouts), ['PE-7', 'PE-NEW-1'])
+
+    def test_which_pay_keeps_its_mark(self):
+        self.assertTrue(presence.keep_mark_for(Bag(doctype='Payment Entry', make_bank_online_payment=1,
+                                                   flags={'in_insert': True})))
+        for doc in (Bag(doctype='Payment Entry', make_bank_online_payment=1, flags={}),  # saved before
+                    Bag(doctype='Payment Entry', make_bank_online_payment=0, flags={'in_insert': True}),  # no payout
+                    Bag(doctype='Journal Entry', flags={'in_insert': True}), Bag(doctype='Payment Entry')):
+            self.assertFalse(presence.keep_mark_for(doc))
 
     def test_a_resend_whose_answer_is_kept_passes_to_its_first_answer(self):
         value = self.header()
@@ -1265,6 +1368,8 @@ class SignedDecisions(Site):
         self.refused('signature_invalid', presence.guard, 'verify')
 
     def test_the_time_window_after_the_clock_difference(self):
+        SETTINGS['decision_resend_hours'] = 0  # the window alone (the resend time has its own tests)
+        self.addCleanup(SETTINGS.__setitem__, 'decision_resend_hours', 24)
         self.app_request(header=self.header(signed_at='2026-12-02T10:57:59'))
         self.refused('signature_expired', presence.guard, 'verify')
         self.app_request(header=self.header(signed_at='2026-12-02T11:02:01'))
@@ -1338,6 +1443,11 @@ class SignedDecisions(Site):
         self.assertEqual(rules.decision_problem(dict(document, clock_offset_s='x'), sent, now, 120),
                          ('signature_invalid', 'signed_at'))
         self.assertEqual(rules.body_digest(b''), rules.body_digest(None))
+        # The resend time reaches back only: a signature from the future is held to the window.
+        for signed_at, problem in (('2026-12-01T11:00:00', None), ('2026-12-01T10:59:59', ('signature_expired',
+                                   'signed_at')), ('2026-12-02T11:02:01', ('signature_expired', 'signed_at'))):
+            self.assertEqual(rules.decision_problem(dict(document, signed_at=signed_at), sent, now, 120,
+                                                    resend_seconds=24 * 3600), problem, signed_at)
 
 
 class Settings(unittest.TestCase):

@@ -44,8 +44,11 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   before: the Desk alone, no bar.
 - **Browser:** started with `--kiosk`, its profile in `~/.browser` (memory) and **wiped at every start**.
   Managed policy (`/etc/chromium/policies/managed/thinclient.json`): only the allowed hosts open
-  (`URLBlocklist *`, `URLAllowlist`), no developer tools, extensions, password manager, sign-in to Chromium, guest
-  or extra profiles. Print preview and the PDF viewer stay allowed (printing needs them).
+  (`URLBlocklist *`, `URLAllowlist`), no developer tools, password manager, sign-in to Chromium, guest or extra
+  profiles. Extensions: only ours, loaded from the image with `--load-extension`; no other extension can arrive
+  (`BlockExternalExtensions`, the store and the extensions page blocked, extension files from websites refused by
+  Chromium, the profile empty at every start). Until 11 December 2026 the policy also had
+  `ExtensionInstallBlocklist ["*"]`, which made Chromium 156 refuse our own extension too (P194). Print preview and the PDF viewer stay allowed (printing needs them).
   The browser's own pages are blocked as well (P194, 11 December 2026): since Chromium 147 `*` no longer covers them,
   so each internal scheme is listed (`chrome://*`, `chrome-untrusted://*`, `devtools://*`, `view-source:*`), and the
   pages the shortcuts and the menu open by name (`chrome://history`, `downloads`, `settings`, `bookmarks`, `policy`,
@@ -336,9 +339,11 @@ switch** (owner: "i decided against switchable"). They are off until the profile
   the tag and the private network stay the outer gates. Every request and answer is logged (who, device, time,
   answer): the journal and `support-log.jsonl` on the stick's or desktop's `TC_DATA` partition (in memory on a
   network-booted PC). The prompt is our own browser extension (`/usr/share/thinclient/consent-extension`, a fixed
-  identity, allowed by policy as the only extension); it reaches the gate only through Chromium's native messaging
+  identity, loaded from the image; `BlockExternalExtensions` refuses extensions placed by other programs); it reaches the gate only through Chromium's native messaging
   (`thinclient-consent-host`, allowed for that extension only) and a socket only the kiosk user's group opens, and its
-  buttons count only for a real click (`isTrusted`), so a web page can neither see nor press them.
+  buttons count only for a real click (`isTrusted`), so a web page can neither see nor press them. The same extension
+  closes a second ordinary window opened from the keyboard (Ctrl+N: a "normal" window no page opened; P194,
+  11 December 2026); the Desk's own pop-up windows and links stay. It needs no further permission.
 - **The signed settings file** (owner, 7 December 2026): the image holds only `settings.url` and the key that signs
   it. `thinclient-settings once` (before the kiosk and the private network) applies the last good copy and fetches;
   `thinclient-settings-watch` fetches again every `settings_interval_minutes`. A file is applied only when gpgv accepts

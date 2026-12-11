@@ -485,6 +485,10 @@ def chromium_policy(s, wifi=False, consent=True):
         'BookmarkBarEnabled': False,
         'TaskManagerEndProcessEnabled': False,
         'PrintingEnabled': True,
+        # Our own extensions load again (P194, owner, 11 December 2026: "go, remove the no-extn rule"). Chromium 156
+        # refuses every --load-extension under ExtensionInstallBlocklist ["*"], our consent extension included. No other
+        # extension can arrive: the store and the extensions page are blocked, Chromium refuses extension files from
+        # websites, the profile is empty at every start, and extensions placed by other programs are refused here.
         'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',

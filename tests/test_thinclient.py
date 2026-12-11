@@ -189,9 +189,16 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('https://192.0.2.7', by_ip['LocalNetworkAccessAllowedForUrls'])
         self.assertEqual(policy['DeveloperToolsAvailability'], 2)
         self.assertFalse(policy['PasswordManagerEnabled'])
-        # Owner, 11 December 2026: no "*" extension blocklist (Chromium then refuses our own unpacked extension).
+        # P194, 11 December 2026: the "no extensions" rule is replaced. Chromium 156 refuses --load-extension under
+        # ExtensionInstallBlocklist ["*"], our consent extension included; extensions placed by other programs are
+        # refused instead, and the store and the extensions page stay blocked.
         self.assertNotIn('ExtensionInstallBlocklist', policy)
-        self.assertTrue(policy['BlockExternalExtensions'])
+        self.assertIs(policy['BlockExternalExtensions'], True)
+        self.assertNotIn('ExtensionAllowedTypes', policy)
+        self.assertNotIn('ExtensionDeveloperModeSettings', policy)
+        self.assertEqual(policy['ExtensionInstallAllowlist'], ['oeamfjpiepmaannnpmndjggndklooipa'])
+        self.assertIn('chrome://extensions', policy['URLBlocklist'])
+        self.assertIn('chrome://*', policy['URLBlocklist'])
         kiosk = files['rootfs/etc/systemd/system/thinclient-kiosk.service']
         self.assertIn('User=kiosk', kiosk)
         # P219: sway in place of cage, with our configuration only (no key bindings, no console switch:

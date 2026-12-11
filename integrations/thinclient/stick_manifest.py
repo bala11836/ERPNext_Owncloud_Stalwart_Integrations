@@ -8,6 +8,8 @@ size and SHA-256 of each file) and, with --gpg-key, the detached signature DIR/l
 When DIR/VERSION/install.tar is there (build_stick.sh writes it; P218), the list also names it under "install", apart
 from "files": a stick then refreshes its TC_INSTALL drive with the new version's install bundle once that version has
 started well. Images before P218 check "files" only and ignore "install".
+When DIR/VERSION/boot.tar is there (P222), the list names it under "boot": the stick's boot files as a set (shim, grub,
+the menus); a stick or a desktop takes them once that version has started well. Images before P222 ignore it.
 Publish DIR/latest.json, DIR/latest.json.sig and DIR/VERSION/ at the stick's update address (update_url). The
 private key never enters this repository; the matching public keyring is the profile's update_keyring_b64.
 """
@@ -20,6 +22,7 @@ from pathlib import Path
 
 FILES = ('vmlinuz', 'initrd.img', 'filesystem.squashfs')
 INSTALL = 'install.tar'
+BOOT = 'boot.tar'
 
 
 def described(path):
@@ -36,6 +39,9 @@ def manifest(folder, version):
     bundle = Path(folder) / version / INSTALL
     if bundle.is_file():
         out['install'] = {'name': INSTALL} | described(bundle)
+    boot = Path(folder) / version / BOOT
+    if boot.is_file():
+        out['boot'] = {'name': BOOT} | described(boot)
     return out
 
 

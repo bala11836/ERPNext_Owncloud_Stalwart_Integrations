@@ -3166,6 +3166,56 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   Wayland wire protocols against fakes, window placement, the bar); `tests/test_thinclient_web.py` (the socket's life
   in the session, idle from the last input).
 
+### THINCLIENT-11 The stick's BIOS loader is written by hand, and the image check takes over live-boot's media check
+
+- **What and why (P221, owner, 11 December 2026):** every stick also starts BIOS PCs, and every start checks the slot's
+  system against its signed list. It relies on GRUB's i386-pc start code (`boot.img`) keeping the sector of core.img
+  at offset 0x5c, the boot drive at 0x64 and the drive check at 0x66, and on `diskboot.img` keeping its list of sectors
+  in the last 12 bytes of its sector (start, count, segment 0x820), as `grub-bios-setup` writes them (GRUB 2.12). It
+  relies on live-boot reading every file in `/usr/lib/live/boot` in name order and calling `Verify_checksums` with the
+  mounted medium before the system image is used (`9990-main.sh`): our `0031-thinclient-verify` comes after live-boot's
+  `0030-verify-checksums` and replaces that function. It relies on the protective MBR keeping GRUB's start code in its
+  first 440 bytes with the partition table untouched.
+- **How:** `integrations/thinclient/build_stick.sh`, `templates/stick-grub.cfg`,
+  `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/usr/local/lib/thinclient/tc-verify-slot`,
+  `rootfs/etc/initramfs-tools/hooks/thinclient-verify`.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` that changes grub-pc-bin (the offsets above; a BIOS
+  virtual PC, `qemu_stick_test.sh --bios`, starts the kiosk) or live-boot (the function name and the step's place: the
+  console says "Image check, slot A: verified"). **Loud** if the BIOS loader breaks (a BIOS PC does not start; UEFI PCs
+  are not touched); **silent** if live-boot stops calling `Verify_checksums` (the check no longer runs: the support
+  report's `system:` line then says the check did not run).
+- **Tests:** `tests/test_thinclient_verify.py`; the BIOS and UEFI virtual PCs in the pull request.
+- **By update (12 December 2026, with THINCLIENT-12):** core.img and the modules in `EFI/debian/i386-pc` are refreshed
+  from an update's boot set (`thinclient-stick`'s `bios_loader`); on a GRUB upgrade re-check that the patched core.img
+  still fits partition 7 (sectors 34 to 2047) and that a BIOS virtual PC starts after a boot-file update
+  (`tests/test_thinclient_boot_files.py` covers the write).
+
+### THINCLIENT-12 Debian's signed grub tries a new menu, and our checks of shim and grub follow the firmware's rules
+
+- **What and why (P222, owner, 11 December 2026: "do you think this could be our last build"):** updates bring the
+  stick's and the desktop's boot files. It relies on Debian's signed grub having built in `regexp --set` on `$cmdpath`,
+  `load_env -f` and `save_env -f` on FAT32 (as THINCLIENT-6), `source` of a menu file from our own folder, and `-f`
+  tests, so the small first menu file (`templates/stick-loader.cfg`, `templates/desktop-loader.cfg`) can try a new
+  menu for two starts and fall back. Before new binaries go in it relies on the firmware's rules as UEFI and shim
+  define them: the `db`, `dbx` and `SbatLevelRT` variables in `/sys/firmware/efi/efivars` (EFI signature lists; shim's
+  SBAT CSV), the PE `.sbat` and `.vendor_cert` sections of shim and grub, the Authenticode hash, and `sbverify`
+  (sbsigntool) to check a signature against a certificate. On a stick it relies on firmware starting only
+  `\EFI\BOOT\BOOTX64.EFI` from removable media, so the swap of shim is the one step without a way back.
+- **How:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`boot`, and the move to current in
+  `good`), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg`, the `tc_boot=` word in both menus,
+  `build_stick.sh` (`boot.tar`, the layout under `EFI/thinclient/boot/`), `stick_manifest.py` (the "boot" entry), the
+  `thinclient-stick-boot` units; `sbsigntool` in the image.
+- **Upgrade:** **re-check** at every move of `debian.snapshot` (shim-signed, grub-efi-amd64-signed and sbsigntool come
+  from it) on the stick's virtual PC with Secure Boot on: an update that changes grub and the menu is tried, becomes
+  current and starts again; a broken menu falls back by itself; a changed grub is refused. **Re-check** when Debian
+  moves shim to Microsoft's 2023 CA: the check must keep the old shim on a PC whose `db` has only the 2011 CA. **Loud**
+  if a check cannot run (the binaries are kept and the journal says why); **silent** if grub's `source` or `regexp`
+  change behaviour (the menu falls back to `current/` or `prev/`): the virtual test shows it.
+- **Tried** on 12 December 2026 in the virtual PC (OVMF, Secure Boot on, Microsoft's keys) with Debian's signed shim
+  16 and grub 2.12-9+deb13u4 (SBAT grub 7), taking grub 2.12-9 (SBAT grub 5) by update: staged, made current, started.
+  Debian's shim names `.vendor_cert` through the COFF string table (a long section name): read it from there.
+- **Tests:** `tests/test_thinclient_boot_files.py`; the virtual-PC run is in the pull request.
+
 ## Headscale (private network control server)
 
 Added 7 December 2026 with P196, against Headscale v0.29.8 (its REST API description, `/swagger/v1/openapiv2.json`,

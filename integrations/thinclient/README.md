@@ -123,7 +123,7 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
 | `windows/`, `linux/` | The office desktop option's install and uninstall scripts and README for a Windows PC and a Linux PC (P195), copied into the bundle by `build_desktop.sh`. |
 | `build_stick.sh`, `stick_in_container.sh` | The stick image, the one download (P218): the system, its slots and data partitions, and the install bundle on its TC_INSTALL drive. Also writes `install.tar` (the bundle without its system files) for the update address. |
 | `build_desktop.sh` | The install bundle, run by `build_stick.sh` (P218; before, a separate download). |
-| `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`. |
+| `stick_manifest.py` | The signed update list (`latest.json`): the three system files and, from P218, `install.tar`; from P222, `boot.tar`. |
 | `rootfs/usr/local/sbin/thinclient-install` | The stick's install mode (P218): "Install on this PC" and "Remove from this PC" on a text screen; on a PC that already has the thin client, Installed vs this stick and Upgrade, Remove or Cancel. |
 | `rootfs/` | Fixed files copied into the system (kiosk, printer and status services, PAM, logind, journald, sysctl, network, initramfs). |
 
@@ -226,8 +226,22 @@ pulling it stops the thin client. grub's state file says which slot is good; an 
 grub falls back to the good slot when the trial slot did not report success. `qemu_stick_test.sh` starts the stick
 in a virtual PC with Secure Boot on. Every image has Wi-Fi (`wifi`, on by default).
 
-Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image, so someone with
-the stick in hand can change it; the protection is the passkey on the person's phone and the stick's custody.
+Limits: Secure Boot checks Debian's loader and kernel, not our system image or the start-up image. Since P221 the
+start-up image checks the slot's system against its signed list at every start (below), which stops damage and casual
+changes; the checker is on the stick too, so a determined attacker with the stick in hand can still change both. The
+protection beyond that is the passkey on the person's phone and the stick's custody.
+
+**Old BIOS PCs and the image check (P221, owner, 11 December 2026).** Every stick also carries GRUB's BIOS loader
+(partition 7 `TC_BIOS`, in the gap before partition 1), so a BIOS (MBR) PC with USB first in its boot order starts
+it too, with the same menu, slots and updates; its Shift menu adds "This PC's own system". Such a PC runs from the
+stick (no install onto MBR disks), without Secure Boot, and without a TPM 2.0 its vault is bound to its hardware IDs
+(the support report's `start:` and `vault lock:` lines). Every start checks the slot it starts: each slot keeps the
+signed list its update was checked against (`latest.json` and `latest.json.sig`); `build_stick.sh --signed-list DIR`
+puts the release's list into a new stick's slot A (sign the list first, then make the stick). Results: `verified`,
+`unverified` (no list or no update key: it starts, and its first good start fetches the published list when it is for
+that version and the files match) and `refused` (not started: a trial gives way to the good slot, a good slot to the
+other one if it checks out, else the PC turns off). `--pmbr-active` makes a stick for a BIOS that wants an active
+partition entry (not for UEFI PCs). `qemu_stick_test.sh --bios --cpu Penryn` tries a stick in an old BIOS PC.
 Nothing secret is readable on the stick: the saved Wi-Fi networks are in the vault, which only the PC it was made in
 opens (owner, 8 December 2026; until then the password was typed at each start).
 
@@ -252,6 +266,17 @@ using script"; "we'll not have a separate efi folder for download now. i'll get 
   partition is touched); a stick with no room says so in its log and keeps working without it (write it once from a
   new image). Images before P218 ignore `install.tar`. A trial that fails never reaches TC_INSTALL; a desktop has no
   TC_INSTALL and does not fetch it.
+- **Boot files by update (P222, owner, 11 December 2026):** the signed list also names `boot.tar`: Debian's signed
+  shim, grub and MokManager, the stick's and the desktop's menus and the small first menu file (the loader). A stick or
+  a desktop keeps it in the slot it writes; once that version has started well (`thinclient-stick-boot.timer`, seven
+  minutes after a start, only from the good slot with no trial) `thinclient-stick boot` writes the new menu into
+  `EFI/thinclient/boot/next/` and the loader tries it for two starts; a start that worked (`tc_boot=next`) makes it
+  `current/` and keeps the set before in `prev/`, two failed starts fall back by themselves. A new shim, grub or
+  MokManager goes in only if this PC would start it (with Secure Boot on: signed by a key in the PC's `db`, not in its
+  `dbx`, grub signed by the new shim's Debian key; never older than the PC's SBAT level, checked with `sbverify`),
+  each written beside the old file and renamed over it, shim last, the old ones kept in `prev/`; else only the menu
+  moves on. A stick or desktop from before P222 has its first run move its menu into `current/` and put the loader in
+  its place. New sticks have 2.5 GiB slots (`--slot-mb`, 1024 to 3072; the image must stay within 7300 MiB).
 - **Install mode:** the stick's menu is hidden; holding Shift (or pressing Esc) while the stick starts shows it, with
   "Install on this PC" and "Remove from this PC" after the thin client (never the default). Both start the good slot's
   signed system with `tc_mode=install` or `tc_mode=remove` and `systemd.unit=thinclient-install.target`: only the basic

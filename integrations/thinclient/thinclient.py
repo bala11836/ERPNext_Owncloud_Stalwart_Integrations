@@ -163,6 +163,8 @@ CORE_PACKAGES = [
     'libtss2-esys-3.0.2-0t64', 'libtss2-rc0t64', 'libtss2-mu-4.0.1-0t64', 'libtss2-tcti-device0t64', 'libtss2-tctildr0t64',
     # P218: the stick's install mode (a GPT, an EFI partition, the firmware's boot entry) and its TC_INSTALL drive
     'gdisk', 'efibootmgr', 'dosfstools',
+    # P222: before new boot files go in, sbverify checks that this PC's firmware keys would start them
+    'sbsigntool',
 ]
 # P194: the private-network client is not in Debian. The publisher's static build, pinned by version and checked
 # against the SHA-256 the publisher lists beside it (https://pkgs.tailscale.com/stable/).

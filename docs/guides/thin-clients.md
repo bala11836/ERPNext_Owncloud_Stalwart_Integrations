@@ -181,6 +181,34 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   slots, `\live` and `\live-b`, with the stick's boot state and fall-back rule, and takes the same published update.
   Publishing the update is the administrator's push for sticks and desktops alike. Why: one way to roll out a fix to
   every thin client, with the version before kept as the way back.
+- **The boot files update too** (P222, owner, 11 December 2026: "do you think this could be our last build", then
+  "yes add all four, go"; before: shim, grub and the menu were written once with the stick or the install and never
+  changed). Each update carries the boot files as a set (`boot.tar`: Debian's signed shim, grub and MokManager, the
+  stick's menu, the desktop's menu and the small first menu file, the loader), kept in the slot like `install.tar`.
+  Why: Microsoft's 2011 UEFI CA, which signed the shim in use, expired in 2026 and new PCs may trust only its 2023 CA;
+  Debian revokes grub versions after flaws (SBAT); and a menu change should not mean writing every stick again.
+  - **When:** only after the new version has started well, from the good slot (a timer 7 minutes after a start, after
+    the install drive), never while a trial of a slot or of boot files is running; no system update starts while new
+    boot files are being tried.
+  - **The menu is tried first, as a slot is:** the loader (`EFI/debian/grub.cfg`, rarely changed) reads the menu from
+    `EFI/thinclient/boot/current/` and tries a new one from `next/` for two starts (`boot_trial`, `boot_tries` in the
+    boot state). A start that worked (the kernel line says `tc_boot=next`) makes it current and keeps the set before in
+    `prev/`; two starts without the good mark drop it, `current/` is used again by itself, and that version is not tried
+    again (`boot_failed`).
+  - **shim and grub only when this PC would start them:** with Secure Boot on, the new shim must be signed by a key in
+    the PC's own `db`, must not be in its `dbx`, and grub and MokManager must be signed by the new shim's Debian key; no
+    program may be older than the PC's SBAT level. Else they are kept as they are and only the menu moves on (the
+    journal says why). They are swapped one by one after the good mark: a new copy beside the old one, synced, then
+    renamed over it, shim last; the old ones are kept in `prev/`. A stick has one first-stage file that firmware starts,
+    so a shim that passed these checks and still does not start can only be put right by writing the stick again; the
+    checks are there so that does not happen.
+  - **A stick or desktop from before:** its menu is its `grub.cfg`; the first run moves it to `current/` and puts the
+    loader in its place. On a desktop only our files on the PC's EFI partition are touched (`\EFI\thinclient` and our
+    `\EFI\debian\grub.cfg`, its first line still the installers' mark), never Windows' or another system's.
+- **Larger slots on new sticks** (P222, owner, 11 December 2026): each slot is 2.5 GiB (1.5 GiB before: a slot holds the
+  system and the install bundle, about 1.4 GB in December 2026, and Chromium grows each year). The whole image stays
+  within an 8 GB stick (the build refuses an image over 7300 MiB). Sticks already written keep 1.5 GiB slots: an update
+  that no longer fits says "the idle slot is too small" and such a stick is written again from a current image.
 - **The Windows installer upgrades a PC already set up** (owner, 10 December 2026: "allow upgrading to the new image
   if it already has earlier efi image"; before: it refused and asked for an uninstall first, which also cost the PC
   its approval). It writes the new system into the idle slot, replaces the boot files and the menu, and makes the new
@@ -297,6 +325,31 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   image"). The logo published with the signed settings is also built in, so a new or rewritten stick shows it from the
   first second instead of ours until its settings arrive. The logo stays with the private profile; ours is the default
   for an image built without one.
+- **Every stick also starts old BIOS (MBR) PCs** (P221, owner, 11 December 2026: an old office PC with Windows 7 on an
+  MBR disk, 8 GB and a Core 2 Duo did not start from the stick; "its decent enough to run our kiosk so i want to take
+  advantage of it", and, offered network boot or a stick that also starts the BIOS way, "i like your idea"). GRUB's
+  BIOS loader sits in the gap before the first partition (partition 7, `TC_BIOS`) and reads the same menu and boot
+  state as the UEFI way, so there is still one stick image for every PC and updates, trials and the fall-back work
+  the same. Such a PC runs from the stick (USB first in its BIOS setup); the stick is not installed onto an MBR disk.
+  The Shift menu has one more line there, "This PC's own system", which starts the PC's own disk. Before: the stick
+  started only UEFI PCs.
+  **BIOS PCs start without Secure Boot:** the PC does not check the stick's start files, so someone with the stick in
+  hand could change them unnoticed. On a PC without a TPM 2.0 (most BIOS PCs) the stick's saved state is bound to the
+  PC's hardware IDs instead of a TPM seal, which is weaker. The owner accepted both for BIOS PCs (11 December 2026,
+  "yes add all four, go"); a seal that records what started, on PCs with a TPM 2.0, is a later item. The support
+  report says how each PC started (`start:`) and what holds its vault (`vault lock:`).
+- **The system image is checked at every start, on UEFI and BIOS** (P221, owner, 11 December 2026: "can you chk
+  signatures when our thinclients start regardless its on bios or efi"). Secure Boot checks only the boot loader and
+  the kernel; nothing checked the start-up image or the system image at start. Now each slot keeps the signed list of
+  files its update was checked against (`latest.json` and its signature; a new stick's first slot gets the release's
+  own list), and before the system is used the start-up image checks the slot's system, kernel and start-up image
+  against it with the update keys built into the image. A slot that does not match is not started: an update's trial
+  gives way to the version before at once; a good slot gives way to the other slot when that one checks out; else
+  the screen says so and the PC turns off (no shell). A slot without a list (a stick written before, or a slot an
+  older system updated) starts "unverified", and its first good start fetches the published list and keeps it when
+  it is for that very version and the slot's files match. The check costs a read of the system image (about 650 MB)
+  at each start. **Its limit:** the checker is on the stick too; on a BIOS PC, someone who knows the system could
+  replace both. It stops damage and casual changes, not a determined attacker with the stick in hand.
 - **In-memory boot with Debian's live-boot**, not mkosi: the system stays compressed in memory (decision log,
   "Thin clients: the first image").
 
@@ -307,6 +360,8 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | File | What it does |
 |:--|:--|
 | `thinclient.py` | Checks the profile (defaults in `DEFAULTS`, ranges in `check_profile`) and renders the files below |
+| `build_stick.sh` (P221 part), `templates/stick-grub.cfg` | Partition 7 `TC_BIOS` and GRUB's BIOS loader (core.img in the gap, the start code in the protective MBR, written by hand: no loop device); GRUB's BIOS modules in `EFI/debian/i386-pc`; `--signed-list` puts the release's signed list into slot A; `--pmbr-active` for a BIOS that wants an active entry; the BIOS-only menu line for the PC's own disk |
+| `rootfs/usr/local/lib/thinclient/tc-verify-slot`, `rootfs/usr/lib/live/boot/0031-thinclient-verify`, `rootfs/etc/initramfs-tools/hooks/thinclient-verify` | The image check at every start (P221): results `verified`, `unverified` (no list; exit 10, or no key; 11) and `refused` (signature 2, a file 3, the version 4); written to `/run/thinclient-verify` and the console |
 | `build.sh`, `customize.sh`, `build_in_container.sh` | The build: mmdebstrap from a pinned Debian snapshot, our files, kiosk user, masks, initramfs, squashfs |
 | `rootfs/etc/systemd/system/thinclient-kiosk.service` | sway (P219, in place of cage) and the browser for the user `kiosk`, restarted when it ends |
 | `templates/thinclient-browser.template` | The browser's flags; the profile wiped at every start |
@@ -324,7 +379,7 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
 | `rootfs/usr/share/thinclient/consent-extension/`, `thinclient-consent-host` | The prompt and banner over the page, the return to the Desk from a refused page and the Ctrl+N rule (our extension, loaded from the image; no other can arrive), and its native-messaging link to the gate |
 | `rootfs/usr/local/lib/thinclient/tcsettings.py`, `rootfs/usr/local/sbin/thinclient-settings` (+ two services) | The signed settings file: checks, signature (gpgv), last good copy, serial, what each setting becomes on the PC |
 | `sign_settings.py` | Makes and signs the settings file from the profile |
-| `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install` timers) | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
+| `rootfs/usr/local/sbin/thinclient-stick` (+ `thinclient-stick-update`, `thinclient-stick-good`, `thinclient-stick-install`, `thinclient-stick-boot` timers), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg` | The update for sticks and, since 10 December 2026, desktops: fetch the signed list, write the idle slot (a stick's partition, a desktop's `\live` or `\live-b` folder), trial, mark good; `install`: TC_INSTALL from the good slot, partition 6 added to an older stick (P218); `menu`: the desktop menu's wait and default line into its `grubenv` (P218) |
 | `rootfs/usr/local/sbin/thinclient-support-report` (+ timer) | The support report, sent through the sign-in gate to the settings server (`/thinclient/reports/<node>/report.txt`) |
 | `integrations/headscale/settings-nginx.conf`, `render.py` (`reports_from`) | The server takes reports by PUT only, from the gate's address only (the proxy's `ipAllowList`), at most 256 KB, never served back |
 

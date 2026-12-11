@@ -81,9 +81,11 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
 1. **The sticks:** write `latest.json` and its signature for the version with
    `integrations/thinclient/stick_manifest.py --out <folder>/out --version <version> --gpg-key <key id>` (the private
    key stays with the operator; the public keyring is the profile's `update_keyring_b64`), and publish `latest.json`,
-   `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. The folder holds the three system files
-   and `install.tar` (written by `stick_in_container.sh`; P218): the list names it under "install", and a stick that
-   has started the new version well refreshes its TC_INSTALL drive with it (images before P218 ignore it). A stick fetches the list, checks the
+   `latest.json.sig` and the `<version>/` folder at the profile's `update_url`. The folder holds the three system files,
+   `install.tar` (written by `stick_in_container.sh`; P218) and `boot.tar` (the boot files; P222): the list names them
+   under "install" and "boot". A stick that has started the new version well refreshes its TC_INSTALL drive, then tries
+   the new menu and takes the new shim and grub if its PC would start them (images before P218 and P222 ignore the
+   entries they do not know). A stick fetches the list, checks the
    signature and the checksums, writes the idle slot, sets a trial of two tries and falls back to the good slot if the
    new system does not start.
    **Production** (owner, 9 December 2026: updates are on in every production image):
@@ -94,8 +96,8 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    - **The address** is `https://<vpn host>/thinclient/updates` (the profile's `update_url`). The settings server
      (`integrations/headscale/settings.compose.yml`) serves it from the host folder `thinclient-updates/` next to
      `thinclient-settings/`: `latest.json`, its signature, and per version only `vmlinuz`, `initrd.img`,
-     `filesystem.squashfs` and `install.tar` (P218); anything else is 404.
-   - **Publish:** copy the version folder (`<folder>/out/<version>/` with those four files) to the host's
+     `filesystem.squashfs`, `install.tar` (P218) and `boot.tar` (P222); anything else is 404.
+   - **Publish:** copy the version folder (`<folder>/out/<version>/` with those five files) to the host's
      `thinclient-updates/<version>/`, then on the host, as root,
      `GNUPGHOME=/root/thinclient-update-gnupg python3 integrations/thinclient/stick_manifest.py --out <Headscale
      folder>/thinclient-updates --version <version> --gpg-key "Thin client updates (production)"`. Check that
@@ -107,7 +109,12 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    up before that runs `install.cmd` from a current stick's TC_INSTALL drive once ("Upgrade a desktop set up before",
    below); from then on it takes the updates by itself.
 3. Restart one PC and check: the Desk opens, sign-in with a passkey on a phone (QR code) works, a test page prints on
-   each printer.
+   each printer. **Boot files (P222):** when the version changes the boot files, restart that PC twice more after
+   about 10 minutes: the first restart tries the new menu, the second starts from it as the current one. Its journal
+   (`journalctl -u thinclient-stick-boot -u thinclient-stick-good`) says "boot files <version> are now the current
+   set", or why shim and grub were kept ("this PC's firmware would not start the new shim", "revoked on this PC"). A
+   PC whose new menu did not start shows "did not start on this PC" and keeps its boot files: record it and tell the
+   developers; nothing needs doing on the PC.
 4. The other sticks fetch it about 10 minutes after a start and every 6 hours after that, and run it from their next
    restart (ask the office to restart them at the end of the day).
 5. Keep the previous version's folder; delete versions older than the previous two.
@@ -224,6 +231,29 @@ needed as an installer. **A drive that says it is incomplete** (the installers r
 Windows, the refusals, removing, and the installed PC's menu with Windows and another Linux. **Not yet tried:** a real
 Windows Boot Manager, Windows reading TC_INSTALL read-only, a stick in use getting partition 6, and real PCs. To open
 the stick's menu in a virtual PC, press F4 (or Esc) repeatedly as it starts; Shift works on a real keyboard.
+
+### An old BIOS PC (P221)
+
+For a PC that starts the old way (BIOS, an MBR disk; for example Windows 7 on a PC from around 2010). Who: IT or the
+administrator. It needs at least 4 GB of memory.
+
+1. In the PC's BIOS setup (often F10, F2 or Del at power-on), put USB first in the boot order, save.
+2. Plug in a current stick and start the PC. The thin client starts from the stick, as on any PC; the stick stays in.
+   The PC's own system is untouched: hold Shift while the stick starts and choose "This PC's own system", or take the
+   stick out.
+3. The first start shows a code: approve it as for any new stick (step 8 of "A USB stick that joins the private
+   network"). Record the PC with the device record, with "BIOS" in its notes.
+4. Check the support report after the first start: `start: BIOS`, `vault lock:` (a TPM 2.0 seal or the hardware IDs),
+   and the image check in `system:` ("verified" or "unverified" at the first start, "verified" after it).
+
+When it goes wrong:
+- **The PC does not start from the stick** (it goes to its own system, or "no bootable device"): check the boot
+  order; some old BIOSes list a USB stick as a hard disk ("USB HDD"). Some want an active partition entry: make that
+  PC's stick with `--pmbr-active` (stick_in_container.sh) and try again. Do not use such a stick on UEFI PCs.
+- **"Image check … was not started"** on the screen and the PC turns off: the stick was changed or damaged. Write
+  it again from the current download, and tell the administrator (a stick changed by someone is an incident).
+- **A black screen after the start** on old graphics: set `boot.software_render` in the deployment profile for that
+  stick's image (the screen is then drawn without the graphics chip).
 
 ### Office desktop without a stick (P195)
 
@@ -529,6 +559,9 @@ itself the same way; by hand, run `install.cmd` from a stick of the previous ver
 - The published folder holds `latest.json`, its signature and the version folders only, and `latest.json` lists the
   checksums of the files in the version folder.
 - The previous version is still published.
+- The stick was made with `--signed-list` (the release's signed list), so its first start says "Image check, slot A:
+  verified" on the console and in the support report (P221).
+- A stick in a BIOS virtual PC (`qemu_stick_test.sh --bios --cpu Penryn`) starts the kiosk (P221).
 
 ## Record
 

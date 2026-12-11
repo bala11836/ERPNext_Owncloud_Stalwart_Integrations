@@ -13,6 +13,8 @@ chmod 755 "$root/usr/local/bin/thinclient-browser" "$root/usr/local/sbin/thincli
   "$root/usr/local/sbin/thinclient-report" "$root/usr/local/sbin/thinclient-downloads" "$root/usr/local/sbin/thinclient-wifi" "$root/usr/local/sbin/thinclient-stick" \
   "$root/usr/local/sbin/thinclient-install"
 chmod 755 "$root/usr/local/sbin/thinclient-tailnet" "$root/usr/local/sbin/thinclient-vnc"   "$root/usr/local/sbin/thinclient-settings" "$root/usr/local/sbin/thinclient-vnc-gate"   "$root/usr/local/sbin/thinclient-consent-host"   "$root/usr/local/sbin/thinclient-support-report"   "$root/usr/local/sbin/thinclient-bluetooth-on"
+# P221: the image check at every start (the start-up image's hook, the check script; the live-boot step is read, not run).
+chmod 755 "$root/etc/initramfs-tools/hooks/thinclient-verify" "$root/usr/local/lib/thinclient/tc-verify-slot"
 if [ -e "$root/etc/chromium/policies/managed/thinclient.json" ]; then
   chmod 644 "$root/etc/chromium/policies/managed/thinclient.json"
 fi
@@ -90,6 +92,8 @@ fi
 in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer thinclient-support-report.timer
 # P218: the stick's install drive follows the good slot (a timer); the install mode is a target the boot menu names.
 in_root systemctl enable thinclient-stick-install.timer
+# P222: the boot files follow the good slot too (a timer, after the install drive), on sticks and desktops.
+in_root systemctl enable thinclient-stick-boot.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).
 in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
 # P194: the signed settings file (at start and every few minutes).

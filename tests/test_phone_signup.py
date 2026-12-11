@@ -2234,9 +2234,11 @@ class AutoAccept(Rekey):
         self.assertFalse(rules.passkey_counts(2, []), 'no amr: never at once (O5)')
         self.assertFalse(rules.passkey_counts(2, None))
         self.assertEqual([rules.signin_way(a) for a in (['hybrid', 'mfa'], ['hwk'], ['swk', 'user'], ['mfa'],
-                                                        ['pwd'], ['otp'], ['pwd', 'hwk'], ['other'], [], None)],
+                                                        ['pwd'], ['otp'], ['pwd', 'hwk'], ['other'], [], None,
+                                                        ['hybrid', 'pwd'], ['otp', 'hybrid'])],
                          ['hybrid', 'synced', 'synced', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown',
-                          'unknown', 'unknown'])
+                          'unknown', 'unknown', 'unknown', 'unknown'])
+        self.assertFalse(rules.passkey_counts(1, ['hybrid', 'pwd']), 'a knowledge factor beats hybrid')
         self.assertEqual(rules.auto_problem(False, 1, 0.6, True), 'auto_off')
         self.assertEqual(rules.auto_problem(True, 1, 0.6, False), 'passkey')
         self.assertEqual(rules.auto_problem(True, 0.59, 0.6, True), 'face')

@@ -761,9 +761,11 @@ def signin_way(amr):
     """O5: how the new phone's sign-in was made, from the ID token's `amr`: `hybrid` (a QR sign-in through the old
     phone), `synced` (an `amr` that shows a passkey and no knowledge factor) or `unknown` (anything else)."""
     words = [str(word).lower() for word in amr] if isinstance(amr, (list, tuple)) else []
+    if any(word in NOT_A_PASSKEY_AMR for word in words):
+        return SIGNIN_UNKNOWN  # a knowledge factor first: never hybrid or synced with it
     if QR_SIGN_IN_AMR in words:
         return SIGNIN_HYBRID
-    if any(word in PASSKEY_AMR for word in words) and not any(word in NOT_A_PASSKEY_AMR for word in words):
+    if any(word in PASSKEY_AMR for word in words):
         return SIGNIN_SYNCED
     return SIGNIN_UNKNOWN
 

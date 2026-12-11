@@ -94,6 +94,10 @@ import java.util.Base64
  * | RK25 | the camera's frame is good (cleanup 2.47: no button)      | the photo is taken by itself: with a step once per pass, never  |
  * |      |                                                           | while one is taken; without a step only when the frame turns    |
  * |      |                                                           | from not good to good, and not within 2 s of a failed photo     |
+ * | RK26 | S10 (P217): `rekey_face` answers `approved` (the new phone| `approved` at once, [REKEY_READY]; the next `status` brings the |
+ * |      | accepted at once)                                         | key's link as for any approval                                  |
+ * | RK27 | S10: `rekey_face` answers `face_mismatch_review`          | `face_matched` (the request waits for `confirm_rekey`),         |
+ * |      |                                                           | [REKEY_REVIEW]                                                  |
  */
 
 /** `status`'s `state` (API.md), with what it means for the person. */
@@ -298,7 +302,7 @@ class Invitation(val token: String) {
 /** What a `request` or `status` answer means. */
 sealed interface SignupAnswer {
     /** [linkLost]: `approved` carried a link that could not be read (SU14); it is spent. */
-    data class Got(val record: SignupRecord, val invitation: Invitation?, val repeated: Boolean = false, val linkLost: Boolean = false) : SignupAnswer
+    data class Got(val record: SignupRecord, val invitation: Invitation?, val repeated: Boolean = false, val linkLost: Boolean = false, val said: String? = null) : SignupAnswer
 
     /**
      * [newId]: the next try is a new request (SU7); [forget]: the sign-up is gone, ask again; [next]: the re-key's step;
@@ -547,13 +551,27 @@ object Signup {
         return RekeyCueAnswer(RekeyCue(nonce!!, cue, end), null)
     }
 
-    /** RK8-RK11: `rekey_face`'s answer `{signup_id, state: "face_matched"}` for [asked] (its end stays the request's). */
+    /**
+     * RK8-RK11, RK26, RK27: `rekey_face`'s answer `{signup_id, state}` for [asked] (its end stays the request's):
+     * `face_matched`, `approved` (accepted at once) or `face_mismatch_review` (waits for the project manager).
+     */
     fun faceAnswer(reply: Reply, asked: SignupRecord): SignupAnswer {
         failure(reply, rekey = true)?.let { return it }
         val f = (reply as Reply.Answer).fields
-        if (!asked.rekey || f["signup_id"] != asked.signupId || f["state"] != SignupState.FACE_MATCHED.wire || f["check_code"] != null) return SignupAnswer.Unreadable
-        return SignupAnswer.Got(asked.copy(state = SignupState.FACE_MATCHED), null, repeated = Requests.repeated(f))
+        if (!asked.rekey || f["signup_id"] != asked.signupId || f["check_code"] != null) return SignupAnswer.Unreadable
+        val (state, said) = when (f["state"]) {
+            SignupState.FACE_MATCHED.wire -> SignupState.FACE_MATCHED to null
+            SignupState.APPROVED.wire -> SignupState.APPROVED to REKEY_READY
+            FACE_MISMATCH_REVIEW -> SignupState.FACE_MATCHED to REKEY_REVIEW
+            else -> return SignupAnswer.Unreadable
+        }
+        return SignupAnswer.Got(asked.copy(state = state), null, repeated = Requests.repeated(f), said = said)
     }
+
+    /** RK27: `rekey_face`'s answer when the face matched below the automatic line (the request is `face_matched`). */
+    const val FACE_MISMATCH_REVIEW = "face_mismatch_review"
+    const val REKEY_READY = "Your new phone is ready. The app makes your sign-in key now."
+    const val REKEY_REVIEW = "Your project manager will confirm your new phone."
 
     /** No answer, a gateway's failure, a refusal or a status that is no answer; null: a 2xx answer to read. */
     private fun failure(reply: Reply, rekey: Boolean): SignupAnswer? {

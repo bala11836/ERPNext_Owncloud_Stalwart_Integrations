@@ -1613,4 +1613,24 @@ class ServerInboxTest {
         compose.waitUntil(WAIT_MS) { InboxIds.shownVersion(payment) == "v3" && compose.onAllNodesWithText("Title of the payment").fetchSemanticsNodes().isNotEmpty() }
         absent("with your fingerprint")
     }
+
+    /** SD13 (cleanup 3.62 a): an entry whose signed decision the outbox still keeps: said so, no decision offered. */
+    @Test
+    fun sd13_anEntryWhoseDecisionTheOutboxKeepsOffersNoButton() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(Approvals.VERIFY, mapOf("name" to "FAE-3", "decision" to "Verify", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            show()
+            tapAlert(verify)
+            waitFor(com.example.erp.core.SignedDecision.KEPT)
+            absent("I have looked at everything above")
+            absent("Verify with your fingerprint")
+            assertEquals(0, sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
 }

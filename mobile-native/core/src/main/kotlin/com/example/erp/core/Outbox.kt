@@ -424,6 +424,8 @@ object Outbox {
             // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
             item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))
             item.decision != null && code in SignedDecision.STALE_CODES -> Settled.Done(Told(item.id, SignedDecision.STALE, ok = false))
+            // SD12: `signature_used` while the request never arrived: it can never pass, so it is closed once.
+            item.decision != null && code == SignedDecision.USED_LOST_CODE -> Settled.Done(Told(item.id, SignedDecision.USED_LOST, ok = false))
             item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)

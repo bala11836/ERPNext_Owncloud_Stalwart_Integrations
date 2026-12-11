@@ -177,16 +177,7 @@ class ServerAttendance(
      * when it cannot be loaded or is not a picture. At most [PHOTO_SIDE] px on its longer side, so a large one never
      * fills the memory.
      */
-    fun photo(name: String): ImageBitmap? {
-        val bytes = picture(ENTRY_PHOTO, mapOf("name" to name)) ?: return null
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        // Not a picture, or over 50 megapixels (a picture made to fill the memory): refused before it is decoded.
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > MOST_PIXELS) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PHOTO_SIDE) sample *= 2
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
-    }
+    fun photo(name: String): ImageBitmap? = picture(ENTRY_PHOTO, mapOf("name" to name))?.let { decoded(it) }
 
     /**
      * `request_status` (GET, P157): what happened to one of the person's own request IDs (a pick's under
@@ -223,6 +214,17 @@ class ServerAttendance(
 
         /** The most pixels an entry's photo may have before it is decoded at all (a camera photo has far fewer). */
         private const val MOST_PIXELS = 50_000_000L
+
+        /** A picture's [bytes] decoded in memory only (also b99's face photo), at most [PHOTO_SIDE] px on its longer side; null when it is not one. */
+        fun decoded(bytes: ByteArray): ImageBitmap? {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            // Not a picture, or over 50 megapixels (a picture made to fill the memory): refused before it is decoded.
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > MOST_PIXELS) return null
+            var sample = 1
+            while (maxOf(bounds.outWidth, bounds.outHeight) / sample > PHOTO_SIDE) sample *= 2
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+        }
 
         /**
          * The fields that are lists in these answers; every other field stays text, so a remark that happens to

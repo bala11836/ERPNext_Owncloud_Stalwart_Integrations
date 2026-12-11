@@ -1,12 +1,14 @@
 package com.example.erp.app
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -27,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -43,6 +47,7 @@ import com.example.erp.core.Requests
 import com.example.erp.core.SAVED_BEFORE
 import com.example.erp.core.SaveResult
 import com.example.erp.core.Saver
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingRegistration
@@ -61,11 +66,23 @@ class FaceChecks(val me: String?, val registrations: List<WaitingRegistration>, 
 /**
  * Faces to check (piece 2) against the server (rules in core `FaceRegistration` R16, R17 and `FaceQueue`): [reader]
  * for the lists (GET), [writer] for a decision through the one [Saver] with its trace and request ID. Blocks: off the
- * main thread. Nothing is kept; the capture photos are never fetched (NP-9).
+ * main thread. Nothing is kept; an S10 capture photo is read into memory only ([photo], Q9).
  */
-class ServerFaceChecks(private val reader: Transport, writer: Transport, tracer: Tracer) {
+class ServerFaceChecks(
+    private val reader: Transport, writer: Transport, tracer: Tracer,
+    /** Q9: one picture (GET) in memory only, its refusal handed to the third argument ([Account.picture]). */
+    private val picture: (String, Map<String, String?>, (Reply.Answer) -> Unit) -> ByteArray? = { _, _, _ -> null },
+) {
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
+
+    /** Q9, Q11: the waiting [capture]'s photo, decoded in memory only (never a file), or the sentence why not. */
+    fun photo(capture: QueuedCapture): Pair<ImageBitmap?, String?> {
+        var refusal: Reply.Answer? = null
+        val bytes = picture(FaceQueue.PHOTO, FaceQueue.photoArgs(capture)) { refusal = it }
+        val shown = bytes?.let(ServerAttendance::decoded)
+        return if (shown != null) shown to null else null to FaceQueue.photoRefusal(refusal?.status, refusal?.fields?.get("code"))
+    }
 
     private fun fields(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, String?>?, Why?> {
         val reply = reader.call(method, args, UUID.randomUUID().toString())
@@ -259,8 +276,32 @@ private fun DecisionPage(
     var kept by remember { mutableStateOf<Decision?>(null) }
     // Read when asked, not when drawn: two taps in one frame open one fingerprint question.
     fun busy() = asking || onWay || FaceCheckIds.sending
+    // Q9: the capture's photo, in memory only and for this page only: gone with the page (back, lock, sign-out).
+    var photo by remember { mutableStateOf<ImageBitmap?>(null) }
+    // Q10: the photo was opened on this page, so Approve may be pressed (the server checks it too: `photo_not_seen`).
+    var photoSeen by remember { mutableStateOf(false) }
+    var photoSaid by remember { mutableStateOf<String?>(null) }
+    var opening by remember { mutableStateOf(false) }
     val onScreen = remember { AtomicBoolean(true) }
-    DisposableEffect(Unit) { onDispose { onScreen.set(false); FingerprintQuestion.left(asking) } } // b77: its open question is closed
+    DisposableEffect(Unit) { onDispose { onScreen.set(false); photo = null; FingerprintQuestion.left(asking) } } // b77: its open question is closed
+    // SD13 (cleanup 3.62 a): the outbox still keeps this one's signed decision: said so, no button.
+    val held = if (reg != null) heldDecision(setOf(FaceRegistration.DECIDE), reg.employee, "employee") else heldDecision(setOf(FaceQueue.RESOLVE, FaceQueue.REJECT), cap?.name)
+
+    fun openPhoto(c: QueuedCapture) {
+        if (opening) return
+        opening = true
+        photoSaid = null
+        scope.launch {
+            try {
+                val (shown, why) = withContext(Dispatchers.IO) { server.photo(c) }
+                photo = shown
+                if (shown != null) photoSeen = true
+                photoSaid = why
+            } finally {
+                opening = false
+            }
+        }
+    }
     // b77: Back waits only while a decision is on its way; a fingerprint question that never answers never holds the page (its late answer sends nothing).
     val back = { if (!(onWay || FaceCheckIds.sending)) onBack() }
 
@@ -316,11 +357,21 @@ private fun DecisionPage(
     val title = reg?.let(::regTitle) ?: "Team photo, ${checks.place(cap?.site) ?: "no site"}"
     Page(back, title) {
         if (reg != null) RegistrationFacts(checks, reg) else if (cap != null) CaptureFacts(cap)
-        answer?.let { (kind, words) -> Notice(kind, words) }
+        if (cap != null && FaceQueue.photoOffered(cap, checks.me, approveOnPhone)) {
+            val shown = photo
+            if (shown != null) {
+                Image(shown, contentDescription = "The photo of this team photo", modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+            } else {
+                OutlineButton(if (opening) "Opening the photo." else FaceQueue.SEE_PHOTO, { openPhoto(cap) })
+            }
+            photoSaid?.let { Status(StatusKind.WARN, it) }
+        }
+        answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
         val retry = kept
         when {
             onWay || FaceCheckIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
+            held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
             retry != null -> {
                 retry.args["reason"]?.let { Text("Reason: $it", style = MaterialTheme.typography.bodyLarge, color = Look.Ink) }
                 MainButton("Try again", { send(retry) })
@@ -336,8 +387,8 @@ private fun DecisionPage(
                         "$word the face of ${regTitle(reg)}" + args["reason"]?.let { ". Reason: ${Inbox.short(it)}" }.orEmpty()))
                 }
             }
-            cap != null -> CaptureButtons(cap, checks.me, approveOnPhone, reason, { reason = it }, onApprove = {
-                FaceQueue.resolveArgs(cap, checks.me, "")?.let { args ->
+            cap != null -> CaptureButtons(cap, checks.me, approveOnPhone, photoSeen, reason, { reason = it }, onApprove = {
+                FaceQueue.resolveArgs(cap, checks.me, "")?.takeIf { FaceQueue.approveReady(cap, photoSeen) }?.let { args ->
                     send(Decision(FaceQueue.RESOLVE, "Approve team photo", listOf(FaceQueue.RESOLVE, cap.name, args["employee"]).joinToString("\n"), args - "request_id",
                         FaceQueue.approved(cap), "${FaceQueue.approveWords(cap)}: team photo, ${FaceQueue.taken(cap)}"))
                 }
@@ -378,21 +429,26 @@ private fun CaptureFacts(c: QueuedCapture) {
     if (c.capturedOffline) Status(StatusKind.INFO, "Taken without signal.")
     FaceQueue.placeWords(c)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
     c.note?.let { Text("Note: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
-    // NP-9: the photo is not fetched by the app until sir confirms it may read it; never kept on the phone.
-    if (c.hasPhoto) Notice(StatusKind.INFO, FaceQueue.OPEN_ON_WEB)
+    // Q7: an older server's photo is not fetched by the app; never kept on the phone. S10's is opened above (Q9).
+    if (c.hasPhoto && !c.photoStreamed) Notice(StatusKind.INFO, FaceQueue.OPEN_ON_WEB)
     Status(if (c.suggested != null) StatusKind.INFO else StatusKind.WARN, FaceQueue.matchWords(c))
 }
 
 @Composable
-private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolean, reason: String, onReason: (String) -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
+private fun CaptureButtons(c: QueuedCapture, me: String?, approveOnPhone: Boolean, photoSeen: Boolean, reason: String, onReason: (String) -> Unit, onApprove: () -> Unit, onReject: () -> Unit) {
     if (!FaceQueue.open(c, me)) {
         Notice(StatusKind.INFO, if (me != null && c.capturedBy == me) FaceQueue.OWN else "Nothing to decide.")
         return
     }
     if (FaceQueue.approveShown(c, me, approveOnPhone)) {
-        // NP-9: the photo is never shown here, so the note stays while approving is on.
-        Notice(StatusKind.WARN, FaceQueue.CHECK_PHOTO_FIRST)
-        MainButton(FaceQueue.approveWords(c), onApprove)
+        val ready = FaceQueue.approveReady(c, photoSeen)
+        // Q7: an older server's photo is never shown here, so the note stays; Q10: S10's must be opened first.
+        when {
+            !c.photoStreamed -> Notice(StatusKind.WARN, FaceQueue.CHECK_PHOTO_FIRST)
+            !c.hasPhoto -> Notice(StatusKind.INFO, FaceQueue.NO_PHOTO)
+            !ready -> Notice(StatusKind.INFO, FaceQueue.PHOTO_FIRST)
+        }
+        MainButton(FaceQueue.approveWords(c), onApprove, enabled = ready)
     } else if (FaceQueue.anotherDecides(c, approveOnPhone)) {
         Notice(StatusKind.INFO, FaceQueue.ANOTHER_DECIDES)
     } else if (!approveOnPhone && c.suggested != null) {

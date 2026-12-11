@@ -674,8 +674,20 @@ tap leads to a finished screen. This folder currently holds the foundation every
   on a computer before you approve." (NP-9). With it off the page says "Approving here comes later, when the app can
   show the photo. Look at the photo on a computer. If it is not this worker, reject it here." Each decision is signed with the
   fingerprint and sent once through the Saver with one request ID kept for Try again (a lost answer, `in_progress`); a refusal leads
-  back to the list read again with its sentence. **Not yet:** the photo itself (NP-9: the app shows "Open the photo on
-  the web" and never fetches it), Inbox rows that open it (NP-7), who registered the face (NP-8: only a user ID is sent).
+  back to the list read again with its sentence. **S10 (b99, P217; `FaceQueue` Q9 to Q11):** a row with `has_photo`
+  offers "See photo" (switch on, a waiting photo the person did not take): `face_queue_photo` (GET) is read into memory
+  only (never a file, never an alert, the screen kept off screenshots) and goes with the page (back, lock, sign-out);
+  "Yes, it is <name>" is enabled only after the photo was opened on that page ("Open the photo first, then approve.",
+  also the server's `photo_not_seen`); `limit_reached` and `no_photo` are said in plain words. An older server's row
+  keeps "Open the photo on the web". **Not yet:** Inbox rows that open it (NP-7), who registered the face (NP-8).
+- **Kept signed decisions on every decision page** (b99, `SignedDecision` SD13): Faces to check, Presence,
+  Exceptions, the Inbox's attendance decisions and the sign-up requests say "Approval saved on the phone. It will send
+  by itself." with no button while the outbox still keeps that document's signed decision, as the approval page does.
+  SD12: `signature_used` while `request_status` says `not_received` is closed once ("This approval was not carried out.
+  Open it again and decide again."), never resent until its hours end.
+- **Re-key answers of S10** (b99, `Signup` RK26, RK27): `rekey_face` answering `approved` says "Your new phone is
+  ready. The app makes your sign-in key now." and the next `status` brings the key's link; `face_mismatch_review` waits
+  for the project manager ("Your project manager will confirm your new phone.").
 - **Site zones** (`core` `Zones`, `app` `ZonesScreen.kt`; P215, our server PR S8, b86: the admin and a project manager,
   More, group Admin): each site's zones (name, circle or walked, state: waiting for approval, in use, declined, no longer
   used, with who proposed and decided it) and its three settings. The admin changes who approves (project manager or

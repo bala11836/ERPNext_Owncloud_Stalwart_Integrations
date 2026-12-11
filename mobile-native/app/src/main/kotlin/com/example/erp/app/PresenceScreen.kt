@@ -37,6 +37,7 @@ import com.example.erp.core.Tone
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
+import com.example.erp.core.SignedDecision
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -263,11 +264,14 @@ private fun IncidentPage(
         incident.reason?.let { Text("Reason given: $it", style = MaterialTheme.typography.bodyMedium, color = Look.Muted) }
         val decisions = Presence.decisions(incident, me)
         val again = kept
-        answer?.let { (kind, words) -> Notice(kind, words) }
+        // SD13 (cleanup 3.62 a): the outbox still keeps this incident's signed decision: said so, no button.
+        val held = heldDecision(setOf(Presence.DECIDE), incident.name)
+        answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
         when {
             // On its way (also one sent before this page was opened again): no button, and the line says why Back waits.
             onWay || PresenceIds.sending -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
             done -> MainButton("Back to the list", back)
+            held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
             stale -> MainButton("Refresh the list", back)
             // Unanswered: the reason and the other decisions are locked until the same request is answered.
             again != null -> {

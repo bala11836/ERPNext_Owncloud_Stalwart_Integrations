@@ -387,8 +387,9 @@ open class HttpTransport(
      * never the gallery, never logged. The same rules as every call: the one server, encrypted, no redirect, the token
      * in the header only, the waiting check-in's header with a sign-in. Null when there is no picture: no connection, a
      * certificate not trusted, a refusal, an answer that is not an image, or one larger than [PICTURE_BYTES].
+     * [refused] gets a refusal's answer (its status and the server's `code`), so the screen can say why (b99, Q11).
      */
-    open fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String): ByteArray? {
+    open fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, refused: (Reply.Answer) -> Unit = {}): ByteArray? {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
@@ -398,10 +399,10 @@ open class HttpTransport(
             return null
         }
         // b83 (core CallLimits L6): the largest picture's limit in all; past it no picture.
-        return bounded(fileLimit(method, PICTURE_BYTES.toLong()), connection, { null }) { gate -> pictureOn(connection, gate, bearer, trackingId) }
+        return bounded(fileLimit(method, PICTURE_BYTES.toLong()), connection, { null }) { gate -> pictureOn(connection, gate, bearer, trackingId, refused) }
     }
 
-    private fun pictureOn(connection: HttpURLConnection, gate: Gate, bearer: String?, trackingId: String): ByteArray? {
+    private fun pictureOn(connection: HttpURLConnection, gate: Gate, bearer: String?, trackingId: String, refused: (Reply.Answer) -> Unit): ByteArray? {
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = CONNECT_MS
@@ -416,7 +417,14 @@ open class HttpTransport(
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.connect()
             gate.pass(body = false)
-            if (connection.responseCode != 200 || connection.contentType?.startsWith("image/") != true) return null
+            val status = connection.responseCode
+            if (status >= 400) {
+                // Only the refusal's words and code are read (capped); the screen says it in its own words.
+                val text = connection.errorStream?.use { readCapped(it) }.orEmpty()
+                (answer(status, text, 0, wrapped = true) as? Reply.Answer)?.let(refused)
+                return null
+            }
+            if (status != 200 || connection.contentType?.startsWith("image/") != true) return null
             return connection.inputStream.use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(FILE_CHUNK)

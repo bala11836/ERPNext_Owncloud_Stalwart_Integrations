@@ -618,4 +618,22 @@ class AccessRequestsScreenTest {
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
     }
+
+    /** SD13 (cleanup 3.62 a): a request whose signed decision the outbox still keeps: said so, no decision offered. */
+    @Test
+    fun sd13_aRequestWhoseDecisionTheOutboxKeepsOffersNoButton() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(SignupChecks.APPROVE, mapOf("name" to "PSR-A", "version" to "v1", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            show()
+            tap("Worker A")
+            shown(com.example.erp.core.SignedDecision.KEPT)
+            absent("Approve with fingerprint")
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
 }

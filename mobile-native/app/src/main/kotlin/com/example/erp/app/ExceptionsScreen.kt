@@ -49,6 +49,7 @@ import com.example.erp.core.Tone
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.Why
+import com.example.erp.core.SignedDecision
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
@@ -308,18 +309,20 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
     Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(Look.Gap)) {
         Column(Modifier.widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (onBack != null) TopBar(onBack = { if (!(onWay || ExceptionIds.sending)) onBack() }) // b77: not held by an open fingerprint question
-            answer?.let { (kind, words) -> Notice(kind, words) }
+            // SD13 (cleanup 3.62 a): the outbox still keeps this exception's signed review: said so, no button.
+            val held = heldDecision(setOf(Exceptions.REVIEW), name)
+            answer?.takeIf { !(held && it.second == SignedDecision.KEPT) }?.let { (kind, words) -> Notice(kind, words) }
             when (val now = read) {
                 null -> Status(StatusKind.WAIT, if (sending) "Sending. Wait for the answer." else "Reading the exception.")
                 is Part.Missing -> ActionMessage(if (now.why == Why.NO_CONNECTION) StatusKind.NONE else StatusKind.BAD, now.why.sentence, "Try again", onAct = { version++ })
-                is Part.Shown -> PageBody(now.value, kept, busy(), onSend = { send(now.value, it) })
+                is Part.Shown -> PageBody(now.value, kept, busy(), held, onSend = { send(now.value, it) })
             }
         }
     }
 }
 
 @Composable
-private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, onSend: (ReviewKept) -> Unit) {
+private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, held: Boolean, onSend: (ReviewKept) -> Unit) {
     val x = page.exception
     Text(x.kind.word, style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text(Exceptions.summary(x), style = MaterialTheme.typography.bodyLarge, color = Look.Ink)
@@ -338,6 +341,7 @@ private fun PageBody(page: ExceptionPage, kept: ReviewKept?, busy: Boolean, onSe
     if (x.kind == ExceptionKind.REJECTION && x.attendanceRecord == null) Text(Exceptions.LINK_ON_COMPUTER, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     when {
         busy -> Status(StatusKind.WAIT, "Sending. Wait for the answer.")
+        held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
         // Unanswered: the same request is offered again, nothing else, until it is answered.
         kept != null -> MainButton("Try again", { onSend(kept) })
         Exceptions.mayReview(x) -> ReviewPart(page, onSend)

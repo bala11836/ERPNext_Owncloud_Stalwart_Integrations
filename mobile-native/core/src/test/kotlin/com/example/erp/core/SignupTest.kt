@@ -429,7 +429,7 @@ class SignupTest {
         val asked = rekeyRecord(SignupState.FACE_NEEDED)
         assertEquals(SignupAnswer.Got(rekeyRecord(SignupState.FACE_MATCHED), null), Signup.faceAnswer(Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "face_matched")), asked))
         assertEquals(SignupAnswer.Got(rekeyRecord(SignupState.FACE_MATCHED), null, repeated = true), Signup.faceAnswer(Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "face_matched", "repeated" to "true")), asked))
-        for (bad in listOf(mapOf("signup_id" to id, "state" to "approved"), mapOf("signup_id" to "x", "state" to "face_matched"), mapOf("signup_id" to id, "state" to "face_matched", "check_code" to "042517"))) {
+        for (bad in listOf(mapOf("signup_id" to id, "state" to "enrolled"), mapOf("signup_id" to id, "state" to "undone"), mapOf("signup_id" to "x", "state" to "face_matched"), mapOf("signup_id" to id, "state" to "face_matched", "check_code" to "042517"))) {
             assertEquals(bad.toString(), SignupAnswer.Unreadable, Signup.faceAnswer(Reply.Answer(200, null, bad), asked))
         }
     }
@@ -518,5 +518,26 @@ class SignupTest {
         assertFalse(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 1_000 + PairShot.RETRY_MS - 1))
         assertTrue(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 1_000 + PairShot.RETRY_MS))
         assertFalse(plain.auto(ready = true, taking = false, step = false, passedAt = null, nowMs = 9_000))
+    }
+
+    /** RK26 (S10, P217): the new phone accepted at once: `approved`, said in plain words; the next `status` brings the link. */
+    @Test
+    fun rk26_aNewPhoneAcceptedAtOnceIsApprovedAndSaysSo() {
+        val asked = rekeyRecord(SignupState.FACE_NEEDED)
+        val got = Signup.faceAnswer(Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "approved")), asked) as SignupAnswer.Got
+        assertEquals(rekeyRecord(SignupState.APPROVED), got.record)
+        assertEquals("Your new phone is ready. The app makes your sign-in key now.", got.said)
+        assertNull("never an invitation from the face check", got.invitation)
+    }
+
+    /** RK27 (S10): below the automatic line: the request waits for the project manager (`face_matched`), not a refusal. */
+    @Test
+    fun rk27_aFaceBelowTheAutomaticLineWaitsForTheProjectManager() {
+        val asked = rekeyRecord(SignupState.FACE_NEEDED)
+        val got = Signup.faceAnswer(Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "face_mismatch_review")), asked) as SignupAnswer.Got
+        assertEquals(rekeyRecord(SignupState.FACE_MATCHED), got.record)
+        assertEquals("Your project manager will confirm your new phone.", got.said)
+        assertEquals(Signup.POLL_MS, Signup.nextPollMs(got))
+        assertNull("face_matched says nothing more", (Signup.faceAnswer(Reply.Answer(200, null, mapOf("signup_id" to id, "state" to "face_matched")), asked) as SignupAnswer.Got).said)
     }
 }

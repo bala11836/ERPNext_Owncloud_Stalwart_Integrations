@@ -428,4 +428,23 @@ class PresenceScreenTest {
             OfflineReads.limitMs = OfflineReads.LIMIT_MS
         }
     }
+
+    /** SD13 (cleanup 3.62 a): opened again while the outbox keeps its signed decision: said so, no button. */
+    @Test
+    fun sd13_anIncidentWhoseDecisionTheOutboxKeepsOffersNoButton() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "a@example.com" } }
+        try {
+            assertTrue(box.keepDecision(Presence.DECIDE, mapOf("name" to "PI-1", "decision" to "Clear", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            show()
+            tap("Worker One")
+            shown(com.example.erp.core.SignedDecision.KEPT)
+            absent("with your fingerprint")
+            assertEquals(0, sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
 }

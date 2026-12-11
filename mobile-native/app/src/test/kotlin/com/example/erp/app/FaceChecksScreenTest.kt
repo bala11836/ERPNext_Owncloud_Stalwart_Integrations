@@ -108,7 +108,24 @@ class FaceChecksScreenTest {
         sent += Sent(method, args, id)
         answers.poll() ?: Reply.Answer(200, fields = mapOf("employee" to "EMP-1", "name" to "FFC-1", "state" to "Resolved"))
     }
-    private val server = ServerFaceChecks(reader, writer, Tracer())
+    /** Q9: what `face_queue_photo` answers (bytes), or its refusal; every ask is counted. */
+    private val photoAsks = CopyOnWriteArrayList<Pair<String, Map<String, String?>>>()
+    @Volatile
+    private var photoAnswer: Pair<ByteArray?, Reply.Answer?> = png() to null
+    private val server = ServerFaceChecks(reader, writer, Tracer()) { method, args, refused ->
+        photoAsks += method to args
+        photoAnswer.second?.let(refused)
+        photoAnswer.first
+    }
+
+    private fun png(): ByteArray = java.io.ByteArrayOutputStream().also {
+        android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+    }.toByteArray()
+
+    /** S10 (P217): the first row as an S10 server sends it: `has_photo`, no file address. */
+    private fun streamedQueue() {
+        queue = queue.replaceFirst("\"photo\": \"/private/files/face-FFC-1.jpg\"", "\"has_photo\": true")
+    }
 
     @Before
     fun forget() = FaceCheckIds.clear()
@@ -501,5 +518,88 @@ class FaceChecksScreenTest {
         shown(FaceQueue.CHECK_PHOTO_FIRST)
         absent(FaceQueue.APPROVE_OFF)
         shown("Yes, it is Worker Two")
+    }
+
+    /** Q9, Q10 (S10): Approve waits for the photo; "See photo" asks `face_queue_photo`, shows it in memory, then Approve goes. */
+    @Test
+    fun q10_approveWaitsForThePhotoOpenedOnThisPage() {
+        streamedQueue()
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.PHOTO_FIRST)
+        absent(FaceQueue.CHECK_PHOTO_FIRST)
+        absent(FaceQueue.OPEN_ON_WEB)
+        tap("Yes, it is Worker Two")
+        compose.waitForIdle()
+        assertEquals("not enabled before the photo: nothing sent", 0, sent.size)
+        assertEquals(0, signed.size)
+        tap(FaceQueue.SEE_PHOTO)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of this team photo")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(listOf(FaceQueue.PHOTO to mapOf<String, String?>("name" to "FFC-1")), photoAsks.toList())
+        absent(FaceQueue.PHOTO_FIRST)
+        tap("Yes, it is Worker Two")
+        shown("Saved. Worker Two is marked present for this shift.")
+        assertEquals(FaceQueue.RESOLVE, sent.single().method)
+    }
+
+    /** Q9: the photo goes with the page: opened again, it must be opened again before approving. */
+    @Test
+    fun q9_thePhotoIsGoneWhenThePageGoes() {
+        streamedQueue()
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        tap(FaceQueue.SEE_PHOTO)
+        compose.waitUntil(WAIT_MS) { compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of this team photo")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.SEE_PHOTO)
+        shown(FaceQueue.PHOTO_FIRST)
+        assertEquals(0, compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("The photo of this team photo")).fetchSemanticsNodes().size)
+    }
+
+    /** Q11: a refused photo is said in plain words, and Approve stays waiting. */
+    @Test
+    fun q11_aLimitedPhotoIsSaidAndApproveStillWaits() {
+        streamedQueue()
+        photoAnswer = null to Reply.Answer(429, "Too many requests", mapOf("code" to "limit_reached"))
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        tap(FaceQueue.SEE_PHOTO)
+        shown(FaceQueue.PHOTO_LIMIT)
+        shown(FaceQueue.PHOTO_FIRST)
+        tap("Yes, it is Worker Two")
+        compose.waitForIdle()
+        assertEquals(0, sent.size)
+    }
+
+    /** Q9: with approving switched off the photo is not offered (the server would refuse `approve_off`). */
+    @Test
+    fun q9_theSwitchOffOffersNoPhoto() {
+        streamedQueue()
+        show(approveOnPhone = false)
+        tap("Taken by Sam Supervisor")
+        shown(FaceQueue.APPROVE_OFF)
+        absent(FaceQueue.SEE_PHOTO)
+        assertEquals(0, photoAsks.size)
+    }
+
+    /** SD13 (cleanup 3.62 a): opened again while the outbox keeps its signed decision: said so, no button. */
+    @Test
+    fun sd13_aCaptureWhoseDecisionTheOutboxKeepsOffersNoButton() {
+        OutboxStoreTest.newStore()
+        Session.open(ByteArray(32) { 7 })
+        val box = OutboxStore.of(org.robolectric.RuntimeEnvironment.getApplication()).also { it.user = { "pm@example.com" } }
+        try {
+            assertTrue(box.keepDecision(FaceQueue.REJECT, mapOf("name" to "FFC-1", "reason" to "Not him.", "request_id" to "req-1"), "req-1", "eyJ1Ijoi.MEUCIQ"))
+            show(approveOnPhone = true)
+            tap("Taken by Sam Supervisor")
+            shown(com.example.erp.core.SignedDecision.KEPT)
+            absent("Yes, it is")
+            absent("Reject")
+            assertEquals(0, sent.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
     }
 }

@@ -1459,4 +1459,33 @@ class SignUpTest {
         assertEquals(SignupDesk.CUE_RAN_OUT, desk.trouble)
         assertFalse(desk.photosWaiting)
     }
+
+    /** RK27 (S10): below the automatic line: waits for the project manager, said in plain words, also after a `status`. */
+    @Test
+    fun rk27_aFaceForTheProjectManagerSaysSoAndKeepsSayingIt() {
+        rekeyed()
+        faceRoute = { Answer(200, message("signup_id" to signupId, "state" to "face_mismatch_review")) }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertEquals(SignupState.FACE_MATCHED, desk.record?.state)
+        assertEquals(Signup.REKEY_REVIEW, desk.words)
+        statusState = "face_matched"
+        desk.poll(keys)
+        assertEquals("the same state: the same words", Signup.REKEY_REVIEW, desk.words)
+    }
+
+    /** RK26 (S10): accepted at once: `approved`, "Your new phone is ready.", and the next `status` makes the key. */
+    @Test
+    fun rk26_aNewPhoneAcceptedAtOnceSaysItIsReadyAndMakesTheKey() {
+        rekeyed()
+        faceRoute = { Answer(200, message("signup_id" to signupId, "state" to "approved")) }
+        desk.faceCheck()
+        desk.face(straight, turned)
+        assertEquals(SignupState.APPROVED, desk.record?.state)
+        assertEquals(Signup.REKEY_READY, desk.words)
+        statusState = "approved"
+        handLink = true
+        desk.poll(keys)
+        assertTrue(desk.hasKey)
+    }
 }

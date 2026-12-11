@@ -521,14 +521,17 @@ class SignupDesk internal constructor(
     private fun got(answer: SignupAnswer.Got, keys: KeyAsk?) {
         trouble = null
         val now = answer.record
+        val before = record?.state
         store.keep(now)
         record = now
         approvedPolls = if (now.state == SignupState.APPROVED && answer.invitation == null) approvedPolls + 1 else 0
         words = when {
             answer.linkLost -> Signup.words(now, linkLost = true)
             approvedPolls >= 3 -> Signup.words(now, waitedForLink = true)
-            now.state == SignupState.APPROVED -> words // a refused invitation's words stay until a new link comes
-            else -> null
+            // RK26: a new phone accepted at once says so; a refused invitation's words stay until a new link comes.
+            now.state == SignupState.APPROVED -> answer.said ?: words
+            // RK27: the face check's own words stay while the state is the same.
+            else -> answer.said ?: words.takeIf { before == now.state }
         }
         // The last answer of the enrolment was lost, but the server took the key: it is confirmed now.
         if (keys == null) return // a face check's answer: never an invitation

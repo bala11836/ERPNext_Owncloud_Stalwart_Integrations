@@ -361,7 +361,7 @@ class Account(
     /**
      * S10 (core `SignedDecision`): after a signed decision's answer. SD9: `signature_used` while `request_status` says
      * it was carried out: the same call once more gives its first answer (that answer too may be lost: kept as below);
-     * not carried out yet: kept like `in_progress`, sent again by itself with the same ID and header. SD6: a lost
+     * SD12: it never arrived: closed with [SignedDecision.USED_LOST_CODE]; not carried out yet: kept like `in_progress`, sent again by itself with the same ID and header. SD6: a lost
      * answer, no signal or a busy server: kept in the outbox with its header, and said so ([Reply.kept]). A decision
      * sent without a header (none was made) is not kept.
      */
@@ -371,6 +371,8 @@ class Account(
         var answer = reply
         if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {
             val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
+            // SD12: never arrived, yet its signature is spent: it can never pass, so it is closed once, never kept.
+            if (status?.state == RequestProgress.NOT_RECEIVED) return Reply.Answer(reply.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
             if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }
@@ -445,11 +447,11 @@ class Account(
      * is no picture, and nothing is renewed or ended for it (the screens' own calls do that). A picture of a sign-in
      * that changed meanwhile is never handed on.
      */
-    fun picture(method: String, args: Map<String, String?>): ByteArray? {
+    fun picture(method: String, args: Map<String, String?>, refused: (Reply.Answer) -> Unit = {}): ByteArray? {
         val http = http ?: return null
         val mine = generation
         val first = usable(mine) ?: return null
-        return http.picture(first.access, method, args, id())?.takeIf { generation == mine }
+        return http.picture(first.access, method, args, id(), refused)?.takeIf { generation == mine }
     }
 
     /**

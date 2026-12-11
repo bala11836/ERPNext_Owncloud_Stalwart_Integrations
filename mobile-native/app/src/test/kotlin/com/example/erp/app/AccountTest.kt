@@ -292,7 +292,7 @@ class AccountTest {
                     if (callUnsafe(method, bearer)) Fetched.Unsafe(false) else super.fetch(bearer, method, args, part, size, trackingId, progress, seen)
 
                 // Cleanup 2.40: a picture answered by the test itself; [duringPicture] runs while it is on its way.
-                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String): ByteArray? =
+                override fun picture(bearer: String?, method: String, args: Map<String, String?>, trackingId: String, refused: (com.example.erp.core.Reply.Answer) -> Unit): ByteArray? =
                     duringPicture().let { "JPEG".toByteArray() }
             }
         })
@@ -408,6 +408,44 @@ class AccountTest {
         assertEquals("with the same header", signedHeader(calls[0]), signedHeader(calls[1]))
         assertEquals(1, server.requests.count { it.path.contains(com.example.erp.core.Requests.STATUS) })
         assertTrue(OutboxStore.of(app).waiting.isEmpty())
+    }
+
+    /** SD12 (b99, cleanup 3.62 b): `signature_used` and the request never arrived: closed at once, never kept, never sent again. */
+    @Test
+    fun sd12_signatureUsedOfARequestThatNeverArrivedIsClosedOnce() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        armedNow()
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}"""))
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
+        val codes = com.example.erp.core.RefusalCodes(account.transport)
+        val result = Saver(Tracer(), codes).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertFalse("never kept to send again", result.kept)
+        assertEquals(com.example.erp.core.SignedDecision.USED_LOST_CODE, codes.take(callId))
+        assertEquals(com.example.erp.core.SignedDecision.USED_LOST, result.sentence)
+        assertEquals("sent once", 1, server.requests.count { it.path.endsWith(method) })
+        assertTrue(OutboxStore.of(app).waiting.isEmpty())
+    }
+
+    /** SD12 through the outbox: a kept decision that meets the pair is told once and goes, not tried until its hours end. */
+    @Test
+    fun sd12_aKeptDecisionMeetingASpentSignatureIsToldOnceAndGoes() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val box = OutboxStore.of(app)
+        assertTrue(box.keepDecision(method, mapOf("name" to "PE-1", "request_id" to callId), callId, "eyJ1Ijoi.MEUCIQ"))
+        val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(notReceived, notReceived, notReceived, notReceived))
+        server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}""", 417 to """{"code": "signature_used"}"""))
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        assertEquals("sent once", 1, server.requests.count { it.path.endsWith(method) })
+        assertEquals(com.example.erp.core.SignedDecision.USED_LOST, box.told.single().sentence)
+        assertTrue(box.waiting.isEmpty())
+        box.forget()
+        Unit
     }
 
     /** S10, SD9 and SD6: not carried out yet, kept like `in_progress`; the second call's lost answer is kept too. */

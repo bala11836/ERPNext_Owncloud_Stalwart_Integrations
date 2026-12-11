@@ -49,6 +49,7 @@ import com.example.erp.core.SheetReview
 import com.example.erp.core.Verdict
 import com.example.erp.core.WaitingItem
 import com.example.erp.core.Zones
+import com.example.erp.core.SignedDecision
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -595,9 +596,12 @@ private fun ItemView(
                 val choices = Approvals.choices(item, entry)
                 val why = Approvals.notHere(item, entry)
                 val asked = rejecting
+                // SD13 (cleanup 3.62 a): the outbox still keeps this entry's signed decision: said so, no button.
+                val held = heldDecision(setOf(Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM), entry.name)
                 when {
                     // The decision is on its way: no button, and the line says why Back waits.
                     sending -> Status(StatusKind.WAIT, "Sending your decision. Wait for the answer.")
+                    held -> Notice(StatusKind.WAIT, SignedDecision.KEPT)
                     why != null -> {
                         Notice(StatusKind.INFO, why)
                         web?.invoke()

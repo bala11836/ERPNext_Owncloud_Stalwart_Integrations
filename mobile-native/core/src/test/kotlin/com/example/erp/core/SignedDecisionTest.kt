@@ -141,4 +141,26 @@ class SignedDecisionTest {
         assertTrue("e63c2e9a2173" in SignIn.KNOWN_CONTRACTS)
         assertFalse("no zones on S10 alone", Zones.zonesServer("e63c2e9a2173"))
     }
+
+    /** SD12 (cleanup 3.62 b): `signature_used` and the request never arrived: closed once, in plain words, never resent. */
+    @Test
+    fun sd12_aSpentSignatureOfARequestThatNeverArrivedIsClosedOnce() {
+        assertEquals(Settled.Done(Told(id, SignedDecision.USED_LOST, ok = false)), Outbox.settle(kept(), result(Outcome.REFUSED), SignedDecision.USED_LOST_CODE))
+        assertTrue("final", Outbox.lasting(OtherApprovals.DECIDE, SignedDecision.USED_LOST_CODE))
+        assertEquals(SignedDecision.USED_LOST, SignedDecision.sentence(SignedDecision.USED_LOST_CODE))
+        assertEquals("This approval was not carried out. Open it again and decide again.", SignedDecision.USED_LOST)
+    }
+
+    /** SD13 (cleanup 3.62 a): a page opened again knows the outbox still keeps its signed decision. */
+    @Test
+    fun sd13_theOutboxStillKeepsThisDocumentsDecision() {
+        val item = kept().copy(method = FaceQueue.RESOLVE, args = mapOf("name" to "FFC-1", "employee" to "W1"))
+        val faces = setOf(FaceQueue.RESOLVE, FaceQueue.REJECT)
+        assertTrue(SignedDecision.holds(listOf(item), faces, "FFC-1"))
+        assertFalse("another capture", SignedDecision.holds(listOf(item), faces, "FFC-2"))
+        assertFalse("another kind of decision", SignedDecision.holds(listOf(item), setOf(Presence.DECIDE), "FFC-1"))
+        assertFalse("not a signed decision", SignedDecision.holds(listOf(item.copy(decision = null)), faces, "FFC-1"))
+        assertFalse("nothing open", SignedDecision.holds(listOf(item), faces, null))
+        assertTrue("by another argument", SignedDecision.holds(listOf(item), faces, "W1", "employee"))
+    }
 }

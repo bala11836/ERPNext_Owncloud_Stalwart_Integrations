@@ -33,6 +33,10 @@ package com.example.erp.core
  * | SD9  | `signature_used` after a carried-out request | `request_status` asked; done: the same call once more gives the    |
  * |      |                                              | first answer                                                       |
  * | SD10 | the send-only job (no session of the person) | never sends a decision ([sendOnlyMay])                             |
+ * | SD12 | `signature_used` and `request_status` says   | closed once, never sent again: [USED_LOST] (the phone's own code   |
+ * |      | `not_received` (it can never pass)           | [USED_LOST_CODE])                                                  |
+ * | SD13 | a decision page opened again while the       | [holds]: [KEPT] and no button (every decision screen, as the       |
+ * |      | outbox still keeps its signed decision       | approval page)                                                     |
  */
 object SignedDecision {
     const val HEADER = "X-Signed-Decision"
@@ -104,6 +108,20 @@ object SignedDecision {
     /** SD9. */
     const val USED = "signature_used"
 
+    /**
+     * SD12 (b99, cleanup 3.62 b): the phone's own code when `signature_used` came and `request_status` says the request
+     * never arrived: its signature was spent elsewhere, so the same request can never pass. Closed once, never resent.
+     */
+    const val USED_LOST_CODE = "signature_used_lost"
+    const val USED_LOST = "This approval was not carried out. Open it again and decide again."
+
+    /**
+     * SD13 (b99, cleanup 3.62 a): the outbox still keeps a signed decision by one of [methods] on the document [value]
+     * (its argument [arg]): the page says [KEPT] and offers no decision.
+     */
+    fun holds(items: List<Pending>, methods: Set<String>, value: String?, arg: String = "name"): Boolean =
+        value != null && items.any { it.decision != null && it.method in methods && it.args[arg] == value }
+
     /** SD7: `signature_expired` on a resend (the server no longer takes the first signature). */
     const val EXPIRED_CODE = "signature_expired"
 
@@ -119,6 +137,7 @@ object SignedDecision {
         EXPIRED_CODE -> EXPIRED
         in STALE_CODES -> STALE
         USED -> "This approval is still being carried out. Wait a moment; the list is read again."
+        USED_LOST_CODE -> USED_LOST
         else -> null
     }
 

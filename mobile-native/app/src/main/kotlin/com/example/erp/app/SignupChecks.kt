@@ -64,6 +64,7 @@ import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
 import com.example.erp.core.WaitingItem
 import com.example.erp.core.Why
+import com.example.erp.core.SignedDecision
 import java.time.LocalDateTime
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -260,8 +261,10 @@ fun SignupRequestPage(
                     current.photo?.let { Photo(it) }
                     // PP3: a changed version is said above the decisions.
                     above()
-                    val choices = SignupChecks.choices(current)
-                    if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
+                    // SD13 (cleanup 3.62 a): the outbox still keeps this request's signed decision: said so, no decision.
+                    val held = heldDecision(setOf(SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY), name)
+                    val choices = if (held) emptyList() else SignupChecks.choices(current)
+                    if (held) Notice(StatusKind.WAIT, SignedDecision.KEPT) else if (choices.isEmpty()) Notice(StatusKind.INFO, "Nothing waits for you on this request now. Open it on the web if you think it should.")
                     // P5: a refusal is said right above the decisions; the item stays open.
                     trouble?.let { RefusalNotice(it) }
                     if (busy) Status(StatusKind.WAIT, "Sending. Wait for the answer.")

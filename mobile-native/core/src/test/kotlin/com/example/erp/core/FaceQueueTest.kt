@@ -160,4 +160,48 @@ class FaceQueueTest {
         assertEquals("the row's version first", "v7", FaceQueue.resolveArgs(one("version" to "v7", "revision" to 4), "pm@example.com", "r1")!!["version"])
         assertFalse("none read: none sent", "version" in FaceQueue.resolveArgs(one(), "pm@example.com", "r1")!!)
     }
+
+    /** S10 (P217): a row with `has_photo`. */
+    private fun streamed(vararg change: Pair<String, Any?>) = FaceQueue.captures(listOf(row - "photo" + ("has_photo" to true) + change))!!.single()
+
+    @Test
+    fun q9_anS10RowsPhotoIsOfferedToItsProjectManager_onlyWithTheSwitchOn() {
+        val c = streamed()
+        assertTrue(c.hasPhoto)
+        assertTrue(c.photoStreamed)
+        assertFalse("has_photo false", streamed("has_photo" to false).hasPhoto)
+        assertNull("has_photo that is neither: unreadable", FaceQueue.captures(listOf(row + ("has_photo" to "maybe"))))
+        assertFalse("an older server's row: not streamed", one().photoStreamed)
+        assertTrue(FaceQueue.photoOffered(c, "pm@example.com", onPhone = true))
+        assertFalse("the switch off", FaceQueue.photoOffered(c, "pm@example.com", onPhone = false))
+        assertFalse("the person took it", FaceQueue.photoOffered(c, "sup@example.com", onPhone = true))
+        assertFalse("no photo kept", FaceQueue.photoOffered(streamed("has_photo" to false), "pm@example.com", onPhone = true))
+        assertFalse("decided already", FaceQueue.photoOffered(streamed("state" to "Resolved"), "pm@example.com", onPhone = true))
+        assertFalse("an older server's row: never fetched", FaceQueue.photoOffered(one(), "pm@example.com", onPhone = true))
+        assertEquals("erpnext_drive_integrations.custom_hr.api.face_queue_photo", FaceQueue.PHOTO)
+        assertEquals(mapOf("name" to "FFC-1"), FaceQueue.photoArgs(c))
+    }
+
+    @Test
+    fun q10_approveWaitsUntilThePhotoWasOpened() {
+        val c = streamed()
+        assertFalse("not opened yet", FaceQueue.approveReady(c, photoSeen = false))
+        assertTrue("opened on this page", FaceQueue.approveReady(c, photoSeen = true))
+        assertFalse("no photo kept: never", FaceQueue.approveReady(streamed("has_photo" to false), photoSeen = true))
+        assertTrue("an older server's row: as before (Q8)", FaceQueue.approveReady(one(), photoSeen = false))
+        assertEquals("Open the photo first, then approve.", FaceQueue.refusal("photo_not_seen", "x"))
+        assertEquals(FaceQueue.PHOTO_FIRST, "Open the photo first, then approve.")
+    }
+
+    @Test
+    fun q11_aPhotoRefusalIsSaidInPlainWords() {
+        assertEquals(FaceQueue.PHOTO_LIMIT, FaceQueue.photoRefusal(417, "limit_reached"))
+        assertEquals(FaceQueue.PHOTO_LIMIT, FaceQueue.photoRefusal(429, null))
+        assertEquals(FaceQueue.NO_PHOTO, FaceQueue.photoRefusal(404, "no_photo"))
+        assertEquals(FaceQueue.APPROVE_OFF, FaceQueue.photoRefusal(403, "approve_off"))
+        assertEquals("Decide this on your key phone.", FaceQueue.photoRefusal(403, "phone_only"))
+        assertEquals(FaceQueue.refusal("not_allowed", null), FaceQueue.photoRefusal(403, "not_allowed"))
+        assertEquals("no answer", FaceQueue.PHOTO_FAILED, FaceQueue.photoRefusal(null, null))
+        assertEquals("an unknown code", FaceQueue.PHOTO_FAILED, FaceQueue.photoRefusal(500, "boom"))
+    }
 }

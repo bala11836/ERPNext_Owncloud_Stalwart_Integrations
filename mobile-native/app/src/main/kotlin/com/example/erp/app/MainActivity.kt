@@ -122,7 +122,7 @@ class MainActivity : FragmentActivity() {
     private val serverHr by lazy { ServerHr(keptReader, openWeb = { path -> openWeb(account.config.server + path) }) }
     private val serverPresence by lazy { ServerPresence(account.reader, account.transport, account.tracer) }
     private val serverExceptions by lazy { ServerExceptions(account.reader, account.transport, account.tracer) }
-    private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer) }
+    private val serverFaceChecks by lazy { ServerFaceChecks(account.reader, account.transport, account.tracer, picture = account::picture) }
     /** The kill switch (P183) through the signed-in connection; offered only while someone is signed in. */
     private val serverSessions by lazy { ServerSessions(keptReader, account.transport, account.tracer) }
     /** The mobile number check (P184): the messaging app opens with the text ready; the app never sends an SMS itself. */

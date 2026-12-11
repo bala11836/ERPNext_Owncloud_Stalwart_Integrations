@@ -130,3 +130,12 @@ internal fun askDecision(
 
 /** SD6: the outbox still keeps the signed decision of request ID [id] (read only: it sends by itself). */
 internal fun keptDecision(context: android.content.Context, id: String): Boolean = OutboxStore.of(context).decisionHeader(id) != null
+
+/**
+ * SD13 (b99, cleanup 3.62 a): the outbox still keeps a signed decision by one of [methods] on the document [value] (its
+ * argument [arg]): the page says [SignedDecision.KEPT] and offers no decision. Read as the page is drawn, so it follows
+ * the outbox (empty while locked).
+ */
+@androidx.compose.runtime.Composable
+internal fun heldDecision(methods: Set<String>, value: String?, arg: String = "name"): Boolean =
+    SignedDecision.holds(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, methods, value, arg)

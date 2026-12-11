@@ -1161,6 +1161,12 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('guarded({ answer -> if (decision) decisionQuestion(what, answer) else lock.confirm(this, what, answer) })', signing)
         self.assertIn('guarded({ answer ->\n            askSigned(', main)
         self.assertEqual(main.count('askOnce(open = '), 1)
+        # Opus recheck: the signed check-in, the site walk and the late saves ask through keySigned, handed to the screens.
+        self.assertIn('checkIn = { signed, done -> keySigned(SIGN_CHECK_IN, null, AppKey.Purpose.CHECK_IN, signed, plainIfNoKey = false)', main)
+        self.assertIn('else keySigned(SIGN_WALK, null, AppKey.Purpose.BOUNDARY, signed, plainIfNoKey = false)', main)
+        self.assertIn('keySigned(PhoneLock.CONFIRM, what, AppKey.Purpose.of(late), document, plainIfNoKey = true)', main)
+        self.assertIn('keys = keyQuestions,', main)
+        self.assertEqual(main.count('appKey.sign('), 1)  # only inside keySigned
         self.assertNotIn('appKey.sign(activity, AppKey.Purpose.CHECK_IN', (KOTLIN / 'ServerAttendance.kt').read_text(encoding='utf-8'))
         self.assertIn('DECISIONS.disarm()', signing)
         # S10 (SD4): only a decision screen's question is the app key's (it arms one decision signature); the others the lock's.

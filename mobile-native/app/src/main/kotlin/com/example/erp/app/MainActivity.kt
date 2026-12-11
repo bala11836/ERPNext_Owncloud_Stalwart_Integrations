@@ -133,7 +133,6 @@ class MainActivity : FragmentActivity() {
     private val serverZones by lazy { ServerZones(account.reader, account.transport, account.tracer, isAdmin = { (account.door as? Door.In)?.facts?.manager == true }) }
     /** b91: the site walk; the one walk kept sealed in the safe, signed by the app key (one fingerprint, BOUNDARY). */
     private val serverWalk by lazy {
-        val appKey = AppKey(this)
         ServerWalk(
             account.reader, account.transport, account.tracer, user = { (account.door as? Door.In)?.person?.user },
             grants = { account.granted.filterIsInstance<Grant.SiteBoundary>() },
@@ -143,7 +142,8 @@ class MainActivity : FragmentActivity() {
             },
             sign = { activity, signed, done ->
                 if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
-                else appKey.sign(activity, AppKey.Purpose.BOUNDARY, signed, SIGN_WALK, done)
+                // b97: through the one guard, as every other question (one at a time, answered once).
+                else keySigned(SIGN_WALK, null, AppKey.Purpose.BOUNDARY, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) }
             },
         )
     }
@@ -594,7 +594,7 @@ class MainActivity : FragmentActivity() {
 
     /** b97: the app key's questions for the screens (the signed check-in; a save kept to send later). */
     private val keyQuestions = KeyQuestions(
-        checkIn = { signed, done -> keySigned(SIGN_CHECK_IN, null, AppKey.Purpose.CHECK_IN, signed, plainIfNoKey = false) { o, r -> done(checkInOutcome(o, r)) } },
+        checkIn = { signed, done -> keySigned(SIGN_CHECK_IN, null, AppKey.Purpose.CHECK_IN, signed, plainIfNoKey = false) { o, r -> done(keyOutcome(o, r)) } },
         late = { what, late, document, done ->
             keySigned(PhoneLock.CONFIRM, what, AppKey.Purpose.of(late), document, plainIfNoKey = true) { o, r -> done(lateAnswer(o, r, ::missWords)) }
         },

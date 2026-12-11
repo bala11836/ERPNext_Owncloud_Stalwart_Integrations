@@ -129,8 +129,8 @@ internal fun lateAnswer(outcome: KeyOutcome<ByteArray>?, result: LockResult, mis
     else -> LateAnswer.No((result as? LockResult.Trouble)?.sentence ?: missWords() ?: NOT_SIGNED)
 }
 
-/** b97: the signed check-in's outcome from the key's [outcome] and the guarded question's [result] (a page left: Cancelled). */
-internal fun checkInOutcome(outcome: KeyOutcome<ByteArray>?, result: LockResult): KeyOutcome<ByteArray> = when {
+/** b97: a signed document's outcome (the check-in's, the walk's) from the key's [outcome] and the guarded question's [result] (a page left: Cancelled). */
+internal fun keyOutcome(outcome: KeyOutcome<ByteArray>?, result: LockResult): KeyOutcome<ByteArray> = when {
     result is LockResult.Confirmed && outcome is KeyOutcome.Done -> outcome
     result is LockResult.Cancelled -> outcome?.takeIf { it !is KeyOutcome.Done } ?: KeyOutcome.Cancelled
     result is LockResult.Trouble -> outcome?.takeIf { it is KeyOutcome.Trouble } ?: KeyOutcome.Trouble(result.sentence)

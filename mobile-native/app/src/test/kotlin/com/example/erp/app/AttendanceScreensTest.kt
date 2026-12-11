@@ -140,6 +140,9 @@ class AttendanceScreensTest {
         var at = now
         var keyOutcome: KeyOutcome<ByteArray> = KeyOutcome.Done(byteArrayOf(1, 2, 3))
         val keySigned = mutableListOf<String>()
+        /** b97: true: the key's question stays open until the page closes it. */
+        var holdKey = false
+        var keyClosed = 0
         /** b97: true: the key signs a late document with the save's fingerprint; false: it cannot (the plain question). */
         var lateKey = false
         val lateSigned = mutableListOf<Pair<com.example.erp.core.LateSave, String>>()
@@ -202,7 +205,12 @@ class AttendanceScreensTest {
             now = { at },
             key = if (!signing) null else CheckInKey(
                 cue = { done -> cuesAsked++; done(cueReply) },
-                sign = { text, done -> keySigned += text; onFingerprint(); done(keyOutcome) },
+                sign = { text, done ->
+                    keySigned += text
+                    onFingerprint()
+                    // b97: held open as MainActivity's guard holds it: leaving the page closes it (Cancelled).
+                    if (holdKey) FingerprintQuestion.close = { keyClosed++; done(KeyOutcome.Cancelled) } else done(keyOutcome)
+                },
                 // b97: MainActivity's late question: the key's where it can sign ([lateKey]), else the plain one (as `askSigned`).
                 signLate = { what, late, text, done ->
                     if (!lateKey) sign(what) { ok, why -> done(if (ok) LateAnswer.Confirmed else LateAnswer.No(why ?: NOT_SIGNED)) }
@@ -2118,6 +2126,23 @@ class AttendanceScreensTest {
         assertEquals("O35: the key's fingerprint is the only one", 0, signed.size)
         assertEquals("EMP-ME", script.faceOf)
         assertEquals(1, script.cuesAsked)
+    }
+
+    /** b97 (Opus recheck): the page left while the check-in's key question is open closes it; nothing is sent. */
+    @Test
+    fun b97_aPageLeftDuringTheCheckInsKeyQuestionSendsNothing() {
+        val script = Script(checkedIn, signing = true).apply { holdKey = true }
+        try {
+            showOwn(script, me, settings = fingerprintOn)
+            tap("Take a selfie and check in, with your fingerprint")
+            assertEquals(1, script.keySigned.size)
+            onScreen = false
+            compose.waitForIdle()
+            assertEquals("the question was closed with its page", 1, script.keyClosed)
+            assertTrue("nothing sent", script.sent.isEmpty())
+        } finally {
+            FingerprintQuestion.close = {}
+        }
     }
 
     /** The phone's clocks, the same at the start answer and at the check-in (OB9). */

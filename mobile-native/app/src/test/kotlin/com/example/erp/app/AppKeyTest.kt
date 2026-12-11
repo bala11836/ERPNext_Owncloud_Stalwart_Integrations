@@ -281,13 +281,13 @@ class AppKeyTest {
     /** b97, review 1: the signed check-in through the same guard: no key is said as before; a page left is Cancelled. */
     @Test
     fun b97TheSignedCheckInsOutcomeThroughTheGuard() {
-        assertEquals(KeyOutcome.Gone, checkInOutcome(KeyOutcome.Gone, LockResult.Cancelled))
-        assertEquals(KeyOutcome.Cancelled, checkInOutcome(null, LockResult.Cancelled))
-        assertEquals(KeyOutcome.Cancelled, checkInOutcome(KeyOutcome.Done(byteArrayOf(1)), LockResult.Cancelled))
-        assertEquals("Another fingerprint question is open. Try again.", (checkInOutcome(null, LockResult.Trouble("Another fingerprint question is open. Try again.")) as KeyOutcome.Trouble).sentence)
-        assertEquals(KeyOutcome.Gone, checkInOutcome(KeyOutcome.Gone, LockResult.Erased))
+        assertEquals(KeyOutcome.Gone, keyOutcome(KeyOutcome.Gone, LockResult.Cancelled))
+        assertEquals(KeyOutcome.Cancelled, keyOutcome(null, LockResult.Cancelled))
+        assertEquals(KeyOutcome.Cancelled, keyOutcome(KeyOutcome.Done(byteArrayOf(1)), LockResult.Cancelled))
+        assertEquals("Another fingerprint question is open. Try again.", (keyOutcome(null, LockResult.Trouble("Another fingerprint question is open. Try again.")) as KeyOutcome.Trouble).sentence)
+        assertEquals(KeyOutcome.Gone, keyOutcome(KeyOutcome.Gone, LockResult.Erased))
         val done = KeyOutcome.Done(byteArrayOf(2))
-        assertEquals(done, checkInOutcome(done, LockResult.Confirmed))
+        assertEquals(done, keyOutcome(done, LockResult.Confirmed))
     }
 
     /** N1: a damaged count file does not stop a new key; the new key counts from its own start, the old key never restarts. */

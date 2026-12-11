@@ -628,22 +628,27 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                         val fields = Attendance.checkInFields(target.name, at, shot.photo, id, facts.clockOffsetS, CueSeen(step.cue, step.id)) + Attendance.onlineTimeFields(actions.now(), facts.clockOffsetS)
                         val signed = Attendance.signed(user, fields)
                         if (signed == null) trouble = Attendance.NOT_SIGNABLE
-                        else key.sign(signed) { outcome ->
-                            if (outcome !is KeyOutcome.Done) {
-                                trouble = keyTrouble(outcome)
-                                return@sign
-                            }
-                            val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
-                            val sent = Attendance.signedFields(fields, signed, outcome.value)
-                            val request = Unsent(
-                                keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent),
-                                "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing, signed = true, madeAt = actions.now(),
-                                doc = Outbox.ownDoc(target.name, Attendance.attendanceDate(target.shifts, target.shiftNow) ?: actions.now().toLocalDate()),
-                                header = Outbox.pendingHeader(signed, sent["signature"] as? String),
-                            )
-                            send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at) {
-                                selfieAsked = false
-                                result = Attendance.checkedIn(it.fields, waiting)
+                        else {
+                            // b97: the key's question is this page's: leaving the page closes it (FingerprintQuestion).
+                            asking = true
+                            key.sign(signed) { outcome ->
+                                asking = false
+                                if (outcome !is KeyOutcome.Done) {
+                                    trouble = keyTrouble(outcome)
+                                    return@sign
+                                }
+                                val shift = Attendance.shiftLine(target.shifts, target.shiftNow)?.let { ", $it" }.orEmpty()
+                                val sent = Attendance.signedFields(fields, signed, outcome.value)
+                                val request = Unsent(
+                                    keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent),
+                                    "Check in at ${target.label}$shift", noLocation = at is PlaceRead.Missing, signed = true, madeAt = actions.now(),
+                                    doc = Outbox.ownDoc(target.name, Attendance.attendanceDate(target.shifts, target.shiftNow) ?: actions.now().toLocalDate()),
+                                    header = Outbox.pendingHeader(signed, sent["signature"] as? String),
+                                )
+                                send(request, target.label to Attendance.placeLine(target.fence, target.label, at), at) {
+                                    selfieAsked = false
+                                    result = Attendance.checkedIn(it.fields, waiting)
+                                }
                             }
                         }
                     }
@@ -706,19 +711,24 @@ fun AttendanceScreen(facts: OwnFacts, actions: AttendanceActions, onLeave: () ->
                     val fields = Attendance.offlineCheckInFields(target.name, at, shot.photo, id, offset, step, taken, passed = shot.cue == step)
                     val signed = Attendance.signed(user, fields)
                     if (signed == null) trouble = Attendance.NOT_SIGNABLE
-                    else key.sign(signed) { outcome ->
-                        if (outcome !is KeyOutcome.Done) {
-                            trouble = keyTrouble(outcome)
-                            return@sign
+                    else {
+                        // b97: the key's question is this page's: leaving the page closes it (FingerprintQuestion).
+                        asking = true
+                        key.sign(signed) { outcome ->
+                            asking = false
+                            if (outcome !is KeyOutcome.Done) {
+                                trouble = keyTrouble(outcome)
+                                return@sign
+                            }
+                            // OB9 once more after the fingerprint, just before it is kept with the time read above.
+                            if (!sameClock(box, offset)) return@sign
+                            val sent = Attendance.signedFields(fields, signed, outcome.value)
+                            val request = Unsent(
+                                keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent), "Check in at ${target.label}, without signal",
+                                noLocation = at is PlaceRead.Missing, signed = true, doc = Outbox.ownDoc(target.name, day), header = Outbox.pendingHeader(signed, sent["signature"] as? String),
+                            )
+                            pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) }
                         }
-                        // OB9 once more after the fingerprint, just before it is kept with the time read above.
-                        if (!sameClock(box, offset)) return@sign
-                        val sent = Attendance.signedFields(fields, signed, outcome.value)
-                        val request = Unsent(
-                            keyName, id, "Check in", Attendance.CHECK_IN, Attendance.payload(sent), "Check in at ${target.label}, without signal",
-                            noLocation = at is PlaceRead.Missing, signed = true, doc = Outbox.ownDoc(target.name, day), header = Outbox.pendingHeader(signed, sent["signature"] as? String),
-                        )
-                        pendingOf(request, user, taken, tried = false, limitMs = Outbox.ONE_DAY_MS, offsetS = offset)?.let { kept(box, it) }
                     }
                 }
             }

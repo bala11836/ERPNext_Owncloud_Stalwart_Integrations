@@ -788,11 +788,11 @@ class AccountTest {
     }
 
     /**
-     * BG-1 K9 (Opus review of dec9cbf7): the server ending the sign-in (each ending code: a sign-out for safety) takes the
-     * send-only token; the send copies stay for the same person's next sign-in.
+     * BG-1 K9, B4 (Opus reviews of dec9cbf7, 3a36a0bd): the server ending the sign-in (each ending code: a sign-out for
+     * safety) takes the whole second safe, the token and every copy; the unsent work stays in the sealed outbox.
      */
     @Test
-    fun bg1K9TheServersEndingTakesTheSendTokenAndKeepsTheCopies() {
+    fun bg1K9TheServersEndingTakesTheWholeSecondSafe() {
         for ((code, _) in SignIn.ENDING_CODES) Pretend().use { server ->
             OutboxStoreTest.newStore()
             SendSafe.chip = PlayedChip()
@@ -800,6 +800,7 @@ class AccountTest {
                 val account = signedInAndOpen(server)
                 until("the start answer is used") { account.door is Door.In }
                 seedSecondSafe()
+                OutboxStore.of(app).keep(waitingCheckIn())
                 server.requests.clear()
                 server.valid.clear()
                 server.renewStatus = 401
@@ -807,7 +808,8 @@ class AccountTest {
                 account.reader.call(ping, emptyMap(), callId)
                 assertTrue(code, account.door is Door.Out)
                 assertNull("$code: the token goes", SendBox.token(app))
-                assertEquals("$code: the copies stay", listOf("req-bg1-0000000001"), SendBox.items(app)!!.items.map { it.id })
+                assertFalse("$code: B4: every copy goes too (the outbox keeps the unsent work)", SendSafe.has(app, SendSafe.ITEMS))
+                assertNotNull("$code: the unsent work stays in the sealed outbox", Safe(app).sealed(OutboxStore.NAME))
             } finally {
                 SendSafe.wipe(app)
             }

@@ -78,10 +78,11 @@ class OutboxStore private constructor(private val app: Context) {
         fun forget() {}
 
         /**
-         * BG-1 (MD, 11 Dec 2026): exactly what [item] sends, for its send copy (the team's mark: its sync with the photos),
-         * read while the app is open; null when it cannot be read now (no copy: the open app sends it).
+         * BG-1 (MD, 11 Dec 2026): [item]'s send copy, exactly what it sends (the team's mark: its sync with the photos,
+         * aged from its proven time), read while the app is open; null when it cannot be read now (no copy: the open app
+         * sends it).
          */
-        fun sendArgs(item: Pending): Map<String, String?>? = null
+        fun sendCopy(item: Pending): Pending? = null
     }
 
     /**
@@ -199,19 +200,25 @@ class OutboxStore private constructor(private val app: Context) {
      */
     fun keep(item: Pending): Boolean {
         if (!keepHere(item)) return false
-        // BG-1 (MD, 11 Dec 2026: every kept record goes in the background): its send copy, exactly what it sends (a
-        // step's proof photo itself, not its file's name), never its words; the job is planned. Without a send key (no
-        // token yet, or the phone cannot keep one) nothing is copied and the open app sends it as before.
+        // BG-1 (MD, 11 Dec 2026): its send copy, exactly what it sends (a step's proof photo itself, not its file's name),
+        // never its words, only while a send-only token is held for the person and only one the job may send (B1, B3);
+        // the job is planned. Otherwise nothing is copied and the open app sends it as before.
         val stored = kept().items.firstOrNull { it.id == item.id } ?: return true
         if (copy(if (ProofPhotos.FILE in stored.args) stored.copy(args = item.args) else stored)) SendJob.plan(app)
         return true
     }
 
-    /** BG-1: the send copy of [item] (its args as sent: a sender's own, or as given). False: none kept. */
+    /**
+     * BG-1: the send copy of [item] (as sent: a sender's own, or as given, with the phone's clocks now to age it). Made
+     * outside this store's lock (a sender reads its own store under its own lock), written under it only while the item
+     * is still kept, so a settle never leaves a copy behind. False: none.
+     */
     private fun copy(item: Pending): Boolean {
+        if (SendBox.token(app)?.user != item.user) return false
         val own = senders[item.method]
-        val args = if (own == null) item.args else own.sendArgs(item) ?: return false
-        return SendBox.keep(app, item.copy(args = args))
+        val copy = if (own == null) item.copy(mark = phoneClock()) else own.sendCopy(item) ?: return false
+        if (!BackgroundSend.may(copy, item.user)) return false
+        return synchronized(this) { kept().items.any { it.id == item.id } && SendBox.keep(app, copy) }
     }
 
     private fun keepHere(item: Pending): Boolean {
@@ -358,6 +365,10 @@ class OutboxStore private constructor(private val app: Context) {
             if (mine == null) SendBox.remove(app, id) else if (tried) markTried(mine)
         }
         SendBox.tidy(app)
+        // Kept before the token came (or a copy that could not be written then): copied now. Not a step whose photo is
+        // only its file's name here (it is copied when kept, with its photo).
+        val have = SendBox.ids(app).orEmpty().map { it.first }.toSet()
+        for (item in here) if (item.id !in have && ProofPhotos.FILE !in item.args) copy(item)
         val answers = SendBox.answers(app) ?: return
         if (answers.isEmpty()) return
         for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { item ->

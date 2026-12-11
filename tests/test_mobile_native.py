@@ -2430,7 +2430,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertEqual(lock.count('SendSafe.wipe(app)'), 3)
         account = (KOTLIN / 'Account.kt').read_text(encoding='utf-8')
         self.assertIn('SendSafe.wipe(app)', account)
-        self.assertIn('SendBox.forgetToken(app)', account[account.index('private fun ended('):account.index('private fun mark(')])
+        # B4: every ending, a sign-out for safety too, takes the whole second safe.
+        self.assertIn('SendSafe.wipe(app)', account[account.index('private fun ended('):account.index('private fun mark(')])
         rules = (NATIVE / 'core/src/main/kotlin/com/example/erp/core/BackgroundSend.kt').read_text(encoding='utf-8')
         self.assertIn('private val OWN_STEPS = setOf("start", "wait", "done")', rules)
         # The open app asks for the token only on its own sign-in, and ends it at sign-out with its header alone.

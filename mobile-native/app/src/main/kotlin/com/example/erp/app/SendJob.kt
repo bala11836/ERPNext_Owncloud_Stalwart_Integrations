@@ -89,11 +89,14 @@ class SendJob : JobService() {
          */
         internal var lockKey: (Context) -> Boolean? = ::lockKeyNow
 
+        /** The phone's clocks now (the outbox's reading: wall time, time since boot, boot count); a test sets its own. */
+        internal var clock: (Context) -> com.example.erp.core.ClockMark = { OutboxStore.of(it).phoneClock() }
+
         /**
          * One pass. K7: a lock key gone or destroyed (a fingerprint added, the screen lock removed, the key erased) sends
          * nothing and empties this safe; the open app shows why at its next opening. No token, nothing it may send: done.
          */
-        internal fun runOnce(context: Context, now: () -> Long = System::currentTimeMillis): PassEnd {
+        internal fun runOnce(context: Context): PassEnd {
             val alive = if (PhoneLock.hasKey(context)) lockKey(context) else false
             if (alive == null) return PassEnd.AGAIN
             if (!alive) {
@@ -108,15 +111,14 @@ class SendJob : JobService() {
             try {
                 val box = SendBox.items(context) ?: return PassEnd.STOPPED
                 val end = BackgroundSend.pass(
-                    token.user, box.items, box.skip, connect(token.token), now(), SendBox.offset(context),
+                    token.user, box.items, connect(token.token), clock(context), SendBox.offset(context),
                     markTried = { SendBox.markTried(context, it.id) },
                     answer = { SendBox.answer(context, it) },
-                    openAppOnly = { SendBox.openAppOnly(context, it) },
                     drop = { SendBox.drop(context, it) },
                 )
                 if (end == PassEnd.TOKEN_ENDED) SendBox.forgetToken(context)
-                // Nothing left that the job may send: it is not planned again until the open app keeps something.
-                if (end == PassEnd.DONE && SendBox.items(context)?.let { left -> left.items.none { it.id !in left.skip && BackgroundSend.may(it, token.user) } } == true) cancel(context)
+                // Nothing left: it is not planned again until the open app keeps something.
+                if (end == PassEnd.DONE && SendBox.ids(context)?.isEmpty() == true) cancel(context)
                 return end
             } finally {
                 SendBox.sending.set(false)
@@ -132,7 +134,10 @@ class SendJob : JobService() {
         fun issue(context: Context, user: String, call: Transport, now: () -> Long = System::currentTimeMillis) {
             if (BackgroundSend.issueDue(SendBox.token(context), user, now()) && SendSafe.ready(context)) {
                 val reply = call.call(BackgroundSend.ISSUE, emptyMap(), java.util.UUID.randomUUID().toString())
-                (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { BackgroundSend.issued(it.fields, user, now()) }?.let { SendBox.keepToken(context, it) }
+                val got = (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { BackgroundSend.issued(it.fields, user, now()) }
+                // B1: a refusal (`phone_only`, `key_suspended`, an unreadable answer) leaves no token and no copies; no
+                // answer at all keeps what is held until the next start.
+                if (got != null) SendBox.keepToken(context, got) else if (reply is Reply.Answer) SendBox.forgetToken(context)
             }
             // Planned again at every start answer while something waits (a job the system dropped comes back).
             if (SendBox.token(context)?.user == user && SendBox.items(context)?.items?.isNotEmpty() == true) plan(context)

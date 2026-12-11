@@ -508,11 +508,17 @@ object TeamMarks {
 
         /**
          * BG-1 (MD, 11 Dec 2026): the sync this mark's item sends (its photos included), for the job's copy while it
-         * waits; read with the app open. Null when the mark cannot be read now: no copy, the open app sends it.
+         * waits; aged from the mark's proven time ([PhoneFaces.provenNowMs]). Read with the app open. Null when the mark
+         * or the proven time cannot be read now: no copy, the open app sends it.
          */
-        override fun sendArgs(item: Pending): Map<String, String?>? = try {
-            val id = item.args[CAPTURE]
-            id?.let { find(it, PhoneFaces.wipeToken(), item.user) }?.let { TeamOffline.syncArgs(PhoneFaces.deviceId(context), it.copy(requestId = item.id)) }
+        override fun sendCopy(item: Pending): Pending? = try {
+            val proven = PhoneFaces.provenNowMs(context)
+            val mark = item.args[CAPTURE]?.let { find(it, PhoneFaces.wipeToken(), item.user) }
+            if (proven == null || mark == null) null
+            else item.copy(
+                args = TeamOffline.syncArgs(PhoneFaces.deviceId(context), mark.copy(requestId = item.id)),
+                madeAt = mark.takenAtMs, mark = OutboxStore.of(context).phoneClock().copy(wallMs = proven),
+            )
         } catch (e: IOException) {
             Log.e(TAG, "a team mark could not be read for its send copy; the open app sends it", e)
             null

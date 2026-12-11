@@ -106,7 +106,7 @@ class SendJobTest {
         reply = { Reply.Answer(401, "No.", mapOf("code" to "send_token_invalid")) }
         assertEquals(PassEnd.TOKEN_ENDED, SendJob.runOnce(app))
         assertNull(SendBox.token(app))
-        assertEquals(1, SendBox.items(app)!!.items.size)
+        assertTrue("B1: every copy goes with the token", SendBox.ids(app)!!.isEmpty())
         calls.clear()
         assertEquals("without a token nothing is sent", PassEnd.DONE, SendJob.runOnce(app))
         assertTrue(calls.isEmpty())
@@ -205,6 +205,42 @@ class SendJobTest {
             box.forget()
             Session.lock()
         }
+    }
+
+    /** B1, B3 (Opus review of 3a36a0bd): copies only while a token is held, and only of what the job may ever send. */
+    @Test
+    fun b1b3_copiesOnlyWithATokenAndOnlyWhatTheJobMaySend() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            val photo = "data:image/jpeg;base64,AAAA"
+            val online = item("req-0000000000000031").copy(online = true)
+            val capture = Pending("req-0000000000000032", Attendance.SAVE_CAPTURE, mapOf("photo" to photo, "employee" to "EMP-1"), "Mark W", "team|W", "team|W", me, System.currentTimeMillis(), online = true)
+            val other = Pending("req-0000000000000033", com.example.erp.core.Tasks.ADD, mapOf("title" to "Fix", "responsible" to "b@example.com", "late_signed" to "x", "late_signature" to "y"), "New task", "task|new", "add", me, System.currentTimeMillis())
+            for (each in listOf(online, capture, other)) box.keep(each)
+            assertTrue("never copied: the token can never send them", SendBox.ids(app)!!.isEmpty())
+            SendBox.forgetToken(app)
+            assertTrue(box.keep(item()))
+            assertTrue("no token: no copy", SendBox.ids(app)!!.isEmpty())
+            assertTrue(SendBox.keepToken(app, SendToken(token, me, System.currentTimeMillis())))
+            box.flush(Transport { _, _, _ -> Reply.NoConnection("none") }, Transport { _, _, _ -> Reply.NoConnection("none") }, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("a token came: what waits is copied at the next run", listOf(item().id), SendBox.ids(app)!!.map { it.first })
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** B1: an issue the server refuses leaves no token and no copies. */
+    @Test
+    fun b1_aRefusedIssueTakesTheCopies() {
+        assertTrue(SendBox.keep(app, item()))
+        SendBox.forgetToken(app)
+        assertTrue(SendSafe.ready(app))
+        assertTrue(SendBox.keep(app, item()))
+        SendJob.issue(app, me, Transport { _, _, _ -> Reply.Answer(403, "No.", mapOf("code" to "phone_only")) })
+        assertNull(SendBox.token(app))
+        assertTrue(SendBox.ids(app)!!.isEmpty())
     }
 
     /** J0: the open app sends an item itself: its copy goes at once (nothing is left that the job could send again). */

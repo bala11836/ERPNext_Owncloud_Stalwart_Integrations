@@ -119,17 +119,17 @@ class SendSafeTest {
     }
 
     /**
-     * J0 (MD, 11 Dec 2026: every kept record goes in the background): each waiting item is copied whole, photos
-     * included, in its own sealed file; it goes the moment it is removed, and every wipe takes all of them.
+     * J0: the storage of the copies: each kept whole, photos included, in its own sealed file; gone the moment it is
+     * removed, and every wipe takes all of them. Which items are copied at all: SendJobTest b1b3.
      */
     @Test
     fun j0_everyWaitingItemIsCopiedWholeAndGoesWhenSettledOrWiped() {
         assertTrue(SendSafe.ready(app))
         val photo = "data:image/jpeg;base64,AAAA"
-        val capture = item("req-c").copy(method = Attendance.SAVE_CAPTURE, args = mapOf("photo" to photo, "employee" to "EMP-1"), online = true)
+        val capture = item("req-c").copy(args = mapOf("payload" to "{\"offline\":true,\"photo\":\"$photo\",\"employee\":\"EMP-1\"}"))
         val sync = item("req-s").copy(method = com.example.erp.core.TeamOffline.SYNC, args = mapOf("device_id" to "d", "captures" to "[{\"photo\":\"$photo\"}]"))
-        val other = item("req-t").copy(method = com.example.erp.core.Tasks.ADD, args = mapOf("title" to "Fix", "responsible" to "b@example.com"))
-        val online = item("req-o").copy(online = true)
+        val other = item("req-t")
+        val online = item("req-o")
         for (each in listOf(capture, sync, other, online)) assertTrue(each.method, SendBox.keep(app, each))
         assertEquals(listOf("req-c", "req-s", "req-t", "req-o"), SendBox.items(app)!!.items.map { it.id })
         assertEquals("exactly what it sends", capture.args, SendBox.items(app)!!.items.first().args)
@@ -175,7 +175,8 @@ class SendSafeTest {
         filled()
         SendBox.forgetToken(app)
         assertNull(SendBox.token(app))
-        assertEquals("the send copies stay for the open app", 1, SendBox.items(app)!!.items.size)
+        assertTrue("B1: copies exist only while a token is held", SendBox.items(app)!!.items.isEmpty())
+        assertFalse(java.io.File(app.noBackupFilesDir, "send-items").listFiles().orEmpty().isNotEmpty())
         assertEquals(5L, SendBox.offset(app))
     }
 

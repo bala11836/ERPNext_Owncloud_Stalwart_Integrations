@@ -274,9 +274,9 @@ object SendBox {
     /** One run of sending at a time, in this process (the job runs in it). */
     val sending = AtomicBoolean(false)
 
-    data class Items(val items: List<Pending>, val skip: Set<String>)
+    data class Items(val items: List<Pending>)
 
-    private data class Index(val ids: List<String> = emptyList(), val tried: Set<String> = emptySet(), val skip: Set<String> = emptySet())
+    private data class Index(val ids: List<String> = emptyList(), val tried: Set<String> = emptySet())
 
     @Synchronized
     private fun index(context: Context): Index? {
@@ -294,7 +294,7 @@ object SendBox {
     fun items(context: Context): Items? {
         val index = index(context) ?: return null
         val items = index.ids.mapNotNull { id -> SendSafe.getItem(context, id)?.let(::parseItem)?.takeIf { it.id == id }?.let { if (id in index.tried) it.copy(tried = true) else it } }
-        return Items(items, index.skip)
+        return Items(items)
     }
 
     /** Only the IDs, with whether each was tried; no copy is opened. Null when the list cannot be opened now. */
@@ -329,14 +329,13 @@ object SendBox {
         val gone = SendSafe.removeItem(context, id)
         val index = index(context) ?: return gone
         if (id !in index.ids) return gone
-        return write(context, Index(index.ids - id, index.tried - id, index.skip - id)) && gone
+        return write(context, Index(index.ids - id, index.tried - id)) && gone
     }
 
-    /** L6: the job leaves this one to the open app from now on. */
+    /** A phone the server revoked (`phone_revoked`, `face_part_not_granted`): no team mark of it goes in the background. */
     @Synchronized
-    fun openAppOnly(context: Context, id: String): Boolean {
-        val index = index(context) ?: return false
-        return write(context, index.copy(skip = index.skip + id))
+    fun removeMethod(context: Context, method: String) {
+        for (item in items(context)?.items.orEmpty()) if (item.method == method) remove(context, item.id)
     }
 
     /** Files no listed copy names go (a stop between a file and the list). Only while the list can be opened. */
@@ -391,19 +390,27 @@ object SendBox {
     fun keepToken(context: Context, token: SendToken): Boolean =
         SendSafe.put(context, SendSafe.TOKEN, JSONObject().put("token", token.token).put("user", token.user).put("issued_at", token.issuedAtMs).toString())
 
-    /** J9, K9: the token goes (refused, ended, sign-out); the send copies stay for the open app. */
-    fun forgetToken(context: Context) = SendSafe.remove(context, SendSafe.TOKEN)
+    /**
+     * J9, B1 (Opus review of 3a36a0bd): the token goes (refused, ended), and every copy with it: copies exist only while a
+     * token is held. The sealed outbox keeps every item for the open app; the job's answers stay to be told.
+     */
+    @Synchronized
+    fun forgetToken(context: Context) {
+        SendJob.cancel(context)
+        SendSafe.remove(context, SendSafe.TOKEN)
+        SendSafe.remove(context, SendSafe.ITEMS)
+        SendSafe.keepOnlyItems(context, emptyList())
+    }
 
     private fun indexText(index: Index): String = JSONObject()
         .put("ids", JSONArray(index.ids))
         .put("tried", JSONArray(index.tried.sorted()))
-        .put("skip", JSONArray(index.skip.sorted()))
         .toString()
 
     private fun parseIndex(text: String): Index? = try {
         val json = JSONObject(text)
         fun list(name: String) = json.getJSONArray(name).let { a -> (0 until a.length()).map { a.getString(it) } }
-        Index(list("ids"), list("tried").toSet(), list("skip").toSet())
+        Index(list("ids"), list("tried").toSet())
     } catch (e: JSONException) {
         null
     }

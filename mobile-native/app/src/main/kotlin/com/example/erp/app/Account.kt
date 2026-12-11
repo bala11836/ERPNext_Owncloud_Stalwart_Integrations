@@ -576,7 +576,9 @@ class Account(
         freshKey = null
         safe.remove(TOKENS)
         safe.remove(START)
-        SendBox.forgetToken(app) // BG-1: the send-only token goes with the sign-in; the waiting items stay
+        // BG-1 (B4, Opus review of 3a36a0bd): every ending, a sign-out for safety too, takes the second safe whole (the
+        // token, every copy, the key, the job); the unsent work stays only in the fingerprint-sealed outbox.
+        SendSafe.wipe(app)
         // b34 (rule 7, OC7): the screens' kept copies go with any ending (the server's, deactivation, too long unused).
         KeptCopies.wipe(app)
         forgetServerFiles(app) // DF14: the files opened from Drive go with any ending too

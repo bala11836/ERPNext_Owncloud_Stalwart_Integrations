@@ -33,12 +33,14 @@ package com.example.erp.core
  * | J6  | saved, a repeat                             | answered "sent" for the next unlock, removed                         |
  * | J7  | refused by a rule                           | answered with its code and sentence, removed, never sent again       |
  * | J8  | in progress, a server failure, no answer    | kept; asked again later (the job is planned again)                   |
- * | J9  | `send_token_invalid`, `phone_only`,         | the token is deleted; nothing more in the background; the items wait |
- * |     | `key_suspended`, 401, a redirect            | for the open app, which asks for a new token                         |
- * | L6  | `signature_needed`, `_invalid`, `_mismatch`,| the item waits for the open app (marked so; the job skips it after)  |
+ * | J9  | `send_token_invalid`, `phone_only`,         | the token and every copy are deleted; nothing more in the background;|
+ * |     | `key_suspended`, 401, a redirect            | the sealed items wait for the open app, which asks for a new token   |
+ * | B1  | no token held for the person                | nothing is copied (copies exist only while a token is held)          |
+ * | L6  | `signature_needed`, `_invalid`, `_mismatch`,| its copy goes; the open app sends its sealed item (with the session) |
  * |     | `send_only`                                 |                                                                      |
  * | J19 | `key_check_unavailable`                     | kept; asked again later                                              |
- * | J10 | too old (Outbox I8)                         | not sent; answered "too old" for the next unlock                     |
+ * | J10 | too old (Outbox I8), judged first, by the   | not sent; answered "too old" for the next unlock (a team mark or a   |
+ * |     | copy's time plus the time since boot        | tried item: its copy goes, the open app decides)                     |
  * | N1  | the token: issued to the open app           | kept only a readable answer: the token (16 to 200 of base64url), the |
  * |     |                                             | header named as ours; issued again after a day or for another person |
  * | U1  | the next unlock                             | each answer becomes the told line the open app would have shown      |
@@ -158,39 +160,58 @@ object BackgroundSend {
     }
 
     /**
-     * One pass over [items] for [user], through [transport] (the token's, header alone). [skip]: items marked for the
-     * open app only. [markTried] notes an item before it leaves (false: it could not be noted, the pass stops);
-     * [answer] removes an answered item and keeps its answer; [openAppOnly] marks an item the job must not send again.
-     * Blocks.
+     * J10 (Opus review of 3a36a0bd): the time to judge [item]'s age by: its copy's wall time plus the time since boot
+     * since then, so a phone clock moved meanwhile does not keep it young; after a restart (or an unknown boot) the
+     * phone's clock [clock] as the open app reads it.
+     */
+    fun ageNow(item: Pending, clock: ClockMark): Long {
+        val m = item.mark ?: return clock.wallMs
+        return if (m.boot >= 0 && m.boot == clock.boot && clock.sinceBootMs >= m.sinceBootMs) m.wallMs + (clock.sinceBootMs - m.sinceBootMs) else clock.wallMs
+    }
+
+    /**
+     * One pass over [items] for [user], through [transport] (the token's, header alone). Every copy is aged first (J10),
+     * whatever else holds it. [markTried] notes an item before it leaves (false: it could not be noted, the pass stops);
+     * [answer] removes an answered item and keeps its answer (its code, never the server's words); [drop] removes a copy
+     * the job will not send (refused for good, too old as a team mark, or not one it may send): the open app's sealed
+     * item stays and it sends it. Blocks.
      */
     fun pass(
         user: String,
         items: List<Pending>,
-        skip: Set<String>,
         transport: Transport,
-        nowMs: Long,
+        clock: ClockMark,
         offsetNowS: Long?,
         markTried: (Pending) -> Boolean,
         answer: (JobAnswer) -> Unit,
-        openAppOnly: (String) -> Unit,
-        drop: (String) -> Unit = {},
+        drop: (String) -> Unit,
     ): PassEnd {
         val held = mutableSetOf<String>()
-        var keepDays = Requests.KEEP_DAYS
+        val keepDays = Requests.KEEP_DAYS
         var again = false
+        var teamStopped = false
         for (item in Outbox.order(items, user)) {
+            if (Outbox.tooOld(item, ageNow(item, clock), keepDays, offsetNowS)) {
+                // A team mark, or one that may have reached the server (tried): the open app decides (its own ageing, or
+                // `request_status` first, OB11); its copy goes now.
+                if (item.method == TeamOffline.SYNC || item.tried) drop(item.id) else answer(JobAnswer(item.id, JobAnswer.Kind.TOO_OLD))
+                continue
+            }
             // Outbox I7: a document's later items wait for the one before them.
             if (item.doc in held) continue
-            if (item.id in skip || !may(item, user)) {
+            if (!may(item, user) || (item.method == TeamOffline.SYNC && teamStopped)) {
+                drop(item.id)
                 held += item.doc
                 continue
             }
             if (item.method == TeamOffline.SYNC) {
-                when (team(item, transport, nowMs, keepDays, offsetNowS, markTried, answer, openAppOnly, drop)) {
-                    PassEnd.TOKEN_ENDED -> return PassEnd.TOKEN_ENDED
-                    PassEnd.STOPPED -> return PassEnd.STOPPED
-                    PassEnd.AGAIN -> { held += item.doc; again = true }
-                    PassEnd.DONE -> Unit
+                when (team(item, transport, markTried, answer, drop)) {
+                    Team.TOKEN_ENDED -> return PassEnd.TOKEN_ENDED
+                    Team.STOPPED -> return PassEnd.STOPPED
+                    Team.AGAIN -> { held += item.doc; again = true }
+                    // No upload from a phone the server revoked: the other team marks are not sent either.
+                    Team.REVOKED -> teamStopped = true
+                    Team.DONE -> Unit
                 }
                 continue
             }
@@ -204,7 +225,7 @@ object BackgroundSend {
                 if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) return PassEnd.TOKEN_ENDED
                 when (step(null, statusCodes.take(asked))) {
                     Step.TOKEN_ENDED -> return PassEnd.TOKEN_ENDED
-                    Step.OPEN_APP_ONLY -> { openAppOnly(item.id); held += item.doc; continue }
+                    Step.OPEN_APP_ONLY -> { drop(item.id); held += item.doc; continue }
                     Step.LATER -> { held += item.doc; again = true; continue }
                     null -> Unit
                 }
@@ -214,16 +235,11 @@ object BackgroundSend {
                     held += item.doc
                     continue
                 }
-                keepDays = status.keepDays
                 when (status.next) {
                     NextStep.TAKE_THE_FIRST_ANSWER -> { answer(JobAnswer(item.id, JobAnswer.Kind.HAD_IT)); continue }
                     NextStep.ASK_AGAIN_LATER -> { held += item.doc; again = true; continue }
                     NextStep.SEND_AGAIN_UNCHANGED -> Unit
                 }
-            }
-            if (Outbox.tooOld(item, nowMs, keepDays, offsetNowS)) {
-                answer(JobAnswer(item.id, JobAnswer.Kind.TOO_OLD))
-                continue
             }
             if (!markTried(item)) return PassEnd.STOPPED
             // The trace stays in this pass: the job keeps nothing a person could read.
@@ -231,12 +247,14 @@ object BackgroundSend {
             val code = codes.take(item.id)
             when (step(result.outcome, code)) {
                 Step.TOKEN_ENDED -> return PassEnd.TOKEN_ENDED
-                Step.OPEN_APP_ONLY -> { openAppOnly(item.id); held += item.doc; continue }
+                // Refused for good under the token (L6): the copy goes; the open app sends its sealed item.
+                Step.OPEN_APP_ONLY -> { drop(item.id); held += item.doc; continue }
                 Step.LATER -> { held += item.doc; again = true; continue }
                 null -> Unit
             }
             when (val settled = Outbox.settle(item, result, code)) {
-                is Settled.Done -> answer(JobAnswer(item.id, JobAnswer.Kind.ANSWERED, result.outcome, code, result.sentence))
+                // Only the code is kept under the key without a fingerprint, never the server's words.
+                is Settled.Done -> answer(JobAnswer(item.id, JobAnswer.Kind.ANSWERED, result.outcome, code))
                 is Settled.Keep -> {
                     if (settled.stop) return PassEnd.AGAIN
                     held += item.doc
@@ -244,34 +262,31 @@ object BackgroundSend {
                     if (settled.soon) again = true
                 }
                 // Only a sender's answer (the team's); never one of these calls: left for the open app.
-                is Settled.Replaced -> held += item.doc
+                is Settled.Replaced -> { drop(item.id); held += item.doc }
             }
         }
         return if (again) PassEnd.AGAIN else PassEnd.DONE
     }
 
+    private enum class Team { DONE, AGAIN, TOKEN_ENDED, STOPPED, REVOKED }
+
     /**
      * J20: one team mark. Sent again under the same ID whether tried or not (the server answers a repeated ID with its
      * first answer, TM-S3); its answer per capture is read by the open app, which sends it again at its next opening.
+     * Refused for good: its copy goes (the open app's sealed mark stays and is sent by it).
      */
-    private fun team(
-        item: Pending, transport: Transport, nowMs: Long, keepDays: Int, offsetNowS: Long?,
-        markTried: (Pending) -> Boolean, answer: (JobAnswer) -> Unit, openAppOnly: (String) -> Unit, drop: (String) -> Unit,
-    ): PassEnd {
-        if (Outbox.tooOld(item, nowMs, keepDays, offsetNowS)) {
-            drop(item.id)
-            return PassEnd.DONE
-        }
-        if (!markTried(item)) return PassEnd.STOPPED
+    private fun team(item: Pending, transport: Transport, markTried: (Pending) -> Boolean, answer: (JobAnswer) -> Unit, drop: (String) -> Unit): Team {
+        if (!markTried(item)) return Team.STOPPED
         val reply = transport.call(TeamOffline.SYNC, item.args, item.id)
-        if (reply !is Reply.Answer) return PassEnd.AGAIN
-        if (reply.status == 401 || reply.status in 300..399 || reply.fields["code"] in TOKEN_ENDED) return PassEnd.TOKEN_ENDED
-        when {
-            reply.status in 200..299 -> answer(JobAnswer(item.id, JobAnswer.Kind.SENT))
-            reply.status == 409 || reply.status == 429 || reply.status >= 500 || reply.fields["code"] == KEY_CHECK_LATER -> return PassEnd.AGAIN
-            else -> openAppOnly(item.id)
+        if (reply !is Reply.Answer) return Team.AGAIN
+        val code = reply.fields["code"]
+        if (reply.status == 401 || reply.status in 300..399 || code in TOKEN_ENDED) return Team.TOKEN_ENDED
+        return when {
+            reply.status in 200..299 -> Team.DONE.also { answer(JobAnswer(item.id, JobAnswer.Kind.SENT)) }
+            reply.status == 409 || reply.status == 429 || reply.status >= 500 || code == KEY_CHECK_LATER -> Team.AGAIN
+            FacePhone.wipeCode(code) -> Team.REVOKED.also { drop(item.id) }
+            else -> Team.DONE.also { drop(item.id) }
         }
-        return PassEnd.DONE
     }
 
     /** U1: the told line for [answer] about [item] (with its words from the safe), exactly as the open app tells it. */

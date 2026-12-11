@@ -60,6 +60,8 @@ import java.math.RoundingMode
  * | W25 | the signed walk (N16)                                 | `{user, site, session, points: [[seq, latitude,      | the same                        |
  * |     |                                                       | longitude, accuracy_m, device_captured_at]],         |                                 |
  * |     |                                                       | closed_at}` as base64url, values as `add_points` got |                                 |
+ * | W26 | a zone walk's reason (b92, S8 owner review)           | typed: `reason` trimmed beside `zone`; blank: none;  | the same                        |
+ * |     |                                                       | never on an edge walk (no `zone`)                    |                                 |
  */
 object BoundaryWalk {
     private const val API = "erpnext_drive_integrations.custom_hr.site_boundary_service."
@@ -75,8 +77,9 @@ object BoundaryWalk {
      * Not `dc161e3d7a9a` (S8, P215, 11 Dec 2026): S8 is built on the owner's main without S5, so its walk takes no
      * `seq` and names no open session (cleanup 3.54 c). Its fingerprint goes here only once S8 is merged with S5 and
      * the walk part is checked to be S5's.
+     * b92 (11 Dec 2026): `0290a0959b72` and `2f46d81a615b`, S5 renewed (the owner's review); seq contracts, not zone ones.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58", "0290a0959b72", "2f46d81a615b")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS
@@ -182,10 +185,11 @@ object BoundaryWalk {
     /**
      * `close`'s arguments. The screen keeps [signed] and [signature] of the first close and sends exactly these again
      * (W18, W20; cleanup 3.53 c): the signature covers the points, never the zone's name, so a new [zone] needs no new
-     * fingerprint.
+     * fingerprint. W26 (b92, S8 owner review): a zone walk's optional [reason] (unsigned, like the name) is sent as
+     * `reason` when typed; with it a walker who may approve zones has the zone in use at once.
      */
-    fun closeArgs(session: String, signed: String, signature: String, zone: String? = null): Map<String, String?> =
-        mapOf("session" to session, "signed" to signed, "signature" to signature) + (zone?.let(Zones::label)?.takeIf { it.isNotEmpty() }?.let { mapOf("zone" to it) } ?: emptyMap())
+    fun closeArgs(session: String, signed: String, signature: String, zone: String? = null, reason: String = ""): Map<String, String?> =
+        mapOf("session" to session, "signed" to signed, "signature" to signature) + (zone?.let(Zones::label)?.takeIf { it.isNotEmpty() }?.let { mapOf("zone" to it) + Zones.reasonField(reason) } ?: emptyMap())
 
     /** W1: `add_points`' arguments for [points], whose first is walking number [from]; `seq` only when [seq]. */
     fun addArgs(session: String, points: List<Point>, from: Int, seq: Boolean): Map<String, String?> {

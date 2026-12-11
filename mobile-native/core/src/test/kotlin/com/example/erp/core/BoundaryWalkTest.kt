@@ -33,6 +33,9 @@ class BoundaryWalkTest {
         assertTrue(BoundaryWalk.takesSeq("3b1c4c8c58ca"))
         assertFalse(BoundaryWalk.takesSeq("af4dd9747dd0"))
         assertFalse("S8 is built without S5 (3.54 c)", BoundaryWalk.takesSeq("dc161e3d7a9a"))
+        // b92: S5 renewed takes `seq`; S8 after the owner's review still does not.
+        for (s5 in listOf("0290a0959b72", "2f46d81a615b")) assertTrue(s5, BoundaryWalk.takesSeq(s5) && s5 in SignIn.KNOWN_CONTRACTS)
+        assertFalse(BoundaryWalk.takesSeq("89bdaff6678a"))
         assertFalse(BoundaryWalk.takesSeq(null))
         assertEquals(mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A"))
         assertEquals(mapOf("site" to "SITE-A", "token" to "FSBT-1"), BoundaryWalk.startArgs("SITE-A", "FSBT-1"))
@@ -216,6 +219,10 @@ class BoundaryWalkTest {
         assertEquals("a blank name: the boundary walk", mapOf("site" to "SITE-A"), BoundaryWalk.startArgs("SITE-A", zone = "  "))
         assertEquals(mapOf("session" to "S", "signed" to "eyJ1", "signature" to "AQID"), BoundaryWalk.closeArgs("S", "eyJ1", "AQID"))
         assertEquals("the same signed close with the new name", mapOf("session" to "S", "signed" to "eyJ1", "signature" to "AQID", "zone" to "Camp 2"), BoundaryWalk.closeArgs("S", "eyJ1", "AQID", "Camp 2"))
+        // W26: a zone walk's reason beside its name, trimmed; blank: none; never on an edge walk.
+        assertEquals(mapOf("session" to "S", "signed" to "eyJ1", "signature" to "AQID", "zone" to "Camp 2", "reason" to "New camp opened"), BoundaryWalk.closeArgs("S", "eyJ1", "AQID", "Camp 2", " New camp opened "))
+        assertFalse(BoundaryWalk.closeArgs("S", "eyJ1", "AQID", "Camp 2", " ").containsKey("reason"))
+        assertFalse(BoundaryWalk.closeArgs("S", "eyJ1", "AQID", null, "New camp opened").containsKey("reason"))
         for (code in listOf("zone_label_taken", "zone_limit_reached", "zone_label_invalid")) {
             assertEquals(code, Next.NewName("S", Zones.refusal(code)!!), BoundaryWalk.afterClose(refused(code, "walk_open" to "true"), "S", zoneWalk = true))
             assertEquals("without walk_open: told, nothing kept", Next.Stop(Zones.refusal(code)!!), BoundaryWalk.afterClose(refused(code), "S", zoneWalk = true))

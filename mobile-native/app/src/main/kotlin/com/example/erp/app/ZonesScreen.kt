@@ -22,6 +22,7 @@ import com.example.erp.core.OutsideRule
 import com.example.erp.core.Outcome
 import com.example.erp.core.PeopleFound
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Presence
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
 import com.example.erp.core.SaveResult
@@ -229,7 +230,7 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
         when {
             zones == null -> page = null
             open == ZonePage.Settings -> SettingsPage(site, zones, sending, back, again)
-            open == ZonePage.Circle -> CirclePage(site, place, sending, back, again)
+            open == ZonePage.Circle -> CirclePage(site, zones.mayDecide, place, sending, back, again)
             open is ZonePage.Step -> StepPage(site, open, sending, back, again)
             open == ZonePage.Invite -> InvitePage(server, site, sending, back, again)
             open is ZonePage.Walk -> walk?.let { WalkPage(it, site.name, site.label, open.zone, place, onBack = again) }
@@ -354,6 +355,7 @@ private fun SettingsPage(site: TeamSite, zones: SiteZones, sending: ZoneSending,
     var approver by remember { mutableStateOf(now.approver) }
     var outside by remember { mutableStateOf(now.outside) }
     var km by remember { mutableStateOf(now.maxKm?.stripTrailingZeros()?.toPlainString().orEmpty()) }
+    var reason by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     AdminPage(onBack, "Zone settings: ${site.label}") {
         Answered(sending, onDone) {
@@ -363,11 +365,13 @@ private fun SettingsPage(site: TeamSite, zones: SiteZones, sending: ZoneSending,
             for (each in OutsideRule.entries) Choice("${each.word}: ${Zones.outsideWords(each)}", outside == each, { outside = each })
             Eyebrow("How far a zone may be from the site")
             Field("Distance in km (1 to 200)", km, { km = it.take(6) }, KeyboardType.Decimal)
+            ReasonField(reason, { reason = Presence.limit(it) }, Zones.REASON_LABEL)
             problem?.let { Status(StatusKind.WARN, it) }
             MainButton("Save with your fingerprint", {
-                val args = Zones.settingsArgs(site.name, now, approver, outside, km)
+                val args = Zones.settingsArgs(site.name, now, approver, outside, km, reason)
                 problem = when {
                     km.isNotBlank() && Zones.kmTyped(km) == null -> Zones.KM_PROBLEM
+                    Presence.reasonProblem(reason) != null -> Presence.reasonProblem(reason)
                     args == null -> "Nothing was changed."
                     else -> null
                 }
@@ -380,8 +384,9 @@ private fun SettingsPage(site: TeamSite, zones: SiteZones, sending: ZoneSending,
 }
 
 @Composable
-private fun CirclePage(site: TeamSite, place: PlaceReader, sending: ZoneSending, onBack: () -> Unit, onDone: () -> Unit) {
+private fun CirclePage(site: TeamSite, mayDecide: Boolean, place: PlaceReader, sending: ZoneSending, onBack: () -> Unit, onDone: () -> Unit) {
     var name by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
     var latitude by remember { mutableStateOf("") }
     var longitude by remember { mutableStateOf("") }
     var radius by remember { mutableStateOf("") }
@@ -413,9 +418,13 @@ private fun CirclePage(site: TeamSite, place: PlaceReader, sending: ZoneSending,
             Field("Latitude of the centre", latitude, { latitude = it.take(14) }, KeyboardType.Decimal)
             Field("Longitude of the centre", longitude, { longitude = it.take(14) }, KeyboardType.Decimal)
             Field("Radius in metres", radius, { radius = it.take(6) }, KeyboardType.Number)
+            // Z11: only a person who may approve zones can have it in use at once; for anyone else it waits.
+            if (mayDecide) ReasonField(reason, { reason = Presence.limit(it) }, Zones.REASON_OPTIONAL)
+            else Text(Zones.WAITS, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
             MainButton("Add with your fingerprint", {
-                val args = Zones.circleArgs(site.name, name, latitude, longitude, radius)
-                if (args == null) note = StatusKind.WARN to (Zones.circleProblem(name, latitude, longitude, radius) ?: "Check what you typed.")
+                val said = if (mayDecide) reason else ""
+                val args = Zones.circleArgs(site.name, name, latitude, longitude, radius, said)
+                if (args == null) note = StatusKind.WARN to (Zones.circleProblem(name, latitude, longitude, radius, said) ?: "Check what you typed.")
                 else sending.send(Zones.circleQuestion(site.label, args), "Add a circle zone", Zones.CIRCLE, args, Zones::answered)
             })
         }
@@ -424,18 +433,18 @@ private fun CirclePage(site: TeamSite, place: PlaceReader, sending: ZoneSending,
 
 @Composable
 private fun StepPage(site: TeamSite, open: ZonePage.Step, sending: ZoneSending, onBack: () -> Unit, onDone: () -> Unit) {
-    var remarks by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
     val zone = open.zone
     AdminPage(onBack, "${open.step.button} ${zone.label}") {
         RowCard(R.drawable.ic_fact_check, zone.label, Zones.line(zone, LocalDateTime.now()), pill = adminTone(zone.state.tone) to zone.state.word)
         Answered(sending, onDone) {
             if (open.step == ZoneStep.RETIRE) Notice(StatusKind.WARN, "Check-ins in this zone no longer count as at the site. It stays in the list as history.")
-            ReasonField(remarks, { remarks = it.take(Zones.REMARKS_MAX + 50) }, "Remarks (optional, up to ${Zones.REMARKS_MAX} letters)")
+            ReasonField(reason, { reason = Presence.limit(it) }, Zones.REASON_LABEL)
             problem?.let { Status(StatusKind.WARN, it) }
             OutlineButton("${open.step.button} with your fingerprint", {
-                val args = Zones.stepArgs(open.step, zone, remarks)
-                problem = if (args == null) Zones.refusal("remarks_too_long") else null
+                val args = Zones.stepArgs(open.step, zone, reason)
+                problem = Presence.reasonProblem(reason)
                 if (args != null) sending.send(Zones.stepQuestion(open.step, zone, site.label), "${open.step.button} a zone", Zones.method(open.step), args, Zones::answered)
             }, danger = open.step != ZoneStep.APPROVE)
         }

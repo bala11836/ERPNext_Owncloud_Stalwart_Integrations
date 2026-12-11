@@ -24,6 +24,7 @@ import com.example.erp.core.BoundaryWalk
 import com.example.erp.core.Grant
 import com.example.erp.core.Palettes
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
@@ -293,6 +294,42 @@ class WalkScreenTest {
         assertEquals("the same signed close, one fingerprint", 1, signedDocs.size)
         assertEquals(closes[0].args["signed"], closes[1].args["signed"])
         assertTrue("no seq on S8", sentPoints().all { it.first == 0 })
+        assertTrue("without a reason none is sent: the zone waits", closes.none { "reason" in it.args })
+    }
+
+    /** W26 (b92, S8 owner review): a zone walk's reason; too short is said before the fingerprint; kept for a close sent again. */
+    @Test
+    fun aZoneWalksReasonIsCheckedBeforeSigningAndSentWithTheClose() {
+        contract = "89bdaff6678a"
+        show(zone = true)
+        type("Name of the zone", "Camp")
+        fixes += listOf(fix(0), fix(1), fix(2))
+        tap("Start the walk")
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        type("Why?", "ok")
+        tap("Save with your fingerprint")
+        shown(Presence.REASON_SHORT)
+        assertTrue("nothing signed", signedDocs.isEmpty())
+        assertTrue("nothing sent", sent.none { it.method == BoundaryWalk.CLOSE })
+        type("Why?", " New camp opened ")
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "zone" to "FSZ-3", "zone_status" to "Approved"))
+        tap("Save with your fingerprint")
+        shown(BoundaryWalk.ZONE_APPROVED)
+        assertEquals("New camp opened", sent.single { it.method == BoundaryWalk.CLOSE }.args["reason"])
+    }
+
+    @Test
+    fun aKeptZoneWalksReasonGoesAgainWithTheSignedClose() {
+        contract = "89bdaff6678a"
+        keptWalk(signed = true, zone = "Camp")
+        stored = JSONObject(stored!!).put("reason", "New camp opened").toString()
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "zone" to "FSZ-3", "zone_status" to "Approved"))
+        show(zone = true)
+        tap("Go on with the walk")
+        shown(BoundaryWalk.ZONE_APPROVED)
+        assertEquals("New camp opened", sent.single { it.method == BoundaryWalk.CLOSE }.args["reason"])
     }
 
     @Test

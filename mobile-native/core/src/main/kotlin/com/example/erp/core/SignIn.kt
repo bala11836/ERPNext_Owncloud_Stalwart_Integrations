@@ -330,6 +330,10 @@ object SignIn {
         // 11 Dec 2026, b87 (additive): d9d9d8da3701, S9 (P216, the renewal grace, `refresh_reused`, `refresh_raced`,
         // `sign_in_ended`, `client_revoked`; the admin's request trace `admin_request_trace`).
         "d9d9d8da3701",
+        // 11 Dec 2026, b92 (additive): 0290a0959b72 and 2f46d81a615b, S5 renewed (the boundary walk's `seq`;
+        // BoundaryWalk.SEQ_CONTRACTS); 89bdaff6678a, S8 after the owner's review (zone decisions on the key phone with a
+        // `reason`, `phone_only`, `reason_needed`; Zones.ZONE_CONTRACTS). 5e492f859333 stays known as the earlier one.
+        "0290a0959b72", "2f46d81a615b", "89bdaff6678a",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

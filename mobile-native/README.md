@@ -660,9 +660,15 @@ tap leads to a finished screen. This folder currently holds the foundation every
   More, group Admin): each site's zones (name, circle or walked, state: waiting for approval, in use, declined, no longer
   used, with who proposed and decided it) and its three settings. The admin changes who approves (project manager or
   admin), what happens to a check-in outside every zone (keep for review or refuse) and the distance limit (1 to 200 km)
-  with `zone_settings`; only what changed is sent. The admin or the site's project manager adds a circle zone with this
+  with `zone_settings`; only what changed is sent, with a reason. The admin or the site's project manager adds a circle zone with this
   phone's place (only when it is known within 20 m; or a typed one) and a radius (`propose_circle`). The zone approver (the server's `may_decide`)
-  approves, declines or stops using a zone (`decide_zone`, `retire_zone`), with optional remarks. The admin sees the open
+  approves, declines or stops using a zone (`decide_zone`, `retire_zone`). Since b92 (S8 after the owner's review,
+  `89bdaff6678a`, P172) each decision and settings change carries a reason of 5 to 1,000 characters (`reason`;
+  "Why? (at least 5 letters)", too short is said on the phone and nothing is sent) and is taken only from the key phone
+  under the presence guard: `phone_only`, `reason_needed`, `no_check_in`, `away_today`, `key_suspended` and `send_only`
+  are said in the words of the other signed decisions. A person who may approve zones may give a reason with a new
+  circle or zone walk (Z13, W26), and the zone is then in use at once; without one, or for anyone else, it waits for
+  approval, and the page says so. The admin sees the open
   walk invitations and cancels one, and invites someone found by name (`people`, at least 2 letters; `issue_token`,
   b91, cleanup 3.56 f; the department tells people of the same name apart; a second open invitation is refused
   `token_already_open` in its words; the token is never shown). The admin walks the site's edge or a new zone from
@@ -672,14 +678,14 @@ tap leads to a finished screen. This folder currently holds the foundation every
   keeps an entry the server skipped (`review_one_by_one`) with "Approve this one on its own" and its Open button. An own
   check-in kept outside every zone says "Saved outside the site's zones, so your manager will check it." **Not yet:** a
   map.
-- **Walk a site** (`core` `BoundaryWalk` W1-W25, `app` `WalkScreen.kt`; P177, S5, P215, S8; b91, cleanup 3.56 a): the
+- **Walk a site** (`core` `BoundaryWalk` W1-W26, `app` `WalkScreen.kt`; P177, S5, P215, S8; b91, cleanup 3.56 a): the
   site's edge, or (only on a server whose walk takes `zone`, S8: `Zones.zonesServer`) a new zone by its name, walked or
   ridden; elsewhere a zone walk is not offered and sends nothing (Frappe would drop `zone` and replace the edge). The admin starts it from Site zones; an invited person under
   More, "Walk a site", while `bootstrap` `granted` holds the invitation. While the page is open (the screen stays on;
   no location in the background, no new permission) the phone's place is read again and again; a point is kept when it
   is within the server's `point_accuracy_m` (rounded up) and 5 m or more from the last one; a rougher or made-up place
   is said and left out. The page shows the points, the distance so far and what is sent. Points go in walking order
-  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`) each batch carries `seq` and a lost answer goes
+  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`, `0290a0959b72`, `2f46d81a615b`) each batch carries `seq` and a lost answer goes
   again by itself at the app's recovery pass; on a server without `seq` (S8 among them) a lost `add_points` or `start`
   is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and `session_open` (S8
   sends the code only) says "A walk is still open at this site. If it is yours, cancel it and walk again." with the same
@@ -1219,7 +1225,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1184), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1672, one of them skipped) and a
+runs the rules module's unit tests (1185), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1679, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

@@ -91,10 +91,11 @@ class ZonesTest {
     @Test
     fun z5OnlyChangedSettingsAreSent() {
         val now = ZoneSettings(ZoneApprover.PROJECT_MANAGER, OutsideRule.REFUSE, BigDecimal("30.0"))
-        assertNull("nothing changed", Zones.settingsArgs("SITE-A", now, ZoneApprover.PROJECT_MANAGER, OutsideRule.REFUSE, "30"))
-        assertEquals(mapOf("site" to "SITE-A", "outside_zones" to "review"), Zones.settingsArgs("SITE-A", now, ZoneApprover.PROJECT_MANAGER, OutsideRule.REVIEW, "30"))
-        assertEquals(mapOf("site" to "SITE-A", "zone_approver" to "admin", "zone_max_distance_km" to "12.5"), Zones.settingsArgs("SITE-A", now, ZoneApprover.ADMIN, OutsideRule.REFUSE, " 12.5 "))
-        for (bad in listOf("0", "201", "1,5", "ten", "-3", "1.234")) assertNull(bad, Zones.settingsArgs("SITE-A", now, ZoneApprover.ADMIN, null, bad))
+        val why = "Camp opened"
+        assertNull("nothing changed", Zones.settingsArgs("SITE-A", now, ZoneApprover.PROJECT_MANAGER, OutsideRule.REFUSE, "30", why))
+        assertEquals(mapOf("site" to "SITE-A", "outside_zones" to "review", "reason" to why), Zones.settingsArgs("SITE-A", now, ZoneApprover.PROJECT_MANAGER, OutsideRule.REVIEW, "30", why))
+        assertEquals(mapOf("site" to "SITE-A", "zone_approver" to "admin", "zone_max_distance_km" to "12.5", "reason" to why), Zones.settingsArgs("SITE-A", now, ZoneApprover.ADMIN, OutsideRule.REFUSE, " 12.5 ", " $why "))
+        for (bad in listOf("0", "201", "1,5", "ten", "-3", "1.234")) assertNull(bad, Zones.settingsArgs("SITE-A", now, ZoneApprover.ADMIN, null, bad, why))
         assertEquals(BigDecimal("200"), Zones.kmTyped("200"))
         assertEquals(BigDecimal("1"), Zones.kmTyped("1"))
         assertEquals(
@@ -127,7 +128,7 @@ class ZonesTest {
         for (code in listOf(
             "not_allowed", "setting_invalid", "site_unknown", "circle_invalid", "area_too_small", "area_too_large", "zone_label_invalid",
             "zone_label_taken", "zone_limit_reached", "zone_too_far", "site_point_missing", "zone_unknown", "zone_not_open", "decision_invalid",
-            "remarks_too_long", "query_too_short", "token_not_open", "token_already_open",
+            "reason_needed", "phone_only", "no_check_in", "away_today", "key_suspended", "send_only", "query_too_short", "token_not_open", "token_already_open",
         )) assertTrue(code, Zones.refusal(code)!!.endsWith("."))
         assertEquals("This site already has a zone with this name. Choose another name.", Zones.refusal("zone_label_taken"))
         assertNull(Zones.refusal("something_new"))
@@ -181,9 +182,9 @@ class ZonesTest {
 
     @Test
     fun z11AServerWithZonesByItsContract() {
-        for (zones in listOf("dc161e3d7a9a", "5e492f859333")) assertTrue(zones, Zones.zonesServer(zones))
+        for (zones in listOf("dc161e3d7a9a", "5e492f859333", "89bdaff6678a")) assertTrue(zones, Zones.zonesServer(zones))
         // Known, older: no zones. Unknown or missing: may be newer, so strict.
-        for (older in listOf("3b1c4c8c58ca", "ca5cbfaaff58", "c41365d957e6")) assertFalse(older, Zones.zonesServer(older))
+        for (older in listOf("3b1c4c8c58ca", "ca5cbfaaff58", "c41365d957e6", "0290a0959b72", "2f46d81a615b")) assertFalse(older, Zones.zonesServer(older))
         assertTrue(Zones.zonesServer("000000000000"))
         assertTrue(Zones.zonesServer(null))
         assertTrue(SignIn.KNOWN_CONTRACTS.containsAll(Zones.ZONE_CONTRACTS))
@@ -202,15 +203,37 @@ class ZonesTest {
     @Test
     fun z10AStepsWords() {
         val camp = Zones.site(fields, listOf(zone()))!!.zones.single()
-        assertEquals(mapOf("zone" to "FSZ-1", "decision" to "approve"), Zones.stepArgs(ZoneStep.APPROVE, camp, " "))
-        assertEquals(mapOf("zone" to "FSZ-1", "decision" to "reject", "remarks" to "Too far"), Zones.stepArgs(ZoneStep.DECLINE, camp, " Too far "))
-        assertEquals(mapOf("zone" to "FSZ-1"), Zones.stepArgs(ZoneStep.RETIRE, camp, ""))
-        assertNull(Zones.stepArgs(ZoneStep.RETIRE, camp, "x".repeat(501)))
+        assertEquals(mapOf("zone" to "FSZ-1", "decision" to "reject", "reason" to "Too far away"), Zones.stepArgs(ZoneStep.DECLINE, camp, " Too far away "))
         assertEquals(Zones.RETIRE, Zones.method(ZoneStep.RETIRE))
         assertEquals(Zones.DECIDE, Zones.method(ZoneStep.DECLINE))
         assertEquals("Decline the zone \"Camp\" at Site A", Zones.stepQuestion(ZoneStep.DECLINE, camp, "Site A"))
         assertEquals("Saved. The zone is in use now.", Zones.answered(mapOf("status" to "Approved")))
         assertEquals("Saved. The zone waits for approval.", Zones.answered(mapOf("status" to "Proposed")))
         assertNull(Zones.answered(emptyMap()))
+    }
+
+    @Test
+    fun z13AStepsReason() {
+        val camp = Zones.site(fields, listOf(zone()))!!.zones.single()
+        // Sent as `reason` (never `remarks`), trimmed, for approve, decline and stop using.
+        assertEquals(mapOf("zone" to "FSZ-1", "decision" to "approve", "reason" to "Checked on the map"), Zones.stepArgs(ZoneStep.APPROVE, camp, "  Checked on the map "))
+        assertEquals(mapOf("zone" to "FSZ-1", "reason" to "Camp closed"), Zones.stepArgs(ZoneStep.RETIRE, camp, "Camp closed"))
+        // Too short (spaces and invisible characters do not count), blank, or too long: never sent; the problem in words.
+        for (bad in listOf("", " ", "abcd", "a b c d", "\u200B\u200B\u200B\u200B\u200B", "x".repeat(1001))) {
+            assertNull(bad, Zones.stepArgs(ZoneStep.APPROVE, camp, bad))
+            assertNull(bad, Zones.settingsArgs("SITE-A", ZoneSettings(ZoneApprover.ADMIN, OutsideRule.REFUSE, BigDecimal.TEN), ZoneApprover.PROJECT_MANAGER, null, "", bad))
+        }
+        assertEquals(Presence.REASON_SHORT, Presence.reasonProblem("abcd"))
+        assertEquals(mapOf("zone" to "FSZ-1", "decision" to "approve", "reason" to "x".repeat(1000)), Zones.stepArgs(ZoneStep.APPROVE, camp, "x".repeat(1000)))
+        // A circle's reason is optional: blank is none; typed too short, not sent.
+        assertEquals("Camp opened", Zones.circleArgs("SITE-A", "Camp", "12", "77", "150", " Camp opened ")!!["reason"])
+        assertFalse(Zones.circleArgs("SITE-A", "Camp", "12", "77", "150", "  ")!!.containsKey("reason"))
+        assertNull(Zones.circleArgs("SITE-A", "Camp", "12", "77", "150", "ok"))
+        assertEquals(Presence.REASON_SHORT, Zones.circleProblem("Camp", "12", "77", "150", "ok"))
+        // The key-phone rule's codes, in the words of the other signed decisions.
+        assertEquals(Presence.REASON_SHORT, Zones.refusal("reason_needed"))
+        assertEquals("Decide this on your key phone.", Zones.refusal("phone_only"))
+        for (code in listOf("no_check_in", "away_today", "key_suspended")) assertEquals(code, Presence.refusal(code), Zones.refusal(code))
+        assertNull("a code that is gone", Zones.refusal("remarks_too_long"))
     }
 }

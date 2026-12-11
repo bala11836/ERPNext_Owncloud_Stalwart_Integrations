@@ -20,6 +20,7 @@ import com.example.erp.core.BoundaryWalk.Next
 import com.example.erp.core.Format
 import com.example.erp.core.Grant
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.Saver
 import com.example.erp.core.Tracer
@@ -110,6 +111,9 @@ private const val READ_GAP_MS = 2_000L
  */
 internal class WalkRun(private val server: ServerWalk, private val scope: CoroutineScope, val site: String, val label: String, val zoneWalk: Boolean) {
     var zone by mutableStateOf<String?>(null)
+
+    /** W26 (b92): a zone walk's optional reason, kept with the walk so a close sent again carries the same one. */
+    var reason by mutableStateOf("")
     var points by mutableStateOf<List<BoundaryWalk.Point>>(emptyList())
         private set
     var kept by mutableIntStateOf(0)
@@ -233,6 +237,8 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
     fun signAndClose(activity: FragmentActivity?) {
         val s = session ?: return
         if (busy || !allSent || closing != null) return
+        // W26: a reason typed too short is said before the fingerprint, and nothing is signed or sent.
+        if (zoneWalk) Zones.optionalReasonProblem(reason)?.let { told = it; return }
         val user = server.user() ?: return run { told = WALK_NO_USER }
         told = null
         val signed = BoundaryWalk.signed(user, site, s, points, Attendance.serverTime(LocalDateTime.now(), 0))
@@ -362,7 +368,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
         val (signed, signature) = closing ?: return
         if (busy) return
         val sentAs = how
-        call({ server.post("Save a walk", BoundaryWalk.CLOSE, BoundaryWalk.closeArgs(s, signed, signature, zone = if (zoneWalk) zone else null)) }) { reply ->
+        call({ server.post("Save a walk", BoundaryWalk.CLOSE, BoundaryWalk.closeArgs(s, signed, signature, zone = if (zoneWalk) zone else null, reason = reason)) }) { reply ->
             val n = BoundaryWalk.afterClose(reply, s, sentAs, zoneWalk)
             // b91 review 3: a refused close (a signature refusal leaves the walk open) offers to cancel it and walk again.
             // Recheck C (W19): a close sent again refused `session_closed` may have been accepted the first time: no cancel.
@@ -447,7 +453,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
     // ---- The walk kept on the phone (sealed in the safe; read strictly, a damaged copy is none).
 
     private fun keep() {
-        val json = JSONObject().put("site", site).put("label", label).put("zone_walk", zoneWalk).put("zone", zone ?: JSONObject.NULL)
+        val json = JSONObject().put("site", site).put("label", label).put("zone_walk", zoneWalk).put("zone", zone ?: JSONObject.NULL).put("reason", reason)
             .put("session", heldSession ?: JSONObject.NULL).put("accuracy_m", limits.accuracyM).put("max_points", limits.maxPoints)
             .put("points", JSONArray(points.map { JSONArray().put(it.latitude).put(it.longitude).put(it.accuracyM).put(it.capturedAt) }))
             .put("signed", closing?.first ?: JSONObject.NULL).put("signature", closing?.second ?: JSONObject.NULL)
@@ -473,6 +479,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                 BoundaryWalk.Point(row.getDouble(0), row.getDouble(1), row.getDouble(2), row.getString(3))
             }
             zone = json.optString("zone").takeIf { !json.isNull("zone") && it.isNotEmpty() }
+            reason = json.optString("reason")
             heldSession = json.optString("session").takeIf { !json.isNull("session") && it.isNotEmpty() }
             limits = BoundaryWalk.Limits(json.getDouble("accuracy_m"), json.getInt("max_points"))
             val signed = json.optString("signed").takeIf { !json.isNull("signed") }
@@ -634,6 +641,8 @@ internal fun WalkPage(server: ServerWalk, site: String, label: String, zoneWalk:
         } else if (run.signedClose) {
             Status(StatusKind.WAIT, "Signed. Saving the walk.")
         } else if (run.allSent && !run.busy && !run.failing) {
+            // W26 (b92): with a reason, a walker who may approve zones has the zone in use at once; otherwise it waits.
+            if (zoneWalk) ReasonField(run.reason, { run.reason = Presence.limit(it) }, Zones.REASON_OPTIONAL)
             MainButton("Save with your fingerprint", { run.signAndClose(activity) })
             OutlineButton("Record more points", { run.finishing = false })
         } else {

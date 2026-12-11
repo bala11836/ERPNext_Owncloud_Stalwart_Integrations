@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.example.erp.core.Palette
 import com.example.erp.core.Palettes
 import com.example.erp.core.PlaceRead
+import com.example.erp.core.Presence
 import com.example.erp.core.Reply
 import com.example.erp.core.Tracer
 import com.example.erp.core.Transport
@@ -197,12 +198,13 @@ class ZonesScreenTest {
         tap("Change the zone settings")
         tap("Keep for review")
         type("Distance in km", "12.5")
+        type(Zones.REASON_LABEL, "Workers wait at the gate")
         answers += Reply.Answer(200, fields = mapOf("ok" to "true", "zone_approver" to "project_manager", "outside_zones" to "review", "zone_max_distance_km" to "12.5"))
         tap("Save with your fingerprint")
         shown("Saved. The zone settings of Site A are changed.")
         val one = sent.single()
         assertEquals(Zones.SETTINGS, one.method)
-        assertEquals(mapOf("site" to "SITE-A", "outside_zones" to "review", "zone_max_distance_km" to "12.5"), one.args)
+        assertEquals(mapOf("site" to "SITE-A", "outside_zones" to "review", "zone_max_distance_km" to "12.5", "reason" to "Workers wait at the gate"), one.args)
         assertEquals("Change the zone settings of Site A: outside every zone: keep for review, up to 12.5 km", signed.single())
         shown("Back to the zones")
     }
@@ -251,15 +253,15 @@ class ZonesScreenTest {
     }
 
     @Test
-    fun aZoneIsApprovedWithItsRemarks() {
+    fun aZoneIsApprovedWithItsReason() {
         show()
         tap("Approve North camp")
-        type("Remarks", "Checked on the map")
+        type(Zones.REASON_LABEL, "Checked on the map")
         tap("Approve with your fingerprint")
         shown("Saved. The zone is in use now.")
         val one = sent.single()
         assertEquals(Zones.DECIDE, one.method)
-        assertEquals(mapOf("zone" to "FSZ-1", "decision" to "approve", "remarks" to "Checked on the map"), one.args)
+        assertEquals(mapOf("zone" to "FSZ-1", "decision" to "approve", "reason" to "Checked on the map"), one.args)
         assertEquals("Approve the zone \"North camp\" at Site A", signed.single())
     }
 
@@ -267,6 +269,7 @@ class ZonesScreenTest {
     fun aZoneAlreadyDecidedLeadsBackToTheList() {
         show()
         tap("Stop using Plant")
+        type(Zones.REASON_LABEL, "Plant moved")
         answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "zone_not_open"))
         tap("Stop using with your fingerprint")
         shown(Zones.refusal("zone_not_open")!!)
@@ -280,6 +283,7 @@ class ZonesScreenTest {
     fun anAnswerLostAfterSendingCannotTell() {
         show()
         tap("Approve North camp")
+        type(Zones.REASON_LABEL, "Checked on the map")
         answers += Reply.NoConnection("timeout", sent = true)
         tap("Approve with your fingerprint")
         shown(Zones.NOT_TOLD)
@@ -294,6 +298,7 @@ class ZonesScreenTest {
     fun nothingSentWithoutSignalKeepsTheForm() {
         show()
         tap("Approve North camp")
+        type(Zones.REASON_LABEL, "Checked on the map")
         answers += Reply.NoConnection("no route", sent = false)
         tap("Approve with your fingerprint")
         shown(Zones.NOT_SENT)
@@ -303,6 +308,81 @@ class ZonesScreenTest {
         absent("Back to the zones")
         shown("Approve with your fingerprint")
         assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    /** b92 (S8 owner review): a reason too short is said on the phone; nothing is signed or sent. */
+    @Test
+    fun aReasonTooShortIsRefusedBeforeSending() {
+        show()
+        tap("Decline North camp")
+        tap("Decline with your fingerprint")
+        shown(Presence.REASON_SHORT)
+        type(Zones.REASON_LABEL, "far")
+        tap("Decline with your fingerprint")
+        shown(Presence.REASON_SHORT)
+        assertTrue(sent.isEmpty())
+        assertTrue(signed.isEmpty())
+    }
+
+    @Test
+    fun aSettingsChangeWithoutAReasonIsNotSent() {
+        show()
+        tap("Change the zone settings")
+        tap("Keep for review")
+        tap("Save with your fingerprint")
+        shown(Presence.REASON_SHORT)
+        assertTrue(sent.isEmpty())
+        assertTrue(signed.isEmpty())
+    }
+
+    /** b92: the key-phone rule's refusals in words, never the server's sentence; the form stays. */
+    @Test
+    fun phoneOnlyAndReasonNeededAreSaidInWords() {
+        show()
+        tap("Approve North camp")
+        type(Zones.REASON_LABEL, "Checked on the map")
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "phone_only", "message" to "Server words A."))
+        tap("Approve with your fingerprint")
+        shown(Zones.refusal("phone_only")!!)
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "reason_needed", "message" to "Server words B."))
+        tap("Approve with your fingerprint")
+        shown(Presence.REASON_SHORT)
+        answers += Reply.Answer(409, fields = mapOf("ok" to "false", "code" to "away_today", "message" to "Server words C."))
+        tap("Approve with your fingerprint")
+        shown(Presence.refusal("away_today")!!)
+        absent("Server words")
+        assertEquals(3, sent.size)
+        assertTrue(sent.all { it.args["reason"] == "Checked on the map" && "remarks" !in it.args })
+    }
+
+    /** b92: a decider's circle with a reason is sent with it; without one it waits for approval, said in words. */
+    @Test
+    fun aCircleWithoutAReasonWaits_withOneItGoesWithIt() {
+        show()
+        tap("Add a circle zone")
+        type("Name of the zone", "Camp 3")
+        type("Latitude of the centre", "12.97")
+        type("Longitude of the centre", "77.59")
+        type("Radius in metres", "100")
+        type("Why?", "ok")
+        tap("Add with your fingerprint")
+        shown(Presence.REASON_SHORT)
+        assertTrue(sent.isEmpty())
+        type("Why?", " ")
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "zone" to "FSZ-9", "label" to "Camp 3", "status" to "Proposed"))
+        tap("Add with your fingerprint")
+        shown("Saved. The zone waits for approval.")
+        assertTrue("reason" !in sent.single().args)
+    }
+
+    @Test
+    fun aCircleOfSomeoneWhoMayNotDecideSaysItWaits() {
+        mayDecide = "false"
+        admin = false
+        show()
+        tap("Add a circle zone")
+        shown(Zones.WAITS)
+        absent("Why?")
     }
 
     @Test

@@ -187,6 +187,7 @@ class Queue(More):
         decided = []
         q = self.m.queue
         self.patch(q, '_decide', lambda name, user: decided.append(name) or self.doc)
+        self.patch(q, 'photo_seen', lambda name, user: True)  # S10 O10 has its own tests
         return q, decided
 
     def test_an_approval_from_the_app_is_refused_while_the_setting_is_off_and_nothing_is_read(self):

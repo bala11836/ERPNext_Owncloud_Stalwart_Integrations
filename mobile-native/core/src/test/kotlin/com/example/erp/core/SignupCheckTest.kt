@@ -63,6 +63,7 @@ class SignupCheckTest {
             SignupChecks.args(SignupDecision.CONFIRM, item, " 042517 ", "PAN card", "", "r-0123456789abcdef"),
         )
         assertEquals(linkedMapOf("name" to "PSR-0001", "version" to item.version, "request_id" to "r-0123456789abcdef"), SignupChecks.args(SignupDecision.APPROVE, item, "", null, "", "r-0123456789abcdef"))
+        assertTrue("SD11: the revision shown is in the signed body", "\"version\":\"${item.version}\"" in SignedDecision.body(SignupChecks.args(SignupDecision.APPROVE, item, "", null, "", "r-0123456789abcdef")))
         assertEquals(linkedMapOf("name" to "PSR-0001", "reason" to "Not our employee", "version" to item.version, "request_id" to "r-0123456789abcdef"),
             SignupChecks.args(SignupDecision.REFUSE, item, "", null, " Not our employee ", "r-0123456789abcdef"))
         // The same content is the same request; another code is another.

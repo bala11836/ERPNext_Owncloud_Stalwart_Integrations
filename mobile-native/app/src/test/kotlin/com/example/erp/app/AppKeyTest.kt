@@ -7,6 +7,8 @@ import com.example.erp.core.CreateRequest
 import com.example.erp.core.Created
 import com.example.erp.core.GetRequest
 import com.example.erp.core.KeyScope
+import com.example.erp.core.OtherApprovals
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.WebAuthn
 import java.security.KeyPair
 import java.security.KeyPairGenerator
@@ -141,7 +143,7 @@ class AppKeyTest {
     /** Second review, S3: the sign-in key never signs bytes the caller chose freely, so never a sign-in's bytes. */
     @Test
     fun pk35WhatIsSignedAlwaysStartsWithOneOfTheTwoPrefixes() {
-        assertEquals(listOf("unformat-check-in-v1\n", "unformat-boundary-v1\n"), AppKey.Purpose.entries.map { it.prefix })
+        assertEquals("S10 adds the decision's", listOf("unformat-check-in-v1\n", "unformat-boundary-v1\n", "unformat-decision-v1\n"), AppKey.Purpose.entries.map { it.prefix })
         val made = registered()
         val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
         // A payload shaped like a sign-in's bytes (authenticator data, then the client data's hash).
@@ -243,6 +245,144 @@ class AppKeyTest {
 
     private fun verify(pair: KeyPair, bytes: ByteArray, signature: ByteArray) =
         Signature.getInstance("SHA256withECDSA").apply { initVerify(pair.public); update(bytes) }.verify(signature)
+
+    private fun arm(ask: AskFingerprint = touch): KeyOutcome<AppKey.Armed> {
+        var result: KeyOutcome<AppKey.Armed>? = null
+        key.arm(ask, PhoneLock.CONFIRM) { result = it }
+        return result!!
+    }
+
+    /** S10, SD4: the decision's one question unlocks one signature, over the DECISION prefix and the document, used once. */
+    @Test
+    fun sd4_oneFingerprintUnlocksOneDecisionSignatureUnderItsOwnPrefix() {
+        assertEquals("no key yet", KeyOutcome.Gone, arm())
+        assertEquals("nothing asked without a key", 0, asked)
+        val made = registered()
+        val before = asked
+        val armed = (arm() as KeyOutcome.Done).value
+        assertEquals("one question", before + 1, asked)
+        assertEquals(PhoneLock.CONFIRM, titles.last())
+        val document = SignedDecision.document("a@example.com", OtherApprovals.DECIDE, "req-0000000000000001", "{}", "2026-12-11T10:00:00+05:30", 0)
+        val signature = armed.sign(document)!!
+        val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
+        assertTrue(verify(pair, "unformat-decision-v1\n".toByteArray() + java.util.Base64.getUrlDecoder().decode(document), signature))
+        assertEquals(SignedDecision.PREFIX, AppKey.Purpose.DECISION.prefix)
+        assertNull("one signature per fingerprint", armed.sign(document))
+        assertEquals(KeyOutcome.Cancelled, arm(cancel))
+        assertNull("a document not made here is never signed", (arm() as KeyOutcome.Done).value.sign("not base64!"))
+    }
+
+    /** S10, SD2 and SD5: signed once over its fields in order (the clock difference when known); every try of the same request carries the same header. */
+    @Test
+    fun sd5_aDecisionIsSignedOnceAndEveryTryCarriesTheSameHeader() {
+        val made = registered()
+        var since = 1_000L
+        val decisions = Decisions(since = { since }, wall = { 1_800_000_000_000L }, zone = { java.time.ZoneId.of("Asia/Kolkata") })
+        val id = "req-0000000000000001"
+        val body = SignedDecision.body(mapOf("name" to "PE-1", "request_id" to id))
+        assertNull("no fingerprint given: nothing signed", decisions.header(OtherApprovals.DECIDE, id, body, "a@example.com", -2, null))
+        decisions.arm((arm() as KeyOutcome.Done).value, "Approve PE-1")
+        val header = decisions.header(OtherApprovals.DECIDE, id, body, "a@example.com", -2, null)!!
+        val (document, signature) = header.substringBeforeLast('.') to java.util.Base64.getUrlDecoder().decode(header.substringAfterLast('.'))
+        val json = org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(document)))
+        assertEquals("a@example.com", json.getString("user"))
+        assertEquals(OtherApprovals.DECIDE, json.getString("method"))
+        assertEquals(id, json.getString("request_id"))
+        assertEquals(SignedDecision.digest(body), json.getString("body_sha256"))
+        assertEquals("2027-01-15T13:30:00+05:30", json.getString("signed_at"))
+        assertEquals(-2, json.getInt("clock_offset_s"))
+        val pair = chip.keys[AppKey.PREFIX + WebAuthn.b64url(made.credentialId)]!!
+        assertTrue(verify(pair, SignedDecision.PREFIX.toByteArray() + java.util.Base64.getUrlDecoder().decode(document), signature))
+        assertEquals("a Try again or a renewal's second try: the same header, never signed again", header, decisions.header(OtherApprovals.DECIDE, id, body, "a@example.com", -2, null))
+        assertEquals(header, decisions.made(id))
+        assertNull("another decision without its own fingerprint: nothing", decisions.header(OtherApprovals.DECIDE, "req-0000000000000002", body, "a@example.com", -2, null))
+        assertEquals("the outbox's kept header goes unchanged", "eyJ1Ijoi.MEUCIQ", decisions.header(OtherApprovals.DECIDE, "req-0000000000000003", body, "a@example.com", -2, "eyJ1Ijoi.MEUCIQ"))
+        decisions.arm((arm() as KeyOutcome.Done).value, "Approve PE-1")
+        since += Decisions.ARMED_MS + 1
+        assertNull("a fingerprint given too long ago signs nothing", decisions.header(OtherApprovals.DECIDE, "req-0000000000000004", body, "a@example.com", -2, null))
+        decisions.forget()
+        assertNull("nothing stays after the lock", decisions.made(id))
+    }
+
+    /** S10, SD5: a request ID signed once is never signed again for another body or call; a key that cannot sign sends nothing. */
+    @Test
+    fun sd5_theSameRequestIdWithAnotherBodyIsNeverSignedAndAFailedSignatureSendsNothing() {
+        registered()
+        val decisions = Decisions(since = { 1_000L })
+        val id = "req-0000000000000001"
+        val body = SignedDecision.body(mapOf("name" to "PE-1", "request_id" to id))
+        decisions.arm((arm() as KeyOutcome.Done).value, "Approve PE-1")
+        val header = decisions.header(OtherApprovals.DECIDE, id, body, "a@example.com", null, null)!!
+        decisions.arm((arm() as KeyOutcome.Done).value, "Approve PE-1")
+        assertEquals("another body under the same ID: refused, never signed", Decisions.NOT_SIGNED, decisions.header(OtherApprovals.DECIDE, id, body.replace("PE-1", "PE-2"), "a@example.com", null, null))
+        assertEquals("another call under the same ID: refused", Decisions.NOT_SIGNED, decisions.header(OtherApprovals.DECIDE + "x", id, body, "a@example.com", null, null))
+        assertEquals(header, decisions.header(OtherApprovals.DECIDE, id, body, "a@example.com", null, null))
+        // A signature the chip cannot finish (here: never started) signs nothing, and nothing goes unsigned instead.
+        decisions.arm(AppKey.Armed(Signature.getInstance("SHA256withECDSA")), "Approve PE-3")
+        assertEquals(Decisions.NOT_SIGNED, decisions.header(OtherApprovals.DECIDE, "req-0000000000000003", body, "a@example.com", null, null))
+    }
+
+    /** S10, SD4: the armed signature keeps the question it was given for, and is dropped once its 60 seconds ran out or a new question opens. */
+    @Test
+    fun sd4_theArmedSignatureKeepsItsQuestionAndIsDroppedWhenItsTimeRunsOut() {
+        registered()
+        var since = 1_000L
+        val decisions = Decisions(since = { since })
+        decisions.arm((arm() as KeyOutcome.Done).value, "Approve PE-1")
+        assertEquals("Approve PE-1", decisions.armedFor())
+        since += Decisions.ARMED_MS + 1
+        assertNull("past its time: dropped", decisions.armedFor())
+        since -= Decisions.ARMED_MS + 1
+        assertNull("dropped for good, not back when the clock is", decisions.armedFor())
+        decisions.arm((arm() as KeyOutcome.Done).value, "Approve PE-1")
+        decisions.disarm()
+        assertNull("a new question: the unused one goes", decisions.armedFor())
+        assertNull(decisions.header(OtherApprovals.DECIDE, "req-0000000000000001", "{}", "a@example.com", null, null))
+    }
+
+    private class Asked(val result: KeyOutcome<AppKey.Armed>, val opens: Boolean, val inside: LockResult? = null)
+
+    /** Runs [askDecision] with the key's answer [asked]; what the person was asked and told. */
+    private fun decide(asked: Asked, decisions: Decisions = Decisions()): Triple<List<String>, List<LockResult>, Decisions> {
+        val questions = mutableListOf<String>()
+        val told = mutableListOf<LockResult>()
+        askDecision(
+            "Approve PE-1",
+            { ask, done -> if (asked.opens) ask(PhoneLock.CONFIRM, Signature.getInstance("SHA256withECDSA"), { done(asked.result) }) { LockResult.Confirmed } else done(asked.result) },
+            { title, _, done, _ -> questions += "key: $title"; done(asked.inside ?: LockResult.Confirmed); {} },
+            { done -> questions += "lock"; done(LockResult.Confirmed); {} },
+            decisions,
+        ) { told += it }
+        return Triple(questions, told, decisions)
+    }
+
+    /** S10, SD4: one question per decision; the lock's own question only when the phone holds no app key. */
+    @Test
+    fun sd4_theDecisionQuestionFallsBackOnlyWhenThereIsNoKeyAndAsksOnce() {
+        val armed = AppKey.Armed(Signature.getInstance("SHA256withECDSA"))
+        decide(Asked(KeyOutcome.Done(armed), opens = true)).let { (questions, told, decisions) ->
+            assertEquals(listOf("key: ${PhoneLock.CONFIRM}"), questions)
+            assertEquals(listOf<LockResult>(LockResult.Confirmed), told)
+            assertEquals("armed with its question", "Approve PE-1", decisions.armedFor())
+        }
+        decide(Asked(KeyOutcome.Gone, opens = false)).let { (questions, told, decisions) ->
+            assertEquals("no app key: the lock's question, once", listOf("lock"), questions)
+            assertEquals(listOf<LockResult>(LockResult.Confirmed), told)
+            assertNull("nothing armed", decisions.armedFor())
+        }
+        decide(Asked(KeyOutcome.Trouble(AppKey.MANY), opens = false)).let { (questions, told, _) ->
+            assertEquals("the key's trouble: no second question", emptyList<String>(), questions)
+            assertEquals(AppKey.MANY, (told.single() as LockResult.Trouble).sentence)
+        }
+        decide(Asked(KeyOutcome.Cancelled, opens = true)).let { (questions, told, _) ->
+            assertEquals(1, questions.size)
+            assertEquals(listOf<LockResult>(LockResult.Cancelled), told)
+        }
+        decide(Asked(KeyOutcome.Gone, opens = true)).let { (questions, told, _) ->
+            assertEquals("the misses erased the key inside the question: never the lock's question after it", 1, questions.size)
+            assertEquals(listOf<LockResult>(LockResult.Erased), told)
+        }
+    }
 
     @Test
     fun pk15AKeyIsMadeWithTheClientDataHashInItsAttestation() {

@@ -6,6 +6,7 @@ import com.example.erp.core.FilePiece
 import com.example.erp.core.MailReply
 import com.example.erp.core.Page
 import com.example.erp.core.Reply
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.SlowDown
 import com.example.erp.core.Transport
 import java.io.File
@@ -68,6 +69,13 @@ open class HttpTransport(
      */
     @Volatile
     var pendingCheckIn: () -> String? = { null }
+
+    /**
+     * S10 (core `SignedDecision` SD2, SD5): a decision's `X-Signed-Decision` for its request ID and exact body (the
+     * one already made for that ID, or signed now with the confirmed fingerprint); null: sent without.
+     */
+    @Volatile
+    var signDecision: (method: String, requestId: String, body: String) -> String? = { _, _, _ -> null }
 
     init {
         // API.md: at most 40 of A-Z a-z 0-9 . _ + -; a build with another version name is a build fault.
@@ -173,6 +181,15 @@ open class HttpTransport(
             val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
             return send(method, query, trackingId, null, null, bearer, wrapped = true)
         }
+        // SD3: a decision's body is written one way only (sorted keys), so the bytes signed are the bytes sent, every time.
+        if (SignedDecision.signs(method)) {
+            val body = SignedDecision.body(args)
+            val made = signDecision(method, args["request_id"] ?: trackingId, body)
+            // The key could not sign, or the request ID was signed for another body: nothing leaves the phone.
+            if (made == Decisions.NOT_SIGNED) return Reply.Answer(SignedDecision.NOT_SIGNED_STATUS, SignedDecision.NOT_SIGNED, mapOf("code" to SignedDecision.NOT_SIGNED_CODE))
+            val signed = made?.takeIf(::headerText)
+            return send(method, "", trackingId, "application/json", body, bearer, wrapped = true, decision = signed)
+        }
         val body = JSONObject()
         for ((name, value) in args) body.put(name, value ?: JSONObject.NULL)
         return send(method, "", trackingId, "application/json", body.toString(), bearer, wrapped = true)
@@ -190,7 +207,7 @@ open class HttpTransport(
         send(method, "", trackingId, "application/x-www-form-urlencoded", fields, bearer, wrapped = false, streamed = streamed)
 
     /** A POST of [body] (of [type]), or a GET when there is no body; [query] is already encoded. */
-    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean = wrapped): Reply {
+    private fun send(method: String, query: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean = wrapped, decision: String? = null): Reply {
         require(METHOD.matches(method)) { "not a server method name" }
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         // b56 S10: the server asked to slow this call down: nothing leaves the phone until then, by itself or at a tap,
@@ -206,11 +223,11 @@ open class HttpTransport(
         }
         // Past the limit: "no answer"; [sent] when the body had begun to go out, since all of it may have arrived.
         return bounded(limit(method, wrapped && body != null), connection, { began -> Reply.NoConnection(PAST_LIMIT, took(), sent = began) }) { gate ->
-            sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, streamed, ::took)
+            sendOn(connection, gate, method, trackingId, type, body, bearer, wrapped, streamed, ::took, decision)
         }
     }
 
-    private fun sendOn(connection: HttpURLConnection, gate: Gate, method: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean, took: () -> Long): Reply {
+    private fun sendOn(connection: HttpURLConnection, gate: Gate, method: String, trackingId: String, type: String?, body: String?, bearer: String?, wrapped: Boolean, streamed: Boolean, took: () -> Long, decision: String? = null): Reply {
         // Set once the whole request has gone out: an answer lost after that may mean it was done (review, 1 Dec).
         var sent = false
         try {
@@ -227,6 +244,7 @@ open class HttpTransport(
             // `no_check_in` (API.md): a check-in waiting on this phone counts. On every call of the app's own sign-in,
             // reads too; never on a sign-in form.
             if (wrapped && bearer != null) pendingCheckIn()?.takeIf(::headerText)?.let { connection.setRequestProperty(PENDING_CHECK_IN, it) }
+            decision?.let { connection.setRequestProperty(SignedDecision.HEADER, it) }
             if (body != null) {
                 val bytes = body.toByteArray()
                 connection.doOutput = true

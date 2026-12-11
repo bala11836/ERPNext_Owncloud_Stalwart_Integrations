@@ -280,6 +280,11 @@ private fun ExceptionPageView(server: ServerExceptions, name: String, sign: (Str
                         onSaved()
                         version++
                     }
+                    // SD6 (S10): kept on the phone with its signature; it sends by itself, so no Try again.
+                    result.kept -> {
+                        kept = null
+                        answer = StatusKind.WAIT to result.sentence
+                    }
                     // No answer, or still being carried out (409): "Try again" sends exactly this again, under the same ID.
                     result.outcome == Outcome.NO_CONNECTION || result.outcome == Outcome.SERVER_FAILED || code == "in_progress" -> {
                         kept = what

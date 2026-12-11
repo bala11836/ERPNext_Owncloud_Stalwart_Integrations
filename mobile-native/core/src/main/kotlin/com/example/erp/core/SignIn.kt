@@ -334,6 +334,9 @@ object SignIn {
         // BoundaryWalk.SEQ_CONTRACTS); 89bdaff6678a, S8 after the owner's review (zone decisions on the key phone with a
         // `reason`, `phone_only`, `reason_needed`; Zones.ZONE_CONTRACTS). 5e492f859333 stays known as the earlier one.
         "0290a0959b72", "2f46d81a615b", "89bdaff6678a",
+        // 11 Dec 2026, b95 (additive): e63c2e9a2173, S10 (P217, the signed decisions: `X-Signed-Decision` on every
+        // verify, approve and pay, the refusals `signature_*`, `rekey_undo`; core SignedDecision).
+        "e63c2e9a2173",
         // 11 Dec 2026, b96 (additive): af73aa097477, S10 (P217) before the owner's main was merged in; 08feda27490c, S10 as
         // PR #328 merged with the owner's main e69a80e2 (S1 to S3); neither has S5's `seq` nor S8's zones. 1e27474ad5a5, S10 as
         // PR #328 at 95dd9505, merged with the owner's main b54a4375 (S4, S5): S5's `seq` (BoundaryWalk.SEQ_CONTRACTS), no zones.

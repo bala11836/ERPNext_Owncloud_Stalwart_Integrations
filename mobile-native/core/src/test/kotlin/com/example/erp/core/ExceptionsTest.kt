@@ -159,6 +159,7 @@ class ExceptionsTest {
         )
         // Kept open without a cause: no cause is sent; what was done is always sent (emptied, it is cleared).
         assertEquals(mapOf("name" to "FAX-1", "state" to "Under review", "action_taken" to "", "revision" to "1", "request_id" to "r".repeat(20)), Exceptions.args(open, Review.KEEP_OPEN, null, "", "r".repeat(20)))
+        assertTrue("SD11: the revision shown is in the signed body", "\"revision\":\"1\"" in SignedDecision.body(Exceptions.args(open, Review.KEEP_OPEN, null, "", "r".repeat(20))!!))
         assertEquals("Closed", Exceptions.args(open, Review.CLOSE, "Other", "Done.", "r".repeat(20))!!["state"])
         // Closing needs both; a cause not on the server's list never goes.
         assertNull(Exceptions.args(open, Review.CLOSE, null, "Done.", "r".repeat(20)))

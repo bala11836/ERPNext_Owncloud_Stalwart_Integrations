@@ -23,6 +23,7 @@ import com.example.erp.core.Requests
 import com.example.erp.core.NextStep
 import com.example.erp.core.Saver
 import com.example.erp.core.Settled
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.SlowDown
 import com.example.erp.core.Spread
 import com.example.erp.core.Tasks
@@ -209,6 +210,25 @@ class OutboxStore private constructor(private val app: Context) {
         }
     }
 
+    /**
+     * S10 (core `SignedDecision` SD6): a signed decision sent once whose answer was lost, or that met no signal or a
+     * busy server, kept with its [header] (the same request ID and signature are sent again, never signed again) for
+     * `decision_resend_hours`. Marked as sent, so `request_status` is asked first (I4). False: not kept (not one the
+     * outbox sends again, nobody signed in, or the safe could not take it). Kept already: true, unchanged.
+     */
+    fun keepDecision(method: String, args: Map<String, String?>, id: String, header: String, madeAt: Long = System.currentTimeMillis()): Boolean {
+        if (!SignedDecision.resends(method)) return false
+        val me = user() ?: return false
+        val item = Pending(
+            id, method, args, SignedDecision.WHAT, doc = "decision|$id", key = "decision|$id", user = me, madeAt = madeAt,
+            limitMs = SignedDecision.resendMs(SettingsInUse.now), tried = true, offsetS = clockOffsetS, decision = header,
+        )
+        return change { now -> if (now.items.any { it.id == id }) null else now.copy(items = now.items + item) }
+    }
+
+    /** SD5: the kept decision's header for request ID [id], or null. */
+    fun decisionHeader(id: String): String? = kept().items.firstOrNull { it.id == id && it.user == user() }?.decision
+
     /** PP4: no room for this photo on the phone (a safety limit for its storage only). */
     fun photosFull(photo: String): Boolean = ProofPhotos.full(app, photo)
 
@@ -243,6 +263,7 @@ class OutboxStore private constructor(private val app: Context) {
     @Synchronized
     fun forgetMemory() {
         memo = null
+        DECISIONS.forget()
         changes++
     }
 
@@ -494,6 +515,7 @@ class OutboxStore private constructor(private val app: Context) {
          */
         fun dropMemory() {
             one?.memo = null
+            DECISIONS.forget()
         }
 
         private fun text(kept: Kept): String = JSONObject()
@@ -502,7 +524,7 @@ class OutboxStore private constructor(private val app: Context) {
                     JSONObject().put("id", item.id).put("method", item.method).put("what", item.what).put("doc", item.doc).put("key", item.key)
                         .put("user", item.user).put("made_at", item.madeAt).put("limit_ms", item.limitMs ?: JSONObject.NULL).put("tried", item.tried)
                         .put("header", item.header ?: JSONObject.NULL).put("own", item.own).put("offset_s", item.offsetS ?: JSONObject.NULL).put("online", item.online)
-                        .put("refused", item.refused ?: JSONObject.NULL)
+                        .put("refused", item.refused ?: JSONObject.NULL).put("decision", item.decision ?: JSONObject.NULL)
                         .put("mark", item.mark?.let { JSONObject().put("wall_ms", it.wallMs).put("since_boot_ms", it.sinceBootMs).put("boot", it.boot) } ?: JSONObject.NULL)
                         .put("args", JSONObject().apply { for ((name, value) in item.args) put(name, value ?: JSONObject.NULL) }),
                 )
@@ -525,6 +547,7 @@ class OutboxStore private constructor(private val app: Context) {
                         o.optBoolean("own", true), if (o.isNull("offset_s")) null else o.getLong("offset_s"), o.optBoolean("online", false),
                         if (o.isNull("mark") || !o.has("mark")) null else o.getJSONObject("mark").let { m -> ClockMark(m.getLong("wall_ms"), m.getLong("since_boot_ms"), m.getInt("boot")) },
                         if (!o.has("refused") || o.isNull("refused")) null else o.getString("refused"),
+                        if (!o.has("decision") || o.isNull("decision")) null else o.getString("decision"),
                     )
                 }
             }

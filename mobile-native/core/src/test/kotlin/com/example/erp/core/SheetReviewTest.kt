@@ -44,6 +44,7 @@ class SheetReviewTest {
     fun s3_theCallNamesEachEntryWithItsRevision() {
         val args = SheetReview.args(SheetReview.mine(rows), "req-0000000000000001")
         assertEquals("""[{"name":"A","revision":2},{"name":"B","revision":5}]""", args["names"])
+        assertTrue("SD11: the revision shown is in the signed body", "\\\"revision\\\":2" in SignedDecision.body(args))
         assertEquals("Approve", args["decision"])
         assertEquals("req-0000000000000001", args["request_id"])
         assertFalse("remarks" in args)

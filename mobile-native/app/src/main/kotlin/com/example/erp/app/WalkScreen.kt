@@ -340,6 +340,7 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
                     closing = null
                     signedClose = false
                     finishing = false
+                    reason = ""
                     told = WALK_NEW
                 } else {
                     // Points recorded before the answer came were judged by the server's defaults: now by the walk's own limit.
@@ -374,9 +375,10 @@ internal class WalkRun(private val server: ServerWalk, private val scope: Corout
             val n = BoundaryWalk.afterClose(reply, s, sentAs, zoneWalk)
             // b91 review 3: a refused close (a signature refusal leaves the walk open) offers to cancel it and walk again.
             // Recheck C (W19): a close sent again refused `session_closed` may have been accepted the first time: no cancel.
-            val mayCancel = reply is Reply.Answer && reply.status in 400..499 && !(reply.fields["code"] == "session_closed" && sentAs != BoundaryWalk.CloseSend.FIRST)
-            // b92 follow-up: a guard refusal may come as 401 (Frappe's AuthenticationError): said by its code, not as signed out.
+            // b92 follow-up: a guard refusal may come as 401 (Frappe's AuthenticationError): said by its code, not as signed
+            // out; and the signed walk is never offered to be thrown away for it (the walk stays open on the server).
             val guarded = zoneWalk && reply is Reply.Answer && reply.fields["code"] in Zones.GUARD
+            val mayCancel = !guarded && reply is Reply.Answer && reply.status in 400..499 && !(reply.fields["code"] == "session_closed" && sentAs != BoundaryWalk.CloseSend.FIRST)
             answered(reply, (if (guarded) null else signedOut(reply)) ?: if (n is Next.Stop && n.cancel == null && mayCancel) n.copy(cancel = s) else n, ::close)
         }
     }

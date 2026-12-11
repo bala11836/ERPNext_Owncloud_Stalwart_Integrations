@@ -478,11 +478,10 @@ def capture(data,actor=None,evidence=None):
             user=user,site=site.name,session=data.get('session_attempts'),at=None if evidence else moment(data),
             match=data.get('attempt_id'),match_key=f'{doc.attendance_key}:match')
     if evidence:
-        for field in ('latitude','longitude','accuracy_m','gps_captured_at','captured_at','captured_offline','device_captured_at','clock_offset_s'):
-            doc.set(field,evidence[field])
+        copy_evidence(doc,evidence)
     elif photo or not existing:
-        lat,lon,accuracy=fail_rule(domain.validate_location,data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
-            site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
+        lat,lon,accuracy,away=team_fenced(data,site)
+        doc.outside_fence=doc.outside_zones=cint(away)  # P215: outside every zone, kept for review
         captured_at,gps_time=moment(data,with_gps=True)
         doc.latitude=lat;doc.longitude=lon;doc.accuracy_m=accuracy;doc.gps_captured_at=gps_time;doc.captured_at=captured_at
         mark_offline(doc,data)
@@ -505,6 +504,14 @@ def capture(data,actor=None,evidence=None):
         from erpnext_drive_integrations.custom_hr import face_attempts
         face_attempts.use_session(session,employee,f'{doc.attendance_key}:match')
     return {'name':doc.name,'state':doc.state,'revision':doc.revision}
+
+
+def copy_evidence(doc,evidence):
+    """A face queue capture's place and time onto its entry, as they were checked when it arrived, with its P215 mark
+    (outside every zone of the site, kept for review)."""
+    for field in ('latitude','longitude','accuracy_m','gps_captured_at','captured_at','captured_offline','device_captured_at','clock_offset_s'):
+        doc.set(field,evidence[field])
+    doc.outside_fence=doc.outside_zones=cint(evidence.get('outside_zones'))
 
 
 ALLOWANCE=('by_hand','picked')
@@ -744,13 +751,30 @@ def note_made_up_location(site, employee, user, team=False):
 
 
 def fence_args(site):
-    """The site's drawn boundary for an own check-in, correction or check-out (P177, `site_boundary_service`):
-    {boundary, margin_m}; nothing while that module is not on this site (the radius alone, as before)."""
+    """The site's fence for an own check-in, correction or check-out (P177, P215, `site_boundary_service`):
+    {zones, margin_m}, its approved zones with the walked boundary among them; nothing while that module is not on
+    this site (the radius alone, as before)."""
     try:
         from erpnext_drive_integrations.custom_hr import site_boundary_service
     except ImportError:
         return {}
     return site_boundary_service.fence_args(site)
+
+
+def team_fenced(data,site):
+    """(latitude, longitude, accuracy, outside_zones) for a team mark (P215): the site's zones and its outside rule,
+    as an own check-in (`own_fenced`)."""
+    return fail_rule(domain.team_location,data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),site.latitude,
+        site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
+        outside=domain.outside_setting(site.get('outside_zones')),**fence_args(site.name))
+
+
+def own_fenced(data,site):
+    """(latitude, longitude, accuracy, missing, outside_zones) for an own check-in or correction (P215): outside every
+    zone, the site's admin setting `outside_zones` keeps it for the approver's review (the default) or refuses it."""
+    return fail_rule(domain.own_location_zoned,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
+        data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
+        outside=domain.outside_setting(site.get('outside_zones')),**fence_args(site.name))
 
 
 def self_capture(data):
@@ -805,15 +829,13 @@ def self_capture(data):
     # they go out on official work; away from the site or without a location, HR or the admin confirms it.
     own_site_approver=has_membership(site.name,user,'Approver',APPROVER)
     photo,proof,own_score=own_photo_proof(data,employee)
-    outside=False
+    outside=away=False
     if own_site_approver:
         lat,lon,accuracy,missing,outside=fail_rule(domain.approver_own_location,domain.flag(data.get('no_location')),
             data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),site.latitude,site.longitude,
-            float(site.radius_m or 0),float(site.maximum_accuracy_m or 200))
+            float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),**fence_args(site.name))  # P215: zones
     else:
-        lat,lon,accuracy,missing=fail_rule(domain.own_location,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
-            data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
-            **fence_args(site.name))
+        lat,lon,accuracy,missing,away=own_fenced(data,site)
     hr_needed=bool(own_site_approver and (missing or outside))
     captured_at,gps_time=(at,None) if missing else moment(data,with_gps=True,window_s=window)
     remarks=str(data.get('remarks') or '').strip()
@@ -823,8 +845,8 @@ def self_capture(data):
         project=site.project,company=worker.company,attendance_date=day,shift=details['name'],captured_by=user,
         responsible_supervisor=user,captured_at=captured_at,revision=1,state='Submitted',attendance_status='Present',
         work_mode='Not applicable',remarks=remarks,latitude=lat,longitude=lon,accuracy_m=accuracy,gps_captured_at=gps_time,
-        location_missing=cint(missing),outside_fence=cint(outside),hr_confirmation_required=cint(hr_needed),face_score=own_score,
-        check_in_time=captured_at,auto_checkout_at=checkout.due_time(captured_at),submitted_at=now_datetime(),**proof))
+        location_missing=cint(missing),outside_fence=cint(outside or away),outside_zones=cint(away),
+        hr_confirmation_required=cint(hr_needed),face_score=own_score,check_in_time=captured_at,auto_checkout_at=checkout.due_time(captured_at),submitted_at=now_datetime(),**proof))
     mark_offline(doc,data);save(doc)
     if photo:
         from frappe.utils.file_manager import save_file
@@ -832,7 +854,8 @@ def self_capture(data):
     if hr_needed:
         notify_hr_confirmers(doc,user)
     elif not approve_without_review(doc,own_site_approver):
-        notify_approvers(doc,user,'Self check-in without a location: please review' if missing else 'Self check-in ready for review')
+        notify_approvers(doc,user,'Self check-in without a location: please review' if missing else
+                         'Self check-in outside the site’s zones: please review' if away else 'Self check-in ready for review')
     if missing:
         # 1.12 (owner, 2 December 2026): many own check-ins without a location in 7 days open a review.
         from erpnext_drive_integrations.custom_hr import attendance_exception
@@ -897,7 +920,8 @@ def self_answer(doc,repeated=False):
     """The answer to an own check-in (the same on a resend, P157)."""
     out={'name':doc.name,'state':doc.state,'check_in_time':str(doc.check_in_time),'captured_offline':doc.captured_offline,
          'shift':doc.shift,'attendance_date':str(doc.attendance_date),'location_missing':bool(doc.location_missing),
-         'outside_fence':bool(doc.get('outside_fence')),'hr_confirmation_required':bool(doc.get('hr_confirmation_required')),
+         'outside_fence':bool(doc.get('outside_fence')),'outside_zones':bool(doc.get('outside_zones')),
+         'hr_confirmation_required':bool(doc.get('hr_confirmation_required')),
          'work_from_home':bool(doc.get('work_from_home'))}
     if repeated:out['repeated']=True
     return out
@@ -1048,15 +1072,14 @@ def self_correct(data,made=None):
     if no_location:
         from erpnext_drive_integrations.custom_hr import face_service
         doc.face_score=face_service.check_own_face(doc.employee,photo)
-    lat,lon,accuracy,missing=fail_rule(domain.own_location,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),
-        data.get('accuracy_m'),site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
-        **fence_args(site.name))
+    lat,lon,accuracy,missing,away=own_fenced(data,site)
     gps_time=None if missing else moment(data,with_gps=True,made=made)[1]
     place='no location' if doc.get('location_missing') else f'{doc.latitude}, {doc.longitude} (within {doc.accuracy_m} m)'
     doc.add_comment('Info',f'Before the correction (revision {doc.revision}): place {place}; '
                            f'returned with: {frappe.utils.escape_html(doc.review_remarks or "")}')
     doc.latitude,doc.longitude,doc.accuracy_m,doc.gps_captured_at=lat,lon,accuracy,gps_time
-    doc.location_missing=cint(missing);doc.remarks=reason;doc.state='Submitted';doc.submitted_at=now_datetime()
+    doc.location_missing=cint(missing);doc.outside_fence=doc.outside_zones=cint(away)
+    doc.remarks=reason;doc.state='Submitted';doc.submitted_at=now_datetime()
     doc.revision+=1;save(doc)
     if photo:
         from frappe.utils.file_manager import save_file
@@ -1065,7 +1088,8 @@ def self_correct(data,made=None):
     if missing:
         from erpnext_drive_integrations.custom_hr import attendance_exception
         attendance_exception.no_location_check(doc,user)
-    return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':bool(missing)}
+    return {'name':doc.name,'state':doc.state,'revision':doc.revision,'location_missing':bool(missing),
+            'outside_zones':bool(away)}
 
 
 def _own_from_key_phone(sentence):
@@ -1124,7 +1148,7 @@ def self_checkout(data):
     rule=domain.approver_own_location if own_site_approver else domain.own_location
     found=fail_rule(rule,domain.flag(data.get('no_location')),data.get('latitude'),data.get('longitude'),data.get('accuracy_m'),
         site.latitude,site.longitude,float(site.radius_m or 0),float(site.maximum_accuracy_m or 200),
-        **({} if own_site_approver else fence_args(site.name)))
+        **fence_args(site.name))  # P215: a project manager inside any approved zone is not away either
     missing=found[3];outside=bool(own_site_approver and found[4])
     out_at=moment(data) if missing else moment(data,with_gps=True)[0]
     doc.check_out_time=fail_rule(domain.checkout_time,get_datetime(doc.check_in_time),out_at,
@@ -1169,7 +1193,8 @@ def wfh_check_out(doc,data,site):
 def review_many(names,decision,remarks=''):
     """Approve or reject several entries; each is reviewed on its own (all rules apply, and each rejection opens its
     own attendance exception, P156), one failure does not stop the rest, and the result says per entry what happened. An entry is given by its name, or as `{name, revision}`
-    with the revision the person saw: then an entry that changed since is not decided (P103)."""
+    with the revision the person saw: then an entry that changed since is not decided (P103). P215: an entry outside
+    every zone of its site is not approved in a batch (`review_one_by_one`, `skipped`); it is approved on its own."""
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1183,12 +1208,13 @@ def review_many(names,decision,remarks=''):
     for name,revision in seen.items():
         frappe.db.savepoint('review_many')
         try:
-            results.append(dict(review_entry(name,decision,remarks,revision),ok=True,code='done'))
+            results.append(dict(review_entry(name,decision,remarks,revision,batch=True),ok=True,code='done'))
         except (frappe.ValidationError,frappe.PermissionError) as exc:
             frappe.db.rollback(save_point='review_many');frappe.clear_messages()
             rule=frappe.local.response.pop('code',None)  # this entry's refusal is in its own result, not the answer's
             result=dict(name=name,ok=False,error=str(exc),**refusal(name,exc))
             result['rule']=rule or result['code']  # P158: the rule's own code, as `review` answers it at the top
+            if rule=='review_one_by_one':result.update(code=rule,skipped=True)  # P215: approved on its own
             results.append(result)
     return results
 
@@ -1243,6 +1269,8 @@ def approve_without_review(doc, own_site_approver=False):
         return False  # P155: a mark by hand (or by a picked name) waits for the project manager
     if doc.get('other_team_mark'):
         return False  # P159: another team's worker, marked by a supervisor of their department: flagged for the PM
+    if doc.get('outside_zones'):
+        return False  # P215: outside every zone of the site, kept for review (the site's `outside_zones`)
     if doc.get('cue_offline'):
         return False  # P172: a check-in without signal carries the app's own cue: always reviewed by an approver
     if not domain.skips_approval(bool(doc.captured_offline),site_needs_approval,bool(existing_attendance(doc)),own_site_approver,
@@ -1255,7 +1283,7 @@ def approve_without_review(doc, own_site_approver=False):
     return True
 
 
-def review_entry(name,decision,remarks='',revision=None):
+def review_entry(name,decision,remarks='',revision=None,batch=False):
     # P172: approve only on the key phone, after the day's check-in; nobody away today.
     from erpnext_drive_integrations.custom_hr import presence
     presence.guard('approve')
@@ -1268,6 +1296,9 @@ def review_entry(name,decision,remarks='',revision=None):
         stop('A different approver must review this verified record.', 'own_record', frappe.PermissionError)
     check_revision(doc, revision)
     if doc.state=='Approved' and decision=='Approve':return {'name':doc.name,'state':'Approved','attendance':doc.attendance,'revision':doc.revision}
+    if batch and decision=='Approve' and doc.get('outside_zones'):
+        # P215: outside every zone of the site: approved one by one, never in a batch; read under the entry's lock.
+        stop('Outside every zone of the site: open it and approve it on its own.','review_one_by_one')
     from erpnext_drive_integrations.custom_hr import attendance_exception
     if doc.state=='Rejected' and decision=='Reject':  # a repeat: the exception the first rejection opened, never a second
         return {'name':doc.name,'state':'Rejected','attendance':None,'revision':doc.revision,

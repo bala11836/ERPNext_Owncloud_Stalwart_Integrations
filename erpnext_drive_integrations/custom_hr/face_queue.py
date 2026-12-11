@@ -30,7 +30,7 @@ from erpnext_drive_integrations.custom_hr.access import (refuse_project_manager,
 QUEUE = 'Field Face Capture'
 RETENTION_DAYS = rules.RETENTION_DAYS
 EVIDENCE = ('latitude', 'longitude', 'accuracy_m', 'gps_captured_at', 'captured_at', 'captured_offline',
-            'device_captured_at', 'clock_offset_s')
+            'device_captured_at', 'clock_offset_s', 'outside_zones')
 
 
 def _save(doc):
@@ -169,15 +169,13 @@ def add(payload):
         return _summary(frappe.get_doc(QUEUE, known.name))
     passed = face_service.live_step_passed(site.name, payload.get('live_step'))
     photo = service.decode_photo(payload.get('photo'))
-    lat, lon, accuracy = service.fail_rule(
-        domain.validate_location, payload.get('latitude'), payload.get('longitude'), payload.get('accuracy_m'),
-        site.latitude, site.longitude, float(site.radius_m or 0), float(site.maximum_accuracy_m or 200))
+    lat, lon, accuracy, away = service.team_fenced(payload, site)  # P215: the site's zones and its outside rule
     captured_at, gps_time = service.moment(payload, with_gps=True)
     details = service.shift_details(site, payload.get('shift'), captured_at)
     doc = frappe.get_doc(dict(doctype=QUEUE, state='Needs review', site=site.name, shift=details['name'],
                               attendance_date=details['attendance_date'], captured_by=user, captured_at=captured_at,
                               capture_id=capture_id, latitude=lat, longitude=lon, accuracy_m=accuracy,
-                              gps_captured_at=gps_time, live_step_passed=passed))
+                              gps_captured_at=gps_time, live_step_passed=passed, outside_zones=1 if away else 0))
     service.mark_offline(doc, payload)
     _save(doc)
     keep_photo(doc, photo)

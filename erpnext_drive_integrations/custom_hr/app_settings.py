@@ -168,6 +168,21 @@ SETTINGS = (
     Setting('apple_signin_approvals', 'yes', 'yes_no', 'Apple sign-in approvals (until the iPhone app)',
             'members of the Apple exception group verify, approve and pay from their Apple sign-in; turn it off the '
             'day the iPhone app ships', owner_only=True, phone=False),
+    # Signed decisions (P217, S10; MDD-2): every verify, approve and pay from the key phone's app is signed by the
+    # phone key. Off only on a test site (O1, owner's agent, 10 December 2026: the page refuses `no` elsewhere, and
+    # the server does not obey a stored `no` there). O2 and O3 wait for the owner: until then the stricter choice.
+    Setting('decision_signature', 'yes', 'yes_no', 'Approvals signed by the phone key',
+            "every verify, approve and pay from the app carries the phone key's signature over that request; no is "
+            'allowed only on a test site, while app builds roll out', owner_only=True, phone=False),
+    Setting('decision_signature_seconds', 120, 'number', 'Seconds a decision\'s signature stays valid',
+            'from the fingerprint to its arrival, after the phone\'s clock difference', 30, 600, owner_only=True,
+            phone=False),
+    Setting('decision_apple_unsigned', 'no', 'yes_no', 'Apple sign-in approvals without a signature (O2)',
+            'an Apple sign-in has no phone key; no (the stricter choice, until the owner decides): its verify, '
+            'approve and pay are refused while approvals are signed', owner_only=True, phone=False),
+    Setting('decision_web_view_unsigned', 'no', 'yes_no', 'Approvals from a web page on the phone without a '
+            'signature (O3)', "a web page cannot sign; no (the stricter choice, until the owner decides): only the "
+            "app's own screens verify, approve and pay", owner_only=True, phone=False),
 )
 BY_KEY = {s.key: s for s in SETTINGS}
 DEFAULTS = {s.key: s.default for s in SETTINGS}
@@ -321,7 +336,7 @@ def held_back(values, newest):
 HELD_MESSAGE = '{label}: a security setting was changed outside this page; only the owner can confirm or restore it.'
 
 
-def validate(stored, previous=None, owner=False, existing_roles=None, held=()):
+def validate(stored, previous=None, owner=False, existing_roles=None, held=(), test_tier=False):
     """For the doctype's validate(): every value in range, and the security settings changed only by the owner.
     `previous`: what applies now (the newest version's security values; an empty entry stands for the default).
     `held`: the security keys the database holds differently from that version (written around the page), refused
@@ -335,7 +350,11 @@ def validate(stored, previous=None, owner=False, existing_roles=None, held=()):
                     raise SettingError(HELD_MESSAGE.format(label=setting.label), 'owner_only_held')
                 raise SettingError(f'{setting.label} is a security setting: only the owner can change it.',
                                    'owner_only')
-    return resolve(stored, existing_roles)
+    values = resolve(stored, existing_roles)
+    if values['decision_signature'] == 'no' and not test_tier:
+        raise SettingError('Approvals signed by the phone key can be switched off only on a test site.',
+                           'test_site_only')
+    return values
 
 
 def modules_for(user_roles, default_modules, rules):
@@ -423,6 +442,14 @@ def alert(key, title, detail, state='open', severity='warning'):
         pass
     if state == 'open':
         frappe.log_error(title=title, message=detail)
+
+
+def test_tier():
+    """A marked test copy: the deployment tier `test` and site config `cloud_test_copy` (as P38's restore checks)."""
+    import os
+
+    import frappe
+    return os.environ.get('CLOUD_DEPLOYMENT_TIER') == 'test' and frappe.conf.get('cloud_test_copy') is True
 
 
 def _existing_roles():

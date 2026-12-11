@@ -383,3 +383,41 @@ def late_save_mismatch(signed, sent):
         if not _same(signed.get(key), sent.get(key)):
             return key
     return None
+
+
+# ---------- a decision signed by the phone key (P217, S10; MDD-2) ----------
+# Every verify, approve and pay from the key phone's app carries the header `X-Signed-Decision: <signed>.<signature>`:
+# the phone key's signature over `unformat-decision-v1\n` and a base64url JSON document that names the person, the
+# call, the request ID and the SHA-256 of the exact request body, with the time it was signed. One kind of its own, so
+# neither a check-in's signature nor a late save's can pass as a decision.
+
+DECISION = 'decision'
+DECISION_HEADER = 'X-Signed-Decision'
+DECISION_SIGNED = ('user', 'method', 'request_id', 'body_sha256')
+
+
+def body_digest(body):
+    """SHA-256 of the exact request body as the server received it (bytes), in hexadecimal."""
+    return hashlib.sha256(body or b'').hexdigest()
+
+
+def decision_problem(document, sent, now, window_seconds, zone=None):
+    """Why a signed decision is refused, as (code, field), or None. `document`: what the phone signed; `sent`: the
+    same four values as this request has them (DECISION_SIGNED); `now`: the server's clock. The time it was signed,
+    corrected by the phone's measured clock difference (`signed_at + clock_offset_s`, as a late save), must lie within
+    `window_seconds` of now, before or after."""
+    for key in DECISION_SIGNED:
+        value = document.get(key)
+        if not isinstance(value, str) or not value or value != sent.get(key):
+            return 'signature_mismatch', key
+    from erpnext_drive_integrations.custom_hr import late_save
+    from erpnext_drive_integrations.custom_hr.domain import RuleError as TimeError
+    try:
+        signed_at = late_save.parse(document.get('signed_at'), zone)
+        offset = late_save.offset(document.get('clock_offset_s'), 1)
+    except TimeError:
+        return 'signature_invalid', 'signed_at'
+    corrected = signed_at + datetime.timedelta(seconds=offset)
+    if abs((now - corrected).total_seconds()) > int(window_seconds):
+        return 'signature_expired', 'signed_at'
+    return None

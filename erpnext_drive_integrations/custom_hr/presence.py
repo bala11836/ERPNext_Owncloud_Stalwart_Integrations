@@ -22,6 +22,10 @@ migrations, patches, the Administrator, background jobs and the scheduler):
 **Refusal codes:** `phone_only` (verify, approve and pay only on the key phone), `no_check_in` (no check-in today
 after the grace window), `away_today` (absent or on leave: an incident is opened), `key_suspended`, `session_idle`,
 `session_expired`, `network_mismatch`, and the check-in's own (`cue_*`, `signature_*`, `key_*`).
+
+**Signed decisions** (P217, S10; MDD-2): from the key phone's app every verify, approve and pay carries the phone key's
+signature over that very request (`require_signed_decision`, after the device rule): `signature_needed`,
+`signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`.
 """
 import datetime
 import json
@@ -407,12 +411,103 @@ def guard(action, doctype=None, name=None, amount=None):
                                                    'pay. Ask HR.'), 'no_check_in')
     else:
         require_phone(action, doctype, name, amount)
+    require_signed_decision(action)
     if action in rules.PHONE_ONLY_ACTIONS and doctype and name and request_device() == rules.PHONE:
         # P183: decided on the phone: a request the person started on a computer for this document is done.
         from erpnext_drive_integrations.custom_hr import phone_requests
         phone_requests.done(user, doctype, name)
     done.add(action)
     _set_local('p172_passed', done)
+
+
+# ---------- a decision signed by the phone key (P217, S10; MDD-2) ----------
+
+SIGNED_DECISION_LOCAL = 'p217_signed'
+
+
+def signed_decisions_on():
+    """MDD-2: every verify, approve and pay is signed by the phone key. The owner's switch `decision_signature` turns
+    it off only on a test site (O1, owner's agent, 10 December 2026): on any other tier a stored `no` is not obeyed
+    (and its page refuses to save it)."""
+    from erpnext_drive_integrations.custom_hr import app_settings
+    return setting('decision_signature') != 'no' or not app_settings.test_tier()
+
+
+def decision_target():
+    """What the signed document names as the call: the whitelisted method's path, or the request's own path for a
+    REST document route."""
+    from erpnext_drive_integrations.portal import mobile
+    path = getattr(_local('request'), 'path', None)
+    return mobile.method_path(path) or str(path or '')
+
+
+def require_signed_decision(action):
+    """P217 (S10), part 1: a verify, approve or pay from the key phone's app carries the phone key's signature over
+    this very request (`X-Signed-Decision`): the person, the call, the request ID and the SHA-256 of the exact body,
+    signed within `decision_signature_seconds` (corrected by the phone's clock difference), and used once. Checked once
+    per request, after the device rule. A resend of a request whose first answer is kept passes the one-use mark, so
+    `request_log.once` answers it with the first answer.
+
+    The two sign-ins that cannot sign, each behind an owner-only switch whose default is the stricter choice until the
+    owner decides: an Apple sign-in (O2, `decision_apple_unsigned`) and a web page on the phone, which has a cookie
+    session instead of the app's token (O3, `decision_web_view_unsigned`). Refusals: `signature_needed`,
+    `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`."""
+    if action not in rules.PHONE_ONLY_ACTIONS or _local(SIGNED_DECISION_LOCAL) or not signed_decisions_on():
+        return
+    from erpnext_drive_integrations.portal import mobile
+    device = request_device()
+    if device == rules.APPLE:  # passed the device rule as the Apple exception (apple_counts)
+        if setting('decision_apple_unsigned') != 'yes':
+            refuse(_('An Apple sign-in cannot sign this with a phone key. Do it on your key phone.'),
+                   'signature_needed')
+        _set_local(SIGNED_DECISION_LOCAL, True)
+        return
+    if device != rules.PHONE:
+        return  # refused by the device rule already
+    if mobile.token_binding_now() is None:
+        if setting('decision_web_view_unsigned') != 'yes':
+            refuse(_('A web page cannot sign this with your phone key. Do it on the app\'s own screen.'),
+                   'signature_needed')
+        _set_local(SIGNED_DECISION_LOCAL, True)
+        return
+    value = str(frappe.get_request_header(rules.DECISION_HEADER) or '').strip()
+    if not value or '.' not in value:
+        refuse(_('This needs your fingerprint on the phone. Update the app.'), 'signature_needed',
+               frappe.ValidationError)
+    signed, signature = value.rsplit('.', 1)
+    user = frappe.session.user
+    document = verified(rules.DECISION, user, signed, signature)
+    from erpnext_drive_integrations.custom_hr import late_save, request_log
+    form = getattr(frappe.local, 'form_dict', None) or {}
+    given = form.get('request_id') if isinstance(form.get('request_id'), str) else None
+    request = _local('request')
+    body = request.get_data() if callable(getattr(request, 'get_data', None)) else b''
+    sent = {'user': user, 'method': decision_target(), 'request_id': request_log.given(given),
+            'body_sha256': rules.body_digest(body)}
+    window = int(setting('decision_signature_seconds'))
+    problem = rules.decision_problem(document, sent, frappe.utils.now_datetime(), window, late_save._zone())
+    if problem:
+        code, field = problem
+        refuse({'signature_mismatch': _('What was sent differs from what the phone signed ({0}). Do it again.'),
+                'signature_expired': _('The fingerprint for this was given too long ago. Do it again.'),
+                'signature_invalid': _('The phone\'s signature could not be read ({0}). Update the app.')}[code]
+               .format(field), code, frappe.ValidationError)
+    once_only(signature, user, sent['request_id'], window)
+    _set_local(SIGNED_DECISION_LOCAL, True)
+
+
+def once_only(signature, user, request_id, window):
+    """A signature counts for one request: a second request with it is refused `signature_used`, unless the first one's
+    answer is kept under its request ID (a resend after a lost answer, which `request_log.once` answers)."""
+    import hashlib
+    from erpnext_drive_integrations.custom_hr import request_log
+    key = 'p217:decision:' + hashlib.sha256(str(signature).encode()).hexdigest()
+    cache = frappe.cache
+    first = cache.set(cache.make_key(key), request_id, ex=window + 60, nx=True)
+    if first or frappe.db.exists(request_log.LOG, {'request_id': request_id, 'user': user}):
+        return
+    refuse(_('This fingerprint was already used for another request. Do it again.'), 'signature_used',
+           frappe.ValidationError)
 
 
 # ---------- the document hooks ----------

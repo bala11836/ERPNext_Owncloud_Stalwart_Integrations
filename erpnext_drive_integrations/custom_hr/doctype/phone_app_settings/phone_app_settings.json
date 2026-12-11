@@ -60,7 +60,12 @@
   "second_device_max_hours",
   "phone_request_keep_hours",
   "apple_signin_approvals",
-  "apple_pay_limit"
+  "apple_pay_limit",
+  "section_11",
+  "decision_signature",
+  "decision_signature_seconds",
+  "decision_apple_unsigned",
+  "decision_web_view_unsigned"
  ],
  "fields": [
   {
@@ -451,6 +456,46 @@
    "fieldtype": "Int",
    "default": "25000",
    "description": "Default 25000; allowed 0 to 1000000 (₹10,00,000). Above it, or when the amount is not one number (a payroll, a payment order), the key phone is needed."
+  },
+  {
+   "fieldname": "section_11",
+   "label": "Signed approvals (P217; security settings: the owner only)",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fieldname": "decision_signature",
+   "label": "Approvals signed by the phone key",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "yes",
+   "description": "Default yes; allowed yes or no. Every verify, approve and pay from the app carries the phone key's signature over that very request (one fingerprint). No is accepted only on a test site, while app builds roll out. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_signature_seconds",
+   "label": "Seconds a decision's signature stays valid",
+   "fieldtype": "Int",
+   "default": "120",
+   "description": "Default 120; allowed 30 to 600. From the fingerprint to the request's arrival, after the phone's clock difference. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_apple_unsigned",
+   "label": "Apple sign-in approvals without a signature (O2)",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "description": "Default no; allowed yes or no. An Apple sign-in has no phone key. No, the stricter choice until the owner decides: its verify, approve and pay are refused while approvals are signed. Yes: they stay unsigned until the iPhone app. Security setting (owner only).",
+   "permlevel": 1
+  },
+  {
+   "fieldname": "decision_web_view_unsigned",
+   "label": "Approvals from a web page on the phone without a signature (O3)",
+   "fieldtype": "Select",
+   "options": "yes\nno",
+   "default": "no",
+   "description": "Default no; allowed yes or no. A web page cannot sign. No, the stricter choice until the owner decides: only the app's own screens verify, approve and pay. Yes: a web page on the key phone still may, unsigned. Security setting (owner only).",
+   "permlevel": 1
   }
  ],
  "permissions": [

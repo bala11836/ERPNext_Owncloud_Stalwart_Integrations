@@ -197,7 +197,11 @@ from erpnext_drive_integrations.portal import mobile, sso  # noqa: E402
 SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_in_cue_seconds': 30,
             'check_in_offline_allowed': 'yes', 'same_network_rule': 'no', 'same_network_check_minutes': 15,
             'second_device_idle_minutes': 30, 'second_device_max_hours': 4, 'apple_signin_approvals': 'no',
-            'apple_pay_limit': 25000}
+            'apple_pay_limit': 25000,
+            # P217: the device rules here are checked on cookie sessions (a web page on the phone, an Apple sign-in),
+            # which cannot sign; the class SignedDecisions checks the signature with the stricter defaults.
+            'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_apple_unsigned': 'yes',
+            'decision_web_view_unsigned': 'yes'}
 
 
 def b64(data):
@@ -1136,6 +1140,162 @@ class SigninService(unittest.TestCase):
         key = signin_service.phone_public_key('pm@x')
         self.assertIn('spki', key)
         rules._public_key(key)  # an EC P-256 key
+
+
+class SignedDecisions(Site):
+    """P217 (S10), part 1: a verify, approve or pay from the key phone's app carries the phone key's signature over that
+    very request. These fail if an unsigned, changed, moved, late, reused or wrongly kinded signature passes; if a
+    web page or an Apple sign-in passes while their owner-only switch has its stricter default; or if the switch
+    `decision_signature = no` is obeyed outside a test site."""
+
+    METHOD = 'erpnext_drive_integrations.custom_hr.api.verify'
+
+    def setUp(self):
+        super().setUp()
+        for key, value in (('decision_web_view_unsigned', 'no'), ('decision_apple_unsigned', 'no')):
+            self.addCleanup(SETTINGS.__setitem__, key, SETTINGS[key])
+            SETTINGS[key] = value
+        self.addCleanup(SETTINGS.__setitem__, 'decision_signature', 'yes')
+
+    def app_request(self, body=b'{"name":"FAE-1","request_id":"rrrrrrrrrrrrrrrrrrrr"}', path=None,
+                    request_id='r' * 20, header=None):
+        """The key phone's app (a native token from a phone sign-in), POSTing `body` to `path`."""
+        self.sign_in('phone')
+        fake.local.cloud_native_binding = _Row(device='phone')
+        fake.local.request = types.SimpleNamespace(path=path or '/api/method/' + self.METHOD, method='POST',
+                                                   get_data=lambda: body)
+        fake.local.form_dict = {'request_id': request_id} if request_id else {}
+        fake.local.headers = {} if header is None else {rules.DECISION_HEADER: header}
+        for name in ('p172_passed', presence.SIGNED_DECISION_LOCAL):
+            if hasattr(fake.local, name):
+                delattr(fake.local, name)
+
+    def header(self, body=b'{"name":"FAE-1","request_id":"rrrrrrrrrrrrrrrrrrrr"}', private=None,
+               kind=rules.DECISION, **changes):
+        document = dict(user='pm@x', method=self.METHOD, request_id='r' * 20, body_sha256=rules.body_digest(body),
+                        signed_at='2026-12-02T10:59:30', clock_offset_s=0)
+        document.update(changes)
+        raw, signature = signed(private or self.private, kind, document)
+        return f'{raw}.{signature}'
+
+    def test_a_signed_decision_passes_once(self):
+        value = self.header()
+        self.app_request(header=value)
+        presence.guard('verify')
+        presence.guard('approve')  # one check per request: the same signature covers every action in it
+        self.app_request(header=value)
+        self.refused('signature_used', presence.guard, 'verify')
+
+    def test_a_resend_whose_answer_is_kept_passes_to_its_first_answer(self):
+        value = self.header()
+        self.app_request(header=value)
+        presence.guard('verify')
+        self.app_request(header=value)
+        with mock.patch.object(fake.db, 'exists', side_effect=lambda doctype, filters=None: doctype == 'App Request'
+                               and filters == {'request_id': 'r' * 20, 'user': 'pm@x'}):
+            presence.guard('verify')
+
+    def test_unsigned_is_refused_and_submit_is_never_signed(self):
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'approve')
+        self.app_request(header='no-dot')
+        self.refused('signature_needed', presence.guard, 'pay')
+        self.app_request()
+        presence.guard('submit')
+
+    def test_a_changed_body_another_call_request_or_person_is_refused(self):
+        self.app_request(body=b'{"name":"FAE-2"}', header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(path='/api/method/erpnext_drive_integrations.custom_hr.api.review', header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(request_id='s' * 20, header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(request_id=None, header=self.header())
+        self.refused('signature_mismatch', presence.guard, 'verify')
+        self.app_request(header=self.header(user='hr@x'))
+        self.refused('signature_mismatch', presence.guard, 'verify')
+
+    def test_another_kind_or_another_key_is_refused(self):
+        for kind in (rules.CHECK_IN, 'late-self-correct', rules.HEARTBEAT):
+            self.app_request(header=self.header(kind=kind))
+            self.refused('signature_invalid', presence.guard, 'verify')
+        self.app_request(header=self.header(private=key_pair()[0]))
+        self.refused('signature_invalid', presence.guard, 'verify')
+
+    def test_the_time_window_after_the_clock_difference(self):
+        self.app_request(header=self.header(signed_at='2026-12-02T10:57:59'))
+        self.refused('signature_expired', presence.guard, 'verify')
+        self.app_request(header=self.header(signed_at='2026-12-02T11:02:01'))
+        self.refused('signature_expired', presence.guard, 'verify')
+        self.app_request(header=self.header(signed_at='2026-12-02T10:57:59', clock_offset_s=60))  # phone 1 min slow
+        presence.guard('verify')
+        self.app_request(header=self.header(signed_at='yesterday'))
+        self.refused('signature_invalid', presence.guard, 'verify')
+        SETTINGS['decision_signature_seconds'] = 600
+        self.addCleanup(SETTINGS.__setitem__, 'decision_signature_seconds', 120)
+        self.app_request(header=self.header(signed_at='2026-12-02T10:52:00'))
+        presence.guard('verify')
+
+    def test_the_key_cannot_be_checked(self):
+        self.app_request(header=self.header())
+        with mock.patch.object(signin_service, 'phone_public_key', side_effect=signin_service.Unavailable('down')):
+            self.refused('key_check_unavailable', presence.guard, 'verify')
+
+    def test_a_web_page_on_the_phone_only_with_its_switch_O3(self):
+        self.sign_in('phone')
+        self.refused('signature_needed', presence.guard, 'approve')
+        SETTINGS['decision_web_view_unsigned'] = 'yes'
+        self.sign_in('phone', sid='web-2')
+        presence.guard('approve')
+
+    def test_an_apple_sign_in_only_with_its_switch_O2(self):
+        SETTINGS['apple_signin_approvals'] = 'yes'
+        self.addCleanup(SETTINGS.__setitem__, 'apple_signin_approvals', 'no')
+        fake.conf = Bag(cloud_sso_enforced=True, cloud_apple_exception_group='Apple Users')
+        claims = {'unformat_device': 'apple', 'groups': ['Apple Users']}
+        for sid, switch in (('a1', 'no'), ('a2', 'yes')):
+            SETTINGS['decision_apple_unsigned'] = switch
+            fake.session = Bag(user='pm@x', sid=sid)
+            fake.flags.cloud_oidc_claims = dict(claims, sid='o-' + sid, sub='s')
+            fake.local.request = types.SimpleNamespace(path='/api/method/x', method='POST',
+                                                       cookies=types.SimpleNamespace(get=lambda k, d='': ''))
+            with mock.patch.object(sso, 'cookie'):
+                sso.on_session_creation(types.SimpleNamespace(user='pm@x'))
+            fake.flags.cloud_oidc_claims = None
+            self.forget_device()
+            with mock.patch.object(presence, 'record_apple'):
+                if switch == 'no':
+                    self.refused('signature_needed', presence.guard, 'approve')
+                else:
+                    presence.guard('approve')
+
+    def test_switched_off_only_on_a_test_site_O1(self):
+        from erpnext_drive_integrations.custom_hr import app_settings
+        SETTINGS['decision_signature'] = 'no'
+        self.app_request()
+        self.refused('signature_needed', presence.guard, 'verify')  # production: a stored no is not obeyed
+        with mock.patch.object(app_settings, 'test_tier', return_value=True):
+            self.app_request()
+            presence.guard('verify')
+        with mock.patch.dict('os.environ', {'CLOUD_DEPLOYMENT_TIER': 'test'}):
+            fake.conf = Bag(cloud_sso_enforced=True, cloud_test_copy=True)
+            self.assertTrue(app_settings.test_tier())
+            fake.conf = Bag(cloud_sso_enforced=True, cloud_test_copy='yes')
+            self.assertFalse(app_settings.test_tier())
+
+    def test_the_rule_is_pure(self):
+        document = dict(user='u', method='m', request_id='r' * 20, body_sha256='b', signed_at='2026-12-02T11:00:00')
+        sent = dict(user='u', method='m', request_id='r' * 20, body_sha256='b')
+        now = datetime.datetime(2026, 12, 2, 11, 0)
+        self.assertIsNone(rules.decision_problem(document, sent, now, 120))
+        for key in rules.DECISION_SIGNED:
+            self.assertEqual(rules.decision_problem(dict(document, **{key: None}), sent, now, 120),
+                             ('signature_mismatch', key))
+            self.assertEqual(rules.decision_problem(dict(document, **{key: 7}), dict(sent, **{key: 7}), now, 120),
+                             ('signature_mismatch', key), 'only text counts')
+        self.assertEqual(rules.decision_problem(dict(document, clock_offset_s='x'), sent, now, 120),
+                         ('signature_invalid', 'signed_at'))
+        self.assertEqual(rules.body_digest(b''), rules.body_digest(None))
 
 
 class Settings(unittest.TestCase):

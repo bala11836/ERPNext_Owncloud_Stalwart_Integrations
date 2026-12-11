@@ -290,8 +290,9 @@ addEventListener('pagehide',()=>{if(window.__cloudSigningOut)end(true);});}}
 /* P190: downloads on a thin client. Its browser has no disk, so a download would only sit in memory. A small helper on
    the machine itself (127.0.0.1, answers only this page) lists the files the browser finished downloading; each one is
    handed to a hidden Drive page, which saves it into the person's Personal space, folder Downloads, and the helper then
-   removes it. On every other computer the helper does not answer and nothing here runs. */
-{const HELPER='http://127.0.0.1:8765',DRIVE='https://drive.example.com',waiting=new Map(),busy=new Set(),tries=new Map();
+   removes it. It runs only in a browser the thin client marked (thinClient, above): on any other computer a call to
+   127.0.0.1 makes Chrome ask the person about the local network (owner, 11 December 2026). */
+if(thinClient){const HELPER='http://127.0.0.1:8765',DRIVE='https://drive.example.com',waiting=new Map(),busy=new Set(),tries=new Map();
 const ask=(path,init)=>fetch(HELPER+path,Object.assign({headers:{'X-Thinclient':'1'},cache:'no-store'},init));
 const notice=(text,bad)=>{let box=document.getElementById('ph-saved');if(!box){box=document.createElement('div');box.id='ph-saved';box.setAttribute('role','status');box.style.cssText='position:fixed;right:16px;bottom:16px;z-index:2147483000;max-width:360px;padding:10px 14px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.3)';document.body.append(box);}
 box.style.background=bad?'#b3261e':'#1f3a5f';box.textContent=text;box.hidden=false;clearTimeout(box._t);box._t=setTimeout(()=>{box.hidden=true;},bad?12000:7000);};

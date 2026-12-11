@@ -162,7 +162,11 @@ There is no full-screen button, no bell and no search box. Each application keep
   already there gets " (2)".
 - **If it fails:** after three tries the note says it could not be saved and the file stays in the PC's memory until the
   next start. Open Drive once (it signs in) and download again.
-- **Not for other computers:** on a normal computer the helper does not exist and the Desk does nothing.
+- **Not for other computers:** on a normal computer the helper does not exist and the Desk does not call it at all. It
+  calls only in a browser the thin client marked (`?thinclient=1`, kept as `localStorage['thinclient']` and the cookie
+  `cloud_thinclient`; see the Web app below). Before 11 December 2026 it tried on every computer, and Chrome asked
+  people on office PCs whether the site may reach their local network (owner, 11 December 2026: call it only on thin
+  clients).
 - **Code:** the helper `integrations/thinclient/rootfs/usr/local/sbin/thinclient-downloads`, the Desk's
   `www/place_holder.html` (block "P190"), the Drive page `integrations/drive/workspace.js` (`saveDownload`).
 

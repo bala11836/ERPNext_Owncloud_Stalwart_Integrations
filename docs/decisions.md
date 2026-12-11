@@ -7737,3 +7737,16 @@ check themselves in keep their existing workflows.
   `erpnext_drive_integrations/portal/web_app.py`, `cloud_integrations/doctype/desk_web_settings/`,
   `desk_app_access_rule.json`, `portal/app_access.py`, `integrations/drive/workspace.js`; register DRIVE-7d; tests
   `tests/test_desk_web_app.py`. AI-assisted by Claude Code.
+
+### The Desk calls the thin client's download helper only on thin clients (P190, 11 December 2026)
+
+- **Why:** the Desk's P190 block asked `127.0.0.1:8765` for downloads on every computer. On an office PC there is no
+  helper, and Chrome's local network protection asks the person whether the site may reach devices on their local
+  network: a confusing question with no right answer for them.
+- **Decision (owner, 11 December 2026):** the call is made only in a browser the thin client marked (`?thinclient=1`,
+  P219's mark, kept in `localStorage['thinclient']` and the cookie `cloud_thinclient`). Replaces "the helper does not
+  answer on other computers and nothing runs" (P190, 5 December 2026).
+- **Depends on** P219's mark (the Desk's side, pull request "P219: Web app on thin clients, the Desk's side"); released
+  with it.
+- **Where:** `erpnext_drive_integrations/www/place_holder.html` (block "P190"), guide `docs/guides/desk-portal.md`;
+  test `tests/test_desk_web_app.py` (`DownloadHelperOnlyOnThinClients`). AI-assisted by Claude Code.

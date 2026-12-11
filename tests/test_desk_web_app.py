@@ -290,5 +290,17 @@ class WholeScript(unittest.TestCase):
                 self.assertEqual(done.returncode, 0, done.stderr[:400])
 
 
+
+class DownloadHelperOnlyOnThinClients(unittest.TestCase):
+    """P190 (owner, 11 December 2026): the Desk calls the thin client's download helper only in a marked browser."""
+
+    def test_the_download_block_runs_only_when_the_browser_is_marked(self):
+        start = SCRIPT.index('/* P190: downloads on a thin client.')
+        block = SCRIPT[start:]
+        self.assertIn("if(thinClient){const HELPER='http://127.0.0.1:8765'", block)
+        self.assertLess(SCRIPT.index('const thinClient='), start)
+        # No call to the helper outside the guarded block.
+        self.assertEqual(SCRIPT.count('127.0.0.1:8765'), 1)
+
 if __name__ == '__main__':
     unittest.main()

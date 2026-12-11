@@ -217,7 +217,8 @@ does not repeat (SOP: [attendance exception review](../../docs/sop/attendance-ex
   HR Manager reads Field Attendance Entry, narrowed by the permission hook to such entries).
 - **Desk:** the list **Field Attendance Exception** (`/app/field-attendance-exception`), filtered by site, cause
   and state. **Phone app:** `attendance_exceptions`, `attendance_exception_detail` and
-  `attendance_exception_review` (see [API.md](API.md)).
+  `attendance_exception_review` (see [API.md](API.md)); each person on an exception comes with a name and the role
+  word at the site (`<field>_name`, `<field>_role_word`; NP-11, NM-1), never only a user ID.
 
 **Settings** (Single doctype **Field Attendance Exception Settings**, `/app/field-attendance-exception-settings`;
 System Manager changes them, HR Manager reads them; defaults and ranges in one place, `exception_rules.py`, checked
@@ -471,7 +472,8 @@ November 2026 (P95).
   it, and until then nothing of it is matched and the worker counts as not registered. **A second registration**
   (the worker already has a face enrolled with the current model, or HR uses the look-alike override) is kept apart
   (`pending_templates`, encrypted the same way) and is **not used for matching** until the project manager of the
-  worker's site, other than the person who registered it, confirms it (`api.face_registrations_pending`,
+  worker's site, other than the person who registered it, confirms it (`api.face_registrations_pending`, which names who registered and who asked
+  with `registered_by_name`, `requested_by_name` and their role words;
   `api.face_registration_decide`; owner, 30 November 2026; since 1 December 2026 the project manager only, for every
   kind: an HR manager no longer confirms second registrations or look-alikes). A worker without a site has no
   project manager, so nobody confirms until they are assigned to one (`worker_has_no_site`). A confirmed

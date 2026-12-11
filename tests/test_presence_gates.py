@@ -202,8 +202,8 @@ SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_i
             'apple_pay_limit': 25000,
             # P217: the device rules here are checked on cookie sessions (a web page on the phone, an Apple sign-in),
             # which cannot sign; the class SignedDecisions checks the signature with the stricter defaults.
-            'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_resend_hours': 24, 'decision_apple_unsigned': 'yes',
-            'decision_web_view_unsigned': 'yes'}
+            'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_resend_hours': 24,
+            'decision_apple_unsigned': 'yes', 'decision_web_view_unsigned': 'yes'}
 
 
 def b64(data):

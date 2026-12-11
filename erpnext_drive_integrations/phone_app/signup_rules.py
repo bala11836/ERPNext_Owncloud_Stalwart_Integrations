@@ -68,12 +68,15 @@ CONFIRMER_ROLES = ('project_manager', 'line_manager', 'hr_head')
 # P217 (S10, Q26): a new phone accepted at once by the server (a fresh passkey sign-in and a face match at the
 # automatic line) is recorded as confirmed by `auto`; its confirmers may undo it within `rekey_undo_hours`.
 AUTO = 'auto'
-# O5 (with the owner): which passkey sign-in counts for the automatic accept. `rekey_auto_passkey` 1 (the stricter
-# choice, until the owner decides): only a sign-in through the old phone's QR code, which the sign-in service marks in
-# the ID token's `amr` claim with this value (WebAuthn's name for a cross-device sign-in); a sign-in without it goes to
-# the project manager, as before. 2: any passkey, a synced one too.
+# O5 (owner, 11 December 2026 on #225: both): which passkey sign-in counts for the automatic accept, read from the ID
+# token's `amr` claim. `hybrid` (WebAuthn's name for a cross-device sign-in) is a QR sign-in through the old phone; any
+# other `amr` is a synced passkey on the new phone (the sign-in service takes passkeys only); no `amr` is unknown and
+# always goes to the project manager. The owner's side checks what the sign-in service passes as `amr`. `rekey_auto_passkey` 2 (both, the owner's answer): synced or
+# hybrid; 1: hybrid only. The live, cue-following face match on the server is always required, and the project
+# manager gets the notice with Undo. The request keeps which way it was (`rekey_signin_way`).
 QR_SIGN_IN_AMR = 'hybrid'
-PASSKEY_QR_ONLY, PASSKEY_ANY = 1, 2
+PASSKEY_QR_ONLY, PASSKEY_BOTH = 1, 2
+SIGNIN_SYNCED, SIGNIN_HYBRID, SIGNIN_UNKNOWN = 'synced', 'hybrid', 'unknown'
 # The re-key's live line, fixed in code: the face engine's `live_ok` (site config) may be stricter, never lower. A
 # security floor, so a site config cannot turn the live check off for a new key.
 REKEY_LIVE_FLOOR = 0.80
@@ -144,8 +147,8 @@ SETTINGS = (
     #   (then every re-key waits for the project manager). rekey_auto_match_percent: the face line for the automatic
     #   accept; empty means rekey_match_percent + 5, never below rekey_match_percent, at most 100. rekey_undo_hours:
     #   how long the confirmers may undo it (three days covers a weekend). rekey_signin_minutes: how fresh the passkey
-    #   sign-in on the new phone must be when the re-key starts. rekey_auto_passkey (O5, with the owner): 1 only a QR
-    #   sign-in through the old phone (the stricter choice until the owner decides), 2 any passkey.
+    #   sign-in on the new phone must be when the re-key starts. rekey_auto_passkey (O5, the owner's answer: both): 2 a
+    #   synced passkey or a QR sign-in through the old phone, 1 only the QR sign-in; a sign-in of unknown way never.
     {'key': 'rekey_auto', 'label': 'Re-key: accept a new phone at once after a fresh passkey sign-in and a face match '
      '(1 yes, 0 no)', 'default': 1, 'low': 0, 'high': 1, 'owner_only': True},
     {'key': 'rekey_auto_match_percent', 'label': 'Re-key: face line for the automatic accept (hundredths)',
@@ -154,8 +157,9 @@ SETTINGS = (
      'low': 1, 'high': 168, 'owner_only': True},
     {'key': 'rekey_signin_minutes', 'label': 'Re-key: minutes a passkey sign-in on the new phone stays fresh',
      'default': 10, 'low': 1, 'high': 30, 'owner_only': True},
-    {'key': 'rekey_auto_passkey', 'label': 'Re-key: passkey that counts for the automatic accept (1 only a QR sign-in '
-     'through the old phone, 2 any passkey) (O5)', 'default': 1, 'low': 1, 'high': 2, 'owner_only': True},
+    {'key': 'rekey_auto_passkey', 'label': 'Re-key: passkey sign-in that counts for the automatic accept (2 a synced '
+     'passkey or a QR sign-in through the old phone, 1 only the QR sign-in) (O5)', 'default': 2, 'low': 1, 'high': 2,
+     'owner_only': True},
     # rekey_auto_cooldown_days (P217, S10 review S8): after an Undo, the person's next new phone waits for the project
     #   manager for this many days, however well it matches.
     # rekey_undo_watch_hours (P217, S10 review M2): an enrolment already under way at the Undo (its invitation used,
@@ -749,12 +753,24 @@ def rekey_confirmers(project_managers, line_managers, hr_heads, person_users, pe
     return out
 
 
+def signin_way(amr):
+    """O5: how the new phone's sign-in was made, from the ID token's `amr`: `hybrid` (a QR sign-in through the old
+    phone), `synced` (a passkey on the new phone itself) or `unknown` (no `amr`)."""
+    words = [str(word) for word in amr] if isinstance(amr, (list, tuple)) else []
+    if QR_SIGN_IN_AMR in words:
+        return SIGNIN_HYBRID
+    if not words:
+        return SIGNIN_UNKNOWN
+    return SIGNIN_SYNCED
+
+
 def passkey_counts(rule, amr):
-    """O5: whether the new phone's passkey sign-in counts for the automatic accept: any passkey (2), or only a sign-in
-    through the old phone's QR code, as the ID token's `amr` claim says (1)."""
-    if rule == PASSKEY_ANY:
-        return True
-    return isinstance(amr, (list, tuple)) and QR_SIGN_IN_AMR in amr
+    """O5: whether the new phone's sign-in counts for the automatic accept: a synced passkey or a QR sign-in (2, the
+    owner's answer), or only a QR sign-in (1). A sign-in of unknown way never counts."""
+    way = signin_way(amr)
+    if way == SIGNIN_UNKNOWN:
+        return False
+    return way == SIGNIN_HYBRID or rule == PASSKEY_BOTH
 
 
 def auto_problem(auto_on, score, auto_line, passkey_ok, undone_recently=False):

@@ -298,9 +298,9 @@
    "fieldname": "rekey_auto_passkey",
    "fieldtype": "Int",
    "label": "Re-key: passkey that counts for the automatic accept (O5)",
-   "default": "1",
+   "default": "2",
    "reqd": 1,
-   "description": "1 or 2; default 1. 1: only a sign-in through the old phone's QR code (the stricter choice, until the owner decides; the sign-in service marks it in the ID token's amr claim as \"hybrid\"); 2: any passkey, a synced one too. Owner only."
+   "description": "1 or 2; default 2 (the owner, 11 December 2026: both). 2: a synced passkey on the new phone or a sign-in through the old phone's QR code (the ID token's amr \"hybrid\"); 1: only the QR sign-in. A sign-in whose amr is missing goes to the project manager. The live face match on the server is always required. Owner only."
   },
   {
    "fieldname": "rekey_auto_cooldown_days",

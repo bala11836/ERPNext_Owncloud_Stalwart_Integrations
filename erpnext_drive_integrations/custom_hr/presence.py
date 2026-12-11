@@ -449,16 +449,19 @@ def require_signed_decision(action, doctype=None, name=None):
     `request_log.once` answers it with the first answer. The app's own resend of a request that was not carried out (a
     lost answer, no signal; MD, 11 December 2026) is accepted up to `decision_resend_hours` after the fingerprint.
 
-    The two sign-ins that cannot sign, each behind an owner-only switch whose default is the stricter choice until the
-    owner decides: an Apple sign-in (O2, `decision_apple_unsigned`) and a web page on the phone, which has a cookie
-    session instead of the app's token (O3, `decision_web_view_unsigned`). Refusals: `signature_needed`,
+    The two sign-ins that cannot sign (owner, 11 December 2026 on #225): an Apple sign-in of the Apple exception group
+    passes unsigned only while the owner's `apple_signin_approvals` is on (O2; each such decision is recorded and goes
+    into the owner's daily summary, `record_apple` and `apple_daily_digest`, as before), and a web page on the phone,
+    which has a cookie session instead of the app's token, stays refused (O3, `decision_web_view_unsigned` = no:
+    signed decisions are on in production only once every decision screen is native). Refusals: `signature_needed`,
     `signature_invalid`, `signature_mismatch`, `signature_expired`, `signature_used`, `key_check_unavailable`."""
     if action not in rules.PHONE_ONLY_ACTIONS or _local(SIGNED_DECISION_LOCAL) or not signed_decisions_on():
         return
     from erpnext_drive_integrations.portal import mobile
     device = request_device()
-    if device == rules.APPLE:  # passed the device rule as the Apple exception (apple_counts)
-        if setting('decision_apple_unsigned') != 'yes':
+    if device == rules.APPLE:
+        # O2 (owner): only as the Apple exception, while its switch is on; no looser path of its own.
+        if not apple_counts():
             refuse(_('An Apple sign-in cannot sign this with a phone key. Do it on your key phone.'),
                    'signature_needed')
         _set_local(SIGNED_DECISION_LOCAL, True)

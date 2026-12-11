@@ -1772,14 +1772,28 @@ class AutoAccept(Rekey):
         self.assertIn((['pm@example.com'], name, rules.FACE_MATCHED), TOLD)
         self.assertEqual(self.confirm(name)['confirmer_role'], 'project_manager')
 
-    def test_only_a_qr_sign_in_counts_until_the_owner_decides_O5(self):
-        self.signin[1] = ['pwd', 'mfa']  # a synced passkey: no cross-device mark
+    def test_a_synced_passkey_or_a_qr_sign_in_counts_and_the_way_is_recorded_O5(self):
+        # The owner, 11 December 2026 on #225: both. The face match on the server is always needed (other tests).
+        self.signin[1] = ['pwd', 'mfa']  # a synced passkey on the new phone: no cross-device mark
+        answer, name = self.started()
+        self.assertEqual(self.face(answer)['state'], 'approved')
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['rekey_signin_way'], rules.SIGNIN_SYNCED)
+        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'rekey_auto_passkey': 1}}
+        self.signin[1] = ['pwd', 'mfa']
+        answer, name = self.started(install=OTHER_INSTALL)
+        self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'face_matched', '1: the QR sign-in only')
+
+    def test_a_sign_in_without_amr_is_recorded_unknown_and_goes_to_the_project_manager_O5(self):
+        self.signin[1] = []
         answer, name = self.started()
         self.assertEqual(self.face(answer)['state'], 'face_matched')
-        self.assertEqual(TABLES['Phone Sign-up Request'][name]['state'], rules.FACE_MATCHED)
-        TABLES['Phone Sign-up Settings'] = {'Phone Sign-up Settings': {'rekey_auto_passkey': 2}}
-        answer, name = self.started(install=OTHER_INSTALL)
-        self.assertEqual(self.face(answer, install=OTHER_INSTALL)['state'], 'approved')
+        row = TABLES['Phone Sign-up Request'][name]
+        self.assertEqual((row['state'], row['rekey_signin_way']), (rules.FACE_MATCHED, rules.SIGNIN_UNKNOWN))
+
+    def test_a_qr_sign_in_through_the_old_phone_is_recorded_hybrid_O5(self):
+        answer, name = self.started()  # the default sign-in here carries `hybrid`
+        self.assertEqual(self.face(answer)['state'], 'approved')
+        self.assertEqual(TABLES['Phone Sign-up Request'][name]['rekey_signin_way'], rules.SIGNIN_HYBRID)
 
     def test_nobody_to_undo_it_no_accept_at_once(self):
         TABLES['Field Site Member'].pop('m1')
@@ -2199,14 +2213,19 @@ class AutoAccept(Rekey):
             rules.rekey_auto_allowed(60, 70)
         rules.rekey_auto_allowed(None, 70)
         for key, spec in (('rekey_undo_hours', (72, 1, 168)), ('rekey_auto', (1, 0, 1)),
-                          ('rekey_signin_minutes', (10, 1, 30)), ('rekey_auto_passkey', (1, 1, 2)),
+                          ('rekey_signin_minutes', (10, 1, 30)), ('rekey_auto_passkey', (2, 1, 2)),
                           ('rekey_auto_match_percent', (60, 50, 100))):
             found = rules.SETTING[key]
             self.assertEqual((found['default'], found['low'], found['high'], found.get('owner_only')), spec + (True,))
         self.assertTrue(rules.passkey_counts(1, ['hybrid']))
         self.assertFalse(rules.passkey_counts(1, ['pwd']))
         self.assertFalse(rules.passkey_counts(1, None))
-        self.assertTrue(rules.passkey_counts(2, []))
+        self.assertTrue(rules.passkey_counts(2, ['hybrid']))
+        self.assertTrue(rules.passkey_counts(2, ['pwd', 'mfa']))
+        self.assertFalse(rules.passkey_counts(2, []), 'no amr: never at once (O5)')
+        self.assertFalse(rules.passkey_counts(2, None))
+        self.assertEqual([rules.signin_way(a) for a in (['hybrid', 'mfa'], ['mfa'], [], None)],
+                         ['hybrid', 'synced', 'unknown', 'unknown'])
         self.assertEqual(rules.auto_problem(False, 1, 0.6, True), 'auto_off')
         self.assertEqual(rules.auto_problem(True, 1, 0.6, False), 'passkey')
         self.assertEqual(rules.auto_problem(True, 0.59, 0.6, True), 'face')

@@ -7770,16 +7770,21 @@ check themselves in keep their existing workflows.
   per use):**
   - every verify, approve and pay from the key phone's app carries `X-Signed-Decision`, kind `decision`, over the
     person, the call, the request ID, the body's SHA-256 and the time, used once within `decision_signature_seconds`
-    (120, owner only, 30 to 600); `decision_signature` = no only on a test site (O1); Apple sign-ins
-    (`decision_apple_unsigned`, O2) and web pages on the phone (`decision_web_view_unsigned`, O3) are refused by
-    default, **the stricter choice, until the owner answers O2 and O3** (each is one owner-only setting);
+    (120, owner only, 30 to 600); `decision_signature` = no only on a test site (O1); **the owner's answers (11
+    December 2026 on #225):** O2, an Apple-exception sign-in's verify, approve or pay may go unsigned only while the
+    owner's `apple_signin_approvals` is on, each recorded for the owner's daily summary as before (no setting of its
+    own; `decision_apple_unsigned` is gone); O3, web pages on the phone stay refused (`decision_web_view_unsigned` =
+    no): signed approvals are on in production only when no decision is made from a web view, so every decision
+    screen is native before production;
   - a late save's own signature (`late-<call>`) is its proof, from the send-only token or the open app (BG-S11, O4);
     with the open app's session and the call's own signature, late fields are ignored (BG-S12); the owner switches
     each kind off (`late_signature_kinds`: correction, check_out, tasks; refused `late_signature_off`);
   - `rekey_start` from a fresh passkey sign-in on the new phone (`rekey_signin_minutes`, 10), the server's own cue and
     face match, accepted at once at `rekey_auto_match_percent` (`rekey_match_percent` + 5 by default, never below it,
-    at most 100; O6) with a sign-in that counts under `rekey_auto_passkey` (O5: 1, only a cross-device passkey
-    sign-in read from the ID token's `amr`, **the stricter choice, until the owner answers**; 2: any passkey);
+    at most 100; O6) with a sign-in that counts under `rekey_auto_passkey` (O5, the owner's answer: both, 2 by default: a
+    synced passkey on the new phone or a QR sign-in through the old phone, `amr` `hybrid`; 1: the QR sign-in only;
+    no `amr` goes to the project manager; the way used is kept in `rekey_signin_way`; the owner's side checks what
+    the sign-in service passes as `amr`);
     otherwise the project manager confirms as before; `rekey_undo` within `rekey_undo_hours` (72, 1 to 168; O6)
     removes the new key and ends the sessions and the send-only token, HR is told and decides on any suspension (O7);
     the old key goes at enrolment (O8); the straight photo is kept privately for the Undo window, then deleted (O9);

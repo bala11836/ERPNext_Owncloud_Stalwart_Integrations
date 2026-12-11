@@ -75,6 +75,7 @@
   "fallback_told_at",
   "rekey_signed_in",
   "signin_amr",
+  "rekey_signin_way",
   "rekey_undo_until",
   "undone_by",
   "undone_at",
@@ -532,6 +533,13 @@
    "fieldname": "signin_amr",
    "fieldtype": "Data",
    "label": "How the passkey sign-in was made (amr)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rekey_signin_way",
+   "fieldtype": "Select",
+   "options": "\nsynced\nhybrid\nunknown",
+   "label": "Which sign-in the new phone used (synced passkey, QR through the old phone, unknown)",
    "read_only": 1
   },
   {

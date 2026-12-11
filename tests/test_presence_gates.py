@@ -203,7 +203,7 @@ SETTINGS = {'check_in_grace_minutes': 60, 'presence_day_start_hour': 9, 'check_i
             # P217: the device rules here are checked on cookie sessions (a web page on the phone, an Apple sign-in),
             # which cannot sign; the class SignedDecisions checks the signature with the stricter defaults.
             'decision_signature': 'yes', 'decision_signature_seconds': 120, 'decision_resend_hours': 24, 'pay_resend_after_rollback': 'no',
-            'decision_apple_unsigned': 'yes', 'decision_web_view_unsigned': 'yes'}
+            'decision_web_view_unsigned': 'yes'}
 
 
 def b64(data):
@@ -1194,7 +1194,7 @@ class SignedDecisions(Site):
 
     def setUp(self):
         super().setUp()
-        for key, value in (('decision_web_view_unsigned', 'no'), ('decision_apple_unsigned', 'no')):
+        for key, value in (('decision_web_view_unsigned', 'no'),):
             self.addCleanup(SETTINGS.__setitem__, key, SETTINGS[key])
             SETTINGS[key] = value
         self.addCleanup(SETTINGS.__setitem__, 'decision_signature', 'yes')
@@ -1683,13 +1683,14 @@ class SignedDecisions(Site):
         self.sign_in('phone', sid='web-2')
         presence.guard('approve')
 
-    def test_an_apple_sign_in_only_with_its_switch_O2(self):
-        SETTINGS['apple_signin_approvals'] = 'yes'
+    def test_an_apple_sign_in_goes_unsigned_only_while_apple_signin_approvals_is_on_O2(self):
+        # The owner, 11 December 2026 on #225: allowed, but only while the existing switch is on, and each such
+        # decision recorded for the owner's daily summary; no looser path of its own.
         self.addCleanup(SETTINGS.__setitem__, 'apple_signin_approvals', 'no')
         fake.conf = Bag(cloud_sso_enforced=True, cloud_apple_exception_group='Apple Users')
         claims = {'unformat_device': 'apple', 'groups': ['Apple Users']}
         for sid, switch in (('a1', 'no'), ('a2', 'yes')):
-            SETTINGS['decision_apple_unsigned'] = switch
+            SETTINGS['apple_signin_approvals'] = switch
             fake.session = Bag(user='pm@x', sid=sid)
             fake.flags.cloud_oidc_claims = dict(claims, sid='o-' + sid, sub='s')
             fake.local.request = types.SimpleNamespace(path='/api/method/x', method='POST',
@@ -1698,11 +1699,15 @@ class SignedDecisions(Site):
                 sso.on_session_creation(types.SimpleNamespace(user='pm@x'))
             fake.flags.cloud_oidc_claims = None
             self.forget_device()
-            with mock.patch.object(presence, 'record_apple'):
+            with mock.patch.object(presence, 'record_apple') as recorded:
                 if switch == 'no':
-                    self.refused('signature_needed', presence.guard, 'approve')
+                    self.refused('signature_needed', presence.require_signed_decision, 'approve')
+                    self.assertRaises(Exception, presence.guard, 'approve')
+                    recorded.assert_not_called()
                 else:
                     presence.guard('approve')
+                    recorded.assert_called_once()  # in the owner's daily summary (apple_daily_digest)
+            self.forget_device()
 
     def test_switched_off_only_on_a_test_site_O1(self):
         from erpnext_drive_integrations.custom_hr import app_settings

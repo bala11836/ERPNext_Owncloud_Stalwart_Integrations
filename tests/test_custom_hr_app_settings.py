@@ -81,12 +81,12 @@ class Ranges(unittest.TestCase):
 
     def test_signed_approvals_are_switched_off_only_on_a_test_site(self):
         # P217 (S10), O1: decision_signature is the owner's, and `no` is saved only on a test site.
-        for key in ('decision_signature', 'decision_signature_seconds', 'decision_apple_unsigned',
-                    'decision_web_view_unsigned'):
+        for key in ('decision_signature', 'decision_signature_seconds', 'decision_web_view_unsigned'):
             self.assertIn(key, a.OWNER_ONLY)
         self.assertEqual([a.DEFAULTS[k] for k in ('decision_signature', 'decision_signature_seconds',
-                                                  'decision_apple_unsigned', 'decision_web_view_unsigned')],
-                         ['yes', 120, 'no', 'no'])
+                                                  'decision_web_view_unsigned')], ['yes', 120, 'no'])
+        # O2 (owner, 11 December 2026): no switch of its own; an Apple sign-in follows apple_signin_approvals.
+        self.assertNotIn('decision_apple_unsigned', a.DEFAULTS)
         with self.assertRaises(a.SettingError) as caught:
             a.validate({'decision_signature': 'no'}, {}, owner=True)
         self.assertEqual(caught.exception.code, 'test_site_only')

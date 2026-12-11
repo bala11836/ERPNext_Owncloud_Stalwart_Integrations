@@ -1996,7 +1996,8 @@ def rekey_start(reason=None, install_id=None, request_id=None):
         row = frappe.db.get_value('User', user, ['email', 'mobile_no'], as_dict=True) or {}
         doc = make_rekey({'user': user, 'employee': employee}, signup_id, install_digest, row.get('email') or user,
                          row.get('mobile_no'), why, None, hours, handshake.app_version(),
-                         extra={'rekey_signed_in': 1, 'signin_amr': json.dumps(signed_in[1])[:140]})
+                         extra={'rekey_signed_in': 1, 'signin_amr': json.dumps(signed_in[1])[:140],
+                                'rekey_signin_way': rules.signin_way(signed_in[1])})
         if doc is None:
             refuse('A new key cannot be asked for right now. Try again later.', 'rekey_not_available')
         return {'signup_id': signup_id, 'state': rules.APP_STATE[rules.FACE_NEEDED],

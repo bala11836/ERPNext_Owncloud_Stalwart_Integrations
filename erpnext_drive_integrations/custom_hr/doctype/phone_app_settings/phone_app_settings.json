@@ -67,7 +67,6 @@
   "decision_signature_seconds",
   "decision_resend_hours",
   "pay_resend_after_rollback",
-  "decision_apple_unsigned",
   "decision_web_view_unsigned",
   "late_signature_kinds",
   "signout_on_unauthorized_client"
@@ -510,21 +509,12 @@
    "permlevel": 1
   },
   {
-   "fieldname": "decision_apple_unsigned",
-   "label": "Apple sign-in approvals without a signature (O2)",
-   "fieldtype": "Select",
-   "options": "yes\nno",
-   "default": "no",
-   "description": "Default no; allowed yes or no. An Apple sign-in has no phone key. No, the stricter choice until the owner decides: its verify, approve and pay are refused while approvals are signed. Yes: they stay unsigned until the iPhone app. Security setting (owner only).",
-   "permlevel": 1
-  },
-  {
    "fieldname": "decision_web_view_unsigned",
    "label": "Approvals from a web page on the phone without a signature (O3)",
    "fieldtype": "Select",
    "options": "yes\nno",
    "default": "no",
-   "description": "Default no; allowed yes or no. A web page cannot sign. No, the stricter choice until the owner decides: only the app's own screens verify, approve and pay. Yes: a web page on the key phone still may, unsigned. Security setting (owner only).",
+   "description": "Default no; allowed yes or no. A web page cannot sign. No (the owner, 11 December 2026): only the app's own screens verify, approve and pay; signed approvals are on in production only when no decision is made from a web view, so every decision screen is native before production. Yes: a web page on the key phone still may, unsigned. Security setting (owner only).",
    "permlevel": 1
   },
   {

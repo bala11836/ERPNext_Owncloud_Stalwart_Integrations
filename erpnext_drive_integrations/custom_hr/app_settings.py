@@ -175,7 +175,8 @@ SETTINGS = (
             'day the iPhone app ships', owner_only=True, phone=False),
     # Signed decisions (P217, S10; MDD-2): every verify, approve and pay from the key phone's app is signed by the
     # phone key. Off only on a test site (O1, owner's agent, 10 December 2026: the page refuses `no` elsewhere, and
-    # the server does not obey a stored `no` there). O2 and O3 wait for the owner: until then the stricter choice.
+    # the server does not obey a stored `no` there). O2 (owner): an Apple sign-in follows `apple_signin_approvals`;
+    # O3 (owner): a web page on the phone stays refused.
     Setting('decision_signature', 'yes', 'yes_no', 'Approvals signed by the phone key',
             "every verify, approve and pay from the app carries the phone key's signature over that request; no is "
             'allowed only on a test site, while app builds roll out', owner_only=True, phone=False),
@@ -194,12 +195,9 @@ SETTINGS = (
             'yes: a pay whose RazorpayX payout may have gone out before the server failed may be sent again by the '
             'app (the provider answers it with the first payout); no: the person pays again by hand',
             owner_only=True, phone=False),
-    Setting('decision_apple_unsigned', 'no', 'yes_no', 'Apple sign-in approvals without a signature (O2)',
-            'an Apple sign-in has no phone key; no (the stricter choice, until the owner decides): its verify, '
-            'approve and pay are refused while approvals are signed', owner_only=True, phone=False),
     Setting('decision_web_view_unsigned', 'no', 'yes_no', 'Approvals from a web page on the phone without a '
-            'signature (O3)', "a web page cannot sign; no (the stricter choice, until the owner decides): only the "
-            "app's own screens verify, approve and pay", owner_only=True, phone=False),
+            'signature (O3)', "a web page cannot sign; no (the owner, 11 December 2026): only the app's own screens "
+            "verify, approve and pay; signed approvals are on in production only once every decision screen is native", owner_only=True, phone=False),
     Setting('late_signature_kinds', list(LATE_SIGNATURE_KINDS), 'choices', 'Saves kept on the phone that may go out '
             'on their late signature alone', 'correction, check_out, tasks: each is sent while the phone is locked, or '
             'as a correction without a second fingerprint, on the signature the phone key made when it was saved; '

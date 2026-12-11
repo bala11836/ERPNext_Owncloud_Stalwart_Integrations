@@ -445,6 +445,8 @@ object Session {
         ChatStore.locked()
         // b58 (core `Lanes` L5): the background answers just read go too; the server's busy hold stays.
         APP_LANES.tap()
+        // b94: the private-network node stops (its state stays sealed in the safe for the next unlock).
+        PrivateLink.locked()
     }
 
     /**

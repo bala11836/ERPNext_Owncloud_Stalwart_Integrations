@@ -54,6 +54,8 @@ open class HttpTransport(
     private val limit: (method: String, save: Boolean) -> Long? = CallLimits::totalMs,
     /** b83 (core [CallLimits.fileMs]): the total time limit of a file of a method and its expected size; a test sets a short one. */
     private val fileLimit: (method: String, bytes: Long) -> Long = CallLimits::fileMs,
+    /** b94: the private network's proxy for a host, while the node carries it ([PrivateLink]); null (always, while the setting is off): opened as before. */
+    private val route: (host: String?) -> java.net.Proxy? = PrivateLink::proxyFor,
     private val token: () -> String? = { null },
 ) : Transport {
     private val root: URI
@@ -84,6 +86,12 @@ open class HttpTransport(
     }
 
     /**
+     * b94: every connection is opened here. Through the private network's proxy only for the one host it carries; the
+     * address keeps the server's own name, so TLS and the certificate rules check that name inside the tunnel.
+     */
+    private fun open(uri: URI): HttpURLConnection = (route(uri.host)?.let { uri.toURL().openConnection(it) } ?: uri.toURL().openConnection()) as HttpURLConnection
+
+    /**
      * One step of the app's own sign-in or key enrolment (P82, [KeyFlow]): a GET, or a POST of [json], to the ERP or
      * the sign-in service only, in the session [jar] (its cookies sent and kept; on a POST the `authentik_csrf`
      * cookie's value as `X-authentik-CSRF`, as the sign-in service asks). A redirect is never followed: its Location
@@ -98,7 +106,7 @@ open class HttpTransport(
         }
         if (uri.rawUserInfo != null || listOfNotNull(root, signInRoot).none { it.scheme == uri.scheme && it.rawAuthority == uri.rawAuthority }) return null
         val connection = try {
-            uri.toURL().openConnection() as HttpURLConnection
+            open(uri)
         } catch (e: IOException) {
             return null
         } catch (e: IllegalArgumentException) {
@@ -209,7 +217,7 @@ open class HttpTransport(
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
         val connection = try {
-            root.resolve("/api/method/$method" + if (query.isEmpty()) "" else "?$query").toURL().openConnection() as HttpURLConnection
+            open(root.resolve("/api/method/$method" + if (query.isEmpty()) "" else "?$query"))
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }
@@ -293,7 +301,7 @@ open class HttpTransport(
         val from = part.length()
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
         val connection = try {
-            root.resolve("/api/method/$method?$query").toURL().openConnection() as HttpURLConnection
+            open(root.resolve("/api/method/$method?$query"))
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
@@ -385,7 +393,7 @@ open class HttpTransport(
         require(TRACKING.matches(trackingId)) { "not a tracking number" }
         val query = args.entries.filter { it.value != null }.joinToString("&") { (name, value) -> encode(name) + "=" + encode(value!!) }
         val connection = try {
-            root.resolve("/api/method/$method?$query").toURL().openConnection() as HttpURLConnection
+            open(root.resolve("/api/method/$method?$query"))
         } catch (e: IOException) {
             return null
         }
@@ -508,7 +516,7 @@ open class HttpTransport(
         }
         if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return MailReply.NoConnection
         val connection = try {
-            uri.toURL().openConnection() as HttpURLConnection
+            open(uri)
         } catch (e: IOException) {
             return MailReply.NoConnection
         }
@@ -575,7 +583,7 @@ open class HttpTransport(
         }
         if (uri.rawUserInfo != null || uri.scheme != root.scheme || uri.rawAuthority != root.rawAuthority) return Fetched.Lost("another host")
         val connection = try {
-            uri.toURL().openConnection() as HttpURLConnection
+            open(uri)
         } catch (e: IOException) {
             return Fetched.Lost(e.javaClass.simpleName)
         }
@@ -632,7 +640,7 @@ open class HttpTransport(
         val started = System.nanoTime()
         fun took() = (System.nanoTime() - started) / 1_000_000
         val connection = try {
-            at.resolve(path).toURL().openConnection() as HttpURLConnection
+            open(at.resolve(path))
         } catch (e: IOException) {
             return Reply.NoConnection(e.javaClass.simpleName, took())
         }

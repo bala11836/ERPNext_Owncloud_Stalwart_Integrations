@@ -403,6 +403,9 @@ class AppSettingsTest {
     fun b70SignoutOnUnauthorizedClient() = yesNo(AppSettings.SIGNOUT_ON_UNAUTHORIZED_CLIENT)
 
     @Test
+    fun b71PrivateNetwork() = yesNo(AppSettings.PRIVATE_NETWORK)
+
+    @Test
     fun b64TimeFormat() = fiveWays(AppSettings.TIME_FORMAT, "12h" to "12h", listOf(" 12h " to "12h"), listOf("12", "am/pm"), 24)
 
     /** S1: every key as API.md's table sends it (the defaults, by their types): read without a single problem. */

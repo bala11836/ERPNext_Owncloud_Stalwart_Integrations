@@ -90,6 +90,7 @@ package com.example.erp.core
  * | B68 | late_save_max_days               | 7                  | 3           | 1, 30           | 0, 31         | "7"        |
  * | B69 | face_approve_on_phone            | no                 | yes         | 1               | 2             | "nein"     |
  * | B70 | signout_on_unauthorized_client   | no                 | yes         | 1               | 2             | "nein"     |
+ * | B71 | private_network                  | no                 | yes         | 1               | 2             | "nein"     |
  *
  * S1 (API.md at 3da0443, "Each value of `settings` and its type"): whole numbers are JSON integers, yes/no the words
  * "yes"/"no", choices exact texts, lists arrays of texts; every key is always sent and never null, except
@@ -282,6 +283,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
     val sameNetworkCheckMinutes: Int get() = this[SAME_NETWORK_CHECK_MINUTES]
     val faceApproveOnPhone: Boolean get() = this[FACE_APPROVE_ON_PHONE]
     val signoutOnUnauthorizedClient: Boolean get() = this[SIGNOUT_ON_UNAUTHORIZED_CLIENT]
+    val privateNetwork: Boolean get() = this[PRIVATE_NETWORK]
 
     companion object {
         /** A plain web domain: small letters, digits, dots and dashes, with a dot, no empty part. No regex (E20). */
@@ -355,6 +357,9 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
         val FACE_APPROVE_ON_PHONE = YesNo("face_approve_on_phone", "B69", "Project managers approve team photos on the phone", false)
         val SIGNOUT_ON_UNAUTHORIZED_CLIENT = YesNo("signout_on_unauthorized_client", "B70", "Sign people out when the login service stops accepting this app", false)
 
+        /** B71 (b94, stage 1; our proposal, not in the owner's contract yet): the app joins the private network (core `PrivateNetwork`); no: exactly as before. */
+        val PRIVATE_NETWORK = YesNo("private_network", "B71", "Phones connect through the company's private network", false)
+
         val ALL: List<Setting<*>> = listOf(
             ATTENDANCE_UNAPPROVED, LEAVE_APPLY, OWN_REQUEST_FINGERPRINT, PAYSLIPS,
             CHAT_ONE_TO_ONE, CHAT_ANNOUNCEMENT_POSTERS, CHAT_PIN_ANNOUNCEMENTS, CHAT_PINNED_ROOMS, CHAT_OWN_SITE_FIRST, CHAT_ARCHIVE_HOURS, CHAT_KEEP_DAYS, CHAT_MAKE_TASK,
@@ -366,7 +371,7 @@ class AppSettings private constructor(private val values: Map<String, Any>, priv
             SAME_NETWORK_RULE, SAME_NETWORK_CHECK_MINUTES,
             CHECK_IN_OFFLINE_ALLOWED,
             LATE_SAVE_MAX_DAYS,
-            FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT,
+            FACE_APPROVE_ON_PHONE, SIGNOUT_ON_UNAUTHORIZED_CLIENT, PRIVATE_NETWORK,
         )
 
         val DEFAULTS: AppSettings = AppSettings(ALL.associate { it.key to it.default }, emptyMap())

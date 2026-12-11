@@ -7696,3 +7696,25 @@ check themselves in keep their existing workflows.
 - **Where:** `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/local/sbin/thinclient-wifi`,
   `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
   `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
+
+### Thin client: the browser's own pages are blocked, and the print preview shows again (P194, 11 December 2026)
+
+- **Why:** since Chromium 147 the kiosk policy's `URLBlocklist ["*"]` no longer covers the browser's own pages. On the
+  kiosk's Chromium 156 (156.0.8078.129, Debian 13), with the kiosk's own policy and flags, Ctrl+H, Ctrl+J,
+  Ctrl+Shift+Delete and Ctrl+Shift+O opened history, downloads, "clear browsing data" and bookmarks, and
+  `chrome://settings`, `policy`, `flags`, `extensions`, `inspect`, `version`, `gpu`, `management`, `password-manager`
+  and the other `chrome://` pages loaded (checked on the test VM). `chrome-untrusted://`, `devtools://` and
+  `view-source:` were already refused, and developer tools were already off (`DeveloperToolsAvailability` 2). The same
+  check showed that `*` refused print preview's own pane (`chrome-untrusted://print`): the preview stayed on
+  "Loading preview".
+- **Decision (owner: "4 yes", go of 11 December 2026):** block each internal scheme (`chrome://*`,
+  `chrome-untrusted://*`, `devtools://*`, `view-source:*`), and list the pages the shortcuts and the menu open by name
+  as well, in case a later Chromium narrows the scheme entries as it narrowed `*` (names alone were tried: they block
+  only the pages named). The kiosk keeps only what it needs, allowed by exact name (the more specific entry wins):
+  `chrome://print` and `chrome-untrusted://print` (print preview and its pane) and the PDF viewer. Our consent
+  extension has no pages of its own to keep.
+- **Left as they are (not pages):** Shift+Esc shows the browser's task manager (a list; "End task" is already off by
+  policy) and Ctrl+N opens a second browser window with an address bar, where only the allowed hosts open.
+- **Where:** `tcsettings.py` (`INTERNAL_SCHEMES`, `INTERNAL_PAGES`, `KIOSK_BROWSER_PAGES`, `chromium_policy`);
+  `tests/test_thinclient.py`; register THINCLIENT-1; guide `docs/guides/thin-clients.md` section 4; SOP
+  `docs/sop/thin-client-image.md` (the try step, the failure table); the module README. AI-assisted by Claude Code.

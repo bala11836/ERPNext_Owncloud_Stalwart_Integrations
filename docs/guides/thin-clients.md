@@ -59,6 +59,17 @@ them yet. **Network boot was built and tried out, then retired on 7 December 202
   decision log). Alpine is the alternative on record.
 - **Kiosk only**, "browser in kiosk mode, nothing else" (owner, 2 December 2026): no shell, no console, no login
   prompt, an unprivileged user without a password, the browser's profile wiped at every start.
+- **The browser's own pages are blocked too** (P194, owner's go of 11 December 2026). Since Chromium 147 the
+  policy's `*` no longer covers them, and on the kiosk's Chromium 156 Ctrl+H, Ctrl+J, Ctrl+Shift+Delete and
+  Ctrl+Shift+O opened history, downloads, "clear browsing data" and bookmarks; `chrome://settings`, `policy` and
+  `flags` opened too. Each internal scheme is now blocked (`chrome://*`, `chrome-untrusted://*`, `devtools://*`,
+  `view-source:*`) and the pages the shortcuts and the menu open are also listed by name, in case a later Chromium
+  narrows the scheme entries. Only print preview, its preview pane and the PDF viewer stay open (printing needs them).
+  The preview pane (`chrome-untrusted://print`) is now allowed by name: before, `*` refused it and print preview
+  stayed on "Loading preview" (seen on the test VM).
+  Developer tools stay off (`DeveloperToolsAvailability` 2). Not a page, and still there: Shift+Esc shows the
+  browser's task manager (a list only; "End task" is off by policy), and Ctrl+N opens a second browser window, where
+  only the allowed hosts open.
 - ~~At the office the PCs start from the **phone system's server**; a **proxy-DHCP** answers only the boot request and
   the **ISP's router stays untouched** (owner, 2 December 2026). Branches use their router's boot server (P48).~~
   (2 December 2026), **replaced on 7 December 2026: network boot was built, tried out and retired.** An image was built

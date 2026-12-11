@@ -53,6 +53,8 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    with UEFI Secure Boot on (Microsoft keys enrolled, as a real PC ships); `--no-secure-boot` repeats it without.
 2. Pass when `summary.txt` shows the stick starting as a USB disk, the system loaded into memory, the kiosk started and
    both printer queues listed, and `screen.png` shows the browser full-screen with no other window.
+   On the first PC with a new Chromium, also press Ctrl+H and Ctrl+J: each must show "This page is blocked"
+   (the browser's own pages, P194), and Ctrl+P must show the print preview with the page in it.
 3. Record the boot time, the sizes and the memory line (`thinclient report`) in the release record.
 4. Delete the test output and the build's large files once the version is published (the test VM's disk cleanup
    starts at 80 percent).
@@ -409,6 +411,7 @@ every message, including the kiosk's own errors. Photograph the screen where it 
 | A black screen with a mouse pointer, or the browser restarting | The browser cannot start (graphics) | Try `display_scale` or another PC; a test boot with `boot.serial_log` true shows the reason on a serial cable. |
 | The browser's "This site can't be reached" | Network, DNS or time | Check the office network; wait a minute (the clock); the address is in the private profile. |
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
+| "This page is blocked" after Ctrl+H, Ctrl+J or another browser shortcut | Intended: the browser's own pages are blocked (P194, 11 December 2026) | Nothing to do; Alt+F4 closes the blocked page's window (if it was the only one, the kiosk starts again on the Desk). If printing shows "Loading preview" for ever, tell the owner: the print pages may have been renamed in a new Chromium. |
 | "error: file `/live/vmlinuz` not found" on a desktop | A desktop set up before 10 December 2026 found a plugged-in stick's TC_DATA | Take the stick out and restart; then upgrade the desktop ("Upgrade a desktop set up before"). |
 | A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address | Update the thin client (the update or a new stick). |
 | A printer "has not answered yet" | The printer was asleep or off at start-up | Switch it on; the PC tries again every `printer_retry_seconds`. If it never works, check the printer's address (DHCP reservation) and that IPP is on in its settings. |

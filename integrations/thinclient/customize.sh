@@ -73,6 +73,8 @@ fi
 in_root systemctl enable thinclient-stick-good.timer thinclient-stick-update.timer thinclient-support-report.timer
 # P218: the stick's install drive follows the good slot (a timer); the install mode is a target the boot menu names.
 in_root systemctl enable thinclient-stick-install.timer
+# P222: the boot files follow the good slot too (a timer, after the install drive), on sticks and desktops.
+in_root systemctl enable thinclient-stick-boot.timer
 # P194: the node and the support screen, in every image (each starts only when a login server is set).
 in_root systemctl enable thinclient-vault.service thinclient-tailscaled.service thinclient-tailnet.service thinclient-vnc.service
 # P194: the signed settings file (at start and every few minutes).

@@ -792,7 +792,8 @@ class OutboxStoreTest {
     @Test
     fun b90_aKeptHandMarkCountsOnlyOnceSaved() {
         val counted = mutableListOf<String>()
-        store().saved = { item -> Attendance.handMarkedEmployee(item.args)?.let { counted += it; "Register again." } }
+        // As MainActivity sets it at app start (phoneHandMarks), with no team screen open: three hand marks this week.
+        store().saved = handMarkCounter(count = { counted += it; true }, marks = { List(3) { wall } }, limit = { 3 }, now = { wall })
         try {
             val hand = mark().let { Unsent(it.key, it.id, it.action, it.method, mapOf("payload" to markPayload.replace("}", ",\"chosen_by\":\"by_hand\"}")), it.what, doc = it.doc, captureId = it.captureId) }
             sendMark(hand, result(com.example.erp.core.Outcome.NO_CONNECTION))
@@ -802,12 +803,28 @@ class OutboxStoreTest {
             assertTrue("still not saved: not counted", counted.isEmpty())
             flush(store(), Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to savedMark))
             assertEquals(listOf("E1"), counted)
-            assertTrue(store().told.single().sentence.endsWith("Not sent for approval yet. Register again."))
+            assertTrue(store().told.single().sentence.endsWith("Not sent for approval yet. " + reregisterWords("This worker", 3)))
             flush(store(), Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to savedMark))
             assertEquals("once", listOf("E1"), counted)
         } finally {
             store().saved = { null }
         }
+    }
+
+    /** b90 (Opus, third look): a kept mark refused with a code this app does not know tells the server's words at its end. */
+    @Test
+    fun b90_aKeptTeamMarkWithAnUnknownCodeTellsTheServersWordsWhenItsMinutesEnd() {
+        sendMark(mark(), result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)
+        val server = Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to Reply.Answer(417, "The shift was closed early.", mapOf("code" to "something_new")))
+        flush(store(), server)
+        assertEquals("kept (OB10)", 1, store().waiting.size)
+        assertTrue("the server's words kept with it, across a new process", newProcess().waiting.single().refused!!.contains("closed early"))
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        flush(store(), server)
+        assertTrue(store().waiting.isEmpty())
+        val told = store().told.single().sentence
+        assertTrue(told, told.startsWith("Worker One: present, Site A: the company system did not take it: ") && told.contains("closed early") && told.endsWith("Mark the worker again."))
+        assertFalse(told, told.contains("no answer came"))
     }
 
     /** b90 (Opus 3): a paused mark that never left the phone does not say "no answer came". */

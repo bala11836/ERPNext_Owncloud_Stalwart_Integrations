@@ -117,6 +117,8 @@ data class Pending(
     val online: Boolean = false,
     /** OB8: the phone's clocks when an online item was kept; its minutes run on the time since boot, not the wall clock. */
     val mark: ClockMark? = null,
+    /** b90 (Opus): the server's sentence when it refused this with a code the app does not know (OB10), told at I8. */
+    val refused: String? = null,
 )
 
 /** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
@@ -289,6 +291,8 @@ object Outbox {
         item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
         item.method == Attendance.CHECK_IN || item.method == Attendance.CHECK_OUT -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your approver to record the day."
         // b90: a team mark made online: no answer within its place's minutes.
+        // b90 (Opus): an answer did come, with a code this app does not know: the server's own words.
+        item.method == Attendance.SAVE_CAPTURE && item.refused != null -> "${item.what}: the company system did not take it: ${item.refused} Mark the worker again."
         item.online && item.method == Attendance.SAVE_CAPTURE && item.tried -> "${item.what}: no answer came in time, so it was not tried again. Mark the worker again."
         // Never left the phone (a pause, or the company system asked it to wait).
         item.online && item.method == Attendance.SAVE_CAPTURE -> "${item.what}: the company had paused this app or was busy, so it was not taken in time. Mark the worker again."

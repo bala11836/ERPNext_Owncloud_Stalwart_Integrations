@@ -392,16 +392,6 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     // Team marks without signal (b38, X rows): the phone's part, read off the main thread, again at every change.
     val context = LocalContext.current.applicationContext
     val marksChanged by com.example.erp.face.TeamMarks.changes.collectAsState()
-    // b90 (Opus): a hand mark the outbox saved later counts for K15 then (never when only kept), and says so if due.
-    LaunchedEffect(faces) {
-        val f = faces ?: return@LaunchedEffect
-        OutboxStore.of(context).saved = saved@{ item ->
-            val who = Attendance.handMarkedEmployee(item.args)?.takeIf { item.method == Attendance.SAVE_CAPTURE } ?: return@saved null
-            f.handMarked(who)
-            val limit = SettingsInUse.now.handMarksBeforeReregistration
-            reregisterWords("This worker", limit).takeIf { com.example.erp.core.FacePicks.reregistrationDue(f.handMarks(who), System.currentTimeMillis(), limit) }
-        }
-    }
     var offline by remember { mutableStateOf<OfflineMarks?>(null) }
     LaunchedEffect(facts, marksChanged) {
         val user = facts?.user
@@ -447,6 +437,39 @@ private fun rememberRegistrar(server: ServerAttendance, sites: List<String>?, me
             save = { method, args, done -> scope.launch { done(withContext(Dispatchers.IO) { server.saveFace(method, args) }) } },
         )
     }
+}
+
+/**
+ * b90 (Opus): the outbox's [OutboxStore.saved] for My team's kept marks: a hand mark counts for K15 once the server took
+ * it ([count] false: not counted, nothing said), and the re-registration line is added when the limit is reached.
+ */
+internal fun handMarkCounter(count: (String) -> Boolean, marks: (String) -> List<Long>, limit: () -> Int, now: () -> Long = System::currentTimeMillis): (com.example.erp.core.Pending) -> String? = saved@{ item ->
+    val who = Attendance.handMarkedEmployee(item.args)?.takeIf { item.method == Attendance.SAVE_CAPTURE } ?: return@saved null
+    if (!count(who)) return@saved null
+    val n = limit()
+    reregisterWords("This worker", n).takeIf { com.example.erp.core.FacePicks.reregistrationDue(marks(who), now(), n) }
+}
+
+/**
+ * b90 (Opus): the same on the phone's face store, set once at app start (MainActivity), so a mark the outbox settles
+ * before My team opens still counts. The face part is started on the main thread, as the screens do; the outbox sends
+ * off it and waits. Without the face files nothing is counted (nobody can mark by hand there).
+ */
+internal fun phoneHandMarks(app: android.content.Context): (com.example.erp.core.Pending) -> String? {
+    val main = android.os.Handler(android.os.Looper.getMainLooper())
+    fun <T> onMain(block: () -> T): T? {
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return block()
+        var value: T? = null
+        val done = java.util.concurrent.CountDownLatch(1)
+        main.post { try { value = block() } finally { done.countDown() } }
+        // ponytail: a main thread busy for 10 s leaves the mark uncounted; never blocks the outbox longer.
+        return if (done.await(10, java.util.concurrent.TimeUnit.SECONDS)) value else null
+    }
+    return handMarkCounter(
+        count = { who -> onMain { FaceKit.available(app) && run { FaceKit.start(app); FaceKit.store.addPick(who) } } == true },
+        marks = { who -> onMain { FaceKit.store.handMarks(who) }.orEmpty() },
+        limit = { SettingsInUse.now.handMarksBeforeReregistration },
+    )
 }
 
 /**

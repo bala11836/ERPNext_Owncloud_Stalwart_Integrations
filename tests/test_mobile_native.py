@@ -2191,6 +2191,8 @@ class MobileNativeTests(unittest.TestCase):
         # opus B2: only a lasting code the server named clears an item; a codeless or unknown refusal keeps it.
         self.assertIn('!lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)', outbox)
         # b90 (Opus): except a team mark, whose rules are refused with a plain message and no code: final.
+        # b90 (Opus): the hand-mark count for kept team marks is set at app start, not by a screen.
+        self.assertIn('outbox.saved = phoneHandMarks(applicationContext)', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         self.assertIn('if (code == null) return method == Attendance.SAVE_CAPTURE\n        if (code in PASSING) return false', outbox)
         # Review B1: an own online check-in or check-out goes before its minutes end, whatever a hold or park says (OB12).
         self.assertIn('if ((holdMs > 0 || item.id in parked) && lastCall != 0L && !past) {', (KOTLIN / 'OutboxStore.kt').read_text(encoding='utf-8'))

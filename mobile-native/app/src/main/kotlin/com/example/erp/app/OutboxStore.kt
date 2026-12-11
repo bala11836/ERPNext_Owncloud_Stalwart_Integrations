@@ -270,8 +270,10 @@ class OutboxStore private constructor(private val app: Context) {
      * OB10: refused without a lasting code: not sent again until the next start answer ([unpark]); the person is told
      * once why it still waits (the item stays).
      */
-    private fun park(item: Pending) {
+    private fun park(item: Pending, sentence: String?) {
         parked += item.id
+        // b90 (Opus): the server's words are kept with the item, for what is said if its minutes run out.
+        if (sentence != null) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(refused = sentence) else it }) }
         change { now -> if (now.items.none { it.id == item.id } || now.told.any { it.id == item.id }) null else now.copy(told = now.told + Outbox.notTakenYet(item)) }
     }
 
@@ -281,7 +283,9 @@ class OutboxStore private constructor(private val app: Context) {
     /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
     private fun settle(item: Pending, told: Told) {
         var gone = false
-        change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
+        // Opus: only a write that took the item out counts (a failed write leaves it, so it is settled again later).
+        val written = change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
+        gone = gone && written
         ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
         // b90: only the pass that took it out tells it, so a hand mark counts once.
         if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
@@ -433,12 +437,15 @@ class OutboxStore private constructor(private val app: Context) {
                     continue
                 }
             }
+            // b90: the server's sentence of a refusal, for an item kept after it (OB10).
+            var answered: String? = null
             val settled = own?.send(item, writer) ?: run {
                 // A task's refusal by its rules is an answer with `ok: false` (Tasks R78): read as the refusal it is.
                 val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(writer) else writer)
                 val result = Saver(tracer, codes).save(item.id, item.what, item.method, args)
                 // Refused as not safe before anything left the phone: not "tried", so the next pass sends without asking first.
                 if (result.unsafe && !item.tried) change { now -> now.copy(items = now.items.map { if (it.id == item.id) it.copy(tried = false) else it }) }
+                if (result.outcome == com.example.erp.core.Outcome.REFUSED || result.outcome == com.example.erp.core.Outcome.NOT_ALLOWED) answered = result.sentence
                 Outbox.settle(item, result, codes.take(item.id))
             }
             when (settled) {
@@ -447,7 +454,7 @@ class OutboxStore private constructor(private val app: Context) {
                 is Settled.Keep -> {
                     if (settled.stop) return again
                     held += item.doc
-                    if (settled.soon) again = true else park(item)
+                    if (settled.soon) again = true else park(item, answered)
                 }
             }
         }
@@ -495,6 +502,7 @@ class OutboxStore private constructor(private val app: Context) {
                     JSONObject().put("id", item.id).put("method", item.method).put("what", item.what).put("doc", item.doc).put("key", item.key)
                         .put("user", item.user).put("made_at", item.madeAt).put("limit_ms", item.limitMs ?: JSONObject.NULL).put("tried", item.tried)
                         .put("header", item.header ?: JSONObject.NULL).put("own", item.own).put("offset_s", item.offsetS ?: JSONObject.NULL).put("online", item.online)
+                        .put("refused", item.refused ?: JSONObject.NULL)
                         .put("mark", item.mark?.let { JSONObject().put("wall_ms", it.wallMs).put("since_boot_ms", it.sinceBootMs).put("boot", it.boot) } ?: JSONObject.NULL)
                         .put("args", JSONObject().apply { for ((name, value) in item.args) put(name, value ?: JSONObject.NULL) }),
                 )
@@ -516,6 +524,7 @@ class OutboxStore private constructor(private val app: Context) {
                         o.getLong("made_at"), if (o.isNull("limit_ms")) null else o.getLong("limit_ms"), o.getBoolean("tried"), if (o.isNull("header")) null else o.getString("header"),
                         o.optBoolean("own", true), if (o.isNull("offset_s")) null else o.getLong("offset_s"), o.optBoolean("online", false),
                         if (o.isNull("mark") || !o.has("mark")) null else o.getJSONObject("mark").let { m -> ClockMark(m.getLong("wall_ms"), m.getLong("since_boot_ms"), m.getInt("boot")) },
+                        if (!o.has("refused") || o.isNull("refused")) null else o.getString("refused"),
                     )
                 }
             }

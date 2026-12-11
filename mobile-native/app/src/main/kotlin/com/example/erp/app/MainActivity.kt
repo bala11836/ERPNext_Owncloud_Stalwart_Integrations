@@ -534,6 +534,8 @@ class MainActivity : FragmentActivity() {
         Session.back()
         Recover.listen(onPass)
         outbox.sendIn = sendInHook
+        // b90 (Opus): a kept hand mark counts for K15 when the outbox has it saved, whichever screen is open.
+        outbox.saved = phoneHandMarks(applicationContext)
         watch.start()
         AlertCenter.inApp = inApp
         AlertCenter.inAppGone = inAppGone

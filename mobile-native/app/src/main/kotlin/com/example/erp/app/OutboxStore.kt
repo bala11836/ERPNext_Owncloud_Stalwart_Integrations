@@ -215,6 +215,9 @@ class OutboxStore private constructor(private val app: Context) {
      */
     private fun copy(item: Pending): Boolean {
         if (SendBox.token(app)?.user != item.user) return false
+        // A phone that does not tell its boot count: no background sending there (the job could never age a copy);
+        // the open app sends as before (cleanup row 2.83, known limit).
+        if (phoneClock().boot < 0) return false
         val own = senders[item.method]
         val copy = if (own == null) item.copy(mark = phoneClock()) else own.sendCopy(item) ?: return false
         if (!BackgroundSend.may(copy, item.user)) return false
@@ -359,16 +362,20 @@ class OutboxStore private constructor(private val app: Context) {
     private fun adoptAnswers() {
         // Only while what is kept here can be read: a locked or damaged outbox decides nothing about the copies.
         val here = opened()?.items ?: return
-        for ((id, tried) in SendBox.ids(app).orEmpty()) {
-            val mine = here.firstOrNull { it.id == id }
+        for ((id, _) in SendBox.ids(app).orEmpty()) {
             // A copy whose item went by a way that took no copy with it (or whose removal could not be written): it goes.
-            if (mine == null) SendBox.remove(app, id) else if (tried) markTried(mine)
+            if (here.none { it.id == id }) SendBox.remove(app, id)
         }
+        // I4 first: what the job sent once is asked about (`request_status`) before anything is decided, its copy kept,
+        // dropped or gone with the token.
+        for (id in SendBox.tried(app).orEmpty()) here.firstOrNull { it.id == id }?.let(::markTried)
         SendBox.tidy(app, here.map { it.id }.toSet())
         // Kept before the token came (or a copy that could not be written then): copied now. Not a step whose photo is
         // only its file's name here (it is copied when kept, with its photo).
         val have = SendBox.ids(app).orEmpty().map { it.first }.toSet()
-        for (item in here) if (item.id !in have && ProofPhotos.FILE !in item.args) copy(item)
+        var copied = false
+        for (item in here) if (item.id !in have && ProofPhotos.FILE !in item.args && copy(item)) copied = true
+        if (copied) SendJob.plan(app)
         val answers = SendBox.answers(app) ?: return
         if (answers.isEmpty()) return
         for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { item ->

@@ -221,6 +221,49 @@ class SendSafeTest {
         }
     }
 
+    /** Third check of 04e0ff7d: the copies (list and files) go before the token, so a stop between leaves no copy alone. */
+    @Test
+    fun b1_forgetTokenTakesTheCopiesBeforeTheToken() {
+        filled()
+        val folder = java.io.File(app.noBackupFilesDir, "send-items")
+        val seen = mutableListOf<String>()
+        val prefs = app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { p, key ->
+            if (key == SendSafe.TOKEN && !p.contains(SendSafe.TOKEN)) {
+                seen += "token"
+                assertTrue("no copy file left when the token goes", folder.listFiles().orEmpty().isEmpty())
+                assertTrue("no copy listed when the token goes", SendBox.ids(app).orEmpty().isEmpty())
+            }
+            if (key == SendSafe.ITEMS) seen += "list"
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        try {
+            SendBox.forgetToken(app)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+        } finally {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+        assertEquals(listOf("list", "token"), seen)
+    }
+
+    /** Third check of 04e0ff7d: keep reads the token under the box's lock: a token taken while it waits for it means no copy. */
+    @Test
+    fun b1_keepReadsTheTokenUnderTheBoxLock() {
+        filled()
+        var kept: Boolean? = null
+        val other = item("req-0000000000000002")
+        val t: Thread
+        synchronized(SendBox) {
+            t = kotlin.concurrent.thread { kept = SendBox.keep(app, other) }
+            Thread.sleep(300)
+            assertTrue("keep waits for the lock", t.isAlive)
+            SendSafe.remove(app, SendSafe.TOKEN)
+        }
+        t.join()
+        assertEquals(false, kept)
+        assertFalse(SendBox.ids(app)!!.any { it.first == other.id })
+    }
+
     @Test
     fun s1_onlyTheFourValues() {
         filled()

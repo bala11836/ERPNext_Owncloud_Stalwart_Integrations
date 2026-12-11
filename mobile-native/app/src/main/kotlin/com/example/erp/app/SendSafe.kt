@@ -276,7 +276,11 @@ object SendBox {
 
     data class Items(val items: List<Pending>)
 
-    /** [off]: IDs the job dropped for good (R1): never copied again until their item is settled. Content-free. */
+    /**
+     * [off]: IDs the job dropped for good (R1): never copied again until their item is settled. [tried]: IDs sent at least
+     * once (I4); kept with no copy too (a drop, the token's end) until the item is settled, so the open app asks
+     * `request_status` first. Both content-free.
+     */
     private data class Index(val ids: List<String> = emptyList(), val tried: Set<String> = emptySet(), val off: Set<String> = emptySet())
 
     @Synchronized
@@ -297,6 +301,10 @@ object SendBox {
         val items = index.ids.mapNotNull { id -> SendSafe.getItem(context, id)?.let(::parseItem)?.takeIf { it.id == id }?.let { if (id in index.tried) it.copy(tried = true) else it } }
         return Items(items)
     }
+
+    /** The IDs sent at least once, with or without a copy now (I4). Null when the list cannot be opened now. */
+    @Synchronized
+    fun tried(context: Context): Set<String>? = index(context)?.tried
 
     /** Only the IDs, with whether each was tried; no copy is opened. Null when the list cannot be opened now. */
     @Synchronized
@@ -356,7 +364,7 @@ object SendBox {
     fun tidy(context: Context, kept: Set<String>) {
         val index = index(context) ?: return
         SendSafe.keepOnlyItems(context, index.ids)
-        if (!kept.containsAll(index.off)) write(context, index.copy(off = index.off intersect kept))
+        if (!kept.containsAll(index.off) || !kept.containsAll(index.tried)) write(context, index.copy(off = index.off intersect kept, tried = index.tried intersect kept))
     }
 
     /** U1: the job's answer: kept for the next unlock, then the item goes (only while it is still kept). */
@@ -372,10 +380,10 @@ object SendBox {
     /** The job dropped a copy itself; [forGood] (R1): never copied again until its item is settled. */
     @Synchronized
     fun drop(context: Context, id: String, forGood: Boolean): Boolean {
-        if (!remove(context, id)) return false
-        if (!forGood) return true
+        val gone = SendSafe.removeItem(context, id)
         val index = index(context) ?: return false
-        return id in index.off || write(context, index.copy(off = index.off + id))
+        // Its tried mark stays (I4): the open app asks `request_status` before sending it again.
+        return write(context, index.copy(ids = index.ids - id, off = if (forGood) index.off + id else index.off)) && gone
     }
 
     /** The job's answers not yet told; null when they cannot be opened. */
@@ -417,9 +425,11 @@ object SendBox {
     @Synchronized
     fun forgetToken(context: Context) {
         SendJob.cancel(context)
-        // The copies first, then the token (a stop between leaves no copy without its token); R1's dropped IDs stay.
-        val off = index(context)?.off.orEmpty()
-        if (off.isEmpty() || !write(context, Index(off = off))) SendSafe.remove(context, SendSafe.ITEMS)
+        // The copies first, then the token (a stop between leaves no copy without its token); the dropped (R1) and tried
+        // (I4) IDs stay until their items are settled.
+        val index = index(context)
+        val left = Index(tried = index?.tried.orEmpty(), off = index?.off.orEmpty())
+        if (left == Index() || !write(context, left)) SendSafe.remove(context, SendSafe.ITEMS)
         SendSafe.keepOnlyItems(context, emptyList())
         SendSafe.remove(context, SendSafe.TOKEN)
     }

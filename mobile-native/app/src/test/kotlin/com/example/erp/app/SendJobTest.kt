@@ -191,6 +191,53 @@ class SendJobTest {
         }
     }
 
+    /**
+     * I4 (third check of 04e0ff7d): what the job sent without an answer stays "tried" when its copy goes, dropped after
+     * a restart or with the token's end: the open app asks `request_status` first, never sends it as new.
+     */
+    @Test
+    fun i4_theJobsTriedMarkOutlivesItsCopy() {
+        for (end in listOf("token", "restart")) {
+            Session.open(ByteArray(32) { 7 })
+            val box = outbox()
+            try {
+                assertTrue(SendBox.keepToken(app, SendToken(token, me, System.currentTimeMillis())))
+                assertTrue(box.keep(item()))
+                reply = { Reply.NoConnection("lost", sent = true) }
+                Session.lock()
+                assertEquals(end, PassEnd.AGAIN, SendJob.runOnce(app))
+                if (end == "token") SendBox.forgetToken(app) else SendBox.drop(app, item().id, forGood = false)
+                assertTrue(end, SendBox.ids(app)!!.isEmpty())
+                Session.open(ByteArray(32) { 7 })
+                val asked = mutableListOf<String>()
+                val server = Transport { method, _, _ -> asked += method; Reply.NoConnection("none") }
+                box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+                assertEquals(end, listOf(com.example.erp.core.Requests.STATUS), asked)
+                assertTrue(end, box.waiting.single().tried)
+            } finally {
+                box.forget()
+                Session.lock()
+                assertTrue(SendSafe.ready(app))
+            }
+        }
+    }
+
+    /** A phone that does not tell its boot count: nothing is copied, the open app sends as before (cleanup 2.83). */
+    @Test
+    fun boot_anUnknownBootCountCopiesNothing() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            box.phoneClock = { steady.copy(boot = -1) }
+            assertTrue(box.keep(item()))
+            assertTrue(SendBox.ids(app)!!.isEmpty())
+            assertTrue(pending().isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /** No duplicate: the job and the open app send one request ID once between them (I4, one run at a time). */
     @Test
     fun noDuplicate_theSameRequestIdGoesOnceBetweenTheJobAndTheOpenApp() {
@@ -230,8 +277,10 @@ class SendJobTest {
             assertTrue(box.keep(item()))
             assertTrue("no token: no copy", SendBox.ids(app)!!.isEmpty())
             assertTrue(SendBox.keepToken(app, SendToken(token, me, System.currentTimeMillis())))
+            SendJob.cancel(app)
             box.flush(Transport { _, _, _ -> Reply.NoConnection("none") }, Transport { _, _, _ -> Reply.NoConnection("none") }, com.example.erp.core.Tracer(), pause = {})
             assertEquals("a token came: what waits is copied at the next run", listOf(item().id), SendBox.ids(app)!!.map { it.first })
+            assertEquals("and the job is planned for it", SendJob.ID, pending().single().id)
         } finally {
             box.forget()
             Session.lock()

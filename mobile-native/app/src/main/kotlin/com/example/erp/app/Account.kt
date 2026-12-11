@@ -16,11 +16,14 @@ import com.example.erp.core.Outbox
 import com.example.erp.core.Outcome
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
+import com.example.erp.core.RequestProgress
+import com.example.erp.core.Requests
 import com.example.erp.core.Returned
 import com.example.erp.core.Saver
 import com.example.erp.core.SignIn
 import com.example.erp.core.SignInConfig
 import com.example.erp.core.SignInFailure
+import com.example.erp.core.SignedDecision
 import com.example.erp.core.Start
 import com.example.erp.core.TokenAnswer
 import com.example.erp.core.Tokens
@@ -84,6 +87,8 @@ class Account(
     private val outbox = OutboxStore.of(app).also { store ->
         store.user = { user }
         http?.pendingCheckIn = store::pendingCheckIn
+        // S10 (SD5): a decision's header: the kept one for its ID, the one made in this run, or signed now once.
+        http?.signDecision = { method, id, body -> DECISIONS.header(method, id, body, user, store.clockOffsetS, store.decisionHeader(id)) }
         // The team's marks without signal (b38, C12): sent per capture; the last ones before a role ends (G4). They go
         // with the sign-out, another person, a key erase and `no_access` only (TeamMarks), never with a withdrawal.
         store.senders = store.senders + (com.example.erp.core.TeamOffline.SYNC to com.example.erp.face.TeamMarks.Sender(app))
@@ -348,6 +353,33 @@ class Account(
     val signedIn: Boolean get() = door is Door.In
 
     private fun signedCall(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
+        val reply = signedOnce(method, args, trackingId, read, expect)
+        if (read || !SignedDecision.resends(method)) return reply
+        return decided(method, args, trackingId, reply, expect)
+    }
+
+    /**
+     * S10 (core `SignedDecision`): after a signed decision's answer. SD9: `signature_used` while `request_status` says
+     * it was carried out: the same call once more gives its first answer. SD6: a lost answer, no signal or a busy
+     * server: kept in the outbox with its header, and said so ([Reply.kept]). A decision sent without a header (none
+     * was made) is not kept.
+     */
+    private fun decided(method: String, args: Map<String, String?>, trackingId: String, reply: Reply, expect: Int?): Reply {
+        val requestId = args["request_id"] ?: trackingId
+        val header = DECISIONS.made(requestId) ?: outbox.decisionHeader(requestId) ?: return reply
+        if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {
+            val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
+            return if (status?.state == RequestProgress.DONE) signedOnce(method, args, trackingId, read = false, expect = expect) else reply
+        }
+        if (!SignedDecision.keeps(reply) || !outbox.keepDecision(method, args, requestId, header)) return reply
+        return when (reply) {
+            is Reply.NoConnection -> reply.copy(kept = true)
+            is Reply.Answer -> reply.copy(kept = true)
+            is Reply.Unsafe -> reply
+        }
+    }
+
+    private fun signedOnce(method: String, args: Map<String, String?>, trackingId: String, read: Boolean, expect: Int? = null): Reply {
         val http = http ?: return Reply.NoConnection("no server address is set in this build")
         val mine = generation
         if (expect != null && expect != mine) return Reply.Answer(401)

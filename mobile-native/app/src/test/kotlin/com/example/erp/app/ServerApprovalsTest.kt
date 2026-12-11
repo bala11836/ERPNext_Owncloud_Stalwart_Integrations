@@ -380,6 +380,17 @@ class ServerApprovalsTest {
         absent("did not reach the company system")
     }
 
+    /** S10, SD6: an approval kept on the phone with its signature says so, and offers no Try again: it sends by itself. */
+    @Test
+    fun sd6_aKeptApprovalSaysItSendsByItselfWithNoTryAgain() {
+        answers += Reply.NoConnection("timeout", sent = true, kept = true)
+        openItem()
+        approve()
+        waitFor(com.example.erp.core.SignedDecision.KEPT)
+        assertEquals(0, compose.onAllNodes(hasText("Try again") and hasClickAction()).fetchSemanticsNodes().size)
+        assertEquals(1, sent.size)
+    }
+
     @Test
     fun p18c_aReopenedDocumentThatCouldNotBeCheckedIsTriedAgainWithTheSameRequest() {
         answers += Reply.NoConnection("timeout", sent = true)

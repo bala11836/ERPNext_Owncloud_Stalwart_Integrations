@@ -25,9 +25,10 @@ import java.time.LocalDateTime
  * |     | that is no number, no list                          |                                                             |
  * | Q3  | approve                                             | only with `can_approve` and a suggestion, on a waiting      |
  * |     |                                                     | photo, never one the person took: `name`, `employee` (the   |
- * |     |                                                     | suggestion), `request_id`; otherwise nothing is sent        |
+ * |     |                                                     | suggestion), `request_id`, `version` (the row's `revision`, |
+ * |     |                                                     | else `modified`, when sent); otherwise nothing is sent      |
  * | Q4  | reject                                              | a waiting photo, never one the person took, a reason of 1 to|
- * |     |                                                     | 500 characters: `name`, `reason`, `request_id`              |
+ * |     |                                                     | 500 characters: `name`, `reason`, `request_id`, `version`   |
  * | Q5  | what the page says                                  | taken by and when, the shift, "Taken without signal", the   |
  * |     |                                                     | place's accuracy in words, the face match or "No face match"|
  * | Q6  | refusals                                            | every code of the calls its sentence; the key phone's guard |
@@ -63,6 +64,8 @@ data class QueuedCapture(
     val suggestedName: String?,
     val canApprove: Boolean,
     val note: String?,
+    /** S10 (SD11): the capture's `revision`, else its `modified`, as read; sent back as `version` so a late resend is compared. */
+    val version: String? = null,
 )
 
 /**
@@ -144,6 +147,7 @@ object FaceQueue {
             suggestedName = r.text("suggested_employee_name"),
             canApprove = yesNo(r["can_approve"]) ?: return null,
             note = r.text("note"),
+            version = (r["revision"] as? Number)?.toLong()?.toString() ?: r.text("revision") ?: r.text("modified"),
         )
     }
 
@@ -153,7 +157,7 @@ object FaceQueue {
     /** Q3: `face_queue_resolve`'s arguments, or null when there is nothing the person may approve. */
     fun resolveArgs(capture: QueuedCapture, me: String?, requestId: String): Map<String, String?>? {
         val employee = capture.suggested?.takeIf { capture.canApprove && open(capture, me) } ?: return null
-        return mapOf("name" to capture.name, "employee" to employee, "request_id" to requestId)
+        return mapOf("name" to capture.name, "employee" to employee, "request_id" to requestId).withVersion(capture)
     }
 
     /** Q4: why a reason cannot go, or null. */
@@ -168,8 +172,11 @@ object FaceQueue {
     /** Q4: `face_queue_reject`'s arguments, or null when it may not go. */
     fun rejectArgs(capture: QueuedCapture, me: String?, reason: String, requestId: String): Map<String, String?>? {
         if (!open(capture, me) || reasonProblem(reason) != null) return null
-        return mapOf("name" to capture.name, "reason" to reason.trim(), "request_id" to requestId)
+        return mapOf("name" to capture.name, "reason" to reason.trim(), "request_id" to requestId).withVersion(capture)
     }
+
+    /** S10 (SD11): the revision the person saw, when the server sent one; without it a late resend is `decision_too_old`. */
+    private fun Map<String, String?>.withVersion(capture: QueuedCapture) = capture.version?.let { this + ("version" to it) } ?: this
 
     /** Q5: who took it and when, and the shift: "Taken by Sam Supervisor, 3 Dec 08:15. Shift: Morning." */
     fun taken(capture: QueuedCapture): String {

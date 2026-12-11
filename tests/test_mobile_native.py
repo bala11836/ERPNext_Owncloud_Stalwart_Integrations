@@ -1153,7 +1153,11 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('open { result -> if (answered.compareAndSet(false, true)) done(result) }', once)
         self.assertIn('if (erasing() || !answered.compareAndSet(false, true)) throw e', once)
         signing = main.split('private fun sign(what: String, done: (Boolean, String?) -> Unit) {')[1].split('\n    }\n')[0]
-        self.assertIn('open = { answer -> lock.confirm(this, what, answer) }', signing)
+        self.assertIn('open = { answer -> decisionQuestion(what, answer) }', signing)
+        # S10 (SD4): the one question is the app key's (it arms one decision signature); without a key, the lock's as before.
+        question = main.split('private fun decisionQuestion(')[1].split('\n    }\n')[0]
+        self.assertIn('DECISIONS.arm(outcome.value)', question)
+        self.assertIn('!opened -> close = lock.confirm(this, what, answer)', question)
         self.assertIn('notOpened = LockResult.Trouble(FINGERPRINT_NOT_OPENED), closed = LockResult.Cancelled, erasing = { lock.erasing }', signing)
         self.assertIn('if (asking) FingerprintQuestion.close = close', signing)
         self.assertIn('FingerprintQuestion.left(asking)', page)
@@ -1515,7 +1519,9 @@ class MobileNativeTests(unittest.TestCase):
         # The activity makes no connection of its own (b71 removed the test builds' untokened one): its calls use account.transport.
         self.assertNotIn('HttpTransport(', main)
         self.assertIn('ServerInbox(keptReader, account.transport, ', main)
-        transport = account.split('val transport = Transport {')[1].split('\n    }\n')[0]
+        # S10: signedCall sends once (signedOnce) and then settles a signed decision (decided).
+        self.assertIn('val reply = signedOnce(method, args, trackingId, read, expect)', account)
+        transport = account.split('private fun signedOnce(')[1].split('\n    }\n')[0]
         self.assertEqual(transport.count('http.callAs('), 2)
         self.assertEqual(transport.count('renew(first, mine)'), 1)
         # A call is never sent again once another sign-in began (owner's review, 30 Nov).

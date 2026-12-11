@@ -147,4 +147,16 @@ class FaceQueueTest {
         assertEquals("Taken, $at. Shift: Morning.", FaceQueue.taken(one("captured_by_name" to "sup@example.com")))
         assertNull("a role word that is not text: unreadable", FaceQueue.captures(listOf(row + ("captured_by_role_word" to 3))))
     }
+
+    /** S10 (SD11): resolve and reject carry the capture's revision (else `modified`) inside the signed body. */
+    @Test
+    fun sd11_resolveAndRejectSendTheRevisionTheyShowed() {
+        val modified = one("modified" to "2026-12-03 08:15:01.000001")
+        assertEquals("2026-12-03 08:15:01.000001", FaceQueue.resolveArgs(modified, "pm@example.com", "r1")!!["version"])
+        assertEquals("2026-12-03 08:15:01.000001", FaceQueue.rejectArgs(modified, "pm@example.com", "Not him.", "r1")!!["version"])
+        val revised = one("revision" to 4, "modified" to "x")
+        assertEquals("the revision first", "4", FaceQueue.resolveArgs(revised, "pm@example.com", "r1")!!["version"])
+        assertTrue("\"version\":\"4\"" in SignedDecision.body(FaceQueue.rejectArgs(revised, "pm@example.com", "Not him.", "r1")!!))
+        assertFalse("none read: none sent", "version" in FaceQueue.resolveArgs(one(), "pm@example.com", "r1")!!)
+    }
 }

@@ -226,6 +226,28 @@ class HttpTransportTest {
         }
     }
 
+    /** S10, SD2 and SD3: a decision carries `X-Signed-Decision`, signed over the exact body that is sent; nothing else does. */
+    @Test
+    fun sd2_aDecisionCarriesItsSignatureOverTheExactBodySent() {
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val args = linkedMapOf("request_id" to id, "name" to "PE-1", "action" to "Approve")
+        var asked: Triple<String, String, String>? = null
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.apply { signDecision = { m, i, b -> asked = Triple(m, i, b); "eyJ1Ijoi.MEUCIQ" } }.call(method, args, id)
+            assertTrue(server.request, server.request.contains("X-Signed-Decision: eyJ1Ijoi.MEUCIQ"))
+            assertEquals(Triple(method, id, com.example.erp.core.SignedDecision.body(args)), asked)
+            assertTrue("the body signed is the body sent", server.request.endsWith(asked!!.third))
+        }
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1Ijoi.MEUCIQ" } }.call("frappe.ping", emptyMap(), id)
+            assertFalse("not a decision: no signature", server.request.contains("X-Signed-Decision"))
+        }
+        Pretend(200, "{}").use { server ->
+            HttpTransport(server.base) { "token-abc" }.apply { signDecision = { _, _, _ -> "eyJ1\r\nX-Evil: 1" } }.call(method, args, id)
+            assertFalse("a line break never goes into a header", server.request.contains("X-Signed-Decision") || server.request.contains("X-Evil"))
+        }
+    }
+
     /** OB7: while an own check-in waits on the phone, every call of the sign-in says so (`no_check_in`, API.md). */
     @Test
     fun aWaitingCheckInGoesInItsHeaderOnlyWithASignInAndOnlyAsPlainText() {

@@ -1,0 +1,144 @@
+package com.example.erp.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** One test per row of the path table in SignedDecision.kt (SD1-SD10). */
+class SignedDecisionTest {
+    private val t0 = 1_800_000_000_000L
+    private val id = "req-0000000000000001"
+    private fun trace() = Trace("t", "a", 0, emptyList())
+    private fun result(outcome: Outcome, sentence: String = "x") = SaveResult(outcome, sentence, trace())
+
+    private fun kept(method: String = OtherApprovals.DECIDE, at: Long = t0) =
+        Pending(id, method, mapOf("name" to "PE-1", "request_id" to id), SignedDecision.WHAT, "decision|$id", "decision|$id", "a@example.com", at, SignedDecision.RESEND_MS, tried = true, decision = "eyJ1Ijoi.MEUCIQ")
+
+    @Test
+    fun sd1_everyVerifyApproveAndPayIsSignedAndNothingElse() {
+        for (m in listOf(
+            Approvals.VERIFY, Approvals.REVIEW, Approvals.HR_CONFIRM, SheetReview.METHOD, Exceptions.REVIEW, OtherApprovals.DECIDE,
+            FaceRegistration.DECIDE, FaceQueue.RESOLVE, FaceQueue.REJECT, Presence.DECIDE, AdminLists.LIFT, AdminLists.BLOCK,
+            Sessions.TABLET_ALLOW, NumberCheck.IN_PERSON, SignupChecks.CONFIRM, SignupChecks.APPROVE, SignupChecks.REFUSE, SignupChecks.CONFIRM_REKEY,
+            Zones.DECIDE, Zones.RETIRE, Zones.SETTINGS, Zones.CIRCLE,
+        )) assertTrue(m, SignedDecision.signs(m))
+        for (m in listOf(Attendance.CHECK_IN, Attendance.CHECK_OUT, Tasks.ACT, Requests.STATUS, Sessions.END)) assertFalse(m, SignedDecision.signs(m))
+        assertTrue("an approved payment is sent again by itself (MD, 11 Dec)", SignedDecision.resends(OtherApprovals.DECIDE))
+        assertFalse("a zone call keeps no request ID on the server: never sent again", SignedDecision.resends(Zones.DECIDE))
+    }
+
+    @Test
+    fun sd2_theDocumentHoldsTheSixFieldsInOrderWithTheBodysHash() {
+        val body = SignedDecision.body(mapOf("request_id" to id, "name" to "PE-1"))
+        val document = SignedDecision.document("a@example.com", OtherApprovals.DECIDE, id, body, "2026-12-11T10:00:00+05:30", -3)
+        val json = String(java.util.Base64.getUrlDecoder().decode(document), Charsets.UTF_8)
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(body.toByteArray()).joinToString("") { "%02x".format(it) }
+        assertEquals(
+            """{"user":"a@example.com","method":"${OtherApprovals.DECIDE}","request_id":"$id","body_sha256":"$sha","signed_at":"2026-12-11T10:00:00+05:30","clock_offset_s":-3}""",
+            json,
+        )
+        assertFalse("base64url without padding", document.contains('=') || document.contains('+') || document.contains('/'))
+        assertFalse("no offset known: left out", String(java.util.Base64.getUrlDecoder().decode(SignedDecision.document("a", "m", id, body, "t", null))).contains("clock_offset_s"))
+        assertEquals("2026-12-11T10:00:00+05:30", SignedDecision.signedAt(java.time.Instant.parse("2026-12-11T04:30:00.400Z").toEpochMilli(), java.time.ZoneId.of("Asia/Kolkata")))
+        assertEquals("the header: the document, a dot, the signature", "$document.AQID", SignedDecision.header(document, byteArrayOf(1, 2, 3)))
+    }
+
+    @Test
+    fun sd3_theSameArgumentsAreAlwaysTheSameBody() {
+        val one = SignedDecision.body(linkedMapOf("name" to "PE-1", "request_id" to id, "reason" to null))
+        val two = SignedDecision.body(linkedMapOf("reason" to null, "request_id" to id, "name" to "PE-1"))
+        assertEquals(one, two)
+        assertEquals("""{"name":"PE-1","reason":null,"request_id":"$id"}""", one)
+        assertNotEquals(SignedDecision.digest(one), SignedDecision.digest(SignedDecision.body(mapOf("name" to "PE-2", "request_id" to id))))
+    }
+
+    @Test
+    fun sd6_aLostAnswerNoSignalOrABusyServerIsKept() {
+        assertTrue(SignedDecision.keeps(Reply.NoConnection("timeout", sent = true)))
+        assertTrue(SignedDecision.keeps(Reply.NoConnection("no signal")))
+        assertTrue(SignedDecision.keeps(Reply.Answer(503)))
+        assertTrue(SignedDecision.keeps(Reply.Answer(429)))
+        assertTrue(SignedDecision.keeps(Reply.Answer(409, fields = mapOf("code" to "in_progress"))))
+        assertFalse("refused by a rule", SignedDecision.keeps(Reply.Answer(417, fields = mapOf("code" to "decided"))))
+        assertFalse("signed out", SignedDecision.keeps(Reply.Answer(401)))
+        assertFalse("done", SignedDecision.keeps(Reply.Answer(200)))
+        assertFalse("not safe: nothing left the phone, and it never would", SignedDecision.keeps(Reply.Unsafe("cert")))
+    }
+
+    @Test
+    fun sd6_aKeptDecisionSaysItSendsByItselfAndIsToldSentOnceDone() {
+        val saved = Saver(Tracer()) { _, _, _ -> Reply.NoConnection("timeout", sent = true, kept = true) }.save(id, "a", OtherApprovals.DECIDE, emptyMap())
+        assertTrue(saved.kept)
+        assertEquals(SignedDecision.KEPT, saved.sentence)
+        val plain = Saver(Tracer()) { _, _, _ -> Reply.NoConnection("timeout", sent = true) }.save(id, "a", OtherApprovals.DECIDE, emptyMap())
+        assertFalse("not kept: the usual words", plain.kept)
+        assertEquals(NO_ANSWER, plain.sentence)
+        assertEquals(Settled.Done(Told(id, SignedDecision.SENT, ok = true)), Outbox.settle(kept(), result(Outcome.SAVED), null))
+        assertEquals(SignedDecision.SENT, Outbox.doneWords(kept()))
+        assertEquals(Settled.Keep(stop = true), Outbox.settle(kept(), result(Outcome.NO_CONNECTION), null))
+        // A refusal the server named is final for a decision (it rolled it back); without a code (a gateway) it waits.
+        assertTrue((Outbox.settle(kept(), result(Outcome.REFUSED, "Decided already."), "decided") as Settled.Done).told.sentence.contains("Decided already."))
+        assertEquals(Settled.Keep(stop = false, soon = false), Outbox.settle(kept(), result(Outcome.REFUSED), null))
+        // The screens: kept words, the ID stays, no Try again.
+        for (said in listOf(
+            Approvals.said(Verdict.APPROVE, saved, null), OtherApprovals.said("Approve", saved, null, null, java.time.LocalDateTime.now()),
+            SheetReview.whole(saved, null), Sessions.tabletSaid(saved, null),
+        )) {
+            assertTrue(said.kept && said.keepId && !said.done)
+            assertEquals(SignedDecision.KEPT, said.sentence)
+        }
+    }
+
+    @Test
+    fun sd7_pastTheResendHoursOrExpiredOnTheServerItIsApprovedAgain() {
+        assertFalse(Outbox.tooOld(kept(), t0 + SignedDecision.RESEND_MS - 1, Requests.KEEP_DAYS))
+        assertTrue(Outbox.tooOld(kept(), t0 + SignedDecision.RESEND_MS, Requests.KEEP_DAYS))
+        assertEquals(SignedDecision.EXPIRED, Outbox.tooOldWords(kept()))
+        assertEquals("This approval could not be sent in time. Please approve again.", SignedDecision.EXPIRED)
+        assertEquals(Settled.Done(Told(id, SignedDecision.EXPIRED, ok = false)), Outbox.settle(kept(), result(Outcome.REFUSED), SignedDecision.EXPIRED_CODE))
+        assertEquals(24, SignedDecision.RESEND_HOURS)
+    }
+
+    @Test
+    fun sd8_theSignaturesRefusalsInPlainWords() {
+        for (code in listOf("signature_needed", "signature_invalid", "signature_mismatch", "signature_expired", "signature_used")) {
+            val words = SignedDecision.sentence(code)!!
+            assertFalse(code, words.contains("_") || words.contains("signature_"))
+            val saved = Saver(Tracer()) { _, _, _ -> Reply.Answer(417, "raw", mapOf("code" to code)) }.save(id, "a", OtherApprovals.DECIDE, emptyMap())
+            assertEquals("the Saver says the app's own words", words, saved.sentence)
+        }
+        assertNull(SignedDecision.sentence("decided"))
+    }
+
+    @Test
+    fun sd11_aLateResendTheServerCannotCompareOrWhoseDocumentChangedIsDecidedAgain() {
+        assertEquals("This approval could not be sent in time. Open it again and decide again.", SignedDecision.STALE)
+        for (code in listOf("decision_too_old", "stale_decision")) {
+            assertEquals(code, SignedDecision.STALE, SignedDecision.sentence(code))
+            assertEquals("final, never signed again by itself", Settled.Done(Told(id, SignedDecision.STALE, ok = false)), Outbox.settle(kept(), result(Outcome.REFUSED), code))
+            val saved = Saver(Tracer()) { _, _, _ -> Reply.Answer(417, "raw", mapOf("code" to code)) }.save(id, "a", OtherApprovals.DECIDE, emptyMap())
+            assertEquals(SignedDecision.STALE, saved.sentence)
+        }
+    }
+
+    @Test
+    fun sd9_signatureUsedWaitsForRequestStatus() {
+        assertEquals("kept: the next round asks request_status first", Settled.Keep(stop = false), Outbox.settle(kept(), result(Outcome.REFUSED), SignedDecision.USED))
+        assertFalse("never final", Outbox.lasting(OtherApprovals.DECIDE, SignedDecision.USED))
+    }
+
+    @Test
+    fun sd10_theSendOnlyJobNeverSendsADecision() {
+        assertFalse(SignedDecision.sendOnlyMay(kept()))
+        assertTrue(SignedDecision.sendOnlyMay(kept().copy(decision = null, method = Attendance.CHECK_IN)))
+    }
+
+    @Test
+    fun theS10ServerIsKnown() {
+        assertTrue("e63c2e9a2173" in SignIn.KNOWN_CONTRACTS)
+        assertFalse("no zones on S10 alone", Zones.zonesServer("e63c2e9a2173"))
+    }
+}

@@ -7,14 +7,17 @@ package com.example.erp.core
  * here it is an interface, so every path is tested without a server.
  */
 sealed interface Reply {
+    /** SD6 (core `SignedDecision`): a signed decision with this answer was kept on the phone and sends by itself. */
+    val kept: Boolean get() = false
+
     /** The server (or the gateway in front of it) answered. [message] is the server's own sentence, when it sent one. */
-    data class Answer(val status: Int, val message: String? = null, val fields: Map<String, String?> = emptyMap(), val tookMs: Long = 0) : Reply
+    data class Answer(val status: Int, val message: String? = null, val fields: Map<String, String?> = emptyMap(), val tookMs: Long = 0, override val kept: Boolean = false) : Reply
 
     /**
      * Nothing answered: no signal, a timeout, an address that does not resolve. [sent]: the request had left the
      * phone whole before the answer was lost (a read timeout, a dropped connection), so it may have been done.
      */
-    data class NoConnection(val reason: String, val tookMs: Long = 0, val sent: Boolean = false) : Reply
+    data class NoConnection(val reason: String, val tookMs: Long = 0, val sent: Boolean = false, override val kept: Boolean = false) : Reply
 
     /**
      * The connection was refused as not safe: the other end showed a certificate this app does not trust, or one made
@@ -37,7 +40,8 @@ enum class Outcome { SAVED, STORED_DIFFERENTLY, REFUSED, NOT_ALLOWED, NOT_SIGNED
 /** [unsafe]: the connection was refused as not safe ([Reply.Unsafe]); nothing was sent. */
 /** [slowDown]: a 429 (b56): nothing was done; try later; the outbox keeps the item, never clears it. */
 /** [paused] (P216 `client_revoked`): the server does not take this app for now; nothing was done; kept, tried again. */
-data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap(), val unsafe: Boolean = false, val slowDown: Boolean = false, val paused: Boolean = false)
+/** [kept] (S10, SD6): a signed decision kept on the phone that sends by itself; [sentence] says so, no Try again. */
+data class SaveResult(val outcome: Outcome, val sentence: String, val trace: Trace, val fields: Map<String, String?> = emptyMap(), val unsafe: Boolean = false, val slowDown: Boolean = false, val paused: Boolean = false, val kept: Boolean = false)
 
 class Saver(private val tracer: Tracer, private val transport: Transport) {
     /**
@@ -54,6 +58,21 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
         kinds: Map<String, ReadBack.Kind> = emptyMap(),
         readBack: ((Map<String, String?>) -> Reply)? = null,
     ): SaveResult {
+        var got: Reply? = null
+        val result = answer(id, action, method, args, kinds, readBack) { got = it }
+        // SD6: a signed decision kept on the phone says so, whatever the answer was (it sends by itself).
+        return if (got?.kept == true) result.copy(sentence = SignedDecision.KEPT, kept = true) else result
+    }
+
+    private fun answer(
+        id: String,
+        action: String,
+        method: String,
+        args: Map<String, String?>,
+        kinds: Map<String, ReadBack.Kind>,
+        readBack: ((Map<String, String?>) -> Reply)?,
+        seen: (Reply) -> Unit,
+    ): SaveResult {
         // Kept so the result still has a trace if sign-out or a wipe clears the tracker while this save waits.
         val started = tracer.start(id, action)
         // Field names only: the trace's notes never hold a value.
@@ -64,6 +83,7 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
         } catch (e: RuntimeException) {
             Reply.NoConnection(e.javaClass.simpleName)
         }
+        seen(reply)
         if (reply is Reply.Unsafe) {
             tracer.mark(id, Point.NETWORK, false, "not safe", reply.tookMs, detail = reply.reason)
             // Not NO_CONNECTION: no "try when you have signal". The outbox keeps the item (SERVER_FAILED).
@@ -106,7 +126,7 @@ class Saver(private val tracer: Tracer, private val transport: Transport) {
                 tracer.mark(id, Point.SERVER, false, "refused by a rule of the company system (${reply.status})", detail = reply.message)
                 // A refusal about the request ID itself (P157) has the app's own plain words, never the server's.
                 // b56: a 429 with a code (a limit the server names) keeps its sentence, and is still "slow down" for the outbox.
-                return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The company system did not accept this, and gave no reason.")
+                return done(started, Outcome.REFUSED, Requests.sentence(reply.fields["code"]) ?: SignedDecision.sentence(reply.fields["code"]) ?: readable(reply.message) ?: "The company system did not accept this, and gave no reason.")
                     .copy(slowDown = reply.status == 429)
             }
             // P216 (S9): the server does not take this app for now (`client_revoked` at the renewal): kept, tried again later.

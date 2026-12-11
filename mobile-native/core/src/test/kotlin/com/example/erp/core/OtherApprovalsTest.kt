@@ -225,6 +225,7 @@ class OtherApprovalsTest {
             mapOf("doctype" to "Payment Entry", "name" to "ACC-PAY-0001", "action" to "Approve", "version" to "2026-12-01 08:00:00.123456", "request_id" to id, "state" to "Pending"),
             OtherApprovals.args(item(), "Approve", id),
         )
+        assertTrue("SD11: the revision shown is in the signed body", "\"version\":\"2026-12-01 08:00:00.123456\"" in SignedDecision.body(OtherApprovals.args(item(), "Approve", id)))
         assertFalse(OtherApprovals.args(item("state" to null), "Approve", id).containsKey("state"))
         // What is sent is kept in its key and found again whatever the version (P18c).
         val d = OtherApprovals.decision(item(), "Approve")

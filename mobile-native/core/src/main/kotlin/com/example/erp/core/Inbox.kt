@@ -349,7 +349,8 @@ enum class Verdict(val word: String, val server: String, val method: String) {
  * What the person reads after a decision. [keepId]: a retry is the same request. [lookAgain]: read the entry anew.
  * [reason]: N26, the server asks a reason for this rejection: it is typed on the page and the rejection goes again.
  */
-data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false)
+/** [kept] (S10, SD6): a signed decision kept on the phone, sent by itself: its ID stays, and no Try again is offered. */
+data class Said(val sentence: String, val done: Boolean, val keepId: Boolean = false, val lookAgain: Boolean = false, val web: Boolean = false, val reread: Boolean = false, val reason: Boolean = false, val kept: Boolean = false)
 
 object Approvals {
     const val WAITING = "erpnext_drive_integrations.notifications.api.waiting"
@@ -661,6 +662,7 @@ object Approvals {
 
     /** A1 to A8: the answer, for the person. */
     fun said(verdict: Verdict, result: SaveResult, code: String?): Said = when {
+        result.kept -> Said(result.sentence, false, keepId = true, kept = true)
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> Said(
             when (verdict) {
                 Verdict.APPROVE -> "Approved."

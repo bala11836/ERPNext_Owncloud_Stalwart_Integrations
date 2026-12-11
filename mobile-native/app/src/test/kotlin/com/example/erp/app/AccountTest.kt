@@ -111,6 +111,9 @@ class AccountTest {
         /** How many calls waited at [gate]: a test proves its call was really held. */
         val gateWaits = java.util.concurrent.atomic.AtomicInteger()
 
+        /** S10: a method's answers in turn (status and body), before its usual one; empty: the usual one. */
+        val scripted = java.util.concurrent.ConcurrentHashMap<String, ArrayDeque<Pair<Int, String>>>()
+
         /** False: the server hands out tokens and then accepts none of them (an account switched off). */
         @Volatile var acceptsWhatItIssues = true
 
@@ -174,6 +177,7 @@ class AccountTest {
             gate?.let { (held, latch) -> if (method == held) { gateWaits.incrementAndGet(); latch.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
             // Everything else needs a token the server still accepts.
             if (!accepted) return 401 to """{"exc_type": "AuthenticationError"${tokenCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}"""
+            scripted[method.substringBefore('?')]?.let { queue -> synchronized(queue) { queue.removeFirstOrNull() } }?.let { return it }
             return when (method) {
                 SignIn.BOOTSTRAP -> if (boot != null) 200 to """{"message": $boot}""" else if (bootstrapStatus != 200) bootstrapStatus to """{"exc_type": "PermissionError"${bootstrapCode?.let { ", \"code\": \"$it\"" }.orEmpty()}}""" else 200 to """{"message": {"user": "$user", "full_name": "Person of $user", "manager": false,
                     "sites": [{"name": "SITE-1", "label": "Site A"}], "check_in_sites": [], "employee": null, "version": "0.2.0",
@@ -328,10 +332,69 @@ class AccountTest {
 
     @After
     fun restore() {
+        DECISIONS.forget()
         Session.lock()
         SettingsInUse.now = settingsBefore
         forgetHrDraft()
         forgetTaskDraft()
+    }
+
+    /**
+     * S10 (SD2, SD5, SD6): an approval whose answer was lost goes signed, is kept with its header, and the outbox sends
+     * the same request with the same signature and body again; carried out once, it is told "Approval sent.".
+     */
+    @Test
+    fun sd6_aDecisionWithALostAnswerIsSentAgainBySelfWithTheSameSignature() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val pair = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        DECISIONS.arm(AppKey.Armed(java.security.Signature.getInstance("SHA256withECDSA").apply { initSign(pair.private) }))
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        val args = mapOf("name" to "PE-1", "action" to "Approve", "request_id" to callId)
+        server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
+        val first = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, args)
+        assertTrue(first.kept)
+        assertEquals(com.example.erp.core.SignedDecision.KEPT, first.sentence)
+        fun header(r: Request) = r.head.lineSequence().firstOrNull { it.startsWith("X-Signed-Decision:") }?.substringAfter(":")?.trim()
+        val sent = server.requests.last { it.path.endsWith(method) }
+        val signed = header(sent)!!
+        val document = org.json.JSONObject(String(java.util.Base64.getUrlDecoder().decode(signed.substringBeforeLast('.'))))
+        assertEquals("a@example.com", document.getString("user"))
+        assertEquals(method, document.getString("method"))
+        assertEquals(callId, document.getString("request_id"))
+        assertEquals(com.example.erp.core.SignedDecision.digest(sent.body), document.getString("body_sha256"))
+        assertTrue("signed by the key the fingerprint unlocked", java.security.Signature.getInstance("SHA256withECDSA").apply {
+            initVerify(pair.public)
+            update(com.example.erp.core.SignedDecision.PREFIX.toByteArray() + java.util.Base64.getUrlDecoder().decode(signed.substringBeforeLast('.')))
+        }.verify(java.util.Base64.getUrlDecoder().decode(signed.substringAfterLast('.'))))
+        DECISIONS.forget() // a restart in between: only the outbox's copy is left
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
+        val box = OutboxStore.of(app)
+        assertEquals("kept with its header", signed, box.decisionHeader(callId))
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        val again = server.requests.filter { it.path.endsWith(method) }
+        assertEquals("sent again once by itself; asked: ${server.requests.map { it.path.substringAfterLast('.') }}; told: ${box.told}; waiting: ${box.waiting}", 2, again.size)
+        assertEquals("the same signature: never signed again", signed, header(again[1]))
+        assertEquals("the same body", sent.body, again[1].body)
+        assertEquals("the same request ID", callId, org.json.JSONObject(again[1].body).getString("request_id"))
+        assertEquals(com.example.erp.core.SignedDecision.SENT, box.told.single().sentence)
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        assertEquals("carried out once", 2, server.requests.count { it.path.endsWith(method) })
+        box.forget()
+        Unit
+    }
+
+    /** S10: a decision with no fingerprint given goes unsigned and is never kept (the server says why). */
+    @Test
+    fun sd6_aDecisionWithoutASignatureIsNotKept() = Pretend().use { server ->
+        OutboxStoreTest.newStore()
+        val account = signedInAndOpen(server)
+        val method = com.example.erp.core.OtherApprovals.DECIDE
+        server.scripted[method] = ArrayDeque(listOf(503 to "{}"))
+        val result = Saver(Tracer(), account.transport).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
+        assertFalse(result.kept)
+        assertFalse(server.requests.last { it.path.endsWith(method) }.head.contains("X-Signed-Decision"))
+        assertTrue(OutboxStore.of(app).waiting.isEmpty())
     }
 
     @Test

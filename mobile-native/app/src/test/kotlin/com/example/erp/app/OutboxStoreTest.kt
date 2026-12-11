@@ -1428,6 +1428,52 @@ class OutboxStoreTest {
         compose.onNodeWithText(com.example.erp.core.TeamOffline.MARKS_AGAIN).assertIsDisplayed()
     }
 
+    private val decideArgs = mapOf("name" to "PE-1", "action" to "Approve", "request_id" to ID)
+
+    /** S10, SD6 and SD5: a payment approved with a lost answer is kept with its header, sent again unchanged once, then told. */
+    @Test
+    fun sd6_aKeptPaymentIsSentAgainUnchangedOnceAndToldSent() {
+        val box = store()
+        box.keepClock(-2)
+        assertTrue(box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        assertTrue("kept twice: one item", box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ2.OTHER", madeAt = wall))
+        val again = newProcess()
+        assertEquals("sealed with its signature, unchanged", "eyJ1Ijoi.MEUCIQ", again.decisionHeader(ID))
+        assertEquals(-2L, again.waiting.single().offsetS)
+        assertNull("never sent as a waiting check-in", again.pendingCheckIn())
+        val server = Server(Requests.STATUS to notReceived, com.example.erp.core.OtherApprovals.DECIDE to Reply.Answer(200, fields = mapOf("ok" to "true")))
+        flush(again, server)
+        assertEquals("asked first: it may have arrived", 1, server.count(Requests.STATUS))
+        assertEquals(listOf(com.example.erp.core.OtherApprovals.DECIDE to decideArgs), server.calls.filter { it.first == com.example.erp.core.OtherApprovals.DECIDE })
+        assertEquals(com.example.erp.core.SignedDecision.SENT, again.told.single().sentence)
+        assertNull(again.decisionHeader(ID))
+        flush(again, server)
+        assertEquals("carried out once: never sent again", 1, server.count(com.example.erp.core.OtherApprovals.DECIDE))
+    }
+
+    /** S10, SD7: past `decision_resend_hours` it is never sent; the person is told to approve again. */
+    @Test
+    fun sd7_pastItsHoursADecisionIsNotSentAndThePersonApprovesAgain() {
+        assertTrue(store().keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ", madeAt = wall))
+        wall += com.example.erp.core.SignedDecision.RESEND_MS
+        val server = Server(Requests.STATUS to notReceived)
+        flush(store(), server)
+        assertEquals(0, server.count(com.example.erp.core.OtherApprovals.DECIDE))
+        assertEquals("This approval could not be sent in time. Please approve again.", store().told.single().sentence)
+        assertTrue(store().waiting.isEmpty())
+    }
+
+    /** S10: a zone call keeps no request ID on the server, so it is never kept to send again; nor is anything but a decision. */
+    @Test
+    fun sd6_onlyADecisionTheServerDoesOnceIsKept() {
+        assertFalse(store().keepDecision(com.example.erp.core.Zones.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ"))
+        assertFalse(store().keepDecision(Attendance.CHECK_IN, decideArgs, ID, "eyJ1Ijoi.MEUCIQ"))
+        me = null
+        assertFalse("nobody signed in", store().keepDecision(com.example.erp.core.OtherApprovals.DECIDE, decideArgs, ID, "eyJ1Ijoi.MEUCIQ"))
+        me = "a@example.com"
+        assertTrue(store().waiting.isEmpty())
+    }
+
     companion object {
         /** Robolectric gives every test a new application: the one store is made again from it, as in a new process. */
         fun newStore() = OutboxStore::class.java.getDeclaredField("one").apply { isAccessible = true }.set(null, null)

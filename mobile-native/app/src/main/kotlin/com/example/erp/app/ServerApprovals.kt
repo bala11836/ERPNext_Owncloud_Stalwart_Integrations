@@ -281,9 +281,9 @@ internal fun ApprovalPage(
             val answer = said
             if (answer != null && !answer.second.lookAgain) {
                 val (decision, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else RefusalNotice(words.sentence)
+                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
                 if (!words.done) then(step)
-                if (words.keepId) MainButton("Try again", { said = null; decide(decision, again = true) })
+                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(decision, again = true) })
                 if (words.web) web()
                 OutlineButton("Back to the list", back)
                 return@Column

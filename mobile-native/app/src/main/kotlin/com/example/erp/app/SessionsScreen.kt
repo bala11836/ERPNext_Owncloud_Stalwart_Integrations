@@ -191,11 +191,11 @@ fun SessionsScreen(server: ServerSessions, sign: (String, (Boolean, String?) -> 
                 Text("For the admin: a tablet whose key the kill switch blocked. Give the person's user ID and the reason.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
                 val problem = Sessions.tabletProblem(user, reason)
                 tabletTrouble?.let { Notice(StatusKind.WARN, it) }
-                tabletAnswer?.let { if (it.done) Notice(StatusKind.OK, it.sentence) else RefusalNotice(it.sentence) }
+                tabletAnswer?.let { if (it.done) Notice(StatusKind.OK, it.sentence) else if (it.kept) Notice(StatusKind.WAIT, it.sentence) else RefusalNotice(it.sentence) }
                 when {
                     sending -> Unit
                     asOf != null -> Notice(StatusKind.NONE, NEEDS_CONNECTION_SEND)
-                    tabletAnswer?.keepId == true -> MainButton("Try again", {
+                    tabletAnswer?.keepId == true && tabletAnswer?.kept != true -> MainButton("Try again", {
                         val args = Sessions.tabletArgs(user, reason, "") ?: return@MainButton
                         signed(Sessions.tabletQuestion(user, reason), Sessions.tabletKey(user, reason), { id -> server.allowTablet(id, args + ("request_id" to id)) }, { tabletTrouble = it }) { tabletAnswer = it }
                     })

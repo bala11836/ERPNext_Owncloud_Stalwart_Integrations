@@ -58,8 +58,9 @@ class Safe(context: Context, file: String = FILE) {
         /** b61: mail's own sealed file (its sign-in, its session, the recent mail kept: [MailLink]), wiped with the safe. */
         const val MAIL = "safe-mail"
 
-        /** Works while locked too: emptying needs no key. The kept copies go with it. */
+        /** Works while locked too: emptying needs no key. The kept copies and the private-network node (b94) go with it. */
         fun wipe(context: Context) {
+            PrivateLink.wipe(context) // b94: the private-network node leaves; its sealed state and folder go
             clear(context, FILE)
             ProofPhotos.wipe(context) // the outbox's proof photos, each in its own sealed file, go with it
             KeptCopies.wipe(context) // under its lock: never between a copy's check and its write; the lanes' hold too (b58)

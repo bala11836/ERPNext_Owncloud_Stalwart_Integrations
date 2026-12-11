@@ -1836,7 +1836,7 @@ class MobileNativeTests(unittest.TestCase):
         # Chat's client closes with the lock too (C6), and a real build has no chat name until the server sends one (C5).
         self.assertIn('OutboxStore.dropMemory()\n        // C6: chat', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
         # b58: the lanes' answers just read go last (core `Lanes` L5); the busy hold stays.
-        self.assertIn('ChatStore.locked()\n        // b58 (core `Lanes` L5): the background answers just read go too; the server\'s busy hold stays.\n        APP_LANES.tap()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
+        self.assertIn('ChatStore.locked()\n        // b58 (core `Lanes` L5): the background answers just read go too; the server\'s busy hold stays.\n        APP_LANES.tap()\n        // b94: the private-network node stops (its state stays sealed in the safe for the next unlock).\n        PrivateLink.locked()\n    }', (KOTLIN / 'PhoneLock.kt').read_text(encoding='utf-8'))
         self.assertIn('private fun chatName(): String? = ChatConnect.chatName(account.keptStart()) ?: if (BuildConfig.DEBUG) TEST_CHAT_NAME else null', (KOTLIN / 'MainActivity.kt').read_text(encoding='utf-8'))
         for banned in ('Cipher', 'KeyStore', 'openFileOutput', 'File(', 'putString(', 'runCatching'):
             self.assertNotIn(banned, store)

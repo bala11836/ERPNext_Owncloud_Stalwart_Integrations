@@ -324,7 +324,10 @@ def describe_setup(d, esp, parts, base, uuid, on_esp):
     if part is None and len(tc) == 1:
         part = tc[0]
     bitlocked = any((c.get('fstype') or '') == 'BitLocker' for c in parts)
-    origin = str(base.get('origin') or ('windows' if 'partition_offset' in base or 'c_size_before' in base else ''))
+    # A record without "origin" is from before 11 December 2026: one on the EFI partition was written by the stick (the
+    # installers inside Windows and Linux kept none there then); one with a partition offset is Windows'.
+    origin = str(base.get('origin') or ('windows' if 'partition_offset' in base or 'c_size_before' in base
+                                        else 'stick' if on_esp else ''))
     windows_ntfs = ''
     if origin in ('', 'windows') and not bitlocked:
         for c in parts:

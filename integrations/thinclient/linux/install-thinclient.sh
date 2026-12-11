@@ -289,7 +289,7 @@ existing_setup() {
   local rec=$1 v_inst stage_was choice word
   v_inst=$(rget "$rec" version)
   stage_was=$(rget "$rec" stage)
-  say ''
+  echo
   say 'The thin client is already on this PC.'
   say "  Installed: ${v_inst:-unknown} · This bundle: $version"
   if [ -n "$stage_was" ] && [ "$stage_was" != done ]; then

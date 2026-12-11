@@ -486,6 +486,16 @@ class AlreadyOnThePC(unittest.TestCase):
         self.assertEqual(rec['record_on_esp'], 'yes')
         self.assertEqual(found['version'], 'v1')
 
+    def test_a_record_from_before_origins_on_the_efi_partition_is_the_sticks(self):
+        # Found in the virtual PC, 11 December 2026: a setup made by an earlier stick showed as "set up inside Linux".
+        tc_data = {'path': '/dev/sda2', 'label': 'TC_DATA', 'fstype': 'ext4', 'uuid': 'u-2', 'size': 2 ** 31}
+        found = self.setup_of([self.ESP, tc_data], {'stage': 'done', 'disk': '/dev/sda', 'partition_number': '2',
+                                                    'partition_start': '1050624', 'entry': '0004',
+                                                    'record_on_esp': 'yes', 'version': 'v0'},
+                              sysfs={('sda2', 'start'): 1050624, ('sda2', 'partition'): 2})
+        self.assertEqual(found['origin'], 'stick')
+        self.assertEqual(found['record']['entry'], '0004')
+
     def test_bitlocker_or_no_tc_data_changes_nothing_from_the_stick(self):
         for found in ({'disk': {'path': '/dev/sda'}, 'version': 'v1', 'origin': 'windows', 'bitlocker': True,
                        'part': {}, 'record': {'stage': 'done'}},

@@ -7928,6 +7928,29 @@ check themselves in keep their existing workflows.
   `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` (the failure table). AI-assisted by Claude
   Code.
 
+### Thin client: the Desk's frames may call the sign-in gate's private address too (P193, 11 December 2026)
+
+- **Why:** on the owner's laptop, inside the Desk, the Drive showed "We're having trouble connecting to the login
+  service" and the DMS "The connection is blocked because it was initiated by a public page to connect to devices or
+  servers on your local network". Both run in frames of the Desk. Chromium 156 lets a frame use the Local Network
+  Access allowance only when its parent page delegates it (an `allow` attribute the Desk does not set), so the
+  10 December policy covered pages shown on their own only. Reproduced on the test VM in a container with the image's
+  Chromium 156.0.8078.129 and the kiosk's policy shape: the frame's fetch and its navigation to a 100.64 address were
+  both blocked; a top-level page passed. The released image of 10 December has the same Chromium and policy, so it
+  fails the same way; it is not caused by sway or the extensions.
+- **Decision (owner: "go", 11 December 2026):** the kiosk policy adds
+  `LocalNetworkAccessPermissionsPolicyDefaultEnabled: true`. In the same container it let both the fetch and the
+  navigation through with no prompt, and only together with `LocalNetworkAccessAllowedForUrls`: on its own it allowed
+  nothing, so a site not on the list stays blocked.
+- **Alternatives:** the Desk's frames delegate the permission (`allow="local-network"`; also works, but needs an ERP
+  release and still needs the policy); `LocalNetworkAccessRestrictionsTemporaryOptOut` (works, but turns the check off
+  for every site, and Chromium will remove it). Neither is used.
+- **Replaces:** nothing; it completes "Thin client: our own sites may call the sign-in gate's private address
+  (10 December 2026)", which stays.
+- **Where:** `tcsettings.chromium_policy`; `tests/test_thinclient.py`; register THINCLIENT-5; guide
+  `docs/guides/thin-clients.md` section 4; SOP `docs/sop/thin-client-image.md` ("Try it" and the failure table);
+  module README. AI-assisted by Claude Code.
+
 ### Thin client: a support report through the sign-in gate, and the deployment's logo built in (P194, 10 December 2026)
 
 - **Why (owner):** the HP's Wi-Fi was not used at its second start, and the note that would say why (`wifi-start.log`)

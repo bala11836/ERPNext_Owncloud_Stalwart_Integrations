@@ -60,6 +60,8 @@ systemd -> thinclient-kiosk.service: user "kiosk" -> sway -> Chromium --kiosk on
   sign-in host is reached through the sign-in gate's private-network address (P193), and Chromium blocks a page on a
   public address (the Drive's own sign-in page) from calling a private address unless the policy allows that page.
   Without it the Drive showed "We're having trouble connecting to the login service". No other site is allowed.
+  `LocalNetworkAccessPermissionsPolicyDefaultEnabled` (P193, 11 December 2026) lets the same sites do this from a frame
+  of the Desk (the Drive and the DMS), which Chromium 156 otherwise blocks.
 - **Sign-in: by the person's phone only** (owner, 2 December 2026: a USB security key "is not an option. it can
   be exchanged more easily than a personal phone"). The passkey stays on the phone; Chromium's own "use a phone"
   sign-in shows a QR code and checks that the phone is near over Bluetooth: `bluez` is installed and the

@@ -69,6 +69,9 @@ The office's thin clients start from a USB stick that stays in the PC, or from a
    no second window (it may flash and close), and the Desk's print view must still open. Our own extension must
    load: a page outside the allowed hosts goes back to the Desk instead of "This page is blocked", and with
    `boot.serial_log` the start-up shows no "Loading of unpacked extensions is disabled" line.
+   On a real thin client with the sign-in gate (the virtual PC is not on the private network), sign in and open the
+   Drive and the DMS from the Desk: both show their own pages, not "trouble connecting to the login service" or "The
+   connection is blocked … local network" (P193, 11 December 2026).
 3. Record the boot time, the sizes and the memory line (`thinclient report`) in the release record.
 4. Delete the test output and the build's large files once the version is published (the test VM's disk cleanup
    starts at 80 percent).
@@ -549,7 +552,8 @@ every message, including the kiosk's own errors. Photograph the screen where it 
 | The browser's "blocked by administrator" page | The page is not in `allowed_hosts` | Add the host to the private profile and build a new image. |
 | "This page is blocked" after Ctrl+H, Ctrl+J or another browser shortcut | Intended: the browser's own pages are blocked (P194, 11 December 2026) | Nothing to do; Alt+F4 closes the blocked page's window (if it was the only one, the kiosk starts again on the Desk). If printing shows "Loading preview" for ever, tell the owner: the print pages may have been renamed in a new Chromium. |
 | "error: file `/live/vmlinuz` not found" on a desktop | A desktop set up before 10 December 2026 found a plugged-in stick's TC_DATA | Take the stick out and restart; then upgrade the desktop ("Upgrade a desktop set up before"). |
-| A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address | Update the thin client (the update or a new stick). |
+| A page's own "trouble connecting to the login service" (the Drive) | An image before 10 December 2026 with the sign-in gate on: the browser blocked the page's call to the gate's private address. On an image of 10 or 11 December: the same, for the Drive shown in the Desk's frame | Update the thin client (the update or a new stick). |
+| "The connection is blocked because it was initiated by a public page to connect to devices or servers on your local network" (the DMS in the Desk) | An image before the P193 fix of 11 December 2026: the Desk's frame was not allowed to reach the gate's private address | Update the thin client (the update or a new stick). |
 | A printer "has not answered yet" | The printer was asleep or off at start-up | Switch it on; the PC tries again every `printer_retry_seconds`. If it never works, check the printer's address (DHCP reservation) and that IPP is on in its settings. |
 
 If several PCs fail after an update, **roll back first**, then look for the cause.

@@ -187,6 +187,11 @@ class RenderedFiles(unittest.TestCase):
         self.assertFalse([u for u in policy['LocalNetworkAccessAllowedForUrls'] if not u.startswith('https://')])
         by_ip = tc.chromium_policy(tc.check_profile({'desk_url': 'https://desk.example.org/', 'allowed_hosts': ['192.0.2.7']}))
         self.assertIn('https://192.0.2.7', by_ip['LocalNetworkAccessAllowedForUrls'])
+        # P193, 11 December 2026: the Desk's frames (the Drive, the DMS) may use the same allowance; only together with
+        # the list above, which still names our sites alone.
+        self.assertIs(policy['LocalNetworkAccessPermissionsPolicyDefaultEnabled'], True)
+        self.assertIs(other['LocalNetworkAccessPermissionsPolicyDefaultEnabled'], True)
+        self.assertNotIn('LocalNetworkAccessRestrictionsTemporaryOptOut', policy)
         self.assertEqual(policy['DeveloperToolsAvailability'], 2)
         self.assertFalse(policy['PasswordManagerEnabled'])
         # P194, 11 December 2026: the "no extensions" rule is replaced. Chromium 156 refuses --load-extension under

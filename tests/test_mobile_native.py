@@ -1720,11 +1720,11 @@ class MobileNativeTests(unittest.TestCase):
         # The sign-in key signs nothing a caller chose freely: fixed purposes, each with its own first line.
         self.assertIn(r'CHECK_IN("unformat-check-in-v1\n")', key)
         self.assertIn(r'BOUNDARY("unformat-boundary-v1\n")', key)
-        # BG-6 (sir's contract 4aec240c266b): the four late-save signatures, and no other purpose.
+        # BG-6 (sir's contract 4aec240c266b): the four late-save signatures; S10 (b95): the decision's; no other purpose.
         for late in ('SELF_CORRECT', 'SELF_CHECK_OUT', 'TASK_ADD', 'TASK_ACT'):
             prefix = late.lower().replace('_', '-')
             self.assertIn(f'LATE_{late}("unformat-late-{prefix}-v1\\n")', key)
-        # S10 (b95): and the decision's own purpose.
+        self.assertIn(r'DECISION("unformat-decision-v1\n")', key)
         self.assertEqual(key.count('-v1\\n"),'), 7)
         self.assertNotIn('fun signBytes', key)
         # CI-2 (sir, 6 Dec): every purpose signs its prefix and the JSON bytes `signed` decodes to, never its ASCII.

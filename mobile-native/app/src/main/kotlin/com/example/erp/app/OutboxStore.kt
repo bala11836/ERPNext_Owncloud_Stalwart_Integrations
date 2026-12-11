@@ -77,6 +77,14 @@ class OutboxStore private constructor(private val app: Context) {
         fun forget() {}
     }
 
+    /**
+     * b90 (Opus): called once when the server has taken an item (sent, or `request_status` said done), on the sending
+     * thread, after it left the store; what it answers is added to what the person is told. My team counts a hand mark
+     * here (K15), never when it is only kept.
+     */
+    @Volatile
+    var saved: (Pending) -> String? = { null }
+
     /** By method: the saves that send themselves ([Sender]); every other save goes through `Saver`. */
     @Volatile
     var senders: Map<String, Sender> = emptyMap()
@@ -272,8 +280,11 @@ class OutboxStore private constructor(private val app: Context) {
 
     /** Answered: the item goes and the person is told, only while it is still kept (never twice, never into another outbox). */
     private fun settle(item: Pending, told: Told) {
-        change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) }
+        var gone = false
+        change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
         ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
+        // b90: only the pass that took it out tells it, so a hand mark counts once.
+        if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
     }
 
     /** [Settled.Replaced]: the item goes untold, and [next] (a new request ID) is kept in its place, only while it is still kept. */

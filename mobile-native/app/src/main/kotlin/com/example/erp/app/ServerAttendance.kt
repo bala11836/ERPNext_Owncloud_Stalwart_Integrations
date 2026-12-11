@@ -392,6 +392,16 @@ fun ServerTeamScreen(server: ServerAttendance, sign: (String, (Boolean, String?)
     // Team marks without signal (b38, X rows): the phone's part, read off the main thread, again at every change.
     val context = LocalContext.current.applicationContext
     val marksChanged by com.example.erp.face.TeamMarks.changes.collectAsState()
+    // b90 (Opus): a hand mark the outbox saved later counts for K15 then (never when only kept), and says so if due.
+    LaunchedEffect(faces) {
+        val f = faces ?: return@LaunchedEffect
+        OutboxStore.of(context).saved = saved@{ item ->
+            val who = Attendance.handMarkedEmployee(item.args)?.takeIf { item.method == Attendance.SAVE_CAPTURE } ?: return@saved null
+            f.handMarked(who)
+            val limit = SettingsInUse.now.handMarksBeforeReregistration
+            reregisterWords("This worker", limit).takeIf { com.example.erp.core.FacePicks.reregistrationDue(f.handMarks(who), System.currentTimeMillis(), limit) }
+        }
+    }
     var offline by remember { mutableStateOf<OfflineMarks?>(null) }
     LaunchedEffect(facts, marksChanged) {
         val user = facts?.user

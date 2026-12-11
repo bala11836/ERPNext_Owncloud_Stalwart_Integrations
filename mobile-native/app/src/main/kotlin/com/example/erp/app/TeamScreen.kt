@@ -225,11 +225,12 @@ fun TeamScreen(
         if (!keptKeys.containsAll(keptBefore)) actions.refresh()
         keptBefore = keptKeys
     }
+    fun waitsHere(at: TeamSite, team: TeamSheet, target: TeamWorker) = markKey(at.name, at.shiftNow, team.attendanceDate, target.employee) in keptKeys
     val markAction = { target: TeamWorker ->
         // X10: a worker saved on this phone for this site and shift, waiting or checking, is not marked twice.
         saved.firstOrNull { it.open && it.employee == target.employee && it.site == site?.name && it.shift == site?.shiftNow }?.let { null to it.words }
             // b90: nor one whose online mark waits in the outbox: it is sent by itself under its own ID.
-            ?: (null to WAITING_TO_SEND).takeIf { site != null && markKey(site.name, site.shiftNow, sheet?.attendanceDate, target.employee) in keptKeys }
+            ?: (null to WAITING_TO_SEND).takeIf { site != null && sheet != null && waitsHere(site, sheet, target) }
             ?: Attendance.markAction(target, facts.employee, siteFaces?.face?.invoke(target.employee), stopped, facts.marks)
     }
     // Why this worker cannot be marked present here (P155), or null: the face part first, then the server path.
@@ -268,8 +269,7 @@ fun TeamScreen(
         // b90 (cleanup 3.55): kept in the outbox under its capture ID and sent by itself; the screen says so and goes on.
         val kept = { words: String ->
             draft.forget("capture|${request.key}")
-            // T31: a hand mark counts for K15 once it is kept (it is sent by itself; counting early never undercounts).
-            Attendance.handMarkedEmployee(request.args)?.let { siteFaces?.handMarked?.invoke(it) }
+            // T31 (Opus, b90): a hand mark kept here counts for K15 only once the outbox says it was saved (ServerTeamScreen).
             trouble = null
             noteKind = StatusKind.WAIT
             note = "${request.what}. $words"
@@ -278,7 +278,8 @@ fun TeamScreen(
         sendOnce(
             draft, actions, request, sign = false, { sending = it }, { trouble = it },
             onlineLimitMs = com.example.erp.core.Outbox.onlineLimitMs(settings.locationMaxAgeMinutes),
-            onKept = { words -> kept(words ?: com.example.erp.core.Outbox.KEPT_ONLINE) },
+            // Only a pause brings words of its own (a slow-down none); a team mark's own sentences say "goes", never "sent".
+            onKept = { words -> kept(if (words == null) KEPT_TEAM else PAUSED_TEAM) },
             onLostKept = { kept(LOST_KEPT) },
             onRefused = { answer, code ->
                 // A refused attempt is over: the corrected one is a new attempt for the same entry.
@@ -332,14 +333,16 @@ fun TeamScreen(
             val reregister = byHand && siteFaces != null && FacePicks.reregistrationDue(siteFaces.handMarks(target.employee), System.currentTimeMillis(), settings.handMarksBeforeReregistration)
             noteKind = StatusKind.OK
             note = "Saved for ${target.employeeName} as a draft." + (if (byHand) " Marked by hand: waiting for the project manager." else "") + " Not sent yet." +
-                (if (reregister) " ${target.employeeName} has had ${settings.handMarksBeforeReregistration} or more hand marks in 7 days: the face must be registered again." else "")
+                (if (reregister) " " + reregisterWords(target.employeeName, settings.handMarksBeforeReregistration) else "")
             onward()
         }
     }
 
     /** Each draft is sent on its own, with its own request ID; one refusal does not stop the rest. */
     fun sendSheet(at: TeamSite, team: TeamSheet) {
-        val drafts = Attendance.sendable(team)
+        // b90 (Opus, decided): an entry whose newer mark waits in the outbox is not sent, so older content never goes first.
+        val (held, drafts) = Attendance.sendable(team).partition { waitsHere(at, team, it) }
+        if (drafts.isEmpty()) { trouble = held.joinToString(" ") { heldForSend(it.employeeName) }; return }
         val shift = Attendance.shiftLine(at.shifts, at.shiftNow).orEmpty()
         trouble = null
         if (asking) return
@@ -351,7 +354,7 @@ fun TeamScreen(
                 return@answered
             }
             sending = true
-            val lines = mutableListOf<Pair<StatusKind, String>>()
+            val lines = held.map { StatusKind.WAIT to heldForSend(it.employeeName) }.toMutableList()
             fun step(index: Int) {
                 val target = drafts.getOrNull(index)
                 val entry = target?.entry
@@ -514,7 +517,7 @@ fun TeamScreen(
             }
             view == TeamView.SEND && site != null && sheet != null -> {
                 BackHandler(onBack = ::list)
-                SendView(site, sheet, facts.online, trouble, sending, onBack = ::list, onSend = { sendSheet(site, sheet) })
+                SendView(site, sheet, facts.online, trouble, sending, held = { waitsHere(site, sheet, it) }, onBack = ::list, onSend = { sendSheet(site, sheet) })
             }
             view == TeamView.SENT -> {
                 BackHandler(onBack = ::list)
@@ -542,11 +545,25 @@ fun TeamScreen(
 /** The draft's key of one worker's mark for a site, a shift and a day (also the outbox's key and document, b90). */
 internal fun markKey(site: String, shift: String?, day: java.time.LocalDate?, employee: String) = "mark|$site|$shift|$day|$employee"
 
-/** b90: a worker whose online mark waits in the outbox. */
-internal const val WAITING_TO_SEND = "saved on this phone, waiting to send"
+/** b90: a worker whose online mark waits in the outbox (a draft: never "sent", Opus). */
+internal const val WAITING_TO_SEND = "saved on this phone, not yet with the company system"
 
-/** b90 (cleanup 3.55): a team mark whose answer was lost, kept in the outbox; asked first, then sent by itself. */
-internal const val LOST_KEPT = "No answer came, so it is saved on this phone. It is checked and sent by itself in the next few minutes while the app is open, and only once."
+private const val GOES = "It goes to the company system by itself in the next few minutes while the app is open, only once."
+
+/** b90 (cleanup 3.55): a team mark whose answer was lost, kept in the outbox; asked first, then it goes by itself. */
+internal const val LOST_KEPT = "No answer came, so it is saved on this phone. $GOES"
+
+/** b90: held by a slow-down. */
+internal const val KEPT_TEAM = "Saved on this phone. $GOES"
+
+/** b90, P216: tapped during a pause; only its place's minutes, so no more is promised. */
+internal const val PAUSED_TEAM = "The company has paused this app for now. It is saved on this phone and goes to the company system by itself if the pause ends in the next few minutes, only once."
+
+/** b90 (Opus, decided): "Send for approval" never sends an entry whose newer mark still waits on this phone. */
+internal fun heldForSend(name: String) = "$name: waiting for a saved change of this worker. It can be sent for approval after it arrives."
+
+/** K15: the line once a worker reached the hand marks before re-registration. */
+internal fun reregisterWords(who: String, limit: Int) = "$who has had $limit or more hand marks in 7 days: the face must be registered again."
 
 /** Walk R11: a search that finds nobody says so, with what was typed. */
 internal fun noMatch(search: String) = "No worker matches \"${search.trim()}\"."
@@ -784,13 +801,14 @@ private fun Reregistration(worker: TeamWorker, online: Boolean, reregister: (emp
 }
 
 @Composable
-private fun SendView(site: TeamSite, sheet: TeamSheet, online: Boolean, trouble: String?, sending: Boolean, onBack: () -> Unit, onSend: () -> Unit) = AttendancePage {
-    val drafts = Attendance.sendable(sheet)
+private fun SendView(site: TeamSite, sheet: TeamSheet, online: Boolean, trouble: String?, sending: Boolean, held: (TeamWorker) -> Boolean, onBack: () -> Unit, onSend: () -> Unit) = AttendancePage {
+    val (waiting, drafts) = Attendance.sendable(sheet).partition(held)
     val open = sheet.workers.count { EntryState.of(it.state) == EntryState.NOT_RECORDED }
     TopBar(onBack = onBack)
     Text("Send for approval", style = MaterialTheme.typography.headlineMedium, color = Look.Ink)
     Text("${entries(drafts.size)}: ${site.label}, ${Attendance.shiftLine(site.shifts, site.shiftNow).orEmpty()}", style = MaterialTheme.typography.titleMedium, color = Look.Ink)
     Panel { for (worker in drafts) Text(worker.employeeName, style = MaterialTheme.typography.bodyLarge) }
+    for (worker in waiting) Status(StatusKind.WAIT, heldForSend(worker.employeeName))
     if (open > 0) Notice(StatusKind.INFO, (if (open == 1) "1 worker is" else "$open workers are") + " not marked yet. They can be sent later.")
     Notice(StatusKind.INFO, "The company system decides where each entry goes: to the engineer where the site has that check, otherwise to the approver. A sent entry can no longer be changed here.")
     if (trouble != null) RefusalNotice(trouble)

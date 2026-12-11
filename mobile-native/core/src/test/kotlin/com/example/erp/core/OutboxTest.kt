@@ -114,7 +114,8 @@ class OutboxTest {
     fun ob14_aTeamMarkKeptOnlineHasItsOwnWordsAndMinutes() {
         val at = ClockMark(t0, 50_000, 3)
         val mark = item().copy(method = Attendance.SAVE_CAPTURE, what = "Worker One: present, Site A", online = true, limitMs = Outbox.onlineLimitMs(10), mark = at)
-        assertEquals("Worker One: present, Site A: no answer came in time, so it was not sent again. Mark the worker again.", Outbox.tooOldWords(mark))
+        assertEquals("Worker One: present, Site A: the company had paused this app or was busy, so it was not taken in time. Mark the worker again.", Outbox.tooOldWords(mark))
+        assertEquals("Worker One: present, Site A: no answer came in time, so it was not tried again. Mark the worker again.", Outbox.tooOldWords(mark.copy(tried = true)))
         assertEquals("Saved as a draft: Worker One: present, Site A. Not sent for approval yet. The company system already had it.", Outbox.doneWords(mark))
         assertEquals("Worker One: present, Site A: it may already be saved. Look at the team list before you mark again.", Outbox.maybeSavedWords(mark))
         val saved = Outbox.settle(mark, result(Outcome.SAVED), null) as Settled.Done
@@ -122,6 +123,8 @@ class OutboxTest {
         assertEquals(9 * 60_000L, Outbox.lastCallInMs(mark, at))
         assertTrue("a refusal the app has words for clears it", Outbox.lasting(Attendance.SAVE_CAPTURE, "outside_fence"))
         assertFalse("an unknown code keeps it", Outbox.lasting(Attendance.SAVE_CAPTURE, "something_new"))
+        assertTrue("a plain refusal without a code (service.capture) is final", Outbox.lasting(Attendance.SAVE_CAPTURE, null))
+        assertFalse("not for a check-in (a gateway's page)", Outbox.lasting(Attendance.CHECK_IN, null))
     }
 
     /** OB12 (b56 review B1): an own online check-in or check-out goes at the latest a minute before its minutes end. */

@@ -1486,6 +1486,8 @@ class AttendanceScreensTest {
             showTeam(script, team(one, site = faceSite))
             tap("Worker One")
             tap("Present")
+            script.verdict = FaceVerdict(true, "EMP-1", "Marked by hand: waiting for the project manager.", toPm = true,
+                mark = com.example.erp.core.FaceMark(com.example.erp.core.FaceMark.BY_HAND, sessionAttempts = listOf("attempt-a")))
             tap("Take the worker's photo")
             tap("Save as a draft")
             shown(LOST_KEPT)
@@ -1499,6 +1501,29 @@ class AttendanceScreensTest {
             shown(WAITING_TO_SEND)
             cannotBeTapped("Worker One")
             assertEquals("sent once from the screen", 1, script.sent.size)
+            assertEquals("Opus 2: a kept hand mark is not counted yet", emptyList<String>(), handMarked)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** b90 (Opus 4, decided): an entry whose newer mark waits on this phone is not sent for approval, and says so. */
+    @Test
+    fun b90_sendForApprovalSkipsAnEntryWhoseNewerMarkWaitsOnThePhone() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox()
+        try {
+            val key = markKey(teamSite.name, teamSite.shiftNow, today, "EMP-1")
+            assertTrue(box.keep(com.example.erp.core.Pending("cap-0000000000000003", Attendance.SAVE_CAPTURE, mapOf("payload" to "{}"), "Worker One: present, Site A", key, key, "a@example.com", 0L, 600_000L, online = true)))
+            val script = Script(drafted, outbox = box)
+            showTeam(script, team(worker("EMP-1", "Worker One", "Draft", "FAE-1", edit = true), worker("EMP-2", "Worker Two", "Draft", "FAE-2", edit = true), site = faceSite))
+            shown(WAITING_TO_SEND)
+            tap("Send 2 for approval")
+            shown(heldForSend("Worker One"))
+            tap("Send with your fingerprint")
+            shown(heldForSend("Worker One"))
+            assertEquals("only Worker Two's entry", listOf("FAE-2"), script.sent.map { it.args["name"] })
         } finally {
             box.forget()
             Session.lock()

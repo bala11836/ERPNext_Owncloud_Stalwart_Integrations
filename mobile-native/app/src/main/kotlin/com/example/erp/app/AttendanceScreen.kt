@@ -397,9 +397,7 @@ internal fun sendOnce(
             // OB10 (opus B1): a refusal clears a waiting save only for a lasting code the server named; else it waits. A
             // new tap refused with a code the app does not know still shows the server's words (nothing waited yet).
             val waiting = actions.outbox?.waiting?.any { it.id == request.outboxId } == true
-            // b90: a team mark waits only where an outbox is wired; without one its refusal is shown as before.
-            val waits = Outbox.keeps(request.method) && (actions.outbox != null || request.method != Attendance.SAVE_CAPTURE) &&
-                !Outbox.lasting(request.method, code) && (code == null || waiting)
+            val waits = Outbox.keeps(request.method) && !Outbox.lasting(request.method, code) && (code == null || waiting)
             when (answer.outcome) {
                 Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                     actions.outbox?.remove(request.outboxId)

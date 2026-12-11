@@ -668,7 +668,7 @@ class OutboxStoreTest {
         "Worker One: present, Site A", doc = "mark|SITE-A|S1|2026-12-06|E1", captureId = "cap-0000000000000003",
     )
 
-    private class Sent(val draft: AttendanceDraft, val trouble: String?, val kept: String?, val lostKept: Boolean, val saves: Int)
+    private class Sent(val draft: AttendanceDraft, val trouble: String?, val kept: String?, val lostKept: Boolean, val saves: Int, val refused: String?)
 
     /** What sendOnce does with one answer to a team mark, wired as My team wires it (b90). */
     private fun sendMark(request: Unsent, answer: com.example.erp.core.SaveResult, code: String? = null, outbox: OutboxStore? = store()): Sent {
@@ -685,11 +685,12 @@ class OutboxStoreTest {
         var trouble: String? = null
         var kept: String? = null
         var lostKept = false
+        var refused: String? = null
         sendOnce(
-            draft, actions, request, sign = false, {}, { trouble = it }, { _, _ -> }, {}, onlineLimitMs = Outbox.onlineLimitMs(5),
+            draft, actions, request, sign = false, {}, { trouble = it }, { answer, _ -> refused = answer.sentence }, {}, onlineLimitMs = Outbox.onlineLimitMs(5),
             onKept = { words -> kept = words ?: Outbox.KEPT_ONLINE }, onLostKept = { lostKept = true },
         )
-        return Sent(draft, trouble, kept, lostKept, saves)
+        return Sent(draft, trouble, kept, lostKept, saves, refused)
     }
 
     private fun result(outcome: com.example.erp.core.Outcome, sentence: String = "No answer came.", paused: Boolean = false) =
@@ -768,18 +769,75 @@ class OutboxStoreTest {
         flush(store(), server)
         assertEquals("asked, never sent again", 0, server.count(Attendance.SAVE_CAPTURE))
         assertTrue(store().waiting.isEmpty())
-        assertEquals("Worker One: present, Site A: no answer came in time, so it was not sent again. Mark the worker again.", store().told.single().sentence)
+        assertEquals("Worker One: present, Site A: no answer came in time, so it was not tried again. Mark the worker again.", store().told.single().sentence)
     }
 
-    /** b90: a lasting refusal when it is sent later is told in the mark's own words and cleared. */
+    /** b90 (Opus 1): `save_capture` refuses its rules with a plain 417 or 403 and no code: refused at once, nothing kept. */
+    @Test
+    fun b90_aFreshTeamMarkRefusedWithoutACodeIsRefusedAndNeverKept() {
+        for ((outcome, words) in listOf(
+            com.example.erp.core.Outcome.REFUSED to "This record changed. Refresh before editing.",
+            com.example.erp.core.Outcome.NOT_ALLOWED to "This worker is no longer assigned to you. Refresh your team.",
+        )) {
+            val sent = sendMark(mark(), result(outcome, words))
+            assertTrue(words, store().waiting.isEmpty())
+            assertEquals("the server's own words", words, sent.refused)
+            assertNull(sent.kept)
+            assertFalse(sent.lostKept)
+            assertNull(sent.draft.unanswered)
+        }
+    }
+
+    /** b90 (Opus 2): a kept hand mark counts for K15 only when the outbox says it was saved, once, with the line if due. */
+    @Test
+    fun b90_aKeptHandMarkCountsOnlyOnceSaved() {
+        val counted = mutableListOf<String>()
+        store().saved = { item -> Attendance.handMarkedEmployee(item.args)?.let { counted += it; "Register again." } }
+        try {
+            val hand = mark().let { Unsent(it.key, it.id, it.action, it.method, mapOf("payload" to markPayload.replace("}", ",\"chosen_by\":\"by_hand\"}")), it.what, doc = it.doc, captureId = it.captureId) }
+            sendMark(hand, result(com.example.erp.core.Outcome.NO_CONNECTION))
+            assertTrue("kept only: not counted", counted.isEmpty())
+            val server = Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to Reply.NoConnection("SocketTimeoutException", sent = true))
+            flush(store(), server)
+            assertTrue("still not saved: not counted", counted.isEmpty())
+            flush(store(), Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to savedMark))
+            assertEquals(listOf("E1"), counted)
+            assertTrue(store().told.single().sentence.endsWith("Not sent for approval yet. Register again."))
+            flush(store(), Server(Requests.STATUS to notReceived, Attendance.SAVE_CAPTURE to savedMark))
+            assertEquals("once", listOf("E1"), counted)
+        } finally {
+            store().saved = { null }
+        }
+    }
+
+    /** b90 (Opus 3): a paused mark that never left the phone does not say "no answer came". */
+    @Test
+    fun b90_aPausedTeamMarkPastItsMinutesSaysThePauseNotNoAnswer() {
+        sendMark(mark(), result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)
+        store().phoneClock = { com.example.erp.core.ClockMark(T0, 50_000 + 6 * 60_000, 3) }
+        flush(store(), Server(Attendance.SAVE_CAPTURE to savedMark))
+        assertEquals("Worker One: present, Site A: the company had paused this app or was busy, so it was not taken in time. Mark the worker again.", store().told.single().sentence)
+    }
+
+    /** b90: a refusal when it is sent later, with a code or a plain 417 or 403 (Opus 1), is told and cleared, never retried. */
     @Test
     fun b90_aKeptTeamMarkRefusedLaterIsToldAndCleared() {
-        sendMark(mark(), result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)
-        val server = Server(Attendance.SAVE_CAPTURE to Reply.Answer(403, "Outside", mapOf("code" to "outside_fence")))
-        flush(store(), server)
-        assertTrue(store().waiting.isEmpty())
-        assertFalse(store().told.single().ok)
-        assertEquals(1, server.count(Attendance.SAVE_CAPTURE))
+        for ((answer, words) in listOf(
+            Reply.Answer(403, "Outside", mapOf("code" to "outside_fence")) to null,
+            Reply.Answer(417, "This record changed. Refresh before editing.") to "This record changed. Refresh before editing.",
+            Reply.Answer(403, "This worker is no longer assigned to you. Refresh your team.") to "This worker is no longer assigned to you. Refresh your team.",
+        )) {
+            store().forget()
+            sendMark(mark(), result(com.example.erp.core.Outcome.SERVER_FAILED, com.example.erp.core.SignIn.PAUSED, paused = true), com.example.erp.core.SignIn.CLIENT_REVOKED)
+            val server = Server(Attendance.SAVE_CAPTURE to answer)
+            flush(store(), server)
+            assertTrue(store().waiting.isEmpty())
+            val told = store().told.single()
+            assertFalse(told.ok)
+            words?.let { assertTrue(told.sentence, told.sentence.contains(it)) }
+            flush(store(), server)
+            assertEquals("never tried again", 1, server.count(Attendance.SAVE_CAPTURE))
+        }
     }
 
     /** b90: kept twice (a second tap of the same attempt) is still one item. */

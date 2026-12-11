@@ -289,7 +289,9 @@ object Outbox {
         item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
         item.method == Attendance.CHECK_IN || item.method == Attendance.CHECK_OUT -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your approver to record the day."
         // b90: a team mark made online: no answer within its place's minutes.
-        item.online && item.method == Attendance.SAVE_CAPTURE -> "${item.what}: no answer came in time, so it was not sent again. Mark the worker again."
+        item.online && item.method == Attendance.SAVE_CAPTURE && item.tried -> "${item.what}: no answer came in time, so it was not tried again. Mark the worker again."
+        // Never left the phone (a pause, or the company system asked it to wait).
+        item.online && item.method == Attendance.SAVE_CAPTURE -> "${item.what}: the company had paused this app or was busy, so it was not taken in time. Mark the worker again."
         item.method == TeamOffline.SYNC -> "${item.what}: saved on this phone too long ago, so it was not sent. Ask your project manager to record the day."
         else -> "${item.what}: saved on this phone too long ago, so it was not sent. Do it again."
     }
@@ -448,7 +450,10 @@ object Outbox {
      * passing one. No code (a gateway's answer) or an unknown one: not lasting, the item waits.
      */
     fun lasting(method: String, code: String?): Boolean {
-        if (code == null || code in PASSING) return false
+        // b90 (Opus): `save_capture` refuses most rules with a plain message and no code (a 417 or a 403 from
+        // `service.capture`): final, told in the server's words, never tried again.
+        if (code == null) return method == Attendance.SAVE_CAPTURE
+        if (code in PASSING) return false
         if (code == "not_allowed" || Requests.sentence(code) != null || lateRefusal(code) != null) return true
         return when (method) {
             // Attendance's own refusal falls back to the server's sentence only for a code it does not know.

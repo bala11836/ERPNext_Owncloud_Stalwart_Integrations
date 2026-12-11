@@ -406,7 +406,7 @@ def close(session, signed=None, signature=None, zone=None, reason=None):
         _saved(doc).save(ignore_permissions=True)
         return refuse(error)
     if doc.get('zone_label'):
-        return _close_zone(doc, kept, area, reason)
+        return _close_zone(doc, kept, area, reason, invitation)
     previous = points_for(doc.site)
     name = frappe.db.get_value(BOUNDARY, {'site': doc.site}, 'name')
     boundary = frappe.get_doc(BOUNDARY, name) if name else frappe.get_doc(dict(doctype=BOUNDARY, site=doc.site))
@@ -427,11 +427,12 @@ def close(session, signed=None, signature=None, zone=None, reason=None):
     return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1)}
 
 
-def _close_zone(doc, kept, area, reason=None):
+def _close_zone(doc, kept, area, reason=None, invitation=None):
     """P215: a walk for a new zone becomes a zone of the site (proposed, or approved at once for a proposer who may
     decide it); the site's boundary is not touched. Its name is checked again under the site's lock: a name taken or
     a site full meanwhile keeps the walk open (`zone_label_taken`, `zone_limit_reached`, `zone_label_invalid`), so the
-    walker closes again with a new name; a zone too far from the site (`zone_too_far`) refuses the walk."""
+    walker closes again with a new name; a zone too far from the site (`zone_too_far`) refuses the walk. An
+    accepted zone uses up the walk's invitation, as an accepted boundary does (NP-2)."""
     from erpnext_drive_integrations.custom_hr import site_zones
     frappe.db.get_value('Field Site', doc.site, 'name', for_update=True)
     try:
@@ -451,6 +452,10 @@ def _close_zone(doc, kept, area, reason=None):
                                session=doc.name, reason=reason)
     doc.status, doc.closed_at, doc.area_m2 = 'Accepted', now_datetime(), round(area, 1)
     _saved(doc).save(ignore_permissions=True)
+    if invitation:  # single use: the invitation is used up by the accepted zone
+        invitation.status, invitation.used_session = 'Used', doc.name
+        _saved(invitation).save(ignore_permissions=True)
+        _tell(invitation, False)
     return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1), 'zone': zone.name,
             'zone_status': zone.status}
 

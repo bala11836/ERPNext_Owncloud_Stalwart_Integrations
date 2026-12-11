@@ -212,6 +212,8 @@ def fake_frappe():
         if doctype == TOKEN:
             World.locked.append((TOKEN, for_update))
             row = next((t for t in World.tokens if matches(t, name)), None)
+            if isinstance(fields, str):  # one field, its value (the token lookup by hash)
+                return row and row.get(fields)
             return row and Bag({k: row.get(k) for k in fields})
         return None
 
@@ -684,6 +686,19 @@ class Walk(Faked):
         self.assertTrue(self.walk.issue_token('S1', ENG)['ok'], 'after the open one expired')
         World.tokens[-1].status = 'Cancelled'
         self.assertTrue(self.walk.issue_token('S1', ENG)['ok'], 'after it was cancelled')
+
+    def test_a_zone_walked_under_an_invitation_uses_it_up(self):
+        raw = self.walk.issue_token('S1', ENG)['token']
+        self.as_user(ENG)
+        started = self.walk.start('S1', token=raw, zone='Portal')
+        self.assertTrue(started['ok'], started)
+        self.walk.add_points(started['session'], square(17.445, 78.40))
+        answer = self.close(started['session'])
+        self.assertTrue(answer['ok'], answer)
+        self.assertEqual((World.tokens[0].status, World.tokens[0].used_session), ('Used', started['session']))
+        self.assertIn((World.tokens[0].name, None), World.closed, 'its Inbox item is closed')
+        self.frappe.local.response = {}
+        self.refused(self.walk.start('S1', token=raw, zone='Gate'), 'token_used')
 
     def test_the_name_and_count_checks_are_locking_reads(self):
         self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)

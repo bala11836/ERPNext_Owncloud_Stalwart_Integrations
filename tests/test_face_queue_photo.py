@@ -292,6 +292,18 @@ class PhotoForTheProjectManager(unittest.TestCase):
         face_queue._drop_photo(Bag(name='FFC-2', photo=key))
         fake.db.after_commit.run()
         self.assertFalse(os.path.exists(face_queue.photo_path(key)))
+        # A worker stopped between the write and its commit (no rollback ran): the daily purge removes the orphan once
+        # it is a day old, never a newer one or one a capture names.
+        import datetime
+        orphan, fresh, named = face_queue.store_photo(JPEG), face_queue.store_photo(JPEG), face_queue.store_photo(JPEG)
+        names['FFC-3'] = named
+        day_ago = datetime.datetime.now().timestamp() - 25 * 3600
+        for stored in (orphan, named):
+            os.utime(face_queue.photo_path(stored), (day_ago, day_ago))
+        open(os.path.join(os.path.dirname(face_queue.photo_path(orphan)), 'notes.txt'), 'w').close()
+        with mock.patch.object(face_queue, 'now_datetime', datetime.datetime.now):
+            self.assertEqual(face_queue.remove_orphans(), 1)
+        self.assertEqual([os.path.exists(face_queue.photo_path(k)) for k in (orphan, fresh, named)], [False, True, True])
 
     def test_the_patch_moves_older_photographs_out_of_frappes_files(self):
         source = (ROOT / 'erpnext_drive_integrations/custom_hr/patches/face_queue_photos_private.py').read_text(

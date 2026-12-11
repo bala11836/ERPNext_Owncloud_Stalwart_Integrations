@@ -7731,7 +7731,9 @@ check themselves in keep their existing workflows.
     site's private folder `face-queue/` under a random name (`fq-<32 hex>`), which `photo` keeps hidden at a level no
     role reads; no route serves the folder, so neither a file's owner nor a reader of the capture opens it (Frappe's
     `File.is_downloadable` lets both); the patch `face_queue_photos_private` moves earlier capture photos the same way
-    and deletes their File records and Attachment comments; the hook rule on File stays as an extra layer; the photo
+    and deletes their File records and Attachment comments; a photo no capture names (a worker stopped before its
+    commit) is deleted by the daily purge once a day old (`remove_orphans`); the hook rule on File stays as an extra
+    layer; the photo
     goes with its own type, JPEG, PNG or WebP only (S9);
   - a signature's one-use mark lasts twice `decision_signature_seconds`, the resend time and a minute (M5), and is
     released when the decision is refused and rolled back (Frappe's commit empties `after_rollback`; checked on the

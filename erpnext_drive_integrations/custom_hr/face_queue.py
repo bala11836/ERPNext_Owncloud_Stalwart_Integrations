@@ -381,6 +381,23 @@ def purge_rejected():
         doc = frappe.get_doc(QUEUE, name)
         _drop_photo(doc)
         _save(doc)
+    remove_orphans()
+
+
+def remove_orphans(older_than_hours=24):
+    """Daily, with the purge: a stored photograph no capture names (a worker stopped between writing it and its
+    commit, so no rollback removed it) is deleted once it is a day old (a newer one may belong to a running save)."""
+    folder = frappe.get_site_path(*PHOTO_FOLDER)
+    if not os.path.isdir(folder):
+        return 0
+    cutoff = now_datetime().timestamp() - older_than_hours * 3600
+    removed = 0
+    for key in os.listdir(folder):
+        path = photo_path(key)
+        if path and os.path.getmtime(path) < cutoff and not frappe.db.exists(QUEUE, {'photo': key}):
+            _remove_stored(key)
+            removed += 1
+    return removed
 
 
 # ---------- the photo for the project manager (P217, S10; owner's answers O10, O11 on #225) ----------

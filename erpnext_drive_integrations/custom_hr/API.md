@@ -1317,7 +1317,7 @@ name (`fq-<32 hex>.jpg|png|webp`), which no route serves, so there is no address
 attachment or `file_url` to list; the capture's hidden `photo` field keeps only that name, at a level no role reads.
 Photos of captures made before are moved there by the patch `face_queue_photos_private` (their File records and
 Attachment comments are deleted). The photos are not in `bench backup --with-files`; they live only while the capture
-waits.
+waits. A photo no capture names (a save stopped before its commit) is deleted by the daily purge once a day old.
 
 Takes `name`. Answers the waiting capture's photo itself (its own type by its first bytes, `image/jpeg`, `image/png` or
 `image/webp`; anything else `no_photo`; inline, `Cache-Control: no-store, private`,

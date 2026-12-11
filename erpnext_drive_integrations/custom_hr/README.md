@@ -282,6 +282,9 @@ engineer assignment changes.
   `clock_offset_s` (server minus phone, measured at its last connection, for example from `bootstrap`'s
   `server_now`). The server uses the corrected time, accepts it only within the last day and not in the future, and
   marks the entry **"Captured offline"** for the approver. A later development build will add an exact native clock.
+  An online own check-in that carries `device_captured_at` (a resend or a first send) keeps it, with `clock_offset_s`
+  (not signed), held inside its cue's window: never before the cue was given, `check_in_cue_seconds` before arrival at
+  the earliest (OUT-2, 10 December 2026, `service._cue_window`, `domain.kept_online_time`).
 - **Approval:** every entry, team or self, is approved by the site's approvers (the project manager); nobody approves
   their own attendance or their own submission. `api.review_many` approves or returns up to 200 entries, each under
   all the rules, and reports per entry what happened. Approval creates the HR Attendance, as before.
@@ -641,7 +644,9 @@ and the refusal codes: [API.md](API.md), "On-phone (offline) face attendance".
   supervisor's name; "disagrees", a picked name the
   table sends on, a worker marked by hand and a capture older than a day go to the project manager's face queue
   (**Field Face Capture**, with what the phone said and why). A sync, a capture and an attempt each count once
-  (request ID, capture ID, attempt ID). Only workers of the person's own team (or the team they verify) are counted
+  (request ID, capture ID, attempt ID). A `phone_not_attested` whose hardware verdict no phone can turn around
+  (`device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`; `face_phone.FINAL_CODES`) carries `marks_final: true` (TM-W1, 10 December 2026), so the
+  supervisor is told early; no other refusal does. Only workers of the person's own team (or the team they verify) are counted
   or answered (`not_your_worker` otherwise). A time that is no time refuses that one capture (`capture_invalid`). The
   phone's offline failed checks (no photo) count towards "mark by hand" only, never towards re-registration, and must
   lie after the phone's last complete sync. A capture whose phone marked the location as made up is refused
@@ -880,6 +885,7 @@ list.
 | `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
 | `late_save_max_days` | 7 | 1 to 30 | Days a save kept on the phone without signal may be sent later: the server refuses an older one (`too_old_to_save`); decisions are never saved late (owner, 6 December 2026). Also the longest life of the phone's send-only token (BG-1b, "Sending while the phone is locked" below). |
 | `face_approve_on_phone` | no | yes or no | MDD-3 (10 December 2026): yes: the project manager may approve a face capture on the key phone. **No: a face capture can only be rejected (approvals happen only on the key phone)**; the app offers only the rejection, and `face_queue_resolve` refuses every approval from any device, a computer included, with `approve_off`, before any phone request is opened. A rejection always works. |
+| `send_wake_after_minutes` | 30 | 15 to 240 | Minutes a key phone may be silent before it is woken to send: with a live send-only token; once per silence (BG-S9; the job runs every 15 minutes). |
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
@@ -931,7 +937,10 @@ accepted only by `self_check_in` and `self_check_out` (offline only), `face_sync
 `phone_heartbeat`, `request_status` (only for those calls) and `send_token_revoke`; everything else, and every verify,
 approve and pay, is refused `send_only`. Each late save sent with it (`self_correct`, `self_check_out`, task `add`
 and `act`) carries the phone key's signature from when it was saved (`late_signed`, `late_signature`, a prefix per
-call, bound to its request ID, its time and its content; BG-S6), checked as the offline check-in's signature. The DocType **Phone Send Token** keeps
+call, bound to its request ID, its time and its content; BG-S6), checked as the offline check-in's signature. A key phone silent for `send_wake_after_minutes` (default 30) with a live token gets one content-free,
+high-priority `send_wake` per silence (BG-S9, `send_token.wake_job`, every 15 minutes; tried again while Google takes
+it for none of their phones), so it sends what it holds as
+soon as it can. The DocType **Phone Send Token** keeps
 only digests (the token, the phone sign-in's browser, the phone key), the person, when it was issued, used and ends,
 and why it ended. Its life is `late_save_max_days` at most (no setting of its own) and never past the phone sign-in's
 maximum age. It ends at a new one, the app's `send_token_revoke`, the phone app's sign-out (its sign-in is checked at
@@ -977,6 +986,17 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |
 | `idle_hours` | 24 | 6–168 | an open recording with no new point this long ends by itself (NP-2) |
 | `tries_per_invitation` | 5 | 1–20 | recordings one invitation may start; the next start is refused (`too_many_tries`) |
+| `max_zones` | 20 | 1–100 | zones of one site, proposed and approved (P215) |
+
+**Zones (P215, `site_zones.py`).** A site may have several zones (walked polygons or circles); a check-in inside any
+approved zone is inside, and the walked boundary counts as one. Three settings per site, on the Field Site (the admin
+changes them in the site form or from the phone with `zone_settings`):
+
+| Setting | Default | Values | Meaning |
+|---|---|---|---|
+| `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once when the proposal meets the key-phone rule (key phone, reason, guard; P172), else it waits. Deciding, retiring and `zone_settings` follow the same rule (`phone_only`, `reason_needed`), recorded in the Activity Log |
+| `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
+| `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
 
 ## Tests
 

@@ -205,7 +205,14 @@ stores a JPEG of at most 1280 pixels.
 **A time.** Every capture sends `gps_captured_at`, the time the location was fetched. It must lie within
 `location_max_age_minutes` (a setting, 5 by default; refused with `location_old`) of the capture time.
 
-- Online, the capture time is the server's clock at arrival; the phone's clock is not used.
+- Online, the capture time is the server's clock at arrival; the phone's clock is not used. **An online own check-in
+  that carries `device_captured_at`** (OUT-2, 10 December 2026: any of them, a resend after its first send never
+  arrived or a first send) keeps that time: an online `self_check_in` may carry `device_captured_at` and
+  `clock_offset_s` (not signed), and the server takes it, but only inside the window the server's cue proves: never
+  before the cue was given (`issue_cue`), never earlier than the arrival minus `check_in_cue_seconds`, never later
+  than the arrival. Within that window the phone chooses the time. An unreadable
+  time, or none, is the arrival time, as before. The cue itself is still judged at arrival: a resend after the cue's
+  window is still refused `cue_expired`.
 - Offline, the capture also sends `offline: true`, `device_captured_at` (the phone's clock when it was taken) and
   `clock_offset_s` (server minus phone, in seconds, measured at the last connection, for example from `bootstrap`'s
   `server_now`). The server adds the difference to both times. The corrected time must lie within the last day and
@@ -1455,7 +1462,15 @@ also has `attestation_code`, the reason from the attestation check, for example 
 `phone_key_unsupported` (the key cannot receive face data), `challenge_expired`, or `attestation_not_configured`
 (the site lacks the app's package and signing digest), `attestation_list_stale` (Google's revocation list is missing
 or older than `attestation_list_max_days`; the admin is alerted), or `phone_revoked` (HR removed this person's phone,
-or a phone with this key, and has not lifted it). A refused phone is recorded and gets no face data. Register again
+or a phone with this key, and has not lifted it). A refused phone is recorded and gets no face data.
+**`marks_final: true`** beside the code (TM-W1, 10 December 2026; also on `face_sync`, `face_phone_challenge` and
+`face_download`'s refusals of the phone): the team marks this phone keeps will never be accepted from it, so the app
+tells the supervisor at once to mark another way. Only `phone_not_attested` with an `attestation_code` no phone can
+turn around carries it: `device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`. Without it they may still go later: `phone_revoked` (HR can lift
+it), `face_part_not_granted` (the role can come back), `phone_not_registered`, `phone_key_unsupported`,
+`attestation_list_stale`, a busy server, and `phone_not_attested` for `not_yet_valid`, `expired`, `patch_level`,
+`untrusted_root`, `package_mismatch`, `signature_mismatch`, `challenge_mismatch` (a clock, an update or the site's
+settings mend them). Register again
 with a new challenge at any time (a new key replaces the old one).
 
 **Test site only (P144 load test):** while the site's stand-in is on (until a set time, at most 8 hours ahead), a
@@ -1702,7 +1717,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `not_allowed`, `not_your_worker` | the person may not do this, or not for this worker |
 | `not_active_employee`, `not_registered` | the worker is not active, or has no registered face |
 | `limit_reached` | the hourly limit (429), or the sync's captures in the last hour |
-| `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported` | the phone |
+| `phone_not_registered`, `phone_not_attested`, `phone_revoked`, `phone_key_unsupported` | the phone; with `marks_final: true` (only `phone_not_attested` for `device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`) the phone's kept team marks will never be accepted (TM-W1) |
 | `face_part_not_granted` | the person's role does not use face attendance (now) |
 | `attestation_not_configured`, `challenge_expired` | the attestation check cannot run, or the challenge expired |
 | `reregistration_not_open`, `reregistration_reason` | the re-registration rule, or its reason |
@@ -2182,7 +2197,37 @@ One app for everyone (owner, 5 December 2026). The admin designates a few receiv
 person's own **Android** key phone. **The app shows its receiver module when `bootstrap`'s `granted` holds
 `{module: number_receiver}`** (see "What the admin gave this app") and hides it when that is gone. Both calls are
 refused `not_allowed` for anyone the admin did not designate, and for a designated person on anything but their
-key phone.
+key phone. Both are also accepted with the send-only token (RV-S1, 10 December 2026; see "Sending while the phone is
+locked"), so a locked receiver phone keeps handing messages over and checking in.
+
+**Signed by the receiver phone's own key (MD, 10 December 2026, option A).** `number_check_receive` also takes
+`request_id` and `signature`, and needs both, with the session and with the send-only token alike. The phone makes an
+EC P-256 key in its hardware once, without user authentication (so it signs while the phone is locked), and registers
+it with the full session (`number_check_receiver_key_challenge`, `number_check_receiver_key_register` below). For each
+hand-over it signs, with that key, the bytes `unformat-number_check_receive-v1` + a newline + the canonical document:
+UTF-8 JSON of exactly `{"received_at", "request_id", "sender", "text"}` with the values exactly as sent (an absent
+`received_at` is `null`), keys sorted, no spaces (`,` and `:` only). **Only** `"` (as `\"`), `\` (as `\\`) and
+U+0000 to U+001F are escaped: `\b`, `\f`, `\n`, `\r`, `\t`, every other one as `\u00xx` in lower case. **Every other
+character stays as itself, in UTF-8**: `/`, DEL (U+007F), the C1 controls (U+0080 to U+009F), U+2028, U+2029,
+`<`, `>`, `&`, `=`, `'` and all non-ASCII text (never a `\u` escape). A text or sender that is not valid Unicode (a
+lone surrogate) cannot be signed and is refused `receiver_signature_bad`. A fixed example with these characters is in
+`tests/test_number_check.py` (`test_the_signed_bytes`) for the app's own test. For example
+`{"received_at":"2026-12-05T06:10:00Z","request_id":"<id>","sender":"+919876543210","text":"VERIFY ABCD2345"}`.
+`signature` is base64url (ECDSA with SHA-256, DER as Android gives it, or the 64-byte r||s form). Refusals, before
+anything is kept: `receiver_key_needed` (no key registered: register it, then send again), `receiver_signature_needed`,
+`receiver_signature_bad` (not this key's, or over other bytes), `request_id_needed`. A copied send-only token alone can
+no longer mark a check Matched. Once per request ID: a repeat gets the first answer with `repeated`.
+
+**The check-in is signed too** (option A: a copied token alone must not keep a dead receiver alive).
+`number_check_receiver_beat` also takes `request_id`, `sent_at` (UTC, `2026-12-05T06:10:00Z`: the phone's clock
+corrected to the server's, within 15 minutes of it) and `signature`, by the same key, over
+`unformat-number_check_receiver_beat-v1` + a newline + the same canonical rule applied to exactly
+`{"battery_pct", "charging", "request_id", "sent_at"}` as sent (an absent one is `null`; a number sent as a number,
+a text as a text). The same refusals: `receiver_key_needed`, `receiver_signature_needed`, `receiver_signature_bad`,
+`request_id_needed`; and `receiver_clock_wrong` for a well-signed check-in whose `sent_at` cannot be read or is more
+than 15 minutes from the server's clock (the app asks the person to set the phone's date and time to automatic; no
+new registration is needed). A
+repeat of a request ID within half an hour counts once.
 
 `number_check_receiver_beat` takes `battery_pct` (0 to 100) and `charging` (true or false), both optional, and
 answers:
@@ -2192,23 +2237,33 @@ answers:
 | `ok` | true |
 | `every_s` | call it again every so many seconds (300 by default; an admin setting, so read it from each answer), whether or not messages arrive |
 | `silent_after_s` | after this much silence the admin is told that this receiver is not checking in |
-| `word` | the fixed word (`VERIFY`): **hand over only SMS that contain it, in any case, and drop every other on the phone** |
+| `word` | the fixed word (`VERIFY`): **hand over only SMS that begin with it, one space and an 8-character code, at most 500 characters, in any case, and drop every other on the phone** (RV-S2, 10 December 2026; the server reads nothing else, and looks up only that code) |
 | `state` | `testing`: the admin has not sent this number its test message yet, no check is sent to it; `confirmed`: in use |
 
 `number_check_receive` takes `sender` (as the phone shows it), `text` (the whole SMS, unchanged) and `received_at`
-(when the SMS arrived on the phone; optional, please send it). It answers `{ok: true}` for **every** message,
+(when the SMS arrived on the phone; optional, please send it, as `2026-12-05T06:10:00Z`: UTC, whole seconds, RV-S5;
+a time without a zone is read as the site's own, an unreadable one as "now"), `request_id` and `signature` (above).
+It answers `{ok: true}` (with `request_id`) for **every** message,
 matched or not: the server decides, the app never looks for a code and keeps none.
 
-- Hand over an SMS that contains `word` in both states (the test message is one of them). Never hand over any
-  other: on a person's own phone their other messages must not leave it.
+- Hand over an SMS that begins with `word`, a space and a code in both states (the test message is one of them).
+  Never hand over any other: on a person's own phone their other messages must not leave it.
+- A dual-SIM receiver phone may hand over an SMS of ours that reached its other SIM (RV-S6): it counts as on this
+  receiver, which is harmless, since the proof is still the sender's number on record, as signed by this receiver's
+  own device key.
 - Keep a message until the call has answered `ok`, and send it again after a failure (no signal, a timeout, a
   5xx). Sending one twice is safe. Delete it from the app's queue after `ok`.
 - After `not_allowed` or `not_signed_in`, stop and re-read `bootstrap`: the admin may have switched the receiver
   off.
 - A handed-over message also counts as a check-in.
 - **A silent wake-up:** when anyone starts a check, every receiver gets a data message of kind `receiver_wake`
-  with nothing else in it. It shows nothing; on it the app makes sure its receiver is running and checks in. An
-  app without the receiver module ignores it.
+  with nothing else in it, at high priority (RV-S4). It shows nothing; on it the app makes sure its receiver is
+  running and checks in. An app without the receiver module ignores it.
+- **Woken for a missed check-in (RV-S3, 10 December 2026):** a receiver that has not checked in for 1.5 times
+  `every_s` gets the same `receiver_wake` from the five-minute watch; the check-in it answers with counts as one, so a phone
+  that Android holds asleep is not reported silent while it answers. A receiver that never checked in is woken at most
+  three times, then left alone until its first check-in. The admin is still told after `silent_after_s`; the admin
+  inbox names a receiver by the last four digits of its number (NP-16).
 
 ### `number_check_receiver_test` (GET): the admin
 
@@ -2259,11 +2314,11 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
 
 | Call | Who | Takes | Answers |
 |---|---|---|---|
-| `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app |
+| `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app; while the person has an open, unexpired invitation for the site: `token_already_open` (409) with that one's `name` and `expires_at`, never its token (P215: a resend after a lost answer makes no second invitation) |
 | `cancel_token` (POST) | admin | `token` (its `name`) | `{ok}` |
-| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}`; refused `session_open` while one is open for the site: the person's own with `yours: true`, `session`, `started_at`, `count` (points kept), to go on with it or cancel it; another person's with `yours: false`, `started_at`, `count`, and its `session` with `may_cancel: true` only for the admin and the HR Head, who get it even when they may not record (NP-2). One invitation starts at most `tries_per_invitation` recordings (site config `custom_hr_boundary`, default 5, 1 to 20; `too_many_tries`). When a row it needs is held too long by another call, `start`, `add_points`, `close` and `cancel` answer 409 `busy`: nothing is kept, send it again. Open sessions of the site with no new point for `idle_hours` end first, by themselves (cancelled, refusal `idle`) |
+| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026); `zone` optional: the name of a new zone this walk records (P215; refusals `zone_label_invalid`, `zone_label_taken`, `zone_limit_reached`; the boundary's lock does not apply) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}`; refused `session_open` while one is open for the site: the person's own with `yours: true`, `session`, `started_at`, `count` (points kept), to go on with it or cancel it; another person's with `yours: false`, `started_at`, `count`, and its `session` with `may_cancel: true` only for the admin and the HR Head, who get it even when they may not record (NP-2). One invitation starts at most `tries_per_invitation` recordings (site config `custom_hr_boundary`, default 5, 1 to 20; `too_many_tries`). When a row it needs is held too long by another call, `start`, `add_points`, `close` and `cancel` answer 409 `busy`: nothing is kept, send it again. Open sessions of the site with no new point for `idle_hours` end first, by themselves (cancelled, refusal `idle`) |
 | `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order; `seq` optional: the walking-order number (1..n, as in the signed list) of the batch's first point | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`). With `seq` safe to repeat (NP-1): points already kept are not added again; all kept: `{ok, count, repeated: true}`; a hole (`seq` past `count` + 1) is refused `seq_gap`, points differing from those kept at those numbers `seq_mismatch`, a `seq` below 1 or not a number `seq_invalid`. A refusal of an open session carries `count` |
-| `close` (POST) | who started it | `session`, `signed`, `signature` | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused; a recording under an invitation the admin cancelled is refused `token_cancelled` (left open), one whose invitation another recording already used `token_used`; an invitation that expired while its walk went on still closes (offline first) |
+| `close` (POST) | who started it | `session`, `signed`, `signature`; `zone` optional (a new name for a zone walk whose name was taken, P215); `reason` optional (a zone walk's approval at once needs it, the key-phone rule; see "Site zones") | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused; a recording under an invitation the admin cancelled is refused `token_cancelled` (left open), one whose invitation another recording already used `token_used`; an invitation that expired while its walk went on still closes (offline first). A zone walk (P215) answers also `zone` and `zone_status` (`Proposed`, or `Approved` when the walker may approve it) and leaves the site's boundary as it is; an accepted zone walk uses its invitation up, as a boundary walk does |
 | `cancel` (POST) | who started it; since 10 December 2026 also the admin and the HR Head, for anyone's open session (NP-2) | `session` | `{ok}`; a closed one `session_closed`; the session keeps `cancelled_by` |
 | `boundary` (GET) | admin, the site's people | `site` | `{ok, points: [[lat, lon], ...], current, history, margin_m}` |
 
@@ -2286,6 +2341,59 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
   and closes. A session stays open until it is closed, cancelled, or has had no new point for `idle_hours`
   (default 24, 6 to 168, setting `custom_hr_boundary`), when the next `start` at the site ends it (read again under a
   lock, so a walk that just sent points is not ended).
+
+## Site zones (P215)
+
+Method path `erpnext_drive_integrations.custom_hr.site_zones.<call>`. A site may have several zones, kilometres apart
+(a plant, a camp, two tunnel portals): each a walked polygon (`site_boundary_service.start` with `zone`) or a circle.
+**A check-in or team mark inside any approved zone of the site is inside;** the site's walked boundary counts as one
+approved zone, and a site without either keeps its point and radius. A refusal answers HTTP 409
+`{ok: false, code, message}`; a permission refusal HTTP 403 `{ok: false, code: "not_allowed", message}`.
+
+| Call | Who | Takes | Answers |
+|---|---|---|---|
+| `zones` (GET) | admin, the site's people | `site` | `{ok, site, main_boundary: [[lat, lon], ...], zones: [{name, zone_label, shape (Polygon, Circle), status (Proposed, Approved, Rejected, Retired), center_latitude, center_longitude, radius_m, area_m2, points, proposed_by, proposed_by_name, proposed_by_role_word, proposed_on, decided_by, decided_by_name, decided_by_role_word, decided_on}], zone_approver, outside_zones, zone_max_distance_km, may_decide, margin_m, max_zones}`; `site_unknown`, `not_allowed` (403) |
+| `zone_settings` (POST) | admin, on the key phone | `site`, `reason` (5 to 1,000 characters); any of `zone_approver` (`project_manager`, the default, or `admin`), `outside_zones` (`review` or `refuse`), `zone_max_distance_km` (1 to 200); only those sent change | `{ok, zone_approver, outside_zones, zone_max_distance_km}`; `setting_invalid`, `site_unknown`, `not_allowed` (403), `reason_needed`, `phone_only` and the guard's codes |
+| `propose_circle` (POST) | admin, the site's project manager | `site`, `label`, `latitude`, `longitude`, `radius_m`, `reason` optional (needed for an approval at once) | `{ok, zone, label, status, area_m2}`; `not_allowed`, `site_unknown`, `circle_invalid`, `area_too_small`, `area_too_large`, `zone_label_invalid`, `zone_label_taken`, `zone_limit_reached`, `zone_too_far`, `site_point_missing` |
+| `decide_zone` (POST) | the site's zone approver (`zone_approver`), the admin always; on the key phone | `zone`, `decision` (`approve`, `reject`), `reason` (5 to 1,000 characters; `remarks`, the earlier name, is taken when no `reason` is sent) | `{ok, zone, label, status, area_m2}`; `zone_unknown`, `not_allowed`, `decision_invalid`, `zone_not_open`, `reason_needed`, `phone_only` and the guard's codes (`key_suspended`, `away_today`, `no_check_in`, `send_only`) |
+| `retire_zone` (POST) | as `decide_zone` | `zone`, `reason` (as `decide_zone`) | the same; a retired zone is kept as history and lets nobody in; `zone_unknown`, `not_allowed`, `zone_not_open`, `reason_needed`, `phone_only` and the guard's codes |
+| `invitations` (GET) | admin | `site` optional | `{ok, invitations: [{name, site, site_label, issued_to, issued_to_name, issued_to_role_word, issued_by, issued_by_name, issued_by_role_word, expires_at}]}`: the open walk invitations (issued, not expired), never the token's value; cancel one with `site_boundary_service.cancel_token`; `not_allowed` (403) |
+| `people` (GET) | admin | `query` (2 characters at least; `%` and `_` match themselves), `site` optional | `{ok, people: [{user, name, role_word, department}], more}`: active employees with an enabled sign-in whose name or user ID holds `query`, at most 20, read with the caller's own ERPNext permissions (`frappe.get_list`); `user` is the user ID to pass to `site_boundary_service.issue_token(site, user)`; `role_word` at `site` when given; `department` the employee's department or null (to tell people of the same name apart; no contact details); `more` counts only enabled people; `query_too_short`, `not_allowed` (403) |
+
+- **Site settings and their defaults.** `outside_zones`: a site saved before P215 has no value, which means `refuse`,
+  so nothing loosens on migrate; a site created after it starts at `review`; the admin switches each existing site
+  with `zone_settings` (the owner to confirm). `zone_max_distance_km`: a new zone's centre (a circle's centre, a
+  walked zone's middle) lies within this distance of the site's point, or of its walked boundary's middle for a site
+  without a point (`zone_too_far`; `site_point_missing` without either); default 30.
+- **Zone decisions follow the key-phone rule (P172; owner review on #319).** `decide_zone`, `retire_zone` and
+  `zone_settings` are approvals under `presence.guard` (refused `key_suspended`, `away_today`, `no_check_in`,
+  `send_only` as every approval), from the person's key phone only (`phone_only`, from a computer, a tablet or an
+  Apple sign-in), with a reason of 5 to 1,000 characters (`reason_needed`). Each is recorded in the Activity Log
+  (subject `site-zone`, with the reason); the zone keeps the reason in `decision_remarks`.
+- **A zone proposed by someone who may approve it is approved at once** when the proposal also meets that rule (the
+  key phone, a `reason`, the guard passed; `propose_circle` and a zone walk's `close` take `reason`); otherwise it
+  waits as `Proposed`, so proposing from a computer still works. Only `no_check_in` and `send_only` from the guard
+  leave it waiting; any other refusal of the guard (`away_today`, `key_suspended`) refuses the proposal itself and
+  nothing is kept. When approved at once, the admins get an Inbox notice
+  (`inform`, "A new zone of a site is in use."). Otherwise it waits, and the site's zone approvers (for `admin`: the
+  enabled System Users holding System Manager) get an Inbox decision (`decide`, reason `approval`, record
+  `Field Site Zone`). Neither carries a name or a number.
+- **A check-in or team mark outside every zone** (an own check-in or its correction, a supervisor's capture, the face
+  queue, a face phone's offline sync): at a site whose `outside_zones` is `review` it is kept with `outside_zones:
+  true` and `outside_fence: true` in the answer and on the entry (`entry`, `approvals`), and goes to the site's
+  approvers ("Self check-in outside the site's zones: please review"); at `refuse` it is refused `outside_fence` as
+  before. The location must still be real and accurate enough. Such an entry is never approved by itself, and
+  `review_many` does not approve it in a batch: its result is `{name, ok: false, skipped: true, code:
+  "review_one_by_one"}` and the entry is approved with `review` on its own. A team mark carries the mark from its face
+  capture to its entry. A check-out outside every zone is refused `outside_fence` at both settings (the automatic
+  check-out closes the day).
+- **A project manager's own check-in or check-out** inside any approved zone is at the site (not away, no HR
+  confirmation); between the zones it is away, as before.
+- **A zone walk** (`site_boundary_service.start` with `zone`): `close` takes an optional `zone`, a new name. When the
+  name was taken or the site's zones were filled meanwhile, the walk stays open (`zone_label_taken`,
+  `zone_limit_reached`, `zone_label_invalid`, each with `walk_open: true`; the same codes as `start` and
+  `propose_circle`) and the walker closes it again with a new `zone`; a walk too far from the
+  site is refused (`zone_too_far`).
 
 ## Not on this page
 
@@ -2425,11 +2533,22 @@ is unchanged: it was signed when it was made). It is accepted only by:
 | `phone_heartbeat` | as with the session (it counts as the key phone's) |
 | `request_status` | only for the person's own request IDs of the calls above; another call's ID is refused `send_only` |
 | `send_token_revoke` | ends this token |
+| `number_check_receive`, `number_check_receiver_beat` | a number-check receiver's phone (RV-S1, 10 December 2026): as with the session; still only for a person the admin designated, on their key phone. `number_check_receive` is the one verify allowed under the token, because each hand-over must also carry the receiver phone's device-key signature (option A, MD, 10 December 2026): a copied token alone marks nothing. `number_check_receiver_beat` is signed by the same key, so a copied token alone cannot keep a dead receiver alive. The key itself is registered with the session only |
 
 Every other call (also `bootstrap`, every list and detail, every decision, `send_token_issue`), Frappe's own routes
 (`/api/resource`, `/api/v2/document`, `frappe.client`, `run_doc_method`) and every page are refused `send_only`, as is
 the header sent together with an `Authorization` header or a cookie session. Inside an allowed call, a verify, approve
-or pay is refused `send_only`. The token is not an OAuth token and not a session anywhere: Frappe does not know it.
+or pay is refused `send_only`, except the receiver's signed hand-over above. The token is not an OAuth token and not a session anywhere: Frappe does not know it.
+
+#### A wake-up to send (BG-S9, 10 December 2026)
+
+A person with a live send-only token whose key phone has not been heard for `send_wake_after_minutes` (Phone App Settings, default 30, 15 to 240; no request, no heartbeat)
+gets one phone data message of kind `send_wake`, at high priority, kept by Google for a day (so a phone out of signal
+gets it when it is back), with nothing in it but `v` and `kind`: no name, amount, place or count. On it the app runs
+its sending now. One per silence: the next only after the phone was heard again and fell silent again; one that Google
+took for none of the person's phones is tried again at the next run (every 15 minutes). An app that does not know the
+kind ignores it. High priority for a message that shows nothing is an exception to the owner's P158 rule, for the
+owner to accept (Android may lower an app that does it often).
 
 #### A signature per late save (BG-S6; owner, 6 December 2026)
 
@@ -2555,6 +2674,18 @@ Project Manager, Engineer, Supervisor) is given only for a person who is an enab
 site, from that site; for anyone else only `Admin` or `HR Head`, or null. Refusals: `not_allowed`,
 `phone_only`.
 
+#### `admin_request_trace` (GET)
+
+TR-1 (P216), read only. Takes `user` (a person) or `phone` (a Field Face Phone `name`, as `admin_face_phones` lists
+it), `device` (optional: `phone`, `tablet`, `qr` or `apple`) and `limit` (default 50, 1 to 200). With `phone` the
+answer is that person's phone sign-ins: the rows do not tell one phone from another. Answers `person` (`user`,
+`full_name`, `role_word`), `phone`, `device`, `items` (newest first; each `at`, `device`, `call`, `code`, `http_status`,
+`request_id`, `app_version`), `count`, `limit` and `keep_days`. `code` is the call's outcome code (its refusal
+code, its answer's `code`, `ok`, or `http_<status>`; for a renewal `refresh_ok`, `refresh_grace`, `refresh_reused`, `refresh_raced`,
+`sign_in_ended`, `client_revoked`, `sign_in_expired`). No values, places, record names or other people's names.
+Refusals: `not_allowed`, `phone_only`, `person_needed`, `not_found`, `phone_mismatch` (the phone is someone else's),
+`device_invalid`, `limit_invalid`.
+
 #### `admin_blocked_tablets` (GET)
 
 Answers `items` (each `user`, what `tablet_allow` takes; `full_name`, `since`, `reason`) and `count`. Read from the
@@ -2563,9 +2694,51 @@ Refusals: `not_allowed`, `phone_only`, `signin_service_error`.
 
 #### `admin_number_check_receivers` (GET)
 
-Answers `items` (each `name`, `user`, `full_name`, `number`, `enabled`, `state`, `battery_pct`, `charging`,
-`last_heard`, `last_used_at`; on or off), `count` and `limit` (`number_check_receivers_max`). Refusals:
+Answers `items` (each `name`, `user`, `full_name`, `number`, `enabled`, `silent`, `state`, `battery_pct`, `charging`,
+`last_heard`, `last_used_at`; on or off), `count`, `limit` (`number_check_receivers_max`) and `silent_after_s`.
+NP-16 (10 December 2026): `number` is the last four digits only (`xxxxxxxx2345`); `silent` is true for a receiver
+that is on and has not checked in within `silent_after_s` (or never), as the admin's alert says. Refusals:
 `not_available`, `not_signed_in`, `not_allowed`, `phone_only`.
+
+#### `number_check_receiver_key_challenge` (GET) and `number_check_receiver_key_register` (POST): the receiver phone's key (option A, MD, 10 December 2026)
+
+The receiver's own person, on their key phone, with the full session only (the send-only token is refused
+`send_only`). The phone asks once at sign-in for a challenge (`{challenge, expires_in_s}`, standard base64, valid
+10 minutes, used once), makes an EC P-256 key in its hardware with that challenge as the attestation challenge,
+**without user authentication**, and sends `chain` (JSON list, leaf first, Base64 DER each). The server checks it
+as a face phone's (`attestation.verify`, the same package, signing digest and minimum security; Google's revocation
+list no older than the setting) and keeps the public key as a JWK with the time (`device_key_jwk`, `device_key_at`,
+hidden, written only here). Answers `{ok: true, receiver}`. Registering again replaces the key; switching the
+receiver off, or giving it to another person, removes it. Refusals: `not_available`, `not_signed_in`, `not_allowed`,
+`challenge_expired`, `receiver_key_not_attested` (with `attestation_code`; also a chain that cannot be read),
+`receiver_key_unsupported` (not EC P-256), `attestation_list_stale`, `attestation_not_configured`. The key's SHA-256 and its chain's serial numbers
+are kept beside it (`device_key_sha256`, `device_key_serials`), as for a face phone; the daily sweep
+(`number_check.key_sweep`) removes a key whose chain Google lists as revoked, writes one Activity Log line on the
+receiver (no name, no number) and alerts the admin (key `number-check-receiver-key-<its name>`); the phone registers
+a new one, and that alert closes by itself. A
+Desk insert or edit can never set a key (a new record, also one inserted again after a delete, has none). In the
+Activity Log (subject `number-check-receiver`), without the number.
+
+#### `number_check_receiver_add` and `number_check_receiver_remove` (POST; MD-2, 10 December 2026)
+
+The admin's changes to the receivers from the phone, as in the Desk. Both take `reason` (5 to 1,000 characters) and
+`request_id` (once per ID), are approvals under the key-phone rule (the admin on their key phone, checked in) and are
+written in the Activity Log (subject `number-check-receiver`).
+
+- `number_check_receiver_add` takes `user` and `number` (the SIM in that person's own Android phone). The record's own
+  checks apply (`receiver_user_invalid`, `receiver_number_invalid`, `receiver_no_phone`, `receiver_not_android`,
+  `receiver_limit`), and `receiver_number_taken` when another receiver, on or off, has this number (`9000033333` and
+  `+919000033333` are one number; also from the Desk). `receiver_changed_meanwhile` when another change saved this
+  person or this number between the check and the write; the database's own text is never shown. A person who has a
+  receiver already gets it back on with this number. Either way it waits for its test message
+  (`number_check_receiver_test`).
+- `number_check_receiver_remove` takes `receiver` (the list's `name`) and switches it off; its role goes with it and
+  its checks keep their link. One already off answers `nothing_to_do`.
+
+Both answer `code` (`done` or `nothing_to_do`), `receiver`, `number` (last four digits), `enabled` and `state`
+(`testing` or `confirmed`). Refusals: `not_available`, `not_signed_in`, `not_allowed`, `phone_only`, `reason_needed`,
+`not_found` (remove), the record's codes above (add), and the approval's (`no_check_in`, `away_today`,
+`key_suspended`).
 
 #### Sign-up `pending`: new field `number_verified`
 

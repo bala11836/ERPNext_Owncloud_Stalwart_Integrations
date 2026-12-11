@@ -163,6 +163,7 @@ def entry(name):
     fields+=['outside_fence','hr_confirmation_required','hr_confirmed_by','hr_confirmed_at']  # owner, 1 December 2026
     fields+=['checkout_outside_fence','captured_by_removed']  # Q5 and G4 (owner, 1 December 2026)
     fields+=['other_team_mark']  # P159: another team's worker, marked by a supervisor of their department
+    fields+=['outside_zones']  # P215: outside every zone of the site, kept for review
     result={f:doc.get(f) for f in fields}
     result['captured_by_name']=service.person_name(doc.captured_by)  # 3.5 (#225): who marked it, by name
     result['captured_by_role_word']=service.role_word(doc.captured_by,doc.site)  # NM-1: and what they are there
@@ -219,6 +220,7 @@ def approvals(site,shift=None):
         'check_in_time', 'accuracy_m', 'verification_required', 'verified_by', 'verification_method', 'revision',
         'face_chosen_by', 'face_score', 'face_registration_unconfirmed', 'hand_photo_check', 'hand_photo_mismatch',
         'verification_flagged', 'other_team_mark', 'responsible_supervisor', 'captured_by_removed',
+        'outside_fence', 'outside_zones',  # P215: outside every zone, approved one by one (review_many skips it)
     ).where(eligible).where((entry_table.hr_confirmation_required == 0) | entry_table.hr_confirmation_required.isnull())
     for field, value in filters.items():
         query = query.where(entry_table[field] == value)
@@ -768,6 +770,19 @@ def admin_face_phones():
     from erpnext_drive_integrations.custom_hr import admin_tools
     require_user()
     return admin_tools.face_phone_list()
+
+
+@frappe.whitelist(methods=['GET'])
+def admin_request_trace(user=None, phone=None, limit=None, device=None):
+    """TR-1, for the admin's phone, read only: the newest app request outcomes of one person (`user`), or with `phone`
+    (a Field Face Phone name) that person's phone sign-ins; `device` (phone, tablet, qr, apple) keeps one device kind.
+    Answers `person` (`user`, `full_name`, `role_word`), `phone`, `device`, `items` (each `at`, `device`, `call`,
+    `code`, `http_status`, `request_id`, `app_version`; newest first), `count`, `limit` (default 50, at most 200)
+    and `keep_days`. No values, places or other people's names. Refusals: not_allowed, phone_only, person_needed,
+    not_found, phone_mismatch, device_invalid, limit_invalid."""
+    from erpnext_drive_integrations.custom_hr import admin_tools
+    require_user()
+    return admin_tools.request_trace(user, phone, limit, device)
 
 
 @frappe.whitelist(methods=['GET'])

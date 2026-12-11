@@ -310,7 +310,7 @@ class OwnCheckIn(More):
                                          radius_m=500, maximum_accuracy_m=200, self_photo_optional=1,
                                          poor_gps_site=poor_gps))
         self.patch(s, 'lock_employee', lambda e: Row(name=e, company='C', employee_name='PM'))
-        self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
+        self.patch(s, 'moment', lambda data, with_gps=False, window_s=None: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-01'})
         self.patch(s, 'shift_now', lambda site, at=None: 'Day Shift')
         self.patch(s, 'mark_offline', lambda doc, data: None)

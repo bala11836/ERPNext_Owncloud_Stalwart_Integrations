@@ -50,6 +50,10 @@ details only after the app lock, from ERPNext, as the signed-in person.
   the phone at high priority only for messages that show something, and lowers an app that does it for messages
   that show nothing. `rules.QUIET_KINDS` lists the quiet kinds; `rules.message` and `rules.priority` are part of the
   app's contract fingerprint (`custom_hr/contract.py`).
+- **`send_wake` (BG-S9, 10 December 2026):** the one kind with a longer life (`rules.TTL`, a day instead of an
+  hour), carrying nothing but its kind, at high priority, so a silent key phone with unsent work sends it as soon as
+  it is back in signal (`custom_hr/send_token.wake_job`). Like `receiver_wake` it shows nothing; if Android lowers
+  the app for it, it is the first kind to move to `QUIET_KINDS`.
 - `events.clean_up` (daily): phone records switched off, or not seen for 90 days, are deleted for good; a phone in
   use registers again at its next sign-in.
 - `rules.py`: the rules without Frappe.

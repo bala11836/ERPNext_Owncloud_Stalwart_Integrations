@@ -96,6 +96,52 @@ class ProjectManagerEverywhere(More):
         f.roles['hr@x'] = {'HR Manager'}
         self.assertIsNone(self.code(lambda: fs.require_registrar('EMP-1', 'hr@x')), 'HR registers as before')
 
+    def test_marks_are_final_only_for_a_hardware_verdict_no_phone_can_turn_around(self):
+        # TM-W1 (10 December 2026): `marks_final` beside `phone_not_attested`, so the supervisor is told at once, only
+        # for an unlocked or modified phone, no hardware key or a revoked key.
+        p, f = self.m.phone, self.frappe
+        final = lambda doc: (self.code(lambda: p.require_allowed(doc)), f.local.response.get('marks_final'))
+        self.patch(p, 'stand_in_phone', lambda doc: False)
+
+        def phone(code=None, **v):
+            return SimpleNamespace(**dict(dict(state='Active', face_granted=1), **v),
+                                   get=lambda k, d=None: code if k == 'attestation_code' else d)
+        for code in sorted(p.FINAL_CODES):
+            self.assertEqual(final(phone(code, state='Refused')), ('phone_not_attested', True), code)
+        for code in ('not_yet_valid', 'expired', 'patch_level', 'untrusted_root', 'package_mismatch',
+                     'signature_mismatch', 'challenge_mismatch', 'key_unsupported', None):
+            self.assertEqual(final(phone(code, state='Refused')), ('phone_not_attested', None), code)
+        self.assertEqual(final(phone(state='Revoked')), ('phone_revoked', None), 'HR can lift a removal')
+        self.assertEqual(final(phone(face_granted=0)), ('face_part_not_granted', None), 'a role can come back')
+        self.assertEqual(final(phone()), (None, None), 'an allowed phone is not refused')
+        # register: the verdict's own code decides.
+        from erpnext_drive_integrations.custom_hr import attestation
+        self.pm_at('pm@x')
+        for name, value in (('require_user', lambda: 'sup@x'), ('_device_id', lambda value: value),
+                            ('needs_face_part', lambda user: True), ('revoked_for', lambda **k: False),
+                            ('_chain', lambda chain: [b'leaf']), ('_take_challenge', lambda user, device: b'c'),
+                            ('test_stand_in_for', lambda user: False), ('_attestation_config', lambda: {}),
+                            ('current_revocations', lambda: set()), ('_phone', lambda user, device: None)):
+            self.patch(p, name, value)
+        for name, value in (('enqueue', lambda *a, **k: None),
+                            ('get_doc', lambda values: Doc(dict(values, attested_at=None, modified=None, is_new=lambda: True)))):
+            had = getattr(f, name, None)
+            setattr(f, name, value)
+            self.addCleanup(lambda name=name, had=had: setattr(f, name, had) if had else delattr(f, name))
+        for code in ('device_unlocked', 'boot_state', 'root_of_trust_missing', 'security_level', 'revoked',
+                     'not_yet_valid', 'expired', 'patch_level', 'untrusted_root', 'package_mismatch',
+                     'signature_mismatch', 'challenge_mismatch'):
+            verdict = SimpleNamespace(ok=False, code=code, security_level=None, verified_boot_state=None,
+                                      device_locked=False, os_patch_level=None, package=None)
+            self.patch(attestation, 'verify', lambda certificates, verdict=verdict, **k: verdict)
+            self.assertEqual((self.code(lambda: p.register('DEV-1', [])), f.local.response.get('marks_final')),
+                             ('phone_not_attested', True if code in p.FINAL_CODES else None), code)
+        self.patch(p, 'needs_face_part', lambda user: False)
+        self.assertEqual((self.code(lambda: p.register('DEV-1', [])), f.local.response.get('marks_final')),
+                         ('face_part_not_granted', None))
+        self.assertEqual((self.code(lambda: p.challenge('DEV-1')), f.local.response.get('marks_final')),
+                         ('face_part_not_granted', None))
+
     def test_no_face_files(self):
         p = self.m.phone
         self.pm_at('both@x')

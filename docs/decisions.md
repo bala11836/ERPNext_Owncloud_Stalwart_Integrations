@@ -140,6 +140,40 @@ discussion that led to a decision is not repeated here.
 - **Not checked:** on a bench (unit tests only); that the proxy passes the send-only header for the two receiver
   calls (as for the others) is checked on the test site.
 
+### Resends and sleeping phones: the first capture time, "will never go", a wake-up to send (P214: OUT-2, TM-W1, BG-S9 on #225, 10 December 2026)
+
+- **Decision (the developer's items, the MD's yes on each, for the owner's review):** every online own check-in that
+  carries `device_captured_at` (a resend after a lost answer, or a first send) keeps that time, with `clock_offset_s`
+  (which is not signed), but only inside the window its server cue proves: never before the cue was given, never
+  earlier than arrival minus `check_in_cue_seconds`, never later than arrival (OUT-2; `presence.cue_issued_at`,
+  `service._cue_window`, `domain.kept_online_time`). `marks_final: true` goes beside `phone_not_attested` only when the
+  hardware check's verdict is one no phone can turn around (`device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`; `face_phone.FINAL_CODES`), at
+  registration and for a phone refused for one of them since (TM-W1); a removal HR can lift (`phone_revoked`), a role
+  that can come back (`face_part_not_granted`), a key that cannot receive face data and every other verdict stay
+  without it. A key phone with a live send-only token that has not been heard for
+  `send_wake_after_minutes` (admin setting, default 30, 15 to 240; owner review, 11 December 2026) gets one phone data message `send_wake` per silence, high priority, kept a day by Google, with nothing in it
+  but its kind (BG-S9; `send_token.wake_job`, every 15 minutes); a wake-up Google took for none of the person's phones
+  is tried again at the next run. High priority for a message that shows nothing is an exception to the owner's P158
+  rule, for the owner to accept.
+- **Why:** a lost answer should not move a check-in's time; a supervisor whose marks can never go should be told at
+  once, not after days; Android holds a sleeping phone's own sending back for a long time.
+- **Not weakened:** the cue is still judged at arrival (a resend past its window is still `cue_expired`), so the kept
+  time can move a check-in at most `check_in_cue_seconds` back and never before the cue was given; within that window
+  the phone chooses the time (`clock_offset_s` is not signed); `marks_final` only adds a field to refusals that
+  already happen; `send_wake` carries no name, amount, place or count, and reaches only
+  people whose key phone holds a live token.
+- **Moved out:** BG-S11 (a late save with only the late signature) moved to the S10 design (P217).
+- **Where:** `docs/guides/field-attendance.md` (the check-in's time, marks that can never go),
+  `docs/guides/device-and-presence.md` (the wake-up to send). One new admin setting, `send_wake_after_minutes` (the day Google keeps it stays fixed in
+  code) and no new manual step. Code: `custom_hr/domain.py` (`kept_online_time`, `corrected_time`, `capture_time`),
+  `custom_hr/service.py` (`moment`, `_online_device_time`, `_cue_window`, `self_capture`, `wfh_check_in`),
+  `custom_hr/presence.py` (`cue_issued_at`), `custom_hr/face_phone.py` (`FINAL_CODES`, `_final_if`), `custom_hr/send_token.py` (`wake_job`), `presence_hooks.py`,
+  `mobile_push/rules.py` (`SEND_WAKE`, `TTL`), `contract.py`, `custom_hr/API.md`, `custom_hr/README.md`,
+  `mobile_push/README.md`; tests `tests/test_own_check_in.py`, `tests/test_custom_hr.py`,
+  `tests/test_custom_hr_pm_everywhere.py`, `tests/test_send_token.py`. AI-assisted by Claude Code.
+- **Not checked:** on a bench (unit tests only); whether Android lowers the app for a high-priority message that
+  shows nothing (as `receiver_wake` already is) is seen on real phones.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

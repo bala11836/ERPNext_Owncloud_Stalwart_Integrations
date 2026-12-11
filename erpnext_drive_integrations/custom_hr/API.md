@@ -764,7 +764,10 @@ Since 1 December 2026 also `outside_fence`, `hr_confirmation_required`, `hr_conf
 of their department: a normal face mark, flagged for the project manager; `responsible_supervisor` is the worker's
 own supervisor, `captured_by` who marked). Since 2 December 2026 (3.5 on #225) also `captured_by_name`: the full
 name of `captured_by` (the User's full name, else their Employee name), or null; never a user ID or a mail address,
-so the app can name a supervisor who has since left the site.
+so the app can name a supervisor who has since left the site. Since 10 December 2026 (NM-1) also
+`captured_by_role_word`: what that person is, for "Name (Role)": `Admin` (System Manager), `HR Head` (HR Manager),
+or at the entry's site `HR Exec`, `Project Manager`, `Engineer` or `Supervisor` from the site's member list (the
+first that applies, in the order of bootstrap's `role_word`), or null; always null for a disabled account. Every row that carries a `<field>_name` beside a person's user ID carries `<field>_role_word` too.
 
 ### `entry_photo` (GET)
 
@@ -809,7 +812,8 @@ Answers the entries ready for approval, oldest first, at most 200: `name`, `site
 `entry_type` (`Self` for a self check-in), `captured_offline`, `check_in_time`, `accuracy_m`,
 `verification_required`, `verified_by`, `verification_method`, `revision`, `face_chosen_by`, `face_score`,
 `face_registration_unconfirmed`, `verification_flagged`, since P159 `other_team_mark`, `responsible_supervisor` and
-`captured_by_removed` (to flag them as a hand mark is), and `can_review` (false for the
+`captured_by_removed` (since 10 December 2026, NM-1, also `verified_by_name`, `verified_by_role_word`,
+`responsible_supervisor_name`, `responsible_supervisor_role_word`) (to flag them as a hand mark is), and `can_review` (false for the
 person's own submission, own attendance, or an entry they verified). A project manager's check-in that needs HR's
 confirmation is not listed here (see `hr_confirm`). Each row also carries `captured_by_name` (3.5; as `entry`).
 
@@ -924,7 +928,8 @@ first, those the person may see (the admin and the HR Head all; a project manage
 their own): `name`, `site`, `employee`, `employee_name`, `department`, `kind` (`Setup` or `Change`),
 `new_department`, `current_supervisor`, `new_supervisor`, `machine_required`, `state`, `remarks`, `requested_by`, `requested_at`,
 `decided_by`, `decided_at`, `decision_remarks`, `revision`, `version` (the same number: send it back with the
-decision) and `can_decide`.
+decision) and `can_decide`. Since 10 December 2026 (NM-1) also `<field>_name` and `<field>_role_word` for
+`current_supervisor`, `new_supervisor`, `requested_by` and `decided_by` (as `entry`'s `captured_by_role_word`).
 
 ### `team_request_decide` (POST)
 
@@ -1072,7 +1077,10 @@ closed) and `days_open` (whole days since it was opened).
 Takes optionally `site` (one site), `state` (`Open`, `Under review` or `Closed`; any other value is refused with
 417, code `state_unknown`) and `kind` (`Rejection`, `Supervisor review` or `No-location review`; otherwise `kind_unknown`). Without
 `state`: those not closed (`Open` and `Under review`). Answers a list of exceptions as above, oldest first, at most
-200.
+200. Since 10 December 2026 (NP-11, NM-1) each exception here and in `attendance_exception_detail` also carries
+`captured_by_name`, `rejected_by_name`, `supervisor_name`, `reviewed_by_name` (as `entry`'s `captured_by_name`) and
+`captured_by_role_word`, `rejected_by_role_word`, `supervisor_role_word`, `reviewed_by_role_word` (the role word at
+the exception's site, as `entry`'s `captured_by_role_word`).
 
 ### `attendance_exception_detail` (GET)
 
@@ -1254,8 +1262,10 @@ person's own registration), and since P135 `kind` (`first` since 1 December 2026
 `reregistration`, `after_deletion`, and since P159 `model_change`: registered again after the face model changed,
 when the server could not confirm it is the same person as the confirmed old face),
 `requested_by` and `request_reason` (a re-registration's request), `failed_photos_score` (the new face against the
-failed photos), and `version` (the waiting registration's time, to send back with the decision). No templates, no
-photographs.
+failed photos), and `version` (the waiting registration's time, to send back with the decision). Since 10 December
+2026 (NP-8, NM-1) also `registered_by_name`, `requested_by_name` (full names, as `entry`'s `captured_by_name`) and
+`registered_by_role_word`, `requested_by_role_word` (the role word at the registration's site, as `entry`'s
+`captured_by_role_word`). No templates, no photographs.
 
 ### `face_registration_decide` (POST)
 
@@ -2249,10 +2259,10 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
 |---|---|---|---|
 | `issue_token` (POST) | admin | `site`, `user` | `{ok, token, name, expires_at}`; the token is shown once, give it to the person in the app |
 | `cancel_token` (POST) | admin | `token` (its `name`) | `{ok}` |
-| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}` |
-| `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`) |
-| `close` (POST) | who started it | `session`, `signed`, `signature` | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused |
-| `cancel` (POST) | who started it | `session` | `{ok}` |
+| `start` (POST) | admin, or the invited person | `site`; `token` optional (without it the invited person's own open invitation for the site is used; owner, 5 December 2026) | `{ok, session, settings: {point_accuracy_m, max_points, min_area_m2, max_area_m2}}`; refused `session_open` while one is open for the site: the person's own with `yours: true`, `session`, `started_at`, `count` (points kept), to go on with it or cancel it; another person's with `yours: false`, `started_at`, `count`, and its `session` with `may_cancel: true` only for the admin and the HR Head, who get it even when they may not record (NP-2). One invitation starts at most `tries_per_invitation` recordings (site config `custom_hr_boundary`, default 5, 1 to 20; `too_many_tries`). When a row it needs is held too long by another call, `start`, `add_points`, `close` and `cancel` answer 409 `busy`: nothing is kept, send it again. Open sessions of the site with no new point for `idle_hours` end first, by themselves (cancelled, refusal `idle`) |
+| `add_points` (POST) | who started it | `session`, `points`: `[{latitude, longitude, accuracy_m, device_captured_at}]` in walking order; `seq` optional: the walking-order number (1..n, as in the signed list) of the batch's first point | `{ok, count}`; one point too inaccurate refuses the batch (`point_inaccurate`). With `seq` safe to repeat (NP-1): points already kept are not added again; all kept: `{ok, count, repeated: true}`; a hole (`seq` past `count` + 1) is refused `seq_gap`, points differing from those kept at those numbers `seq_mismatch`, a `seq` below 1 or not a number `seq_invalid`. A refusal of an open session carries `count` |
+| `close` (POST) | who started it | `session`, `signed`, `signature` | `{ok, site, points, area_m2}`; a signature refusal leaves the session open to retry, a shape refusal closes it as refused; a recording under an invitation the admin cancelled is refused `token_cancelled` (left open), one whose invitation another recording already used `token_used`; an invitation that expired while its walk went on still closes (offline first) |
+| `cancel` (POST) | who started it; since 10 December 2026 also the admin and the HR Head, for anyone's open session (NP-2) | `session` | `{ok}`; a closed one `session_closed`; the session keeps `cancelled_by` |
 | `boundary` (GET) | admin, the site's people | `site` | `{ok, points: [[lat, lon], ...], current, history, margin_m}` |
 
 - The app may record points by tap at corners or automatically as the person walks; send them in the order walked,
@@ -2266,7 +2276,14 @@ Method path `erpnext_drive_integrations.custom_hr.site_boundary_service.<call>`.
   - the server verifies it against the person's `public_key_spki` (CONTRACT 9) and compares every stored point with
     the signed list: `signature_needed`, `signature_invalid`, `signature_mismatch`, or `signature_unavailable` (no
     enrolled phone key, or the server's key check is not installed yet).
-- An invitation is single use: `start` with it uses it up, whether the recording is then accepted or not.
+- An invitation is single use: since 10 December 2026 (NP-2) it is used up when its recording is accepted (`close`),
+  not at `start`, so after a refusal, a cancel or an idle end the invited person walks again with it until it
+  expires. The invited person's own open session is still theirs: `start` again answers `session_open` with it.
+- After a lost answer or a stopped app (10 December 2026, NP-1, NP-2): `start` names the open session and how many
+  points it keeps; the app sends its points again from `count` + 1 with that `seq` (or the whole walk from `seq` 1),
+  and closes. A session stays open until it is closed, cancelled, or has had no new point for `idle_hours`
+  (default 24, 6 to 168, setting `custom_hr_boundary`), when the next `start` at the site ends it (read again under a
+  lock, so a walk that just sent points is not ended).
 
 ## Not on this page
 
@@ -2528,7 +2545,13 @@ sign-in service's lift, `tablet_allow`. Refusals: `not_allowed`, `own_request`, 
 
 Answers `items` and `count`. Each item: `name` (what `face_phone_revoke` and `face_phone_lift` take), `user`,
 `full_name`, `state`, `face_granted`, `attested_at`, `last_contact`, `revoked_at`, `revoked_by`, `revoked_reason`,
-`revoked_kind`, `lifted`, `lifted_by`, `lifted_at`, `lift_reason`. Refusals: `not_allowed`, `phone_only`.
+`revoked_kind`, `lifted`, `lifted_by`, `lifted_at`, `lift_reason`. For the admin and, since 10 December 2026
+(NP-14), the HR Head (HR Manager), who may already remove and lift a face phone. Since then (NM-1) each item also
+carries `user_role_word`, `revoked_by_name`, `revoked_by_role_word`, `lifted_by_name`, `lifted_by_role_word` (and
+`user_name`, the same as `full_name` from the User first). A face phone has no site, so a site word (HR Exec,
+Project Manager, Engineer, Supervisor) is given only for a person who is an enabled member of exactly one enabled
+site, from that site; for anyone else only `Admin` or `HR Head`, or null. Refusals: `not_allowed`,
+`phone_only`.
 
 #### `admin_blocked_tablets` (GET)
 

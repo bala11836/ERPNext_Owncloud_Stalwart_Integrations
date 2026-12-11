@@ -30,6 +30,7 @@ CAMP = {'center': (17.4450, 78.4000), 'radius_m': 150.0}
 ZONES = [{'points': PLANT}, CAMP]
 NOW = datetime(2026, 12, 10, 9, 0)
 ADMIN, PM, ENG, OTHER = 'admin@example.com', 'pm@example.com', 'eng@example.com', 'other@example.com'
+WHY = 'Checked on site with the engineer'  # a reason the key-phone rule accepts
 
 
 class Geometry(unittest.TestCase):
@@ -129,6 +130,9 @@ class Doc(Bag):
         dict.update(self, values or {}, **kw)
 
     def insert(self, **_):
+        if self.doctype == 'Activity Log':
+            World.activity.append(self)
+            return self
         assert self.flags.field_service, 'changed only through the service'
         if self.doctype == TOKEN:
             self.name = f'SBT{len(World.tokens) + 1}'
@@ -150,6 +154,9 @@ ZONE, SESSION, TOKEN = 'Field Site Zone', 'Field Site Boundary Session', 'Field 
 class World:
     zones, sessions, saved, notices, closed, sites, members, roles, tokens, employees, listed, users, locked = (
         {}, {}, [], [], [], {}, [], {}, [], [], [], {}, [])
+    activity, guarded = [], []
+    device = 'phone'   # the request's device (presence.request_device)
+    guard_code = None  # a refusal presence.guard raises (e.g. no_check_in), or None
 
 
 def matches(row, filters):
@@ -176,6 +183,9 @@ def fake_frappe():
     f = types.ModuleType('frappe')
     f.whitelist = lambda **_: (lambda fn: fn)
     f.PermissionError = type('PermissionError', (Exception,), {})
+    f.AuthenticationError = type('AuthenticationError', (Exception,), {})
+    f.ValidationError = type('ValidationError', (Exception,), {})
+    f.clear_messages = lambda: None
     f.session = Bag(user=ADMIN)
     f.local = types.SimpleNamespace(response={})
     f.conf = {}
@@ -283,7 +293,25 @@ def stand_ins(boundary):
         any(matches(m, {'parent': site, 'user': user, 'team_role': role, 'enabled': 1}) for m in World.members))
     service = types.ModuleType('erpnext_drive_integrations.custom_hr.service')
     service.person_name = lambda user: {PM: 'Asha Rao', ENG: 'Ravi Kumar'}.get(user)
-    out = [notices, access, service]
+    # P172: the key-phone rule, as presence and admin_tools answer it (presence_rules runs for real).
+    presence = types.ModuleType('erpnext_drive_integrations.custom_hr.presence')
+    presence.request_device = lambda: World.device
+
+    def refuse(code):
+        frappe = sys.modules['frappe']
+        frappe.local.response['code'] = code
+        raise frappe.PermissionError(code)
+
+    def guard(action, *_):
+        World.guarded.append(action)
+        if World.guard_code:
+            refuse(World.guard_code)
+        if World.device != 'phone':
+            refuse('phone_only')
+    presence.guard = guard
+    admin_tools = types.ModuleType('erpnext_drive_integrations.custom_hr.admin_tools')
+    admin_tools.require_phone = lambda: None if World.device == 'phone' else refuse('phone_only')
+    out = [notices, access, service, presence, admin_tools]
     if boundary:
         stub = types.ModuleType('erpnext_drive_integrations.custom_hr.site_boundary_service')
         stub.points_for = lambda site: [(17.5, 78.5), (17.5, 78.502), (17.502, 78.502)] if site == 'OLD' else None
@@ -294,7 +322,8 @@ def stand_ins(boundary):
 class Faked(unittest.TestCase):
     keys = ('frappe', 'frappe.utils', 'erpnext_drive_integrations.notifications.service',
             'erpnext_drive_integrations.custom_hr.site_boundary_service', 'erpnext_drive_integrations.custom_hr.service',
-            'erpnext_drive_integrations.custom_hr.access', 'erpnext_drive_integrations.custom_hr.site_zones')
+            'erpnext_drive_integrations.custom_hr.access', 'erpnext_drive_integrations.custom_hr.site_zones',
+            'erpnext_drive_integrations.custom_hr.presence', 'erpnext_drive_integrations.custom_hr.admin_tools')
     stub_boundary = True  # a stand-in for site_boundary_service; False runs the real one
 
     @classmethod
@@ -322,8 +351,9 @@ class Faked(unittest.TestCase):
         for bag in (World.zones, World.sessions, World.users):
             bag.clear()
         for bag in (World.saved, World.notices, World.closed, World.members, World.tokens, World.employees,
-                    World.listed, World.locked):
+                    World.listed, World.locked, World.activity, World.guarded):
             bag.clear()
+        World.device, World.guard_code = 'phone', None
         World.sites.clear()
         World.sites.update({'S1': Doc(name='S1', site_name='North works', latitude=17.44, longitude=78.40,
                                       outside_zones='review'),
@@ -352,20 +382,21 @@ class Service(Faked):
 
     def test_only_the_admin_changes_the_settings_and_only_what_is_sent(self):
         self.as_user(PM)
-        self.refused(self.z.zone_settings('S1', outside_zones='refuse'), 'not_allowed', 403)
+        self.refused(self.z.zone_settings('S1', outside_zones='refuse', reason=WHY), 'not_allowed', 403)
         self.as_user(ADMIN)
-        self.assertEqual(self.z.zone_settings('OLD', outside_zones='review')['outside_zones'], 'review')
+        self.assertEqual(self.z.zone_settings('OLD', outside_zones='review', reason=WHY)['outside_zones'], 'review')
         self.assertEqual(self.z.site_settings('OLD')['zone_approver'], 'project_manager')
-        self.assertEqual(self.z.zone_settings('OLD', zone_max_distance_km='60')['zone_max_distance_km'], 60.0)
+        answer = self.z.zone_settings('OLD', zone_max_distance_km='60', reason=WHY)
+        self.assertEqual(answer['zone_max_distance_km'], 60.0)
         for bad in (dict(zone_approver='anyone'), dict(outside_zones='maybe'), dict(zone_max_distance_km=0.5),
                     dict(zone_max_distance_km=201), dict(zone_max_distance_km='far')):
             with self.subTest(bad=bad):
-                self.refused(self.z.zone_settings('S1', **bad), 'setting_invalid')
-        self.refused(self.z.zone_settings('NOPE', outside_zones='refuse'), 'site_unknown')
+                self.refused(self.z.zone_settings('S1', **bad, reason=WHY), 'setting_invalid')
+        self.refused(self.z.zone_settings('NOPE', outside_zones='refuse', reason=WHY), 'site_unknown')
 
     def test_a_zone_approved_at_once_tells_the_admins_without_names_or_numbers(self):
         self.as_user(PM)
-        answer = self.z.propose_circle('S1', ' Camp ', 17.445, 78.4, 150)
+        answer = self.z.propose_circle('S1', ' Camp ', 17.445, 78.4, 150, reason=WHY)
         self.assertEqual((answer['status'], answer['label']), ('Approved', 'Camp'))
         users, kind, doctype, name, extra = World.notices[0]
         self.assertEqual((users, kind, doctype, name), ([ADMIN], 'inform', ZONE, answer['zone']))
@@ -377,58 +408,122 @@ class Service(Faked):
         World.users.update({'old-admin@example.com': (False, 'System User'),
                             'site-user@example.com': (True, 'Website User')})
         self.as_user(PM)
-        answer = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
+        answer = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
         self.assertEqual(answer['status'], 'Proposed')
         users, kind, doctype, name, extra = World.notices[0]
         self.assertEqual((users, kind, doctype, name), ([ADMIN], 'decide', ZONE, answer['zone']),
                          'only enabled System Users among the admins')
         self.assertNotIn('text', extra, 'a decision carries no sentence, so no name and no number')
         self.assertEqual(self.z.zones_for('S1'), [], 'a proposed zone lets nobody in')
-        self.refused(self.z.decide_zone(answer['zone'], 'approve'), 'not_allowed')
+        self.refused(self.z.decide_zone(answer['zone'], 'approve', WHY), 'not_allowed')
         self.as_user(ADMIN)
-        self.assertEqual(self.z.decide_zone(answer['zone'], 'approve')['status'], 'Approved')
+        self.assertEqual(self.z.decide_zone(answer['zone'], 'approve', WHY)['status'], 'Approved')
         self.assertEqual(World.closed[-1], (answer['zone'], 'Approved'))
-        self.refused(self.z.decide_zone(answer['zone'], 'reject'), 'zone_not_open')
+        self.refused(self.z.decide_zone(answer['zone'], 'reject', WHY), 'zone_not_open')
         self.assertEqual(self.z.zones_for('S1'), [{'center': (17.445, 78.4), 'radius_m': 150.0}])
 
     def test_who_may_add_and_decide(self):
         self.as_user(ENG)
-        self.refused(self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150), 'not_allowed')
+        self.refused(self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY), 'not_allowed')
         World.sites['S1'].zone_approver = 'admin'
         self.as_user(PM)
-        zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)['zone']
-        self.refused(self.z.decide_zone(zone, 'approve'), 'not_allowed')
+        zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['zone']
+        self.refused(self.z.decide_zone(zone, 'approve', WHY), 'not_allowed')
         self.as_user(ADMIN)
-        self.refused(self.z.decide_zone(zone, 'yes'), 'decision_invalid')
-        self.refused(self.z.decide_zone(zone, 'reject', 'x' * 501), 'remarks_too_long')
+        self.refused(self.z.decide_zone(zone, 'yes', WHY), 'decision_invalid')
+        self.refused(self.z.decide_zone(zone, 'reject', 'x' * 1001), 'reason_needed')
+        self.refused(self.z.decide_zone(zone, 'reject', ' ok '), 'reason_needed')
         self.assertEqual(self.z.decide_zone(zone, 'reject', 'wrong place')['status'], 'Rejected')
         self.refused(self.z.retire_zone(zone), 'zone_not_open')
-        self.refused(self.z.decide_zone('Z99', 'approve'), 'zone_unknown')
+        self.refused(self.z.decide_zone('Z99', 'approve', WHY), 'zone_unknown')
         self.refused(self.z.retire_zone('Z99'), 'zone_unknown')
 
+    # ---------- P172: zone decisions follow the key-phone rule (owner review on #319) ----------
+    def test_a_computer_session_cannot_approve_retire_or_change_settings(self):
+        World.sites['S1'].zone_approver = 'admin'
+        self.as_user(PM)
+        zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['zone']
+        self.as_user(ADMIN)
+        World.device = 'qr'
+        for call in (lambda: self.z.decide_zone(zone, 'approve', WHY), lambda: self.z.retire_zone(zone, WHY),
+                     lambda: self.z.zone_settings('S1', outside_zones='refuse', reason=WHY)):
+            with self.assertRaises(self.frappe.PermissionError):
+                call()
+            self.assertEqual(self.frappe.local.response.get('code'), 'phone_only')
+            self.frappe.local.response = {}
+        self.assertEqual((World.zones[zone].status, World.sites['S1'].outside_zones), ('Proposed', 'review'))
+        self.assertEqual((World.activity, World.guarded), ([], ['approve'] * 3), 'the guard is asked first')
+
+    def test_the_guard_s_refusals_stop_a_decision(self):
+        World.sites['S1'].zone_approver = 'admin'
+        self.as_user(PM)
+        zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['zone']
+        self.as_user(ADMIN)
+        World.guard_code = 'no_check_in'
+        with self.assertRaises(self.frappe.PermissionError):
+            self.z.decide_zone(zone, 'approve', WHY)
+        self.assertEqual((self.frappe.local.response.get('code'), World.zones[zone].status),
+                         ('no_check_in', 'Proposed'))
+
+    def test_a_key_phone_session_with_a_reason_approves_retires_and_changes_settings(self):
+        World.sites['S1'].zone_approver = 'admin'
+        self.as_user(PM)
+        zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['zone']
+        self.as_user(ADMIN)
+        self.refused(self.z.decide_zone(zone, 'approve'), 'reason_needed')
+        self.refused(self.z.retire_zone(zone, '\u200b' * 5), 'reason_needed')
+        self.refused(self.z.zone_settings('S1', outside_zones='refuse'), 'reason_needed')
+        self.assertEqual((World.zones[zone].status, World.activity), ('Proposed', []))
+        self.assertEqual(self.z.decide_zone(zone, 'approve', remarks=WHY)['status'], 'Approved', 'remarks: the reason')
+        self.assertEqual(World.zones[zone].decision_remarks, WHY)
+        self.assertEqual(self.z.retire_zone(zone, reason='Camp moved')['status'], 'Retired')
+        self.assertEqual(self.z.zone_settings('S1', outside_zones='refuse', reason=WHY)['outside_zones'], 'refuse')
+        self.assertEqual([(a.subject, a.user) for a in World.activity],
+                         [(f'site-zone: {zone} approved', ADMIN), (f'site-zone: {zone} retired', ADMIN),
+                          ('site-zone: S1 settings outside_zones=refuse', ADMIN)])
+        self.assertIn('Camp moved', World.activity[1].content)
+
+    def test_add_zone_from_a_computer_or_without_a_reason_stays_proposed(self):
+        self.as_user(PM)
+        World.device = 'qr'
+        answer = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
+        self.assertEqual(answer['status'], 'Proposed', 'proposing from a computer still works')
+        self.assertEqual((World.guarded, self.frappe.local.response.get('code')), ([], None))
+        World.device = 'phone'
+        self.assertEqual(self.z.propose_circle('S1', 'Plant', 17.441, 78.4, 150)['status'], 'Proposed', 'no reason')
+        World.guard_code = 'no_check_in'
+        self.frappe.local.response = {}
+        self.assertEqual(self.z.propose_circle('S1', 'Gate', 17.442, 78.4, 150, reason=WHY)['status'], 'Proposed')
+        self.assertNotIn('code', self.frappe.local.response, 'the guard\'s refusal is no answer here')
+        World.guard_code = None
+        answer = self.z.propose_circle('S1', 'Yard', 17.443, 78.4, 150, reason=WHY)
+        self.assertEqual(answer['status'], 'Approved', 'the key phone, a reason, and the guard passed')
+        self.assertEqual([a.subject for a in World.activity], [f'site-zone: {answer["zone"]} approved at once'])
+        self.assertEqual([n[1] for n in World.notices], ['decide'] * 3 + ['inform'])
+
     def test_a_zone_far_from_the_site_is_refused(self):
-        self.refused(self.z.propose_circle('S1', 'Far', 17.90, 78.4, 150), 'zone_too_far')  # about 51 km
+        self.refused(self.z.propose_circle('S1', 'Far', 17.90, 78.4, 150, reason=WHY), 'zone_too_far')  # about 51 km
         World.sites['S1'].zone_max_distance_km = 60
-        self.assertEqual(self.z.propose_circle('S1', 'Far', 17.90, 78.4, 150)['status'], 'Approved')
-        self.refused(self.z.propose_circle('S2', 'Camp', 17.445, 78.4, 150), 'site_point_missing')
+        self.assertEqual(self.z.propose_circle('S1', 'Far', 17.90, 78.4, 150, reason=WHY)['status'], 'Approved')
+        self.refused(self.z.propose_circle('S2', 'Camp', 17.445, 78.4, 150, reason=WHY), 'site_point_missing')
 
     def test_labels_and_the_zone_limit(self):
-        self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
-        self.refused(self.z.propose_circle('S1', 'camp', 17.446, 78.4, 150), 'zone_label_taken')
-        self.refused(self.z.propose_circle('S1', '  ', 17.446, 78.4, 150), 'zone_label_invalid')
-        self.refused(self.z.propose_circle('S1', 'x' * 61, 17.446, 78.4, 150), 'zone_label_invalid')
-        self.refused(self.z.propose_circle('S1', 'Tiny', 17.446, 78.4, 2), 'area_too_small')
+        self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
+        self.refused(self.z.propose_circle('S1', 'camp', 17.446, 78.4, 150, reason=WHY), 'zone_label_taken')
+        self.refused(self.z.propose_circle('S1', '  ', 17.446, 78.4, 150, reason=WHY), 'zone_label_invalid')
+        self.refused(self.z.propose_circle('S1', 'x' * 61, 17.446, 78.4, 150, reason=WHY), 'zone_label_invalid')
+        self.refused(self.z.propose_circle('S1', 'Tiny', 17.446, 78.4, 2, reason=WHY), 'area_too_small')
         self.frappe.conf['custom_hr_boundary'] = {'max_zones': 1}
         try:
-            self.refused(self.z.propose_circle('S1', 'Portal', 17.446, 78.4, 150), 'zone_limit_reached')
+            self.refused(self.z.propose_circle('S1', 'Portal', 17.446, 78.4, 150, reason=WHY), 'zone_limit_reached')
         finally:
             self.frappe.conf.pop('custom_hr_boundary')
 
     def test_a_retired_zone_lets_nobody_in_and_frees_its_name(self):
-        zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)['zone']
+        zone = self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)['zone']
         self.assertEqual(self.z.retire_zone(zone, 'moved')['status'], 'Retired')
         self.assertEqual(self.z.zones_for('S1'), [])
-        self.assertEqual(self.z.propose_circle('S1', 'Camp', 17.446, 78.4, 150)['status'], 'Approved')
+        self.assertEqual(self.z.propose_circle('S1', 'Camp', 17.446, 78.4, 150, reason=WHY)['status'], 'Approved')
 
     def test_a_walked_zone_and_the_old_boundary_both_count(self):
         self.as_user(ENG)  # an invited walker: the zone waits for the project manager
@@ -437,7 +532,7 @@ class Service(Faked):
         self.assertEqual(zone.status, 'Proposed')
         self.assertEqual(self.z.zones_for('OLD'), [{'points': [(17.5, 78.5), (17.5, 78.502), (17.502, 78.502)]}])
         self.as_user(ADMIN)
-        self.z.decide_zone(zone.name, 'approve')
+        self.z.decide_zone(zone.name, 'approve', WHY)
         self.assertEqual(len(self.z.zones_for('OLD')), 2, 'the walked boundary is one approved zone among them')
 
     def test_a_polygon_of_fewer_than_three_points_lets_nobody_in(self):
@@ -449,7 +544,7 @@ class Service(Faked):
 
     def test_the_zone_list_carries_names_and_role_words(self):
         self.as_user(PM)
-        self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
+        self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
         answer = self.z.zones('S1')
         row = answer['zones'][0]
         self.assertEqual((row['proposed_by_name'], row['proposed_by_role_word']), ('Asha Rao', 'Project Manager'))
@@ -534,7 +629,7 @@ class Walk(Faked):
 
     def close(self, session, **more):
         self.frappe.local.response = {}
-        return self.walk.close(session, signed='s', signature='g', **more)
+        return self.walk.close(session, signed='s', signature='g', **{'reason': WHY, **more})
 
     def test_a_zone_walk_becomes_a_zone_and_leaves_the_boundary(self):
         session = self.walked('Portal ')
@@ -545,6 +640,12 @@ class Walk(Faked):
         self.assertEqual((zone.zone_label, zone.shape, len(zone.points), zone.session),
                          ('Portal', 'Polygon', 4, session))
         self.assertEqual(len(self.z.zones_for('S1')), 1, 'the new zone, and no boundary was written')
+
+    def test_a_zone_walk_without_a_reason_waits(self):
+        session = self.walked('Portal')
+        self.frappe.local.response = {}
+        answer = self.walk.close(session, signed='s', signature='g')
+        self.assertEqual((answer['ok'], answer['zone_status']), (True, 'Proposed'), answer)
 
     def test_a_resent_invitation_is_refused_while_one_is_open(self):
         first = self.walk.issue_token('S1', ENG)
@@ -565,7 +666,7 @@ class Walk(Faked):
         self.assertTrue(self.walk.issue_token('S1', ENG)['ok'], 'after it was cancelled')
 
     def test_the_name_and_count_checks_are_locking_reads(self):
-        self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150)
+        self.z.propose_circle('S1', 'Camp', 17.445, 78.4, 150, reason=WHY)
         session = self.walked('Portal')
         World.locked.clear()
         self.assertTrue(self.close(session)['ok'])
@@ -574,7 +675,7 @@ class Walk(Faked):
         self.assertNotIn('get_all(ZONE, filters={\'site\': site, \'status\': [\'in\', LIVE]}', source)
 
     def test_start_checks_the_name(self):
-        self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)
+        self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150, reason=WHY)
         self.frappe.local.response = {}
         self.refused(self.walk.start('S1', zone='portal'), 'zone_label_taken')
         self.refused(self.walk.start('S1', zone='x' * 61), 'zone_label_invalid')
@@ -582,7 +683,7 @@ class Walk(Faked):
 
     def test_a_name_taken_meanwhile_keeps_the_walk_open_for_a_new_name(self):
         session = self.walked('Portal')
-        self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150)
+        self.z.propose_circle('S1', 'Portal', 17.445, 78.4, 150, reason=WHY)
         answer = self.close(session)
         self.refused(answer, 'zone_label_taken')
         self.assertIs(answer.get('walk_open'), True)

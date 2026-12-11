@@ -254,10 +254,11 @@ def add_points(session, points):
 
 
 @frappe.whitelist(methods=['POST'])
-def close(session, signed=None, signature=None, zone=None):
+def close(session, signed=None, signature=None, zone=None, reason=None):
     """Verify the recording's one signature by the person's phone key (N16), validate the walked points and save
     them as the site's boundary, keeping the previous one in the session. A zone walk (P215) whose name was taken
-    meanwhile stays open: close again with a new `zone` name."""
+    meanwhile stays open: close again with a new `zone` name. `reason`: a zone walk's approval at once needs it (the
+    key-phone rule, site_zones.add_zone)."""
     require_signed_in()
     try:
         doc = _own_open(session)
@@ -280,7 +281,7 @@ def close(session, signed=None, signature=None, zone=None):
         _saved(doc).save(ignore_permissions=True)
         return refuse(error)
     if doc.get('zone_label'):
-        return _close_zone(doc, kept, area)
+        return _close_zone(doc, kept, area, reason)
     previous = points_for(doc.site)
     name = frappe.db.get_value(BOUNDARY, {'site': doc.site}, 'name')
     boundary = frappe.get_doc(BOUNDARY, name) if name else frappe.get_doc(dict(doctype=BOUNDARY, site=doc.site))
@@ -297,7 +298,7 @@ def close(session, signed=None, signature=None, zone=None):
     return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1)}
 
 
-def _close_zone(doc, kept, area):
+def _close_zone(doc, kept, area, reason=None):
     """P215: a walk for a new zone becomes a zone of the site (proposed, or approved at once for a proposer who may
     decide it); the site's boundary is not touched. Its name is checked again under the site's lock: a name taken or
     a site full meanwhile keeps the walk open (`zone_label_taken`, `zone_limit_reached`, `zone_label_invalid`), so the
@@ -318,7 +319,7 @@ def _close_zone(doc, kept, area):
         _saved(doc).save(ignore_permissions=True)
         return refuse(error)
     zone = site_zones.add_zone(doc.site, label, frappe.session.user, 'Polygon', points=kept, area=area,
-                               session=doc.name)
+                               session=doc.name, reason=reason)
     doc.status, doc.closed_at, doc.area_m2 = 'Accepted', now_datetime(), round(area, 1)
     _saved(doc).save(ignore_permissions=True)
     return {'ok': True, 'site': doc.site, 'points': len(kept), 'area_m2': round(area, 1), 'zone': zone.name,

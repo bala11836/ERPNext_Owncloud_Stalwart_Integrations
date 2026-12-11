@@ -39,7 +39,8 @@
   `token_cancelled`, `token_expired`, `token_not_open`, `boundary_locked`, `session_open`, `session_closed`,
   `site_unknown`, `outside_fence`, `signature_needed`, `signature_invalid`, `signature_mismatch`,
   `signature_unavailable`; zones (P215, `custom_hr/site_zones.py`): `zone_label_invalid`, `zone_label_taken`,
-  `zone_limit_reached`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `remarks_too_long`,
+  `zone_limit_reached`, `circle_invalid`, `zone_not_open`, `zone_unknown`, `decision_invalid`, `reason_needed`,
+  `phone_only` (and the guard's other codes: `key_suspended`, `away_today`, `no_check_in`, `send_only`),
   `setting_invalid`, `query_too_short`, `zone_too_far`, `site_point_missing`, `not_allowed`
   (403); at `close` a taken name or a full site answers `walk_open: true` (the walk is kept); a batch approval skips an entry outside every zone with
   `review_one_by_one`.
@@ -48,6 +49,12 @@
   (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `max_zones` 20 (1–100). Per site (Field Site,
   `zone_settings`): `zone_approver` `project_manager` (or `admin`), `outside_zones` `review` or `refuse` (empty, a
   site from before P215: `refuse`; a new site: `review`), `zone_max_distance_km` 30 (1–200).
+- Zone decisions follow the key-phone rule (P172; owner review on #319): `decide_zone`, `retire_zone` and
+  `zone_settings` are approvals under `presence.guard` (its codes above), only from the person's key phone
+  (`phone_only`), each with a reason of 5 to 1,000 characters (`reason`; `reason_needed`), and each is recorded in the
+  Activity Log (subject `site-zone`). A zone proposed by someone who may decide it is approved at once only when the
+  proposal meets the same rule (`propose_circle` and a zone walk's `close` take an optional `reason`); otherwise it
+  waits as `Proposed`, so proposing from a computer still works.
 
 ## Setup checklist
 1. Give each site's project manager the Approver role on the site.

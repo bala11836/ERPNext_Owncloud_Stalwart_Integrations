@@ -21,6 +21,11 @@ discussion that led to a decision is not repeated here.
   an existing site to `review` per site.
 - **Why:** one fence per site could not cover a site spread over kilometres; who approves an outline and how strict
   the fence is differ per site, so they are settings, not code.
+- **Key-phone rule (owner review on #319, 11 December 2026, P172):** `decide_zone`, `retire_zone` and `zone_settings`
+  pass `presence.guard(APPROVE)`, need the key phone (`phone_only`) and a reason of 5 to 1,000 characters
+  (`reason_needed`), as the receiver changes of #318, and are recorded in the Activity Log (subject `site-zone`). A
+  proposal is approved at once only when its proposer may decide it and it meets the same rule; otherwise it waits as
+  `Proposed`, so proposing from a computer still works.
 - **The developer's choices where the MD's rules left one open:** a zone proposed by someone who may approve it is
   approved at once and the admins are told (an Inbox notice); anyone else's waits for the site's zone approver (an
   Inbox decision); neither notice carries a name or a number; for `admin` the approvers are the enabled System Users

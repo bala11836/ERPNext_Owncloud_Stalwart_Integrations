@@ -6,12 +6,18 @@ radius, `propose_circle`). A check-in inside any approved zone of the site is in
 (P177) counts as one approved zone, so sites with one boundary keep working. Three admin settings per site, on the
 Field Site and changed from the phone with `zone_settings`:
 - `zone_approver`: who approves a new zone outline: `project_manager` (the site's project managers; the default) or
-  `admin`. The admin may always decide. A proposal by someone who may approve it is approved at once.
+  `admin`. The admin may always decide. A proposal by someone who may approve it is approved at once when the
+  request also meets the key-phone rule below; otherwise it waits as `Proposed`.
 - `outside_zones`: a check-in or team mark outside every zone: `review` (kept, marked, sent to the site's approvers)
   or `refuse` (`outside_fence`, as before). A site saved before P215 (no value) keeps `refuse`, so nothing loosens on
   migrate; a new site starts at `review` (guards.FieldSiteBase); the admin switches an existing site per site.
 - `zone_max_distance_km` (default 30, 1 to 200): a new zone's centre (a circle's, a walked zone's centroid) lies within
   this distance of the site's point (`zone_too_far`).
+
+Zone decisions follow the key-phone rule (P172; owner review on #319), as the admin's other changes from the phone
+(number_check._admin_change): `decide_zone`, `retire_zone` and `zone_settings` pass `presence.guard(APPROVE)`, come
+from the person's key phone (`phone_only` otherwise) and carry a reason of 5 to 1,000 characters (`reason_needed`),
+and are recorded in the Activity Log (subject `site-zone`).
 
 Calls (see API.md "Site zones"): `zones` (GET), `zone_settings`, `propose_circle`, `decide_zone`, `retire_zone`
 (POST); `invitations` and `people` (GET) for sending a walk invitation from the phone (issue_token). A refusal answers
@@ -36,6 +42,7 @@ LIVE = ('Proposed', 'Approved')  # zones that count towards the limit and hold t
 LABEL_MAX = 60
 PEOPLE_LIMIT = 20
 PEOPLE_READ = 100  # rows read for one search, so `more` is right after accounts that are not enabled are dropped
+RECORD = 'site-zone'  # the Activity Log subject of zone decisions
 
 
 def values():
@@ -174,6 +181,48 @@ def check_new_label(site, label):
     return label
 
 
+def _guard():
+    """P172: a zone decision is an approval under the key-phone rule (raises the guard's refusals)."""
+    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    presence.guard(presence_rules.APPROVE)
+
+
+def _on_key_phone(reason):
+    """The rest of the rule, after the role check: the key phone (`phone_only`, raised) and a reason (`reason_needed`).
+    Answers the reason as typed, trimmed."""
+    from erpnext_drive_integrations.custom_hr import admin_tools, presence_rules
+    admin_tools.require_phone()
+    why = str(reason or '').strip()
+    if presence_rules.reason_problem(why):
+        raise RuleError('Give the reason in 5 to 1,000 characters.', 'reason_needed')
+    return why
+
+
+def _may_approve_now(reason):
+    """Whether this request meets the key-phone rule for an approval at once (`add_zone`); a refusal is no error here:
+    the zone then waits as `Proposed`, so proposing from a computer still works."""
+    from erpnext_drive_integrations.custom_hr import presence, presence_rules
+    if presence.request_device() != presence_rules.PHONE or presence_rules.reason_problem(str(reason or '').strip()):
+        return False  # checked first: the guard is asked only for a request that could pass
+    try:
+        _guard()
+    except (frappe.PermissionError, frappe.AuthenticationError, frappe.ValidationError):
+        frappe.clear_messages()
+        frappe.local.response.pop('code', None)
+        return False
+    return True
+
+
+def _record(user, text, why):
+    """The Activity Log, as the admin's other phone changes; never stops the change."""
+    try:
+        frappe.get_doc({'doctype': 'Activity Log', 'subject': f'{RECORD}: {text}'[:140],
+                        'content': f'{text}. {why}'[:2000],
+                        'operation': '', 'status': 'Success', 'user': user}).insert(ignore_permissions=True)
+    except Exception:  # noqa: BLE001
+        frappe.log_error(title=f'{RECORD} not recorded')
+
+
 def _saved(doc):
     doc.flags.field_service = True
     return doc
@@ -213,21 +262,23 @@ def _closed(zone):
         frappe.log_error(title='Site zones: the waiting notice was not closed')
 
 
-def add_zone(site, label, user, shape, points=(), circle=None, area=0.0, session=None):
-    """Keep a proposed zone; approved at once when its proposer may decide it. Answers the zone."""
+def add_zone(site, label, user, shape, points=(), circle=None, area=0.0, session=None, reason=None):
+    """Keep a proposed zone; approved at once when its proposer may decide it and the request meets the key-phone
+    rule (the guard, the key phone, a reason). Answers the zone."""
     zone = frappe.get_doc(dict(doctype=ZONE, site=site, zone_label=label, shape=shape, status='Proposed',
                                area_m2=round(area, 1), proposed_by=user, proposed_on=now_datetime(), session=session))
     if circle:
         zone.center_latitude, zone.center_longitude, zone.radius_m = circle
     for lat, lon, acc in points:
         zone.append('points', dict(latitude=lat, longitude=lon, accuracy_m=acc))
-    if may_decide(site, user):
+    if may_decide(site, user) and _may_approve_now(reason):
         zone.status, zone.decided_by, zone.decided_on = 'Approved', user, now_datetime()
-        zone.decision_remarks = 'Proposed by someone who may approve it: approved at once.'
+        zone.decision_remarks = str(reason).strip()
     _saved(zone).insert(ignore_permissions=True)
     if zone.status == 'Proposed':
         _tell(zone, user)
     else:
+        _record(user, f'{zone.name} approved at once', zone.decision_remarks)
         _inform_admins(zone, user)
     return zone
 
@@ -263,12 +314,14 @@ def zones(site):
 
 
 @frappe.whitelist(methods=['POST'])
-def zone_settings(site, zone_approver=None, outside_zones=None, zone_max_distance_km=None):
-    """The admin sets the site's zone settings; only those sent change."""
+def zone_settings(site, zone_approver=None, outside_zones=None, zone_max_distance_km=None, reason=None):
+    """The admin sets the site's zone settings from the key phone, with a reason; only those sent change."""
     user = _signed_in()
+    _guard()
     if not is_admin(user):
         return deny('Only the admin changes a site’s zone settings.')
     try:
+        why = _on_key_phone(reason)
         _site(site)
         change = {}
         if zone_approver not in (None, ''):
@@ -289,13 +342,15 @@ def zone_settings(site, zone_approver=None, outside_zones=None, zone_max_distanc
         doc = frappe.get_doc('Field Site', site)
         doc.update(change)
         doc.save(ignore_permissions=True)  # Field Site keeps its version history (track_changes)
+        _record(user, f'{site} settings ' + ', '.join(f'{k}={v}' for k, v in sorted(change.items())), why)
     return {'ok': True, **site_settings(site)}
 
 
 @frappe.whitelist(methods=['POST'])
-def propose_circle(site, label, latitude, longitude, radius_m):
+def propose_circle(site, label, latitude, longitude, radius_m, reason=None):
     """A circle zone (centre and radius). The admin and the site's project managers; approved at once when the
-    proposer may decide it, else it waits for the site's approver."""
+    proposer may decide it and the request meets the key-phone rule (with `reason`), else it waits for the site's
+    approver."""
     user = _signed_in()
     try:
         _site(site)
@@ -307,7 +362,7 @@ def propose_circle(site, label, latitude, longitude, radius_m):
         check_distance(site, lat, lon)
     except RuleError as error:
         return refuse(error)
-    return _answer(add_zone(site, label, user, 'Circle', circle=(lat, lon, radius), area=area))
+    return _answer(add_zone(site, label, user, 'Circle', circle=(lat, lon, radius), area=area, reason=reason))
 
 
 def _locked_zone(zone):
@@ -320,40 +375,44 @@ def _locked_zone(zone):
 
 
 @frappe.whitelist(methods=['POST'])
-def decide_zone(zone, decision, remarks=''):
-    """Approve or reject a proposed zone (`decision`: approve or reject). Who: may_decide."""
-    _signed_in()
+def decide_zone(zone, decision, reason=None, remarks=''):
+    """Approve or reject a proposed zone (`decision`: approve or reject). Who: may_decide, on the key phone, with a
+    reason (`remarks`, the earlier name, is taken as the reason when no `reason` is sent)."""
+    user = _signed_in()
+    _guard()
     try:
         if decision not in ('approve', 'reject'):
             raise RuleError('Decide with approve or reject.', 'decision_invalid')
         doc = _locked_zone(zone)
         if doc.status != 'Proposed':
             raise RuleError('This zone is no longer waiting for a decision.', 'zone_not_open')
-        remarks = str(remarks or '').strip()
-        if len(remarks) > 500:
-            raise RuleError('Keep remarks under 500 characters.', 'remarks_too_long')
+        why = _on_key_phone(reason if reason not in (None, '') else remarks)
     except RuleError as error:
         return refuse(error)
     doc.status = 'Approved' if decision == 'approve' else 'Rejected'
-    doc.decided_by, doc.decided_on, doc.decision_remarks = frappe.session.user, now_datetime(), remarks
+    doc.decided_by, doc.decided_on, doc.decision_remarks = user, now_datetime(), why
     _saved(doc).save(ignore_permissions=True)
+    _record(user, f'{doc.name} {doc.status.lower()}', why)
     _closed(doc)
     return _answer(doc)
 
 
 @frappe.whitelist(methods=['POST'])
-def retire_zone(zone, remarks=''):
-    """Take an approved or proposed zone out of use; it is kept as history, never deleted. Who: may_decide."""
-    _signed_in()
+def retire_zone(zone, reason=None, remarks=''):
+    """Take an approved or proposed zone out of use; it is kept as history, never deleted. Who: may_decide, on the key
+    phone, with a reason (as `decide_zone`)."""
+    user = _signed_in()
+    _guard()
     try:
         doc = _locked_zone(zone)
         if doc.status not in LIVE:
             raise RuleError('This zone is not in use.', 'zone_not_open')
+        why = _on_key_phone(reason if reason not in (None, '') else remarks)
     except RuleError as error:
         return refuse(error)
-    doc.status, doc.decided_by, doc.decided_on = 'Retired', frappe.session.user, now_datetime()
-    doc.decision_remarks = str(remarks or '').strip()[:500]
+    doc.status, doc.decided_by, doc.decided_on, doc.decision_remarks = 'Retired', user, now_datetime(), why
     _saved(doc).save(ignore_permissions=True)
+    _record(user, f'{doc.name} retired', why)
     _closed(doc)
     return _answer(doc)
 

@@ -194,7 +194,7 @@ class CheckIn(WFH):
     """An own check-in on an approved work-from-home day, run for real."""
 
     def check_in(self, leave='HR-LAP-1', supervisor=False, no_location=0, photo='data:image/jpeg;base64,AA',
-                 latitude=18.0):
+                 latitude=18.0, outside_zones=None):
         s, f, w = self.m.service, self.frappe, self.m.wfh
         self.patch(s, 'require_user', lambda: 'emp@x')
         f.db.get_value = lambda doctype, filters, field=None, **k: 'EMP-1' if doctype == 'Employee' else None
@@ -203,7 +203,7 @@ class CheckIn(WFH):
         f.get_doc = lambda *a, **k: (Doc(a[0]) if a and isinstance(a[0], dict) else
                                      Row(name='SITE-1', company='C', project='P', latitude=17, longitude=78,
                                          radius_m=500, maximum_accuracy_m=200, self_photo_optional=1,
-                                         poor_gps_site=0))
+                                         poor_gps_site=0, outside_zones=outside_zones))
         self.patch(s, 'lock_employee', lambda e: Row(name=e, company='C', employee_name='Emp'))
         self.patch(s, 'moment', lambda data, with_gps=False, made=None, window_s=None: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-08'})
@@ -318,6 +318,14 @@ class CheckIn(WFH):
 
     def test_without_an_approved_day_the_fence_holds(self):
         self.assertEqual(self.code(lambda: self.check_in(leave=None)), 'outside_fence')
+
+    def test_without_an_approved_day_a_review_site_keeps_it_for_review(self):
+        # P215: a site the admin switched to `review`: kept, marked, sent to the approvers. (A site saved before P215,
+        # as above, keeps refusing.)
+        out = self.check_in(leave=None, outside_zones='review')
+        self.assertTrue(out['outside_zones'] and out['outside_fence'])
+        self.assertEqual((self.saved[-1]['outside_zones'], self.saved[-1].get('work_from_home')), (1, None))
+        self.assertEqual(self.told, ['Self check-in outside the site’s zones: please review'])
 
     def check_out(self, wfh=1, no_location=0):
         s, f = self.m.service, self.frappe

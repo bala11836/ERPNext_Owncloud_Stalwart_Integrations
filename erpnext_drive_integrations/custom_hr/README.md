@@ -979,6 +979,17 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |
 | `idle_hours` | 24 | 6–168 | an open recording with no new point this long ends by itself (NP-2) |
 | `tries_per_invitation` | 5 | 1–20 | recordings one invitation may start; the next start is refused (`too_many_tries`) |
+| `max_zones` | 20 | 1–100 | zones of one site, proposed and approved (P215) |
+
+**Zones (P215, `site_zones.py`).** A site may have several zones (walked polygons or circles); a check-in inside any
+approved zone is inside, and the walked boundary counts as one. Three settings per site, on the Field Site (the admin
+changes them in the site form or from the phone with `zone_settings`):
+
+| Setting | Default | Values | Meaning |
+|---|---|---|---|
+| `zone_approver` | `project_manager` | `project_manager`, `admin` | who approves a new zone outline; the admin may always decide, and a zone proposed by someone who may approve it is approved at once when the proposal meets the key-phone rule (key phone, reason, guard; P172), else it waits. Deciding, retiring and `zone_settings` follow the same rule (`phone_only`, `reason_needed`), recorded in the Activity Log |
+| `outside_zones` | `refuse` for a site saved before P215 (no value), `review` for a new site | `review`, `refuse` | an own check-in, a correction or a team mark outside every zone: kept and marked for the approver's review (approved one by one, never in a batch), or refused `outside_fence`; the admin switches an existing site (the owner to confirm) |
+| `zone_max_distance_km` | 30 | 1–200 | how far a new zone's centre may lie from the site's point (`zone_too_far`) |
 
 ## Tests
 

@@ -181,6 +181,62 @@ class OneShiftSite(Fixture):
             self.assertEqual(frappe.local.response['code'], 'not_a_site_shift')
 
 
+class Approvals(Fixture):
+    """P215: the approval list shows an entry outside every zone of the site as such, so it is approved on its own
+    (review_many skips it)."""
+
+    def test_an_entry_outside_every_zone_carries_its_marks(self):
+        self.given([site('A')], team=['A'])
+        stored = Row(name='FAE-1', site='A', state='Submitted', captured_by='sup@x', outside_zones=1, outside_fence=1)
+        asked = []
+
+        class Cond:
+            def __or__(self, other):
+                return self
+            __and__ = __or__
+
+        class Field:
+            def __eq__(self, other):
+                return Cond()
+            __hash__ = object.__hash__
+
+            def isnull(self):
+                return Cond()
+
+        class Table:
+            def __getattr__(self, name):
+                return Field()
+
+            def __getitem__(self, name):
+                return Field()
+
+        class Query:
+            def select(self, *fields):
+                asked.extend(fields)
+                return self
+
+            def where(self, *a):
+                return self
+            orderby = limit = where
+
+            def run(self, as_dict=False):
+                return [Row({f: stored.get(f) for f in asked})]
+
+        builder = types.ModuleType('frappe.query_builder')
+        builder.DocType = lambda name: Table()
+        self.addCleanup(sys.modules.pop, 'frappe.query_builder', None)
+        sys.modules['frappe.query_builder'] = builder
+        frappe.qb = types.SimpleNamespace(from_=lambda table: Query())
+        for name, value in (('require_site', lambda name, role=None: self.sites[name]),
+                            ('can_review', lambda doc, user: True)):
+            self.addCleanup(setattr, api, name, getattr(api, name))
+            setattr(api, name, value)
+        self.addCleanup(setattr, service, 'with_names', service.with_names)
+        service.with_names = lambda rows, *a, **k: rows
+        row = api.approvals('A')[0]
+        self.assertEqual((row['outside_zones'], row['outside_fence']), (1, 1))
+
+
 class NoAccess(Fixture):
     def test_an_account_without_a_role_or_an_employee_gets_403(self):
         self.given([])

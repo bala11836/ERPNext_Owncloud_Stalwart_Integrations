@@ -199,7 +199,7 @@ class Service(unittest.TestCase):
     def test_a_correction_is_the_same_entry_back_to_the_approvers(self):
         body = self.body('self_correct')
         for rule in ('domain.may_correct', 'check_revision(doc,', "doc.state='Submitted'", 'doc.revision+=1',
-                     'notify_approvers(', 'add_comment(', 'domain.own_location', 'domain.own_photo_needed'):
+                     'notify_approvers(', 'add_comment(', 'own_fenced(data,site)', 'domain.own_photo_needed'):
             self.assertIn(rule, body, rule)
         self.assertNotIn('approve_without_review', body, 'a corrected entry is never approved without an approver')
         self.assertNotIn('check_in_time=', body, 'the check-in time stays the first one')

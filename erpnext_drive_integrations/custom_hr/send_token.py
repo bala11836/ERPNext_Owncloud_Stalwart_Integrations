@@ -14,7 +14,8 @@ person, but only for the calls in `CALLS`:
 * `self_check_out` with `offline: true` only (BG-S1, as the check-in);
 * `face_sync`; the late saves `self_correct`, `team_tasks.add` (only a task for the person themselves) and
   `team_tasks.act` (only `start`, `wait` and `done` on a task the person is responsible for: BG-S4);
-  `phone_heartbeat`; `request_status` (only for the person's own request IDs of these calls); `send_token_revoke`.
+  `phone_heartbeat`; `request_status` (only for the person's own request IDs of these calls); `send_token_revoke`;
+  a number-check receiver's `number_check_receive` and `number_check_receiver_beat` (RV-S1).
 
 **A signature per late save (BG-S6).** Under the token, `self_correct`, `self_check_out`, `team_tasks.add` and
 `team_tasks.act` each carry `late_signed` (base64url of the UTF-8 JSON document the phone signed when the entry was
@@ -27,7 +28,10 @@ the same checks as the offline check-in's (`presence_rules.signed_document`, `ve
 request whichever credential sends it (BG-S5).
 
 Every other call, a REST document route, a page, a request that also carries a cookie session, a bearer token or an
-API key, and every verify, approve and pay inside an allowed call, is refused `send_only`. The token is never a
+API key, and every verify, approve and pay inside an allowed call, is refused `send_only`, with one exception:
+`number_check_receive` marks a number check Matched, which is a verify. It is allowed because every hand-over, under
+the token and under the session alike, must carry the receiver phone's own device-key signature over the message (MD,
+10 December 2026, option A; `number_check.check_signed_receive`): a copied token alone marks nothing. The token is never a
 normal session and never an OAuth token: Frappe does not know it, and only `authenticate` here reads it.
 
 **What it is tied to.** The person, the key phone's sign-in it was issued from (the phone app's sign-in in the
@@ -86,6 +90,12 @@ CALLS = {
     _P + 'custom_hr.api.phone_heartbeat': None,
     _P + 'custom_hr.api.request_status': None,
     _P + 'custom_hr.api.send_token_revoke': None,
+    # RV-S1 (10 December 2026): a receiver phone hands over the SMS it got and checks in while it is locked. Both
+    # still need the admin's designation and the key phone (`number_check._receiver`). `number_check_receive` is a
+    # verify (it marks a check Matched); it also needs the receiver phone's device-key signature over the message (MD,
+    # 10 December 2026, option A), so a copied token alone marks nothing. The key is registered with the session only.
+    _P + 'phone_app.api.number_check_receive': 'number_check_receive',
+    _P + 'phone_app.api.number_check_receiver_beat': None,
 }
 LOGGED = frozenset(name for name in CALLS.values() if name)
 

@@ -283,4 +283,67 @@ class BoundaryWalkTest {
         assertEquals(expected, kept)
         assertEquals("the resume sends only points 11 to 23", 15 + 13, sentPoints)
     }
+
+    @Test
+    fun w12TheSignatureRefusalsOfTheClose() {
+        assertEquals(Next.Stop("The walk's signature was not accepted. Cancel this walk and walk again."), BoundaryWalk.afterClose(refused("signature_invalid"), "S1"))
+        assertEquals(Next.Stop("The signed points differ from the ones the company system kept. Cancel this walk and walk again."), BoundaryWalk.afterClose(refused("signature_mismatch"), "S1"))
+        assertEquals(Next.Stop("This phone's key is not set up on the company system for signing walks. Ask the admin."), BoundaryWalk.afterClose(refused("signature_unavailable"), "S1"))
+    }
+
+    @Test
+    fun w22AFixWhileWalking() {
+        val limits = BoundaryWalk.Limits(20.0, 500)
+        val kept = BoundaryWalk.take(12.97160004, 77.59460006, 4.51, false, "2026-12-10 09:00:01", null, limits)
+        assertEquals(BoundaryWalk.Heard.Kept(BoundaryWalk.Point(12.9716, 77.5946001, 4.6, "2026-12-10 09:00:01")), kept)
+        assertEquals("exactly the limit is kept", 20.0, (BoundaryWalk.take(12.9716, 77.5946, 20.0, false, "t", null, limits) as BoundaryWalk.Heard.Kept).point.accuracyM, 0.0)
+        val rough = BoundaryWalk.take(12.9716, 77.5946, 20.01, false, "t", null, limits)
+        assertEquals(
+            "rounded up, so 20.01 m is worse than 20 m",
+            "This phone's place is known only within 21 m; a point must be within 20 m. It is not used. Keep to open sky and wait for a better signal.",
+            (rough as BoundaryWalk.Heard.Left).sentence,
+        )
+        assertEquals(BoundaryWalk.Heard.Left(BoundaryWalk.MADE_UP), BoundaryWalk.take(12.9716, 77.5946, 3.0, true, "t", null, limits))
+        assertEquals(BoundaryWalk.Heard.Left(BoundaryWalk.NO_ACCURACY), BoundaryWalk.take(12.9716, 77.5946, 0.0, false, "t", null, limits))
+        assertEquals(BoundaryWalk.Heard.Left(BoundaryWalk.NO_ACCURACY), BoundaryWalk.take(Double.NaN, 77.5946, 3.0, false, "t", null, limits))
+        // About 3.3 m north of p1: standing still; about 11 m: a new point.
+        assertEquals(BoundaryWalk.Heard.Near, BoundaryWalk.take(12.97163, 77.5946, 3.0, false, "t", p1, limits))
+        assertTrue(BoundaryWalk.take(12.9717, 77.5946, 3.0, false, "t", p1, limits) is BoundaryWalk.Heard.Kept)
+    }
+
+    @Test
+    fun w23TheDistanceSoFar() {
+        val a = BoundaryWalk.Point(12.0, 77.0, 3.0, "t")
+        val b = a.copy(latitude = 12.001)
+        assertEquals(111.2, BoundaryWalk.metres(a, b), 0.2)
+        assertEquals("0 m", BoundaryWalk.distance(emptyList()))
+        assertEquals("0 m", BoundaryWalk.distance(listOf(a)))
+        assertEquals("222 m", BoundaryWalk.distance(listOf(a, b, a)))
+        assertEquals("1.1 km", BoundaryWalk.distance(listOf(a, a.copy(latitude = 12.01))))
+    }
+
+    @Test
+    fun w24TheStartsSettings() {
+        assertEquals(BoundaryWalk.Limits(15.0, 300), BoundaryWalk.limits(mapOf("point_accuracy_m" to 15.0, "max_points" to 300, "min_area_m2" to 100.0)))
+        assertEquals(BoundaryWalk.Limits(15.5, 300), BoundaryWalk.limits(mapOf("point_accuracy_m" to "15.5", "max_points" to "300")))
+        assertEquals(null, BoundaryWalk.limits(mapOf("max_points" to 300)))
+        assertEquals(null, BoundaryWalk.limits(mapOf("point_accuracy_m" to "x", "max_points" to 300)))
+        assertEquals(null, BoundaryWalk.limits(mapOf("point_accuracy_m" to 0, "max_points" to 300)))
+        assertEquals(null, BoundaryWalk.limits("damaged"))
+        assertEquals(null, BoundaryWalk.limits(null))
+    }
+
+    @Test
+    fun w25TheSignedWalk() {
+        val signed = BoundaryWalk.signed("walker@example.com", "SITE-A", "FSBS-1", listOf(p1, p2), "2026-12-10 09:10:00")
+        val json = String(java.util.Base64.getUrlDecoder().decode(signed), Charsets.UTF_8)
+        assertEquals(
+            "{\"user\":\"walker@example.com\",\"site\":\"SITE-A\",\"session\":\"FSBS-1\",\"points\":[[1,12.9716,77.5946,4.5,\"2026-12-10 09:00:01\"]," +
+                "[2,12.9717,77.5947,5.0,\"2026-12-10 09:00:11\"]],\"closed_at\":\"2026-12-10 09:10:00\"}",
+            json,
+        )
+        assertFalse("base64url without padding", '=' in signed || '+' in signed || '/' in signed)
+        // What the key signs: the boundary prefix and these JSON bytes (AppKey's Purpose.BOUNDARY).
+        assertEquals("unformat-boundary-v1\n$json", String(Attendance.signatureInput(signed, "unformat-boundary-v1\n")!!, Charsets.UTF_8))
+    }
 }

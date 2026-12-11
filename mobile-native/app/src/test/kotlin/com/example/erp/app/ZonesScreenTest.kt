@@ -92,6 +92,13 @@ class ZonesScreenTest {
                         "issued_to_role_word": "Supervisor", "issued_by": "admin@example.com", "issued_by_name": "Asha", "issued_by_role_word": "Admin", "expires_at": "2026-12-12 10:00:00"}]""",
                 ),
             )
+            Zones.PEOPLE -> Reply.Answer(
+                200,
+                fields = mapOf(
+                    "ok" to "true", "more" to "false",
+                    "people" to """[{"user": "w@example.com", "name": "Ravi", "role_word": "Supervisor", "department": "Civil"}]""",
+                ),
+            )
             else -> Reply.Answer(404)
         }
     }
@@ -102,6 +109,7 @@ class ZonesScreenTest {
     }
 
     private val server = ServerZones(reader, writer, Tracer(), isAdmin = { admin })
+    private val walk = ServerWalk(reader, writer, Tracer(), { "admin@example.com" }, { emptyList() }, { null }, { true }, { _, _, done -> done(KeyOutcome.Cancelled) })
 
     @Volatile
     private var accuracyM = 6.0
@@ -109,7 +117,7 @@ class ZonesScreenTest {
     private val here = PlaceReader { done -> done(PlaceRead.Fix(12.9715987, 77.5945627, accuracyM, LocalDateTime.now())) }
 
     private fun show(palette: Palette = Palettes.LIGHT) = compose.setContent {
-        ErpTheme(palette) { ZonesScreen(server, here, { what, done -> signed += what; done(true, null) }, onLeave = {}) }
+        ErpTheme(palette) { ZonesScreen(server, here, { what, done -> signed += what; done(true, null) }, onLeave = {}, walk = walk) }
     }
 
     private fun waitFor(text: String) = compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
@@ -164,7 +172,8 @@ class ZonesScreenTest {
         absent("Approve Plant")
         shown("Ravi (Supervisor)")
         shown("Cancel the invitation of Ravi (Supervisor)")
-        absent("Invite someone")
+        shown("Invite someone to walk this site")
+        shown("Walk the edge of the site")
         absent("@example.com")
         checkLayout("${palette.name} / zones")
         tap("Change the zone settings")
@@ -305,7 +314,38 @@ class ZonesScreenTest {
         shown("Add a circle zone")
         absent("Change the zone settings")
         absent("Walk invitations")
+        absent("Invite someone")
+        absent("Walk the edge of the site")
         absent("Approve North camp")
         absent("Stop using Plant")
+    }
+
+    @Test
+    fun theAdminInvitesSomeoneFoundByName_onceOpenIsSaidInItsWords() {
+        show()
+        tap("Invite someone to walk this site")
+        type("Name of the person", "R")
+        absent("Ravi")
+        shown("Type at least 2 letters of the name.")
+        type("Name of the person", " Ra ")
+        tap("Find")
+        shown("Ravi (Supervisor, Civil)")
+        answers += Reply.Answer(409, "open", mapOf("ok" to "false", "code" to "token_already_open", "name" to "FSBT-1", "expires_at" to "2026-12-12 10:00:00"))
+        tap("Invite Ravi (Supervisor, Civil)")
+        shown("This person already has an open invitation for this site. Cancel it first to give a new one.")
+        assertEquals("Invite Ravi (Supervisor, Civil) to walk Site A once", signed.single())
+        val one = sent.single()
+        assertEquals(Zones.INVITE, one.method)
+        assertEquals(mapOf("site" to "SITE-A", "user" to "w@example.com"), one.args)
+        absent("FSBT-1")
+        absent("@example.com")
+    }
+
+    @Test
+    fun theAdminWalksTheSiteFromItsZones() {
+        show()
+        tap("Walk a new zone")
+        shown("Walk a new zone: Site A")
+        shown("Name of the zone")
     }
 }

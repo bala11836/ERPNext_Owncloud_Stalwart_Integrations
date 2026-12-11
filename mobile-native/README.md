@@ -663,13 +663,35 @@ tap leads to a finished screen. This folder currently holds the foundation every
   with `zone_settings`; only what changed is sent. The admin or the site's project manager adds a circle zone with this
   phone's place (only when it is known within 20 m; or a typed one) and a radius (`propose_circle`). The zone approver (the server's `may_decide`)
   approves, declines or stops using a zone (`decide_zone`, `retire_zone`), with optional remarks. The admin sees the open
-  walk invitations and cancels one. Inviting someone (`people`, `issue_token`) waits for the walk screen (cleanup
-  3.56 f); core `Zones` already reads both, the department telling people of the same name apart. Each step is signed with the fingerprint and sent once; the zone
+  walk invitations and cancels one, and invites someone found by name (`people`, at least 2 letters; `issue_token`,
+  b91, cleanup 3.56 f; the department tells people of the same name apart; a second open invitation is refused
+  `token_already_open` in its words; the token is never shown). The admin walks the site's edge or a new zone from
+  here (b91). Each step is signed with the fingerprint and sent once; the zone
   calls take no request ID, so a lost answer is never sent again by itself and the list is read again. An Inbox row of a
   waiting zone opens Site zones. Approvals say "Outside every zone of the site." (`outside_zones`), and a whole sheet
   keeps an entry the server skipped (`review_one_by_one`) with "Approve this one on its own" and its Open button. An own
   check-in kept outside every zone says "Saved outside the site's zones, so your manager will check it." **Not yet:** a
-  walk screen (so no zone walk on the phone; the rules are in `BoundaryWalk`, W20, W21), a map.
+  map.
+- **Walk a site** (`core` `BoundaryWalk` W1-W25, `app` `WalkScreen.kt`; P177, S5, P215, S8; b91, cleanup 3.56 a): the
+  site's edge, or (only on a server whose walk takes `zone`, S8: `Zones.zonesServer`) a new zone by its name, walked or
+  ridden; elsewhere a zone walk is not offered and sends nothing (Frappe would drop `zone` and replace the edge). The admin starts it from Site zones; an invited person under
+  More, "Walk a site", while `bootstrap` `granted` holds the invitation. While the page is open (the screen stays on;
+  no location in the background, no new permission) the phone's place is read again and again; a point is kept when it
+  is within the server's `point_accuracy_m` (rounded up) and 5 m or more from the last one; a rougher or made-up place
+  is said and left out. The page shows the points, the distance so far and what is sent. Points go in walking order
+  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`) each batch carries `seq` and a lost answer goes
+  again by itself at the app's recovery pass; on a server without `seq` (S8 among them) a lost `add_points` or `start`
+  is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and `session_open` (S8
+  sends the code only) says "A walk is still open at this site. If it is yours, cancel it and walk again." with the same
+  cancel. `busy` goes again by itself on both. The walk (its points, its open walk on the server, a signed close) is
+  kept sealed in the safe (`ServerWalk.KEPT`, wiped with it), so after the app was stopped "Go on with the walk" resumes
+  from the server's `count` (S5); a walk ended meanwhile by the server is never mixed into a new one, and a walk kept
+  with its signed close is settled first by reading `boundary` (a zone walk: the same close again), never by a new
+  `start` (a kept zone close only on a zone server). A refused close (a signature refusal, a shape) offers "Cancel this
+  walk"; a close sent again and refused as closed offers none (it may have been saved: "cannot tell"). Finish: once every point is
+  sent, one fingerprint signs the walk (`AppKey` `BOUNDARY`, N16) and `close` is sent; a lost close is settled by
+  `boundary` or sent again (W18, W21); a zone name taken meanwhile asks for a new name and sends the same signed close
+  (W20), or the walk is cancelled. Cancel, and removing another site's kept walk, after a question. One walk at a time on a phone.
 - **Phones and Number-check receivers** (`core` `AdminLists`, `app` `PhonesScreen.kt`, `ReceiversScreen.kt`; AD5, AD6,
   R17: the admin only, More, group Admin): every phone with the face part (`admin_face_phones`), its state in words and
   its last contact; "Remove the face part" (3 to 300 characters) and "Lift the removal" (10 to 300, on the key phone
@@ -802,9 +824,9 @@ tap leads to a finished screen. This folder currently holds the foundation every
   strictly (a damaged list is empty, never granted; a module the app does not know is left out), kept in memory from
   the server's own answers only (`Account.granted`: every start answer when the app comes to the front, and read again
   on the alert of a decision or of work while the app is open, off the alert's thread, one reading at a time, and
-  dropped when a start answer came meanwhile), and empty after sign-out. **Nothing shows it yet:** the receiver module and the
-  site-boundary screen come later. The app has no call to the site boundary's `start` yet. The walk's sending rules
-  are in `core` `BoundaryWalk` (our server PR S5, path table W1-W15, not yet used by a screen): `add_points` carries
+  dropped when a start answer came meanwhile), and empty after sign-out. `number_receiver` shows "Receive number checks"
+  (b88) and `site_boundary` shows "Walk a site" (b91). The walk's sending rules
+  are in `core` `BoundaryWalk` (our server PR S5, path table W1-W25, used by `WalkScreen.kt`): `add_points` carries
   `seq` (the walking number of the batch's first point) only for a server whose `contract` is the S5 one
   (`SEQ_CONTRACTS`); a lost answer, a server failure or `seq_gap` sends again from the right point by itself, `busy`
   sends the same call again by itself, `start`'s `session_open` with `yours` resumes the open walk from `count` + 1,
@@ -1197,7 +1219,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1179), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1647, one of them skipped) and a
+runs the rules module's unit tests (1188), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1679, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

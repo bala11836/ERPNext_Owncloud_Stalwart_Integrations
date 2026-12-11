@@ -16,9 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import com.example.erp.core.Attendance
+import com.example.erp.core.Format
 import com.example.erp.core.HrRead
 import com.example.erp.core.OutsideRule
 import com.example.erp.core.Outcome
+import com.example.erp.core.PeopleFound
 import com.example.erp.core.PlaceRead
 import com.example.erp.core.RefusalCodes
 import com.example.erp.core.Reply
@@ -76,6 +78,9 @@ class ServerZones(private val reader: Transport, writer: Transport, tracer: Trac
     }
 
     fun invitations(site: String): Listed<List<WalkInvitation>> = read(Zones.INVITATIONS, mapOf("site" to site)) { Zones.invitations(ServerAttendance.nested(it["invitations"])) }
+
+    /** Z9 (b91, cleanup 3.56 f): the admin's people search for an invitation; [query] already as [Zones.query] gives it. */
+    fun people(query: String, site: String): Listed<PeopleFound> = read(Zones.PEOPLE, Zones.peopleArgs(query, site)) { Zones.people(ServerAttendance.nested(it["people"]), it["more"]) }
 
     /**
      * One step: its result, the refusal's `code` when the server gave one, and whether the call surely never left the
@@ -138,7 +143,7 @@ private class ZoneSending(private val server: ServerZones, private val sign: (St
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text) {
+internal fun Field(label: String, value: String, onChange: (String) -> Unit, keyboard: KeyboardType = KeyboardType.Text) {
     OutlinedTextField(
         value, onChange, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true, textStyle = MaterialTheme.typography.bodyLarge,
         keyboardOptions = KeyboardOptions(keyboardType = keyboard), shape = RoundedCornerShape(Look.Corner),
@@ -160,27 +165,32 @@ private sealed interface ZonePage {
     data object Settings : ZonePage
     data object Circle : ZonePage
     data class Step(val zone: Zone, val step: ZoneStep) : ZonePage
+    data object Invite : ZonePage
+
+    /** b91: a walk of the site's edge, or with [zone] of a new zone. */
+    data class Walk(val zone: Boolean) : ZonePage
 }
 
 /**
  * Site zones (P215): for each site its zones (name, kind, state), its three settings, and for the admin the open walk
  * invitations. The admin changes the settings and invites someone to walk the site; the admin or the site's project
  * manager adds a circle zone; the zone approver (the server's `may_decide`) approves, declines or stops using a zone.
- * Each step is signed with the fingerprint and sent once. [place] reads this phone's place for a circle's centre.
+ * Each step is signed with the fingerprint and sent once. [place] reads this phone's place for a circle's centre and a
+ * walk. [walk] (b91): the admin walks the site's edge or a new zone (the server lets the admin, or an invited person).
  */
 @Composable
-fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit) {
+fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onLeave: () -> Unit, walk: ServerWalk? = null) {
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.sites() }
     var chosen by remember { mutableStateOf<TeamSite?>(null) }
     val sites = read?.value
     val only = sites?.singleOrNull()
     chosen?.let { site ->
-        SiteZonesPage(server, site, place, sign, onBack = { if (only != null) onLeave() else chosen = null })
+        SiteZonesPage(server, site, place, sign, walk, onBack = { if (only != null) onLeave() else chosen = null })
         return
     }
     if (only != null) {
-        SiteZonesPage(server, only, place, sign, onBack = onLeave)
+        SiteZonesPage(server, only, place, sign, walk, onBack = onLeave)
         return
     }
     AdminPage(onLeave, "Site zones") {
@@ -197,7 +207,7 @@ fun ZonesScreen(server: ServerZones, place: PlaceReader, sign: (String, (Boolean
 }
 
 @Composable
-private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit) {
+private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReader, sign: (String, (Boolean, String?) -> Unit) -> Unit, walk: ServerWalk?, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     val read = rememberListed(version) { server.zones(site.name) }
@@ -206,6 +216,7 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
     val sending = remember { ZoneSending(server, sign, scope) }
     val again: () -> Unit = { page = null; sending.answer = null; version++ }
     val zones = read?.value
+    val zoneWalks = walk?.let { rememberZoneWalks(it) } == true
 
     page?.let { open ->
         val back: () -> Unit = {
@@ -220,6 +231,8 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
             open == ZonePage.Settings -> SettingsPage(site, zones, sending, back, again)
             open == ZonePage.Circle -> CirclePage(site, place, sending, back, again)
             open is ZonePage.Step -> StepPage(site, open, sending, back, again)
+            open == ZonePage.Invite -> InvitePage(server, site, sending, back, again)
+            open is ZonePage.Walk -> walk?.let { WalkPage(it, site.name, site.label, open.zone, place, onBack = again) }
         }
         return
     }
@@ -246,14 +259,21 @@ private fun SiteZonesPage(server: ServerZones, site: TeamSite, place: PlaceReade
                     }
                 }
                 if (fresh && (server.admin || site.approver)) OutlineButton("Add a circle zone", { sending.answer = null; page = ZonePage.Circle })
-                if (invitations != null) Invitations(site, invitations, fresh, sending, onDone = again)
+                // b91 (3.56 a): the server lets the admin walk any site; anyone else walks with an invitation (More, Walk a site).
+                if (fresh && server.admin && walk != null) {
+                    Eyebrow("Walk")
+                    OutlineButton("Walk the edge of the site", { sending.answer = null; page = ZonePage.Walk(zone = false) })
+                    // b91 review 1: a zone walk only on a server whose walk takes `zone`.
+                    if (zoneWalks) OutlineButton("Walk a new zone", { sending.answer = null; page = ZonePage.Walk(zone = true) })
+                }
+                if (invitations != null) Invitations(site, invitations, fresh, sending, onDone = again, onInvite = { sending.answer = null; page = ZonePage.Invite })
             }
         }
     }
 }
 
 @Composable
-private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fresh: Boolean, sending: ZoneSending, onDone: () -> Unit) {
+private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fresh: Boolean, sending: ZoneSending, onDone: () -> Unit, onInvite: () -> Unit) {
     Eyebrow("Walk invitations")
     Text("Open invitations to walk this site. Cancel one that is no longer needed.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
     val list = read?.value
@@ -274,7 +294,58 @@ private fun Invitations(site: TeamSite, read: Listed<List<WalkInvitation>>?, fre
         }
     }
     if (sending.answer?.back == true) OutlineButton("Read the list again", onDone)
-    // b86 review 3: no "Invite someone" until the app has a walk screen (cleanup 3.56 f); the rules wait in core `Zones`.
+    // b91 (3.56 f): the walk screen exists, so the admin invites someone (the server: `people` and `issue_token`, admin only).
+    if (fresh) OutlineButton("Invite someone to walk this site", onInvite)
+}
+
+/**
+ * Z9 (b91, 3.56 f): the admin finds a person by name and invites them to walk the site once (`issue_token`, signed
+ * with the fingerprint, sent once). The invited person sees it under More, "Walk a site" (`bootstrap` `granted`); the
+ * token itself is never shown. A second invitation while one is open is refused `token_already_open`, in its words.
+ */
+@Composable
+private fun InvitePage(server: ServerZones, site: TeamSite, sending: ZoneSending, onBack: () -> Unit, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var typed by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<Listed<PeopleFound>?>(null) }
+    var reading by remember { mutableStateOf(false) }
+    AdminPage(onBack, "Invite someone to walk") {
+        Text(site.label, style = MaterialTheme.typography.titleMedium, color = Look.Ink)
+        Answered(sending, onDone) {
+            Text("The person walks the edge of the site, or a new zone, once with the app. They see the invitation under More.", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            Field("Name of the person", typed, { typed = it.take(100) })
+            val query = Zones.query(typed)
+            if (reading) Status(StatusKind.WAIT, "Finding people.")
+            else MainButton("Find", {
+                if (query != null) {
+                    reading = true
+                    scope.launch {
+                        found = withContext(Dispatchers.IO) { server.people(query, site.name) }
+                        reading = false
+                    }
+                }
+            }, enabled = query != null)
+            if (query == null) Text(Zones.refusal("query_too_short") ?: "", style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+            val list = found?.value
+            when {
+                reading || found == null -> Unit
+                list == null -> Status(if (found?.offline == true) StatusKind.NONE else StatusKind.BAD, found?.problem ?: "")
+                list.people.isEmpty() -> Text(Zones.NOBODY, style = MaterialTheme.typography.bodyLarge, color = Look.Muted)
+                else -> {
+                    for (who in list.people) {
+                        RowCard(R.drawable.ic_person, who.shown, "Invite to walk ${site.label} once")
+                        OutlineButton("Invite ${who.shown}", {
+                            sending.send(Zones.inviteQuestion(site.label, who), "Invite someone to walk a site", Zones.INVITE, Zones.inviteArgs(site.name, who)) { fields ->
+                                val until = Attendance.time(fields["expires_at"])?.let { " It is open until ${Format.dateTime(it, LocalDateTime.now())}." }.orEmpty()
+                                "Invited. ${who.shown} sees it under More, Walk a site.$until"
+                            }
+                        })
+                    }
+                    if (list.more) Text(Zones.MORE, style = MaterialTheme.typography.bodyMedium, color = Look.Muted)
+                }
+            }
+        }
+    }
 }
 
 @Composable

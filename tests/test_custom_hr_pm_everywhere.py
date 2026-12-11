@@ -217,7 +217,9 @@ class RemovedSupervisor(More):
         self.saved, self.told = [], []
         self.patch(s, 'decode_photo', lambda photo: b'jpeg')
         self.patch(fs, 'points_for', lambda *a: None)
-        self.patch(s, 'fail_rule', lambda rule, *a: (17, 78, 10) if rule.__name__ == 'validate_location' else rule(*a))
+        # P215: a team mark's place goes through domain.team_location (the site's zones and its outside rule).
+        self.patch(s, 'fail_rule', lambda rule, *a, **k: (17, 78, 10, False) if rule.__name__ == 'team_location'
+                   else rule(*a, **k))
         self.patch(fs, 'checked', lambda rule, *a: (captured_at, None, False) if rule.__name__ == 'offline_time' else None)
         self.patch(sync, 'removal_bound', lambda site, user, phone: bound)
         self.patch(s, 'shift_details', lambda site, shift, at=None: {'name': 'Day Shift', 'attendance_date': '2026-12-01'})
@@ -292,7 +294,7 @@ class RemovedSupervisor(More):
 # ---------- Q5: a project manager's check-out away from the site ----------
 
 class OwnCheckOut(More):
-    def check_out(self, approver, latitude=17.1, no_location=0, entry=None, poor_gps=0):
+    def check_out(self, approver, latitude=17.1, no_location=0, entry=None, poor_gps=0, outside_zones=None):
         s, f = self.m.service, self.frappe
         self.doc = entry or Doc(name='FAE-9', entry_type='Self', captured_by='pm@x', employee='EMP-PM', site='SITE-1',
                                 check_out_time=None, attendance_status='Present', state='Approved',
@@ -301,7 +303,7 @@ class OwnCheckOut(More):
         self.patch(s, 'require_user', lambda: 'pm@x')
         self.patch(s, 'lock_entry_for_submission', lambda name: self.doc)  # the employee, then the entry
         f.get_doc = lambda *a, **k: Row(name='SITE-1', latitude=17, longitude=78, radius_m=500, maximum_accuracy_m=200,
-                                        poor_gps_site=poor_gps)
+                                        poor_gps_site=poor_gps, outside_zones=outside_zones)
         self.patch(s, 'has_membership', lambda site, user, role, user_role: approver)
         self.patch(s, 'moment', lambda data, with_gps=False: (NOW, NOW) if with_gps else NOW)
         self.patch(s, 'save', lambda doc: doc)
@@ -341,6 +343,18 @@ class OwnCheckOut(More):
         self.assertEqual((out['outside_fence'], out['hr_confirmation_required']), (False, False))
         self.assertEqual(self.told, [])
         self.assertEqual(self.code(lambda: self.check_out(approver=False)), 'outside_fence')
+
+    def test_zones_at_the_check_out(self):
+        # P215: a tunnel portal about 5 km away is one of the site's approved zones.
+        portal = [{'points': [(17.0, 78.0), (17.0, 78.002), (17.002, 78.002), (17.002, 78.0)]},
+                  {'center': (17.045, 78.0), 'radius_m': 150.0}]
+        self.patch(self.m.service, 'fence_args', lambda site: {'zones': portal, 'margin_m': 25})
+        out = self.check_out(approver=True, latitude=17.045)
+        self.assertEqual((out['outside_fence'], out['hr_confirmation_required']), (False, False),
+                         'a project manager in a far zone is at the site')
+        self.assertIsNotNone(self.check_out(approver=False, latitude=17.045)['check_out_time'])
+        self.assertEqual(self.code(lambda: self.check_out(approver=False, latitude=17.02, outside_zones='review')),
+                         'outside_fence', 'a check-out outside every zone is refused, also at a review site')
 
     def confirm(self, user, decision='Approve', doc=None):
         s, f = self.m.service, self.frappe

@@ -7794,3 +7794,61 @@ check themselves in keep their existing workflows.
   `docs/sop/thin-client-image.md` ("Set a PC up from a stick"), guide `docs/guides/thin-clients.md`, the module README,
   register THINCLIENT-7 and THINCLIENT-8; tests `tests/test_thinclient_install.py`, `test_thinclient_desktop.py`.
   AI-assisted by Claude Code.
+
+### Thin client: updates bring the boot files too, and new sticks have 2.5 GiB slots (P222, 11 December 2026)
+
+- **Owner (11 December 2026):** "we built so many iterations literally we're stuck in this eternal build loop. now that
+  you're keeping everything OTA compatible. do you think this could be our last build or you want to add something to
+  this build", then "yes add all four, go" (boot files by update, larger slots, spare signing keys, settings older thin
+  clients accept; the last two are separate parts of P222).
+- **Why:** shim, grub and the menu sit outside the slots, so before this they never changed after a stick was written
+  or a desktop installed. They will have to: Microsoft's 2011 UEFI CA, which signed the shim in use, expired in 2026 and
+  new PCs may trust only its 2023 CA; Debian revokes grub versions after flaws (SBAT); and a menu change meant writing
+  every stick again. And each 1.5 GiB slot already held about 1.4 GB (the system and the install bundle).
+- **Decision:**
+  - **The boot files are a set in each update:** `boot.tar` (Debian's signed `shimx64.efi`, `grubx64.efi` and
+    `mmx64.efi`, the stick's menu, the desktop's menu with its `@DATA_UUID@`, the stick's and the desktop's small first
+    menu file, a version and `SHA256SUMS`), named under "boot" in the signed list and kept in the slot the update
+    writes, like `install.tar`. The settings server serves it.
+  - **The menu is tried as a slot is:** the first menu file (the loader; `EFI/debian/grub.cfg` and `EFI/BOOT/grub.cfg`
+    on a stick, our `\EFI\debian\grub.cfg` on a desktop, still starting with the installers' mark) reads the menu from
+    `EFI/thinclient/boot/current/menu.cfg`. Once a version has started well, `thinclient-stick boot` (a timer seven
+    minutes after a start, only from the good slot with no trial) writes its menu to `next/` and sets `boot_trial` and
+    `boot_tries` (2). The loader counts the tries down and uses `next/`; the menu passes `tc_boot=next`; the good mark
+    then makes `next/` the `current/` and the set before `prev/`. Two starts without the good mark drop the trial,
+    `current/` is used again by itself, and the version is recorded in `boot_failed` and not tried again. No system
+    update starts while boot files are tried, and boot files are not staged while a slot trial runs.
+  - **shim, grub and MokManager only when this PC would start them:** no program older than the PC's SBAT level
+    (`SbatLevelRT`); with Secure Boot on, the new shim's Authenticode hash not in the PC's `dbx` and its signature from a
+    key in the PC's `db` (`sbverify`), grub and MokManager signed by the new shim's own Debian key (`.vendor_cert`).
+    Else they stay as they are, the menu still moves on, and the journal says why. After the good mark they are
+    swapped one by one (a new copy beside the old one, synced, renamed over it; shim last), the old ones kept in
+    `prev/`. The image adds Debian's `sbsigntool` for `sbverify` (advisories checked 11 December 2026: none in OSV for
+    Debian 13).
+  - **A stick or desktop from before P222:** its menu is its `grub.cfg`; the first run moves it to `current/` (version
+    `before-P222`) and writes the loader in its place, one small file at a time.
+  - **P221's BIOS loader:** a set that carries `i386-pc/core.img` writes it into the stick's BIOS boot partition and
+    grub's BIOS modules into `TC_EFI/boot/grub/i386-pc` at the same good mark (the hook in `thinclient-stick`).
+  - **Slots of 2.5 GiB on new sticks** (`--slot-mb`, 2560 by default, 1024 to 3072); the build refuses an image over
+    7300 MiB, so it fits an 8 GB stick.
+- **Costs and limits:**
+  - A stick has one first-stage file that firmware starts (`\EFI\BOOT\BOOTX64.EFI`): a new shim cannot be tried before
+    it is put in. A shim that passed the checks and still does not start on a PC can only be put right by writing the
+    stick again. On a desktop the firmware falls back to its next boot entry (Windows) and `install.cmd` repairs it.
+  - Sticks already written keep 1.5 GiB slots; when an update no longer fits they say "the idle slot is too small" and
+    are written again from a current image.
+  - The settings server's configuration changes at the release (`boot.tar` is served).
+- **Tried in the virtual PC** (11 December 2026, the test VM, OVMF with Secure Boot on and Microsoft's keys, an
+  image with 2.5 GiB slots): the stick starts and reaches the kiosk. A stick in the layout before P222 had its menu
+  moved to `current/` and the loader written; the new menu was staged, the next start came from it (`tc_boot=next`)
+  and made it current, and the start after that came from the new current set. A broken menu was tried twice, the
+  stick fell back by itself and logged "did not start on this PC: kept the boot files before them". **Defect found
+  and fixed:** shim names its `.vendor_cert` section through the COFF string table; the first version read no Debian
+  key and so kept every new grub (valid or not). With the fix, the image's grub and MokManager verify against the
+  shim's key, and a changed grub or an unrelated key do not.
+- **Where:** `integrations/thinclient/rootfs/usr/local/sbin/thinclient-stick` (`boot`, the move to current in `good`,
+  `update`), `templates/stick-loader.cfg`, `templates/desktop-loader.cfg`, `templates/stick-grub.cfg` and
+  `templates/desktop-grub.cfg` (`tc_boot=`), `build_stick.sh`, `stick_manifest.py`, `customize.sh`, `thinclient.py`
+  (`sbsigntool`), the `thinclient-stick-boot` units; `integrations/headscale/settings-nginx.conf`; SOP
+  `docs/sop/thin-client-image.md` (roll out), guide `docs/guides/thin-clients.md`, the module README, register
+  THINCLIENT-12, `docs/open-source.json`; tests `tests/test_thinclient_boot_files.py`. AI-assisted by Claude Code.

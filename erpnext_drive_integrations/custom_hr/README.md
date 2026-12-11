@@ -386,7 +386,8 @@ engineer assignment changes.
   `X-Request-ID` header. A SHA-256 of what was sent is kept beside the first answer (never the content itself); a
   repeat answers the first answer with `repeated: true`, and the same ID with other content is refused with
   `request_id_mismatch`. IDs are kept `request_keep_days` (default 90, at least 90). `request_status` answers
-  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID. Team moves and face
+  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID; a row without its answer
+  older than 10 minutes was abandoned and answers `not_received` (the resend removes it; RS-1, 10 December 2026). Team moves and face
   removal are not included: they are being rebuilt (P159). After the independent review (owner, 1 December 2026:
   there is no older phone app): a write from the phone app (`X-App-Version`) without its ID is refused
   `request_id_needed`, while the web pages work as before; a header and an argument that differ are refused

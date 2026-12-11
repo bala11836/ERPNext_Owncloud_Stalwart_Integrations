@@ -1,6 +1,8 @@
 package com.example.erp.app
 
 import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.example.erp.core.SignedDecision
 import java.time.ZoneId
 
@@ -139,3 +141,17 @@ internal fun keptDecision(context: android.content.Context, id: String): Boolean
 @androidx.compose.runtime.Composable
 internal fun heldDecision(methods: Set<String>, value: String?, arg: String = "name"): Boolean =
     SignedDecision.holds(OutboxStore.of(androidx.compose.ui.platform.LocalContext.current).waiting, methods, value, arg)
+
+/**
+ * SD13 (Opus review 4): the outbox finished the page's held decision (sent, or closed) while the page is open: [then]
+ * leads back to the list or reads the page again, so the old page never offers its buttons once more.
+ */
+@androidx.compose.runtime.Composable
+internal fun WhenHeldEnds(held: Boolean, then: () -> Unit) {
+    var was by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(held) }
+    val current = androidx.compose.runtime.rememberUpdatedState(then)
+    androidx.compose.runtime.LaunchedEffect(held) {
+        if (was && !held) current.value()
+        was = held
+    }
+}

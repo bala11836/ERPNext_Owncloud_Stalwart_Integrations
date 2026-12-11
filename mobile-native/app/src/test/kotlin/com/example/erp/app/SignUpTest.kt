@@ -641,6 +641,13 @@ class SignUpTest {
         approve()
         assertFalse(desk.enrolling)
         assertEquals(SignupDesk.ALREADY, desk.words)
+        // b99 (Opus review Q): the ended enrolment's reason stays only while the state stays; a new state clears it.
+        handLink = false
+        desk.poll(keys)
+        assertEquals("still approved: the reason stays", SignupDesk.ALREADY, desk.words)
+        statusState = "expired"
+        desk.poll(keys)
+        assertNull("the state changed: the reason goes", desk.words)
     }
 
     @Test

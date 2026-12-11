@@ -76,12 +76,13 @@ class ServerFaceChecks(
     private val codes = RefusalCodes(writer)
     private val saver = Saver(tracer, codes)
 
-    /** Q9, Q11: the waiting [capture]'s photo, decoded in memory only (never a file), or the sentence why not. */
-    fun photo(capture: QueuedCapture): Pair<ImageBitmap?, String?> {
+    /** Q9, Q11: the waiting [capture]'s photo, decoded in memory only (never a file), or the sentence why not and its code. */
+    fun photo(capture: QueuedCapture): PhotoRead {
         var refusal: Reply.Answer? = null
         val bytes = picture(FaceQueue.PHOTO, FaceQueue.photoArgs(capture)) { refusal = it }
         val shown = bytes?.let(ServerAttendance::decoded)
-        return if (shown != null) shown to null else null to FaceQueue.photoRefusal(refusal?.status, refusal?.fields?.get("code"))
+        val code = refusal?.fields?.get("code")
+        return if (shown != null) PhotoRead(shown, null, null) else PhotoRead(null, FaceQueue.photoRefusal(refusal?.status, code), code)
     }
 
     private fun fields(method: String, args: Map<String, String?> = emptyMap()): Pair<Map<String, String?>?, Why?> {
@@ -117,6 +118,9 @@ class ServerFaceChecks(
         }
     }
 }
+
+/** Q9: a photo read for the page: the picture, or the sentence why not and the server's code. */
+class PhotoRead(val image: ImageBitmap?, val sentence: String?, val code: String?)
 
 /** The request ID of each decision not answered for good, in memory only: a retry is the same request. Wiped at sign-out. */
 internal object FaceCheckIds {
@@ -193,6 +197,10 @@ fun FaceChecksScreen(
             DecisionPage(
                 server, o.checks, o.reg, o.cap, approveOnPhone && !switchedOff, { what, done -> currentSign(what, done) },
                 onBack = { open = null },
+                // SD13 (Opus review 4): the outbox finished this page's held decision: back to the list, read again.
+                onHeldEnded = { open = null; again() },
+                // Q11 (Opus review 5): the photo refused `approve_off`: as a refused approval, the switch is read again.
+                onSwitchedOff = { switchedOff = true; currentSwitchedOff() },
                 onRefused = { sentence, code ->
                     if (code == FaceQueue.APPROVE_OFF_CODE) { switchedOff = true; currentSwitchedOff() }
                     said = sentence; open = null; again()
@@ -266,6 +274,7 @@ private fun FaceLists(checks: FaceChecks, selected: String?, onOpen: (Opened) ->
 private fun DecisionPage(
     server: ServerFaceChecks, checks: FaceChecks, reg: WaitingRegistration?, cap: QueuedCapture?, approveOnPhone: Boolean,
     sign: (String, (Boolean, String?) -> Unit) -> Unit, onBack: () -> Unit, onRefused: (String, String?) -> Unit,
+    onHeldEnded: () -> Unit = onBack, onSwitchedOff: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var reason by remember { mutableStateOf("") }
@@ -286,6 +295,7 @@ private fun DecisionPage(
     DisposableEffect(Unit) { onDispose { onScreen.set(false); photo = null; FingerprintQuestion.left(asking) } } // b77: its open question is closed
     // SD13 (cleanup 3.62 a): the outbox still keeps this one's signed decision: said so, no button.
     val held = if (reg != null) heldDecision(setOf(FaceRegistration.DECIDE), reg.employee, "employee") else heldDecision(setOf(FaceQueue.RESOLVE, FaceQueue.REJECT), cap?.name)
+    WhenHeldEnds(held, onHeldEnded)
 
     fun openPhoto(c: QueuedCapture) {
         if (opening) return
@@ -293,10 +303,11 @@ private fun DecisionPage(
         photoSaid = null
         scope.launch {
             try {
-                val (shown, why) = withContext(Dispatchers.IO) { server.photo(c) }
-                photo = shown
-                if (shown != null) photoSeen = true
-                photoSaid = why
+                val read = withContext(Dispatchers.IO) { server.photo(c) }
+                photo = read.image
+                if (read.image != null) photoSeen = true
+                photoSaid = read.sentence
+                if (read.code == FaceQueue.APPROVE_OFF_CODE) onSwitchedOff()
             } finally {
                 opening = false
             }

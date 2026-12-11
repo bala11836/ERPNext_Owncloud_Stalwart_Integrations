@@ -229,6 +229,9 @@ class OutboxStore private constructor(private val app: Context) {
     /** SD5: the kept decision's header for request ID [id], or null. */
     fun decisionHeader(id: String): String? = kept().items.firstOrNull { it.id == id && it.user == user() }?.decision
 
+    /** SD12: when the kept decision of request ID [id] was first sent (wall clock, ms), or null when none is kept. */
+    fun decisionMadeAt(id: String): Long? = kept().items.firstOrNull { it.id == id && it.user == user() && it.decision != null }?.madeAt
+
     /** PP4: no room for this photo on the phone (a safety limit for its storage only). */
     fun photosFull(photo: String): Boolean = ProofPhotos.full(app, photo)
 

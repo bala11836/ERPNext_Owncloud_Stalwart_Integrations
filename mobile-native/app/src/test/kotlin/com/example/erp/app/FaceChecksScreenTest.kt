@@ -597,9 +597,59 @@ class FaceChecksScreenTest {
             absent("Yes, it is")
             absent("Reject")
             assertEquals(0, sent.size)
+            // Opus review 4: the outbox finished it while the page is open: back to the list, read again.
+            val before = reads.count { it.first == FaceQueue.PENDING }
+            box.forget()
+            waitFor("Team photos to check")
+            compose.waitUntil(WAIT_MS) { reads.count { it.first == FaceQueue.PENDING } > before }
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
+            absent("Yes, it is")
         } finally {
             box.forget()
             Session.lock()
         }
+    }
+
+    /** Q9 (Opus review 3): the photo is decoded in memory only, and a picture made to fill the memory is refused unread. */
+    @Test
+    fun q9_aDecompressionBombOrGarbageIsNoPicture() {
+        assertTrue("a real small picture decodes", ServerAttendance.decoded(png()) != null)
+        assertEquals("garbage", null, ServerAttendance.decoded("not a picture at all".toByteArray()))
+        assertEquals("nothing", null, ServerAttendance.decoded(ByteArray(0)))
+        // A PNG whose header claims 100,000 x 100,000 pixels (10 gigapixels): refused from its bounds, never decoded.
+        assertEquals("a decompression bomb", null, ServerAttendance.decoded(bombPng(100_000, 100_000)))
+    }
+
+    /** A PNG signature and a valid IHDR chunk claiming [w] x [h], then an empty IDAT and IEND: only the header is real. */
+    private fun bombPng(w: Int, h: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val data = java.io.DataOutputStream(out)
+        out.write(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 0x0D, 0x0A, 0x1A, 0x0A))
+        fun chunk(type: String, body: ByteArray) {
+            data.writeInt(body.size)
+            val typed = type.toByteArray(Charsets.US_ASCII) + body
+            data.write(typed)
+            data.writeInt(java.util.zip.CRC32().apply { update(typed) }.value.toInt())
+        }
+        val ihdr = java.nio.ByteBuffer.allocate(13).putInt(w).putInt(h).put(8).put(6).put(0).put(0).put(0).array()
+        chunk("IHDR", ihdr)
+        chunk("IDAT", java.util.zip.Deflater().run { setInput(ByteArray(64)); finish(); ByteArray(128).let { it.copyOf(deflate(it)) } })
+        chunk("IEND", ByteArray(0))
+        return out.toByteArray()
+    }
+
+    /** Q11 (Opus review 5): the photo refused `approve_off`: as a refused approval, the settings are read again and Approve goes. */
+    @Test
+    fun q11_aPhotoRefusedApproveOffSwitchesApprovingOff() {
+        streamedQueue()
+        photoAnswer = null to Reply.Answer(403, "Switched off", mapOf("code" to "approve_off"))
+        show(approveOnPhone = true)
+        tap("Taken by Sam Supervisor")
+        tap(FaceQueue.SEE_PHOTO)
+        shown(FaceQueue.APPROVE_OFF)
+        compose.waitUntil(WAIT_MS) { stale.get() == 1 }
+        absent("Yes, it is")
+        absent(FaceQueue.SEE_PHOTO)
+        shown("Reject")
     }
 }

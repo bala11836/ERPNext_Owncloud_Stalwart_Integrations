@@ -361,7 +361,9 @@ class Account(
     /**
      * S10 (core `SignedDecision`): after a signed decision's answer. SD9: `signature_used` while `request_status` says
      * it was carried out: the same call once more gives its first answer (that answer too may be lost: kept as below);
-     * SD12: it never arrived: closed with [SignedDecision.USED_LOST_CODE]; not carried out yet: kept like `in_progress`, sent again by itself with the same ID and header. SD6: a lost
+     * SD12: `not_received` is not final while a slow first call may still run (the server answers the same then): kept
+     * like `in_progress`; closed with [SignedDecision.USED_LOST_CODE] only once the first send is older than
+     * [SignedDecision.USED_LOST_AFTER_MS]. Not carried out yet: kept like `in_progress`, sent again by itself with the same ID and header. SD6: a lost
      * answer, no signal or a busy server: kept in the outbox with its header, and said so ([Reply.kept]). A decision
      * sent without a header (none was made) is not kept.
      */
@@ -371,8 +373,11 @@ class Account(
         var answer = reply
         if (reply is Reply.Answer && reply.fields["code"] == SignedDecision.USED) {
             val status = Requests.status(signedOnce(Requests.STATUS, Requests.statusArgs(requestId), id(), read = true, expect = expect))
-            // SD12: never arrived, yet its signature is spent: it can never pass, so it is closed once, never kept.
-            if (status?.state == RequestProgress.NOT_RECEIVED) return Reply.Answer(reply.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
+            // SD12 (the outbox's own clock, as its madeAt): still not received long after the first send (the server's abandoned-call time has passed): it can
+            // never pass, so it is closed once. Sooner, a slow first call may still be running: kept like `in_progress`.
+            if (status?.state == RequestProgress.NOT_RECEIVED && SignedDecision.usedLost(outbox.decisionMadeAt(requestId), System.currentTimeMillis())) {
+                return Reply.Answer(reply.status, SignedDecision.USED_LOST, mapOf("code" to SignedDecision.USED_LOST_CODE))
+            }
             if (status?.state != RequestProgress.DONE) return kept(method, args, requestId, header, reply)
             answer = signedOnce(method, args, trackingId, read = false, expect = expect)
         }

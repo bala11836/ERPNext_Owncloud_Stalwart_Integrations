@@ -211,6 +211,33 @@ class HttpTransportTest {
         }
     }
 
+    /** b99 (FaceQueue Q11): a refused picture hands its status and the server's code to `refused`; nothing else does. */
+    @Test
+    fun aRefusedPictureSaysItsStatusAndCode() {
+        val method = "erpnext_drive_integrations.custom_hr.api.face_queue_photo"
+        for (status in listOf(429, 403)) {
+            Pretend(status, """{"code": "limit_reached", "exc_type": "RateLimitExceededError"}""", "Content-Type: application/json\r\n").use { server ->
+                val got = mutableListOf<Reply.Answer>()
+                assertNull(HttpTransport(server.base).picture("t", method, mapOf("name" to "FFC-1"), id) { got += it })
+                assertEquals(status, got.single().status)
+                assertEquals("limit_reached", got.single().fields["code"])
+            }
+        }
+        // A 200 that is not an image is no picture, and no refusal either.
+        Pretend(200, """{"message": {}}""", "Content-Type: application/json\r\n").use { server ->
+            val got = mutableListOf<Reply.Answer>()
+            assertNull(HttpTransport(server.base).picture("t", method, mapOf("name" to "FFC-1"), id) { got += it })
+            assertTrue(got.isEmpty())
+        }
+        // A refusal far larger than any answer is read only up to the cap: the status still comes, no code is guessed.
+        Pretend(429, """{"code": "limit_reached", "x": """" + "a".repeat(3 * 1_048_576) + "\"}", "Content-Type: application/json\r\n").use { server ->
+            val got = mutableListOf<Reply.Answer>()
+            assertNull(HttpTransport(server.base).picture("t", method, mapOf("name" to "FFC-1"), id) { got += it })
+            assertEquals(429, got.single().status)
+            assertNull("cut at the cap: not read as JSON", got.single().fields["code"])
+        }
+    }
+
     @Test
     fun aCallCarriesItsTrackingNumberAndTokenAndReadsTheRecordBack() {
         Pretend(200, """{"message": {"name": "FAE-1", "state": "Submitted", "remarks": null, "count": 3}}""").use { server ->

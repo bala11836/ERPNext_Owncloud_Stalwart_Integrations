@@ -442,6 +442,11 @@ class PresenceScreenTest {
             shown(com.example.erp.core.SignedDecision.KEPT)
             absent("with your fingerprint")
             assertEquals(0, sent.size)
+            // Opus review 4: the outbox finished it while the page is open: the list is read again.
+            val before = listReads.get()
+            box.forget()
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Away-day").fetchSemanticsNodes(); listReads.get() > before } // the fetch lets the screen run
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
         } finally {
             box.forget()
             Session.lock()

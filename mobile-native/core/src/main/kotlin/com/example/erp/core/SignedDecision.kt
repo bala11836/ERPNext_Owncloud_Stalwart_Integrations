@@ -33,8 +33,9 @@ package com.example.erp.core
  * | SD9  | `signature_used` after a carried-out request | `request_status` asked; done: the same call once more gives the    |
  * |      |                                              | first answer                                                       |
  * | SD10 | the send-only job (no session of the person) | never sends a decision ([sendOnlyMay])                             |
- * | SD12 | `signature_used` and `request_status` says   | closed once, never sent again: [USED_LOST] (the phone's own code   |
- * |      | `not_received` (it can never pass)           | [USED_LOST_CODE])                                                  |
+ * | SD12 | `signature_used` and `request_status` says   | within [USED_LOST_AFTER_MS] of the first send: kept like           |
+ * |      | `not_received` (a slow first call answers the| `in_progress` (asked again later); past it ([usedLost]): closed    |
+ * |      | same while it runs)                          | once, never sent again: [USED_LOST] ([USED_LOST_CODE])             |
  * | SD13 | a decision page opened again while the       | [holds]: [KEPT] and no button (every decision screen, as the       |
  * |      | outbox still keeps its signed decision       | approval page)                                                     |
  */
@@ -114,6 +115,15 @@ object SignedDecision {
      */
     const val USED_LOST_CODE = "signature_used_lost"
     const val USED_LOST = "This approval was not carried out. Open it again and decide again."
+
+    /**
+     * SD12: how long after the first send `not_received` may still be a slow first call (the server's own
+     * `ABANDONED_AFTER` is 10 minutes in request_log.py; 15 to be safe).
+     */
+    const val USED_LOST_AFTER_MS = 15 * 60_000L
+
+    /** SD12: the pair closes only when the kept decision's first send [madeAt] lies [USED_LOST_AFTER_MS] or more before [now]. */
+    fun usedLost(madeAt: Long?, now: Long): Boolean = madeAt != null && now - madeAt >= USED_LOST_AFTER_MS
 
     /**
      * SD13 (b99, cleanup 3.62 a): the outbox still keeps a signed decision by one of [methods] on the document [value]

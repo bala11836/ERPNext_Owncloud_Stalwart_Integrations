@@ -683,8 +683,11 @@ tap leads to a finished screen. This folder currently holds the foundation every
 - **Kept signed decisions on every decision page** (b99, `SignedDecision` SD13): Faces to check, Presence,
   Exceptions, the Inbox's attendance decisions and the sign-up requests say "Approval saved on the phone. It will send
   by itself." with no button while the outbox still keeps that document's signed decision, as the approval page does.
-  SD12: `signature_used` while `request_status` says `not_received` is closed once ("This approval was not carried out.
-  Open it again and decide again."), never resent until its hours end.
+  SD12: `signature_used` while `request_status` says `not_received` is kept like `in_progress` (a slow first call answers
+  the same while it runs); only once the first send is 15 minutes old (the server's abandoned-call time is 10) and the
+  answer is still `not_received` is it closed once ("This approval was not carried out. Open it again and decide
+  again."). When the outbox finishes a held decision while its page is open, Faces to check and Presence go back to
+  the list read again and Exceptions reads the page again.
 - **Re-key answers of S10** (b99, `Signup` RK26, RK27): `rekey_face` answering `approved` says "Your new phone is
   ready. The app makes your sign-in key now." and the next `status` brings the key's link; `face_mismatch_review` waits
   for the project manager ("Your project manager will confirm your new phone.").

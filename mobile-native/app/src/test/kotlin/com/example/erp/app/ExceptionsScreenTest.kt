@@ -512,6 +512,11 @@ class ExceptionsScreenTest {
             show(open = "FAX-1")
             shown(com.example.erp.core.SignedDecision.KEPT)
             absent("with your fingerprint")
+            // Opus review 4: the outbox finished it while the page is open: the page is read again.
+            val before = read.count { it.method == Exceptions.DETAIL }
+            box.forget()
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText("Site").fetchSemanticsNodes(); read.count { it.method == Exceptions.DETAIL } > before } // the fetch lets the screen run
+            compose.waitUntil(WAIT_MS) { compose.onAllNodesWithText(com.example.erp.core.SignedDecision.KEPT, substring = true).fetchSemanticsNodes().isEmpty() }
         } finally {
             box.forget()
             Session.lock()

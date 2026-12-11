@@ -410,9 +410,12 @@ class AccountTest {
         assertTrue(OutboxStore.of(app).waiting.isEmpty())
     }
 
-    /** SD12 (b99, cleanup 3.62 b): `signature_used` and the request never arrived: closed at once, never kept, never sent again. */
+    /**
+     * SD12 (b99, cleanup 3.62 b; Opus review 1): `signature_used` with `not_received` right after the first send may be a
+     * slow first call still running (the server answers the same then): kept like `in_progress`, never closed.
+     */
     @Test
-    fun sd12_signatureUsedOfARequestThatNeverArrivedIsClosedOnce() = Pretend().use { server ->
+    fun sd12_aRecentFirstSendWithASpentSignatureIsKeptNotClosed() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         armedNow()
@@ -421,21 +424,31 @@ class AccountTest {
         server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""))
         val codes = com.example.erp.core.RefusalCodes(account.transport)
         val result = Saver(Tracer(), codes).save(callId, "Decide approval", method, mapOf("name" to "PE-1", "request_id" to callId))
-        assertFalse("never kept to send again", result.kept)
-        assertEquals(com.example.erp.core.SignedDecision.USED_LOST_CODE, codes.take(callId))
-        assertEquals(com.example.erp.core.SignedDecision.USED_LOST, result.sentence)
-        assertEquals("sent once", 1, server.requests.count { it.path.endsWith(method) })
-        assertTrue(OutboxStore.of(app).waiting.isEmpty())
+        assertTrue("kept: it sends by itself", result.kept)
+        assertEquals(com.example.erp.core.SignedDecision.KEPT, result.sentence)
+        assertEquals(com.example.erp.core.SignedDecision.USED, codes.take(callId))
+        val box = OutboxStore.of(app)
+        assertTrue("first sent now", System.currentTimeMillis() - box.decisionMadeAt(callId)!! < 60_000)
+        // Asked again by the outbox, still within the server's abandoned-call time: still kept, nothing told.
+        val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
+        server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(List(20) { notReceived })
+        server.scripted[method] = ArrayDeque(List(10) { 417 to """{"code": "signature_used"}""" })
+        box.flush(account.transportFor(account.signInNumber), account.readerFor(account.signInNumber), Tracer(), pause = {})
+        assertTrue("sent again by itself", server.requests.count { it.path.endsWith(method) } >= 2)
+        assertTrue("nothing told", box.told.isEmpty())
+        assertEquals(callId, box.waiting.single().id)
+        box.forget()
+        Unit
     }
 
-    /** SD12 through the outbox: a kept decision that meets the pair is told once and goes, not tried until its hours end. */
+    /** SD12 through the outbox: past the abandoned-call time and still `not_received`: told once and gone. */
     @Test
-    fun sd12_aKeptDecisionMeetingASpentSignatureIsToldOnceAndGoes() = Pretend().use { server ->
+    fun sd12_anOldFirstSendWithASpentSignatureIsToldOnceAndGoes() = Pretend().use { server ->
         OutboxStoreTest.newStore()
         val account = signedInAndOpen(server)
         val method = com.example.erp.core.OtherApprovals.DECIDE
         val box = OutboxStore.of(app)
-        assertTrue(box.keepDecision(method, mapOf("name" to "PE-1", "request_id" to callId), callId, "eyJ1Ijoi.MEUCIQ"))
+        assertTrue(box.keepDecision(method, mapOf("name" to "PE-1", "request_id" to callId), callId, "eyJ1Ijoi.MEUCIQ", madeAt = System.currentTimeMillis() - com.example.erp.core.SignedDecision.USED_LOST_AFTER_MS))
         val notReceived = 200 to """{"message": {"received": false, "state": "not_received", "keep_days": 90}}"""
         server.scripted[com.example.erp.core.Requests.STATUS] = ArrayDeque(listOf(notReceived, notReceived, notReceived, notReceived))
         server.scripted[method] = ArrayDeque(listOf(417 to """{"code": "signature_used"}""", 417 to """{"code": "signature_used"}"""))

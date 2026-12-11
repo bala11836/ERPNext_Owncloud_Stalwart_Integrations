@@ -149,6 +149,12 @@ class SignedDecisionTest {
         assertTrue("final", Outbox.lasting(OtherApprovals.DECIDE, SignedDecision.USED_LOST_CODE))
         assertEquals(SignedDecision.USED_LOST, SignedDecision.sentence(SignedDecision.USED_LOST_CODE))
         assertEquals("This approval was not carried out. Open it again and decide again.", SignedDecision.USED_LOST)
+        // Opus review 1: a slow first call answers `not_received` too: closed only past the abandoned-call time.
+        assertFalse("just sent", SignedDecision.usedLost(t0, t0))
+        assertFalse("within 15 minutes", SignedDecision.usedLost(t0, t0 + SignedDecision.USED_LOST_AFTER_MS - 1))
+        assertTrue("past them", SignedDecision.usedLost(t0, t0 + SignedDecision.USED_LOST_AFTER_MS))
+        assertFalse("nothing kept: never closed", SignedDecision.usedLost(null, t0 + SignedDecision.USED_LOST_AFTER_MS))
+        assertTrue("longer than the server's 10 minutes", SignedDecision.USED_LOST_AFTER_MS >= 15 * 60_000L)
     }
 
     /** SD13 (cleanup 3.62 a): a page opened again knows the outbox still keeps its signed decision. */

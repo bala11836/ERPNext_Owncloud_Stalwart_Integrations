@@ -310,6 +310,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('if (tool == Tool.TEAM) {', frame)
         self.assertIn('if (tool == Tool.FACES) {', frame)
         # Away-day incidents (P173): only with the server's list, never a stand-in.
+        main_src = (NATIVE / 'app/src/main/kotlin/com/example/erp/app/MainActivity.kt').read_text(encoding='utf-8')
+        self.assertIn('decide = ::decide,', main_src)  # b95 Opus: MainActivity passes the real decision question
         self.assertIn('if (tool == Tool.PRESENCE) {\n        state.presence?.let { PresenceScreen(it, decide, onLeave = { onTool(null) }, open = incident) }', frame)
         self.assertIn('(it != Tool.PRESENCE || state.presence != null)', frame)
         # The kill switch (P183): only with the server's part, never a stand-in.

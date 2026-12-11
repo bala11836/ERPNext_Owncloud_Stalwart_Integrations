@@ -334,6 +334,9 @@ object SignIn {
         // BoundaryWalk.SEQ_CONTRACTS); 89bdaff6678a, S8 after the owner's review (zone decisions on the key phone with a
         // `reason`, `phone_only`, `reason_needed`; Zones.ZONE_CONTRACTS). 5e492f859333 stays known as the earlier one.
         "0290a0959b72", "2f46d81a615b", "89bdaff6678a",
+        // 11 Dec 2026, b95 (additive): e63c2e9a2173, S10 (P217, the signed decisions: `X-Signed-Decision` on every
+        // verify, approve and pay, the refusals `signature_*`, `rekey_undo`; core SignedDecision).
+        "e63c2e9a2173",
     )
 
     private val encoder = Base64.getUrlEncoder().withoutPadding()

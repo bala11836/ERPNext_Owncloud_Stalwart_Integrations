@@ -162,6 +162,9 @@ class AppKey internal constructor(
         LATE_SELF_CHECK_OUT("unformat-late-self-check-out-v1\n"),
         LATE_TASK_ADD("unformat-late-task-add-v1\n"),
         LATE_TASK_ACT("unformat-late-task-act-v1\n"),
+
+        /** S10 (core `SignedDecision`): a verify, approve or pay, signed through [arm]. */
+        DECISION("unformat-decision-v1\n"),
     }
 
     /**
@@ -176,25 +179,10 @@ class AppKey internal constructor(
 
     internal fun sign(purpose: Purpose, document: String, ask: AskFingerprint, title: String, done: (KeyOutcome<ByteArray>) -> Unit) {
         val bytes = Attendance.signatureInput(document, purpose.prefix) ?: return done(KeyOutcome.Trouble(NOT_A_DOCUMENT))
-        val rp = scope()?.rpId ?: return done(KeyOutcome.Trouble(WRONG_SERVICE))
-        if (!lockReady()) return done(KeyOutcome.Trouble(NO_LOCK))
-        val held = stored().filter { !it.damaged && !it.fresh && it.rpId == rp }
-        val record = when {
-            held.isEmpty() -> return done(KeyOutcome.Gone)
-            held.size > 1 -> return done(KeyOutcome.Trouble(MANY))
-            else -> held.single()
-        }
-        val signer = try {
-            chip.signer(PREFIX + record.name)
-        } catch (e: KeyPermanentlyInvalidatedException) {
-            null
-        } catch (e: Exception) {
-            Log.e(TAG, "the chip did not answer", e)
-            return done(KeyOutcome.Trouble(CHIP))
-        }
-        if (signer == null) {
-            forgetOne(record.name)
-            return done(KeyOutcome.Gone)
+        val signer = when (val chosen = chosenSigner()) {
+            is KeyOutcome.Done -> chosen.value
+            is KeyOutcome.Trouble -> return done(chosen)
+            else -> return done(KeyOutcome.Gone)
         }
         var signed: ByteArray? = null
         ask(title, signer, { result ->
@@ -205,6 +193,71 @@ class AppKey internal constructor(
             signed = matched.sign()
             LockResult.Confirmed
         }
+    }
+
+    /**
+     * S10 (core `SignedDecision` SD4): the decision's one fingerprint question ([title]) unlocks the key for one
+     * signature, made right after by [Armed.sign] once the call's exact body is known (the screen builds it after the
+     * question). The same key and checks as [sign]; what it signs always starts with the DECISION prefix.
+     */
+    internal fun arm(activity: FragmentActivity, title: String, done: (KeyOutcome<Armed>) -> Unit) = arm(asker(activity), title, done)
+
+    internal fun arm(ask: AskFingerprint, title: String, done: (KeyOutcome<Armed>) -> Unit) {
+        val signer = when (val chosen = chosenSigner()) {
+            is KeyOutcome.Done -> chosen.value
+            is KeyOutcome.Trouble -> return done(chosen)
+            else -> return done(KeyOutcome.Gone)
+        }
+        var held: Signature? = null
+        ask(title, signer, { result ->
+            val value = held
+            done(if (result is LockResult.Confirmed && value != null) KeyOutcome.Done(Armed(value)) else outcome(result))
+        }) { matched ->
+            held = matched
+            LockResult.Confirmed
+        }
+    }
+
+    /** One unlocked signature (SD4): signs one decision document, once; a second use, or a document not made here, signs nothing. */
+    internal class Armed(private val signature: Signature) {
+        private val used = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        fun sign(document: String): ByteArray? {
+            val bytes = Attendance.signatureInput(document, Purpose.DECISION.prefix) ?: return null
+            if (!used.compareAndSet(false, true)) return null
+            return try {
+                signature.update(bytes)
+                signature.sign()
+            } catch (e: Exception) { // the key store throws more kinds than it documents (a pruned operation: ProviderException)
+                Log.e(TAG, "a decision could not be signed (${e.javaClass.simpleName})")
+                null
+            }
+        }
+    }
+
+    /** The confirmed key's signer, as [sign] chooses it: Done, Gone (none, or destroyed), or Trouble. */
+    private fun chosenSigner(): KeyOutcome<Signature> {
+        val rp = scope()?.rpId ?: return KeyOutcome.Trouble(WRONG_SERVICE)
+        if (!lockReady()) return KeyOutcome.Trouble(NO_LOCK)
+        val held = stored().filter { !it.damaged && !it.fresh && it.rpId == rp }
+        val record = when {
+            held.isEmpty() -> return KeyOutcome.Gone
+            held.size > 1 -> return KeyOutcome.Trouble(MANY)
+            else -> held.single()
+        }
+        val signer = try {
+            chip.signer(PREFIX + record.name)
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "the chip did not answer", e)
+            return KeyOutcome.Trouble(CHIP)
+        }
+        if (signer == null) {
+            forgetOne(record.name)
+            return KeyOutcome.Gone
+        }
+        return KeyOutcome.Done(signer)
     }
 
     /** P173: what a sign-in's counter says (contract section 3). */

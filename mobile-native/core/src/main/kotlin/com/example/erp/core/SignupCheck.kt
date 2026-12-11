@@ -113,7 +113,8 @@ enum class RequestSection(val heading: String) {
 data class CheckLine(val tone: Tone, val words: String, val warning: Boolean = false, val document: Boolean = false)
 
 /** What the page says after a decision; [keepId]: Try again is the same request; [reread]: read the request again. */
-data class SignupSaid(val sentence: String, val done: Boolean = false, val keepId: Boolean = false, val reread: Boolean = false)
+/** [kept] (S10, SD6): a signed decision kept on the phone, sent by itself: its ID stays, and no Try again is offered. */
+data class SignupSaid(val sentence: String, val done: Boolean = false, val keepId: Boolean = false, val reread: Boolean = false, val kept: Boolean = false)
 
 object SignupChecks {
     const val DOCTYPE = "Phone Sign-up Request"

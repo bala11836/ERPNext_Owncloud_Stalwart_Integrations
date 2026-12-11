@@ -78,6 +78,19 @@ class BackgroundSendTest {
         assertEquals(PassEnd.DONE, r.end)
     }
 
+    /** SD10 (b95, cleanup 3.61): a kept signed decision is never sent by the job, nor copied for it. */
+    @Test
+    fun sd10_aSignedDecisionIsNeverSentByTheJob() {
+        val decision = Pending("req-0000000000000040", OtherApprovals.DECIDE, mapOf("name" to "PE-1", "request_id" to "req-0000000000000040"), SignedDecision.WHAT, "decision|PE-1", "decision|PE-1", me, t0, SignedDecision.RESEND_MS, tried = true, decision = "eyJ1Ijoi.MEUCIQ")
+        assertFalse(BackgroundSend.may(decision, me))
+        assertFalse("even on a kind the token takes", BackgroundSend.may(checkIn().copy(decision = "eyJ1Ijoi.MEUCIQ"), me))
+        assertTrue(BackgroundSend.may(checkIn(), me))
+        val server = Server()
+        val r = run(listOf(decision), server)
+        assertTrue("never sent, not even request_status", server.calls.isEmpty())
+        assertEquals(listOf(decision.id), r.dropped)
+    }
+
     @Test
     fun j3_anotherPersonsItemIsNeverSent() {
         assertFalse(BackgroundSend.may(checkIn(user = "b@example.com"), me))

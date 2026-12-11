@@ -558,13 +558,13 @@ private fun ItemView(
         when {
             answer != null -> {
                 val (verdict, words) = answer
-                if (words.done) Notice(StatusKind.OK, words.sentence) else RefusalNotice(words.sentence)
+                if (words.done) Notice(StatusKind.OK, words.sentence) else if (words.kept) Notice(StatusKind.WAIT, words.sentence) else RefusalNotice(words.sentence)
                 when (step) {
                     ThenStep.CHECK_IN -> if (onCheckIn != null) MainButton("Check in", onCheckIn) else Notice(StatusKind.INFO, OtherApprovals.CHECK_IN_WHERE)
                     ThenStep.SIGN_OUT -> if (onSignOut != null) MainButton("Sign out", { confirm = true })
                     null -> Unit
                 }
-                if (words.keepId) MainButton("Try again", { said = null; decide(verdict) })
+                if (words.keepId && !words.kept) MainButton("Try again", { said = null; decide(verdict) })
                 // A new look at a new version: no flag or reason page left open from before; "I have looked" again.
                 if (words.lookAgain) MainButton("Look at it again", { said = null; seen = false; flagging = false; rejecting = null; trouble = null; pageVersion++ })
                 if (words.web) web?.invoke()

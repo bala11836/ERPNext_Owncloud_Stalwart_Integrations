@@ -324,6 +324,7 @@ object OtherApprovals {
 
     /** P12 to P18: the answer to a decision, for the person. [now]: the refusal's `now`, when it sent one. */
     fun said(action: String, result: SaveResult, code: String?, now: Map<*, *>?, clock: LocalDateTime): Said = when {
+        result.kept -> Said(result.sentence, false, keepId = true, kept = true)
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY ->
             accepted(action, result.fields) ?: Said(NO_ANSWER_READ, false, keepId = true)
         code == "decided" -> Said(decidedLine(now, clock), false, reread = true)

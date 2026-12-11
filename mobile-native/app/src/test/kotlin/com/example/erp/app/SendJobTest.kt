@@ -291,6 +291,27 @@ class SendJobTest {
         }
     }
 
+    /** SD10 (b95, cleanup 3.61): a kept signed decision never gets a send copy, so the job never sends it. */
+    @Test
+    fun sd10_aKeptDecisionIsNeverCopied() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keepDecision(com.example.erp.core.OtherApprovals.DECIDE, mapOf("name" to "PE-1", "action" to "Approve"), "req-0000000000000040", "eyJ1Ijoi.MEUCIQ"))
+            val silent = Transport { _, _, _ -> Reply.NoConnection("none") }
+            box.flush(silent, silent, com.example.erp.core.Tracer(), pause = {})
+            assertEquals(1, box.waiting.size)
+            assertTrue("no copy of a decision", SendBox.ids(app)!!.isEmpty())
+            Session.lock()
+            SendJob.runOnce(app)
+            assertTrue(calls.isEmpty())
+        } finally {
+            Session.open(ByteArray(32) { 7 })
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /** A phone that does not tell its boot count: nothing is copied, the open app sends as before (cleanup 2.83). */
     @Test
     fun boot_anUnknownBootCountCopiesNothing() {

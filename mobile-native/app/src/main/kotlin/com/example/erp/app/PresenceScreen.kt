@@ -223,7 +223,11 @@ private fun IncidentPage(
             scope.launch {
                 try {
                     val (result, code) = withContext(Dispatchers.IO) { server.decide(id, what.decision, args) }
-                    when (result.outcome) {
+                    // SD6 (S10): kept on the phone with its signature; it sends by itself, so no Try again.
+                    if (result.kept) {
+                        kept = null
+                        answer = StatusKind.WAIT to result.sentence
+                    } else when (result.outcome) {
                         Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> {
                             PresenceIds.forget(what.key)
                             kept = null

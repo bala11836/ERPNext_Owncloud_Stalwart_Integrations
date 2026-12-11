@@ -4,8 +4,10 @@ package com.example.erp.core
  * The outbox: every save that is safe to send later is kept on the phone, sealed in the safe, with exactly what it
  * sends, until the server has answered it (idempotency plan of 1 December 2026, section 3, rules I1 to I8; CLAUDE.md
  * goal 3 and rules 7 and 12; MD, 6 December 2026: "when signal returns, send anything the app could send safely").
- * Decisions are never kept: they need a connection now (handbook 5.7, "nothing decided offline"). This file holds the
- * rules; the app's store and its sending are `OutboxStore` (app).
+ * Decisions are never kept before they were signed and sent: they need a connection then (handbook 5.7, "nothing
+ * decided offline"); a signed decision whose answer was lost, or that met no signal or a busy server, waits here with
+ * its signature and is sent again unchanged (S10, core `SignedDecision` SD6). This file holds the rules; the app's
+ * store and its sending are `OutboxStore` (app).
  *
  * Path table (one test per row in OutboxTest; the app's side in OutboxStoreTest and AttendanceScreensTest):
  *
@@ -43,7 +45,7 @@ package com.example.erp.core
  * | OB4  | the answer: `in_progress`, a server      | kept (as tried); its document waits; asked again later                |
  * |      | failure, no answer after it left         |                                                                       |
  * | OB5  | no connection, or signed out / locked    | kept; the run stops; sent at the next chance                          |
- * | OB6  | a decision, or a save that is not QUEUE  | never kept: "Needs a connection."                                     |
+ * | OB6  | a decision, or a save that is not QUEUE  | never kept: "Needs a connection." (a signed decision sent once: SD6)  |
  * | OB7  | a waiting own check-in                   | its `<signed>.<signature>` is the header `X-Unformat-Pending-Check-In`|
  * |      |                                          | (only text the header can carry)                                      |
  * | OB8  | an own check-in or check-out made online | kept only `location_max_age_minutes` (else 10), settled by            |
@@ -119,6 +121,8 @@ data class Pending(
     val mark: ClockMark? = null,
     /** b90 (Opus): the server's sentence when it refused this with a code the app does not know (OB10), told at I8. */
     val refused: String? = null,
+    /** S10 (core `SignedDecision`, SD6): a signed decision's `X-Signed-Decision`, sent again unchanged; null: not a decision. */
+    val decision: String? = null,
 )
 
 /** The phone's clocks at one moment: the wall clock, the time since boot, and the boot count (-1: unknown). */
@@ -286,6 +290,8 @@ object Outbox {
 
     /** I8, OB8: what the person is told about an item too old to send. */
     fun tooOldWords(item: Pending): String = when {
+        // SD7: the only case a person acts again.
+        item.decision != null -> SignedDecision.EXPIRED
         // Made with a connection, its answer lost, and no answer in the minutes its place and step are good for.
         item.online && item.method == Attendance.CHECK_IN -> "${item.what}: no answer came in time, so it was not sent again. Check in again."
         item.online && item.method == Attendance.CHECK_OUT -> "${item.what}: no answer came in time, so it was not sent again. Check out again."
@@ -402,18 +408,23 @@ object Outbox {
     }
 
     /** I4: what `request_status` said `done` means. */
-    fun doneWords(item: Pending): String = if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
+    fun doneWords(item: Pending): String = if (item.decision != null) SignedDecision.SENT else if (item.method == Attendance.SAVE_CAPTURE) "${draftWords(item)} The company system already had it." else "Sent: ${item.what}. The company system already had it."
 
     /** b90 (I5): a team mark is a draft once saved; "sent" is kept for sending it for approval. */
     private fun draftWords(item: Pending) = "Saved as a draft: ${item.what}. Not sent for approval yet."
 
     /** OB2 to OB5: one send's result, with the refusal's [code]; a refusal in the words of the item's own screen. */
     fun settle(item: Pending, result: SaveResult, code: String?): Settled = when (result.outcome) {
-        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
+        Outcome.SAVED, Outcome.STORED_DIFFERENTLY -> Settled.Done(Told(item.id, if (item.decision != null) SignedDecision.SENT else if (item.method == Attendance.SAVE_CAPTURE) draftWords(item) else "Sent: ${item.what}.", ok = true))
         // OB11 (b56): asked to slow down (any 429): kept, never cleared, and nothing more this run.
         Outcome.REFUSED -> when {
             result.slowDown -> Settled.Keep(stop = true)
             code == "in_progress" -> Settled.Keep(stop = false)
+            // SD7: the server no longer takes the first signature: told to approve again. SD9: still being carried out,
+            // or carried out: `request_status` is asked first at the next round (the item was sent, so it is "tried").
+            item.decision != null && code == SignedDecision.EXPIRED_CODE -> Settled.Done(Told(item.id, SignedDecision.EXPIRED, ok = false))
+            item.decision != null && code in SignedDecision.STALE_CODES -> Settled.Done(Told(item.id, SignedDecision.STALE, ok = false))
+            item.decision != null && code == SignedDecision.USED -> Settled.Keep(stop = false)
             // OB10: only a lasting refusal the server named clears the item; anything else waits.
             !lasting(item.method, code) -> Settled.Keep(stop = false, soon = false)
             else -> Settled.Done(Told(item.id, "Not accepted: ${item.what}. " + refusalWords(item.method, code, result.sentence), ok = false))
@@ -458,6 +469,8 @@ object Outbox {
         // `service.capture`): final, told in the server's words, never tried again.
         if (code == null) return method == Attendance.SAVE_CAPTURE
         if (code in PASSING) return false
+        // SD6: a decision refused with a code the server named is refused for good (the server rolled it back).
+        if (SignedDecision.resends(method)) return code != SignedDecision.USED
         if (code == "not_allowed" || Requests.sentence(code) != null || lateRefusal(code) != null) return true
         return when (method) {
             // Attendance's own refusal falls back to the server's sentence only for a code it does not know.

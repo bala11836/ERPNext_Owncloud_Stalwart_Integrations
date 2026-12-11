@@ -48,7 +48,10 @@ ROLE_GONE = 'The role no longer uses face attendance.'
 TEST_STAND_IN = 'custom_hr_face_test_stand_in_until'  # site config: when the stand-in ends (the site's local time)
 TEST_STAND_IN_OLD = 'custom_hr_face_test_stand_in'  # the first form (true/false); it switches nothing on any more
 STAND_IN_MAX_HOURS = 8
-QA_DOMAIN = 'attendance-qa.example.invalid'  # the made-up accounts of the private seed tool (no real person)
+# The made-up accounts of the private seed tool and the load test (no real person). P220: on `example.net`, a reserved
+# name (RFC 2606) that Frappe 16.63.1 accepts for a new User (User.validate_email_domain refuses `.invalid` outside
+# tests) and that the runtime render leaves alone (tools/prepare_runtime.py rewrites `example.com`, never this).
+QA_DOMAIN = 'attendance-qa.example.net'
 STAND_IN_CODE = 'test_stand_in'
 STAND_IN_GONE = 'The test stand-in for the hardware check is off; a made-up phone keeps nothing.'
 LOAD_WORKER_NUMBER = 'P144-LOAD-'  # the employee number load_test gives its made-up workers (they have no login)

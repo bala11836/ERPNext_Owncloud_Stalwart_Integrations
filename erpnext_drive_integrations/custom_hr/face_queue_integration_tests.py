@@ -45,7 +45,7 @@ def run():
         raise AssertionError(label + ' was not rejected')
 
     def user(label, roles):
-        name = f'{token}-{label}@example.invalid'
+        name = f'{token}-{label}@example.net'  # P220: Frappe refuses `.invalid` outside tests
         doc = frappe.get_doc(dict(doctype='User', email=name, first_name='FACE QUEUE ' + label, enabled=1,
                                   user_type='System User', send_welcome_email=0, roles=[{'role': r} for r in roles]))
         doc.flags.no_welcome_mail = True

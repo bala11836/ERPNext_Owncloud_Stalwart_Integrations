@@ -2091,8 +2091,8 @@ used.
    photo matched the registered face at `rekey_auto_match_percent` (owner only, 50-100; empty means
    `rekey_match_percent` + 5, never below `rekey_match_percent`), and the sign-in counts under `rekey_auto_passkey`
    (O5, owner only; **2, the owner's answer, by default**: a synced passkey on the new phone, or a sign-in whose `amr`
-   names the cross-device passkey through the old phone (`hybrid`); 1: only the QR sign-in; a sign-in without `amr`
-   never counts and goes to the project manager). The request records the way
+   names the cross-device passkey through the old phone (`hybrid`); 1: only the QR sign-in; synced means an `amr` that shows a passkey, `hwk`, `swk`, `webauthn` or `passkey`, with no
+   `pwd` or `otp`; any other `amr`, or none, never counts and goes to the project manager). The request records the way
    used (`rekey_signin_way`: `synced`, `hybrid`, `unknown`). Its answer is then `{signup_id, state: "approved"}`, the person is told
    by mail, and the project managers who would have confirmed it are told in their bell, with no name ("A person on
    your team moved to a new phone: check it in the app"). Never at once within `rekey_auto_cooldown_days` (30, owner

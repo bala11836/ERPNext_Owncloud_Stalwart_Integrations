@@ -69,12 +69,16 @@ CONFIRMER_ROLES = ('project_manager', 'line_manager', 'hr_head')
 # automatic line) is recorded as confirmed by `auto`; its confirmers may undo it within `rekey_undo_hours`.
 AUTO = 'auto'
 # O5 (owner, 11 December 2026 on #225: both): which passkey sign-in counts for the automatic accept, read from the ID
-# token's `amr` claim. `hybrid` (WebAuthn's name for a cross-device sign-in) is a QR sign-in through the old phone; any
-# other `amr` is a synced passkey on the new phone (the sign-in service takes passkeys only); no `amr` is unknown and
-# always goes to the project manager. The owner's side checks what the sign-in service passes as `amr`. `rekey_auto_passkey` 2 (both, the owner's answer): synced or
+# token's `amr` claim. `hybrid` (WebAuthn's name for a cross-device sign-in) is a QR sign-in through the old phone; an
+# `amr` that shows a passkey (a key-possession word, RFC 8176 `hwk` or `swk`, or `webauthn` / `passkey`) and no
+# knowledge factor is a synced passkey on the new phone; anything else (no `amr`, `pwd`, `otp`, unrecognised words) is
+# unknown and always goes to the project manager (stricter choice, 11 December 2026). The owner's side checks what the
+# sign-in service passes as `amr`. `rekey_auto_passkey` 2 (both, the owner's answer): synced or
 # hybrid; 1: hybrid only. The live, cue-following face match on the server is always required, and the project
 # manager gets the notice with Undo. The request keeps which way it was (`rekey_signin_way`).
 QR_SIGN_IN_AMR = 'hybrid'
+PASSKEY_AMR = ('hwk', 'swk', 'webauthn', 'passkey')
+NOT_A_PASSKEY_AMR = ('pwd', 'otp', 'sms', 'tel', 'kba', 'pin')
 PASSKEY_QR_ONLY, PASSKEY_BOTH = 1, 2
 SIGNIN_SYNCED, SIGNIN_HYBRID, SIGNIN_UNKNOWN = 'synced', 'hybrid', 'unknown'
 # The re-key's live line, fixed in code: the face engine's `live_ok` (site config) may be stricter, never lower. A
@@ -755,13 +759,13 @@ def rekey_confirmers(project_managers, line_managers, hr_heads, person_users, pe
 
 def signin_way(amr):
     """O5: how the new phone's sign-in was made, from the ID token's `amr`: `hybrid` (a QR sign-in through the old
-    phone), `synced` (a passkey on the new phone itself) or `unknown` (no `amr`)."""
-    words = [str(word) for word in amr] if isinstance(amr, (list, tuple)) else []
+    phone), `synced` (an `amr` that shows a passkey and no knowledge factor) or `unknown` (anything else)."""
+    words = [str(word).lower() for word in amr] if isinstance(amr, (list, tuple)) else []
     if QR_SIGN_IN_AMR in words:
         return SIGNIN_HYBRID
-    if not words:
-        return SIGNIN_UNKNOWN
-    return SIGNIN_SYNCED
+    if any(word in PASSKEY_AMR for word in words) and not any(word in NOT_A_PASSKEY_AMR for word in words):
+        return SIGNIN_SYNCED
+    return SIGNIN_UNKNOWN
 
 
 def passkey_counts(rule, amr):

@@ -8009,7 +8009,8 @@ check themselves in keep their existing workflows.
     face match, accepted at once at `rekey_auto_match_percent` (`rekey_match_percent` + 5 by default, never below it,
     at most 100; O6) with a sign-in that counts under `rekey_auto_passkey` (O5, the owner's answer: both, 2 by default: a
     synced passkey on the new phone or a QR sign-in through the old phone, `amr` `hybrid`; 1: the QR sign-in only;
-    no `amr` goes to the project manager; the way used is kept in `rekey_signin_way`; the owner's side checks what
+    synced only when the `amr` shows a passkey (`hwk`, `swk`, `webauthn`, `passkey`) and no `pwd` or `otp`; any other
+    or no `amr` goes to the project manager, the stricter choice; the way used is kept in `rekey_signin_way`; the owner's side checks what
     the sign-in service passes as `amr`);
     otherwise the project manager confirms as before; `rekey_undo` within `rekey_undo_hours` (72, 1 to 168; O6)
     removes the new key and ends the sessions and the send-only token, HR is told and decides on any suspension (O7);

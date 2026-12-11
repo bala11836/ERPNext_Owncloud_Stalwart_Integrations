@@ -259,7 +259,7 @@ activity.
 | `rekey_auto_match_percent` (owner only) | `rekey_match_percent` + 5 (60) | 50 to 100, never below `rekey_match_percent` |
 | `rekey_undo_hours` (owner only) | 72 | 1 to 168 |
 | `rekey_signin_minutes` (owner only) | 10 | 1 to 30 |
-| `rekey_auto_passkey` (owner only; O5, the owner: both) | 2 (a synced passkey or a QR sign-in through the old phone, `amr` `hybrid`; no `amr`: the project manager) | 1 to 2 (1: only the QR sign-in) |
+| `rekey_auto_passkey` (owner only; O5, the owner: both) | 2 (a synced passkey or a QR sign-in through the old phone, `amr` `hybrid`; an `amr` that shows no passkey, such as `pwd`, `otp` or none: the project manager) | 1 to 2 (1: only the QR sign-in) |
 | `rekey_auto_cooldown_days` (owner only) | 30 | 1 to 365 (after an Undo, the person's next new phone waits for the project manager) |
 
 **Phone sign-up refusal codes** (with the call's sentence; the full list per call is in `custom_hr/API.md`):

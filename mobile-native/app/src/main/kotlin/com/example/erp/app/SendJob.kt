@@ -34,6 +34,13 @@ class SendJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val app = applicationContext
         thread(name = "send-job") {
+            // b56 S3b: 0 to 60 s at random first, so the phones of one site do not all send in the same second when
+            // signal returns (or one wake-up reaches them all).
+            try {
+                Thread.sleep(com.example.erp.core.Spread.SHARED.firstSend())
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
             val end = runOnce(app)
             jobFinished(params, end == PassEnd.AGAIN)
         }
@@ -94,6 +101,9 @@ class SendJob : JobService() {
                 return PassEnd.DONE
             }
             val token = SendBox.token(context) ?: return PassEnd.DONE
+            // b58 (Lanes L8): the server asked every call to wait (Retry-After): the job comes back later, with its backoff.
+            // Each call's own hold answers at once in HttpTransport, as for the open app (b56 S10).
+            if (APP_HOLDS.busyMs() > 0) return PassEnd.AGAIN
             if (!SendBox.sending.compareAndSet(false, true)) return PassEnd.AGAIN
             try {
                 val box = SendBox.items(context) ?: return PassEnd.STOPPED
@@ -119,10 +129,12 @@ class SendJob : JobService() {
          * Then the job is planned when something waits. Blocks.
          */
         fun issue(context: Context, user: String, call: Transport, now: () -> Long = System::currentTimeMillis) {
-            if (!BackgroundSend.issueDue(SendBox.token(context), user, now()) || !SendSafe.ready(context)) return
-            val reply = call.call(BackgroundSend.ISSUE, emptyMap(), java.util.UUID.randomUUID().toString())
-            val token = (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { BackgroundSend.issued(it.fields, user, now()) } ?: return
-            if (SendBox.keepToken(context, token) && SendBox.items(context)?.items?.isNotEmpty() == true) plan(context)
+            if (BackgroundSend.issueDue(SendBox.token(context), user, now()) && SendSafe.ready(context)) {
+                val reply = call.call(BackgroundSend.ISSUE, emptyMap(), java.util.UUID.randomUUID().toString())
+                (reply as? Reply.Answer)?.takeIf { it.status in 200..299 }?.let { BackgroundSend.issued(it.fields, user, now()) }?.let { SendBox.keepToken(context, it) }
+            }
+            // Planned again at every start answer while something waits (a job the system dropped comes back).
+            if (SendBox.token(context)?.user == user && SendBox.items(context)?.items?.isNotEmpty() == true) plan(context)
         }
 
         private fun lockKeyNow(context: Context): Boolean? = try {

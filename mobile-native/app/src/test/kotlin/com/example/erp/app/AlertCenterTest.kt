@@ -65,8 +65,8 @@ class AlertCenterTest {
         var woken = 0
         AlertCenter.sendWake = { woken++ }
         try {
-            // Never attached: a wake-up must not need the service's context (it reaches nothing that shows).
-            val service = AlertService()
+            // A wake-up reaches nothing that shows; BG-1: the service's context only plans the background job (SendJobTest).
+            val service = org.robolectric.Robolectric.setupService(AlertService::class.java)
             service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "send_wake").build())
             service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "receiver_wake").build())
             assertEquals(1, woken)

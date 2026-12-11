@@ -184,6 +184,68 @@ class SendJobTest {
         }
     }
 
+    /** No duplicate: the job and the open app send one request ID once between them (I4, one run at a time). */
+    @Test
+    fun noDuplicate_theSameRequestIdGoesOnceBetweenTheJobAndTheOpenApp() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            Session.lock()
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            Session.open(ByteArray(32) { 7 })
+            val open = mutableListOf<String>()
+            val server = Transport { method, _, _ -> open += method; Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertEquals("sent by the job only", 1, calls.count { it.second == Attendance.CHECK_IN })
+            assertTrue("the open app sends nothing again", open.isEmpty())
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertEquals("and the job nothing again", 1, calls.size)
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** K10: `no_access` (and `account_disabled`) erases the outbox, and the second safe with it. */
+    @Test
+    fun k10_theOutboxErasedTakesTheSecondSafe() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            assertEquals(1, box.forget())
+            assertTrue(app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
+            assertTrue(pending().isEmpty())
+        } finally {
+            Session.lock()
+        }
+    }
+
+    /** S7 (BG-S9): Google's content-free `send_wake` plans the job too, also with the app closed. */
+    @Test
+    fun wake_aSendWakePlansTheJob() {
+        assertTrue(pending().isEmpty())
+        val service = org.robolectric.Robolectric.setupService(AlertService::class.java)
+        service.onMessageReceived(com.google.firebase.messaging.RemoteMessage.Builder("x@fcm.googleapis.com").addData("v", "2").addData("kind", "send_wake").build())
+        assertEquals(SendJob.ID, pending().single().id)
+        assertTrue("shows nothing", shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.isEmpty())
+    }
+
+    /** b58: a busy hold the server asked for: the job sends nothing and comes back later. */
+    @Test
+    fun busy_aBusyHoldWaits() {
+        assertTrue(SendBox.keep(app, item()))
+        APP_HOLDS.note("x.y", 503, "120", System.currentTimeMillis())
+        try {
+            assertEquals(PassEnd.AGAIN, SendJob.runOnce(app))
+            assertTrue(calls.isEmpty())
+        } finally {
+            APP_HOLDS.clearBusy()
+            APP_HOLDS.release("x.y")
+        }
+    }
+
     @Test
     fun n1_theOpenAppAsksForTheTokenOnceADay() {
         SendBox.forgetToken(app)

@@ -538,6 +538,8 @@ class Account(
     private fun disabled(of: Int) {
         if (of != generation) return
         val erased = eraseOutbox()
+        // BG-1: the send copies, the token and the job go now, also while locked (the outbox's own erase may wait for it).
+        SendSafe.wipe(app)
         grantedBy++
         prefs.edit(commit = true) { remove(SIGNOUT_ON_UNAUTHORIZED_CLIENT) }
         ended(of, SignInFailure.NOT_ALLOWED, faces = true)

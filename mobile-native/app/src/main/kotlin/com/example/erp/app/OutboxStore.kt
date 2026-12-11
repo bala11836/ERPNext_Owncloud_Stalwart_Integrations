@@ -299,7 +299,7 @@ class OutboxStore private constructor(private val app: Context) {
         val written = change { now -> if (now.items.none { it.id == item.id }) null else { gone = true; now.copy(items = now.items.filterNot { it.id == item.id }, told = now.told.filterNot { it.id == told.id } + told) } }
         gone = gone && written
         ProofPhotos.delete(app, item.args[ProofPhotos.FILE])
-        if (gone) SendBox.remove(app, item.id)
+        SendBox.remove(app, item.id)
         // b90: only the pass that took it out tells it, so a hand mark counts once.
         if (gone && told.ok) saved(item)?.let { more -> change { now -> now.copy(told = now.told.map { if (it.id == told.id) it.copy(sentence = "${it.sentence} $more") else it }) } }
     }
@@ -335,7 +335,14 @@ class OutboxStore private constructor(private val app: Context) {
      * the job sent without an answer is asked about (`request_status`) before it is sent again (I4).
      */
     private fun adoptAnswers() {
-        for (sent in SendBox.items(app)?.items.orEmpty()) if (sent.tried) kept().items.firstOrNull { it.id == sent.id }?.let { markTried(it) }
+        // Only while what is kept here can be read: a locked or damaged outbox decides nothing about the copies.
+        val here = opened()?.items ?: return
+        val copies = SendBox.items(app)?.items.orEmpty()
+        for (sent in copies) {
+            val mine = here.firstOrNull { it.id == sent.id }
+            // A copy whose item went by a way that took no copy with it: the job must not send it.
+            if (mine == null) SendBox.remove(app, sent.id) else if (sent.tried) markTried(mine)
+        }
         val answers = SendBox.answers(app) ?: return
         if (answers.isEmpty()) return
         for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { settle(it, BackgroundSend.told(answer, it)) }

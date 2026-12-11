@@ -12,9 +12,11 @@ package com.example.erp.core
  * | #   | Rule                                        | What the app does                                                    |
  * |-----|---------------------------------------------|----------------------------------------------------------------------|
  * | J2  | only the calls the token takes              | `self_check_in` and `self_check_out` with `offline: true`,           |
- * |     |                                             | `face_sync`, `self_correct`, task `add` for the person themselves    |
- * |     |                                             | without a chat message, task `act` `start` / `wait` / `done` on the  |
- * |     |                                             | person's own task; anything else waits for the open app              |
+ * |     |                                             | `self_correct`, task `add` for the person themselves without a chat  |
+ * |     |                                             | message, task `act` `start` / `wait` / `done` on the person's own    |
+ * |     |                                             | task; anything else waits for the open app (the team's `face_sync`   |
+ * |     |                                             | too: its marks are sealed with the fingerprint; a task step with a   |
+ * |     |                                             | proof photo too: the photo is in its own fingerprint-sealed file)    |
  * | J3  | another person's item                       | never sent by the job                                                |
  * | J18 | an own check-in or check-out made online    | waits for the open app (the token takes only offline ones)           |
  * | L3  | a late save without its late signature      | waits for the open app (the session needs none)                      |
@@ -77,7 +79,6 @@ object BackgroundSend {
     const val ISSUE = HR + "send_token_issue"
     const val REVOKE = HR + "send_token_revoke"
     const val SELF_CORRECT = HR + "self_correct"
-    const val FACE_SYNC = "erpnext_drive_integrations.custom_hr.face_api.face_sync"
     const val LATE_SIGNED = "late_signed"
     const val LATE_SIGNATURE = "late_signature"
 
@@ -124,7 +125,8 @@ object BackgroundSend {
 
     /** J2, J3, J18, L3: the job may send [item] with [user]'s token. */
     fun may(item: Pending, user: String): Boolean {
-        if (item.user != user || item.online) return false
+        // A kept proof photo is only its file's name here (app `ProofPhotos`, sealed with the fingerprint): never sendable.
+        if (item.user != user || item.online || "photo_file" in item.args) return false
         val payload = item.args["payload"].orEmpty()
         val offline = "\"offline\":true" in payload
         val lateInPayload = "\"$LATE_SIGNED\":\"" in payload && "\"$LATE_SIGNATURE\":\"" in payload
@@ -133,7 +135,6 @@ object BackgroundSend {
             Attendance.CHECK_IN -> offline
             Attendance.CHECK_OUT -> offline && lateInPayload
             SELF_CORRECT -> lateInPayload
-            FACE_SYNC -> true
             Tasks.ADD -> lateInArgs && item.args["responsible"] == user && item.args["chat_room"].isNullOrEmpty() && item.args["chat_event"].isNullOrEmpty()
             Tasks.ACT -> lateInArgs && item.own && item.args["action"] in OWN_STEPS
             else -> false
@@ -183,7 +184,7 @@ object BackgroundSend {
                 val statusCodes = RefusalCodes(transport)
                 val asked = java.util.UUID.randomUUID().toString()
                 val reply = statusCodes.call(Requests.STATUS, Requests.statusArgs(item.id), asked)
-                if (reply is Reply.NoConnection) return PassEnd.AGAIN
+                if (reply is Reply.NoConnection || reply is Reply.Unsafe) return PassEnd.AGAIN
                 if (reply is Reply.Answer && (reply.status == 401 || reply.status in 300..399)) return PassEnd.TOKEN_ENDED
                 when (step(null, statusCodes.take(asked))) {
                     Step.TOKEN_ENDED -> return PassEnd.TOKEN_ENDED
@@ -223,8 +224,11 @@ object BackgroundSend {
                 is Settled.Keep -> {
                     if (settled.stop) return PassEnd.AGAIN
                     held += item.doc
-                    again = true
+                    // OB10: a refusal without a lasting code waits for the open app's next start answer, not the job's.
+                    if (settled.soon) again = true
                 }
+                // Only a sender's answer (the team's); never one of these calls: left for the open app.
+                is Settled.Replaced -> held += item.doc
             }
         }
         return if (again) PassEnd.AGAIN else PassEnd.DONE
@@ -237,7 +241,7 @@ object BackgroundSend {
         JobAnswer.Kind.ANSWERED -> when (val settled = Outbox.settle(item, SaveResult(answer.outcome ?: Outcome.SERVER_FAILED, answer.sentence, Trace(item.id, "", 0, emptyList())), answer.code)) {
             is Settled.Done -> settled.told
             // Never: only a final answer is kept. Said as the server's own words, never as "sent".
-            is Settled.Keep -> Told(item.id, "Not accepted: ${item.what}. ${answer.sentence}", ok = false)
+            is Settled.Keep, is Settled.Replaced -> Told(item.id, "Not accepted: ${item.what}. ${answer.sentence}", ok = false)
         }
     }
 

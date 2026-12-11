@@ -293,6 +293,29 @@ discussion that led to a decision is not repeated here.
   `tests/portal/test_mobile.py` (`RenewalGrace`), `tests/portal/test_request_trace.py`,
   `tests/test_admin_phone_tools.py`. AI-assisted by Claude Code.
 
+### Test accounts on `example.net`, a domain Frappe 16.63.1 accepts (P220, on #225)
+
+- **Decision (owner, 11 December 2026, on #225):** the made-up accounts of the face test stand-in and the load test use
+  `@attendance-qa.example.net` (`face_phone.QA_DOMAIN`; `load_test` makes `fake-load-supervisorNN@` there), and the
+  rollback-only integration checks make their synthetic users on `@example.net`. Before: `.invalid` addresses.
+- **Why:** Frappe 16.63.1's `User.validate_email_domain` refuses a new User whose address ends in `.invalid` unless
+  `frappe.in_test` (it is skipped only in Frappe's own tests), so no stand-in or load account could be made on a
+  site; Frappe's address pattern (`EMAIL_MATCH_PATTERN`) accepts `example.net`. Not `example.com`: the runtime render
+  (`tools/prepare_runtime.py`) replaces `example.com` with the deployment's domain, so an address there would become
+  one under the real domain on a deployed site. `example.net` is reserved (RFC 2606) and the render leaves it alone.
+- **Not weakened:** the stand-in still works only on a marked test copy (tier `test` and `cloud_test_copy`) and only
+  for addresses ending in `@attendance-qa.example.net`; a production profile that sets it is refused as before.
+  Accounts made earlier at the old `.invalid` domain (none can be made on 16.63.1, but an older Frappe could) are no
+  longer made-up accounts: the stand-in ignores them, and the made-up workers there are not sent to a stand-in phone.
+  `load_test.remove_keys` still closes load accounts left at the old domain (`fake-load-supervisorNN@`, key taken,
+  account disabled), on a marked test copy only (the stand-in's own gate, `face_phone.test_copy`). Any other old
+  account (the seed's) is removed by hand on the test site, if one exists.
+- **Where:** `custom_hr/face_phone.py` (`QA_DOMAIN`), `custom_hr/load_test.py`, `custom_hr/integration_tests.py`,
+  `custom_hr/face_queue_integration_tests.py`, `custom_hr/README.md`, `docs/sop/load-test.md`; tests (the render
+  check runs `tools/render_runtime.render` with both example profiles)
+  `tests/test_test_account_domain.py`, `tests/test_custom_hr_load_and_payslips.py`. The private seed tool makes its
+  accounts at the new domain too.
+
 ### A disabled account answers 401 with the code `account_disabled` (P172, DA-1 on #225)
 
 - **Decision (owner, 7 December 2026: "yes, add the account_disabled code"):** when a disabled user calls a function of the

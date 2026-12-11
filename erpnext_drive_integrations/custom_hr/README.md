@@ -549,7 +549,8 @@ November 2026 (P95).
   deployment from its profile): on production they are ignored, whatever the site config says.
 - **Test site only, for the load test** (site config `custom_hr_face_test_stand_in_until`, a time at most 8 hours
   ahead; P144, owner, 1 December 2026, decision 12): a stand-in for the phone hardware check, for made-up accounts of
-  the seed's domain only, on a marked test copy only (tier `test` and `cloud_test_copy`). A made-up phone gets
+  the seed's domain only (`@attendance-qa.example.net`; P220: Frappe 16.63.1 refuses a new User on `.invalid`, and the
+  runtime render rewrites `example.com`), on a marked test copy only (tier `test` and `cloud_test_copy`). A made-up phone gets
   made-up workers only and loses its face part when the time passes, at the daily sweep or with
   `load_test.remove_keys`. A production profile that sets it is refused, every deploy removes it, and the drift check
   reports it ([load test](../../docs/sop/load-test.md)).

@@ -22,9 +22,10 @@ import java.net.Proxy
  * so a locked app cannot start it and the node stops at the lock ([locked]). Every wipe ([Safe.wipe]: sign-out, the
  * safety sign-out, the key's erase) removes the node: it is told to leave, its state and folder go.
  *
- * ponytail: [library] is null in this build: the node library (gomobile binding of `mobile-native/pn`) is stage 2
- * (its build tool and how the binary ships are not vetted yet). Until then the setting on gives one quiet line and
- * changes nothing. The node runs only while the app is open; no background service (stage 1).
+ * [library] (b98): the gomobile binding of `mobile-native/pn` ([PnLibrary] on [PnBinding]) when the build has the library
+ * (`pn/build-aar.sh`, checked by SHA-256); null without it, and then the setting on gives one quiet line and changes
+ * nothing. The Go library is loaded only at the first join (the setting on, signed in, unlocked).
+ * ponytail: the node runs only while the app is open; no background service (stage 1).
  */
 object PrivateLink {
     /** One running node: the proxy's port and password (memory only), and the one name it carries. */
@@ -50,7 +51,7 @@ object PrivateLink {
     const val HOSTNAME = "app-phone"
 
     @Volatile
-    var library: Library? = null
+    var library: Library? = PnBinding.go?.let(::PnLibrary)
 
     private class Up(val node: Running, val host: String)
 
@@ -62,6 +63,10 @@ object PrivateLink {
     /** Changes at every wipe: a join that was on its way across a wipe leaves at once, never stays (sign-out wins). */
     @Volatile
     private var generation = 0
+
+    /** Counts every join begun (under this object's monitor, as [follow] runs): a leaving node's cleanup never removes a newer join's state. */
+    @Volatile
+    private var started = 0
 
     /** The line for This phone; null: nothing to say (the setting is off). */
     @Volatile
@@ -106,6 +111,7 @@ object PrivateLink {
         val safe = Safe(context)
         val kept = safe.get(JOINED)?.split('\n')?.takeIf { it.size == 2 }
         val made = generation
+        started++
         // With a kept node: rejoin with no key. A failed rejoin (the control server removed the idle node): a new key, once.
         for (fresh in if (kept != null) listOf(false, true) else listOf(true)) {
             val joined = if (fresh) PrivateNetwork.read(join()) ?: return false else null
@@ -136,9 +142,13 @@ object PrivateLink {
             if (!held) {
                 if (generation != made) {
                     safe.remove(JOINED)
-                    node.leave()
+                    leave(node)
+                    // What the node wrote after the wipe goes too (cleanup 3.60 b); no newer join can run meanwhile: this
+                    // runs under the monitor every join takes.
+                    forgetState(context)
+                    dir(context).deleteRecursively()
                 } else {
-                    node.close()
+                    stop(node)
                 }
                 return false
             }
@@ -161,12 +171,12 @@ object PrivateLink {
     /** The lock (on the main thread): the node stops on its own thread; its state stays sealed for the next unlock. */
     fun locked() {
         val was = synchronized(gate) { up.also { up = null } } ?: return
-        Thread({ was.node.close() }, "pn-close").start()
+        Thread({ stop(was.node) }, "pn-close").start()
     }
 
     private fun close() {
         val was = synchronized(gate) { up.also { up = null } } ?: return
-        was.node.close()
+        stop(was.node)
     }
 
     /**
@@ -178,20 +188,34 @@ object PrivateLink {
             generation++
             (up to generation).also { up = null }
         }
+        val joinsBefore = started
         line = null
         forgetState(context)
         dir(context).deleteRecursively()
         if (was != null) {
             Thread({
-                runCatching { was.node.leave() }.onFailure { android.util.Log.w("PrivateLink", "leave failed: ${it.javaClass.simpleName}") }
+                leave(was.node)
                 // Whatever the leaving node wrote into its folder goes too (its sealed store refuses writes after the wipe);
-                // not when a newer sign-in already joined meanwhile.
-                if (generation == now) {
-                    forgetState(context)
-                    dir(context).deleteRecursively()
+                // never when a newer wipe came or a newer join began meanwhile (cleanup 3.60 a): under the monitor every
+                // join takes, so none can begin between this check and the removal.
+                synchronized(this) {
+                    if (generation == now && started == joinsBefore) {
+                        forgetState(context)
+                        dir(context).deleteRecursively()
+                    }
                 }
             }, "pn-leave").start()
         }
+    }
+
+    /** Logged, never thrown: a stop runs on its own thread too, where a throw would end the app. */
+    private fun stop(node: Running) {
+        runCatching { node.close() }.onFailure { android.util.Log.w("PrivateLink", "stop failed: ${it.javaClass.simpleName}") }
+    }
+
+    /** Best effort: the control server removes an idle node by itself. Logged, never thrown (it runs on its own thread). */
+    private fun leave(node: Running) {
+        runCatching { node.leave() }.onFailure { android.util.Log.w("PrivateLink", "leave failed: ${it.javaClass.simpleName}") }
     }
 
     private fun forgetState(context: Context) {

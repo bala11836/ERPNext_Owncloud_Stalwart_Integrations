@@ -185,6 +185,7 @@ object Sessions {
 
     /** KS7: `tablet_allow`'s answer. */
     fun tabletSaid(result: SaveResult, code: String?): Said = when {
+        result.kept -> Said(result.sentence, false, keepId = true, kept = true)
         // Done only when the answer says so; any other 2xx is not known, and never said as done.
         result.outcome == Outcome.SAVED || result.outcome == Outcome.STORED_DIFFERENTLY -> if (result.fields["code"] == "done") Said(TABLET_DONE, done = true) else Said(TABLET_UNREAD, false, keepId = true)
         code == "in_progress" -> Said(Requests.sentence(code)!!, false, keepId = true)

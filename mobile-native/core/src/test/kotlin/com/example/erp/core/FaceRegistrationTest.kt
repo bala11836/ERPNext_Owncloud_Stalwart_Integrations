@@ -107,6 +107,7 @@ class FaceRegistrationTest {
         val waiting = FaceRegistration.pending(listOf(mapOf("employee" to "W1", "employee_name" to "Worker One", "site" to "S1", "registered_by" to "sup@example.com", "version" to 3, "may_decide" to true)))
         assertEquals(listOf(WaitingRegistration("W1", "Worker One", "S1", "sup@example.com", "3", true)), waiting)
         assertEquals(mapOf("employee" to "W1", "decision" to "Confirm", "version" to "3", "request_id" to "req-000000000000001"), FaceRegistration.decideArgs("W1", true, "ignored", "3", "req-000000000000001"))
+        assertTrue("SD11: the revision shown is in the signed body", "\"version\":\"3\"" in SignedDecision.body(FaceRegistration.decideArgs("W1", true, "ignored", "3", "req-000000000000001")!!))
         assertEquals("Not the same person", FaceRegistration.decideArgs("W1", false, " Not the same person ", null, "req-000000000000001")!!["reason"])
         assertEquals("This worker has no site yet. Ask your admin to assign one.", FaceRegistration.refusal("worker_has_no_site", "x"))
     }

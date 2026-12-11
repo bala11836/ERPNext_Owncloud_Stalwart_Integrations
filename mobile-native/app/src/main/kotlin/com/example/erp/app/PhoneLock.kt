@@ -186,7 +186,7 @@ class PhoneLock(context: Context) {
      * close the question (b77: when the page that asked goes; closing counts as cancelled, not as a miss).
      */
     fun confirm(activity: FragmentActivity, what: String, done: (LockResult) -> Unit): () -> Unit =
-        unlock(activity, "Confirm with your fingerprint", what, done) {
+        unlock(activity, CONFIRM, what, done) {
             it.fill(0)
             LockResult.Confirmed
         }
@@ -347,6 +347,8 @@ class PhoneLock(context: Context) {
     }
 
     companion object {
+        /** The title of a decision's fingerprint question (the lock's [confirm], and the app key's for a signed decision). */
+        const val CONFIRM = "Confirm with your fingerprint"
         /** Whether this phone has its key, read without touching the key itself. For code that runs while the app is closed. */
         fun hasKey(context: Context): Boolean = context.getSharedPreferences("lock", Context.MODE_PRIVATE).contains(WRAPPED)
 

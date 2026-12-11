@@ -328,6 +328,23 @@ tap leads to a finished screen. This folder currently holds the foundation every
   (nothing in it but its kind) is never shown: while the app's screen is alive and unlocked it runs the sending after
   the same random 0 to 60 s as a network's return, so the phones of one site do not all send in the same second.
   **Not yet:** a closed or locked app sends nothing on it (this app has no send-only token yet).
+- **Signed decisions** (S10, P217, contract e63c2e9a2173; `core` `SignedDecision` SD1-SD11, `app` `Decisions`,
+  `AppKey.arm`): every verify, approve and pay the app makes (`SignedDecision.METHODS`) carries
+  `X-Signed-Decision: <signed>.<signature>`, signed by the phone's app key (prefix `unformat-decision-v1`) over
+  `user`, `method`, `request_id`, `body_sha256` (of the exact body sent; a decision's body is written with sorted keys),
+  `signed_at` (the phone's clock with its zone) and `clock_offset_s`. The decision's own fingerprint question is the
+  app key's: its match unlocks one signature, made right after when the body is known (no second touch); without an
+  app key on the phone the lock's question as before, and the server refuses the unsigned decision in words. A Try
+  again, a renewal's second try and a resend carry the same header: it is never signed again. A decision whose answer
+  was lost, or that met no signal, a 5xx, a 429 or `in_progress`, is kept in the outbox with its header ("Approval
+  saved on the phone. It will send by itself.", no Try again) and sent by itself under the same request ID after
+  `request_status` (an approved payment too, MD 11 Dec), told "Approval sent."; past the start answer's
+  `decision_resend_hours` (B72, default 24) or on `signature_expired`: "This approval could
+  not be sent in time. Please approve again." `signature_used` asks `request_status`; carried out, the same call once
+  more gives its first answer. Every signed body carries the revision the person saw (`revision`, `version`), so a
+  late resend is compared by the server; `decision_too_old` or `stale_decision`: "This approval could not be sent in
+  time. Open it again and decide again." (never signed again by itself). Zone calls are signed but never kept (the
+  server keeps no request ID for them).
 
 - **Contract 301c914b7eed** (#218 `ead47fb`, the test site since 2 December 2026): a check-in or check-out without a
   location is offered only at a "Poor GPS site" (`check_in_sites[].no_location_allowed`); elsewhere the page says "Turn
@@ -688,7 +705,7 @@ tap leads to a finished screen. This folder currently holds the foundation every
   no location in the background, no new permission) the phone's place is read again and again; a point is kept when it
   is within the server's `point_accuracy_m` (rounded up) and 5 m or more from the last one; a rougher or made-up place
   is said and left out. The page shows the points, the distance so far and what is sent. Points go in walking order
-  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`, `0290a0959b72`, `2f46d81a615b`) each batch carries `seq` and a lost answer goes
+  in batches of 50. On an S5 server (`3b1c4c8c58ca`, `ca5cbfaaff58`, `0290a0959b72`, `2f46d81a615b`, and the S4-S9 joins `d0428a2c64e4`, `669353f820fe`, `ec963aa6c1ef`, and S10 with S4 and S5 `1e27474ad5a5`) each batch carries `seq` and a lost answer goes
   again by itself at the app's recovery pass; on a server without `seq` (S8 among them) a lost `add_points` or `start`
   is told ("cannot tell whether..."), with "Cancel this walk" for the walk the points went to, and `session_open` (S8
   sends the code only) says "A walk is still open at this site. If it is yours, cancel it and walk again." with the same
@@ -1239,7 +1256,7 @@ cd mobile-native
 gradle checkAll
 ```
 
-runs the rules module's unit tests (1198), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1700, one of them skipped) and a
+runs the rules module's unit tests (1211), Android lint with warnings as errors, the app's screen, connection and sign-in tests (1717, one of them skipped) and a
 debug build. CI runs the same command on every push and pull request (job `native-app` in
 `.github/workflows/check.yml`, Gradle 9.9.2 checked against its published checksum).
 

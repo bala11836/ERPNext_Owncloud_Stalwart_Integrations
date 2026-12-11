@@ -427,6 +427,7 @@ class ApprovalsTest {
         assertEquals(emptyList<Verdict>(), Approvals.choices(rows[0], page))
         assertEquals(Approvals.HR_CONFIRM, Verdict.HR_REJECT.method)
         assertEquals(mapOf("name" to "FAE-1", "decision" to "Approve", "request_id" to "r1", "revision" to "3"), Approvals.args(Verdict.HR_APPROVE, page, "", "r1"))
+        assertTrue("SD11: the revision shown is in the signed body", "\"revision\":\"3\"" in SignedDecision.body(Approvals.args(Verdict.HR_APPROVE, page, "", "r1")))
         assertEquals("Approve check-out: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY", Approvals.question(Verdict.HR_APPROVE, page, checkoutOnly = true))
         // L3: HR's question names where the PM was.
         assertEquals("Reject attendance: Worker One, SITE-A, 1 Dec 2026, SHIFT-DAY. Checked in outside the site",

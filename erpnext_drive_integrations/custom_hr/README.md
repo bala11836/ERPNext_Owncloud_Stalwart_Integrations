@@ -959,6 +959,7 @@ the site config `custom_hr_boundary`, each with its default and allowed range (a
 | `token_hours` | 24 | 1–72 | how long an invitation lasts |
 | `lock_hours` | 24 | 0–168 | after a change, only the admin may change it again within this time |
 | `idle_hours` | 24 | 6–168 | an open recording with no new point this long ends by itself (NP-2) |
+| `tries_per_invitation` | 5 | 1–20 | recordings one invitation may start; the next start is refused (`too_many_tries`) |
 
 ## Tests
 

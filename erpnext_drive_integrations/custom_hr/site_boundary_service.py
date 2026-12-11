@@ -31,7 +31,6 @@ BOUNDARY = 'Field Site Boundary'
 SESSION = 'Field Site Boundary Session'
 TOKEN = 'Field Site Boundary Token'
 ADMIN_ROLE = 'System Manager'
-MAX_TRIES = 5  # recordings one invitation may start (NP-2 review): a refused walk is walked again, not without end
 
 
 def values():
@@ -245,9 +244,10 @@ def start(site, token=None):
             if other:
                 return _session_open(other, False)
         invitation = _valid_token(token, site, user) if token else (None if admin else _own_invitation(site, user))
+        tries = values()['tries_per_invitation']
         if invitation and len(frappe.db.get_values(SESSION, {'token': invitation.name}, 'name', pluck=True,
-                                                   for_update=True)) >= MAX_TRIES:
-            raise RuleError(f'This invitation has started {MAX_TRIES} recordings. Ask the admin for a new one.',
+                                                   for_update=True)) >= tries:
+            raise RuleError(f'This invitation has started {tries} recordings. Ask the admin for a new one.',
                             'too_many_tries')
         if not admin and not invitation:
             raise RuleError('Only the admin, or someone the admin invited, may record this site boundary.',

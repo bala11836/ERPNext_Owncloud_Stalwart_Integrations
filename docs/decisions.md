@@ -29,7 +29,7 @@ discussion that led to a decision is not repeated here.
   `start` gives them its `session` in `session_open`, before the "not invited" refusal, so the HR Head can cancel
   from the phone without recording; no key phone needed: nothing is paid or deleted); an invitation is used up only
   when its recording is accepted (`close`), not at `start`, so the invited person walks again after a refusal, a
-  cancel or an idle end, until it expires, at most 5 recordings per invitation (`too_many_tries`).
+  cancel or an idle end, until it expires, at most `tries_per_invitation` recordings per invitation (admin setting, default 5, 1 to 20; `too_many_tries`; owner review 11 December 2026).
 - **One invitation, one boundary:** `start` locks the site's row first and then reads the open recordings and the
   invitation's tries with locking reads (a plain read is a snapshot under REPEATABLE READ); a lock that cannot be had
   answers 409 `busy` after a rollback (request_log._busy's errors), and the phone sends again by itself; `close` locks the invitation and refuses

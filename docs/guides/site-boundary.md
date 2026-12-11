@@ -16,7 +16,7 @@
 | One signature per recording at close, by the phone key; the server checks it and every point | owner, agreed with the developer (N16) | 2 Dec 2026 | A fingerprint per point would be unusable |
 | Recording refused when points are inaccurate, too few, crossing, or the area is out of limits | agent, settings | 2 Dec 2026 | A wrong fence locks people out |
 | Points sent again with their `seq` are kept once; `start` names the person's own open session to resume | developer (NP-1, NP-2), for the owner's review | 10 Dec 2026 | A lost answer or a stopped app must neither double points nor strand a walk |
-| Nothing stays stuck: an idle recording ends by itself after `idle_hours`; the admin and the HR Head learn and cancel anyone's; an invitation is used up only by an accepted recording, at most 5 recordings per invitation | developer (NP-2), for the owner's review | 10 Dec 2026 | Automatic, no human retry; a refused walk can be walked again |
+| Nothing stays stuck: an idle recording ends by itself after `idle_hours`; the admin and the HR Head learn and cancel anyone's; an invitation is used up only by an accepted recording, at most `tries_per_invitation` (5) recordings per invitation | developer (NP-2), for the owner's review | 10 Dec 2026 | Automatic, no human retry; a refused walk can be walked again |
 | An invitation that expires while its walk goes on still closes | developer, for the owner's review | 10 Dec 2026 | Offline first: the walker may be in a tunnel when it expires |
 
 ## Code
@@ -29,7 +29,8 @@
   `signature_unavailable`, `seq_invalid`, `seq_gap`, `seq_mismatch`, `too_many_tries`, `token_used`, `busy` (a row lock could not be had: nothing kept, sent again).
 - Settings (site config `custom_hr_boundary`; default, range): `point_accuracy_m` 20 (3–50), `margin_m` 25
   (0–200), `min_area_m2` 100 (10–1,000,000), `max_area_m2` 50,000,000 (10,000–500,000,000), `max_points` 500
-  (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `idle_hours` 24 (6–168).
+  (3–2000), `token_hours` 24 (1–72), `lock_hours` 24 (0–168), `idle_hours` 24 (6–168),
+  `tries_per_invitation` 5 (1–20).
 
 ## Setup checklist
 1. Give each site's project manager the Approver role on the site.

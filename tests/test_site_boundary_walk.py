@@ -311,10 +311,22 @@ class Walk(unittest.TestCase):
         self.assertEqual(Walk.sessions[session].status, 'Open')
 
     def test_one_invitation_starts_at_most_five_recordings(self):
-        for _ in range(self.s.MAX_TRIES):
+        for _ in range(5):
             self.s.cancel(self.started())
         self.frappe.local.response = {}
-        self.assertEqual(self.s.start('SITE-1')['code'], 'too_many_tries')
+        answer = self.s.start('SITE-1')
+        self.assertEqual(answer['code'], 'too_many_tries')
+        self.assertIn('started 5 recordings', answer['message'])
+
+    def test_tries_per_invitation_is_an_admin_setting(self):
+        self.frappe.conf['custom_hr_boundary'] = {'tries_per_invitation': 2}
+        self.addCleanup(self.frappe.conf.clear)
+        for _ in range(2):
+            self.s.cancel(self.started())
+        self.frappe.local.response = {}
+        answer = self.s.start('SITE-1')
+        self.assertEqual(answer['code'], 'too_many_tries')
+        self.assertIn('started 2 recordings', answer['message'])
 
     # ---------- NP-2: nothing stays stuck ----------
     def test_the_admin_and_the_hr_head_cancel_anyones_open_session(self):

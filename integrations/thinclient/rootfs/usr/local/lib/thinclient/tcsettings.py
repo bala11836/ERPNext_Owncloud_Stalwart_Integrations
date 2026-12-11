@@ -485,7 +485,7 @@ def chromium_policy(s, wifi=False, consent=True):
         'BookmarkBarEnabled': False,
         'TaskManagerEndProcessEnabled': False,
         'PrintingEnabled': True,
-        'ExtensionInstallBlocklist': ['*'],
+        'BlockExternalExtensions': True,
         # P190: no login box from the browser (our sign-in is by tokens, never by Basic authentication).
         'AuthSchemes': 'negotiate',
         'DownloadDirectory': '${home}/Downloads',
@@ -547,7 +547,9 @@ def web_policy(s):
         'DefaultPopupsSetting': 2,
         'PopupsAllowedForUrls': content,
         'DeveloperToolsAvailability': 2,
-        'ExtensionInstallBlocklist': ['*'],
+        # Not ExtensionInstallBlocklist "*": Chromium then refuses our own unpacked extension too (owner, 11 December
+        # 2026). No extension from outside the image; the Web Store and the extensions page are behind the URL filter.
+        'BlockExternalExtensions': True,
         'ExtensionInstallAllowlist': [WEB_EXTENSION_ID],
         'NativeMessagingBlocklist': ['*'],
         'BrowserSignin': 0,

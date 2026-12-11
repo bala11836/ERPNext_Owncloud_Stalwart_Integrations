@@ -131,6 +131,7 @@ class System:
             return False
         env = {'HOME': tcsettings.WEB_HOME, 'XDG_RUNTIME_DIR': tcsettings.WEB_HOME + '/.run',
                'WAYLAND_DISPLAY': tcsettings.WEB_HOME + '/.wayland/wayland-web', 'PATH': '/usr/bin:/bin'}
+        env.update(web_xdg())
         flags = []
         try:
             flags = open(tcsettings.WEB_ETC + '/flags', encoding='utf-8').read().split()
@@ -139,6 +140,13 @@ class System:
         return self.run(['nsenter', '--target', pid, '--mount', '--setuid', str(self.web.pw_uid), '--setgid',
                          str(self.web.pw_gid), '--', 'env', '-i'] + [f'{k}={v}' for k, v in env.items()] +
                         ['/usr/bin/chromium'] + flags + ['--user-data-dir=' + tcsettings.WEB_HOME + '/.profile-web', url])
+
+
+def web_xdg():
+    """Chromium's own folders for the Web user, in the profile (the same as thinclient-web.service's)."""
+    profile = tcsettings.WEB_HOME + '/.profile-web'
+    return {'XDG_CONFIG_HOME': profile + '/.config', 'XDG_CACHE_HOME': profile + '/.cache',
+            'XDG_DATA_HOME': profile + '/.local'}
 
 
 class Folder:
@@ -253,6 +261,10 @@ class Ctl:
         self.files_dir = os.path.join(session, 'files')
         self.folder = Folder(self.files_dir, self.web_uid)
         self.sandbox = None         # the write end that keeps the Web socket accepting (closed at the wipe)
+        # The seat's state (swayidle's hooks) belongs to the seat, not to one Web session: a session that ends or
+        # starts while nobody touches the seat must not count the seat as active (the virtual PC, 11 December 2026:
+        # a session opened without input never ended by idle).
+        self.seat_idle = False
         self._reset()
 
     def _reset(self):
@@ -262,7 +274,6 @@ class Ctl:
         self.browser = False        # the Web browser was started and has not been stopped by us
         self.ending = None          # {'reason': 'close' or 'idle', 'deadline': time or None}
         self.last_input = self.clock()
-        self.seat_idle = False
 
     # ---------- the session ----------
 
@@ -312,17 +323,19 @@ class Ctl:
         """Everything of the session goes: the browser (its whole control group), any process of the Web user, both
         folders in memory, the record of the files. Nothing is kept anywhere."""
         with self.lock:
+            # First the Web socket: sway stops accepting on it and lets go of its file, which otherwise keeps the
+            # session's folder busy (seen in the virtual PC, 11 December 2026: "umount: target is busy").
+            if self.sandbox is not None:
+                try:
+                    os.close(self.sandbox)
+                except OSError:
+                    pass
+                self.sandbox = None
             self.system.stop_unit()
             self.system.kill_web_user()
             self.system.umount(self.files_dir)
             self.system.umount(self.session)
             shutil.rmtree(self.session, ignore_errors=True)
-            if self.sandbox is not None:
-                try:
-                    os.close(self.sandbox)  # sway stops accepting on the Web socket
-                except OSError:
-                    pass
-                self.sandbox = None
             self._reset()
             if show_desk:
                 self.window.show_desk()

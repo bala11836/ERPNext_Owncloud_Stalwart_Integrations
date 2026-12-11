@@ -3084,9 +3084,12 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   it); the URL filter's format (a host without a leading dot covers its subdomains; since Chromium 147 `*` no longer
   covers `chrome://` pages, so they are listed); `LocalNetworkBlockedForUrls` and `LoopbackNetworkBlockedForUrls`
   (Chromium 146 and later) taking `*`; `--app` giving a window with no address bar or tabs; `--load-extension` with a
-  fixed identity (`key`) for our Web extension; `AlwaysOpenPdfExternally`, `DownloadDirectory`, `ForceEphemeralProfiles`;
-  a second Chromium process with the same profile handing an address to the running one (`nsenter` into the sandbox).
-  On the systemd side: `BindPaths` into an empty `/home` (`ProtectHome=tmpfs`), `InaccessiblePaths`,
+  fixed identity (`key`) for our Web extension, which Chromium loads only while `ExtensionInstallBlocklist` has no `*`
+  entry; `AlwaysOpenPdfExternally`, `DownloadDirectory`, `ForceEphemeralProfiles`;
+  a second Chromium process with the same profile handing an address to the running one (`nsenter` into the sandbox);
+  Chromium following `XDG_CONFIG_HOME`, `XDG_CACHE_HOME` and `XDG_DATA_HOME` for its crash reports, cache and certificate
+  store (set into the profile: the home folder is not writable, and without them Chromium 156 stops at start with
+  crashpad's "--database is required", found on the virtual PC on 11 December 2026). On the systemd side: `BindPaths` into an empty `/home` (`ProtectHome=tmpfs`), `InaccessiblePaths`,
   `DeviceAllow=char-drm`, `IPAddressDeny`/`IPAddressAllow`, and nftables' `meta skuid` in the output hook.
 - **How:** `tcsettings.web_policy` and `web_flags`, `rootfs/etc/systemd/system/thinclient-web.service`,
   `rootfs/usr/local/bin/thinclient-web-browser`, `rootfs/usr/share/thinclient/web-extension/`,
@@ -3096,7 +3099,13 @@ Chromium, cage, CUPS and BlueZ as packaged there, and the dnsmasq in the same De
   `chrome://settings` is blocked; a download lands in the handover folder; a fetch to this machine or the office
   network fails; the extension closes Ctrl+N and Ctrl+T windows. **Silent** if Chromium reads another policy folder
   (the Web browser would get no policy or the kiosk's): the re-check above is the only guard.
-  **Not tried on a real boot yet** (testing on the test VM's virtual PC comes with sway, THINCLIENT-10).
+  **Not tried on a real boot yet.** First run on the test VM's virtual PC on 11 December 2026 (with sway,
+  THINCLIENT-10): the policy, the URL filter, the firewall and the sandbox held; the browser needed the XDG folders
+  above; the extension did not load (Chromium refuses every unpacked extension while `ExtensionInstallBlocklist` holds
+  `*`), so its Ctrl+N and Ctrl+T rule did not apply. The owner dropped that entry on 11 December 2026 (P194's pull
+  request #325 for the kiosk, this entry for the Web browser): the Web policy has `BlockExternalExtensions` and no
+  `*` blocklist, and the virtual PC showed the extension running under it, the extensions page blocked and a site's
+  CRX not installed.
 - **Tests:** `tests/test_thinclient_web.py` (the policy, the flags, the unit's lines, the firewall rule's text).
 
 ### THINCLIENT-10 The kiosk and the Web app rely on sway's configuration, IPC, security context and swaybar

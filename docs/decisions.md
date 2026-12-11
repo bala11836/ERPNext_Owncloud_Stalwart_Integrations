@@ -7932,3 +7932,20 @@ check themselves in keep their existing workflows.
 - **Where:** `tcsettings.py` (`INTERNAL_SCHEMES`, `INTERNAL_PAGES`, `KIOSK_BROWSER_PAGES`, `chromium_policy`);
   `tests/test_thinclient.py`; register THINCLIENT-1; guide `docs/guides/thin-clients.md` section 4; SOP
   `docs/sop/thin-client-image.md` (the try step, the failure table); the module README. AI-assisted by Claude Code.
+
+### Thin client: the Web browser loads its own extension; no "block every extension" entry (P219, 11 December 2026)
+
+- **Why (owner, 11 December 2026: "go, remove the no-extn rule"):** on the test VM's virtual PC neither the Web
+  browser's extension nor the kiosk's consent extension loaded: Chromium 156 refuses every unpacked extension while
+  `ExtensionInstallBlocklist` holds `*`, whatever the allowlist says. The main entry for this decision, with the kiosk
+  side, is P194's (pull request #325); this entry covers the Web browser.
+- **Decision:** the Web policy has no `ExtensionInstallBlocklist`; it has `BlockExternalExtensions` (no extension from
+  outside the image) and keeps `ExtensionInstallAllowlist` with our extension's identity. The extensions page and the
+  Web Store stay behind the URL filter (`*`, `chrome://*`), developer tools stay off, and `DownloadRestrictions` 1 stays.
+- **Checked on the virtual PC (11 December 2026, Chromium 156):** under the new Web policy our extension starts (its
+  service worker runs); `chrome://extensions` stays blocked; a CRX offered by a site is not installed (no download at
+  all under the Web policy; "Blocked, unknown source" even with downloads and install sources allowed).
+- **Replaces:** the `ExtensionInstallBlocklist ["*"]` line of the Web policy (P219, 10 December 2026).
+- **Where:** `integrations/thinclient/rootfs/usr/local/lib/thinclient/tcsettings.py` (`web_policy`, and the kiosk's
+  `chromium_policy` line as in #325); tests `test_thinclient_web.py`, `test_thinclient.py`; guide
+  `docs/guides/thin-clients.md` (section 7); register THINCLIENT-9. AI-assisted by Claude Code.

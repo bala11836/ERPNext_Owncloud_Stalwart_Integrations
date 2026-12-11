@@ -189,7 +189,9 @@ class RenderedFiles(unittest.TestCase):
         self.assertIn('https://192.0.2.7', by_ip['LocalNetworkAccessAllowedForUrls'])
         self.assertEqual(policy['DeveloperToolsAvailability'], 2)
         self.assertFalse(policy['PasswordManagerEnabled'])
-        self.assertEqual(policy['ExtensionInstallBlocklist'], ['*'])
+        # Owner, 11 December 2026: no "*" extension blocklist (Chromium then refuses our own unpacked extension).
+        self.assertNotIn('ExtensionInstallBlocklist', policy)
+        self.assertTrue(policy['BlockExternalExtensions'])
         kiosk = files['rootfs/etc/systemd/system/thinclient-kiosk.service']
         self.assertIn('User=kiosk', kiosk)
         # P219: sway in place of cage, with our configuration only (no key bindings, no console switch:

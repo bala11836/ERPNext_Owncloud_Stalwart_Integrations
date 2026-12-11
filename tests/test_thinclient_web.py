@@ -113,6 +113,11 @@ class Settings(unittest.TestCase):
         self.assertFalse(policy['PrintingEnabled'])
         self.assertTrue(policy['ForceEphemeralProfiles'])
         self.assertEqual(policy['ExtensionInstallAllowlist'], [tcsettings.WEB_EXTENSION_ID])
+        # Owner, 11 December 2026: no "*" extension blocklist, or Chromium refuses our own unpacked extension (seen
+        # on the virtual PC); nothing from outside the image, and the extensions page stays behind the URL filter.
+        self.assertNotIn('ExtensionInstallBlocklist', policy)
+        self.assertTrue(policy['BlockExternalExtensions'])
+        self.assertIn('chrome://*', policy['URLBlocklist'])
         self.assertEqual(policy['LoopbackNetworkBlockedForUrls'], ['*'])
         self.assertEqual(policy['DeveloperToolsAvailability'], 2)
 
@@ -492,6 +497,25 @@ class RootService(CtlCase):
         self.ctl.tick()
         self.assertFalse(self.ctl.has_session())             # idle, nothing unsaved: wiped at once
 
+    def test_the_seat_stays_idle_across_sessions(self):
+        # swayidle reports the seat idle once; a session that starts (or ends) while nobody touches the seat must still
+        # end by idle (the virtual PC, 11 December 2026).
+        self.kiosk('seat', {'idle': True, 'seconds': 30})
+        self.kiosk('show')
+        self.window.focused = True
+        self.clock.now += 15 * 60
+        self.ctl.tick()
+        self.assertFalse(self.ctl.has_session())
+        self.kiosk('show')                                    # the seat is still idle: no hook in between
+        self.clock.now += 15 * 60
+        self.ctl.tick()
+        self.assertFalse(self.ctl.has_session())
+        self.kiosk('seat', {'idle': False})                   # someone is back: the Web window is in use again
+        self.kiosk('show')
+        self.clock.now += 15 * 60
+        self.ctl.tick()
+        self.assertTrue(self.ctl.has_session())
+
     def test_idle_counts_from_the_last_input_not_from_the_hook(self):
         start = self.clock.now
         self.kiosk('show')
@@ -519,6 +543,25 @@ class RootService(CtlCase):
         with self.assertRaises(OSError):
             os.fstat(write_end)                               # closed at the wipe: sway stops accepting
         self.assertEqual(os.read(read_end, 1), b'')
+        os.close(read_end)
+
+    def test_the_socket_closes_before_the_session_folder_is_unmounted(self):
+        # A listening socket on the session's folder keeps it busy (seen in the virtual PC, 11 December 2026).
+        self.kiosk('show')
+        (_, read_end, write_end), = self.window.sandboxes
+        open_at_umount = []
+        umount = self.system.umount
+
+        def check(path):
+            try:
+                os.fstat(write_end)
+                open_at_umount.append(path)
+            except OSError:
+                pass
+            umount(path)
+        self.system.umount = check
+        self.kiosk('end')
+        self.assertEqual(open_at_umount, [])
         os.close(read_end)
 
     def test_no_web_browser_without_its_sandboxed_socket(self):
@@ -778,6 +821,12 @@ class Definitions(unittest.TestCase):
         self.assertNotIn('PrivateUsers', settings_lines)
         self.assertNotIn('[Install]', unit)                   # started by the root service only
         self.assertIn('localhost', (RFS / 'etc/thinclient-web/hosts').read_text())
+        # Chromium's own folders in the profile: the home folder is not writable, and without them Chromium stops at
+        # start (crashpad: "--database is required"; the virtual PC, 11 December 2026). The second process that hands a
+        # site to the running browser uses the same ones.
+        for key, value in ctl_mod.web_xdg().items():
+            self.assertIn(f'{key}={value}', unit)
+            self.assertTrue(value.startswith('/home/tcweb/.profile-web/'))
         launcher = (RFS / 'usr/local/bin/thinclient-web-browser').read_text()
         self.assertIn('--app="$start"', launcher)
         self.assertIn('/etc/thinclient-web/flags', launcher)

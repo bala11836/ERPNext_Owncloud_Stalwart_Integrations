@@ -43,6 +43,7 @@ import com.example.erp.core.Access
 import com.example.erp.core.ChatConnect
 import com.example.erp.core.AlertAction
 import com.example.erp.core.Door
+import com.example.erp.core.Grant
 import com.example.erp.core.KeyLoss
 import com.example.erp.core.KeyState
 import com.example.erp.core.LockRules
@@ -130,6 +131,22 @@ class MainActivity : FragmentActivity() {
     private val serverReceiver by lazy { ServerReceiver.of(this) }
     /** AD5, AD6: the admin's Phones and Number-check receivers; the test message opens the messaging app like the number check. */
     private val serverZones by lazy { ServerZones(account.reader, account.transport, account.tracer, isAdmin = { (account.door as? Door.In)?.facts?.manager == true }) }
+    /** b91: the site walk; the one walk kept sealed in the safe, signed by the app key (one fingerprint, BOUNDARY). */
+    private val serverWalk by lazy {
+        val appKey = AppKey(this)
+        ServerWalk(
+            account.reader, account.transport, account.tracer, user = { (account.door as? Door.In)?.person?.user },
+            grants = { account.granted.filterIsInstance<Grant.SiteBoundary>() },
+            load = { Safe(this).get(ServerWalk.KEPT) },
+            save = { text ->
+                if (text == null) true.also { Safe(this).remove(ServerWalk.KEPT) } else Safe(this).put(ServerWalk.KEPT, text)
+            },
+            sign = { activity, signed, done ->
+                if (activity == null) done(KeyOutcome.Trouble("This screen cannot ask for the fingerprint."))
+                else appKey.sign(activity, AppKey.Purpose.BOUNDARY, signed, SIGN_WALK, done)
+            },
+        )
+    }
     private val serverAdminLists by lazy { ServerAdminLists(account.reader, account.transport, account.tracer, openSms = ::openSms, user = { (account.door as? Door.In)?.person?.user }) }
     /**
      * Chat (P1b): the library's client and its sign-in round, on the chat server built in. [chatVersion] moves when a
@@ -677,6 +694,7 @@ class MainActivity : FragmentActivity() {
                         adminLists = if (Access.adminLists((now as? Door.In)?.facts)) serverAdminLists else null,
                         // P215 (S8, b86): the admin and a project manager; the admin sees every site and the settings.
                         zones = if (Access.zones((now as? Door.In)?.facts)) serverZones else null,
+                        walk = if (now is Door.In) serverWalk else null,
                         faceEverywhere = (now as? Door.In)?.facts?.let { it.hr || it.manager } == true,
                         markByFace = markByFace(now),
                         newerServer = (now as? Door.In)?.newerServer == true,

@@ -1,6 +1,7 @@
 package com.example.erp.core
 
 import java.math.BigDecimal
+import java.math.RoundingMode
 
 /*
  * The site boundary walk's sending (P177; sir's API.md "Site boundary", our server PR S5: NP-1, NP-2). The walk's
@@ -49,6 +50,16 @@ import java.math.BigDecimal
  * |     |                                                       | goes again with `zone`; without `walk_open`: told    |                                 |
  * | W21 | a zone walk's close lost                              | sent again unread (the site's `boundary` never holds |                                 |
  * |     |                                                       | a zone walk); `zone_status` in words when saved      | the same                        |
+ * | W22 | a fix while walking (b91, the walk screen)            | kept when within `point_accuracy_m` (rounded up to   | the same                        |
+ * |     |                                                       | 0.1 m, the place to 7 decimals) and [MIN_STEP_M] or  |                                 |
+ * |     |                                                       | more from the last point; worse: not kept, said;     |                                 |
+ * |     |                                                       | made up: not kept, said; nearer: not kept, quietly   |                                 |
+ * | W23 | the distance so far                                   | the sum of the steps between the points, m or km     | the same                        |
+ * | W24 | `start`'s `settings`                                  | `point_accuracy_m` and `max_points` read; missing or | the same                        |
+ * |     |                                                       | damaged: null (the server's defaults are used)       |                                 |
+ * | W25 | the signed walk (N16)                                 | `{user, site, session, points: [[seq, latitude,      | the same                        |
+ * |     |                                                       | longitude, accuracy_m, device_captured_at]],         |                                 |
+ * |     |                                                       | closed_at}` as base64url, values as `add_points` got |                                 |
  */
 object BoundaryWalk {
     private const val API = "erpnext_drive_integrations.custom_hr.site_boundary_service."
@@ -59,12 +70,13 @@ object BoundaryWalk {
     const val BOUNDARY = API + "boundary"
 
     /**
-     * The contracts whose walk takes `seq` and whose `start` names an open session: S4 with S5 (10 Dec 2026).
+     * The contracts whose walk takes `seq` and whose `start` names an open session: S4 with S5 (10 Dec 2026), and S1
+     * to S5 with S7 merged together (`ca5cbfaaff58`, what the test ERPNext reports; b91).
      * Not `dc161e3d7a9a` (S8, P215, 11 Dec 2026): S8 is built on the owner's main without S5, so its walk takes no
      * `seq` and names no open session (cleanup 3.54 c). Its fingerprint goes here only once S8 is merged with S5 and
      * the walk part is checked to be S5's.
      */
-    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca")
+    val SEQ_CONTRACTS = setOf("3b1c4c8c58ca", "ca5cbfaaff58")
 
     /** Whether `seq` may be relied on for the server that sent [contract] in its start answer. */
     fun takesSeq(contract: String?): Boolean = contract in SEQ_CONTRACTS
@@ -314,5 +326,89 @@ object BoundaryWalk {
         val answer = reply as Reply.Answer
         if (answer.status in 200..299 || code(answer) == "session_closed") return Next.Done(CANCELLED)
         return if (code(answer) == "busy") Next.Again else Next.Stop(sentence(code(answer)))
+    }
+
+    // ---- Recording on the phone (b91, the walk screen; W22-W25).
+
+    /** W22: a new point only this far from the last one, so standing still never fills the walk. */
+    const val MIN_STEP_M = 5.0
+
+    /** Points sent in one `add_points`. */
+    const val BATCH = 50
+
+    /** The server's limits for a walk (`start`'s `settings`). */
+    data class Limits(val accuracyM: Double, val maxPoints: Int)
+
+    /** The server's defaults (site_boundary.py), used only when the start's own answer was lost (W16, W9 after a stop). */
+    val DEFAULT_LIMITS = Limits(20.0, 500)
+
+    const val MADE_UP = "This place comes from an app that makes up places, so it is not used."
+    const val NO_ACCURACY = "This phone did not say how exact its place is, so the point is not used."
+    const val FULL = "The walk has as many points as a boundary may have. Finish it now."
+
+    /** What one fix from the phone gave (W22). */
+    sealed interface Heard {
+        data class Kept(val point: Point) : Heard
+
+        /** Not kept, in [sentence]. */
+        data class Left(val sentence: String) : Heard
+
+        /** Not kept: too near the last point (the person stands still). */
+        data object Near : Heard
+    }
+
+    /** W22: a fix at [at] (the phone's time of the fix, as the server's text) against [last] and the server's [limits]. */
+    fun take(latitude: Double, longitude: Double, accuracyM: Double, mock: Boolean, at: String, last: Point?, limits: Limits): Heard {
+        if (mock) return Heard.Left(MADE_UP)
+        if (!latitude.isFinite() || !longitude.isFinite() || !accuracyM.isFinite() || accuracyM <= 0.0) return Heard.Left(NO_ACCURACY)
+        // Rounded up, never down: a point never claims to be better than the phone said. The server keeps the
+        // accuracy with no fixed decimals, so it goes with one; the place with 7 (its fields keep 8).
+        val accuracy = BigDecimal(accuracyM.toString()).setScale(1, RoundingMode.CEILING).toDouble()
+        if (accuracy > limits.accuracyM) return Heard.Left(tooRough(accuracy, limits.accuracyM))
+        val point = Point(round7(latitude), round7(longitude), accuracy, at)
+        if (last != null && metres(last, point) < MIN_STEP_M) return Heard.Near
+        return Heard.Kept(point)
+    }
+
+    private fun tooRough(accuracy: Double, limit: Double) =
+        "This phone's place is known only within ${kotlin.math.ceil(accuracy).toInt()} m; a point must be within ${limit.toInt()} m. " +
+            "It is not used. Keep to open sky and wait for a better signal."
+
+    private fun round7(value: Double): Double = BigDecimal(value.toString()).setScale(7, RoundingMode.HALF_UP).toDouble()
+
+    /** W23: metres between two points (the great circle on the mean earth). */
+    fun metres(a: Point, b: Point): Double {
+        val p1 = Math.toRadians(a.latitude)
+        val p2 = Math.toRadians(b.latitude)
+        val sinLat = kotlin.math.sin((p2 - p1) / 2)
+        val sinLon = kotlin.math.sin(Math.toRadians(b.longitude - a.longitude) / 2)
+        val h = sinLat * sinLat + kotlin.math.cos(p1) * kotlin.math.cos(p2) * sinLon * sinLon
+        return 2 * 6_371_008.8 * kotlin.math.asin(kotlin.math.sqrt(h.coerceIn(0.0, 1.0)))
+    }
+
+    /** W23: the distance walked so far, in words ("340 m", "1.2 km"). */
+    fun distance(points: List<Point>): String {
+        val m = points.zipWithNext { a, b -> metres(a, b) }.sum()
+        return if (m < 1000) "${m.toInt()} m" else BigDecimal(m / 1000).setScale(1, RoundingMode.HALF_UP).toPlainString() + " km"
+    }
+
+    /** W24: `start`'s `settings` (plain values); null when either limit is missing or not a number above 0. */
+    fun limits(settings: Any?): Limits? {
+        val map = settings as? Map<*, *> ?: return null
+        fun number(key: String): BigDecimal? = map[key]?.toString()?.trim()?.toBigDecimalOrNull()?.takeIf { it.signum() > 0 }
+        val accuracy = number("point_accuracy_m") ?: return null
+        val max = number("max_points")?.toInt() ?: return null
+        return Limits(accuracy.toDouble(), max)
+    }
+
+    /**
+     * W25 (N16): `signed` for [session]: base64url without padding of the UTF-8 JSON `{user, site, session, points:
+     * [[seq, latitude, longitude, accuracy_m, device_captured_at], ...], closed_at}`, `seq` 1..n in walking order and
+     * each value as `add_points` sent it. [user] is the sign-in ID (`bootstrap` `user`).
+     */
+    fun signed(user: String, site: String, session: String, points: List<Point>, closedAt: String): String {
+        val rows = points.mapIndexed { i, p -> listOf(i + 1, p.latitude, p.longitude, p.accuracyM, p.capturedAt) }
+        val json = Attendance.json(mapOf("user" to user, "site" to site, "session" to session, "points" to rows, "closed_at" to closedAt))
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray(Charsets.UTF_8))
     }
 }

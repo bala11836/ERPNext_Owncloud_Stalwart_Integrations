@@ -1,7 +1,9 @@
 // The Web app's own extension (P219; owner, 10 December 2026). The Web browser shows one window (--app: no address bar,
 // no tabs). A site may open one second window, for a payment or sign-in page, only when its address is on the allowed
 // list (sites.json, from the signed settings); it shows in the Web workspace and closing it goes back to the first.
-// Never a tab. Anything else that opens (Ctrl+N, Ctrl+T, a window to a site not on the list, a third window) is closed.
+// Never a tab. Anything else that opens (Ctrl+N, Ctrl+T, a window to a site not on the list, a third window) is closed:
+// a new tab or window that no page opened is closed at once, whichever window is in front (the site's second window
+// included; owner, 11 December 2026).
 // An address the Web app is asked to open from outside (the Desk's site tile) loads in the first window. The browser's
 // policy is the wall for where a page may go; this extension decides only which windows stay. Written with AI
 // assistance (Claude).
@@ -26,16 +28,20 @@ let second = null;    // {win, tab}: the one second window a site may open
 const waiting = new Set();   // new tabs whose address is not known yet
 
 // The service worker may be stopped and started again at any time: which window is which is kept in session storage
-// (in memory, gone with the browser).
+// (in memory, gone with the browser). The worker is woken by the very event it must judge (a Ctrl+N after a quiet
+// minute), so every event waits until the state is back; otherwise the new window would be taken for the first one
+// (seen on the virtual PC, 11 December 2026).
 function remember() { chrome.storage.session.set({main, second}); }
-chrome.storage.session.get(['main', 'second'], (got) => {
-  main = main || (got && got.main) || null;
-  second = second || (got && got.second) || null;
-  if (!main) {
+const ready = new Promise((resolve) => {
+  chrome.storage.session.get(['main', 'second'], (got) => {
+    main = main || (got && got.main) || null;
+    second = second || (got && got.second) || null;
+    if (main) { resolve(); return; }
     chrome.tabs.query({}, (tabs) => {
-      if (tabs.length && !main) { main = {win: tabs[0].windowId, tab: tabs[0].id}; remember(); }
+      if (tabs && tabs.length && !main) { main = {win: tabs[0].windowId, tab: tabs[0].id}; remember(); }
+      resolve();
     });
-  }
+  });
 });
 
 function close(tab) {
@@ -46,6 +52,8 @@ function close(tab) {
 function decide(tab, url) {
   if (!main) { main = {win: tab.windowId, tab: tab.id}; remember(); return; }
   if (tab.id === main.tab || (second && tab.id === second.tab)) return;
+  // No page opened it and it has no address of its own (Ctrl+N, Ctrl+Shift+N, Ctrl+T, from any window): closed now.
+  if (tab.openerTabId === undefined && (!url || url === 'about:blank' || !allowed(url))) { close(tab); return; }
   if (!url || url === 'about:blank') { waiting.add(tab.id); return; }   // its address comes with the next update
   waiting.delete(tab.id);
   if (!allowed(url)) { close(tab); return; }
@@ -73,13 +81,13 @@ function decide(tab, url) {
   });
 }
 
-chrome.tabs.onCreated.addListener((tab) => decide(tab, tab.pendingUrl || tab.url));
-chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+chrome.tabs.onCreated.addListener((tab) => ready.then(() => decide(tab, tab.pendingUrl || tab.url)));
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => ready.then(() => {
   if (waiting.has(tabId) && change.url) decide(tab, change.url);
   // The second window may only stay on the allowed sites.
   if (second && tabId === second.tab && change.url && change.url !== 'about:blank' && !allowed(change.url)) close(tab);
-});
-chrome.windows.onRemoved.addListener((id) => {
+}));
+chrome.windows.onRemoved.addListener((id) => ready.then(() => {
   if (second && id === second.win) {
     second = null;
     if (main) chrome.windows.update(main.win, {focused: true}, () => void chrome.runtime.lastError);
@@ -88,14 +96,15 @@ chrome.windows.onRemoved.addListener((id) => {
     second = null;
   }
   remember();
-});
+}));
 
-// A page the Web app may not open (blocked by its policy): the first window goes back, or to the tiles page; the
-// second window closes. At most three times a minute, so a site that keeps leading to a refused page never loops.
+// A page the Web app may not open (blocked by its policy): the first window goes back, or to the tiles page; any
+// other window closes. At most three times a minute, so a site that keeps leading to a refused page never loops.
 const backs = new Map();
-chrome.webNavigation.onErrorOccurred.addListener((e) => {
+chrome.webNavigation.onErrorOccurred.addListener((e) => ready.then(() => {
   if (e.frameId !== 0 || e.error !== 'net::ERR_BLOCKED_BY_ADMINISTRATOR') return;
-  if (second && e.tabId === second.tab) { close({id: e.tabId}); return; }
+  // Only the first window goes back; any other tab on a refused page closes.
+  if (!main || e.tabId !== main.tab) { close({id: e.tabId}); return; }
   const now = Date.now();
   const recent = (backs.get(e.tabId) || []).filter((t) => now - t < 60000);
   if (recent.length >= 3) return;
@@ -104,4 +113,4 @@ chrome.webNavigation.onErrorOccurred.addListener((e) => {
   chrome.tabs.goBack(e.tabId, () => {
     if (chrome.runtime.lastError && cfg.tiles) chrome.tabs.update(e.tabId, {url: cfg.tiles});
   });
-});
+}));

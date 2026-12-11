@@ -870,5 +870,108 @@ class Definitions(unittest.TestCase):
             self.assertFalse(list(root.rglob('__pycache__')))
 
 
+# ---------- the Web extension's window rules, run in Node against a fake browser ----------
+
+EXTENSION_HARNESS = r"""
+const fs = require('fs'), vm = require('vm');
+const [script, scenario] = process.argv.slice(2);
+const code = fs.readFileSync(script, 'utf8');
+const SITES = {hosts: ['tax.example.org', 'pay.example.net'], tiles: 'file:///usr/share/thinclient/web/tiles.html'};
+
+function world(store, tabs) {
+  const ev = () => { const l = []; return {addListener: (f) => l.push(f), fire: (...a) => l.forEach((f) => f(...a))}; };
+  const T = new Map(), W = new Map();
+  const removed = [];
+  const chrome = {runtime: {lastError: undefined, getURL: (p) => 'chrome-extension://x/' + p},
+    storage: {session: {get: (k, cb) => setImmediate(() => cb(Object.assign({}, store))), set: (o) => Object.assign(store, o)}},
+    tabs: {onCreated: ev(), onUpdated: ev(),
+      remove: (id, cb) => { const t = T.get(id); if (t) { T.delete(id); removed.push(id); const w = W.get(t.windowId);
+        w.tabs = w.tabs.filter((x) => x !== id); if (!w.tabs.length) { W.delete(w.id); chrome.windows.onRemoved.fire(w.id); } }
+        cb && cb(); },
+      update: (id, o, cb) => { if (T.has(id)) Object.assign(T.get(id), o); cb && cb(); },
+      query: (q, cb) => setImmediate(() => cb([...T.values()])),
+      goBack: (id, cb) => { chrome.runtime.lastError = {message: 'no history'}; cb && cb(); chrome.runtime.lastError = undefined; }},
+    windows: {onRemoved: ev(),
+      get: (id, o, cb) => setImmediate(() => cb(W.has(id) ? {id, tabs: W.get(id).tabs.map((x) => T.get(x))} : null)),
+      update: (id, o, cb) => { cb && cb(); },
+      create: (o, cb) => { const id = 100 + W.size; const t = T.get(o.tabId); const old = W.get(t.windowId);
+        old.tabs = old.tabs.filter((x) => x !== t.id); W.set(id, {id, tabs: [t.id]}); t.windowId = id; cb && cb({id}); }},
+    webNavigation: {onErrorOccurred: ev()}};
+  const add = (t) => { T.set(t.id, t); if (!W.has(t.windowId)) W.set(t.windowId, {id: t.windowId, tabs: []});
+    W.get(t.windowId).tabs.push(t.id); };
+  tabs.forEach(add);
+  const open = (t) => { add(t); chrome.tabs.onCreated.fire(Object.assign({}, t, {pendingUrl: t.url})); };
+  const ctx = {chrome, fetch: async () => ({json: async () => SITES}), URL, setImmediate, Date, Map, Set, Promise};
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  return {chrome, T, W, removed, open, store};
+}
+const settle = () => new Promise((r) => setTimeout(r, 30));
+
+(async () => {
+  const out = {};
+  const MAIN = {id: 1, windowId: 1, url: SITES.tiles};
+  if (scenario === 'awake') {
+    const w = world({}, [MAIN]);
+    await settle();
+    w.open({id: 2, windowId: 2, openerTabId: 1, url: 'about:blank'});          // a site opens its sign-in window
+    await settle();
+    const t2 = Object.assign(w.T.get(2), {url: 'https://pay.example.net/login'});
+    w.chrome.tabs.onUpdated.fire(2, {url: t2.url}, t2);
+    await settle();
+    out.second = w.store.second;
+    w.open({id: 3, windowId: 3, url: 'chrome://newtab/'});                     // Ctrl+N in the sign-in window
+    w.open({id: 4, windowId: 2, url: ''});                                      // Ctrl+T in the sign-in window
+    w.open({id: 5, windowId: 1, url: ''});                                      // Ctrl+T in the first window
+    w.open({id: 6, windowId: 6, openerTabId: 2, url: 'https://pay.example.net/other'});   // a third site window
+    await settle();
+    w.open({id: 7, windowId: 7, url: 'https://www.tax.example.org/'});         // the Desk asks for a site
+    await settle();
+    out.removed = w.removed; out.windows = [...w.W.keys()]; out.main = w.store.main; out.mainUrl = w.T.get(1).url;
+  } else {
+    // The worker was stopped; the Ctrl+N in the site's window wakes it, before the state is read back.
+    const w = world({main: {win: 1, tab: 1}, second: {win: 2, tab: 2}},
+                    [MAIN, {id: 2, windowId: 2, openerTabId: 1, url: 'https://pay.example.net/login'}]);
+    w.open({id: 3, windowId: 3, url: ''});
+    await settle();
+    out.removed = w.removed; out.windows = [...w.W.keys()]; out.main = w.store.main; out.second = w.store.second;
+  }
+  console.log(JSON.stringify(out));
+})();
+"""
+
+
+@unittest.skipUnless(shutil.which('node'), 'needs node')
+class WebExtensionWindows(unittest.TestCase):
+    """The owner's rule (11 December 2026, "block it"): a new window or tab that no page opened closes at once, from
+    whichever window is in front; the windows a site opens itself stay (one second window)."""
+    SCRIPT = RFS / 'usr/share/thinclient/web-extension/background.js'
+
+    def run_scenario(self, name):
+        with tempfile.TemporaryDirectory() as d:
+            harness = Path(d) / 'harness.js'
+            harness.write_text(EXTENSION_HARNESS, encoding='utf-8')
+            done = subprocess.run(['node', str(harness), str(self.SCRIPT), name], capture_output=True, text=True,
+                                  timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[:600])
+        return json.loads(done.stdout.strip().splitlines()[-1])
+
+    def test_only_the_windows_a_site_opens_stay(self):
+        out = self.run_scenario('awake')
+        self.assertEqual(out['second'], {'win': 2, 'tab': 2})                 # the site's sign-in window stays
+        self.assertEqual(sorted(out['removed']), [3, 4, 5, 6, 7])             # Ctrl+N, Ctrl+T, a third window
+        self.assertEqual(sorted(out['windows']), [1, 2])
+        self.assertEqual(out['main'], {'win': 1, 'tab': 1})
+        self.assertEqual(out['mainUrl'], 'https://www.tax.example.org/')     # the Desk's request, in the first window
+
+    def test_a_new_window_that_wakes_the_worker_is_closed(self):
+        # Seen on the virtual PC (11 December 2026): Ctrl+N in the site's window after a quiet minute was taken for the
+        # first window and stayed, with tabs and an address bar.
+        out = self.run_scenario('asleep')
+        self.assertEqual(out['removed'], [3])
+        self.assertEqual(sorted(out['windows']), [1, 2])
+        self.assertEqual(out['main'], {'win': 1, 'tab': 1})
+        self.assertEqual(out['second'], {'win': 2, 'tab': 2})
+
 if __name__ == '__main__':
     unittest.main()

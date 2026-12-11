@@ -1105,10 +1105,13 @@ check it, a signed step means the phone asked for the fingerprint, nothing more.
   v1.106.4 (userspace, no VPN; Go 1.27.4; the build tags of `pn/tags.txt`, so no log upload), with a proxy on
   127.0.0.1 that lets the app's own HTTPS reach exactly the server's name, carried to its private address. Its test
   runs only against a test control server (`PN_CONTROL`, two one-time keys) and is skipped otherwise. Stage 2 (b98):
-  `pn/build-aar.sh` builds the Android library (`pn/out/pn.aar`, gomobile from go.mod's pinned tool lines, NDK r27d
-  and a Temurin JDK checked by SHA-256, 16 KB pages) on a build machine only; the library is never committed. Gradle
-  builds it in only when its SHA-256 is the one in `pn/pn-aar.sha256` (`checkPnLibrary`, before every build), through
-  `PnLibrary` and `app/src/pn/.../PnBinding.kt`; without it (`app/src/nopn`) `PrivateLink.library` stays null.
+  `pn/build-aar.sh` builds the Android library (`pn/out/pn.aar`, arm64-v8a only, gomobile from go.mod's pinned tool
+  lines, NDK r27d and a Temurin JDK checked by SHA-256, 16 KB pages) on a build machine only; the library is never
+  committed. Gradle builds it in only with `-PpnShip=true` and when its SHA-256 is the one in `pn/pn-aar.sha256`
+  (`checkPnLibrary`, before every build), through `PnLibrary` and `app/src/pn/.../PnBinding.kt`; a release with it
+  needs every module of `pn/go.mod` in the notices' section 7 (`checkReleaseContents`). Otherwise (`app/src/nopn`)
+  `PrivateLink.library` stays null. A pin change is merged only after a second machine with empty caches built the
+  same SHA-256. A 32-bit phone cannot load the library: its join fails and the app works as before.
   **Not live:** the regular build has no library, so the setting `private_network` (B71, no by default) on gives one
   quiet line and changes nothing; the owner's control server and how the library reaches the build are his to
   decide. Off, every connection is opened exactly as before; the Go library is loaded only at a first join.

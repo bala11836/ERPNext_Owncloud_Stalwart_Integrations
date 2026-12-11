@@ -1,7 +1,11 @@
 #!/bin/sh
 # Builds the private network's node library (out/pn.aar: the gomobile binding of this package) from the pinned source.
 # Build machines only (Linux, rootless Docker); never on a developer's PC; the .aar is never committed. Gradle builds it
-# into the app only when its SHA-256 is the one in pn-aar.sha256 (app/build.gradle.kts, checkPnLibrary).
+# into the app only with -PpnShip=true and when its SHA-256 is the one in pn-aar.sha256 (app/build.gradle.kts,
+# checkPnLibrary). 64-bit ARM phones only (arm64-v8a; chat leaves 32-bit phones out too).
+#
+# The pin rule (review of b98): a change of pn-aar.sha256 is merged only after a second, independent machine (or CI)
+# with empty caches (a fresh work folder) produced the same SHA-256 from the same commit.
 #
 #   sh build-aar.sh [work folder]        run inside a copy of mobile-native/pn on the build machine
 #
@@ -17,7 +21,7 @@ set -eu
 case "$(uname -s)" in Linux) ;; *) echo "build-aar: build machines only (Linux with rootless Docker), never this computer"; exit 2 ;; esac
 SRC=$(pwd)
 [ -f "$SRC/go.mod" ] && [ -f "$SRC/pn.go" ] && [ -f "$SRC/tags.txt" ] || { echo "build-aar: run it inside a copy of mobile-native/pn"; exit 2; }
-WORK=${1:-$HOME/test-pn/aar}
+WORK=$(realpath -m "${1:-$HOME/test-pn/aar}") # resolved first: no ".." out of the allowed folders
 case "$WORK" in "$HOME"/builds/*|"$HOME"/test-pn/*) ;; *) echo "build-aar: the work folder must be under ~/builds or ~/test-pn"; exit 2 ;; esac
 export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/$(id -u)/docker.sock}
 
@@ -35,11 +39,13 @@ PLATFORM=${PLATFORM:-$HOME/android-sdk/platforms/android-36}
 [ -f "$PLATFORM/android.jar" ] || { echo "build-aar: no android.jar in $PLATFORM (set PLATFORM=...)"; exit 2; }
 mkdir -p "$WORK/gomod" "$WORK/gocache" "$WORK/ndk" "$WORK/jdk"
 
-# The JDK: the same way.
+# The JDK: downloaded once, checked every time before use.
 tgz="$WORK/jdk/temurin-17.0.21.1_2.tar.gz"
 [ -f "$tgz" ] || { curl -fsSL --proto '=https' --tlsv1.2 -o "$tgz.part" "$JDK_URL" && mv "$tgz.part" "$tgz"; }
 [ "$(stat -c %s "$tgz")" = "$JDK_SIZE" ] && [ "$(sha256sum "$tgz" | cut -d' ' -f1)" = "$JDK_SHA256" ] || { echo "build-aar: the JDK archive is not Adoptium's"; exit 3; }
-[ -f "$WORK/jdk/$JDK_DIR/.unpacked" ] || { rm -rf "$WORK/jdk/$JDK_DIR"; tar xzf "$tgz" -C "$WORK/jdk" --no-same-owner; touch "$WORK/jdk/$JDK_DIR/.unpacked"; }
+# Unpacked fresh at every run from the checked archive (review of b98): a changed file in an older unpacked tree is never used.
+rm -rf "$WORK/jdk/$JDK_DIR"
+tar xzf "$tgz" -C "$WORK/jdk" --no-same-owner
 
 # The NDK: downloaded once, checked every time before use (a changed file on disk is refused too).
 zip="$WORK/ndk/android-ndk-r27d-linux.zip"
@@ -51,10 +57,10 @@ fi
 [ "$(sha1sum "$zip" | cut -d' ' -f1)" = "$NDK_SHA1" ] || { echo "build-aar: the NDK archive's SHA-1 is not Google's"; exit 3; }
 got=$(sha256sum "$zip" | cut -d' ' -f1)
 [ "$got" = "$NDK_SHA256" ] || { echo "build-aar: the NDK archive's SHA-256 is $got, not the recorded one"; exit 3; }
-if [ ! -f "$WORK/ndk/$NDK_DIR/.unpacked" ]; then
-  rm -rf "$WORK/ndk/$NDK_DIR"
-  # Unpacked keeping each file's mode (the NDK's compilers must stay runnable); no unzip on the build machines.
-  python3 -I - "$zip" "$WORK/ndk" <<'EOF'
+# Unpacked fresh at every run from the checked archive, like the JDK.
+rm -rf "$WORK/ndk/$NDK_DIR"
+# Each file keeps its mode (the NDK's compilers must stay runnable); no unzip on the build machines.
+python3 -I - "$zip" "$WORK/ndk" <<'EOF'
 import os, sys, zipfile
 src, dst = sys.argv[1], os.path.realpath(sys.argv[2])
 with zipfile.ZipFile(src) as z:
@@ -74,8 +80,6 @@ with zipfile.ZipFile(src) as z:
                 w.write(r.read())
             os.chmod(out, (mode & 0o777) or 0o644)
 EOF
-  touch "$WORK/ndk/$NDK_DIR/.unpacked"
-fi
 
 # A clean copy of the source to build from; the result goes to ./out.
 rm -rf "$WORK/src" && mkdir -p "$WORK/src" "$SRC/out"
@@ -92,7 +96,7 @@ run -v "$WORK/ndk/$NDK_DIR:/ndk:ro" -v "$PLATFORM:/sdk/platforms/$(basename "$PL
   -v "$WORK/jdk/$JDK_DIR:/jdk:ro" \
   -e ANDROID_HOME=/sdk -e ANDROID_NDK_HOME=/ndk -e JAVA_HOME=/jdk -e PATH="/tmp/go/bin:/usr/local/go/bin:/jdk/bin:/usr/bin:/bin" -e GOBIN=/tmp/go/bin \
   "$GO" sh -c "go version && javac -version && go install golang.org/x/mobile/cmd/gomobile golang.org/x/mobile/cmd/gobind &&
-    gomobile bind -target=android/arm64,android/arm -androidapi 26 -trimpath -tags '$TAGS' \
+    gomobile bind -target=android/arm64 -androidapi 26 -trimpath -tags '$TAGS' \
       -ldflags=-extldflags=-Wl,-z,max-page-size=16384 -o /out/pn.aar ."
 rm -f "$SRC/out/pn-sources.jar" # gomobile's source jar: not used, not shipped
 

@@ -26,9 +26,20 @@ require(faceModels.isEmpty() || listOf("auraface_glintr100.onnx", "MiniFASNetV2_
 // b98: the private network's node library (the gomobile binding of mobile-native/pn) is never in this repository: it is
 // built from the pinned source by pn/build-aar.sh on a build machine (or CI) and checked here against pn/pn-aar.sha256
 // (checkPnLibrary, before every build). Absent: the app is built without it and PrivateLink.library stays null.
-// -PpnAar=<path, from mobile-native> names another place for it.
+// -PpnAar=<path, from mobile-native> names another place for it. It is built in only when asked with -PpnShip=true
+// (review of b98: not merely because a file is there), and a release with it needs every module of pn/go.mod in the
+// notices (checkReleaseContents; cleanup 3.63 b).
 val pnAar: File = rootProject.file(providers.gradleProperty("pnAar").getOrElse("pn/out/pn.aar"))
-val pnInBuild = pnAar.isFile
+val pnShip = providers.gradleProperty("pnShip").getOrElse("") == "true"
+if (pnShip && !pnAar.isFile) throw GradleException("-PpnShip=true but there is no node library at $pnAar: build it with pn/build-aar.sh")
+val pnInBuild = pnShip
+
+/** The modules of pn/go.mod ("path version") that the notices' section 7 does not name. */
+fun pnNoticesMissing(goMod: String, notices: String): List<String> {
+    val section = notices.substringAfterLast("\n## 7. ", "")
+    return Regex("""^\s*(?:require\s+)?([\w.\-]+(?:/[\w.\-~]+)+|[\w\-]+\.[\w.\-]+)\s+(v[\w.\-+]+)""", RegexOption.MULTILINE).findAll(goMod)
+        .map { "${it.groupValues[1]} ${it.groupValues[2]}" }.filter { it !in section }.toList()
+}
 
 fun sha256Of(f: File): String = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
 
@@ -346,6 +357,7 @@ val checkPnLibrary = tasks.register("checkPnLibrary") {
     group = "verification"
     description = "Refuses a node library (pn/out/pn.aar) whose SHA-256 is not the one in pn/pn-aar.sha256."
     val aar = pnAar
+    val ship = pnInBuild
     val pin = rootProject.file("pn/pn-aar.sha256")
     val dir = temporaryDir
     doLast {
@@ -356,7 +368,11 @@ val checkPnLibrary = tasks.register("checkPnLibrary") {
         check(pnLibraryProblem(lib, wrong)?.contains("not the pinned") == true) { "checkPnLibrary lets a changed library through" }
         check(pnLibraryProblem(lib, File(dir, "absent.sha256")) != null) { "checkPnLibrary lets a library without a pin through" }
         check(pnLibraryProblem(File(dir, "absent.aar"), wrong) == null) { "checkPnLibrary refuses a build without the library" }
-        pnLibraryProblem(aar, pin)?.let { throw GradleException(it) }
+        // The notices' check of checkReleaseContents, over made-up text.
+        val mod = "module example.com/x\n\ngo 1.27\n\nrequire a.example/b v1.2.3\n\nrequire (\n\tc.example/d/e v0.0.0-2024-abc // indirect\n)\n"
+        check(pnNoticesMissing(mod, "x\n### 7. a.example/b v1.2.3\n## 7. Node\na.example/b v1.2.3, c.example/d/e v0.0.0-2024-abc").isEmpty()) { "the node library's notices check refuses complete notices" }
+        check(pnNoticesMissing(mod, "## 6. x\na.example/b v1.2.3\n### 7. a.example/b v1.2.3\n## 7. Node\nc.example/d/e v0.0.0-2024-abc") == listOf("a.example/b v1.2.3")) { "the node library's notices check misses a module" }
+        if (ship) pnLibraryProblem(aar, pin)?.let { throw GradleException(it) }
     }
 }
 tasks.named("preBuild") { dependsOn(checkPnLibrary) }
@@ -481,6 +497,8 @@ tasks.register("checkReleaseContents") {
     val versionName = releaseVersionName
     val versionCode = releaseVersionCode
     val productionBuild = production
+    val pnShipped = pnInBuild
+    val pnGoMod = rootProject.file("pn/go.mod")
     val tools = buildTools()
     val minSdk = android.defaultConfig.minSdk ?: error("minSdk is not set")
     inputs.file(manifest)
@@ -498,6 +516,10 @@ tasks.register("checkReleaseContents") {
         val section = notices.readText().substringAfter("## 2. Libraries in the app").substringBefore("## 3.")
         val inNotices = Regex("""^\| ([\w.\-]+:[\w.\-]+) \| ([^ |]+) \|""", RegexOption.MULTILINE).findAll(section)
             .map { "${it.groupValues[1]}:${it.groupValues[2]}" }.toSortedSet()
+        // b98: a release with the node library names every module of pn/go.mod in the notices' section 7.
+        if (pnShipped) pnNoticesMissing(pnGoMod.readText(), notices.readText()).let { missing ->
+            check(missing.isEmpty()) { "THIRD-PARTY-NOTICES.md section 7 does not name these modules of the node library (pn/go.mod): $missing" }
+        }
         check(inBuild == inNotices) { "THIRD-PARTY-NOTICES.md is not the release build's: not in the notices ${inBuild - inNotices}, not in the build ${inNotices - inBuild}; run tools/notices.py" }
         // RC1: unsigned. The key holder signs it; a signing setting in the release build stops it here.
         val apk = apks.get().asFile.listFiles { f -> f.extension == "apk" }.orEmpty().single()

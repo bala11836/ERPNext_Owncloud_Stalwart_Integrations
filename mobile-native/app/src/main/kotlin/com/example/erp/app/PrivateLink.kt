@@ -184,11 +184,13 @@ object PrivateLink {
      * effort, on its own thread: a wipe never waits for the network), its sealed state and its folder go.
      */
     fun wipe(context: Context) {
+        // The joins begun so far, read before the generation changes (review of b98): a join that reads the old
+        // generation is counted here or makes the cleanup below stand aside; either way it never loses its state.
+        val joinsBefore = started
         val (was, now) = synchronized(gate) {
             generation++
             (up to generation).also { up = null }
         }
-        val joinsBefore = started
         line = null
         forgetState(context)
         dir(context).deleteRecursively()

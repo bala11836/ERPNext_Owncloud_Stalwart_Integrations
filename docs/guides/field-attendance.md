@@ -129,6 +129,11 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   verifies or flags (`Flag` with a remark), never returns.
 - **The engineer's check is a site setting**, off by default (owner, 30 November 2026); nobody checks their own marks.
 - **The face queue**: the project manager approves only the server's suggestion or rejects (owner, 1 December 2026).
+  Approvals follow the admin setting `face_approve_on_phone` (no by default). **While it is no, a face capture can
+  only be rejected (approvals happen only on the key phone):** the app shows only the rejection, and the server
+  refuses every approval, from any device, a computer and a QR sign-in included, with `approve_off`, before any phone
+  request is opened. A rejection always works (MDD-3, MDD-3b, 10 December 2026, until the project manager may see the
+  capture's photo, NP-9, P217).
   Since 11 December 2026 (P217, S10, O10 and O11) the photo is opened on the key phone only (`face_queue_photo`, a
   direct stream, never cached or given as a file address), each view written on the capture and in the Access Log, and
   the approval is refused `photo_not_seen` until the project manager opened it. The web page no longer shows it. The
@@ -217,7 +222,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 - **Refusal codes** (the full tables are API.md's "How a call refuses" and "Face refusal codes"): `not_allowed`,
   `own_record`, `own_request`, `no_team`, `other_department`, `already_marked`, `shift_moves_off`, `pm_also_marks`,
   `self_added`, `face_not_registered`, `face_needed`, `mark_by_hand_not_open`, `match_not_confirmed`,
-  `phone_sync_too_old`, `own_face_not_matched`, `no_suggestion`, `not_suggested`, `worker_has_no_site`,
+  `phone_sync_too_old`, `own_face_not_matched`, `no_suggestion`, `not_suggested`, `approve_off`, `worker_has_no_site`,
   `no_manual_removal`, `return_off`, `mock_location`, `outside_fence`, `location_inaccurate`, `location_old`,
   `already_checked_in`, `rejected_final`, `changed`, `version_needed`, `request_id_used`, `in_progress`, `engine_off`,
   `limit_reached`.
@@ -240,6 +245,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
 | Field Site | Engineer checks attendance before the project manager | off | on, off |
 | Field Approval Settings | team setup / team change / away check-in / supervisor review / no-location review approver | Either / Either / HR Head / Either / Either | Project manager, HR Head, Either |
 | Phone App Settings | `late_save_max_days` | 7 | 1 to 30 |
+| Phone App Settings | `face_approve_on_phone` (the project manager may approve a face capture on the key phone; while no, a capture can only be rejected; admin) | no | yes, no |
 | Field Attendance Exception Settings | `reminder_days` | 3 | 1 to 14 |
 | Field Attendance Exception Settings | `no_location_review_count` | 3 | 1 to 7 |
 | Field Face Settings | `match_line` (owner) | 0.45 | 0.38 to 0.70 |

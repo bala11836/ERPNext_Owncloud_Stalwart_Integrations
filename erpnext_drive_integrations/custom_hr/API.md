@@ -45,7 +45,7 @@ Frappe's standard answers, by the kind of refusal:
 
 | Status | When | Examples |
 |---|---|---|
-| 401 | Not signed in, or the user is disabled | "Please sign in again." A disabled user's 401 carries the code `account_disabled`; not being signed in has no code |
+| 401 | Not signed in, or the user is disabled | "Please sign in again." A disabled user's 401 carries the code `account_disabled`, in the body and in the header `X-Unformat-Code` (DA-2); not being signed in has no code |
 | 403 | Signed in, but not allowed | no access to the site; not the person's own submission |
 | 404 | The record named does not exist | an unknown entry name; an entry with no photo |
 | 409 | The same request is still being carried out | a resend with the same `request_id` while the first has not finished (`in_progress`, P157) |
@@ -68,7 +68,7 @@ location answers `mock_location` too (P136):
 | `mock_location` | the phone reported a made-up location |
 | `photo_needed` | the site wants a selfie and none was sent; for a team mark, a photograph of a present worker (P134) |
 | `no_access` | `bootstrap` (403): the account may not use the app (P134) |
-| `account_disabled` | the calls of this module that need a signed-in person, `bootstrap` among them (401; other modules' calls such as push and notifications do not carry it yet): the user is disabled (DA-1, 7 December 2026). The phone app wipes the faces it holds only on this code, never on a 401 without it (a bad or expired token) |
+| `account_disabled` | the calls of this module that need a signed-in person, `bootstrap` among them (401; other modules' calls such as push and notifications do not carry it yet): the user is disabled (DA-1, 7 December 2026); also sent as the response header `X-Unformat-Code: account_disabled` (DA-2, 10 December 2026), because a POST's 401 may reach the app without its body. The phone app wipes the faces it holds only on this code, never on a 401 without it (a bad or expired token) |
 | `already_checked_in` | a check-in for this shift and day exists |
 | `not_a_site_shift`, `no_shift` | the shift sent is not one of the site's; the site has none |
 | `offline_too_old`, `time_future`, `time_needed`, `clock_invalid` | an offline time that cannot be accepted |
@@ -277,6 +277,7 @@ System Manager without one is let in, with `employee` null and no `check_in_site
 | `granted` | Owner, 5 December 2026: what the admin gave this person's app beyond their roles' modules (a list; see "What the admin gave this app") |
 | `app_download_url` | P143: the download page (`/app-download` on this site), open without signing in, with the QR code |
 | `has_mailbox`, `mailboxes`, `office_mailbox` | M3: mailboxes are shared in the present setup (owner, 26 November 2026; no personal mailbox). `mailboxes` lists the addresses of every mailbox the person reaches on the mail server: the account they sign in as (the private `cloud_mail_logins`, else their own address; it may be a shared account) and every group account it belongs to, read through the mail alerts' account-listing login and kept for ten minutes. `has_mailbox` is true when there is at least one; `office_mailbox` is the first, or null (kept for the shape asked for in M3). The app lists every mailbox its own JMAP session gives |
+| `chat_name` | CH-T2 (10 December 2026): the person's chat name (the User field `custom_chat_name` that the chat module adds), or null when they have none or the site has no chat. The app opens Chat only with one |
 
 Each of `sites[]`: `name`, `label`, `project`, `project_name`, `company`, `supervisor`, `approver`, `verifier`
 (true or false, what the person **really** is there: a team member in that role; since P158 also for a manager, who
@@ -355,6 +356,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `auto_check_out_hours` | whole number | 1 to 24 | `12` |
 | `location_max_age_minutes` | whole number | 1 to 30 | `5` |
 | `late_save_max_days` | whole number | 1 to 30 | `7` |
+| `face_approve_on_phone` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `photo_max_side_px` | whole number | 640 to 1920 | `1280` |
 | `key_unused_days` | whole number | 1 to 90 | `7` |
 | `trace_visible_to` | text | `"admin"`, `"all"` | `"admin"` |
@@ -365,6 +367,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `check_in_offline_allowed` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"yes"` |
 | `same_network_rule` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `same_network_check_minutes` | whole number | 15 to 30 | `15` |
+| `signout_on_unauthorized_client` | text, `"yes"` or `"no"` | `"yes"`, `"no"` | `"no"` |
 | `match_line` | decimal number | 0.38 to 0.7 | `0.45` |
 | `match_margin` | decimal number | 0.02 to 0.2 | `0.05` |
 | `resembles_floor` | decimal number | 0.2 to 0.4 | `0.3` |
@@ -618,7 +621,8 @@ No settings: the decision names none, and each rule is the owner's.
 ### `my_attendance` (GET)
 
 Takes nothing. Answers the person's own check-ins, newest first, at most 100; an empty list when no employee record
-is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `check_out_time`,
+is linked. Each: `name`, `site`, `shift`, `attendance_date`, `state`, `check_in_time`, `auto_checkout_at` (when the
+automatic check-out is due, fixed at check-in; AT-1, 10 December 2026), `check_out_time`,
 `checkout_method`, `captured_offline`, `location_missing`, `revision` (send it to `self_correct`), `review_remarks`,
 `attendance` (the HR Attendance, once approved).
 
@@ -1340,6 +1344,10 @@ suggested worker: otherwise 403, `not_suggested`; and since 11 December 2026 onl
 photograph with `face_queue_photo` while approving on the phone is on: otherwise 403, `photo_not_seen`), `work_mode`, `asset`, `remarks`; it records and submits the
 attendance for the suggested worker, as the server's match (`face_chosen_by: matched`), under the same rules as
 `save_capture` and `submit`. A capture without a suggestion is refused with `no_suggestion` (417): reject it.
+While the admin setting `face_approve_on_phone` is `no` (the default; MDD-3b, 10 December 2026), a face capture can only be
+rejected (approvals happen only on the key phone): every approval, from any device, a computer and a QR sign-in included,
+is refused with `approve_off` (403) before the verify guard (so no phone request is opened) and before the capture is read: nothing is kept,
+so the same `request_id` can be sent again after the setting is switched on. A rejection always works.
 `face_queue_reject` takes `name` and `reason` (needed); it opens an attendance exception for HR and the admin (P156,
 `exception` in the answer) and tells the supervisor to mark the worker again, under the hand-marking rules.
 
@@ -1357,7 +1365,8 @@ Takes `request_id` (for `save_capture`, `face_capture` and `upload_photo`, the `
 kept under; an own check-in's or a capture's entry is also found by its `request_id`). For the signed-in person's own
 IDs only. Every write in "Every write, once" is covered. Answers `request_id`, `received` (true when the server has
 the ID), `state` (`done`, `in_progress` when the call is written down but its answer is not there yet, or
-`not_received`), `keep_days` (how long the server keeps IDs) and `found[]`:
+`not_received`; a call written down without its answer for longer than 10 minutes was abandoned: it answers
+`not_received`, and the resend with the same ID removes the row and carries the call out, RS-1, 10 December 2026), `keep_days` (how long the server keeps IDs) and `found[]`:
 
 - `what: "call"`: a call carried out with this ID: `method`, `at`, `entry`, `answer` (what the call answered), and
   `state_now` (the entry's state now);
@@ -1707,6 +1716,7 @@ download). Check the SHA-256 before using a file. `file_not_found` for a file th
 | `phone_sync_too_old` | P155: the phone had not synced for `days_without_sync_stop` days when the capture was taken |
 | `own_face_not_matched` | P155: the own check-in selfie does not match the person's registered face |
 | `no_suggestion`, `not_suggested` | the face queue: the server suggested no worker (reject it), or the worker sent is not the one it suggested (owner, 1 December 2026) |
+| `approve_off` | the face queue: an approval from any device while the admin setting `face_approve_on_phone` is `no` (a face capture can then only be rejected); reject the capture instead (MDD-3b, 10 December 2026) |
 | `worker_has_no_site` | a waiting face registration of a worker without a site: only the project manager of the worker's site confirms; assign the worker to a site first (owner, 1 December 2026) |
 | `photo_needed` | a mark by hand needs a photograph (also an attendance code, above) |
 | `match_not_confirmed` | P155: an online mark `matched` does not name a `face_identify` the server matched to this worker, by this person at this site, within `attempt_window_minutes`, unused |

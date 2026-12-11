@@ -883,7 +883,8 @@ class WhereItIsChecked(unittest.TestCase):
             found = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
             for name, action in functions.items():
                 body = found[name].body
-                statements = [ast.unparse(s) for s in body[:4]]
+                # The docstring, the import, S1's `approve_off` check and S10's `presence.decides` may come first.
+                statements = [ast.unparse(s) for s in body[:5]]
                 self.assertTrue(any(s.startswith(f"presence.guard('{action}'") for s in statements),
                                 f'{module}:{name}')
 

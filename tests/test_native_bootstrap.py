@@ -442,5 +442,18 @@ class ReadingCalls(unittest.TestCase):
             self.assertEqual(methods[name], ['POST'], name)
 
 
+
+class MyAttendance(unittest.TestCase):
+    def test_at1_the_automatic_check_out_time_is_answered_and_is_a_field_of_the_entry(self):
+        # AT-1 (10 December 2026): the time fixed at check-in for the automatic check-out, beside the check-out.
+        source = (HR / 'api.py').read_text(encoding='utf-8')
+        node = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == 'my_attendance')
+        fields = next(ast.literal_eval(k.value) for c in ast.walk(node) if isinstance(c, ast.Call)
+                      for k in c.keywords if k.arg == 'fields')
+        self.assertIn('auto_checkout_at', fields)
+        entry = json.loads((HR / 'doctype/field_attendance_entry/field_attendance_entry.json').read_text(encoding='utf-8'))
+        self.assertIn('auto_checkout_at', {f['fieldname'] for f in entry['fields']})
+
+
 if __name__ == '__main__':
     unittest.main()

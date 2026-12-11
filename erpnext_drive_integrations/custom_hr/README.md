@@ -386,7 +386,8 @@ engineer assignment changes.
   `X-Request-ID` header. A SHA-256 of what was sent is kept beside the first answer (never the content itself); a
   repeat answers the first answer with `repeated: true`, and the same ID with other content is refused with
   `request_id_mismatch`. IDs are kept `request_keep_days` (default 90, at least 90). `request_status` answers
-  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID. Team moves and face
+  `received`, `state` (`done`, `in_progress` or `not_received`) and `keep_days` for every ID; a row without its answer
+  older than 10 minutes was abandoned and answers `not_received` (the resend removes it; RS-1, 10 December 2026). Team moves and face
   removal are not included: they are being rebuilt (P159). After the independent review (owner, 1 December 2026:
   there is no older phone app): a write from the phone app (`X-App-Version`) without its ID is refused
   `request_id_needed`, while the web pages work as before; a header and an argument that differ are refused
@@ -587,7 +588,9 @@ November 2026 (P95).
     `api.face_queue_resolve(name, employee, work_mode, asset, remarks)`, `api.face_queue_reject(name, reason)`:
     the project manager **approves the worker the server suggests** (`suggested_employee`, the server's own face
     match; `can_approve` in the list) **or rejects the capture** with a reason (owner, 1 December 2026: never another
-    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`). An
+    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`; while the setting
+    `face_approve_on_phone` is no, a face capture can only be rejected (approvals happen only on the key phone):
+    every approval, from any device, is refused `approve_off` before any phone request is opened). An
     approved capture is recorded as the server's match (`matched`) for a worker the capturing supervisor may record
     on that shift; a rejection opens an attendance exception for HR and the admin (P156; it names the capture,
     `face_capture`) and tells the supervisor to mark the worker again, under the hand-marking rules. An approver
@@ -874,6 +877,7 @@ list.
 | `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
 | `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
 | `late_save_max_days` | 7 | 1 to 30 | Days a save kept on the phone without signal may be sent later: the server refuses an older one (`too_old_to_save`); decisions are never saved late (owner, 6 December 2026). Also the longest life of the phone's send-only token (BG-1b, "Sending while the phone is locked" below). |
+| `face_approve_on_phone` | no | yes or no | MDD-3 (10 December 2026): yes: the project manager may approve a face capture on the key phone. **No: a face capture can only be rejected (approvals happen only on the key phone)**; the app offers only the rejection, and `face_queue_resolve` refuses every approval from any device, a computer included, with `approve_off`, before any phone request is opened. A rejection always works. |
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
@@ -900,12 +904,16 @@ list.
 | `decision_apple_unsigned` (owner) | no | yes or no | P217, O2 (with the owner): an Apple sign-in has no phone key. `no`, the stricter choice until the owner decides: its verify, approve and pay are refused `signature_needed` while approvals are signed; `yes`: they stay unsigned (and recorded as `apple-signin`) until the iPhone app. Not in `settings`. |
 | `decision_web_view_unsigned` (owner) | no | yes or no | P217, O3 (with the owner): a web page on the key phone (a cookie session, not the app's token) cannot sign. `no`, the stricter choice until the owner decides: only the app's own screens verify, approve and pay; `yes`: a web page on the key phone still may, unsigned. Not in `settings`. |
 | `late_signature_kinds` (owner) | correction, check_out, tasks | correction, check_out, tasks | P217 (S10), BG-S11: the saves kept on the phone that may go out on the signature the phone key made when they were saved (with the send-only token while the phone is locked, and a correction without its own check-in signature). One left out is refused `late_signature_off` and waits for the open app; with the open app's session and its own signature, late fields are ignored as before (BG-S12). Empty means all three. |
+| `signout_on_unauthorized_client` | no | yes or no | MDD-3 (10 December 2026): yes: a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone, as an expired one does; the app applies it. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the
 private site config `cloud_mail_logins`, else their own address) and every group account it belongs to, read through
 the mail alerts' account-listing login (`cloud_mail_alerts`, P149) and kept for ten minutes. Without it, nobody is
 shown a mailbox. Nothing is set by hand in the ERP: access is given on the mail server only.
+
+**The person's chat name** (CH-T2, 10 December 2026): `bootstrap`'s `chat_name` is the User's `custom_chat_name` (made
+by the chat module), or null when they have none or the site has no chat; the app opens Chat only with one.
 
 **The download page** (P143): `/app-download` and `/app-download/app.apk` open without signing in (`app_release.py`);
 the release is the file `app-<latest_app_version>.apk` in the site's private folder `app-release/`, offered only

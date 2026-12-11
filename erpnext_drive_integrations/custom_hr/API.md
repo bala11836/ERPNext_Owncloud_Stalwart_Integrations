@@ -2285,7 +2285,7 @@ or pay is refused `send_only`. The token is not an OAuth token and not a session
 
 #### A wake-up to send (BG-S9, 10 December 2026)
 
-A person with a live send-only token whose key phone has not been heard for 30 minutes (no request, no heartbeat)
+A person with a live send-only token whose key phone has not been heard for `send_wake_after_minutes` (Phone App Settings, default 30, 15 to 240; no request, no heartbeat)
 gets one phone data message of kind `send_wake`, at high priority, kept by Google for a day (so a phone out of signal
 gets it when it is back), with nothing in it but `v` and `kind`: no name, amount, place or count. On it the app runs
 its sending now. One per silence: the next only after the phone was heard again and fell silent again; one that Google

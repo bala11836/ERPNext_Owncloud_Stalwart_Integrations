@@ -602,6 +602,21 @@ class WhatEndsIt(SendToken):
             self.assertEqual((send_token.wake_job(), send_token.wake_job()), (1, 0))
         from erpnext_drive_integrations.custom_hr import presence_hooks
         self.assertIn(send_token.__name__ + '.wake_job', presence_hooks.scheduler_events['cron']['*/15 * * * *'])
+        # The silence is the admin setting `send_wake_after_minutes` (owner review, 11 December 2026).
+        from erpnext_drive_integrations.custom_hr import app_settings
+        beat(int(time.time()) - 100 * 60)
+        with mock.patch.object(service, '_sender', return_value=sender), \
+                mock.patch.object(app_settings, 'value', side_effect=lambda key: {'send_wake_after_minutes': 120}[key]):
+            self.assertEqual(send_token.wake_job(), 0, 'silent 100 minutes, the setting says 120')
+
+    def test_send_wake_after_minutes_is_a_checked_admin_setting(self):
+        from erpnext_drive_integrations.custom_hr import app_settings
+        setting = app_settings.BY_KEY['send_wake_after_minutes']
+        self.assertEqual((setting.default, setting.low, setting.high, setting.phone), (30, 15, 240, False))
+        self.assertEqual(app_settings.check(setting, 240), 240)
+        for bad in (14, 241):
+            with self.subTest(bad=bad), self.assertRaises(app_settings.SettingError):
+                app_settings.check(setting, bad)
 
     def test_another_persons_end_does_not_touch_it(self):
         self.assertEqual(send_token.end('hr@x', 'kill_switch'), 0)

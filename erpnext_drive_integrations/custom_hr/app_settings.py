@@ -126,6 +126,9 @@ SETTINGS = (
     # Late saves (owner, 6 December 2026, OUT-1 item 3; late_save.py): a write kept on the phone without signal.
     Setting('late_save_max_days', 7, 'number', 'Days a save kept on the phone without signal may be sent later',
             'the server refuses an older one (too_old_to_save); decisions are never saved late', 1, 30),
+    # BG-S9 (owner review, 11 December 2026): the wake-up to send (send_token.wake_job, every 15 minutes).
+    Setting('send_wake_after_minutes', 30, 'number', 'Minutes a key phone may be silent before it is woken to send',
+            'with a live send-only token; once per silence', 15, 240, phone=False),
     Setting('photo_max_side_px', 1280, 'number', 'Longest side of a photo, in pixels', 'sent from the phone', 640, 1920,
             owner_only=True),
     Setting('key_unused_days', 7, 'number', 'Days a phone key may stay unused', 'then the phone signs in again; the '

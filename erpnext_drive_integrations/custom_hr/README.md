@@ -878,6 +878,7 @@ list.
 | `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
 | `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
 | `late_save_max_days` | 7 | 1 to 30 | Days a save kept on the phone without signal may be sent later: the server refuses an older one (`too_old_to_save`); decisions are never saved late (owner, 6 December 2026). Also the longest life of the phone's send-only token (BG-1b, "Sending while the phone is locked" below). |
+| `send_wake_after_minutes` | 30 | 15 to 240 | Minutes a key phone may be silent before it is woken to send: with a live send-only token; once per silence (BG-S9; the job runs every 15 minutes). |
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
@@ -919,7 +920,7 @@ accepted only by `self_check_in` and `self_check_out` (offline only), `face_sync
 `phone_heartbeat`, `request_status` (only for those calls) and `send_token_revoke`; everything else, and every verify,
 approve and pay, is refused `send_only`. Each late save sent with it (`self_correct`, `self_check_out`, task `add`
 and `act`) carries the phone key's signature from when it was saved (`late_signed`, `late_signature`, a prefix per
-call, bound to its request ID, its time and its content; BG-S6), checked as the offline check-in's signature. A key phone silent for 30 minutes with a live token gets one content-free,
+call, bound to its request ID, its time and its content; BG-S6), checked as the offline check-in's signature. A key phone silent for `send_wake_after_minutes` (default 30) with a live token gets one content-free,
 high-priority `send_wake` per silence (BG-S9, `send_token.wake_job`, every 15 minutes; tried again while Google takes
 it for none of their phones), so it sends what it holds as
 soon as it can. The DocType **Phone Send Token** keeps

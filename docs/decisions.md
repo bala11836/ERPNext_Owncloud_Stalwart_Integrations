@@ -14,8 +14,8 @@ discussion that led to a decision is not repeated here.
   hardware check's verdict is one no phone can turn around (`device_unlocked`, `boot_state`, `root_of_trust_missing`, `security_level`, `revoked`; `face_phone.FINAL_CODES`), at
   registration and for a phone refused for one of them since (TM-W1); a removal HR can lift (`phone_revoked`), a role
   that can come back (`face_part_not_granted`), a key that cannot receive face data and every other verdict stay
-  without it. A key phone with a live send-only token that has not been heard for 30
-  minutes gets one phone data message `send_wake` per silence, high priority, kept a day by Google, with nothing in it
+  without it. A key phone with a live send-only token that has not been heard for
+  `send_wake_after_minutes` (admin setting, default 30, 15 to 240; owner review, 11 December 2026) gets one phone data message `send_wake` per silence, high priority, kept a day by Google, with nothing in it
   but its kind (BG-S9; `send_token.wake_job`, every 15 minutes); a wake-up Google took for none of the person's phones
   is tried again at the next run. High priority for a message that shows nothing is an exception to the owner's P158
   rule, for the owner to accept.
@@ -28,7 +28,7 @@ discussion that led to a decision is not repeated here.
   people whose key phone holds a live token.
 - **Moved out:** BG-S11 (a late save with only the late signature) moved to the S10 design (P217).
 - **Where:** `docs/guides/field-attendance.md` (the check-in's time, marks that can never go),
-  `docs/guides/device-and-presence.md` (the wake-up to send). No new setting (the 30 minutes and the day are fixed in
+  `docs/guides/device-and-presence.md` (the wake-up to send). One new admin setting, `send_wake_after_minutes` (the day Google keeps it stays fixed in
   code) and no new manual step. Code: `custom_hr/domain.py` (`kept_online_time`, `corrected_time`, `capture_time`),
   `custom_hr/service.py` (`moment`, `_online_device_time`, `_cue_window`, `self_capture`, `wfh_check_in`),
   `custom_hr/presence.py` (`cue_issued_at`), `custom_hr/face_phone.py` (`FINAL_CODES`, `_final_if`), `custom_hr/send_token.py` (`wake_job`), `presence_hooks.py`,

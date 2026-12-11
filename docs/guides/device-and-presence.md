@@ -132,6 +132,7 @@ Employee Profile's document and change reviews, and the face phone's lift and un
 | `second_device_max_hours` | 4 | 1–4 | owner |
 | `apple_signin_approvals` | yes | yes, no | owner |
 | `apple_pay_limit` | 25000 | 0–1000000 (rupees) | admin |
+| `send_wake_after_minutes` | 30 | 15–240 | admin |
 
 **Site config:** `cloud_apple_exception_group`, `cloud_signup_authentik`.
 
@@ -223,7 +224,7 @@ late save, so a token never outlives the entries it may send.
   `request_status` and revoke itself; `face_sync` captures are not signed by the person's key (they are tied to the
   attested face phone and re-checked on the server), as before. Without the token nothing changes.
 - *A wake-up to send (BG-S9, 10 December 2026, the MD's yes):* a key phone with a live token that has not been heard
-  for 30 minutes gets one data message with nothing in it but its kind (`send_wake`, high priority, kept by Google
+  for `send_wake_after_minutes` (admin setting, default 30, 15 to 240) gets one data message with nothing in it but its kind (`send_wake`, high priority, kept by Google
   for a day), so it sends what it holds as soon as it is back in signal instead of waiting for Android's next
   window. One per silence (tried again while it reached none of the person's phones); no name, amount, place or
   count in it. High priority for a message that shows nothing is an exception to the owner's P158 rule, for the owner

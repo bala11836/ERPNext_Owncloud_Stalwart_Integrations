@@ -37,6 +37,11 @@ class Unavailable(Exception):
     """The sign-in service is not set up here or could not do it. The message names no secret."""
 
 
+class KeyHeld(Unavailable):
+    """The person's only phone key waits for its proof after an undone new phone (P217, S10): it signs nothing and
+    counts as no enrolled key."""
+
+
 def config():
     value = frappe.conf.get(CONFIG_KEY) or {}
     url = str(value.get('url') or '').rstrip('/') if isinstance(value, dict) else ''
@@ -225,7 +230,7 @@ def phone_public_key(user):
     from erpnext_drive_integrations.phone_app import signup
     if signup.key_on_hold(user, phones[0][0]):
         # P217 (S10, sixth review): a new key nobody proved while an undone new phone is watched signs nothing.
-        raise Unavailable('This phone key is waiting for its proof after a new phone was undone.')
+        raise KeyHeld('This phone key is waiting for its proof after a new phone was undone.')
     phones = [record for _, record in phones]
     try:
         base64.b64decode(phones[0]['public_key_spki'], validate=True)

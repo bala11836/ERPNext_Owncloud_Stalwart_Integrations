@@ -2140,6 +2140,11 @@ def end_access(person):
     sessions ended."""
     from erpnext_drive_integrations.custom_hr import presence, signin_service
     signin_service.forget_key(person)
+    # Seventh review, 4: a worker that read the key before the deletion was committed could cache it again; it is
+    # forgotten once more after the commit.
+    after_commit = getattr(frappe.db, 'after_commit', None)
+    if after_commit is not None and hasattr(after_commit, 'add'):
+        after_commit.add(lambda: signin_service.forget_key(person))
     presence.end_all_sessions(person)  # ERP sessions, app tokens and the send-only token
     return end_signin_sessions(person)
 
@@ -2177,7 +2182,11 @@ def first_seen(key):
 
 def watch_until(doc, values):
     """Until when an undone re-key is watched for a late key (M2): its invitation's end (or the Undo, when it had none)
-    plus `rekey_undo_watch_hours`."""
+    plus `rekey_undo_watch_hours`. Seventh review, Q1: the watch may close while it still spares a proven key, and an
+    undone phone's late key cannot appear after that: its invitation was removed at the Undo, so only an enrolment
+    flow already opened before could still add a key, and that flow lives at most the sign-in service's flow session
+    lifetime, which `rekey_undo_watch_hours` is set to (24 by default, after the invitation's end, itself at most
+    `invitation_valid_hours` after the approval)."""
     end = doc.get('invitation_expires_at') or doc.get('undone_at')
     end = get_datetime(end) if end else now_datetime()
     return add_to_date(end, hours=values['rekey_undo_watch_hours'])
@@ -2272,6 +2281,12 @@ def watch_undone():
         if not watch_open(doc, values):
             continue
         confirmed = confirmed_after_undo(doc)
+        for row in confirmed:
+            if row.get('state') == rules.APPROVED:
+                # Seventh review, 2: a waiting phone's proof may land while the watch runs; its state and proven key
+                # are read under its lock, before any key is deleted.
+                locked = lock(row['name'])
+                row['state'], row['new_key'] = locked.state, locked.get('new_key')
         # Sixth review, 1: only a key first seen after a waiting phone got its link can be its own; only that one is
         # left for its proof, `rekey_prove_minutes` at most.
         handed = [get_datetime(row['link_handed_at']) for row in confirmed
@@ -2301,7 +2316,11 @@ def watch_undone():
             # app shows it expired and the person asks again, never a request that stays Approved for nothing.
             for row in confirmed:
                 if row.get('state') == rules.APPROVED and row.get('link_handed_at'):
-                    close(lock(row['name']), rules.EXPIRED, 'The new phone did not prove its key in time')
+                    waiting = lock(row['name'])
+                    # Seventh review, 2: read again under the lock; a proof or an enrolment that came meanwhile wins.
+                    if waiting.state != rules.APPROVED or waiting.get('new_key'):
+                        continue
+                    close(waiting, rules.EXPIRED, 'The new phone did not prove its key in time')
                     alert(row['name'] + '-not-proved', 'A new phone did not prove its key in time',
                           f'Sign-up request {row["name"]} got its link while an earlier new phone of the person was '
                           'undone, but no key on the account was proved to be its own in time. The key was removed '

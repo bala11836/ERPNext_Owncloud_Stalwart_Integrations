@@ -7765,7 +7765,8 @@ check themselves in keep their existing workflows.
     before the waiting phone's link, else after `rekey_prove_minutes` (15, owner only, 5 to 60) unproven, when the
     waiting request closes as expired (sixth review). Meanwhile such a key signs nothing (`key_on_hold`, read by the
     phone key check), and every removal forgets the cached phone key and ends the person's sessions everywhere
-    (`end_access`, as the Undo). A key the sign-in service does not list yet is answered `key_proof_wait`, which the
+    (`end_access`, as the Undo; the cached key is forgotten again after the commit, and a held key counts as no
+    enrolled key for the last-admin check, seventh review). A key the sign-in service does not list yet is answered `key_proof_wait`, which the
     app resends by itself. Spared are only the proven keys of a later new phone
     that a person confirmed after the Undo (never the automatic accept, never one still waiting or approved before
     it), and the watch goes on past its hours while such a phone, confirmed inside it, has not enrolled or expired.

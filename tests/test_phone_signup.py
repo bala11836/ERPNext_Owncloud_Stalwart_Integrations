@@ -157,6 +157,12 @@ class DB:
     def savepoint(self, name):
         pass
 
+    class Hooks(list):
+        def add(self, fn):
+            self.append(fn)
+
+    after_commit = Hooks()
+
     def rollback(self, save_point=None):
         pass
 
@@ -1997,6 +2003,36 @@ class AutoAccept(Rekey):
         self.assertNotIn(cached, fake.cache.store, 'the cached phone key is forgotten')
         self.assertEqual(self.ended, ['ravi@example.com'], 'ERP sessions, app tokens and the send-only token end')
         self.assertEqual(SERVICE[0].sessions, [{'uuid': 'sess-asha-1', 'user': 8}], 'and the sign-in service\'s')
+
+    def test_a_proof_that_lands_while_the_watch_runs_keeps_its_key_and_request_seventh_review_2(self):
+        self.undone_and_watched()
+        answer, again = self.confirmed_later()
+        own, own_spki = phone_key()
+        SERVICE[0].key('own-key', 7, spki=own_spki)
+        signup.sweep()  # first seen now, after the link
+        NOW[0] += timedelta(minutes=16)  # past rekey_prove_minutes
+        real = signup.confirmed_after_undo
+
+        def read_then_proved(doc):
+            rows = [dict(row) for row in real(doc)]  # what the watch read: still waiting, no key
+            TABLES['Phone Sign-up Request'][again]['new_key'] = 'own-key'  # the proof is saved just then
+            return rows
+        with self.mock.patch.object(signup, 'confirmed_after_undo', side_effect=read_then_proved), \
+                self.mock.patch.object(signup, 'check_enrolment', return_value=False):
+            signup.watch_undone()
+        self.assertIn('own-key', [k['pk'] for k in SERVICE[0].keys], 'the proven key is read under the lock')
+        self.assertEqual(TABLES['Phone Sign-up Request'][again]['state'], rules.APPROVED, 'not closed as expired')
+
+    def test_the_undo_forgets_the_cached_phone_key_now_and_after_the_commit_seventh_review_3_4(self):
+        _, name = self.handed()
+        cached = self.signed_in()
+        fake.db.after_commit.clear()
+        self.undo(name)
+        self.assert_signed_out(cached)
+        fake.cache.store[cached] = {'spki': 'cached again by a worker before the commit'}
+        for fn in list(fake.db.after_commit):
+            fn()
+        self.assertNotIn(cached, fake.cache.store, 'forgotten again after the commit')
 
     def test_removing_a_late_key_signs_the_person_out_everywhere_sixth_review_1(self):
         self.undone_and_watched()

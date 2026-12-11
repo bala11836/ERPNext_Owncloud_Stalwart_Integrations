@@ -172,6 +172,8 @@ class NumberReceiverTest {
         assertEquals(listOf(5L, 9L), NumberReceiver.keep(listOf(at(9)), at(5), 100).map { it.heardMs })
         assertTrue(NumberReceiver.keep(listOf(at(0)), null, NumberReceiver.KEEP_MS).isEmpty())
         assertEquals(1, NumberReceiver.keep(listOf(at(1)), null, NumberReceiver.KEEP_MS).size)
+        // The clock is behind the time the messages were heard (a restart, a clock set back): every one is kept.
+        assertEquals(listOf(50L, 60L), NumberReceiver.keep(listOf(at(50), at(60)), null, 10).map { it.heardMs })
     }
 
     @Test

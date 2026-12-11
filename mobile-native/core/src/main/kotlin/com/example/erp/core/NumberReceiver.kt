@@ -38,7 +38,8 @@ import java.util.Base64
  * | NR10 | an SMS heard        | one sender, its parts joined in order, ours ([ours]): kept     | no sender, no text, not ours: dropped on the spot,  |
  * |      |                     | with its own request ID and the time it arrived                | nothing kept or counted                             |
  * | NR11 | what waits          | at most 20, none older than 24 hours (the server matches late  | the 21st: the oldest goes; past 24 h: gone          |
- * |      |                     | messages up to 24 h); oldest first; the same ID on every try   |                                                     |
+ * |      |                     | messages up to 24 h); oldest first; the same ID on every try;  |                                                     |
+ * |      |                     | a clock now behind the time heard (a restart): kept            |                                                     |
  * | NR12 | a hand-over answer  | 2xx ok: sent (gone); no connection, 5xx, 429, in_progress, an  | a refusal no resend can mend (an old app, a request |
  * |      |                     | unsafe connection: kept, sent again by itself with the same ID;| ID refused): dropped; not a receiver now: kept      |
  * |      |                     | an unknown key: set up again, then the same message again      | until the grant goes (then everything goes)         |
@@ -243,7 +244,8 @@ object NumberReceiver {
 
     /** NR11: what waits, oldest first: [new] added, at most [MOST_WAITING], none older than [KEEP_MS]. */
     fun keep(waiting: List<Heard>, new: Heard?, nowMs: Long): List<Heard> =
-        (waiting + listOfNotNull(new)).filter { nowMs - it.heardMs in 0 until KEEP_MS }.sortedBy { it.heardMs }.takeLast(MOST_WAITING)
+        // A clock now behind the time heard (a negative age) keeps them.
+        (waiting + listOfNotNull(new)).filter { nowMs - it.heardMs < KEEP_MS }.sortedBy { it.heardMs }.takeLast(MOST_WAITING)
 
     /** NR12: a hand-over's answer. */
     fun handed(reply: Reply): Handed {
@@ -277,7 +279,8 @@ object NumberReceiver {
     )
     const val OPEN_SETTINGS = "Open this app's settings"
 
-    const val ON = "This phone receives number checks and checks in by itself."
+    // Plain truth until the background check-in exists (cleanup 3.58 b): nothing goes while the app is closed or locked.
+    const val ON = "Switched on. Keep this app open on this phone: messages are handed over while it is open."
     const val TESTING = "Switched on. The admin still sends this phone its test message."
     const val KEY_AGAIN = "The company system did not know this phone's receiver key. The app is setting up a new one by itself."
     const val CLOCK = "This phone's clock is wrong. Open the phone's Settings, then Date and time, and switch on automatic date and time. The app checks in again by itself."

@@ -19,12 +19,13 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"strings"
+	"net/url"
 	"sync"
 	"time"
 
 	"tailscale.com/envknob"
 	"tailscale.com/ipn"
+	"tailscale.com/net/dnsfallback/fallbacknames"
 	"tailscale.com/tsnet"
 )
 
@@ -53,6 +54,7 @@ type Node struct {
 
 	srv  *tsnet.Server
 	ln   net.Listener
+	dial func(ctx context.Context, network, address string) (net.Conn, error)
 	once sync.Once
 }
 
@@ -80,8 +82,14 @@ func Start(c *Config, s Store) (*Node, error) {
 	if c == nil || s == nil || c.ControlURL == "" || c.Dir == "" || c.Host == "" || c.Target == "" {
 		return nil, errors.New("pn: incomplete config")
 	}
-	if !strings.HasPrefix(c.ControlURL, "https://") && !strings.HasPrefix(c.ControlURL, "http://127.0.0.1:") {
+	u, err := url.Parse(c.ControlURL)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
 		return nil, errors.New("pn: the control server is reached encrypted only")
+	}
+	// Tailscale's own fallback DNS (bootstrap DNS through its relays, net/dnsfallback) answers only for its own names
+	// (fallbacknames.IsTailscaleHost); with a control server of ours it is never asked. Refusing those names keeps it so.
+	if fallbacknames.IsTailscaleHost(u.Hostname()) {
+		return nil, errors.New("pn: not our control server")
 	}
 	envknob.Setenv("TS_PANIC_IF_HIT_MAIN_CONTROL", "1")
 	envknob.SetNoLogsNoSupport() // a second guard; the tag ts_omit_logtail is the switch
@@ -112,9 +120,14 @@ func Start(c *Config, s Store) (*Node, error) {
 		srv.Close()
 		return nil, err
 	}
-	n := &Node{Port: ln.Addr().(*net.TCPAddr).Port, Secret: hex.EncodeToString(raw), srv: srv, ln: ln}
-	go http.Serve(ln, n.handler(c.Host, c.Target))
+	n := &Node{Port: ln.Addr().(*net.TCPAddr).Port, Secret: hex.EncodeToString(raw), srv: srv, ln: ln, dial: srv.Dial}
+	go n.serve(c.Host, c.Target)
 	return n, nil
+}
+
+// serve: a slow or idle client cannot hold the proxy (a tunnel, once open, has no time limit of its own).
+func (n *Node) serve(host, target string) {
+	(&http.Server{Handler: n.handler(host, target), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}).Serve(n.ln)
 }
 
 // handler: CONNECT only, to Host only, with the password only; the tunnel goes to Target on the private network.
@@ -135,7 +148,7 @@ func (n *Node) handler(host, target string) http.Handler {
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-		up, err := n.srv.Dial(ctx, "tcp", target)
+		up, err := n.dial(ctx, "tcp", target)
 		cancel()
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
@@ -152,6 +165,7 @@ func (n *Node) handler(host, target string) http.Handler {
 			up.Close()
 			return
 		}
+		down.SetDeadline(time.Time{}) // the header's time limit no longer applies to the tunnel
 		if _, err := down.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n")); err != nil {
 			up.Close()
 			down.Close()
@@ -174,7 +188,9 @@ func (n *Node) handler(host, target string) http.Handler {
 func (n *Node) Close() error {
 	n.once.Do(func() {
 		n.ln.Close()
-		n.srv.Close()
+		if n.srv != nil {
+			n.srv.Close()
+		}
 	})
 	return nil
 }

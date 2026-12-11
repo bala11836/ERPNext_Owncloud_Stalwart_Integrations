@@ -48,8 +48,16 @@ class PrivateLinkTest {
         Reply.Answer(200, fields = mapOf("key" to key, "control_url" to "https://$control", "server_address" to "100.100.0.5:443", "expires_in" to "600"))
     }
 
-    private val pretend = PrivateLink.Library { dir, control, joinKey, host, target, store ->
-        starts += "$control|$joinKey|$host|$target|$dir"
+    @Volatile
+    private var lastStore: PrivateLink.Store? = null
+
+    /** What a pretend node does when told to leave (default: nothing more). */
+    @Volatile
+    private var onLeave: (PrivateLink.Store, String) -> Unit = { _, _ -> }
+
+    private val pretend = PrivateLink.Library { dir, hostname, control, joinKey, host, target, store ->
+        starts += "$hostname|$control|$joinKey|$host|$target|$dir"
+        lastStore = store
         if (failures > 0) {
             failures--
             throw IllegalStateException("made-up failure")
@@ -62,7 +70,10 @@ class PrivateLinkTest {
             override fun close() {
                 closed++
             }
-            override fun leave() = left.countDown()
+            override fun leave() {
+                onLeave(store, dir)
+                left.countDown()
+            }
         }
     }
 
@@ -101,7 +112,7 @@ class PrivateLinkTest {
     fun joinsOnceAndRoutesOnlyTheServer() {
         follow()
         assertEquals(1, joins.size)
-        assertEquals("https://$control|$key|erp.example.com:443|100.100.0.5:443|${File(app.noBackupFilesDir, "pn").path}", starts.single())
+        assertEquals("app-phone|https://$control|$key|erp.example.com:443|100.100.0.5:443|${File(app.noBackupFilesDir, "pn").path}", starts.single())
         val proxy = PrivateLink.proxyFor("erp.example.com")
         assertNotNull(proxy)
         assertEquals("127.0.0.1", (proxy!!.address() as java.net.InetSocketAddress).hostString)
@@ -136,7 +147,7 @@ class PrivateLinkTest {
         Session.open(ByteArray(32) { 7 })
         follow()
         assertEquals("no second key", 1, joins.size)
-        assertTrue("rejoined with the kept state and no key", starts.last().startsWith("https://$control||"))
+        assertTrue("rejoined with the kept state and no key", starts.last().startsWith("app-phone|https://$control||"))
     }
 
     @Test
@@ -183,10 +194,18 @@ class PrivateLinkTest {
     fun aWipeWhileJoiningWins() {
         val inside = CountDownLatch(1)
         val go = CountDownLatch(1)
-        PrivateLink.library = PrivateLink.Library { dir, c, k, h, t, s ->
+        PrivateLink.library = PrivateLink.Library { dir, n, c, k, h, t, s ->
             inside.countDown()
             go.await(5, TimeUnit.SECONDS)
-            pretend.start(dir, c, k, h, t, s)
+            // A node that comes up although its sealed store now refuses writes (the wipe changed the generation).
+            val refused = object : PrivateLink.Store {
+                override fun read(key: String) = s.read(key)
+                override fun write(key: String, value: ByteArray): Boolean {
+                    assertFalse("the store refuses after the wipe", s.write(key, value))
+                    return true
+                }
+            }
+            pretend.start(dir, n, c, k, h, t, refused)
         }
         val join = thread { follow() }
         assertTrue(inside.await(5, TimeUnit.SECONDS))
@@ -195,6 +214,7 @@ class PrivateLinkTest {
         join.join(5_000)
         assertTrue("the node that came up after the wipe left", left.await(5, TimeUnit.SECONDS))
         assertNull(PrivateLink.proxyFor("erp.example.com"))
+        assertTrue(Safe(app).names().none { it.startsWith("pn.") })
     }
 
     @Test
@@ -237,5 +257,85 @@ class PrivateLinkTest {
             assertTrue("straight to the server, not through a proxy: ${asked.single()}", asked.single().startsWith("GET /api/method/ping"))
             assertEquals(200, (reply as Reply.Answer).status)
         }
+    }
+
+    private fun waitUntil(what: String, check: () -> Boolean) {
+        val until = System.nanoTime() + 5_000_000_000
+        while (!check() && System.nanoTime() < until) Thread.sleep(10)
+        assertTrue(what, check())
+    }
+
+    @Test
+    fun noDeadlockBetweenTheLockAndAJoin() {
+        // Review b94, 1: Session.lock holds Session's monitor while it calls PrivateLink.locked (the gate). A join must
+        // never hold the gate while it waits for Session (the safe's writes take Session's monitor).
+        val inside = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        PrivateLink.library = PrivateLink.Library { _, _, _, _, _, _, _ ->
+            inside.countDown()
+            go.await(5, TimeUnit.SECONDS)
+            object : PrivateLink.Running {
+                override val port = 18123
+                override val secret = "made-up-proxy-secret"
+                override fun close() {}
+                override fun leave() {}
+            }
+        }
+        val join = thread { follow() }
+        assertTrue(inside.await(5, TimeUnit.SECONDS))
+        val stopped = CountDownLatch(1)
+        synchronized(Session) { // as Session.lock holds it
+            go.countDown() // the join goes on to keep its record in the safe, which waits for Session
+            Thread.sleep(500)
+            val lock = thread { PrivateLink.locked(); stopped.countDown() }
+            assertTrue("the lock's call to PrivateLink went through while a join waited for Session", stopped.await(3, TimeUnit.SECONDS))
+            lock.join(1_000)
+        }
+        join.join(5_000)
+        assertFalse(join.isAlive)
+    }
+
+    @Test
+    fun aLeavingNodeWritesNothingBack() {
+        // Review b94, 2: a node told to leave may still write its state and files; after the wipe nothing of it stays.
+        onLeave = { store, dir ->
+            assertFalse("the store refuses after the wipe", store.write("_machinekey", secretState))
+            File(dir).mkdirs()
+            File(dir, "tailscaled.log1.txt").writeText("made-up")
+        }
+        follow()
+        Safe.wipe(app)
+        assertTrue(left.await(5, TimeUnit.SECONDS))
+        waitUntil("the folder is gone after leaving") { !File(app.noBackupFilesDir, "pn").exists() }
+        assertTrue(Safe(app).names().none { it.startsWith("pn.") })
+    }
+
+    @Test
+    fun aRefusedNewKeyKeepsTheKeptNode() {
+        // Review b94, 4: the kept node is forgotten only once a new join key is here.
+        follow()
+        PrivateLink.locked()
+        failures = 1
+        PrivateLink.follow(app, true, true, "erp.example.com") { Reply.NoConnection("no signal") }
+        assertTrue("the kept node is still there", Safe(app).names().any { it.startsWith("pn.state.") })
+        assertTrue(Safe(app).names().contains("pn.joined"))
+        follow()
+        assertEquals("rejoined with it, no new key", 1, joins.size)
+    }
+
+    @Test
+    fun theProxyPasswordOnlyForTheNodesProxy() {
+        follow()
+        fun ask(host: String, port: Int, type: java.net.Authenticator.RequestorType) =
+            java.net.Authenticator.requestPasswordAuthentication(host, null, port, "http", "pn", "basic", null, type)
+        val got = ask(loopback, 18123, java.net.Authenticator.RequestorType.PROXY)
+        assertNotNull(got)
+        assertEquals("pn", got!!.userName)
+        assertEquals("made-up-proxy-secret", String(got.password))
+        assertNull("another host", ask("192.0.2.1", 18123, java.net.Authenticator.RequestorType.PROXY))
+        assertNull("another port", ask(loopback, 18124, java.net.Authenticator.RequestorType.PROXY))
+        assertNull("a server, not the proxy", ask(loopback, 18123, java.net.Authenticator.RequestorType.SERVER))
+        PrivateLink.locked()
+        assertNull("the node is down", ask(loopback, 18123, java.net.Authenticator.RequestorType.PROXY))
     }
 }

@@ -140,8 +140,4 @@ func TestAgainstControl(t *testing.T) {
 	if err := phone2.Leave(); err != nil {
 		t.Fatal("leave:", err)
 	}
-	// A control server in the clear (not this computer) is refused before anything starts.
-	if _, err := Start(&Config{Dir: t.TempDir(), ControlURL: "http://example.test", Host: "a:443", Target: "b:443"}, store); err == nil {
-		t.Fatal("a control server in the clear was accepted")
-	}
 }

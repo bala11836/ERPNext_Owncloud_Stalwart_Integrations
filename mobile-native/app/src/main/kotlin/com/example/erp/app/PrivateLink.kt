@@ -43,8 +43,11 @@ object PrivateLink {
 
     /** The node library. Throws when joining fails (nothing then keeps running). */
     fun interface Library {
-        fun start(dir: String, controlUrl: String, joinKey: String, host: String, target: String, store: Store): Running
+        fun start(dir: String, hostname: String, controlUrl: String, joinKey: String, host: String, target: String, store: Store): Running
     }
+
+    /** The node's name on the private network: the same neutral word on every phone, never a person's or a phone's name. */
+    const val HOSTNAME = "app-phone"
 
     @Volatile
     var library: Library? = null
@@ -105,21 +108,25 @@ object PrivateLink {
         val made = generation
         // With a kept node: rejoin with no key. A failed rejoin (the control server removed the idle node): a new key, once.
         for (fresh in if (kept != null) listOf(false, true) else listOf(true)) {
-            if (fresh) forgetState(context)
             val joined = if (fresh) PrivateNetwork.read(join()) ?: return false else null
+            // The kept node goes only once a new join key is here: a refused or lost pn_join keeps it for the next try.
+            if (fresh) forgetState(context)
             val control = joined?.controlUrl ?: kept!![0]
             val target = joined?.serverAddress ?: kept!![1]
             val node = try {
-                lib.start(dir(context).path, control, joined?.key.orEmpty(), PrivateNetwork.target(serverHost), target, SealedStore(safe))
+                lib.start(dir(context).path, HOSTNAME, control, joined?.key.orEmpty(), PrivateNetwork.target(serverHost), target, SealedStore(safe, made))
             } catch (e: Exception) {
                 android.util.Log.w("PrivateLink", "join failed: ${e.javaClass.simpleName}")
                 continue
             }
             answerProxy(node) // before the node is used: it answers only for this node, once it is the one up
-            val held = synchronized(gate) {
+            // The join's control server and address, sealed before the gate: nothing under the gate takes Session's
+            // monitor (Session.lock holds it while it calls [locked], which takes the gate: review b94, 1).
+            val wrote = joined == null || safe.put(JOINED, "$control\n$target")
+            val held = wrote && synchronized(gate) {
                 // Signed out or erased while joining: it leaves. Locked while joining: it stops, its state stays sealed.
-                // The join's control server and address are kept (sealed) under the same lock, so a wipe never misses them.
-                if (generation == made && Session.isOpen && (joined == null || safe.put(JOINED, "$control\n$target"))) {
+                // Session.isOpen only reads the key's state; it takes no monitor of Session's.
+                if (generation == made && Session.isOpen) {
                     up = Up(node, serverHost)
                     true
                 } else {
@@ -127,7 +134,12 @@ object PrivateLink {
                 }
             }
             if (!held) {
-                if (generation != made) node.leave() else node.close()
+                if (generation != made) {
+                    safe.remove(JOINED)
+                    node.leave()
+                } else {
+                    node.close()
+                }
                 return false
             }
             return true
@@ -162,14 +174,24 @@ object PrivateLink {
      * effort, on its own thread: a wipe never waits for the network), its sealed state and its folder go.
      */
     fun wipe(context: Context) {
-        val was = synchronized(gate) {
+        val (was, now) = synchronized(gate) {
             generation++
-            up.also { up = null }
+            (up to generation).also { up = null }
         }
         line = null
-        if (was != null) Thread({ runCatching { was.node.leave() }.onFailure { android.util.Log.w("PrivateLink", "leave failed: ${it.javaClass.simpleName}") } }, "pn-leave").start()
         forgetState(context)
         dir(context).deleteRecursively()
+        if (was != null) {
+            Thread({
+                runCatching { was.node.leave() }.onFailure { android.util.Log.w("PrivateLink", "leave failed: ${it.javaClass.simpleName}") }
+                // Whatever the leaving node wrote into its folder goes too (its sealed store refuses writes after the wipe);
+                // not when a newer sign-in already joined meanwhile.
+                if (generation == now) {
+                    forgetState(context)
+                    dir(context).deleteRecursively()
+                }
+            }, "pn-leave").start()
+        }
     }
 
     private fun forgetState(context: Context) {
@@ -181,8 +203,9 @@ object PrivateLink {
 
     private const val LOOPBACK = "127.0.0.1"
 
-    private class SealedStore(private val safe: Safe) : Store {
+    /** [made]: the wipe generation it was made in; after a wipe it writes nothing (a leaving node never writes its key back). */
+    private class SealedStore(private val safe: Safe, private val made: Int) : Store {
         override fun read(key: String): ByteArray = safe.get(STATE + key)?.let { Base64.decode(it, Base64.NO_WRAP) } ?: ByteArray(0)
-        override fun write(key: String, value: ByteArray): Boolean = safe.put(STATE + key, Base64.encodeToString(value, Base64.NO_WRAP))
+        override fun write(key: String, value: ByteArray): Boolean = generation == made && safe.put(STATE + key, Base64.encodeToString(value, Base64.NO_WRAP))
     }
 }

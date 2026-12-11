@@ -23,6 +23,11 @@ details only after the app lock, from ERPNext, as the signed-in person.
 - `Native Sign-in Settings` (single DocType, System Manager only; P134): the maximum age of a phone app sign-in,
   30 days by default, 1 to 90, checked on save, changes kept in its versions. It lives here because the portal is
   not a Frappe module folder; the rule and its default are in `portal/mobile.py`, which enforces it (portal README).
+  Since P216 also the trace's keep time (`trace_keep_days`, 14 days, 1 to 30; TR-1); its default is written by the
+  patch `patches/sign_in_defaults.py`. `patches/native_sign_in_chains.py` (RT-1) closes the phone renewal tokens
+  issued before the renewal rule (portal README).
+- `App Request Trace` (DocType, System Manager read only; TR-1, P216) and the Script Report of the same name: what
+  each phone app request got, written by `portal/trace.py` (portal README). Here for the same reason as the settings.
 - `Mobile Device` (DocType, System Manager only): one row per phone: person, platform, push address (hidden),
   on/off, registered. **One phone per person**: registering a new phone removes the older one; the same push
   address signed in by someone else moves to them; a disabled user's phones are removed.

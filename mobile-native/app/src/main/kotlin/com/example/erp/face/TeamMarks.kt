@@ -505,6 +505,18 @@ object TeamMarks {
 
         /** `no_access`: the outbox went, so the marks go too (counted with it). */
         override fun forget() = wipe(context)
+
+        /**
+         * BG-1 (MD, 11 Dec 2026): the sync this mark's item sends (its photos included), for the job's copy while it
+         * waits; read with the app open. Null when the mark cannot be read now: no copy, the open app sends it.
+         */
+        override fun sendArgs(item: Pending): Map<String, String?>? = try {
+            val id = item.args[CAPTURE]
+            id?.let { find(it, PhoneFaces.wipeToken(), item.user) }?.let { TeamOffline.syncArgs(PhoneFaces.deviceId(context), it.copy(requestId = item.id)) }
+        } catch (e: IOException) {
+            Log.e(TAG, "a team mark could not be read for its send copy; the open app sends it", e)
+            null
+        }
     }
 
     /**

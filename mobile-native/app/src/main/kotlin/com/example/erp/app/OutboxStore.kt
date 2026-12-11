@@ -76,6 +76,12 @@ class OutboxStore private constructor(private val app: Context) {
 
         /** The outbox went (`no_access`): its own store goes too. */
         fun forget() {}
+
+        /**
+         * BG-1 (MD, 11 Dec 2026): exactly what [item] sends, for its send copy (the team's mark: its sync with the photos),
+         * read while the app is open; null when it cannot be read now (no copy: the open app sends it).
+         */
+        fun sendArgs(item: Pending): Map<String, String?>? = null
     }
 
     /**
@@ -193,10 +199,19 @@ class OutboxStore private constructor(private val app: Context) {
      */
     fun keep(item: Pending): Boolean {
         if (!keepHere(item)) return false
-        // BG-1: its send copy for the job, as stored (never its words); the job is planned. Without a send key (no token
-        // yet, or the phone cannot keep one) nothing is copied and the open app sends it as before.
-        kept().items.firstOrNull { it.id == item.id }?.let { if (SendBox.keep(app, it)) SendJob.plan(app) }
+        // BG-1 (MD, 11 Dec 2026: every kept record goes in the background): its send copy, exactly what it sends (a
+        // step's proof photo itself, not its file's name), never its words; the job is planned. Without a send key (no
+        // token yet, or the phone cannot keep one) nothing is copied and the open app sends it as before.
+        val stored = kept().items.firstOrNull { it.id == item.id } ?: return true
+        if (copy(if (ProofPhotos.FILE in stored.args) stored.copy(args = item.args) else stored)) SendJob.plan(app)
         return true
+    }
+
+    /** BG-1: the send copy of [item] (its args as sent: a sender's own, or as given). False: none kept. */
+    private fun copy(item: Pending): Boolean {
+        val own = senders[item.method]
+        val args = if (own == null) item.args else own.sendArgs(item) ?: return false
+        return SendBox.keep(app, item.copy(args = args))
     }
 
     private fun keepHere(item: Pending): Boolean {
@@ -308,7 +323,7 @@ class OutboxStore private constructor(private val app: Context) {
     private fun replace(item: Pending, next: Pending?) {
         change { now -> if (now.items.none { it.id == item.id }) null else now.copy(items = now.items.filterNot { it.id == item.id } + listOfNotNull(next)) }
         SendBox.remove(app, item.id)
-        next?.let { SendBox.keep(app, it) }
+        next?.let { copy(it) }
         item.args[ProofPhotos.FILE]?.takeIf { it != next?.args?.get(ProofPhotos.FILE) }?.let { ProofPhotos.delete(app, it) }
     }
 
@@ -337,15 +352,18 @@ class OutboxStore private constructor(private val app: Context) {
     private fun adoptAnswers() {
         // Only while what is kept here can be read: a locked or damaged outbox decides nothing about the copies.
         val here = opened()?.items ?: return
-        val copies = SendBox.items(app)?.items.orEmpty()
-        for (sent in copies) {
-            val mine = here.firstOrNull { it.id == sent.id }
-            // A copy whose item went by a way that took no copy with it: the job must not send it.
-            if (mine == null) SendBox.remove(app, sent.id) else if (sent.tried) markTried(mine)
+        for ((id, tried) in SendBox.ids(app).orEmpty()) {
+            val mine = here.firstOrNull { it.id == id }
+            // A copy whose item went by a way that took no copy with it (or whose removal could not be written): it goes.
+            if (mine == null) SendBox.remove(app, id) else if (tried) markTried(mine)
         }
+        SendBox.tidy(app)
         val answers = SendBox.answers(app) ?: return
         if (answers.isEmpty()) return
-        for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { settle(it, BackgroundSend.told(answer, it)) }
+        for (answer in answers) kept().items.firstOrNull { it.id == answer.id }?.let { item ->
+            // A team mark the job sent: its sender reads the first answer by sending again under the same ID (TM-S3).
+            if (answer.kind == com.example.erp.core.JobAnswer.Kind.SENT) markTried(item) else settle(item, BackgroundSend.told(answer, item))
+        }
         SendBox.forgetAnswers(app)
     }
 

@@ -30,9 +30,11 @@ import org.json.JSONObject
 /**
  * BG-1 (plan sections 3 and 4; core `BackgroundSend`): the second safe. A key in the phone's secure chip that needs no
  * fingerprint ([ALIAS]; StrongBox where the phone has it) locks a random data key, and that data key seals ([Seal],
- * unchanged) only these four values: the waiting items' send copies ([ITEMS], never the words a screen shows for
- * them), the server's clock offset ([CLOCK]), the send-only token ([TOKEN]) and the answers the job got ([ANSWERS],
- * until the next unlock). Never the sign-in's tokens, the start answer or anything read from the server.
+ * unchanged) only these: the list of the waiting items ([ITEMS]) and each waiting item's send copy in its own sealed
+ * file ([putItem]: exactly what it sends, its photo included; never the words a screen shows for it), the server's clock
+ * offset ([CLOCK]), the send-only token ([TOKEN]) and the answers the job got ([ANSWERS], until the next unlock). A copy
+ * is there only while its item waits in the outbox (MD, 11 Dec 2026: every kept record goes in the background) and goes
+ * the moment it is settled. Never the sign-in's tokens, the start answer or anything read from the server.
  *
  * Only after the phone's first unlock since a restart: the app is not direct-boot aware, so none of its parts runs
  * before it, and this file lives in the app's normal storage, which the phone opens only then. Made by the open,
@@ -53,7 +55,8 @@ object SendSafe {
     /** The chip's part: Android's key store; a test plays it (the test phone has no key store). */
     internal interface Chip {
         /** Makes the key; false when the phone cannot make it as asked (nothing is left behind). */
-        fun make(strongBox: Boolean): Boolean
+        /** Makes the key and says what the chip made ([Made]); null when it could not (nothing is left behind). */
+        fun make(strongBox: Boolean): Made?
         fun wrap(plain: ByteArray): ByteArray?
         fun unwrap(locked: ByteArray): ByteArray?
         fun forget()
@@ -73,7 +76,12 @@ object SendSafe {
         val prefs = prefs(context)
         if (prefs.contains(WRAPPED)) return withKey(context) { true } == true
         val strongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
-        if (!chip.make(strongBox)) return false
+        val made = chip.make(strongBox) ?: return false
+        // K3: in the chip, as asked; anything weaker is deleted and no background sending happens.
+        if (!asAsked(made.inChip, made.keySize, made.userAuth)) {
+            chip.forget()
+            return false
+        }
         val dataKey = ByteArray(32).also { SecureRandom().nextBytes(it) }
         val locked = chip.wrap(dataKey)
         dataKey.fill(0)
@@ -125,13 +133,73 @@ object SendSafe {
     @Synchronized
     fun remove(context: Context, name: String) = prefs(context).edit(commit = true) { remove(name) }
 
-    /** Every wipe (K4-K8, K10): the job stops, the key goes, the file is emptied. Needs no key, so it works while locked. */
+    /** Every wipe (K4-K8, K10): the job stops, the key goes, the file and the copies are emptied. Needs no key, so it works while locked. */
     @Synchronized
     fun wipe(context: Context) {
         SendJob.cancel(context)
         chip.forget()
         prefs(context).edit(commit = true) { clear() }
+        dir(context).deleteRecursively()
     }
+
+    private const val DIR = "send-items"
+
+    private fun dir(context: Context) = java.io.File(context.applicationContext.noBackupFilesDir, DIR)
+
+    /** A copy's file is named by the SHA-256 of its request ID: the ID itself is not in the folder's listing. */
+    private fun fileName(id: String): String = java.security.MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun itemFile(context: Context, id: String) = java.io.File(dir(context), fileName(id))
+
+    /**
+     * One waiting item's send copy, sealed under "send-items/<name>" (a file moved to another name does not open), written
+     * whole to a new file and swapped in, so a stop half-way leaves no half copy. False: not written.
+     */
+    @Synchronized
+    fun putItem(context: Context, id: String, text: String): Boolean {
+        val name = fileName(id)
+        val sealed = withKey(context) { Seal.seal(it, "$DIR/$name", text.toByteArray()) } ?: return false
+        val folder = dir(context).apply { mkdirs() }
+        val next = java.io.File(folder, "$name.new")
+        return try {
+            java.io.FileOutputStream(next).use { out ->
+                out.write(sealed)
+                out.fd.sync()
+            }
+            java.nio.file.Files.move(next.toPath(), java.io.File(folder, name).toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            true
+        } catch (e: java.io.IOException) {
+            Log.e(TAG, "a send copy could not be written", e)
+            next.delete()
+            false
+        }
+    }
+
+    /** The copy of [id]; null when there is none, no key, or it does not open (then it is never sent). */
+    @Synchronized
+    fun getItem(context: Context, id: String): String? {
+        val file = itemFile(context, id)
+        if (!file.exists()) return null
+        val bytes = try { file.readBytes() } catch (e: java.io.IOException) { Log.e(TAG, "a send copy could not be read now", e); return null }
+        return withKey(context) { Seal.open(it, "$DIR/${file.name}", bytes) }?.toString(Charsets.UTF_8)
+    }
+
+    /** The copy of [id] goes; needs no key. True when no file of it is left. */
+    @Synchronized
+    fun removeItem(context: Context, id: String): Boolean = itemFile(context, id).let { it.delete() || !it.exists() }
+
+    /** Files no listed item names (a stop between a file and the list) go, and the halves of a write cut short. */
+    @Synchronized
+    fun keepOnlyItems(context: Context, ids: Collection<String>) {
+        val names = ids.map(::fileName).toSet()
+        dir(context).listFiles()?.filter { it.name !in names }?.forEach { it.delete() }
+    }
+
+    /** K3: the key as the chip says it made it: [inChip] (the trusted environment or StrongBox), AES-256, no fingerprint. */
+    internal fun asAsked(inChip: Boolean, keySize: Int, userAuth: Boolean): Boolean = inChip && keySize == 256 && !userAuth
+
+    /** What the chip says it made (its `KeyInfo`): inside the trusted environment or StrongBox, the size, a fingerprint asked. */
+    internal data class Made(val inChip: Boolean, val keySize: Int, val userAuth: Boolean)
 
     /** The key in Android's key store: AES-256-GCM, no fingerprint, StrongBox where the phone has it, read back after making. */
     private object KeyStoreChip : Chip {
@@ -143,7 +211,7 @@ object SendSafe {
 
         private fun key(): SecretKey? = store().getKey(ALIAS, null) as? SecretKey
 
-        override fun make(strongBox: Boolean): Boolean = try {
+        override fun make(strongBox: Boolean): Made? = try {
             ChipKey.preferStrongBox(strongBox) { inStrongBox ->
                 val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
@@ -158,24 +226,17 @@ object SendSafe {
             }
             val key = key() ?: throw java.security.GeneralSecurityException("no key after making it")
             val info = SecretKeyFactory.getInstance(key.algorithm, STORE).getKeySpec(key, KeyInfo::class.java) as KeyInfo
-            // K3: in the chip, as asked; anything weaker is deleted and no background sending happens.
-            if (!asAsked(info)) {
-                forget()
-                false
-            } else true
-        } catch (e: Exception) { // the phone's own key store throws more kinds than it documents
-            Log.e(TAG, "the send key could not be made", e)
-            forget()
-            false
-        }
-
-        private fun asAsked(info: KeyInfo): Boolean {
             @Suppress("DEPRECATION")
             val inChip = if (Build.VERSION.SDK_INT >= 31) info.securityLevel.let {
                 it == KeyProperties.SECURITY_LEVEL_TRUSTED_ENVIRONMENT || it == KeyProperties.SECURITY_LEVEL_STRONGBOX
             } else info.isInsideSecureHardware
-            return inChip && info.keySize == 256 && !info.isUserAuthenticationRequired
+            Made(inChip, info.keySize, info.isUserAuthenticationRequired)
+        } catch (e: Exception) { // the phone's own key store throws more kinds than it documents
+            Log.e(TAG, "the send key could not be made", e)
+            forget()
+            null
         }
+
 
         override fun wrap(plain: ByteArray): ByteArray? = try {
             val cipher = Cipher.getInstance(AES_GCM).apply { init(Cipher.ENCRYPT_MODE, key() ?: return null) }
@@ -204,9 +265,9 @@ object SendSafe {
 }
 
 /**
- * What the second safe holds, read and changed whole under one lock: the send copies (with the items the job must
- * leave to the open app), the clock offset, the token and the job's answers. One run of sending at a time ([sending]),
- * shared by the job and the open app.
+ * What the second safe holds: the list of the waiting items' copies (their IDs, which were tried, which the job leaves
+ * to the open app), each copy in its own file, the clock offset, the token and the job's answers. Changed under one lock.
+ * One run of sending at a time ([sending]), shared by the job and the open app.
  */
 object SendBox {
     /** One run of sending at a time, in this process (the job runs in it). */
@@ -214,50 +275,88 @@ object SendBox {
 
     data class Items(val items: List<Pending>, val skip: Set<String>)
 
-    /** The send copies; empty when nothing is stored; null when something is stored that cannot be opened now. */
+    private data class Index(val ids: List<String> = emptyList(), val tried: Set<String> = emptySet(), val skip: Set<String> = emptySet())
+
+    @Synchronized
+    private fun index(context: Context): Index? {
+        if (!SendSafe.has(context, SendSafe.ITEMS)) return Index()
+        return SendSafe.get(context, SendSafe.ITEMS)?.let(::parseIndex)
+    }
+
+    private fun write(context: Context, index: Index): Boolean = SendSafe.put(context, SendSafe.ITEMS, indexText(index))
+
+    /**
+     * The copies, whole (their files opened); empty when nothing is kept; null when the list cannot be opened now. A copy
+     * whose file is gone or does not open is left out: it is never sent (the open app sends its item).
+     */
     @Synchronized
     fun items(context: Context): Items? {
-        if (!SendSafe.has(context, SendSafe.ITEMS)) return Items(emptyList(), emptySet())
-        return SendSafe.get(context, SendSafe.ITEMS)?.let(::parseItems)
+        val index = index(context) ?: return null
+        val items = index.ids.mapNotNull { id -> SendSafe.getItem(context, id)?.let(::parseItem)?.takeIf { it.id == id }?.let { if (id in index.tried) it.copy(tried = true) else it } }
+        return Items(items, index.skip)
     }
 
+    /** Only the IDs, with whether each was tried; no copy is opened. Null when the list cannot be opened now. */
     @Synchronized
-    private fun change(context: Context, change: (Items) -> Items?): Boolean {
-        val now = items(context) ?: return false
-        val next = change(now) ?: return true
-        return SendSafe.put(context, SendSafe.ITEMS, itemsText(next))
-    }
+    fun ids(context: Context): List<Pair<String, Boolean>>? = index(context)?.let { i -> i.ids.map { it to (it in i.tried) } }
 
-    /** Keeps the send copy of [item] (never its words), once. */
-    fun keep(context: Context, item: Pending): Boolean =
-        change(context) { now -> if (now.items.any { it.id == item.id }) null else now.copy(items = now.items + item.copy(what = "")) }
+    /** Keeps the send copy of [item] (exactly what it sends, never its words), once. False: not kept (no send key). */
+    @Synchronized
+    fun keep(context: Context, item: Pending): Boolean {
+        val index = index(context) ?: return false
+        if (item.id in index.ids) return true
+        if (!SendSafe.putItem(context, item.id, itemText(item.copy(what = "")))) return false
+        if (write(context, index.copy(ids = index.ids + item.id, tried = if (item.tried) index.tried + item.id else index.tried))) return true
+        SendSafe.removeItem(context, item.id)
+        return false
+    }
 
     /** Noted before it leaves (Outbox I4). False: not noted, or no longer kept. */
+    @Synchronized
     fun markTried(context: Context, id: String): Boolean {
-        var still = false
-        val done = change(context) { now ->
-            still = now.items.any { it.id == id }
-            if (!still) null else now.copy(items = now.items.map { if (it.id == id) it.copy(tried = true) else it })
-        }
-        return done && still
+        val index = index(context) ?: return false
+        if (id !in index.ids) return false
+        return id in index.tried || write(context, index.copy(tried = index.tried + id))
     }
 
-    /** The item goes (answered by the open app, or discarded). */
-    fun remove(context: Context, id: String): Boolean =
-        change(context) { now -> if (now.items.none { it.id == id }) null else Items(now.items.filterNot { it.id == id }, now.skip - id) }
+    /**
+     * The item goes (settled by the open app or the job, discarded, too old). Its file goes first: a list that could not
+     * be written still names it, but without its file it is never sent, and the next opening takes it off the list.
+     */
+    @Synchronized
+    fun remove(context: Context, id: String): Boolean {
+        val gone = SendSafe.removeItem(context, id)
+        val index = index(context) ?: return gone
+        if (id !in index.ids) return gone
+        return write(context, Index(index.ids - id, index.tried - id, index.skip - id)) && gone
+    }
 
     /** L6: the job leaves this one to the open app from now on. */
-    fun openAppOnly(context: Context, id: String): Boolean = change(context) { now -> now.copy(skip = now.skip + id) }
+    @Synchronized
+    fun openAppOnly(context: Context, id: String): Boolean {
+        val index = index(context) ?: return false
+        return write(context, index.copy(skip = index.skip + id))
+    }
+
+    /** Files no listed copy names go (a stop between a file and the list). Only while the list can be opened. */
+    @Synchronized
+    fun tidy(context: Context) {
+        val index = index(context) ?: return
+        SendSafe.keepOnlyItems(context, index.ids)
+    }
 
     /** U1: the job's answer: kept for the next unlock, then the item goes (only while it is still kept). */
     @Synchronized
     fun answer(context: Context, answer: JobAnswer): Boolean {
-        val now = items(context) ?: return false
-        if (now.items.none { it.id == answer.id }) return true
+        val index = index(context) ?: return false
+        if (answer.id !in index.ids) return true
         val answers = answers(context) ?: return false
         if (!SendSafe.put(context, SendSafe.ANSWERS, answersText(answers.filterNot { it.id == answer.id } + answer))) return false
         return remove(context, answer.id)
     }
+
+    /** The job dropped a copy itself (a team mark past its limit: the open app's sender tells it). */
+    fun drop(context: Context, id: String): Boolean = remove(context, id)
 
     /** The job's answers not yet told; null when they cannot be opened. */
     @Synchronized
@@ -294,33 +393,37 @@ object SendBox {
     /** J9, K9: the token goes (refused, ended, sign-out); the send copies stay for the open app. */
     fun forgetToken(context: Context) = SendSafe.remove(context, SendSafe.TOKEN)
 
-    private fun itemsText(items: Items): String = JSONObject()
-        .put("items", JSONArray().apply {
-            for (item in items.items) put(
-                JSONObject().put("id", item.id).put("method", item.method).put("doc", item.doc).put("key", item.key)
-                    .put("user", item.user).put("made_at", item.madeAt).put("limit_ms", item.limitMs ?: JSONObject.NULL).put("tried", item.tried)
-                    .put("header", item.header ?: JSONObject.NULL).put("own", item.own).put("offset_s", item.offsetS ?: JSONObject.NULL).put("online", item.online)
-                    .put("args", JSONObject().apply { for ((name, value) in item.args) put(name, value ?: JSONObject.NULL) }),
-            )
-        })
-        .put("skip", JSONArray(items.skip.sorted()))
+    private fun indexText(index: Index): String = JSONObject()
+        .put("ids", JSONArray(index.ids))
+        .put("tried", JSONArray(index.tried.sorted()))
+        .put("skip", JSONArray(index.skip.sorted()))
         .toString()
 
-    /** Null when what is stored cannot be read as send copies: nothing is sent from it. */
-    private fun parseItems(text: String): Items? = try {
+    private fun parseIndex(text: String): Index? = try {
         val json = JSONObject(text)
-        val list = json.getJSONArray("items")
-        val items = (0 until list.length()).map { i ->
-            val o = list.getJSONObject(i)
-            val args = o.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { k -> if (a.isNull(k)) null else a.getString(k) } }
-            Pending(
-                o.getString("id"), o.getString("method"), args, "", o.getString("doc"), o.getString("key"), o.getString("user"), o.getLong("made_at"),
-                if (o.isNull("limit_ms")) null else o.getLong("limit_ms"), o.getBoolean("tried"), if (o.isNull("header")) null else o.getString("header"),
-                o.getBoolean("own"), if (o.isNull("offset_s")) null else o.getLong("offset_s"), o.getBoolean("online"),
-            )
-        }
-        val skip = json.getJSONArray("skip").let { s -> (0 until s.length()).map { s.getString(it) }.toSet() }
-        Items(items, skip)
+        fun list(name: String) = json.getJSONArray(name).let { a -> (0 until a.length()).map { a.getString(it) } }
+        Index(list("ids"), list("tried").toSet(), list("skip").toSet())
+    } catch (e: JSONException) {
+        null
+    }
+
+    private fun itemText(item: Pending): String = JSONObject().put("id", item.id).put("method", item.method).put("doc", item.doc).put("key", item.key)
+        .put("user", item.user).put("made_at", item.madeAt).put("limit_ms", item.limitMs ?: JSONObject.NULL).put("tried", item.tried)
+        .put("header", item.header ?: JSONObject.NULL).put("own", item.own).put("offset_s", item.offsetS ?: JSONObject.NULL).put("online", item.online)
+        .put("mark", item.mark?.let { JSONObject().put("wall_ms", it.wallMs).put("since_boot_ms", it.sinceBootMs).put("boot", it.boot) } ?: JSONObject.NULL)
+        .put("args", JSONObject().apply { for ((name, value) in item.args) put(name, value ?: JSONObject.NULL) })
+        .toString()
+
+    /** Null when what is stored cannot be read as a send copy: it is not sent. */
+    private fun parseItem(text: String): Pending? = try {
+        val o = JSONObject(text)
+        val args = o.getJSONObject("args").let { a -> a.keys().asSequence().associateWith { k -> if (a.isNull(k)) null else a.getString(k) } }
+        Pending(
+            o.getString("id"), o.getString("method"), args, "", o.getString("doc"), o.getString("key"), o.getString("user"), o.getLong("made_at"),
+            if (o.isNull("limit_ms")) null else o.getLong("limit_ms"), o.getBoolean("tried"), if (o.isNull("header")) null else o.getString("header"),
+            o.getBoolean("own"), if (o.isNull("offset_s")) null else o.getLong("offset_s"), o.getBoolean("online"),
+            if (o.isNull("mark")) null else o.getJSONObject("mark").let { m -> com.example.erp.core.ClockMark(m.getLong("wall_ms"), m.getLong("since_boot_ms"), m.getInt("boot")) },
+        )
     } catch (e: JSONException) {
         null
     }

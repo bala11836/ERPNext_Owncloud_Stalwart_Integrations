@@ -207,6 +207,45 @@ class SendJobTest {
         }
     }
 
+    /** J0: the open app sends an item itself: its copy goes at once (nothing is left that the job could send again). */
+    @Test
+    fun j0_aCopyGoesWhenTheOpenAppSettlesItsItem() {
+        Session.open(ByteArray(32) { 7 })
+        val box = outbox()
+        try {
+            assertTrue(box.keep(item()))
+            assertEquals(1, SendBox.items(app)!!.items.size)
+            val server = Transport { _, _, _ -> Reply.Answer(200, fields = mapOf("name" to "ATT-1")) }
+            box.flush(server, server, com.example.erp.core.Tracer(), pause = {})
+            assertTrue(box.waiting.isEmpty())
+            assertTrue("its copy went", SendBox.items(app)!!.items.isEmpty())
+            assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+            assertTrue("the job sends nothing", calls.isEmpty())
+        } finally {
+            box.forget()
+            Session.lock()
+        }
+    }
+
+    /** J20: a team mark is sent by the job; the open app sends it again under the same ID to read its first answer. */
+    @Test
+    fun j20_aTeamMarkGoesAndTheOpenAppReadsItsAnswer() {
+        val mark = Pending("req-0000000000000020", com.example.erp.core.TeamOffline.SYNC, mapOf("device_id" to "d", "request_id" to "req-0000000000000020", "complete" to "false", "captures" to "[{}]", "attempts" to "[]"), "", "team|W-1", "team|W-1", me, System.currentTimeMillis() - 60_000, 7 * com.example.erp.core.Outbox.ONE_DAY_MS)
+        assertTrue(SendBox.keep(app, mark))
+        reply = { Reply.Answer(200, fields = mapOf("captures" to "[]")) }
+        assertEquals(PassEnd.DONE, SendJob.runOnce(app))
+        assertEquals(listOf(com.example.erp.core.TeamOffline.SYNC), calls.map { it.second })
+        assertEquals("sent unchanged", mark.args, calls.single().third)
+        assertTrue("its copy (with its photos) goes", SendBox.items(app)!!.items.isEmpty())
+        assertEquals(JobAnswer.Kind.SENT, SendBox.answers(app)!!.single().kind)
+        // Too old: the job drops the copy without sending.
+        calls.clear()
+        assertTrue(SendBox.keep(app, mark.copy(id = "req-0000000000000021", madeAt = 1L)))
+        SendJob.runOnce(app)
+        assertTrue(calls.isEmpty())
+        assertTrue(SendBox.items(app)!!.items.isEmpty())
+    }
+
     /** K10: `no_access` (and `account_disabled`) erases the outbox, and the second safe with it. */
     @Test
     fun k10_theOutboxErasedTakesTheSecondSafe() {

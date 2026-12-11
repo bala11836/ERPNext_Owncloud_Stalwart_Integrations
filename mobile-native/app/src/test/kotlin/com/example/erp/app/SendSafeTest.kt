@@ -22,15 +22,15 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /** The chip of the second safe, played (the test phone has no key store): it locks by a fixed pattern while its key lives. */
-internal class PlayedChip(private val makes: Boolean = true) : SendSafe.Chip {
+internal class PlayedChip(private val makes: Boolean = true, private val says: SendSafe.Made = SendSafe.Made(true, 256, false)) : SendSafe.Chip {
     var made = false
     var forgot = 0
     var strongBoxAsked: Boolean? = null
 
-    override fun make(strongBox: Boolean): Boolean {
+    override fun make(strongBox: Boolean): SendSafe.Made? {
         strongBoxAsked = strongBox
         made = makes
-        return makes
+        return says.takeIf { makes }
     }
 
     override fun wrap(plain: ByteArray): ByteArray? = if (made) plain.map { (it.toInt() xor 0x5a).toByte() }.toByteArray() else null
@@ -73,6 +73,7 @@ class SendSafeTest {
     private fun empty() {
         assertTrue("the file is empty", app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
         assertFalse("the key is gone", chip.made)
+        assertFalse("the copies are gone", java.io.File(app.noBackupFilesDir, "send-items").exists())
     }
 
     @Test
@@ -101,6 +102,49 @@ class SendSafeTest {
         assertFalse(SendSafe.ready(app))
         assertFalse("nothing is kept without the key", SendBox.keep(app, item()))
         assertTrue(app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
+    }
+
+    /** K3 (Opus review of dec9cbf7): a key the chip made in software, with a fingerprint or not AES-256 is deleted. */
+    @Test
+    fun k3b_aKeyNotMadeAsAskedIsDeletedAndNothingIsKept() {
+        for (says in listOf(SendSafe.Made(false, 256, false), SendSafe.Made(true, 128, false), SendSafe.Made(true, 256, true))) {
+            val weak = PlayedChip(says = says)
+            SendSafe.chip = weak
+            assertFalse(says.toString(), SendSafe.ready(app))
+            assertEquals("$says: deleted", 1, weak.forgot)
+            assertFalse("$says: no send copy without the key", SendBox.keep(app, item()))
+            assertTrue(app.getSharedPreferences(SendSafe.FILE, Context.MODE_PRIVATE).all.isEmpty())
+        }
+        assertTrue(SendSafe.asAsked(true, 256, false))
+    }
+
+    /**
+     * J0 (MD, 11 Dec 2026: every kept record goes in the background): each waiting item is copied whole, photos
+     * included, in its own sealed file; it goes the moment it is removed, and every wipe takes all of them.
+     */
+    @Test
+    fun j0_everyWaitingItemIsCopiedWholeAndGoesWhenSettledOrWiped() {
+        assertTrue(SendSafe.ready(app))
+        val photo = "data:image/jpeg;base64,AAAA"
+        val capture = item("req-c").copy(method = Attendance.SAVE_CAPTURE, args = mapOf("photo" to photo, "employee" to "EMP-1"), online = true)
+        val sync = item("req-s").copy(method = com.example.erp.core.TeamOffline.SYNC, args = mapOf("device_id" to "d", "captures" to "[{\"photo\":\"$photo\"}]"))
+        val other = item("req-t").copy(method = com.example.erp.core.Tasks.ADD, args = mapOf("title" to "Fix", "responsible" to "b@example.com"))
+        val online = item("req-o").copy(online = true)
+        for (each in listOf(capture, sync, other, online)) assertTrue(each.method, SendBox.keep(app, each))
+        assertEquals(listOf("req-c", "req-s", "req-t", "req-o"), SendBox.items(app)!!.items.map { it.id })
+        assertEquals("exactly what it sends", capture.args, SendBox.items(app)!!.items.first().args)
+        val folder = java.io.File(app.noBackupFilesDir, "send-items")
+        assertEquals("one sealed file each", 4, folder.list()!!.size)
+        assertFalse("sealed: no photo or person readable", folder.listFiles()!!.any { String(it.readBytes(), Charsets.ISO_8859_1).let { t -> "EMP-1" in t || "AAAA" in t || me in t } })
+        assertTrue(SendBox.remove(app, "req-c"))
+        assertEquals("settled: gone with its photo", 3, folder.list()!!.size)
+        assertFalse(SendBox.items(app)!!.items.any { it.id == "req-c" })
+        // A file left without its list entry (a stop in between) goes at the next tidy.
+        assertTrue(SendSafe.putItem(app, "req-stray", "{}"))
+        SendBox.tidy(app)
+        assertEquals(3, folder.list()!!.size)
+        SendSafe.wipe(app)
+        assertFalse("every wipe takes them all", folder.exists())
     }
 
     @Test

@@ -2411,7 +2411,8 @@ class MobileNativeTests(unittest.TestCase):
         self.assertIn('ChipKey.preferStrongBox(strongBox)', safe)
         self.assertIn('Seal.seal(it, name, value.toByteArray())', safe)
         self.assertIn('private val NAMES = setOf(ITEMS, CLOCK, TOKEN, ANSWERS)', safe)
-        self.assertIn('now.items + item.copy(what = "")', safe)
+        self.assertIn('SendSafe.putItem(context, item.id, itemText(item.copy(what = "")))', safe)
+        self.assertIn('dir(context).deleteRecursively()', safe)
         for banned in ('Account.TOKENS', 'erp-tokens', 'Session.open', 'Safe(', 'NotificationCompat'):
             self.assertNotIn(banned, safe)
         job = (KOTLIN / 'SendJob.kt').read_text(encoding='utf-8')

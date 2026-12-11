@@ -11,12 +11,16 @@ package com.example.erp.core
  *
  * | #   | Rule                                        | What the app does                                                    |
  * |-----|---------------------------------------------|----------------------------------------------------------------------|
+ * | J0  | what is copied (MD, 11 Dec 2026)            | every item the outbox keeps, exactly as it sends it (photos too),    |
+ * |     |                                             | only while it waits; gone the moment it is settled or too old        |
  * | J2  | only the calls the token takes              | `self_check_in` and `self_check_out` with `offline: true`,           |
  * |     |                                             | `self_correct`, task `add` for the person themselves without a chat  |
  * |     |                                             | message, task `act` `start` / `wait` / `done` on the person's own    |
- * |     |                                             | task; anything else waits for the open app (the team's `face_sync`   |
- * |     |                                             | too: its marks are sealed with the fingerprint; a task step with a   |
- * |     |                                             | proof photo too: the photo is in its own fingerprint-sealed file)    |
+ * |     |                                             | task, the team's `face_sync`; anything else (an online check-in,     |
+ * |     |                                             | `save_capture`) is copied but waits for the open app                 |
+ * | J20 | a team mark (`face_sync`)                   | sent under its request ID; taken: the open app sends it again under  |
+ * |     |                                             | the same ID at its next opening to read the first answer (TM-S3);    |
+ * |     |                                             | refused: left to the open app; too old: its copy goes                |
  * | J3  | another person's item                       | never sent by the job                                                |
  * | J18 | an own check-in or check-out made online    | waits for the open app (the token takes only offline ones)           |
  * | L3  | a late save without its late signature      | waits for the open app (the session needs none)                      |
@@ -53,7 +57,7 @@ data class SendToken(val token: String, val user: String, val issuedAtMs: Long)
 
 /** U1: what the job learnt about one item, kept (sealed) until the next unlock. */
 data class JobAnswer(val id: String, val kind: Kind, val outcome: Outcome? = null, val code: String? = null, val sentence: String = "") {
-    enum class Kind { ANSWERED, HAD_IT, TOO_OLD }
+    enum class Kind { ANSWERED, HAD_IT, TOO_OLD, SENT }
 }
 
 /** How one pass of the job ended. */
@@ -137,6 +141,8 @@ object BackgroundSend {
             SELF_CORRECT -> lateInPayload
             Tasks.ADD -> lateInArgs && item.args["responsible"] == user && item.args["chat_room"].isNullOrEmpty() && item.args["chat_event"].isNullOrEmpty()
             Tasks.ACT -> lateInArgs && item.own && item.args["action"] in OWN_STEPS
+            // J20: its sync as kept (`captures`), never only a capture's ID.
+            TeamOffline.SYNC -> !item.args["captures"].isNullOrEmpty()
             else -> false
         }
     }
@@ -167,6 +173,7 @@ object BackgroundSend {
         markTried: (Pending) -> Boolean,
         answer: (JobAnswer) -> Unit,
         openAppOnly: (String) -> Unit,
+        drop: (String) -> Unit = {},
     ): PassEnd {
         val held = mutableSetOf<String>()
         var keepDays = Requests.KEEP_DAYS
@@ -176,6 +183,15 @@ object BackgroundSend {
             if (item.doc in held) continue
             if (item.id in skip || !may(item, user)) {
                 held += item.doc
+                continue
+            }
+            if (item.method == TeamOffline.SYNC) {
+                when (team(item, transport, nowMs, keepDays, offsetNowS, markTried, answer, openAppOnly, drop)) {
+                    PassEnd.TOKEN_ENDED -> return PassEnd.TOKEN_ENDED
+                    PassEnd.STOPPED -> return PassEnd.STOPPED
+                    PassEnd.AGAIN -> { held += item.doc; again = true }
+                    PassEnd.DONE -> Unit
+                }
                 continue
             }
             val codes = RefusalCodes(if (item.method == Tasks.ADD || item.method == Tasks.ACT) Tasks.okFirst(transport) else transport)
@@ -234,10 +250,36 @@ object BackgroundSend {
         return if (again) PassEnd.AGAIN else PassEnd.DONE
     }
 
+    /**
+     * J20: one team mark. Sent again under the same ID whether tried or not (the server answers a repeated ID with its
+     * first answer, TM-S3); its answer per capture is read by the open app, which sends it again at its next opening.
+     */
+    private fun team(
+        item: Pending, transport: Transport, nowMs: Long, keepDays: Int, offsetNowS: Long?,
+        markTried: (Pending) -> Boolean, answer: (JobAnswer) -> Unit, openAppOnly: (String) -> Unit, drop: (String) -> Unit,
+    ): PassEnd {
+        if (Outbox.tooOld(item, nowMs, keepDays, offsetNowS)) {
+            drop(item.id)
+            return PassEnd.DONE
+        }
+        if (!markTried(item)) return PassEnd.STOPPED
+        val reply = transport.call(TeamOffline.SYNC, item.args, item.id)
+        if (reply !is Reply.Answer) return PassEnd.AGAIN
+        if (reply.status == 401 || reply.status in 300..399 || reply.fields["code"] in TOKEN_ENDED) return PassEnd.TOKEN_ENDED
+        when {
+            reply.status in 200..299 -> answer(JobAnswer(item.id, JobAnswer.Kind.SENT))
+            reply.status == 409 || reply.status == 429 || reply.status >= 500 || reply.fields["code"] == KEY_CHECK_LATER -> return PassEnd.AGAIN
+            else -> openAppOnly(item.id)
+        }
+        return PassEnd.DONE
+    }
+
     /** U1: the told line for [answer] about [item] (with its words from the safe), exactly as the open app tells it. */
     fun told(answer: JobAnswer, item: Pending): Told = when (answer.kind) {
         JobAnswer.Kind.HAD_IT -> Told(item.id, Outbox.doneWords(item), ok = true)
         JobAnswer.Kind.TOO_OLD -> Told(item.id, Outbox.tooOldWords(item), ok = false)
+        // Never told as such: the open app sends a team mark again to read its answer (OutboxStore.adoptAnswers).
+        JobAnswer.Kind.SENT -> Told(item.id, "Sent: ${item.what}.", ok = true)
         JobAnswer.Kind.ANSWERED -> when (val settled = Outbox.settle(item, SaveResult(answer.outcome ?: Outcome.SERVER_FAILED, answer.sentence, Trace(item.id, "", 0, emptyList())), answer.code)) {
             is Settled.Done -> settled.told
             // Never: only a final answer is kept. Said as the server's own words, never as "sent".

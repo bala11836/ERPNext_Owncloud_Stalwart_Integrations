@@ -1,0 +1,215 @@
+"""The photo of a waiting face capture for its project manager (P217, S10; owner's answers O10 and O11 on #225): the
+real `custom_hr.face_queue.photo` and `resolve`, a small fake frappe and stand-ins for the modules around them.
+
+These checks fail if the photo reaches anyone but the site's project manager on the key phone while the capture waits
+and approving on the phone is on, if it is sent with a file address or allowed to be cached, if a view is not marked
+and written down, or if a project manager can approve a capture whose photo they have not opened."""
+import sys
+import types
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+
+class Bag(dict):
+    __getattr__ = dict.get
+
+    def __setattr__(self, key, value):
+        self[key] = value
+
+
+fake = types.ModuleType('frappe')
+for _name in ('ValidationError', 'PermissionError', 'DoesNotExistError'):
+    setattr(fake, _name, type(_name, (Exception,), {}))
+fake._ = lambda text: text
+fake.local = types.SimpleNamespace(response={})
+fake.session = Bag(user='pm@x')
+fake.flags = Bag()
+
+
+def throw(message, exc=None):
+    raise (exc or fake.ValidationError)(message)
+
+
+fake.throw = throw
+utils = types.ModuleType('frappe.utils')
+utils.add_days = lambda date, days: date
+utils.cint = int
+utils.now_datetime = lambda: 'now'
+
+PKG = 'erpnext_drive_integrations.custom_hr.'
+stubs = {name: types.ModuleType(PKG + name) for name in ('domain', 'service', 'access', 'teams', 'admin_tools',
+                                                         'presence')}
+stubs['access'].refuse_project_manager = stubs['access'].require_site = stubs['access'].site_access = None
+stubs['access'].supervised_users = None
+stubs['access'].require_user = lambda: fake.session.user
+# The answer object, as werkzeug's (not installed where these tests run): the body, its type and its headers.
+wrappers = types.ModuleType('werkzeug.wrappers')
+
+
+class Response:
+    def __init__(self, body, status=200, mimetype=None):
+        self.body, self.status, self.mimetype, self.headers = body, status, mimetype, {}
+
+    def get_data(self):
+        return self.body
+
+
+wrappers.Response = Response
+sys.modules.update({'frappe': fake, 'frappe.utils': utils, 'werkzeug': types.ModuleType('werkzeug'),
+                    'werkzeug.wrappers': wrappers, **{PKG + k: v for k, v in stubs.items()}})
+# face_service is heavy (the face engine); only its refuse is used here, kept exactly as it is.
+face_service = types.ModuleType(PKG + 'face_service')
+
+
+def refuse(message, code, exc=None):
+    fake.local.response['code'] = code
+    throw(message, exc)
+
+
+face_service.refuse = refuse
+sys.modules[PKG + 'face_service'] = face_service
+
+from erpnext_drive_integrations.custom_hr import app_settings, face_queue  # noqa: E402
+
+
+class Refused(Exception):
+    pass
+
+
+class Site:
+    """The capture, its file, the comments, the cache and the queued jobs."""
+
+    def __init__(self):
+        self.capture = Bag(name='FFC-1', site='S1', state='Needs review', captured_by='sup@x', photo='/private/f.jpg',
+                           candidates='[]', suggested_employee='EMP-9')
+        self.file = Bag(is_private=1, get_content=lambda: b'\xff\xd8jpeg')
+        self.comments, self.jobs, self.cache = [], [], {}
+        self.device, self.approve, self.pms = 'phone', 'yes', {'pm@x'}
+
+
+class PhotoForTheProjectManager(unittest.TestCase):
+    def setUp(self):
+        site = self.site = Site()
+        fake.local.response = {}
+        fake.session.user = 'pm@x'
+        cache = types.SimpleNamespace(get_value=site.cache.get,
+                                      set_value=lambda key, value, expires_in_sec=None: site.cache.__setitem__(key,
+                                                                                                                value))
+        fake.cache = lambda: cache
+        fake.enqueue = lambda method, **kwargs: site.jobs.append((method, kwargs))
+        fake.get_doc = lambda doctype, name=None: site.capture
+        fake.db = types.SimpleNamespace(
+            exists=lambda doctype, what: (what == 'FFC-1' if doctype == face_queue.QUEUE else
+                                          any(all(c.get(k) == v for k, v in what.items()) for c in site.comments)),
+            get_value=lambda *a, **k: None)
+
+        def require_phone():
+            if site.device != 'phone':
+                refuse('Only your phone can do this.', 'phone_only')
+        stubs['admin_tools'].require_phone = require_phone
+        stubs['teams'].is_project_manager = lambda s, user: s == 'S1' and user in site.pms
+        stubs['presence'].setting = lambda key: site.approve
+        stubs['presence'].applies = lambda: True
+        stubs['presence'].guard = lambda action: None
+        for patch in (mock.patch.object(face_queue, '_photo_file', lambda doc: site.file),
+                      mock.patch.dict(app_settings.BY_KEY, {'face_approve_on_phone': object()})):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def refused(self, fn, *args):
+        fake.local.response = {}
+        with self.assertRaises(Exception):
+            fn(*args)
+        return fake.local.response.get('code')
+
+    def test_the_project_manager_gets_the_photo_streamed_and_never_cached(self):
+        answer = face_queue.photo('FFC-1')
+        self.assertEqual(answer.get_data(), b'\xff\xd8jpeg')
+        self.assertEqual(answer.mimetype, 'image/jpeg')
+        self.assertEqual(answer.headers['Cache-Control'], 'no-store, private')
+        self.assertEqual(answer.headers['X-Content-Type-Options'], 'nosniff')
+        self.assertTrue(answer.headers['Content-Disposition'].startswith('inline'))
+        (method, kwargs), = self.site.jobs
+        self.assertTrue(method.endswith('face_queue.record_photo_view'))
+        self.assertEqual((kwargs['name'], kwargs['viewer'], kwargs['enqueue_after_commit']), ('FFC-1', 'pm@x', False))
+        self.assertTrue(face_queue.photo_seen('FFC-1', 'pm@x'))
+        self.assertFalse(face_queue.photo_seen('FFC-1', 'other@x'), 'the mark is per person')
+
+    def test_everyone_else_is_refused(self):
+        self.site.device = 'tablet'
+        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'phone_only')
+        self.site.device = 'phone'
+        self.site.approve = 'no'
+        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'approve_off')
+        self.site.approve = 'yes'
+        self.assertEqual(self.refused(face_queue.photo, 'FFC-404'), 'not_allowed')
+        self.assertEqual(self.refused(face_queue.photo, None), 'not_allowed')
+        fake.session.user = 'hr@x'  # not the site's project manager
+        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'not_allowed')
+        fake.session.user = 'sup@x'
+        self.site.pms.add('sup@x')  # a project manager who took the capture
+        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'not_allowed')
+        fake.session.user = 'pm@x'
+        for state in ('Resolved', 'Rejected', 'Matched'):
+            self.site.capture.state = state
+            self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'not_allowed', state)
+        self.site.capture.state = 'Needs review'
+        self.site.capture.photo = None
+        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'no_photo')
+        self.site.capture.photo, self.site.file.is_private = '/files/f.jpg', 0
+        self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'no_photo')
+        self.assertEqual((self.site.jobs, self.site.cache), ([], {}), 'nothing marked for a refused view')
+
+    def test_without_the_approve_on_phone_setting_approving_stays_off(self):
+        # Before S1 (`face_approve_on_phone`) is on the site, the stricter choice.
+        with mock.patch.dict(app_settings.BY_KEY):
+            app_settings.BY_KEY.pop('face_approve_on_phone', None)
+            self.assertEqual(self.refused(face_queue.photo, 'FFC-1'), 'approve_off')
+
+    def test_a_view_is_written_as_a_comment_that_also_counts_as_seen(self):
+        inserted = []
+        fake.get_doc = lambda value, name=None: types.SimpleNamespace(
+            insert=lambda ignore_permissions=False: inserted.append(value) or self.site.comments.append(value))
+        access_log = types.ModuleType('frappe.core.doctype.access_log.access_log')
+        logged = []
+        access_log.make_access_log = lambda **kwargs: logged.append(kwargs)
+        with mock.patch.dict(sys.modules, {'frappe.core': types.ModuleType('frappe.core'),
+                                           'frappe.core.doctype': types.ModuleType('frappe.core.doctype'),
+                                           'frappe.core.doctype.access_log': types.ModuleType('x'),
+                                           'frappe.core.doctype.access_log.access_log': access_log}):
+            face_queue.record_photo_view('FFC-1', 'pm@x')
+        (comment,) = inserted
+        self.assertEqual((comment['reference_name'], comment['comment_email']), ('FFC-1', 'pm@x'))
+        self.assertEqual(logged[0]['document'], 'FFC-1')
+        self.assertTrue(face_queue.photo_seen('FFC-1', 'pm@x'), 'the comment counts after the cache was emptied')
+        self.assertFalse(face_queue.photo_seen('FFC-1', 'other@x'))
+
+    def test_approving_needs_the_photo_opened_first_O10(self):
+        decided = []
+        with mock.patch.object(face_queue, '_decide', lambda name, user: self.site.capture), \
+                mock.patch.object(face_queue, '_record', lambda *a, **k: decided.append(a) or 'FAE-1'), \
+                mock.patch.object(face_queue, '_drop_photo', lambda doc: None), \
+                mock.patch.object(face_queue, '_save', lambda doc: doc):
+            self.assertEqual(self.refused(face_queue.resolve, 'FFC-1'), 'photo_not_seen')
+            self.assertEqual(decided, [])
+            face_queue.photo('FFC-1')
+            out = face_queue.resolve('FFC-1')
+        self.assertEqual((out['state'], out['employee']), ('Resolved', 'EMP-9'))
+        self.assertEqual(len(decided), 1)
+
+    def test_the_queue_rows_carry_no_file_address(self):
+        rows = [Bag(name='FFC-1', state='Needs review', photo='/private/f.jpg', candidates='[]',
+                    suggested_employee=None)]
+        fake.get_all = lambda *a, **k: rows
+        stubs['service'].with_names = lambda r: r
+        out = face_queue._rows({}, 10)
+        self.assertNotIn('photo', out[0])
+        self.assertTrue(out[0]['has_photo'])
+
+
+if __name__ == '__main__':
+    unittest.main()

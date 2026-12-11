@@ -7696,3 +7696,45 @@ check themselves in keep their existing workflows.
 - **Where:** `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/local/sbin/thinclient-wifi`,
   `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
   `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
+
+### Phone key for every decision, one fingerprint for a kept save, a new phone at once, the capture photo (P217, S10, 11 December 2026)
+
+- **Why (owner, P217; the developer's S10 design on #225):** a decision proven only by the session can be replayed by
+  whoever holds the session; a save kept without signal needed two fingerprints; a person on a new phone waited for
+  the project manager even with a fresh passkey sign-in and a matching face; the project manager approved a capture
+  from a file address any approver could open.
+- **Decision (owner's agent on #225, principle agreed: one signature scheme, the phone key already enrolled, a new kind
+  per use):**
+  - every verify, approve and pay from the key phone's app carries `X-Signed-Decision`, kind `decision`, over the
+    person, the call, the request ID, the body's SHA-256 and the time, used once within `decision_signature_seconds`
+    (120, owner only, 30 to 600); `decision_signature` = no only on a test site (O1); Apple sign-ins
+    (`decision_apple_unsigned`, O2) and web pages on the phone (`decision_web_view_unsigned`, O3) are refused by
+    default, **the stricter choice, until the owner answers O2 and O3** (each is one owner-only setting);
+  - a late save's own signature (`late-<call>`) is its proof, from the send-only token or the open app (BG-S11, O4);
+    with the open app's session and the call's own signature, late fields are ignored (BG-S12); the owner switches
+    each kind off (`late_signature_kinds`: correction, check_out, tasks; refused `late_signature_off`);
+  - `rekey_start` from a fresh passkey sign-in on the new phone (`rekey_signin_minutes`, 10), the server's own cue and
+    face match, accepted at once at `rekey_auto_match_percent` (`rekey_match_percent` + 5 by default, never below it,
+    at most 100; O6) with a sign-in that counts under `rekey_auto_passkey` (O5: 1, only a cross-device passkey
+    sign-in read from the ID token's `amr`, **the stricter choice, until the owner answers**; 2: any passkey);
+    otherwise the project manager confirms as before; `rekey_undo` within `rekey_undo_hours` (72, 1 to 168; O6)
+    removes the new key and ends the sessions and the send-only token, HR is told and decides on any suspension (O7);
+    the old key goes at enrolment (O8); the straight photo is kept privately for the Undo window, then deleted (O9);
+    `rekey_auto` switches the whole path off;
+  - `face_queue_photo` streams a waiting capture's photo to its project manager on the key phone (no file address, no
+    signed link, `no-store`; O11), each view in the Access Log and on the capture, rate limited
+    (`queue_photo_per_hour`, 120); `face_queue_resolve` refuses `photo_not_seen` before a view (O10).
+- **Replaces:** decisions proven by the session alone; the check-in signature next to a late correction's; "every new
+  phone waits for the project manager"; the photo address in `face_queue_pending`.
+- **Limits:** older apps send no `X-Signed-Decision`: the minimum app version is raised when this is released; until
+  the sign-in service sends `amr`, every new phone goes to the project manager (O5's default); approving a capture
+  also needs S1's `face_approve_on_phone` (absent, it stays off).
+- **Where:** `custom_hr/presence.py` (`require_signed_decision`, `once_only`, `check_in_proof`),
+  `custom_hr/presence_rules.py` (`decision_problem`, `body_digest`), `custom_hr/app_settings.py`,
+  `custom_hr/send_token.py` (`late_document`, `late_kind`), `custom_hr/api.py` (`self_correct`, `face_queue_photo`),
+  `custom_hr/service.py`, `custom_hr/face_queue.py` (`photo`, `photo_seen`, `record_photo_view`),
+  `custom_hr/face_settings.py`, `phone_app/signup.py` (`rekey_start`, `rekey_undo`, `_accept_at_once`),
+  `phone_app/signup_rules.py`, `phone_app/mobile_signup.py`, `portal/sso.py` (`claim_amr`), `custom_hr/contract.py`;
+  tests `test_presence_gates.py`, `test_late_saves.py`, `test_team_tasks.py`, `test_phone_signup.py`,
+  `test_face_queue_photo.py`, `test_custom_hr_app_settings.py`; guides `docs/guides/device-and-presence.md`,
+  `docs/guides/sign-in.md`, `docs/guides/field-attendance.md`; `custom_hr/API.md`. AI-assisted by Claude Code.

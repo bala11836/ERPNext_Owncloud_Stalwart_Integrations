@@ -801,6 +801,7 @@ written into empty fields; until then, for `match_line` and `match_margin`, the 
 | `attestation_list_max_days` (owner) | 3 | 1 to 14 | days Google's revocation list may be old before no phone is registered and the admin is alerted |
 | `identify_per_hour` | 120 | 10 to 600 | face checks an hour per person |
 | `capture_per_hour` | 120 | 10 to 600 | offline captures an hour per person (face capture and sync) |
+| `queue_photo_per_hour` | 120 | 10 to 600 | a waiting capture's photos the project manager opens an hour (`face_queue_photo`; P217, S10) |
 | `enrol_per_hour` | 40 | 5 to 200 | registrations an hour per person |
 | `request_keep_days` | 90 | 90 to 365 | days a request ID and its first answer are kept: a resend within them answers the first answer and does nothing twice (P157) |
 | `recheck_tries` | 3 | 1 to 5 | tries of the server's background re-check of a synced capture; then it waits for the project manager (only to reject) and the admin is alerted (P158 6(b)) |

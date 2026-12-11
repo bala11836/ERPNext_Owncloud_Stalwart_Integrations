@@ -639,6 +639,16 @@ def face_queue_mine(site):
     return face_queue.mine(site)
 
 
+@frappe.whitelist(methods=['GET'])
+@face_settings.limited('queue_photo_per_hour', methods=('GET',))
+def face_queue_photo(name):
+    """P217 (S10, O10, O11): a waiting capture's photo, streamed to the site's project manager on the key phone, who
+    must open it before approving (`face_queue_resolve` refuses `photo_not_seen`). Refusals: phone_only, approve_off,
+    not_allowed, no_photo, limit_reached."""
+    from erpnext_drive_integrations.custom_hr import face_queue
+    return face_queue.photo(name)
+
+
 @frappe.whitelist(methods=['POST'])
 def face_queue_resolve(name,employee=None,work_mode='Not applicable',asset=None,remarks='',request_id=None):
     # Optional `request_id` (P157): a resend answers the first answer, not "already decided".

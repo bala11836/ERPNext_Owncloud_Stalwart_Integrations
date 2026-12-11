@@ -380,6 +380,7 @@ each key by its type and never falls back to its own default for a value it mere
 | `adaptive_templates` | whole number | 0 to 10 | `3` |
 | `identify_per_hour` | whole number | 10 to 600 | `120` |
 | `capture_per_hour` | whole number | 10 to 600 | `120` |
+| `queue_photo_per_hour` | whole number | 10 to 600 | `120` |
 | `enrol_per_hour` | whole number | 5 to 200 | `40` |
 | `request_keep_days` | whole number | 90 to 365 | `90` |
 | `recheck_tries` | whole number | 1 to 5 | `3` |
@@ -1301,18 +1302,31 @@ Both take `site`. `face_queue_pending` (approvers) answers the captures that nee
 the person's own captures of the last three days. Oldest first, at most 200.
 
 Each: `name`, `state` (`Needs review`, `Matched`, `Resolved` or `Rejected`), `site`, `shift`, `attendance_date`,
-`captured_by`, `captured_at`, `captured_offline`, `accuracy_m`, `photo` (a private file address), `decision`,
+`captured_by`, `captured_at`, `captured_offline`, `accuracy_m`, `has_photo` (since 11 December 2026, P217: true
+while the capture keeps its photo; the file address `photo` is no longer sent, see `face_queue_photo`), `decision`,
 `candidates[]`, `note`, `employee`, `entry`, `remarks`, and since 1 December 2026 `suggested_employee` and
 `suggested_employee_name` (the worker the server's own face match found; null when it found none) and `can_approve`
 (true when there is a suggestion and the capture waits), and since 2 December 2026 `captured_by_name` (3.5: the full
 name of `captured_by`, or null; never a user ID or mail address). `face_queue_mine` never names the suggestion (null,
 false): the supervisor may not record that worker.
 
+### `face_queue_photo` (GET; P217, S10; owner, 11 December 2026)
+
+Takes `name`. Answers the waiting capture's photo itself (`image/jpeg`, inline, `Cache-Control: no-store, private`,
+`X-Content-Type-Options: nosniff`): a direct stream over the app's own session, never a file address or a signed
+link (O11). The app keeps it in memory only. Only on the key phone (`phone_only`), while approving on the phone is on
+(`face_approve_on_phone`; `approve_off`), for the site's project manager who did not take it, while it is `Needs
+review` (`not_allowed`, also for a capture that does not exist), and while its copy is kept (`no_photo`); at most
+`queue_photo_per_hour` an hour per person (120, 10 to 600; `limit_reached`). Each view is written as a comment on the
+capture and in the Access Log, and lets that person approve it: `face_queue_resolve` refuses `photo_not_seen` (403) to
+a project manager who has not opened the photo (O10).
+
 ### `face_queue_resolve` and `face_queue_reject` (POST)
 
 **The project manager approves the server's suggestion, or rejects the capture** (owner, 1 December 2026): never
 another worker by name. `face_queue_resolve` takes `name`, and optionally `employee` (when sent, it must be the
-suggested worker: otherwise 403, `not_suggested`), `work_mode`, `asset`, `remarks`; it records and submits the
+suggested worker: otherwise 403, `not_suggested`; and since 11 December 2026 only after the approver opened the
+photograph with `face_queue_photo`: otherwise 403, `photo_not_seen`), `work_mode`, `asset`, `remarks`; it records and submits the
 attendance for the suggested worker, as the server's match (`face_chosen_by: matched`), under the same rules as
 `save_capture` and `submit`. A capture without a suggestion is refused with `no_suggestion` (417): reject it.
 `face_queue_reject` takes `name` and `reason` (needed); it opens an attendance exception for HR and the admin (P156,

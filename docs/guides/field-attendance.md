@@ -129,6 +129,9 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   verifies or flags (`Flag` with a remark), never returns.
 - **The engineer's check is a site setting**, off by default (owner, 30 November 2026); nobody checks their own marks.
 - **The face queue**: the project manager approves only the server's suggestion or rejects (owner, 1 December 2026).
+  Since 11 December 2026 (P217, S10, O10 and O11) the photo is opened on the key phone only (`face_queue_photo`, a
+  direct stream, never cached or given as a file address), each view written on the capture and in the Access Log, and
+  the approval is refused `photo_not_seen` until the project manager opened it. The web page no longer shows it.
 - **A rejected day is not counted**; HR records a corrected day in HR's own screen while the exception is open
   (owner, 1 December 2026).
 - **The approval screen** (owner, 1 December 2026): team setup, team change, a project manager's away check-in, the
@@ -205,7 +208,7 @@ Follow [field project setup](../sop/field-project-setup.md) in order. In short:
   `team_request_decide`, `approval_settings`; exceptions `attendance_exceptions`, `attendance_exception_detail`,
   `attendance_exception_review`; faces `face_enrol`, `face_identify`, `face_people`, `face_registrations_pending`,
   `face_registration_decide`, `face_agreement`, `face_capture`, `face_queue_pending`, `face_queue_resolve`,
-  `face_queue_reject`; phones in [the phone app guide](phone-app.md).
+  `face_queue_reject`, `face_queue_photo`; phones in [the phone app guide](phone-app.md).
 - **Work from home (P174):** `work_from_home.py` and `wfh_rules.py`, Frappe HR's Leave Application and Attendance
   Request document events (register HRMS-7); refusal codes `wfh_not_for_supervisors`, `wfh_approver_not_on_record`,
   `wfh_own_request`, `wfh_approver_only`, `wfh_dates_invalid`, `attendance_exists` and `wfh_not_approved` (its approval), and at a work-from-home check-in `location_needed`,

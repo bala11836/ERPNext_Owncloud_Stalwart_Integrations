@@ -17,6 +17,7 @@ project (a print or a screen, or a face not surely live, is never matched automa
 The queue's own copy of the photograph is removed as soon as the capture is recorded (the attendance entry keeps
 its copy); rejected captures keep theirs for RETENTION_DAYS days and then lose it.
 """
+import hashlib
 import json
 import re
 
@@ -206,13 +207,15 @@ def add(payload):
 
 def _rows(filters, limit):
     fields = ['name', 'state', 'site', 'shift', 'attendance_date', 'captured_by', 'captured_at', 'captured_offline',
-              'accuracy_m', 'photo', 'decision', 'candidates', 'note', 'employee', 'entry', 'remarks',
+              'accuracy_m', 'decision', 'candidates', 'note', 'employee', 'entry', 'remarks',
               # A capture synced from a field attendance phone (P135): what the phone said and why it is here.
               'source', 'claimed_employee', 'phone_how', 'phone_score', 'server_score', 'result', 'reason', 'hr_told',
               'alignment']
-    rows = frappe.get_all(QUEUE, filters=filters, fields=fields + ['suggested_employee'], order_by='captured_at asc',
-                          limit=limit)
+    rows = frappe.get_all(QUEUE, filters=filters, fields=fields + ['suggested_employee', 'photo'],
+                          order_by='captured_at asc', limit=limit)
     for row in rows:
+        # P217 (S10): no file address; the photo is streamed by `face_queue_photo` to the deciding project manager.
+        row.has_photo = bool(row.pop('photo', None))
         row.candidates = json.loads(row.candidates or '[]')
         # Owner, 1 December 2026: the project manager approves the server's suggestion or rejects; nothing else.
         row.suggested_employee = suggestion(row)
@@ -265,6 +268,9 @@ def resolve(name, employee=None, work_mode='Not applicable', asset=None, remarks
     presence.guard('verify')
     user = require_user()
     doc = _decide(name, user)
+    # P217 (S10), O10: the project manager approves only a capture whose photo they opened on the phone.
+    if presence.applies() and not photo_seen(doc.name, user):
+        face_service.refuse('Open the photo first, then approve.', 'photo_not_seen', frappe.PermissionError)
     suggested = suggestion(doc)
     if not suggested:
         face_service.refuse('The server suggested no worker for this capture. Reject it; the supervisor marks the '
@@ -317,3 +323,69 @@ def purge_rejected():
         doc = frappe.get_doc(QUEUE, name)
         _drop_photo(doc)
         _save(doc)
+
+
+# ---------- the photo for the project manager (P217, S10; owner's answers O10, O11 on #225) ----------
+
+PHOTO_SEEN = 'p217:queue-photo-seen'
+PHOTO_COMMENT = 'Photo opened on the key phone by '
+
+
+def approve_on_phone():
+    """S1's `face_approve_on_phone`. Before S1 is on this site (no such setting), approving stays off."""
+    from erpnext_drive_integrations.custom_hr import app_settings, presence
+    return 'face_approve_on_phone' in app_settings.BY_KEY and presence.setting('face_approve_on_phone') == 'yes'
+
+
+def _seen_key(name, user):
+    return f'{PHOTO_SEEN}:{name}:{hashlib.sha256(str(user).encode()).hexdigest()[:24]}'
+
+
+def photo_seen(name, user):
+    """Whether this person opened this capture's photo: the mark set at the view, or the view's comment (written by a
+    job, so it also holds after the cache was emptied)."""
+    if frappe.cache().get_value(_seen_key(name, user)):
+        return True
+    return bool(frappe.db.exists('Comment', {'reference_doctype': QUEUE, 'reference_name': name,
+                                             'comment_type': 'Info', 'comment_email': user,
+                                             'content': PHOTO_COMMENT + user}))
+
+
+def photo(name):
+    """The capture's photo, streamed (never a file address, never a signed link: O11) to the one who decides it: on
+    the key phone (`phone_only`), while approving on the phone is on (`approve_off`), the site's project manager, not
+    the one who took it, and only while it waits (`not_allowed`, the same for a capture that does not exist);
+    `no_photo` when its copy is gone. Each view is marked (resolve's `photo_not_seen`) and written as a comment on the
+    capture and in the Access Log, by a job (a GET does not commit)."""
+    from erpnext_drive_integrations.custom_hr import admin_tools, teams
+    user = require_user()
+    admin_tools.require_phone()
+    if not approve_on_phone():
+        face_service.refuse('Approving a face capture is switched off. Reject it with a reason; the supervisor marks '
+                            'the worker again.', 'approve_off', frappe.PermissionError)
+    doc = frappe.get_doc(QUEUE, name) if isinstance(name, str) and frappe.db.exists(QUEUE, name) else None
+    if (doc is None or doc.state != 'Needs review' or doc.captured_by == user
+            or not teams.is_project_manager(doc.site, user)):
+        face_service.refuse('You cannot open this photo.', 'not_allowed', frappe.PermissionError)
+    file = _photo_file(doc) if doc.photo else None
+    if not file or not file.is_private:
+        face_service.refuse('This capture has no photo any more.', 'no_photo', frappe.DoesNotExistError)
+    content = file.get_content()
+    frappe.cache().set_value(_seen_key(doc.name, user), 1, expires_in_sec=int(RETENTION_DAYS) * 86400)
+    frappe.enqueue('erpnext_drive_integrations.custom_hr.face_queue.record_photo_view', queue='short',
+                   enqueue_after_commit=False, name=doc.name, viewer=user)
+    from werkzeug.wrappers import Response
+    response = Response(content, status=200, mimetype='image/jpeg')
+    response.headers['Content-Disposition'] = f'inline; filename="{doc.name}.jpg"'
+    response.headers['Cache-Control'] = 'no-store, private'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
+
+
+def record_photo_view(name, viewer):
+    """The job of a photo view: a comment on the capture (who opened it) and the Access Log."""
+    frappe.get_doc({'doctype': 'Comment', 'comment_type': 'Info', 'reference_doctype': QUEUE, 'reference_name': name,
+                    'comment_email': viewer, 'content': PHOTO_COMMENT + viewer}).insert(ignore_permissions=True)
+    from frappe.core.doctype.access_log.access_log import make_access_log
+    make_access_log(doctype=QUEUE, document=name, method='face_queue_photo', file_type='jpg')

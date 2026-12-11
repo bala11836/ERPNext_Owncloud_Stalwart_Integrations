@@ -2145,6 +2145,28 @@ class AttendanceScreensTest {
         }
     }
 
+    /** b97 (Opus): the same for a check-in without signal: the page left closes its key question; nothing is kept. */
+    @Test
+    fun b97_aPageLeftDuringTheOfflineCheckInsKeyQuestionKeepsNothing() {
+        Session.open(ByteArray(32) { 5 })
+        val box = outbox().apply { keepClock(-3) }
+        val script = Script(signing = true, outbox = box).apply { holdKey = true }
+        try {
+            showOwn(script, me.copy(online = false), settings = fingerprintOn)
+            tap("Take a selfie and check in without signal, with your fingerprint")
+            assertEquals(1, script.keySigned.size)
+            onScreen = false
+            compose.waitForIdle()
+            assertEquals("the question was closed with its page", 1, script.keyClosed)
+            assertTrue("nothing kept", box.waiting.isEmpty())
+            assertTrue("nothing sent", script.sent.isEmpty())
+        } finally {
+            FingerprintQuestion.close = {}
+            box.forget()
+            Session.lock()
+        }
+    }
+
     /** The phone's clocks, the same at the start answer and at the check-in (OB9). */
     private val steady = com.example.erp.core.ClockMark(1_000_000, 50_000, 3)
 

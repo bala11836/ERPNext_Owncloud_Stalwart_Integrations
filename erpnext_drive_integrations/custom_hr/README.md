@@ -587,7 +587,9 @@ November 2026 (P95).
     `api.face_queue_resolve(name, employee, work_mode, asset, remarks)`, `api.face_queue_reject(name, reason)`:
     the project manager **approves the worker the server suggests** (`suggested_employee`, the server's own face
     match; `can_approve` in the list) **or rejects the capture** with a reason (owner, 1 December 2026: never another
-    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`). An
+    worker by name, `not_suggested`; a capture without a suggestion can only be rejected, `no_suggestion`; while the setting
+    `face_approve_on_phone` is no, a face capture can only be rejected (approvals happen only on the key phone):
+    every approval, from any device, is refused `approve_off` before any phone request is opened). An
     approved capture is recorded as the server's match (`matched`) for a worker the capturing supervisor may record
     on that shift; a rejection opens an attendance exception for HR and the admin (P156; it names the capture,
     `face_capture`) and tells the supervisor to mark the worker again, under the hand-marking rules. An approver
@@ -873,6 +875,7 @@ list.
 | `auto_check_out_hours` | 12 | 1 to 24 | Hours after a check-in before the automatic check-out: the server checks out at this time; fixed for each entry at its check-in. |
 | `location_max_age_minutes` | 5 | 1 to 30 | Minutes a location may be old at a capture: the server refuses an older one. |
 | `late_save_max_days` | 7 | 1 to 30 | Days a save kept on the phone without signal may be sent later: the server refuses an older one (`too_old_to_save`); decisions are never saved late (owner, 6 December 2026). Also the longest life of the phone's send-only token (BG-1b, "Sending while the phone is locked" below). |
+| `face_approve_on_phone` | no | yes or no | MDD-3 (10 December 2026): yes: the project manager may approve a face capture on the key phone. **No: a face capture can only be rejected (approvals happen only on the key phone)**; the app offers only the rejection, and `face_queue_resolve` refuses every approval from any device, a computer included, with `approve_off`, before any phone request is opened. A rejection always works. |
 | `photo_max_side_px` (owner) | 1280 | 640 to 1920 | Longest side of a photo, in pixels: sent from the phone. |
 | `key_unused_days` (owner) | 7 | 1 to 90 | Days a phone key may stay unused: then the phone signs in again; the app applies it, and the server too when its device keys (P82) are built. |
 | `trace_visible_to` | admin | admin, all | Who sees an item's trail in the app: the server answers a task's trail only to these people. |
@@ -892,6 +895,7 @@ list.
 | `phone_request_keep_hours` | 24 | 1 to 72 | P183: hours an approval started on a computer waits on the phone before its request is closed (the item still waits in the Inbox). Not in `settings`. |
 | `apple_pay_limit` | 25000 | 0 to 1000000 | P172 AP1 (owner, 2 December 2026): the largest payment (rupees, the company's currency) an Apple sign-in may approve or pay; above it, or when the amount is not one number (a payroll, a payment order), the key phone is needed. Not in `settings`. |
 | `apple_signin_approvals` (owner) | yes | yes or no | P172 (owner, 2 December 2026): members of the Apple exception group verify, approve and pay from their Apple sign-in until the iPhone app exists; each is recorded as `apple-signin`. An Apple Passwords key syncs to the person's iPad and Mac: the server cannot tell them apart. Not in `settings`. |
+| `signout_on_unauthorized_client` | no | yes or no | MDD-3 (10 December 2026): yes: a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone, as an expired one does; the app applies it. |
 
 **The person's mailboxes** (M3, `mail_reach.py`): mailboxes are shared in the present setup (owner, 26 November 2026),
 so `bootstrap`'s `mailboxes` are the mailboxes the person reaches on the mail server: the account they sign in as (the

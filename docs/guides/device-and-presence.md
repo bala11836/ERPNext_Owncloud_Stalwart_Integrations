@@ -132,6 +132,7 @@ Employee Profile's document and change reviews, and the face phone's lift and un
 | `second_device_max_hours` | 4 | 1–4 | owner |
 | `apple_signin_approvals` | yes | yes, no | owner |
 | `apple_pay_limit` | 25000 | 0–1000000 (rupees) | admin |
+| `signout_on_unauthorized_client` | no | yes, no | admin |
 
 **Site config:** `cloud_apple_exception_group`, `cloud_signup_authentik`.
 

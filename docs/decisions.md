@@ -7696,3 +7696,25 @@ check themselves in keep their existing workflows.
 - **Where:** `rootfs/usr/share/thinclient/pages/start.html`, `rootfs/usr/local/sbin/thinclient-wifi`,
   `thinclient-tailnet`, `tcsettings.py`, `thinclient.py` (`leave_out_defaults`), `sign_settings.py`; tests
   `test_thinclient_start_screen.py`; guide `docs/guides/thin-clients.md`, the module README. AI-assisted by Claude Code.
+
+### Face captures approved only on the key phone and only when the admin allows it (MDD-3, MDD-3b, 10 December 2026)
+
+- **Why:** the phone app hides the approve button of a matched team capture until the project manager may see the
+  capture's photo in the app; a changed phone could still send the approval. The server now holds the same line.
+- **Decision:**
+  - two admin settings in Phone App Settings, both yes/no and `no` by default, sent to the app in `bootstrap`'s
+    `settings`: `face_approve_on_phone` (the project manager may approve a face capture on the key phone; while no, a face
+    capture can only be rejected) and
+    `signout_on_unauthorized_client` (a sign-in renewal answered `unauthorized_client` ends the sign-in on the phone,
+    as an expired one does; the app applies it);
+  - whoever may change Phone App Settings may change them (the admin); no new role;
+  - while `face_approve_on_phone` is no, a face capture can only be rejected (approvals happen only on the key
+    phone): `face_queue_resolve` is refused `approve_off` from every device (a phone, a tablet, the Apple sign-in
+    route, a computer, a QR sign-in), checked before the verify guard so a computer opens no phone request (owner's
+    review of #311), and before the capture is read (nothing kept, so a resend after the switch is carried out);
+    `face_queue_reject` always works. With the setting yes, the verify rule keeps approvals on the key phone as
+    before.
+- **Where:** `custom_hr/app_settings.py`, the Phone App Settings doctype, `custom_hr/face_queue.py` (`resolve`),
+  `custom_hr/face_offline.py` (`CODES`), API.md, the module README, `docs/guides/field-attendance.md`,
+  `docs/guides/device-and-presence.md`; tests in `tests/test_custom_hr_app_settings.py` and
+  `tests/test_custom_hr_roles_and_moves.py`. AI-assisted by Claude Code.

@@ -175,6 +175,64 @@ class Queue(More):
         self.assertEqual(q.resolve('CAP-1', work_mode='Standby')['state'], 'Resolved')
         self.assertEqual(self.recorded, [('EMP-1', ('matched', 0.71))])
 
+    def app_approval(self, device, setting):
+        from erpnext_drive_integrations.custom_hr import presence
+        self.guarded = []
+        self.patch(presence, 'guard', lambda action: self.guarded.append(action))  # the verify rule has its own tests
+        self.patch(presence, 'applies', lambda: True)  # a person's own request
+        self.patch(presence, 'request_device', lambda: device)
+        self.patch(presence, 'setting', lambda key: setting if key == 'face_approve_on_phone' else None)
+        self.doc.update(suggested_employee='EMP-1', decision='match', candidates=json.dumps(
+            [{'employee': 'EMP-1', 'score': 0.71}]))
+        decided = []
+        q = self.m.queue
+        self.patch(q, '_decide', lambda name, user: decided.append(name) or self.doc)
+        return q, decided
+
+    def test_an_approval_from_the_app_is_refused_while_the_setting_is_off_and_nothing_is_read(self):
+        # MDD-3b (10 December 2026): `approve_off` before the capture is read or written.
+        # Every device: the phone, a tablet, the Apple sign-in route, a computer (None) and a QR sign-in (owner's
+        # review, #311). Refused before the verify guard, so a computer never opens a phone request.
+        for device in ('phone', 'tablet', 'apple', None, 'qr'):
+            q, decided = self.app_approval(device, 'no')
+            self.assertEqual(self.code(lambda: q.resolve('CAP-1')), 'approve_off', device)
+            self.assertEqual((decided, self.recorded, self.doc.state, self.guarded), ([], [], 'Needs review', []),
+                             device)
+
+    def test_with_the_setting_on_the_app_approves_as_before_and_a_resend_is_carried_out(self):
+        q, decided = self.app_approval('phone', 'no')
+        self.assertEqual(self.code(lambda: q.resolve('CAP-1')), 'approve_off')
+        # A refusal keeps nothing (request_log.once: tests/test_request_ids.py "a refused save does not use its id
+        # up"); after the admin switches the setting on, the same call is carried out.
+        q, decided = self.app_approval('phone', 'yes')
+        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved')
+        self.assertEqual(self.recorded, [('EMP-1', ('matched', 0.71))])
+
+    def test_a_rejection_from_the_app_works_while_the_setting_is_off(self):
+        q, _ = self.app_approval('phone', 'no')
+        self.patch(self.m.service, 'notify', lambda *a, **k: None)
+        self.patch(self.m.exception, '_insert', lambda values: 'EXC-1')
+        self.frappe.db.get_value = lambda doctype, name, field=None, **k: 'PROJ-1' if field == 'project' else None
+        self.assertEqual(q.reject('CAP-1', 'Not the worker')['state'], 'Rejected')
+
+    def test_with_the_setting_on_a_qr_sign_in_still_meets_the_verify_rule(self):
+        # With the setting on, the verify rule (presence.require_phone) still refuses a computer for every approval.
+        from erpnext_drive_integrations.custom_hr import presence_rules
+        q, decided = self.app_approval('qr', 'yes')
+        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved', 'the guard is faked here')
+        self.assertEqual(self.guarded, ['verify'])
+        self.assertTrue(presence_rules.phone_only_refused('verify', 'qr'))
+        self.assertFalse(presence_rules.phone_only_refused('verify', 'phone'))
+
+    def test_a_request_outside_the_presence_rules_is_not_touched_by_the_setting(self):
+        q, _ = self.app_approval(None, 'no')
+        from erpnext_drive_integrations.custom_hr import presence
+        self.patch(presence, 'applies', lambda: False)
+        self.assertEqual(q.resolve('CAP-1')['state'], 'Resolved')
+
+    def test_the_code_is_known_offline(self):
+        self.assertIn('approve_off', self.m.offline.CODES)
+
     def test_an_older_capture_the_queue_matched_and_a_synced_one(self):
         q = self.m.queue
         older = Row(decision='match', candidates=[{'employee': 'EMP-3', 'score': 0.6}], source=None)

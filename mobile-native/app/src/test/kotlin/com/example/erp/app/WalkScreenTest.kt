@@ -358,6 +358,40 @@ class WalkScreenTest {
         shown(Presence.refusal("away_today")!!)
         absent(Why.SIGNED_OUT.sentence)
         absent("Server words")
+        absent("Cancel this walk")
+    }
+
+    /** b92 follow-up: a signed walk is never offered to be thrown away for a guard refusal. */
+    @Test
+    fun aZoneCloseRefusedKeySuspendedOffersNoCancel() {
+        contract = "89bdaff6678a"
+        show(zone = true, mayDecide = true)
+        type("Name of the zone", "Camp")
+        fixes += listOf(fix(0), fix(1), fix(2))
+        tap("Start the walk")
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        answers += Reply.Answer(409, "suspended", mapOf("ok" to "false", "code" to "key_suspended"))
+        tap("Save with your fingerprint")
+        shown(Presence.refusal("key_suspended")!!)
+        absent("Cancel this walk")
+    }
+
+    /** b92 follow-up: a 401 without a code on a zone-walk close is still signed out. */
+    @Test
+    fun aZoneClose401WithoutACodeIsSignedOut() {
+        contract = "89bdaff6678a"
+        show(zone = true, mayDecide = true)
+        type("Name of the zone", "Camp")
+        fixes += listOf(fix(0), fix(1), fix(2))
+        tap("Start the walk")
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        answers += Reply.Answer(401, "signed out", emptyMap())
+        tap("Save with your fingerprint")
+        shown(Why.SIGNED_OUT.sentence)
     }
 
     @Test
@@ -370,6 +404,28 @@ class WalkScreenTest {
         tap("Go on with the walk")
         shown(BoundaryWalk.ZONE_APPROVED)
         assertEquals("New camp opened", sent.single { it.method == BoundaryWalk.CLOSE }.args["reason"])
+    }
+
+    /** b92 follow-up: a kept walk that is no longer open starts anew without the earlier walk's reason. */
+    @Test
+    fun aNewWalkAfterTheKeptOneEndedStartsWithoutItsReason() {
+        contract = "89bdaff6678a"
+        keptWalk(zone = "Camp")
+        stored = JSONObject(stored!!).put("reason", "Old reason here").toString()
+        answers += Reply.Answer(200, fields = mapOf("ok" to "true", "session" to "FSBS-2", "settings" to SETTINGS))
+        show(zone = true, mayDecide = true)
+        tap("Go on with the walk")
+        shown(WALK_NEW)
+        fixes += listOf(fix(1), fix(2))
+        give(fix(0))
+        shown("Points: 3")
+        shown("All points are sent.")
+        tap("Finish the walk")
+        waitFor("Why?")
+        absent("Old reason here")
+        tap("Save with your fingerprint")
+        waitFor(BoundaryWalk.ZONE_SAVED)
+        assertTrue("reason" !in sent.single { it.method == BoundaryWalk.CLOSE }.args)
     }
 
     @Test
